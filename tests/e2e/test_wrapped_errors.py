@@ -52,7 +52,7 @@ class WrappedErrors(MudTestCase):
         message, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(
             message,
-            f"error: the project replaced mud's toolchain file with `{proj}/cmake/toolchain.cmake`",
+            f"error: the project replaced mud's toolchain file with `{proj.as_posix()}/cmake/toolchain.cmake`",
         )
         self.assertIn("if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)", help_line)
         # Fixed, it builds: the report of the failed configure is not left behind.

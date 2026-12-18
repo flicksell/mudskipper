@@ -155,11 +155,9 @@ std::string normalized_path(const fs::path& path) {
   return normal.generic_string();
 }
 
-// True when CMakeCache.txt in `build_dir` was created for a different source or build folder,
-// e.g. after the project folder was moved or renamed.
-// Whether two normalized_path texts name the same folder. Windows paths ignore case, and CMake
+// Whether two path texts name the same path. Windows paths ignore case, and CMake
 // may write a drive letter or a folder in another case than mud does.
-bool same_folder(std::string a, std::string b) {
+bool same_path(std::string a, std::string b) {
 #ifdef _WIN32
   for (std::string* text : {&a, &b}) {
     std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) {
@@ -170,6 +168,8 @@ bool same_folder(std::string a, std::string b) {
   return a == b;
 }
 
+// True when CMakeCache.txt in `build_dir` was created for a different source or build folder,
+// e.g. after the project folder was moved or renamed.
 bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
   const auto text = read_file(build_dir / "CMakeCache.txt");
   if (!text) {
@@ -188,11 +188,11 @@ bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
     constexpr std::string_view home = "CMAKE_HOME_DIRECTORY:INTERNAL=";
     constexpr std::string_view cache_dir = "CMAKE_CACHEFILE_DIR:INTERNAL=";
     if (line.starts_with(home) &&
-        !same_folder(normalized_path(fs::path(line.substr(home.size()))), expected_source)) {
+        !same_path(normalized_path(fs::path(line.substr(home.size()))), expected_source)) {
       return true;
     }
     if (line.starts_with(cache_dir) &&
-        !same_folder(normalized_path(fs::path(line.substr(cache_dir.size()))), expected_build)) {
+        !same_path(normalized_path(fs::path(line.substr(cache_dir.size()))), expected_build)) {
       return true;
     }
     if (end == std::string::npos) {
@@ -711,6 +711,19 @@ std::string listed(const std::vector<std::string>& names) {
   return list;
 }
 
+// Whether `name` is the file name of `program`. On Windows it may leave out the .exe.
+bool has_file_name(const fs::path& program, const std::string& name) {
+  if (program.filename() == fs::path(name)) {
+    return true;
+  }
+#ifdef _WIN32
+  return same_path(program.extension().generic_string(), ".exe") &&
+         program.stem() == fs::path(name);
+#else
+  return false;
+#endif
+}
+
 // wrapped.md, "Commands": the executables to choose from are those of the File API reply
 // that are not the command of a CTest test.
 Result<wrapped::Executable> choose_executable(const BuildResult& built, const Tools& tools,
@@ -763,7 +776,7 @@ Result<wrapped::Executable> choose_executable(const BuildResult& built, const To
     }
   }
   for (const wrapped::Executable& executable : *all) {
-    if (executable.file.filename() == bin) {
+    if (has_file_name(executable.file, bin)) {
       return executable;
     }
   }

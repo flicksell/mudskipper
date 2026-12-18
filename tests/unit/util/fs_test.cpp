@@ -242,7 +242,8 @@ TEST_CASE("home_dir resolves symbolic links, including when the folder does not 
     test::ScopedEnv mud_home("MUD_HOME", (link / ".." / "sibling").string());
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == temp.path / "real" / "sibling");
+    // Windows reads ".." before it follows the link; POSIX follows the link first.
+    CHECK(*dir == (test::on_windows ? temp.path / "sibling" : temp.path / "real" / "sibling"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
