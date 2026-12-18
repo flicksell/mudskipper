@@ -164,21 +164,12 @@ TEST_CASE("platform_roots returns the SDK on macOS and the base folders on Linux
 }
 
 TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
-  SUBCASE("macOS CLT and Xcode toolchains") {
+  SUBCASE("the root is two levels above the compiler") {
     Compiler clt;
-    clt.cc = "/Library/Developer/CommandLineTools/usr/bin/clang";
-    clt.cxx = "/Library/Developer/CommandLineTools/usr/bin/clang++";
+    clt.cc = "/mud-no-such-folder/CommandLineTools/usr/bin/clang";
+    clt.cxx = "/mud-no-such-folder/CommandLineTools/usr/bin/clang++";
     CHECK(compiler_roots_for(Os::macos, clt) ==
-          std::vector<fs::path>{"/Library/Developer/CommandLineTools/usr"});
-
-    Compiler xcode;
-    xcode.cc = "/Applications/Xcode.app/Contents/Developer/Toolchains/"
-               "XcodeDefault.xctoolchain/usr/bin/clang";
-    xcode.cxx = "/Applications/Xcode.app/Contents/Developer/Toolchains/"
-                "XcodeDefault.xctoolchain/usr/bin/clang++";
-    CHECK(compiler_roots_for(Os::macos, xcode) ==
-          std::vector<fs::path>{"/Applications/Xcode.app/Contents/Developer/Toolchains/"
-                                "XcodeDefault.xctoolchain/usr"});
+          std::vector<fs::path>{"/mud-no-such-folder/CommandLineTools/usr"});
   }
 
   SUBCASE("symbolic links are resolved before taking the parent of the compiler's folder") {
@@ -238,8 +229,9 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     CHECK(compiler_roots_for(Os::windows, empty).empty());
 
     Compiler shallow;
-    shallow.cc = "/bin/cc";
-    shallow.cxx = "/c++";
+    // Paths that do not exist, so that nothing on the machine is resolved through a link.
+    shallow.cc = "/mud-no-such-folder/cc";
+    shallow.cxx = "/mud-no-such-c++";
     CHECK(compiler_roots_for(Os::macos, shallow).empty());
     CHECK(compiler_roots_for(Os::linux_os, shallow).empty());
   }
