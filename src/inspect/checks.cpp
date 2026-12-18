@@ -437,6 +437,22 @@ public:
     return true;
   }
 
+  // A dependency ninja recorded under a platform root: a header, or a linker input when CMake
+  // records link dependencies. The toolchain's startup objects (Scrt1.o, crti.o, crtbeginS.o)
+  // are the platform's; libraries take the library rule; everything else the header rule.
+  bool dependency_allowed(const fs::path& path) const {
+    if (!contents_) {
+      return true;
+    }
+    if (is_library_path(path)) {
+      return library_allowed(path);
+    }
+    if (ascii_lower(path.extension().string()) == ".o") {
+      return true;
+    }
+    return header_allowed(path);
+  }
+
 private:
   bool under_include(const fs::path& path) const {
     const fs::path normalized = normalize_path(path);
@@ -977,7 +993,7 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
       }
       const RootKind kind = matcher.classify(full_path);
       if (kind == RootKind::outside ||
-          (kind == RootKind::platform && !judge.header_allowed(full_path))) {
+          (kind == RootKind::platform && !judge.dependency_allowed(full_path))) {
         const std::string norm_key = normalize_path(full_path).generic_string();
         if (seen_headers.insert(norm_key).second) {
           leaks.push_back(Leak{current_object, std::move(reported_path)});

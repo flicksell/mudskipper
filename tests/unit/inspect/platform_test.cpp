@@ -148,7 +148,7 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
   CHECK(unrestricted.system_paths.size() == 11);
 }
 
-TEST_CASE("the header check allows only the platform's headers under a platform root") {
+TEST_CASE("the header check allows only the platform's headers and linker inputs under a platform root") {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
   std::string deps = "obj.o: #deps 9, deps mtime 1 (VALID)\n";
@@ -157,14 +157,18 @@ TEST_CASE("the header check allows only the platform's headers under a platform 
         usr.include / "c++/13/vector", usr.include / "x86_64-linux-gnu/c++/13/bits/c++config.h",
         usr.include / "X11/Xlib.h", usr.usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h",
         usr.lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", usr.include / "brotli/decode.h",
-        usr.include / "zlib.h", usr.lib / "glib-2.0/include/glibconfig.h"}) {
+        usr.include / "zlib.h", usr.lib / "glib-2.0/include/glibconfig.h",
+        // Linker inputs, which CMake records too when the linker writes dependencies.
+        usr.lib / "Scrt1.o", usr.usr / "lib/gcc/x86_64-linux-gnu/13/crtbeginS.o",
+        usr.lib / "libstdc++.so.6", usr.lib / "libbrotlidec.so"}) {
     deps += "    " + header.string() + "\n";
   }
   const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", usr.roots);
-  REQUIRE(leaks.size() == 3);
+  REQUIRE(leaks.size() == 4);
   CHECK(leaks[0].path == usr.include / "brotli/decode.h");
   CHECK(leaks[1].path == usr.include / "zlib.h");
   CHECK(leaks[2].path == usr.lib / "glib-2.0/include/glibconfig.h");
+  CHECK(leaks[3].path == usr.lib / "libbrotlidec.so");
   CHECK(leaks[0].where == "obj.o");
 }
 
