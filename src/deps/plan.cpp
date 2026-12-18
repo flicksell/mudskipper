@@ -92,14 +92,43 @@ std::string not_in_index_help(std::string_view name, const Index& index) {
 
 // ---------------------------------------------------------------------------- manifest and index
 
+namespace {
+
+// A manifest entry that replaces `find` can leave a `module-only` inherited from the index
+// naming something it no longer has; each list was checked only on its own.
+Result<void> check_merged_module_only(std::string_view name, const Settings& settings) {
+  for (const std::string& module_only : settings.module_only) {
+    const std::string wanted = lower(module_only);
+    const bool known = wanted == lower(name) ||
+                       std::any_of(settings.find.begin(), settings.find.end(),
+                                   [&](const std::string& find) { return lower(find) == wanted; });
+    if (!known) {
+      return fail("mud.toml: the `module-only` of " + ticked(name) + " names " +
+                      ticked(module_only) + ", which is not " + ticked(name) +
+                      " or in the `find` that mud.toml sets",
+                  "add " + ticked(module_only) + " to `find`, or set `module-only` in mud.toml",
+                  exit_usage);
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index) {
   PackageSpec spec;
   spec.name = std::string(name);
+  if (manifest != nullptr && index != nullptr) {
+    spec.settings = merge_settings(index->settings, manifest->settings);
+    if (auto checked = check_merged_module_only(name, spec.settings); !checked) {
+      return std::unexpected(checked.error());
+    }
+  } else if (manifest != nullptr) {
+    spec.settings = manifest->settings;
+  }
   if (manifest != nullptr && manifest->source) {
     spec.source = *manifest->source;
-    spec.settings = index != nullptr ? merge_settings(index->settings, manifest->settings)
-                                     : manifest->settings;
     return spec;
   }
   if (index == nullptr) {
@@ -110,8 +139,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.from_index = true;
   spec.source = index->source;
   spec.index_version = index->version;
-  spec.settings = manifest != nullptr ? merge_settings(index->settings, manifest->settings)
-                                      : index->settings;
+  if (manifest == nullptr) {
+    spec.settings = index->settings;
+  }
   if (manifest != nullptr && manifest->version != "*") {
     spec.min_version = manifest->version;
   }

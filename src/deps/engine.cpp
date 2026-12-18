@@ -65,18 +65,8 @@ Os current_os() {
 HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
                           const std::map<std::string, const ResolvedPackage*>& all,
                           bool python) {
-  std::map<std::string, std::vector<std::string>> edges;
-  for (const auto& [name, package] : all) {
-    edges[name] = package->deps;
-  }
   HookState state;
-  for (const ResolvedPackage* package : packages) {
-    std::vector<const ResolvedPackage*> closure;
-    for (const std::string& name : deps::build_order(edges, package->deps)) {
-      closure.push_back(all.at(name));
-    }
-    state.known.push_back(deps::known_package(*package, closure, package->urls));
-  }
+  state.known = deps::known_packages(packages, all);
   state.system_allowlist = system_allowlist(current_os());
   state.tool_allowlist = tool_allowlist(python);
   return state;
@@ -93,27 +83,40 @@ void print_output(const Captured& captured) {
   std::fflush(stderr);
 }
 
-// One step of a dependency build. Its output goes to the log; with -v it is shown as it
-// happens instead. The caller prints `out` when the step's failure is the error.
-Result<Captured> run_logged(Command command, const fs::path& log) {
+// One step of a dependency build. Its output goes to the log, and with -v to stderr as well.
+// The caller prints `out` when the step's failure is the error.
+Result<Captured> run_logged(const Command& command, const fs::path& log) {
   detail(display(command));
   std::error_code ignored;
   fs::create_directories(log.parent_path(), ignored);
   std::ofstream(log, std::ios::app) << "$ " << display(command) << '\n';
-  if (verbosity() == Verbosity::verbose) {
-    command.stdout_to_stderr = true;
-    auto code = run(command);
-    if (!code) {
-      return std::unexpected(code.error());
-    }
-    return Captured{*code, {}, {}};
-  }
   auto captured = capture(command);
   if (!captured) {
     return std::unexpected(captured.error());
   }
   std::ofstream(log, std::ios::app) << captured->out << captured->err;
+  if (verbosity() == Verbosity::verbose) {
+    print_output(*captured);
+    return Captured{captured->exit_code, {}, {}}; // shown already
+  }
   return captured;
+}
+
+// The help of a failed configure, build or install of the package whose source is in
+// `source_dir`: the log, and that submodules are not fetched when the source has them.
+std::string failure_help(const fs::path& log, const fs::path& source_dir) {
+  std::string help = "see " + log.string();
+  std::error_code error;
+  if (fs::exists(source_dir / ".gitmodules", error)) {
+    help += "; its source has submodules, which mud does not fetch: use a release archive "
+            "(`url`) that contains them";
+  }
+  return help;
+}
+
+// The text of /etc/os-release on Linux, for install hints; empty elsewhere.
+std::string os_release() {
+  return current_os() == Os::linux_os ? read_file("/etc/os-release").value_or("") : std::string();
 }
 
 Result<FileLock> lock_project(const fs::path& project_root) {
@@ -225,6 +228,7 @@ private:
     std::vector<std::string> vendored;
   };
   Result<EntryMeta> build_entry(const Build& build);
+  void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
 
   std::vector<ManifestDep> entries_;
@@ -341,7 +345,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!fs::exists(layout_.source_dir(vendored, vendor_pin), error)) {
       status("Fetching", vendored + " (for " + name + ")");
     }
-    auto vendor_source = ensure_source(layout_, vendored, vendor_pin);
+    auto vendor_source = ensure_source(layout_, vendored, vendor_pin, [&] {
+      status("Waiting", "for " + vendored + " (for " + name + "), which another mud process is "
+                        "fetching");
+    });
     if (!vendor_source) {
       return std::unexpected(about(name, vendor_source.error()));
     }
@@ -395,13 +402,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
 
-  // Step 1: a valid recorded resolution.
-  const fs::path record_path =
-      layout_.resolved() / (name + "-" + short_key(resolution_id(input)) + ".json");
-  std::vector<deps::Resolution> records =
+  // Step 1: a valid recorded resolution. One that names a package being resolved is not used:
+  // the loop meets that lookup again and applies the cycle rule to it.
+  const std::string record_id = name + "-" + short_key(resolution_id(input));
+  const fs::path record_path = layout_.resolved() / (record_id + ".json");
+  const std::vector<deps::Resolution> records =
       deps::parse_resolutions(read_file(record_path).value_or(""));
+  const auto in_stack = [&](const std::string& dep) {
+    return std::find(stack_.begin(), stack_.end(), dep) != stack_.end();
+  };
+  // What the loop has seen. A loop that starts from a record keeps the record's lookups, so the
+  // record it writes says why each package is in the set.
+  std::vector<deps::RecordedLookup> seen;
   for (const deps::Resolution& record : records) {
-    if (!deps::resolution_valid(record, names_, roots_)) {
+    if (!deps::resolution_valid(record, names_, roots_) ||
+        std::any_of(record.deps.begin(), record.deps.end(), in_stack)) {
       continue;
     }
     for (const std::string& dep : record.deps) {
@@ -419,11 +434,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       keep_lookups(name, record.lookups, build.deps);
       return finish(build, std::move(**existing));
     }
+    seen = record.lookups;
     break; // the loop starts from the recorded set
   }
 
   // Steps 2 to 6.
-  std::vector<deps::RecordedLookup> seen;
   std::set<std::string> optional_not_found;
   bool cut = false;
   bool announced = false;
@@ -504,6 +519,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!decision) {
       return std::unexpected(decision.error());
     }
+    if (decision->missing_system) {
+      return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
+                      ", a system package that is not installed",
+                  deps::system_install_help(*decision->missing_system, os_release()));
+    }
     for (const std::string& message : decision->warnings) {
       warning(message);
     }
@@ -513,10 +533,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                               decision->optional_not_found.end());
 
     if (!decision->added.empty()) {
-      // One entry lock at a time: this one goes before anything it needs is built.
-      lock->release();
+      // One entry lock at a time: this one goes before anything it needs is built, and only
+      // after this pass's folders are gone, so a process waiting for it starts clean.
       remove_quietly(build_dir);
       remove_quietly(hook_dir);
+      remove_quietly(log);
+      lock->release();
       for (const deps::Addition& addition : decision->added) {
         auto ensured = ensure(addition.package);
         if (!ensured) {
@@ -534,20 +556,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     if (decision->configure_error) {
       print_output(*configured);
-      std::string help = "see " + log.string();
-      if (fs::exists(source->dir / ".gitmodules", error)) {
-        help += "; its source has submodules, which mud does not fetch: use a release archive "
-                "(`url`) that contains them";
-      }
-      return fail("configuring " + ticked(name) + " failed", help);
+      return fail("configuring " + ticked(name) + " failed", failure_help(log, source->dir));
     }
 
     // Step 6: the dependency set is final.
     keep_lookups(name, seen, build.deps);
     if (!cut) {
-      deps::add_resolution(records, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
-      // A record that cannot be written costs a configure next time and changes nothing.
-      (void)write_file(record_path, deps::resolutions_json(records));
+      record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
     }
     build.optional_not_found.assign(optional_not_found.begin(), optional_not_found.end());
     auto existing = read_entry(layout_, name, build.key);
@@ -555,10 +570,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(existing.error());
     }
     if (*existing) {
-      lock->release();
       remove_quietly(build_dir);
       remove_quietly(hook_dir);
       remove_quietly(log);
+      lock->release();
       return finish(build, std::move(**existing));
     }
     auto meta = build_entry(build);
@@ -570,6 +585,20 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
 }
 
+// Adds `resolution` to the record file `record_id`, under a lock of that name, so that two
+// processes recording different sets for one package both keep theirs. A record that cannot be
+// written costs a configure next time and changes nothing.
+void Engine::record_resolution(const std::string& record_id, deps::Resolution resolution) const {
+  auto lock = lock_file(layout_.locks() / ("resolved-" + record_id + ".lock"));
+  if (!lock) {
+    return;
+  }
+  const fs::path path = layout_.resolved() / (record_id + ".json");
+  std::vector<deps::Resolution> records = deps::parse_resolutions(read_file(path).value_or(""));
+  deps::add_resolution(records, std::move(resolution));
+  (void)write_file(path, deps::resolutions_json(records));
+}
+
 // store.md, "Building an entry", steps 4 to 11, after the final configure.
 Result<EntryMeta> Engine::build_entry(const Build& build) {
   const std::string& name = build.name;
@@ -577,7 +606,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path hook_dir = layout_.hook_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
-  const std::string see_log = "see " + log.string();
+  const std::string see_log = failure_help(log, build.source_dir);
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
@@ -909,12 +938,17 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools) {
   std::vector<ManifestDep> entries = manifest_deps(manifest);
-  if (entries.empty()) {
+  // MUD_REGISTRY is checked whenever it is set, with dependencies or without.
+  const auto registry = get_env(names::env_registry);
+  if (entries.empty() && !(registry && !registry->empty())) {
     return Graph{};
   }
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
+  }
+  if (entries.empty()) {
+    return Graph{};
   }
   Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp);
   return engine.run();

@@ -45,7 +45,8 @@ struct PackageSpec {
 };
 
 // Errors carry exit_usage: a name with no source that the index lacks, a version higher than
-// the index has.
+// the index has, a `module-only` name that is neither the package's name nor in `find` once the
+// manifest entry is laid over the index entry (names compared without regard to case).
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index);
 
@@ -149,6 +150,9 @@ struct PassDecision {
   std::vector<std::string> warnings;
   bool cut = false;             // an optional cycle was cut: the resolution is not recorded
   bool configure_error = false; // the configure failed and nothing here explains it
+  // A required lookup of a system-allowlist package that the machine does not have: the CMake
+  // name. The configure failure is then this, not a generic one.
+  std::optional<std::string> missing_system;
   std::vector<RecordedLookup> record;
 };
 
@@ -175,7 +179,9 @@ struct Resolution {
 };
 
 // Valid when, under `map` and `roots`, every lookup maps to the same package and every
-// optional lookup would be decided the same way.
+// optional lookup would be decided the same way. A package of the dependency set that only
+// optional lookups answered from the store account for must still be a root name: otherwise the
+// record would hand it to a project that does not offer it.
 bool resolution_valid(const Resolution& resolution, const NameMap& map,
                       const std::set<std::string>& roots);
 
@@ -210,5 +216,18 @@ std::vector<KnownName> known_names(const ResolvedPackage& package);
 KnownPackage known_package(const ResolvedPackage& package,
                            const std::vector<const ResolvedPackage*>& closure,
                            std::vector<std::string> urls);
+
+// What the hook is told about `packages`, each with the closure of what it was built against,
+// found among `all`. A CMake package name that one of `packages` owns (its own name or a `find`
+// name) is left out of any other that merely installs a config file by that name.
+std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage*>& packages,
+                                         const std::map<std::string, const ResolvedPackage*>& all);
+
+// ---------------------------------------------------------------------------- system packages
+
+// The help for a system-allowlist package that a library requires and the machine lacks: the
+// command that installs it on the Linux distribution `os_release` (the text of
+// /etc/os-release) describes, or a general instruction.
+std::string system_install_help(std::string_view cmake_name, std::string_view os_release);
 
 } // namespace mud::deps
