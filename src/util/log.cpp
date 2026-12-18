@@ -34,7 +34,8 @@ bool use_colour() {
 // One write per line, so that lines do not interleave with a child's output.
 void write_line(std::string line) {
   line += '\n';
-  std::fwrite(line.data(), 1, line.size(), stderr);
+  // Nothing useful can be done when stderr cannot be written to.
+  (void)!std::fwrite(line.data(), 1, line.size(), stderr);
   std::fflush(stderr);
 }
 
