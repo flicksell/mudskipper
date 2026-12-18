@@ -3,7 +3,7 @@
 This guide documents what `mud` does today.
 
 - **Dependencies do not work yet.** Declaring `[dependencies]` or `[dev-dependencies]` in `mud.toml` currently fails at build time; dependency management is the next milestone.
-- **Platforms:** verified on macOS (Apple Silicon). Linux (x86-64 and arm64) is written for but not yet verified. Windows is not supported yet.
+- **Platforms:** macOS (Apple Silicon) and Linux x86-64 (GCC 13, Clang 19) are tested on every change. Linux arm64 is written for but not yet verified. Windows is not supported yet.
 
 ## Contents
 
@@ -827,23 +827,7 @@ For example, `cpp = 20` is an integer, not `"20"`.
 
 ### Moved or renamed project folder
 
-CMake records absolute source and build paths inside `.mud/build/<profile>/CMakeCache.txt`. If you move or rename a project folder after building it, the next `mud build` fails with:
-
-```text
-    Building app-before v0.1.0 (dev)
-CMake Error: The current CMakeCache.txt directory .../app-after/.mud/build/dev/CMakeCache.txt is different than the directory .../app-before/.mud/build/dev where CMakeCache.txt was created. This may result in binaries being created in the wrong place. If you are not sure, reedit the CMakeCache.txt
-[0/1] Re-running CMake...
-CMake Error: The source directory ".../app-before/.mud/gen" does not exist.
-...
-error: building `app-before` failed
-```
-
-Fix it by cleaning and rebuilding:
-
-```sh
-mud clean
-mud build
-```
+Nothing to do. CMake records absolute paths in its build folder, but `mud` notices that the project has moved and configures it again from scratch on the next `mud build`.
 
 ### Multiple executables with `mud run`
 

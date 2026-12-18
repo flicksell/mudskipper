@@ -5,7 +5,7 @@ mudskipper is a command-line tool (`mud`) for building, running, and testing C a
 ## Current status
 
 - **Dependencies do not work yet.** Adding external libraries (`[dependencies]`, `[dev-dependencies]`, `mud add`) is the next milestone. Building a manifest that declares dependencies currently fails with an error.
-- **Verified platform:** macOS on Apple Silicon. Linux (x86-64 and arm64) is written for but not yet verified. Windows is not supported yet.
+- **Platforms:** macOS (Apple Silicon) and Linux x86-64 (GCC 13, Clang 19) are tested on every change. Linux arm64 is written for but not yet verified. Windows is not supported yet.
 
 ## Quick start (macOS)
 
