@@ -92,8 +92,8 @@ TEST_CASE("model: only the convention's exact places make executables and tests"
   CHECK(names(p.tests) == Strings{"unit"});
   CHECK(p.tests[0].sources == Strings{"tests/unit.cpp"});
   REQUIRE(p.library.has_value());
-  // Every other source file under src/ belongs to the library.
-  CHECK(p.library->sources == Strings{"src/bin/sub/deep.cpp", "src/sub/main.cpp", "src/util.cpp"});
+  // Every other source file under src/ belongs to the library, except all of src/bin/.
+  CHECK(p.library->sources == Strings{"src/sub/main.cpp", "src/util.cpp"});
 }
 
 TEST_CASE("model: the name is the file name without its last extension") {

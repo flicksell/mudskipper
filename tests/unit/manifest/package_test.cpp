@@ -175,10 +175,12 @@ TEST_CASE("manifest: unknown keys are errors, with a suggestion when one is clos
   CHECK(error.message == "mud.toml:4: unknown key `homepage` in [package]");
   CHECK(error.help.empty());
 
-  // One letter is too little to guess from: "x" is not offered as a misspelt "c".
-  error = parse_error(package + "x = 1\n");
-  CHECK(error.message == "mud.toml:4: unknown key `x` in [package]");
-  CHECK(error.help.empty());
+  // The suggestion is for a known key within two edits, and for the nearest of those.
+  CHECK(parse_error(package + "descripti = \"A game\"\n").help == "did you mean `description`?");
+  CHECK(parse_error(package + "descript = \"A game\"\n").help.empty());
+  CHECK(parse_error(package + "licnese = \"MIT\"\n").help == "did you mean `license`?");
+  CHECK(parse_error(package + "cp = 20\n").help == "did you mean `cpp`?");
+  CHECK(parse_error(package + "cc = 20\n").help == "did you mean `c`?");
 
   error = parse_error(package + "[build]\nwarnings_as_errors = true\n");
   CHECK(error.message == "mud.toml:5: unknown key `warnings_as_errors` in [build]");
@@ -208,15 +210,15 @@ TEST_CASE("manifest: unknown keys are errors, with a suggestion when one is clos
 TEST_CASE("manifest: unknown tables are errors, with a suggestion when one is close") {
   mud::Error error = parse_error(package + "[dependancies]\n");
   CHECK(error.message == "mud.toml:4: unknown table [dependancies]");
-  CHECK(error.help == "did you mean [dependencies]?");
+  CHECK(error.help == "did you mean `dependencies`?");
 
   error = parse_error(package + "[dev_dependencies]\n");
   CHECK(error.message == "mud.toml:4: unknown table [dev_dependencies]");
-  CHECK(error.help == "did you mean [dev-dependencies]?");
+  CHECK(error.help == "did you mean `dev-dependencies`?");
 
   error = parse_error(package + "[[bins]]\nname = \"tool\"\n");
   CHECK(error.message == "mud.toml:4: unknown table [bins]");
-  CHECK(error.help == "did you mean [bin]?");
+  CHECK(error.help == "did you mean `bin`?");
 
   error = parse_error(package + "[workspace]\nmembers = []\n");
   CHECK(error.message == "mud.toml:4: unknown table [workspace]");

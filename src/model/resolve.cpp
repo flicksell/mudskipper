@@ -109,10 +109,9 @@ std::vector<std::string> matching(const std::vector<std::string>& globs,
   return found;
 }
 
-// Where an executable's main() lives by convention: src/main.<ext> or src/bin/<name>.<ext>.
-bool is_executable_main(std::string_view file) {
-  const std::string_view dir = directory(file);
-  return (dir == "src" && stem(file) == "main") || dir == "src/bin";
+// src/main.<ext>: by convention, the executable named after the package.
+bool is_package_main(std::string_view file) {
+  return directory(file) == "src" && stem(file) == "main";
 }
 
 // What differs between executables and tests.
@@ -134,8 +133,10 @@ std::vector<ExeSpec> discover(const Kind& kind, const Manifest& manifest,
     const std::string_view dir = directory(file);
     if (kind.kind == TargetKind::test) {
       if (dir == "tests") found.push_back({std::string(stem(file)), file, {}});
-    } else if (is_executable_main(file)) {
-      found.push_back({dir == "src" ? manifest.name : std::string(stem(file)), file, {}});
+    } else if (is_package_main(file)) {
+      found.push_back({manifest.name, file, {}});
+    } else if (dir == "src/bin") {
+      found.push_back({std::string(stem(file)), file, {}});
     }
   }
   return found;
@@ -211,10 +212,12 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
   library.cmake_name = manifest.name;
   library.public_defines = spec.defines;
 
-  // By convention: every source file under src/ that is not in an executable's place.
+  // By convention: every source file under src/ except src/main.<ext> and all of src/bin/,
+  // whether or not those are executables.
   const std::vector<std::string> globs = spec.sources.value_or(std::vector<std::string>{"src/**"});
   for (const std::string& file : matching(globs, files)) {
-    const bool excluded = claimed.contains(file) || (!spec.sources && is_executable_main(file));
+    const bool executable_place = is_package_main(file) || file.starts_with("src/bin/");
+    const bool excluded = claimed.contains(file) || (!spec.sources && executable_place);
     if (!excluded) library.sources.push_back(file);
   }
 

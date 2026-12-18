@@ -106,7 +106,7 @@ std::string normalize_path(std::string& path) {
   return {};
 }
 
-// The number of edits (insert, delete, replace, or swap two neighbours) between two keys.
+// The number of single-character edits (insert, delete, replace) between two keys.
 std::size_t edit_distance(std::string_view a, std::string_view b) {
   std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
   for (std::size_t i = 0; i <= a.size(); ++i) cost[i][0] = i;
@@ -115,22 +115,18 @@ std::size_t edit_distance(std::string_view a, std::string_view b) {
     for (std::size_t j = 1; j <= b.size(); ++j) {
       const std::size_t replace = cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
       cost[i][j] = std::min({cost[i - 1][j] + 1, cost[i][j - 1] + 1, replace});
-      const bool swapped = i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1];
-      if (swapped) cost[i][j] = std::min(cost[i][j], cost[i - 2][j - 2] + 1);
     }
   }
   return cost[a.size()][b.size()];
 }
 
-// The candidate nearest to `key` when it is near enough to be a likely misspelling, else empty.
-std::string_view closest(std::string_view key, Keys candidates) {
+// The known key nearest to `key` when it is within two edits of it, else empty.
+std::string_view closest(std::string_view key, Keys known) {
   std::string_view best;
-  std::size_t best_distance = std::string_view::npos;
-  for (std::string_view candidate : candidates) {
+  std::size_t best_distance = 3;
+  for (std::string_view candidate : known) {
     const std::size_t distance = edit_distance(key, candidate);
-    const std::size_t limit = std::max<std::size_t>(1, std::max(key.size(), candidate.size()) / 3);
-    const bool close = distance <= limit && distance < std::min(key.size(), candidate.size());
-    if (close && distance < best_distance) {
+    if (distance < best_distance) {
       best = candidate;
       best_distance = distance;
     }
@@ -214,7 +210,7 @@ struct Section {
       if (!path.empty()) message += " in " + header;
       const std::string_view guess = closest(name, known);
       ctx.fail(key.source(), std::move(message),
-               guess.empty() ? std::string() : "did you mean " + shown(guess) + "?");
+               guess.empty() ? std::string() : "did you mean " + ticked(guess) + "?");
       return;
     }
   }
