@@ -11,7 +11,7 @@ Status: Implemented (M1).
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
-| `mud clean` | Deletes `.mud/` and the root `compile_commands.json`. |
+| `mud clean` | Empties `.mud/` (keeping the folder and `.mud/lock`) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
