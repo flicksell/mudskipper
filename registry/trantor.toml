@@ -1,0 +1,13 @@
+name = "trantor"
+version = "1.5.29"
+
+git = "https://github.com/an-tao/trantor"
+tag = "v1.5.29"
+rev = "78e480f5e138acdc05f76c55a2716718cd846364"
+
+find = ["Trantor"]
+
+[options]
+BUILD_DOC = false
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+TRANTOR_USE_TLS = "none"

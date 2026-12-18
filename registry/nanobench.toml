@@ -1,0 +1,8 @@
+name = "nanobench"
+version = "4.7.0"
+
+git = "https://github.com/martinus/nanobench"
+tag = "v4.7.0"
+rev = "d01770493c9a1df6a3cd7134c6e753ae5b228c68"
+
+options = { NANOBENCH_BUILD_TEST = false }
