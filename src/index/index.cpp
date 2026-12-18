@@ -1,0 +1,375 @@
+// Index assembly, loading, URL normalisation and the name map. Rules: docs/contracts/index.md.
+#include "index/index.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "util/embedded.hpp"
+#include "util/fs.hpp"
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+std::string ascii_lower(std::string_view text) {
+  std::string lower(text);
+  for (char& c : lower) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return lower;
+}
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+// RFC 3986 scheme syntax on an already lower-cased string: ^[a-z][a-z0-9+.-]*$.
+bool is_url_scheme(std::string_view text) {
+  if (text.empty() || text[0] < 'a' || text[0] > 'z') {
+    return false;
+  }
+  return std::all_of(text.begin(), text.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || is_digit(c) || c == '+' || c == '.' || c == '-';
+  });
+}
+
+Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
+  std::error_code ec;
+  if (!std::filesystem::is_directory(dir, ec) || ec) {
+    return fail(std::string(names::env_registry) + " is not a folder: " + dir.string());
+  }
+
+  std::vector<std::filesystem::path> files;
+  std::filesystem::directory_iterator it(dir, ec);
+  if (ec) {
+    return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
+                ": " + ec.message());
+  }
+  const std::filesystem::directory_iterator end;
+  for (; !ec && it != end; it.increment(ec)) {
+    std::error_code entry_ec;
+    if (!it->is_regular_file(entry_ec) || entry_ec) {
+      continue;
+    }
+    const std::string file_name = it->path().filename().string();
+    if (!file_name.ends_with(".toml")) {
+      continue;
+    }
+    files.push_back(it->path());
+  }
+  if (ec) {
+    return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
+                ": " + ec.message());
+  }
+  std::sort(files.begin(), files.end());
+
+  std::vector<IndexEntry> entries;
+  entries.reserve(files.size());
+  for (const std::filesystem::path& path : files) {
+    auto text = read_file(path);
+    if (!text) {
+      return std::unexpected(text.error());
+    }
+    auto entry = parse_index_entry(*text, path.string());
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    entries.push_back(std::move(*entry));
+  }
+  return make_index(std::move(entries));
+}
+
+Result<Index> load_embedded_index() {
+  constexpr std::string_view prefix = "registry/";
+  const std::vector<std::string_view> names = embedded_files(prefix);
+  std::vector<IndexEntry> entries;
+  for (const std::string_view name : names) {
+    const std::string_view relative = name.substr(prefix.size());
+    if (relative.find('/') != std::string_view::npos || !relative.ends_with(".toml")) {
+      continue;
+    }
+    const std::optional<std::string_view> content = embedded_file(name);
+    if (!content) {
+      return fail("missing embedded index file: " + std::string(name));
+    }
+    auto entry = parse_index_entry(*content, name);
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    entries.push_back(std::move(*entry));
+  }
+  return make_index(std::move(entries));
+}
+
+} // namespace
+
+const IndexEntry* Index::find(std::string_view name) const {
+  const auto it = std::lower_bound(
+      entries.begin(), entries.end(), name,
+      [](const IndexEntry& entry, std::string_view target) { return entry.name < target; });
+  if (it != entries.end() && it->name == name) {
+    return &(*it);
+  }
+  return nullptr;
+}
+
+Result<Index> make_index(std::vector<IndexEntry> entries) {
+  std::sort(entries.begin(), entries.end(),
+            [](const IndexEntry& a, const IndexEntry& b) { return a.name < b.name; });
+
+  for (std::size_t i = 1; i < entries.size(); ++i) {
+    if (entries[i - 1].name == entries[i].name) {
+      return fail("duplicate index entry " + ticked(entries[i].name));
+    }
+  }
+
+  std::map<std::string, std::string> owner_by_find;
+  std::map<std::string, std::string> owner_by_url;
+
+  for (const IndexEntry& entry : entries) {
+    const auto claim_find = [&](std::string_view cmake_name) -> Result<void> {
+      if (cmake_name.empty()) {
+        return {};
+      }
+      const std::string key = ascii_lower(cmake_name);
+      const auto [it, inserted] = owner_by_find.emplace(key, entry.name);
+      if (!inserted && it->second != entry.name) {
+        return fail("index entries " + ticked(it->second) + " and " + ticked(entry.name) +
+                    " both claim CMake package name " + ticked(cmake_name));
+      }
+      return {};
+    };
+
+    if (auto ok = claim_find(entry.name); !ok) {
+      return std::unexpected(ok.error());
+    }
+    for (const std::string& find_name : entry.settings.find) {
+      if (auto ok = claim_find(find_name); !ok) {
+        return std::unexpected(ok.error());
+      }
+    }
+
+    const auto claim_url = [&](std::string_view url) -> Result<void> {
+      if (url.empty()) {
+        return {};
+      }
+      const std::string key = normalize_url(url);
+      const auto [it, inserted] = owner_by_url.emplace(key, entry.name);
+      if (!inserted && it->second != entry.name) {
+        return fail("index entries " + ticked(it->second) + " and " + ticked(entry.name) +
+                    " both claim URL " + ticked(key));
+      }
+      return {};
+    };
+
+    if (auto ok = claim_url(entry.source.url); !ok) {
+      return std::unexpected(ok.error());
+    }
+    for (const std::string& repo : entry.repositories) {
+      if (auto ok = claim_url(repo); !ok) {
+        return std::unexpected(ok.error());
+      }
+    }
+  }
+
+  return Index{std::move(entries)};
+}
+
+Result<Index> load_index() {
+  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
+    return load_index_from_dir(*env);
+  }
+  return load_embedded_index();
+}
+
+std::string normalize_url(std::string_view url) {
+  // 1. Lower-case everything.
+  std::string out = ascii_lower(url);
+
+  // 2. A `file:` URL: remove `file://`, a trailing `/` and a trailing `.git`;
+  //    the key is `file:` followed by the whole path. Stop.
+  if (out.starts_with("file:")) {
+    std::string_view path = out;
+    if (path.starts_with("file://")) {
+      path.remove_prefix(7);
+    } else {
+      path.remove_prefix(5);
+    }
+    while (path.size() > 1 && path.back() == '/') {
+      path.remove_suffix(1);
+    }
+    if (path.ends_with(".git")) {
+      path.remove_suffix(4);
+    }
+    return "file:" + std::string(path);
+  }
+
+  // 3. Remove the scheme (`https://`, `git://`, `ssh://`, `git+https://`, ...).
+  if (const std::size_t scheme_end = out.find("://");
+      scheme_end != std::string::npos &&
+      is_url_scheme(std::string_view(out).substr(0, scheme_end))) {
+    out.erase(0, scheme_end + 3);
+  }
+
+  // 4. Remove user information: everything up to an `@` that comes before the first `/`.
+  {
+    const std::size_t slash = out.find('/');
+    const std::string_view authority =
+        slash == std::string::npos ? std::string_view(out) : std::string_view(out).substr(0, slash);
+    if (const std::size_t at = authority.rfind('@'); at != std::string_view::npos) {
+      out.erase(0, at + 1);
+    }
+  }
+
+  // 5. Remove a port: `:` followed by digits, before the first `/`.
+  {
+    const std::size_t slash = out.find('/');
+    const std::string_view authority =
+        slash == std::string::npos ? std::string_view(out) : std::string_view(out).substr(0, slash);
+    if (const std::size_t colon = authority.rfind(':'); colon != std::string_view::npos) {
+      const std::string_view port = authority.substr(colon + 1);
+      if (!port.empty() && std::all_of(port.begin(), port.end(), is_digit)) {
+        out.erase(colon, 1 + port.size());
+      }
+    }
+  }
+
+  // 6. Turn `host:path` into `host/path`: a `:` before the first `/` becomes `/`.
+  {
+    const std::size_t slash = out.find('/');
+    const std::size_t colon = out.find(':');
+    if (colon != std::string::npos && (slash == std::string::npos || colon < slash)) {
+      out[colon] = '/';
+    }
+  }
+
+  // 7. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
+  {
+    std::size_t slashes = 0;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      if (out[i] == '/') {
+        ++slashes;
+        if (slashes == 3) {
+          out.resize(i);
+          break;
+        }
+      }
+    }
+  }
+
+  // 8. Remove a trailing `.git`.
+  if (out.ends_with(".git")) {
+    out.resize(out.size() - 4);
+  }
+
+  return out;
+}
+
+std::optional<std::string> NameMap::package_for_find(std::string_view cmake_name) const {
+  const auto it = by_find.find(ascii_lower(cmake_name));
+  if (it == by_find.end()) {
+    return std::nullopt;
+  }
+  return it->second;
+}
+
+std::optional<std::string> NameMap::package_for_url(std::string_view url) const {
+  const auto it = by_url.find(normalize_url(url));
+  if (it == by_url.end()) {
+    return std::nullopt;
+  }
+  return it->second;
+}
+
+Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>& roots) {
+  NameMap map;
+  std::map<std::string, std::string> index_by_url;
+
+  for (const IndexEntry& entry : index.entries) {
+    if (!entry.name.empty()) {
+      map.by_find.insert_or_assign(ascii_lower(entry.name), entry.name);
+    }
+    for (const std::string& find_name : entry.settings.find) {
+      if (!find_name.empty()) {
+        map.by_find.insert_or_assign(ascii_lower(find_name), entry.name);
+      }
+    }
+    const auto add_index_url = [&](std::string_view url) {
+      if (url.empty()) {
+        return;
+      }
+      const std::string key = normalize_url(url);
+      map.by_url.insert_or_assign(key, entry.name);
+      index_by_url.insert_or_assign(key, entry.name);
+    };
+    add_index_url(entry.source.url);
+    for (const std::string& repo : entry.repositories) {
+      add_index_url(repo);
+    }
+  }
+
+  // Track which root index claimed each lower-cased CMake package name so that a dependency
+  // naming itself in `find` (such as `zlib` with `find = ["ZLIB"]`) never conflicts with itself,
+  // while two distinct root dependencies always do.
+  std::map<std::string, std::size_t> root_find_owner;
+
+  for (std::size_t i = 0; i < roots.size(); ++i) {
+    const NameSource& root = roots[i];
+
+    const auto claim_root_find = [&](std::string_view cmake_name) -> Result<void> {
+      if (cmake_name.empty()) {
+        return {};
+      }
+      const std::string key = ascii_lower(cmake_name);
+      const auto [it, inserted] = root_find_owner.emplace(key, i);
+      if (!inserted && it->second != i) {
+        return fail("dependencies " + ticked(roots[it->second].name) + " and " +
+                        ticked(root.name) + " both claim CMake package name " + ticked(cmake_name),
+                    {}, exit_usage);
+      }
+      map.by_find.insert_or_assign(key, root.name);
+      return {};
+    };
+
+    if (auto ok = claim_root_find(root.name); !ok) {
+      return std::unexpected(ok.error());
+    }
+    for (const std::string& find_name : root.find) {
+      if (auto ok = claim_root_find(find_name); !ok) {
+        return std::unexpected(ok.error());
+      }
+    }
+
+    for (const std::string& url : root.urls) {
+      if (url.empty()) {
+        continue;
+      }
+      const std::string key = normalize_url(url);
+      if (const auto it = index_by_url.find(key);
+          it != index_by_url.end() && it->second != root.name) {
+        return fail("dependency " + ticked(root.name) + " uses a URL that belongs to index "
+                    "package " +
+                        ticked(it->second),
+                    "declare it under the name " + ticked(it->second) + " instead of " +
+                        ticked(root.name),
+                    exit_usage);
+      }
+      map.by_url.insert_or_assign(key, root.name);
+    }
+  }
+
+  return map;
+}
+
+} // namespace mud

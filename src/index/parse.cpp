@@ -1,0 +1,613 @@
+// Parses and validates one built-in library index file. Rules: docs/contracts/index.md.
+#include "index/index.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <expected>
+#include <initializer_list>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "tomlplusplus/toml.hpp"
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+using Keys = std::initializer_list<std::string_view>;
+using Region = toml::source_region;
+
+bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
+bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool is_alpha(char c) { return is_lower(c) || is_upper(c); }
+bool is_alnum(char c) { return is_alpha(c) || is_digit(c); }
+bool is_hex(char c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+
+std::string ascii_lower(std::string_view text) {
+  std::string lower(text);
+  for (char& c : lower) {
+    if (is_upper(c)) {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return lower;
+}
+
+template <class Pred>
+bool all_of(std::string_view text, Pred pred) {
+  return std::all_of(text.begin(), text.end(), pred);
+}
+
+bool is_hex_string(std::string_view text, std::size_t length) {
+  return text.size() == length && all_of(text, is_hex);
+}
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string one_line(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::vector<std::string_view> split(std::string_view text, char separator) {
+  std::vector<std::string_view> parts;
+  while (true) {
+    const std::size_t end = text.find(separator);
+    parts.push_back(text.substr(0, end));
+    if (end == std::string_view::npos) {
+      return parts;
+    }
+    text.remove_prefix(end + 1);
+  }
+}
+
+std::string_view file_basename(std::string_view path) {
+  const std::size_t sep = path.find_last_of("/\\");
+  return sep == std::string_view::npos ? path : path.substr(sep + 1);
+}
+
+// ^[A-Za-z_][A-Za-z0-9_.-]*$
+bool valid_option_name(std::string_view name) {
+  const auto allowed = [](char c) { return is_alnum(c) || c == '_' || c == '.' || c == '-'; };
+  return !name.empty() && (is_alpha(name[0]) || name[0] == '_') && all_of(name, allowed);
+}
+
+// Options set by mud on every dependency configure (interception.md, "Configure command for a
+// dependency").
+bool is_reserved_option(std::string_view name) {
+  constexpr std::string_view reserved[] = {
+      "CMAKE_INSTALL_PREFIX",
+      "CMAKE_TOOLCHAIN_FILE",
+      "CMAKE_BUILD_TYPE",
+      "CMAKE_PREFIX_PATH",
+      "CMAKE_PROJECT_TOP_LEVEL_INCLUDES",
+      "CMAKE_MAKE_PROGRAM",
+      names::hook_dir_variable,
+  };
+  for (const std::string_view item : reserved) {
+    if (name == item) {
+      return true;
+    }
+  }
+  return name.starts_with("FETCHCONTENT_SOURCE_DIR_");
+}
+
+// Checks `subdir` and removes redundant `.` and empty segments. Returns what is wrong, or empty.
+std::string normalize_subdir(std::string& path) {
+  if (path.empty()) {
+    return {};
+  }
+  if (path.find("$<") != std::string::npos) {
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  if (path.find('\\') != std::string::npos) {
+    return "must use `/` as the separator";
+  }
+  const bool drive = path.size() >= 2 && path[1] == ':';
+  if (path[0] == '/' || drive) {
+    return "must be relative to the source root";
+  }
+  std::vector<std::string_view> kept;
+  for (const std::string_view segment : split(path, '/')) {
+    if (segment.empty() || segment == ".") {
+      continue;
+    }
+    if (segment == "..") {
+      return "must not contain `..`";
+    }
+    kept.push_back(segment);
+  }
+  std::string normal;
+  for (const std::string_view segment : kept) {
+    if (!normal.empty()) {
+      normal += '/';
+    }
+    normal += segment;
+  }
+  path = std::move(normal);
+  return {};
+}
+
+std::size_t edit_distance(std::string_view a, std::string_view b) {
+  std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
+  for (std::size_t i = 0; i <= a.size(); ++i) {
+    cost[i][0] = i;
+  }
+  for (std::size_t j = 0; j <= b.size(); ++j) {
+    cost[0][j] = j;
+  }
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t replace = cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+      cost[i][j] = std::min({cost[i - 1][j] + 1, cost[i][j - 1] + 1, replace});
+    }
+  }
+  return cost[a.size()][b.size()];
+}
+
+std::string_view closest(std::string_view key, Keys known) {
+  std::string_view best;
+  std::size_t best_distance = 3;
+  for (const std::string_view candidate : known) {
+    const std::size_t distance = edit_distance(key, candidate);
+    if (distance < best_distance) {
+      best = candidate;
+      best_distance = distance;
+    }
+  }
+  return best;
+}
+
+std::string_view describe(const toml::node& node) {
+  switch (node.type()) {
+    case toml::node_type::string:
+      return "a string";
+    case toml::node_type::integer:
+      return "an integer";
+    case toml::node_type::floating_point:
+      return "a float";
+    case toml::node_type::boolean:
+      return "a boolean";
+    case toml::node_type::array:
+      return "an array";
+    case toml::node_type::table:
+      return "a table";
+    default:
+      return "a date or time";
+  }
+}
+
+struct Context {
+  std::string_view file;
+  std::optional<Error> error;
+
+  void fail(const Region& at, std::string message, std::string help = {}) {
+    if (error) {
+      return;
+    }
+    std::string where(file);
+    if (at.begin.line > 0) {
+      where += ":" + std::to_string(at.begin.line);
+    }
+    error = Error{where + ": " + std::move(message), std::move(help), exit_failure};
+  }
+};
+
+struct Section {
+  Context& ctx;
+  const toml::table& table;
+  std::string path; // empty at the top level, e.g. "options" or "vendor.imgui"
+
+  std::string name_of(std::string_view key) const {
+    return ticked(path.empty() ? one_line(key) : path + "." + one_line(key));
+  }
+
+  bool has(std::string_view key) const { return table.contains(key); }
+  const Region& at(std::string_view key) const { return table.get(key)->source(); }
+
+  void wrong_type(std::string_view key, const toml::node& node, std::string_view expected,
+                  std::string help = {}) const {
+    ctx.fail(node.source(),
+             name_of(key) + " must be " + std::string(expected) + ", found " +
+                 std::string(describe(node)),
+             std::move(help));
+  }
+
+  void check_keys(Keys known, bool top_level = false) const {
+    const auto contains = [](Keys keys, std::string_view key) {
+      return std::find(keys.begin(), keys.end(), key) != keys.end();
+    };
+    for (auto&& [key, value] : table) {
+      (void)value;
+      const std::string_view name = key.str();
+      if (contains(known, name)) {
+        continue;
+      }
+      std::string help;
+      if (top_level && name == "cpp") {
+        help = "`cpp` belongs to a manifest entry, not an index file";
+      } else if (const std::string_view guess = closest(name, known); !guess.empty()) {
+        help = "did you mean " + ticked(guess) + "?";
+      }
+      ctx.fail(key.source(), "unknown key " + name_of(name), std::move(help));
+      return;
+    }
+  }
+
+  void require(std::string_view key) const {
+    if (!has(key)) {
+      ctx.fail(table.source(), "missing required key " + name_of(key));
+    }
+  }
+
+  std::optional<std::string> string(std::string_view key) const {
+    const toml::node* node = table.get(key);
+    if (!node) {
+      return std::nullopt;
+    }
+    if (const auto* typed = node->as_string()) {
+      return typed->get();
+    }
+    wrong_type(key, *node, "a string");
+    return std::nullopt;
+  }
+
+  std::optional<std::string> text(std::string_view key) const {
+    auto found = string(key);
+    if (found && found->empty()) {
+      ctx.fail(at(key), name_of(key) + " must not be empty");
+      return std::nullopt;
+    }
+    return found;
+  }
+
+  template <class Each>
+  std::vector<std::string> strings(std::string_view key, Each each) const {
+    const toml::node* node = table.get(key);
+    if (!node) {
+      return {};
+    }
+    const toml::array* array = node->as_array();
+    if (!array) {
+      wrong_type(key, *node, "an array of strings");
+      return {};
+    }
+    std::vector<std::string> out;
+    for (const toml::node& element : *array) {
+      const auto* item = element.as_string();
+      if (!item) {
+        wrong_type(key, element, "an array of strings");
+        return {};
+      }
+      out.push_back(item->get());
+      each(element.source(), out.back());
+    }
+    return out;
+  }
+
+  std::optional<Section> child(std::string_view key) const {
+    const toml::node* node = table.get(key);
+    if (!node) {
+      return std::nullopt;
+    }
+    const toml::table* found = node->as_table();
+    if (!found) {
+      wrong_type(key, *node, "a table");
+      return std::nullopt;
+    }
+    std::string child_path = path.empty() ? one_line(key) : path + "." + one_line(key);
+    return Section{ctx, *found, std::move(child_path)};
+  }
+
+  // Reads a table of CMake variable values (string, bool -> ON/OFF, int -> decimal digits).
+  std::map<std::string, std::string> cmake_variables(std::string_view key,
+                                                     bool check_reserved) const {
+    std::map<std::string, std::string> out;
+    const auto entries = child(key);
+    if (!entries) {
+      return out;
+    }
+    for (auto&& [name, value] : entries->table) {
+      const std::string_view var_name = name.str();
+      if (!valid_option_name(var_name)) {
+        ctx.fail(name.source(),
+                 "invalid variable name " + ticked(one_line(var_name)) + " in " + name_of(key),
+                 "a variable name starts with a letter or `_` and continues with letters, digits, "
+                 "`_`, `.` or `-`");
+        continue;
+      }
+      if (check_reserved && is_reserved_option(var_name)) {
+        ctx.fail(name.source(), entries->name_of(var_name) + " is reserved by " +
+                                    std::string(names::tool) + " and cannot be set");
+        continue;
+      }
+      if (const auto* text_value = value.as_string()) {
+        out.emplace(var_name, text_value->get());
+      } else if (const auto* flag = value.as_boolean()) {
+        out.emplace(var_name, flag->get() ? "ON" : "OFF");
+      } else if (const auto* number = value.as_integer()) {
+        out.emplace(var_name, std::to_string(number->get()));
+      } else {
+        entries->wrong_type(var_name, value, "a string, a boolean or an integer");
+      }
+    }
+    return out;
+  }
+
+  Pin read_pin(bool allow_tag) const {
+    Pin pin;
+    const bool has_git = has("git");
+    const bool has_url = has("url");
+    if (has_git && has_url) {
+      const std::string subject = path.empty() ? std::string() : ticked(path) + " ";
+      ctx.fail(table.source(), subject + "cannot set both `git` and `url`");
+      return pin;
+    }
+    if (!has_git && !has_url) {
+      const std::string subject = path.empty() ? std::string() : ticked(path) + " ";
+      ctx.fail(table.source(), subject + "must set either `git` or `url`");
+      return pin;
+    }
+
+    if (has_git) {
+      pin.kind = Pin::Kind::git;
+      if (auto git = text("git")) {
+        pin.url = std::move(*git);
+      }
+      if (has("sha256")) {
+        ctx.fail(at("sha256"), name_of("sha256") + " requires a `url` source");
+      }
+      require("rev");
+      if (auto rev = string("rev")) {
+        if (!is_hex_string(*rev, 40)) {
+          ctx.fail(at("rev"), name_of("rev") + " must be 40 hexadecimal characters, found " +
+                                  ticked(one_line(*rev)));
+        } else {
+          pin.commit = ascii_lower(*rev);
+        }
+      }
+      if (allow_tag) {
+        if (auto tag = text("tag")) {
+          pin.ref_kind = "tag";
+          pin.ref = std::move(*tag);
+        }
+      }
+    } else {
+      pin.kind = Pin::Kind::url;
+      if (auto url = text("url")) {
+        pin.url = std::move(*url);
+      }
+      if (has("rev")) {
+        ctx.fail(at("rev"), name_of("rev") + " requires a `git` source");
+      }
+      if (allow_tag && has("tag")) {
+        ctx.fail(at("tag"), name_of("tag") + " requires a `git` source");
+      }
+      require("sha256");
+      if (auto hash = string("sha256")) {
+        if (!is_hex_string(*hash, 64)) {
+          ctx.fail(at("sha256"), name_of("sha256") + " must be 64 hexadecimal characters, found " +
+                                     ticked(one_line(*hash)));
+        } else {
+          pin.sha256 = ascii_lower(*hash);
+        }
+      }
+    }
+    return pin;
+  }
+};
+
+std::map<std::string, std::string> read_aliases(const Section& top) {
+  std::map<std::string, std::string> out;
+  const auto aliases = top.child("aliases");
+  if (!aliases) {
+    return out;
+  }
+  for (auto&& [key, value] : aliases->table) {
+    const std::string_view alias = key.str();
+    if (alias.empty()) {
+      top.ctx.fail(key.source(), "empty alias name in `aliases`");
+      continue;
+    }
+    if (alias.find("$<") != std::string_view::npos) {
+      top.ctx.fail(key.source(), aliases->name_of(alias) +
+                                     " contains `$<`, which CMake would read as a generator "
+                                     "expression");
+      continue;
+    }
+    const auto* target = value.as_string();
+    if (!target) {
+      aliases->wrong_type(alias, value, "a string");
+      continue;
+    }
+    if (target->get().empty()) {
+      top.ctx.fail(value.source(), aliases->name_of(alias) + " must not be empty");
+      continue;
+    }
+    if (target->get().find("$<") != std::string::npos) {
+      top.ctx.fail(value.source(), aliases->name_of(alias) +
+                                       " contains `$<`, which CMake would read as a generator "
+                                       "expression: " +
+                                       ticked(one_line(target->get())));
+      continue;
+    }
+    out.emplace(alias, target->get());
+  }
+  return out;
+}
+
+std::map<std::string, Pin> read_vendor(const Section& top) {
+  std::map<std::string, Pin> out;
+  const auto vendor = top.child("vendor");
+  if (!vendor) {
+    return out;
+  }
+  for (auto&& [key, value] : vendor->table) {
+    const std::string_view req_name = key.str();
+    if (!is_package_name(req_name)) {
+      top.ctx.fail(key.source(),
+                   "invalid vendor request name " + ticked(one_line(req_name)) + " in `vendor`",
+                   "a vendor request name must be lower case and match ^[a-z0-9][a-z0-9_.+-]*$");
+      continue;
+    }
+    const auto* req_table = value.as_table();
+    if (!req_table) {
+      vendor->wrong_type(req_name, value, "a table");
+      continue;
+    }
+    const Section req{top.ctx, *req_table, "vendor." + std::string(req_name)};
+    req.check_keys({"git", "rev", "url", "sha256"});
+    out.emplace(req_name, req.read_pin(/*allow_tag=*/false));
+  }
+  return out;
+}
+
+IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name) {
+  const Section top{ctx, root, ""};
+  top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
+                  "module-only", "options", "targets", "subdir", "aliases", "find-variables",
+                  "vendor"},
+                 /*top_level=*/true);
+
+  IndexEntry entry;
+
+  // Identity: `name` and `version`.
+  top.require("name");
+  if (auto name = top.string("name")) {
+    if (!is_package_name(*name)) {
+      ctx.fail(top.at("name"), "`name` is not a valid package name: " + ticked(one_line(*name)),
+               "a package name starts with a lower-case letter or digit and continues with "
+               "lower-case letters, digits, `_`, `.`, `+` or `-`");
+    } else {
+      const std::string_view base = file_basename(file_name);
+      if (base != *name + ".toml") {
+        ctx.fail(top.at("name"),
+                 "`name` " + ticked(*name) + " does not match file name " + ticked(base));
+      } else {
+        entry.name = std::move(*name);
+      }
+    }
+  }
+
+  top.require("version");
+  if (auto version = top.string("version")) {
+    if (!is_version(*version)) {
+      ctx.fail(top.at("version"), "`version` is not a valid version: " + ticked(one_line(*version)),
+               "write one to four numbers separated by dots, such as 1.6.59");
+    } else {
+      entry.version = std::move(*version);
+    }
+  }
+
+  // Source: `git` (+ `rev`, optional `tag`) or `url` (+ `sha256`).
+  entry.source = top.read_pin(/*allow_tag=*/true);
+
+  // Additional repository or archive URLs.
+  entry.repositories = top.strings("repositories", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, "`repositories` must not contain an empty URL");
+    }
+  });
+
+  // Settings.
+  entry.settings.find = top.strings("find", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, "`find` must not contain an empty name");
+    }
+  });
+
+  entry.settings.module_only =
+      top.strings("module-only", [&](const Region& where, std::string& item) {
+        if (item.empty()) {
+          ctx.fail(where, "`module-only` must not contain an empty name");
+          return;
+        }
+        const std::string lower = ascii_lower(item);
+        bool known = !entry.name.empty() && lower == ascii_lower(entry.name);
+        if (!known) {
+          for (const std::string& find_name : entry.settings.find) {
+            if (lower == ascii_lower(find_name)) {
+              known = true;
+              break;
+            }
+          }
+        }
+        if (!known) {
+          ctx.fail(where, "`module-only` entry " + ticked(one_line(item)) +
+                              " must be the package name or listed in `find`");
+        }
+      });
+
+  entry.settings.options = top.cmake_variables("options", /*check_reserved=*/true);
+
+  entry.settings.targets = top.strings("targets", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, "`targets` must not contain an empty name");
+    } else if (item.find("$<") != std::string::npos) {
+      ctx.fail(where, "`targets` contains `$<`, which CMake would read as a generator "
+                      "expression: " +
+                          ticked(one_line(item)));
+    }
+  });
+
+  if (auto subdir = top.string("subdir")) {
+    const std::string original = *subdir;
+    if (const std::string problem = normalize_subdir(*subdir); !problem.empty()) {
+      ctx.fail(top.at("subdir"), "`subdir` " + problem + ": " + ticked(one_line(original)));
+    } else {
+      entry.settings.subdir = std::move(*subdir);
+    }
+  }
+
+  entry.settings.aliases = read_aliases(top);
+  entry.settings.find_variables = top.cmake_variables("find-variables", /*check_reserved=*/false);
+  entry.settings.vendor = read_vendor(top);
+
+  return entry;
+}
+
+} // namespace
+
+Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name) {
+  try {
+    const toml::table root = toml::parse(toml_text);
+    Context ctx{file_name, std::nullopt};
+    IndexEntry entry = read_entry(ctx, root, file_name);
+    if (ctx.error) {
+      return std::unexpected(*ctx.error);
+    }
+    return entry;
+  } catch (const toml::parse_error& error) {
+    std::string what(error.description());
+    std::replace(what.begin(), what.end(), '\n', ' ');
+    if (!what.empty() && what[0] == 'E') {
+      what[0] = 'e';
+    }
+    Context ctx{file_name, std::nullopt};
+    ctx.fail(error.source(), "invalid TOML: " + what);
+    return std::unexpected(*ctx.error);
+  } catch (const std::exception& error) {
+    Context ctx{file_name, std::nullopt};
+    ctx.fail(Region{}, std::string("invalid TOML: ") + one_line(error.what()));
+    return std::unexpected(*ctx.error);
+  }
+}
+
+} // namespace mud
