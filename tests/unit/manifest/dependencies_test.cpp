@@ -12,7 +12,9 @@ using namespace manifest_test;
 namespace {
 
 // A manifest with one entry on line 5 of [dependencies].
-std::string with_dep(const std::string& entry) { return package + "[dependencies]\n" + entry + "\n"; }
+std::string with_dep(const std::string& entry) {
+  return package + "[dependencies]\n" + entry + "\n";
+}
 
 mud::Dependency dep(const std::string& entry) {
   const mud::Manifest m = parse_ok(with_dep(entry));
@@ -76,7 +78,8 @@ TEST_CASE("manifest: a path dependency may leave the project") {
   REQUIRE(std::holds_alternative<mud::PathSource>(d.source));
   CHECK(std::get<mud::PathSource>(d.source).path == "../local");
 
-  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "/opt/libs/a" })").source).path == "/opt/libs/a");
+  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "/opt/libs/a" })").source).path ==
+        "/opt/libs/a");
   CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "C:/libs/a" })").source).path == "C:/libs/a");
   CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "vendor/a" })").source).path == "vendor/a");
   // Stored as written.
@@ -115,7 +118,8 @@ TEST_CASE("manifest: tag, rev, branch and sha256 need the matching source") {
 }
 
 TEST_CASE("manifest: source values must not be empty") {
-  CHECK(message(with_dep(R"(a = { git = "" })")) == "mud.toml:5: `dependencies.a.git` must not be empty");
+  CHECK(message(with_dep(R"(a = { git = "" })")) ==
+        "mud.toml:5: `dependencies.a.git` must not be empty");
   CHECK(message(with_dep(R"(a = { git = "u", tag = "" })")) ==
         "mud.toml:5: `dependencies.a.tag` must not be empty");
   CHECK(message(with_dep(R"(a = { git = "u", rev = "" })")) ==
@@ -126,15 +130,18 @@ TEST_CASE("manifest: source values must not be empty") {
         "mud.toml:5: `dependencies.a.url` must not be empty");
   CHECK(message(with_dep(R"(a = { url = "u", sha256 = "" })")) ==
         "mud.toml:5: `dependencies.a.sha256` must not be empty");
-  CHECK(message(with_dep(R"(a = { path = "" })")) == "mud.toml:5: `dependencies.a.path` must not be empty");
+  CHECK(message(with_dep(R"(a = { path = "" })")) ==
+        "mud.toml:5: `dependencies.a.path` must not be empty");
 }
 
 TEST_CASE("manifest: options, targets and cpp are valid with any source") {
-  for (const char* source : {R"(git = "u", tag = "1")", R"(url = "u", sha256 = "s")", R"(path = "../p")"}) {
+  for (const char* source :
+       {R"(git = "u", tag = "1")", R"(url = "u", sha256 = "s")", R"(path = "../p")"}) {
     CAPTURE(source);
-    const mud::Dependency d = dep(std::string("fmt = { ") + source +
-                                  R"(, options = { FMT_DOC = false, FMT_MODE = "fast", FMT_LEVEL = 3 })"
-                                  R"(, targets = ["fmt::fmt", "fmt::fmt-header-only"], cpp = 17 })");
+    const mud::Dependency d =
+        dep(std::string("fmt = { ") + source +
+            R"(, options = { FMT_DOC = false, FMT_MODE = "fast", FMT_LEVEL = 3 })"
+            R"(, targets = ["fmt::fmt", "fmt::fmt-header-only"], cpp = 17 })");
     REQUIRE(d.options.size() == 3);
     CHECK(d.options.at("FMT_DOC") == mud::OptionValue(false));
     CHECK(d.options.at("FMT_MODE") == mud::OptionValue(std::string("fast")));
@@ -145,9 +152,10 @@ TEST_CASE("manifest: options, targets and cpp are valid with any source") {
 }
 
 TEST_CASE("manifest: options, targets and cpp errors") {
-  CHECK(message(with_dep(R"(a = { path = "p", options = { RATIO = 0.5 } })")) ==
-        "mud.toml:5: `dependencies.a.options.RATIO` must be a string, a boolean or an integer, found "
-        "a float");
+  CHECK(
+      message(with_dep(R"(a = { path = "p", options = { RATIO = 0.5 } })")) ==
+      "mud.toml:5: `dependencies.a.options.RATIO` must be a string, a boolean or an integer, found "
+      "a float");
   CHECK(message(with_dep(R"(a = { path = "p", options = ["X=1"] })")) ==
         "mud.toml:5: `dependencies.a.options` must be a table, found an array");
   CHECK(message(with_dep(R"(a = { path = "p", targets = "a::a" })")) ==
@@ -163,7 +171,8 @@ TEST_CASE("manifest: options, targets and cpp errors") {
 }
 
 TEST_CASE("manifest: dependency type errors") {
-  CHECK(message(with_dep("fmt = 11")) == "mud.toml:5: `dependencies.fmt` must be a table, found an integer");
+  CHECK(message(with_dep("fmt = 11")) ==
+        "mud.toml:5: `dependencies.fmt` must be a table, found an integer");
   CHECK(message(with_dep("fmt = true")) ==
         "mud.toml:5: `dependencies.fmt` must be a table, found a boolean");
   CHECK(message(with_dep(R"(fmt = ["https://example.com/fmt"])")) ==
@@ -189,7 +198,8 @@ TEST_CASE("manifest: dependency name pattern") {
   }
   for (const char* name : {"", "Fmt", "fMT", "_x", ".x", "-x", "+x", "a b", "a/b", "a:b"}) {
     CAPTURE(name);
-    const mud::Error error = parse_error(with_dep(std::string("\"") + name + "\" = { path = \"p\" }"));
+    const mud::Error error =
+        parse_error(with_dep(std::string("\"") + name + "\" = { path = \"p\" }"));
     CHECK(error.message ==
           std::string("mud.toml:5: invalid dependency name `") + name + "` in [dependencies]");
     CHECK(has(error.help, "lower-case letter or a digit"));
@@ -214,7 +224,8 @@ TEST_CASE("manifest: unknown dependency keys are errors, with a suggestion when 
 
 TEST_CASE("manifest: reserved dependency forms are rejected as not supported yet") {
   mud::Error error = parse_error(with_dep(R"(sdl3 = "3.2")"));
-  CHECK(error.message == "mud.toml:5: registry dependencies are not supported yet: `dependencies.sdl3`");
+  CHECK(error.message ==
+        "mud.toml:5: registry dependencies are not supported yet: `dependencies.sdl3`");
   CHECK(has(error.help, "git"));
 
   CHECK(message(package + "[dev-dependencies]\ncatch2 = \"3\"\n") ==

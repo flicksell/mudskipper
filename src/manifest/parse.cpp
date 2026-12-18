@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <initializer_list>
+#include <span>
 #include <utility>
 
 #include "tomlplusplus/toml.hpp"
@@ -14,8 +15,8 @@ namespace {
 using Keys = std::initializer_list<std::string_view>;
 using Region = toml::source_region;
 
-constexpr std::initializer_list<int> cpp_standards = {11, 14, 17, 20, 23, 26};
-constexpr std::initializer_list<int> c_standards = {99, 11, 17, 23};
+constexpr int cpp_standards[] = {11, 14, 17, 20, 23, 26};
+constexpr int c_standards[] = {99, 11, 17, 23};
 
 bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -139,13 +140,20 @@ std::string_view closest(std::string_view key, Keys candidates) {
 
 std::string_view describe(const toml::node& node) {
   switch (node.type()) {
-    case toml::node_type::string: return "a string";
-    case toml::node_type::integer: return "an integer";
-    case toml::node_type::floating_point: return "a float";
-    case toml::node_type::boolean: return "a boolean";
-    case toml::node_type::array: return "an array";
-    case toml::node_type::table: return "a table";
-    default: return "a date or time";
+    case toml::node_type::string:
+      return "a string";
+    case toml::node_type::integer:
+      return "an integer";
+    case toml::node_type::floating_point:
+      return "a float";
+    case toml::node_type::boolean:
+      return "a boolean";
+    case toml::node_type::array:
+      return "an array";
+    case toml::node_type::table:
+      return "a table";
+    default:
+      return "a date or time";
   }
 }
 
@@ -226,9 +234,7 @@ struct Section {
   std::optional<std::string> string(std::string_view key) const {
     return value<std::string>(key, "a string");
   }
-  std::optional<bool> boolean(std::string_view key) const {
-    return value<bool>(key, "a boolean");
-  }
+  std::optional<bool> boolean(std::string_view key) const { return value<bool>(key, "a boolean"); }
 
   // A string that must say something.
   std::optional<std::string> text(std::string_view key) const {
@@ -252,7 +258,7 @@ struct Section {
   }
 
   // A language standard: an integer out of a fixed list.
-  std::optional<int> standard(std::string_view key, std::initializer_list<int> allowed) const {
+  std::optional<int> standard(std::string_view key, std::span<const int> allowed) const {
     const auto found = value<std::int64_t>(key, "an integer");
     if (!found) return std::nullopt;
     std::string list;
@@ -260,7 +266,8 @@ struct Section {
       if (*found == candidate) return candidate;
       list += (list.empty() ? "" : ", ") + std::to_string(candidate);
     }
-    ctx.fail(at(key), name_of(key) + " must be one of " + list + ", found " + std::to_string(*found));
+    ctx.fail(at(key),
+             name_of(key) + " must be one of " + list + ", found " + std::to_string(*found));
     return std::nullopt;
   }
 
@@ -283,7 +290,8 @@ struct Section {
     const std::string original = path_text;
     const std::string problem = normalize_path(path_text);
     if (problem.empty()) return;
-    ctx.fail(where, name_of(key) + " " + problem + (original.empty() ? "" : ": " + ticked(original)));
+    ctx.fail(where,
+             name_of(key) + " " + problem + (original.empty() ? "" : ": " + ticked(original)));
   }
 
   std::optional<std::string> file_path(std::string_view key) const {
@@ -318,7 +326,8 @@ struct Section {
     return strings(key, [](const Region&, std::string&) {});
   }
   std::optional<std::vector<std::string>> paths(std::string_view key) const {
-    return strings(key, [&](const Region& where, std::string& item) { check_path(key, where, item); });
+    return strings(key,
+                   [&](const Region& where, std::string& item) { check_path(key, where, item); });
   }
   std::vector<std::string> defines(std::string_view key) const {
     auto found = strings(key, [&](const Region& where, std::string& item) {
@@ -391,7 +400,8 @@ void read_build(const Section& build, Manifest& manifest) {
   build.check_keys({"defines", "warnings", "warnings-as-errors"});
   manifest.defines = build.defines("defines");
   const auto warnings = build.choice<Warnings>(
-      "warnings", {{"none", Warnings::none}, {"default", Warnings::standard}, {"all", Warnings::all}});
+      "warnings",
+      {{"none", Warnings::none}, {"default", Warnings::standard}, {"all", Warnings::all}});
   if (warnings) manifest.warnings = *warnings;
   if (auto strict = build.boolean("warnings-as-errors")) manifest.warnings_as_errors = *strict;
 }
@@ -453,8 +463,9 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   const auto found = parent.child(dep.name);
   if (!found) return dep;
   const Section& spec = *found;
-  spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "path", "options", "targets", "cpp"},
-                  {"features", "default-features"});
+  spec.check_keys(
+      {"git", "tag", "rev", "branch", "url", "sha256", "path", "options", "targets", "cpp"},
+      {"features", "default-features"});
 
   const auto git = spec.text("git");
   const auto url = spec.text("url");
@@ -480,7 +491,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   }
   if (url) {
     if (!spec.has("sha256")) {
-      ctx.fail(value.source(), parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");
+      ctx.fail(value.source(),
+               parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");
     }
     dep.source = UrlSource{*url, spec.text("sha256").value_or("")};
   } else if (spec.has("sha256")) {
@@ -489,7 +501,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   if (path) {
     // A path dependency may be absolute or outside the project, but still uses '/'.
     if (path->find('\\') != std::string::npos) {
-      ctx.fail(spec.at("path"), spec.name_of("path") + " must use `/` as the separator: " + ticked(*path));
+      ctx.fail(spec.at("path"),
+               spec.name_of("path") + " must use `/` as the separator: " + ticked(*path));
     }
     dep.source = PathSource{*path};
   }
@@ -518,8 +531,9 @@ std::vector<Dependency> read_dependencies(const Section& top, std::string_view k
 
 Manifest read_manifest(Context& ctx, const toml::table& root) {
   const Section top{ctx, root, "", ""};
-  top.check_keys({"package", "build", "lib", "bin", "test", "dependencies", "dev-dependencies", "cmake"},
-                 {"profile", "overrides"});
+  top.check_keys(
+      {"package", "build", "lib", "bin", "test", "dependencies", "dev-dependencies", "cmake"},
+      {"profile", "overrides"});
 
   Manifest manifest;
   if (!top.has("package")) ctx.fail(Region{}, "missing required table [package]");
@@ -534,9 +548,10 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
   if (const auto dev = top.child("dev-dependencies")) {
     for (const Dependency& dep : manifest.dependencies) {
       if (!dev->has(dep.name)) continue;
-      ctx.fail(dev->at(dep.name),
-               "dependency " + ticked(dep.name) + " is in both [dependencies] and [dev-dependencies]",
-               "keep it in [dependencies] only: tests link those too");
+      ctx.fail(
+          dev->at(dep.name),
+          "dependency " + ticked(dep.name) + " is in both [dependencies] and [dev-dependencies]",
+          "keep it in [dependencies] only: tests link those too");
     }
   }
 

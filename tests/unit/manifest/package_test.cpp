@@ -73,7 +73,8 @@ TEST_CASE("manifest: package name pattern") {
   }
   CHECK(parse_ok(with_name(std::string(64, 'a'))).name.size() == 64);
 
-  for (const char* name : {"", "Game", "gAme", "1game", "-x", "_x", "my game", "a.b", "a+b", "gäme"}) {
+  for (const char* name :
+       {"", "Game", "gAme", "1game", "-x", "_x", "my game", "a.b", "a+b", "gäme"}) {
     CAPTURE(name);
     const mud::Error error = parse_error(with_name(name));
     CHECK(has(error.message, "mud.toml:2: `package.name` is not a valid name"));
@@ -88,9 +89,9 @@ TEST_CASE("manifest: version pattern") {
     CAPTURE(version);
     CHECK(parse_ok(with_version(version)).version == version);
   }
-  for (const char* version : {"", "1", "1.2", "1.2.3.4", "v1.2.3", "1.2.x", "1..3", ".1.2", "01.2.3",
-                              "1.02.3", "1.2.3-", "1.2.3-a..b", "1.2.3-a_b", "1.2.3+build", " 1.2.3",
-                              "1.2.3 ", "-1.2.3"}) {
+  for (const char* version :
+       {"", "1", "1.2", "1.2.3.4", "v1.2.3", "1.2.x", "1..3", ".1.2", "01.2.3", "1.02.3", "1.2.3-",
+        "1.2.3-a..b", "1.2.3-a_b", "1.2.3+build", " 1.2.3", "1.2.3 ", "-1.2.3"}) {
     CAPTURE(version);
     const mud::Error error = parse_error(with_version(version));
     CHECK(has(error.message, "mud.toml:3: `package.version` is not a valid version"));
@@ -154,7 +155,8 @@ TEST_CASE("manifest: a table of the wrong shape is a type error") {
   CHECK(message("package = \"game\"\n") == "mud.toml:1: `package` must be a table, found a string");
   CHECK(message("[[package]]\nname = \"game\"\n") ==
         "mud.toml:1: `package` must be a table, found an array");
-  CHECK(message("build = 3\n" + package) == "mud.toml:1: `build` must be a table, found an integer");
+  CHECK(message("build = 3\n" + package) ==
+        "mud.toml:1: `build` must be a table, found an integer");
   CHECK(message(package + "[[lib]]\n") == "mud.toml:4: `lib` must be a table, found an array");
   CHECK(message("cmake = true\n" + package) ==
         "mud.toml:1: `cmake` must be a table, found a boolean");
@@ -235,7 +237,8 @@ TEST_CASE("manifest: invalid TOML is reported with its line") {
 }
 
 TEST_CASE("manifest: the file name given is the one in the message") {
-  auto result = mud::parse_manifest("[package]\nname = 1\nversion = \"0.1.0\"\n", "/work/game/mud.toml");
+  auto result =
+      mud::parse_manifest("[package]\nname = 1\nversion = \"0.1.0\"\n", "/work/game/mud.toml");
   REQUIRE_FALSE(result.has_value());
   CHECK(result.error().message ==
         "/work/game/mud.toml:2: `package.name` must be a string, found an integer");
@@ -265,7 +268,8 @@ warnings-as-errors = true
   CHECK(m.warnings == mud::Warnings::none);
   CHECK(m.warnings_as_errors);
 
-  CHECK(parse_ok(package + "[build]\nwarnings = \"default\"\n").warnings == mud::Warnings::standard);
+  CHECK(parse_ok(package + "[build]\nwarnings = \"default\"\n").warnings ==
+        mud::Warnings::standard);
   CHECK(parse_ok(package + "[build]\nwarnings = \"all\"\n").warnings == mud::Warnings::all);
   CHECK_FALSE(parse_ok(package + "[build]\nwarnings-as-errors = false\n").warnings_as_errors);
 
@@ -276,8 +280,9 @@ warnings-as-errors = true
 }
 
 TEST_CASE("manifest: [build] errors") {
-  CHECK(message(package + "[build]\nwarnings = \"loud\"\n") ==
-        "mud.toml:5: `build.warnings` must be one of \"none\", \"default\", \"all\", found \"loud\"");
+  CHECK(
+      message(package + "[build]\nwarnings = \"loud\"\n") ==
+      "mud.toml:5: `build.warnings` must be one of \"none\", \"default\", \"all\", found \"loud\"");
   CHECK(message(package + "[build]\nwarnings = 3\n") ==
         "mud.toml:5: `build.warnings` must be a string, found an integer");
   CHECK(message(package + "[build]\nwarnings-as-errors = \"yes\"\n") ==

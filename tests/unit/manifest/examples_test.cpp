@@ -122,7 +122,8 @@ TEST_CASE("manifest: the dependencies example parses once its reserved entry is 
   CHECK(std::get<mud::GitSource>(m.dependencies[3].source).branch == "main");
 
   CHECK(m.dependencies[4].name == "zlib");
-  CHECK(std::get<mud::UrlSource>(m.dependencies[4].source).url == "https://zlib.net/zlib-1.3.1.tar.gz");
+  CHECK(std::get<mud::UrlSource>(m.dependencies[4].source).url ==
+        "https://zlib.net/zlib-1.3.1.tar.gz");
   CHECK(std::get<mud::UrlSource>(m.dependencies[4].source).sha256 == "...");
 }
 

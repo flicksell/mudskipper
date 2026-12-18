@@ -206,7 +206,8 @@ TEST_CASE("manifest: [[bin]] and [[test]] names follow the package name pattern"
     CAPTURE(name);
     const std::string body = std::string("name = \"") + name + "\"\nmain = \"main.cpp\"\n";
     CHECK(has(message(package + "[[bin]]\n" + body), "mud.toml:5: `bin.name` is not a valid name"));
-    CHECK(has(message(package + "[[test]]\n" + body), "mud.toml:5: `test.name` is not a valid name"));
+    CHECK(
+        has(message(package + "[[test]]\n" + body), "mud.toml:5: `test.name` is not a valid name"));
   }
   CHECK(parse_ok(package + "[[bin]]\nname = \"my-tool_2\"\nmain = \"m.cpp\"\n").bins[0].name ==
         "my-tool_2");
@@ -253,15 +254,18 @@ script = "cmake/extra.cmake"
 }
 
 TEST_CASE("manifest: [cmake] errors") {
-  CHECK(message(package + "[cmake]\noptions = { RATIO = 1.5 }\n") ==
-        "mud.toml:5: `cmake.options.RATIO` must be a string, a boolean or an integer, found a float");
-  CHECK(message(package + "[cmake]\noptions = { LIST = [1] }\n") ==
-        "mud.toml:5: `cmake.options.LIST` must be a string, a boolean or an integer, found an array");
+  CHECK(
+      message(package + "[cmake]\noptions = { RATIO = 1.5 }\n") ==
+      "mud.toml:5: `cmake.options.RATIO` must be a string, a boolean or an integer, found a float");
+  CHECK(
+      message(package + "[cmake]\noptions = { LIST = [1] }\n") ==
+      "mud.toml:5: `cmake.options.LIST` must be a string, a boolean or an integer, found an array");
   CHECK(message(package + "[cmake]\noptions = [\"A=1\"]\n") ==
         "mud.toml:5: `cmake.options` must be a table, found an array");
   CHECK(message(package + "[cmake]\nscript = true\n") ==
         "mud.toml:5: `cmake.script` must be a string, found a boolean");
-  CHECK(message(package + "[cmake]\nscript = \"\"\n") == "mud.toml:5: `cmake.script` must not be empty");
+  CHECK(message(package + "[cmake]\nscript = \"\"\n") ==
+        "mud.toml:5: `cmake.script` must not be empty");
 }
 
 TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet") {
