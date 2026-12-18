@@ -188,7 +188,7 @@ Scan scan(std::string_view cmakelists) {
       const auto& args = command->args;
       const auto version = std::find(args.begin(), args.end(), "VERSION");
       if (version != args.end() && version + 1 != args.end()) {
-        const std::string& range = *(version + 1);
+        const std::string range = *(version + 1);
         result.min_version = range.substr(0, range.find("..."));
       }
     } else if (name == "set" && !result.has_project && !command->args.empty()) {

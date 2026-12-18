@@ -6,9 +6,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <cstdio>
 #include <cstdint>
-#include <optional>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string_view>
