@@ -1,0 +1,585 @@
+// Byte-preserving edits to mud.toml for `mud add` and `mud remove`.
+// Rules: docs/contracts/cli.md (`mud add` and `mud remove`).
+#include "manifest/manifest.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "spec/spec.hpp"
+#include "tomlplusplus/toml.hpp"
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool is_hex_digit(char c) {
+  return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+bool is_hex(std::string_view text, std::size_t length) {
+  return text.size() == length && std::all_of(text.begin(), text.end(), is_hex_digit);
+}
+bool is_bare_key_char(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c) || c == '_' || c == '-';
+}
+
+std::string ascii_lower(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return out;
+}
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string_view detect_newline(std::string_view text) {
+  const std::size_t lf = text.find('\n');
+  if (lf != std::string_view::npos && lf > 0 && text[lf - 1] == '\r') return "\r\n";
+  return "\n";
+}
+
+std::string quote_toml_string(std::string_view text) {
+  static constexpr char hex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(text.size() + 2);
+  out += '"';
+  for (const unsigned char c : text) {
+    switch (c) {
+      case '\\':
+        out += "\\\\";
+        break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\b':
+        out += "\\b";
+        break;
+      case '\f':
+        out += "\\f";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (c < 0x20 || c == 0x7f) {
+          out += "\\u00";
+          out += hex[(c >> 4) & 0x0f];
+          out += hex[c & 0x0f];
+        } else {
+          out += static_cast<char>(c);
+        }
+        break;
+    }
+  }
+  out += '"';
+  return out;
+}
+
+std::string format_key(std::string_view key) {
+  if (!key.empty() && std::all_of(key.begin(), key.end(), is_bare_key_char)) {
+    return std::string(key);
+  }
+  return quote_toml_string(key);
+}
+
+Result<std::string> format_dependency(const Dependency& dependency) {
+  if (!is_package_name(dependency.name)) {
+    return fail("invalid dependency name " + ticked(dependency.name),
+                "a dependency name starts with a lower-case letter or a digit and continues with "
+                "lower-case letters, digits, `_`, `.`, `+` or `-`",
+                exit_usage);
+  }
+
+  const std::string key = format_key(dependency.name);
+  if (!dependency.source) {
+    std::string version = dependency.version.empty() ? "*" : dependency.version;
+    if (version != "*" && !is_version(version)) {
+      return fail("invalid version for " + ticked(dependency.name) + ": " + ticked(version),
+                  "write one to four numbers separated by dots (such as \"12\" or \"1.3.2\"), or "
+                  "\"*\" for any",
+                  exit_usage);
+    }
+    return key + " = " + quote_toml_string(version);
+  }
+
+  if (const auto* git = std::get_if<GitSource>(&*dependency.source)) {
+    if (git->url.empty()) {
+      return fail("git source for " + ticked(dependency.name) + " has an empty URL", {},
+                  exit_usage);
+    }
+    const int refs = (!git->tag.empty() ? 1 : 0) + (!git->rev.empty() ? 1 : 0) +
+                     (!git->branch.empty() ? 1 : 0);
+    if (refs > 1) {
+      return fail(ticked(dependency.name) + " takes at most one of `tag`, `rev` or `branch`", {},
+                  exit_usage);
+    }
+    std::string line = key + " = { git = " + quote_toml_string(git->url);
+    if (!git->tag.empty()) {
+      line += ", tag = " + quote_toml_string(git->tag);
+    } else if (!git->branch.empty()) {
+      line += ", branch = " + quote_toml_string(git->branch);
+    } else if (!git->rev.empty()) {
+      if (!is_hex(git->rev, 40)) {
+        return fail("`rev` for " + ticked(dependency.name) + " must be 40 hexadecimal characters",
+                    {}, exit_usage);
+      }
+      line += ", rev = " + quote_toml_string(ascii_lower(git->rev));
+    }
+    line += " }";
+    return line;
+  }
+
+  const auto& url = std::get<UrlSource>(*dependency.source);
+  if (url.url.empty()) {
+    return fail("url source for " + ticked(dependency.name) + " has an empty URL", {}, exit_usage);
+  }
+  if (!is_hex(url.sha256, 64)) {
+    return fail("`sha256` for " + ticked(dependency.name) + " must be 64 hexadecimal characters",
+                {}, exit_usage);
+  }
+  return key + " = { url = " + quote_toml_string(url.url) +
+         ", sha256 = " + quote_toml_string(ascii_lower(url.sha256)) + " }";
+}
+
+Result<toml::table> parse_toml_or_fail(std::string_view toml_text) {
+  try {
+    return toml::parse(toml_text);
+  } catch (const toml::parse_error& error) {
+    std::string what(error.description());
+    std::replace(what.begin(), what.end(), '\n', ' ');
+    if (!what.empty() && what[0] == 'E') what[0] = 'e';
+    return fail("invalid TOML: " + what, {}, exit_usage);
+  }
+}
+
+// ----------------------------------------------------------------- structural TOML scanner
+
+struct Statement {
+  enum class Kind { table_header, key_value };
+  Kind kind = Kind::key_value;
+  // For table_header: the header's key path. For key_value: the enclosing table header's path.
+  std::vector<std::string> path;
+  // For key_value only: the key path on the left-hand side of `=`.
+  std::vector<std::string> keys;
+  bool is_array_table = false;
+  std::size_t line_start = 0;
+  std::size_t line_end = 0; // offset right after the terminating '\n', or EOF
+};
+
+void skip_hspace(std::string_view text, std::size_t& pos) {
+  while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
+}
+
+std::size_t advance_to_line_end(std::string_view text, std::size_t pos) {
+  while (pos < text.size() && text[pos] != '\n') ++pos;
+  if (pos < text.size()) ++pos;
+  return pos;
+}
+
+void append_utf8(std::string& out, std::uint32_t cp) {
+  if (cp <= 0x7f) {
+    out += static_cast<char>(cp);
+  } else if (cp <= 0x7ff) {
+    out += static_cast<char>(0xc0 | (cp >> 6));
+    out += static_cast<char>(0x80 | (cp & 0x3f));
+  } else if (cp <= 0xffff) {
+    out += static_cast<char>(0xe0 | (cp >> 12));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3f));
+    out += static_cast<char>(0x80 | (cp & 0x3f));
+  } else if (cp <= 0x10ffff) {
+    out += static_cast<char>(0xf0 | (cp >> 18));
+    out += static_cast<char>(0x80 | ((cp >> 12) & 0x3f));
+    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3f));
+    out += static_cast<char>(0x80 | (cp & 0x3f));
+  }
+}
+
+std::uint32_t parse_hex_digits(std::string_view text, std::size_t& pos, std::size_t count) {
+  std::uint32_t value = 0;
+  for (std::size_t i = 0; i < count && pos < text.size(); ++i, ++pos) {
+    const char c = text[pos];
+    value <<= 4;
+    if (c >= '0' && c <= '9') {
+      value |= static_cast<std::uint32_t>(c - '0');
+    } else if (c >= 'a' && c <= 'f') {
+      value |= static_cast<std::uint32_t>(c - 'a' + 10);
+    } else if (c >= 'A' && c <= 'F') {
+      value |= static_cast<std::uint32_t>(c - 'A' + 10);
+    }
+  }
+  return value;
+}
+
+std::string decode_basic_key(std::string_view text, std::size_t& pos) {
+  std::string out;
+  ++pos; // opening '"'
+  while (pos < text.size()) {
+    const char c = text[pos++];
+    if (c == '"') break;
+    if (c == '\\' && pos < text.size()) {
+      const char esc = text[pos++];
+      switch (esc) {
+        case 'b':
+          out += '\b';
+          break;
+        case 't':
+          out += '\t';
+          break;
+        case 'n':
+          out += '\n';
+          break;
+        case 'f':
+          out += '\f';
+          break;
+        case 'r':
+          out += '\r';
+          break;
+        case '"':
+          out += '"';
+          break;
+        case '\\':
+          out += '\\';
+          break;
+        case 'u':
+          append_utf8(out, parse_hex_digits(text, pos, 4));
+          break;
+        case 'U':
+          append_utf8(out, parse_hex_digits(text, pos, 8));
+          break;
+        default:
+          out += esc;
+          break;
+      }
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::string decode_literal_key(std::string_view text, std::size_t& pos) {
+  ++pos; // opening '\''
+  const std::size_t start = pos;
+  while (pos < text.size() && text[pos] != '\'') ++pos;
+  const std::string out(text.substr(start, pos - start));
+  if (pos < text.size()) ++pos; // closing '\''
+  return out;
+}
+
+std::string decode_key_part(std::string_view text, std::size_t& pos) {
+  skip_hspace(text, pos);
+  if (pos >= text.size()) return {};
+  if (text[pos] == '"') return decode_basic_key(text, pos);
+  if (text[pos] == '\'') return decode_literal_key(text, pos);
+  const std::size_t start = pos;
+  while (pos < text.size() && is_bare_key_char(text[pos])) ++pos;
+  return std::string(text.substr(start, pos - start));
+}
+
+std::vector<std::string> parse_key_path(std::string_view text, std::size_t& pos) {
+  std::vector<std::string> parts;
+  skip_hspace(text, pos);
+  if (pos >= text.size()) return parts;
+  parts.push_back(decode_key_part(text, pos));
+  while (pos < text.size()) {
+    skip_hspace(text, pos);
+    if (pos < text.size() && text[pos] == '.') {
+      ++pos;
+      parts.push_back(decode_key_part(text, pos));
+    } else {
+      break;
+    }
+  }
+  return parts;
+}
+
+void scan_multiline_basic_string(std::string_view text, std::size_t& pos) {
+  pos += 3; // opening """
+  while (pos < text.size()) {
+    if (text[pos] == '\\') {
+      pos += (pos + 1 < text.size()) ? 2 : 1;
+    } else if (text[pos] == '"') {
+      std::size_t count = 0;
+      while (pos + count < text.size() && text[pos + count] == '"') ++count;
+      if (count >= 3) {
+        pos += std::min<std::size_t>(count, 5);
+        return;
+      }
+      pos += count;
+    } else {
+      ++pos;
+    }
+  }
+}
+
+void scan_multiline_literal_string(std::string_view text, std::size_t& pos) {
+  pos += 3; // opening '''
+  while (pos < text.size()) {
+    if (text[pos] == '\'') {
+      std::size_t count = 0;
+      while (pos + count < text.size() && text[pos + count] == '\'') ++count;
+      if (count >= 3) {
+        pos += std::min<std::size_t>(count, 5);
+        return;
+      }
+      pos += count;
+    } else {
+      ++pos;
+    }
+  }
+}
+
+void scan_basic_string(std::string_view text, std::size_t& pos) {
+  ++pos; // opening '"'
+  while (pos < text.size()) {
+    if (text[pos] == '\\') {
+      pos += (pos + 1 < text.size()) ? 2 : 1;
+    } else if (text[pos] == '"') {
+      ++pos;
+      return;
+    } else {
+      ++pos;
+    }
+  }
+}
+
+void scan_literal_string(std::string_view text, std::size_t& pos) {
+  ++pos; // opening '\''
+  while (pos < text.size()) {
+    if (text[pos] == '\'') {
+      ++pos;
+      return;
+    }
+    ++pos;
+  }
+}
+
+// Scans valid TOML into its table headers and key-value statements with exact byte ranges.
+std::vector<Statement> scan_statements(std::string_view text) {
+  std::vector<Statement> statements;
+  std::vector<std::string> current_section;
+  std::size_t pos = 0;
+  if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xef &&
+      static_cast<unsigned char>(text[1]) == 0xbb && static_cast<unsigned char>(text[2]) == 0xbf) {
+    pos = 3;
+  }
+
+  while (pos < text.size()) {
+    const std::size_t line_start = pos;
+    skip_hspace(text, pos);
+    if (pos >= text.size() || text[pos] == '\r' || text[pos] == '\n' || text[pos] == '#') {
+      pos = advance_to_line_end(text, pos);
+      continue;
+    }
+
+    if (text[pos] == '[') {
+      const bool is_array = pos + 1 < text.size() && text[pos + 1] == '[';
+      pos += is_array ? 2 : 1;
+      std::vector<std::string> path = parse_key_path(text, pos);
+      pos = advance_to_line_end(text, pos);
+      current_section = path;
+      statements.push_back(
+          Statement{Statement::Kind::table_header, std::move(path), {}, is_array, line_start, pos});
+      continue;
+    }
+
+    std::vector<std::string> keys = parse_key_path(text, pos);
+    skip_hspace(text, pos);
+    if (pos < text.size() && text[pos] == '=') ++pos;
+
+    int depth = 0;
+    while (pos < text.size()) {
+      const char c = text[pos];
+      if (c == '\n') {
+        ++pos;
+        if (depth == 0) break;
+      } else if (c == '#') {
+        while (pos < text.size() && text[pos] != '\n') ++pos;
+      } else if (c == '"') {
+        if (text.substr(pos, 3) == "\"\"\"") {
+          scan_multiline_basic_string(text, pos);
+        } else {
+          scan_basic_string(text, pos);
+        }
+      } else if (c == '\'') {
+        if (text.substr(pos, 3) == "'''") {
+          scan_multiline_literal_string(text, pos);
+        } else {
+          scan_literal_string(text, pos);
+        }
+      } else if (c == '[' || c == '{') {
+        ++depth;
+        ++pos;
+      } else if (c == ']' || c == '}') {
+        if (depth > 0) --depth;
+        ++pos;
+      } else {
+        ++pos;
+      }
+    }
+
+    statements.push_back(
+        Statement{Statement::Kind::key_value, current_section, std::move(keys), false, line_start,
+                  pos});
+  }
+  return statements;
+}
+
+bool table_contains(const toml::table& root, std::string_view table_name, std::string_view key) {
+  const toml::node* node = root.get(table_name);
+  if (!node || !node->is_table()) return false;
+  return node->as_table()->contains(key);
+}
+
+} // namespace
+
+Result<std::string> with_dependency(std::string_view toml_text, bool dev,
+                                    const Dependency& dependency) {
+  const auto entry_line = format_dependency(dependency);
+  if (!entry_line) return std::unexpected(entry_line.error());
+
+  const auto root = parse_toml_or_fail(toml_text);
+  if (!root) return std::unexpected(root.error());
+
+  const std::string target = dev ? "dev-dependencies" : "dependencies";
+  for (const std::string_view table_name : {"dependencies", "dev-dependencies"}) {
+    if (table_contains(*root, table_name, dependency.name)) {
+      return fail("dependency " + ticked(dependency.name) + " is already in [" +
+                      std::string(table_name) + "]",
+                  "edit " + std::string(names::manifest) + " to change it", exit_usage);
+    }
+  }
+
+  const auto cannot_edit = [&]() {
+    return fail("cannot add to [" + target + "] in " + std::string(names::manifest) +
+                    ": it is not written as a [" + target + "] table",
+                "add to [" + target + "] by hand: " + *entry_line, exit_usage);
+  };
+
+  if (const toml::node* existing = root->get(target); existing && !existing->is_table()) {
+    return cannot_edit();
+  }
+
+  const std::vector<Statement> statements = scan_statements(toml_text);
+  for (const Statement& stmt : statements) {
+    if (stmt.kind == Statement::Kind::key_value && stmt.path.empty() && !stmt.keys.empty() &&
+        stmt.keys[0] == target) {
+      return cannot_edit();
+    }
+  }
+
+  const std::string_view nl = detect_newline(toml_text);
+  for (std::size_t i = 0; i < statements.size(); ++i) {
+    const Statement& stmt = statements[i];
+    if (stmt.kind == Statement::Kind::table_header && !stmt.is_array_table &&
+        stmt.path.size() == 1 && stmt.path[0] == target) {
+      std::size_t insert_pos = stmt.line_end;
+      for (std::size_t j = i + 1; j < statements.size(); ++j) {
+        if (statements[j].kind == Statement::Kind::table_header) break;
+        insert_pos = statements[j].line_end;
+      }
+      std::string out(toml_text.substr(0, insert_pos));
+      if (insert_pos > 0 && toml_text[insert_pos - 1] != '\n') out.append(nl);
+      out.append(*entry_line);
+      out.append(nl);
+      out.append(toml_text.substr(insert_pos));
+      return out;
+    }
+  }
+
+  // The target table header is absent (missing altogether, or only sub-tables exist).
+  std::string out(toml_text);
+  if (!out.empty()) {
+    if (out.back() != '\n') {
+      out.append(nl);
+      out.append(nl);
+    } else if (!(out.ends_with("\n\n") || out.ends_with("\r\n\r\n"))) {
+      out.append(nl);
+    }
+  }
+  out.append("[").append(target).append("]").append(nl);
+  out.append(*entry_line).append(nl);
+  return out;
+}
+
+Result<std::string> without_dependency(std::string_view toml_text, std::string_view name) {
+  const auto root = parse_toml_or_fail(toml_text);
+  if (!root) return std::unexpected(root.error());
+
+  const bool in_deps = table_contains(*root, "dependencies", name);
+  const bool in_dev = table_contains(*root, "dev-dependencies", name);
+  if (!in_deps && !in_dev) {
+    return fail(ticked(name) + " is not a dependency", {}, exit_usage);
+  }
+  if (in_deps && in_dev) {
+    return fail("dependency " + ticked(name) + " is in both [dependencies] and [dev-dependencies]",
+                "edit " + std::string(names::manifest) + " by hand", exit_usage);
+  }
+
+  const std::string target = in_deps ? "dependencies" : "dev-dependencies";
+  const auto edit_by_hand = [&]() {
+    return fail("cannot remove " + ticked(name) + " from [" + target + "] automatically",
+                "edit " + std::string(names::manifest) + " by hand", exit_usage);
+  };
+
+  const std::vector<Statement> statements = scan_statements(toml_text);
+  std::vector<std::pair<std::size_t, std::size_t>> ranges;
+  bool found_kv = false;
+  bool found_table = false;
+
+  for (std::size_t i = 0; i < statements.size(); ++i) {
+    const Statement& stmt = statements[i];
+    if (stmt.kind == Statement::Kind::key_value) {
+      if (stmt.path.empty() && !stmt.keys.empty() && stmt.keys[0] == target) {
+        if (stmt.keys.size() == 1 || (stmt.keys.size() >= 2 && stmt.keys[1] == name)) {
+          return edit_by_hand();
+        }
+      } else if (stmt.path.size() == 1 && stmt.path[0] == target && !stmt.keys.empty() &&
+                 stmt.keys[0] == name) {
+        if (stmt.keys.size() != 1) return edit_by_hand();
+        found_kv = true;
+        ranges.emplace_back(stmt.line_start, stmt.line_end);
+      }
+    } else if (stmt.path.size() >= 2 && stmt.path[0] == target && stmt.path[1] == name) {
+      if (stmt.is_array_table) return edit_by_hand();
+      found_table = true;
+      std::size_t end_pos = toml_text.size();
+      for (std::size_t j = i + 1; j < statements.size(); ++j) {
+        if (statements[j].kind == Statement::Kind::table_header) {
+          end_pos = statements[j].line_start;
+          break;
+        }
+      }
+      ranges.emplace_back(stmt.line_start, end_pos);
+    }
+  }
+
+  if (ranges.empty() || (found_kv && found_table)) return edit_by_hand();
+
+  std::sort(ranges.begin(), ranges.end());
+  std::string out;
+  out.reserve(toml_text.size());
+  std::size_t cursor = 0;
+  for (const auto& [begin, end] : ranges) {
+    if (begin > cursor) out.append(toml_text.substr(cursor, begin - cursor));
+    if (end > cursor) cursor = end;
+  }
+  if (cursor < toml_text.size()) out.append(toml_text.substr(cursor));
+  return out;
+}
+
+} // namespace mud
