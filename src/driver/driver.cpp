@@ -410,8 +410,18 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
   }
   const bool reset_build = new_toolchain || moved || reset_for_options;
+  // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
+  // the dependencies change, or the last configure never finished, those cached paths still
+  // name the old entries and would be used again. Dropping the cache makes CMake look afresh;
+  // the object files stay, so only what really changed is rebuilt.
+  const auto old_prefixes = state.prefixes.find(profile_name);
+  const bool stale_cache =
+      !reset_build &&
+      (old_prefixes == state.prefixes.end()
+           ? !graph_prefixes.empty() && fs::exists(build_dir / "CMakeCache.txt", error)
+           : old_prefixes->second != graph_prefixes);
   const auto configured = state.configured.find(profile_name);
-  const bool needs_configure = reset_build || !removed_options.empty() ||
+  const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
                                configured->second != stamp;
@@ -430,6 +440,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     return written;
   }
 
+  if (stale_cache) {
+    fs::remove(build_dir / "CMakeCache.txt", error);
+    if (error) {
+      return fail("cannot remove " + (build_dir / "CMakeCache.txt").string() + ": " +
+                  error.message());
+    }
+  }
   if (reset_build) {
     fs::remove_all(build_dir, error);
     if (error) {
