@@ -557,7 +557,19 @@ Result<int> execute(const Args& args) {
                        "for example: " + tool + " remove fmt");
   }
 
-  const auto root = find_project_root(cwd);
+  auto root = find_project_root(cwd);
+  // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
+  // "Choosing the mode"). Editing dependencies still needs a manifest.
+  if (!root && (command == "build" || command == "run" || command == "test" || command == "clean")) {
+    std::error_code error;
+    fs::path start = fs::absolute(cwd, error).lexically_normal();
+    if (!start.has_filename() && start.has_relative_path()) {
+      start = start.parent_path();
+    }
+    if (fs::is_regular_file(start / "CMakeLists.txt", error)) {
+      root = start;
+    }
+  }
   if (!root) {
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
                            " or any folder above it",

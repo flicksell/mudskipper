@@ -212,9 +212,12 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
 
 // `claimed` holds the sources of the executables and tests: a file that belongs to one of
 // them is never also compiled into the library.
+// `conventions` off (wrapped mode without them): no default sources and no default include
+// folder, and no library without a [lib] table.
 Result<std::optional<Target>> resolve_library(const Manifest& manifest,
                                               const std::vector<std::string>& files,
-                                              const std::set<std::string>& claimed) {
+                                              const std::set<std::string>& claimed,
+                                              bool conventions) {
   const LibSpec spec = manifest.lib.value_or(LibSpec{});
 
   Target library;
@@ -225,7 +228,8 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
 
   // By convention: every source file under src/ except src/main.<ext> and all of src/bin/,
   // whether or not those are executables.
-  const std::vector<std::string> globs = spec.sources.value_or(std::vector<std::string>{"src/**"});
+  const std::vector<std::string> globs = spec.sources.value_or(
+      conventions ? std::vector<std::string>{"src/**"} : std::vector<std::string>{});
   for (const std::string& file : matching(globs, files)) {
     const bool executable_place = is_package_main(file) || file.starts_with("src/bin/");
     const bool excluded = claimed.contains(file) || (!spec.sources && executable_place);
@@ -233,6 +237,7 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
   }
 
   const bool include_dir_exists =
+      conventions &&
       std::any_of(files.begin(), files.end(),
                   [](const std::string& file) { return file.starts_with("include/"); });
   if (spec.include) {
@@ -288,20 +293,37 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
   std::sort(visible.begin(), visible.end());
   visible.erase(std::unique(visible.begin(), visible.end()), visible.end());
 
+  // Wrapped mode (docs/contracts/wrapped.md, "Choosing the mode" and "Targets").
+  const bool wrapped = manifest.root.has_value();
+  const auto exists = [&](std::string_view file) {
+    return std::binary_search(visible.begin(), visible.end(), file);
+  };
+  if (wrapped && !exists(*manifest.root)) {
+    return fail("the file named by `cmake.root` does not exist: `" + *manifest.root + "`", {},
+                exit_usage);
+  }
+  if (!wrapped && exists("CMakeLists.txt")) {
+    return fail("`CMakeLists.txt` is beside " + std::string(names::manifest) +
+                    ", which has no `cmake.root`",
+                "add `root = \"CMakeLists.txt\"` under [cmake] to build it in wrapped mode, or "
+                "remove CMakeLists.txt to build from " +
+                    std::string(names::manifest) + " alone",
+                exit_usage);
+  }
+  const bool conventions = !wrapped || manifest.conventions;
+
   Package package;
   package.manifest = manifest;
 
   // Explicit tables switch off discovery for their kind only.
-  auto executables = resolve_targets(
-      executable_kind,
-      manifest.bins.empty() ? discover(executable_kind, manifest, visible) : manifest.bins,
-      visible);
+  const auto specs = [&](const Kind& kind, const std::vector<ExeSpec>& tables) {
+    return tables.empty() && conventions ? discover(kind, manifest, visible) : tables;
+  };
+  auto executables = resolve_targets(executable_kind, specs(executable_kind, manifest.bins), visible);
   if (!executables) return std::unexpected(executables.error());
   package.executables = std::move(*executables);
 
-  auto tests = resolve_targets(
-      test_kind, manifest.tests.empty() ? discover(test_kind, manifest, visible) : manifest.tests,
-      visible);
+  auto tests = resolve_targets(test_kind, specs(test_kind, manifest.tests), visible);
   if (!tests) return std::unexpected(tests.error());
   package.tests = std::move(*tests);
 
@@ -311,11 +333,11 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
       claimed.insert(target.sources.begin(), target.sources.end());
     }
   }
-  auto library = resolve_library(manifest, visible, claimed);
+  auto library = resolve_library(manifest, visible, claimed, conventions);
   if (!library) return std::unexpected(library.error());
   package.library = std::move(*library);
 
-  if (!package.library && package.executables.empty() && package.tests.empty()) {
+  if (!wrapped && !package.library && package.executables.empty() && package.tests.empty()) {
     return fail("package `" + manifest.name + "` has nothing to build",
                 "add src/main.cpp for an executable, other files under src/ or an include/ folder "
                 "for a library, or tests/<name>.cpp for a test",

@@ -1,0 +1,55 @@
+// Internal to driver: what wrapped mode reads besides the manifest. The project's top-level
+// CMakeLists.txt, CMake's File API reply and CTest's list of tests.
+// Rules: docs/contracts/wrapped.md.
+#pragma once
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "util/result.hpp"
+
+namespace mud::wrapped {
+
+// What `mud` needs to know of a top-level CMakeLists.txt before configuring it.
+struct Scan {
+  bool has_project = false;
+  // VERSION of the first cmake_minimum_required outside any block: its lower bound.
+  std::optional<std::string> min_version;
+  // CMAKE_TOOLCHAIN_FILE, CMAKE_C_COMPILER or CMAKE_CXX_COMPILER, each time one is set before
+  // the first project() call and outside any if, foreach or while block, in order.
+  std::vector<std::string> set_before_project;
+};
+Scan scan(std::string_view cmakelists);
+
+// True when the dotted version `a` is newer than `b`. Missing parts count as 0; anything
+// after the numbers ("-rc1") is ignored.
+bool newer(std::string_view a, std::string_view b);
+
+// The checks of wrapped.md, "Checks before configuring". `file` is the root's path relative to
+// the project root, for messages.
+Result<void> check(std::string_view cmakelists, std::string_view file,
+                   std::string_view cmake_version);
+
+// The File API query of wrapped.md, in a build directory.
+std::filesystem::path query_file(const std::filesystem::path& build_dir);
+
+// Whether the build directory holds a codemodel reply for that query.
+bool has_reply(const std::filesystem::path& build_dir);
+
+struct Executable {
+  std::string name;            // the target name
+  std::filesystem::path file;  // absolute
+};
+// Every EXECUTABLE target of the latest reply, sorted by name.
+Result<std::vector<Executable>> executables(const std::filesystem::path& build_dir);
+
+struct Test {
+  std::string name;
+  std::string command; // the program, as CTest lists it; empty when it has none
+};
+// The tests of `ctest --show-only=json-v1`, in its order.
+Result<std::vector<Test>> parse_tests(std::string_view ctest_json);
+
+} // namespace mud::wrapped

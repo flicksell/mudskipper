@@ -77,6 +77,10 @@ struct Manifest {
   // [cmake]
   std::map<std::string, OptionValue> cmake_options;
   std::optional<std::string> script; // set only when [cmake].script is given
+  // Wrapped mode (docs/contracts/wrapped.md): the project's own top-level CMakeLists.txt, and
+  // whether the layout conventions apply. `conventions` is true only with `root`.
+  std::optional<std::string> root;
+  bool conventions = false;
 };
 
 // `file_name` is used in error messages only. Errors carry exit_usage.

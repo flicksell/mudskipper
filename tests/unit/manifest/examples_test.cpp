@@ -13,7 +13,7 @@ namespace {
 
 using Strings = std::vector<std::string>;
 
-// "Schema", up to the reserved `root` line.
+// "Schema", up to the wrapped-mode lines.
 const std::string schema = R"([package]                       # required
 name = "game"                   # required. ^[a-z][a-z0-9_-]{0,63}$
 version = "0.1.0"               # required. MAJOR.MINOR.PATCH, optional -prerelease
@@ -51,8 +51,9 @@ main = "tests/parse.cpp"
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
 )";
-const std::string schema_root_line =
-    "root = \"CMakeLists.txt\"         # reserved (M2): wrapped mode\n";
+const std::string schema_root_lines =
+    "root = \"CMakeLists.txt\"         # wrapped mode: the project's own top-level CMakeLists.txt\n"
+    "conventions = false             # wrapped mode only: apply the layout conventions\n";
 
 // "Dependencies" example from manifest.md (with a 64-hex sha256).
 const std::string dependencies = R"([dependencies]
@@ -99,8 +100,11 @@ TEST_CASE("manifest: the schema example parses once its reserved key is left out
   CHECK(m.script == "build.cmake");
 }
 
-TEST_CASE("manifest: the schema example as written is rejected for its reserved key") {
-  CHECK(message(schema + schema_root_line) == "mud.toml:37: `cmake.root` is not supported yet");
+TEST_CASE("manifest: the schema example as written parses, wrapped-mode lines included") {
+  const mud::Manifest m = parse_ok(schema + schema_root_lines);
+  CHECK(m.root == "CMakeLists.txt");
+  CHECK_FALSE(m.conventions);
+  CHECK_FALSE(parse_ok(schema).root);
 }
 
 TEST_CASE("manifest: the dependencies example parses") {

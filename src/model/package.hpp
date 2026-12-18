@@ -38,7 +38,12 @@ struct Package {
 // Nothing is read from disk, so this is testable with plain lists.
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files);
 
-// Reads the manifest at the project root, lists its files, and resolves.
+// Reads the manifest at the project root, lists its files, and resolves. Without a manifest
+// but with a CMakeLists.txt at the project root: the package of wrapped mode without a manifest
+// (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.
 Result<Package> load_package(const std::filesystem::path& project_root);
+
+// True in wrapped mode: the project's own CMakeLists.txt is the root (docs/contracts/wrapped.md).
+inline bool is_wrapped(const Package& package) { return package.manifest.root.has_value(); }
 
 } // namespace mud
