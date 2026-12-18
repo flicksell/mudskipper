@@ -1,0 +1,246 @@
+// Managed CMake and Ninja. See docs/contracts/toolchain.md, "Managed tools".
+#include <system_error>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "toolchain/internal.hpp"
+#include "util/fetch.hpp"
+#include "util/fs.hpp"
+#include "util/hash.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Asset {
+  std::string_view file;       // the release asset's name
+  std::string_view sha256;
+  std::string_view executable; // inside the unpacked archive
+};
+
+struct Release {
+  std::string_view tool;
+  std::string_view version;
+  std::string_view url; // of the release; an asset's file name is appended
+  Asset macos;          // one universal archive
+  Asset linux_x86_64;
+  Asset linux_arm64;
+  Asset windows_x86_64;
+  Asset windows_arm64;
+};
+
+// The latest 4.5.x. Hashes are from cmake-4.5.1-SHA-256.txt, which Kitware publishes with the
+// release.
+constexpr Release cmake_release = {
+    "cmake",
+    "4.5.1",
+    "https://github.com/Kitware/CMake/releases/download/v4.5.1/",
+    {"cmake-4.5.1-macos-universal.tar.gz",
+     "e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d",
+     "cmake-4.5.1-macos-universal/CMake.app/Contents/bin/cmake"},
+    {"cmake-4.5.1-linux-x86_64.tar.gz",
+     "83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d",
+     "cmake-4.5.1-linux-x86_64/bin/cmake"},
+    {"cmake-4.5.1-linux-aarch64.tar.gz",
+     "3bec208f11ed96c173032eeaf97937c54dd246acefee22acd7794a6b4e70d536",
+     "cmake-4.5.1-linux-aarch64/bin/cmake"},
+    {"cmake-4.5.1-windows-x86_64.zip",
+     "bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c",
+     "cmake-4.5.1-windows-x86_64/bin/cmake.exe"},
+    {"cmake-4.5.1-windows-arm64.zip",
+     "6782f11382941bb85c406eb3bd32a702222d8956535ae9cec5ee77395be2cc78",
+     "cmake-4.5.1-windows-arm64/bin/cmake.exe"},
+};
+
+// The latest release. Ninja publishes no checksum file: each hash was computed from the
+// downloaded asset and matches the digest GitHub's release API reports for it.
+constexpr Release ninja_release = {
+    "ninja",
+    "1.13.2",
+    "https://github.com/ninja-build/ninja/releases/download/v1.13.2/",
+    {"ninja-mac.zip", "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b",
+     "ninja"},
+    {"ninja-linux.zip", "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
+     "ninja"},
+    {"ninja-linux-aarch64.zip",
+     "fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc", "ninja"},
+    {"ninja-win.zip", "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
+     "ninja.exe"},
+    {"ninja-winarm64.zip", "e52f0bdef9dfb1003229dbd6508a508c4073fd017247002adc66e5e806cb0391",
+     "ninja.exe"},
+};
+
+const Asset& asset_for(const Release& release, Os os, Arch arch) {
+  switch (os) {
+  case Os::linux:
+    return arch == Arch::arm64 ? release.linux_arm64 : release.linux_x86_64;
+  case Os::windows:
+    return arch == Arch::arm64 ? release.windows_arm64 : release.windows_x86_64;
+  case Os::macos:
+    break;
+  }
+  return release.macos;
+}
+
+internal::ToolArchive archive_for(const Release& release, Os os, Arch arch) {
+  const Asset& asset = asset_for(release, os, arch);
+  return {std::string(release.tool), std::string(release.version),
+          std::string(release.url).append(asset.file), std::string(asset.sha256),
+          std::string(asset.executable)};
+}
+
+int process_id() {
+#ifdef _WIN32
+  return _getpid();
+#else
+  return getpid();
+#endif
+}
+
+// Downloads the archive into `staging`, checks it, and unpacks it into `unpacked`.
+Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging,
+                   const fs::path& unpacked) {
+  // Under its own file name: the extension says how to unpack it.
+  const fs::path file = staging / archive.url.substr(archive.url.find_last_of('/') + 1);
+  if (auto downloaded = download(archive.url, file); !downloaded) {
+    return std::unexpected(downloaded.error());
+  }
+  auto sha256 = sha256_file(file);
+  if (!sha256) {
+    return std::unexpected(sha256.error());
+  }
+  if (*sha256 != archive.sha256) {
+    return fail("checksum mismatch for " + archive.url + ": expected " + archive.sha256 +
+                    ", got " + *sha256,
+                "the download is damaged or has been tampered with; try again");
+  }
+  if (auto extracted = extract(file, unpacked); !extracted) {
+    return std::unexpected(extracted.error());
+  }
+  std::error_code ignored;
+  if (!fs::is_regular_file(unpacked / archive.executable, ignored)) {
+    return fail(archive.url + " does not contain " + archive.executable);
+  }
+  return {};
+}
+
+// The tool's executable under `tools_dir`, downloaded and unpacked first when it is not there.
+Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& tools_dir) {
+  const std::string name = archive.tool + "-" + archive.version;
+  const fs::path folder = tools_dir / name;
+  const fs::path executable = folder / archive.executable;
+  std::error_code ignored;
+  // The folder only ever appears complete, by the rename below.
+  if (fs::is_regular_file(executable, ignored)) {
+    return executable;
+  }
+
+  status("Downloading", archive.tool + " " + archive.version);
+  // All work happens in a folder that belongs to this process, beside the final one so that
+  // the rename cannot cross file systems. Being interrupted leaves only this folder behind.
+  const fs::path staging = tools_dir / (name + ".tmp-" + std::to_string(process_id()));
+  const fs::path unpacked = staging / "unpacked";
+  fs::remove_all(staging, ignored); // left by an earlier process that had our id
+  auto fetched = fetch(archive, staging, unpacked);
+  std::error_code rename_error;
+  if (fetched) {
+    // Fails when another mud installed the same tool in the meantime. Its copy passed the
+    // same check, so it is used and ours is dropped.
+    fs::rename(unpacked, folder, rename_error);
+  }
+  fs::remove_all(staging, ignored);
+  if (!fetched) {
+    return std::unexpected(fetched.error());
+  }
+  if (!fs::is_regular_file(executable, ignored)) {
+    return fail("cannot install " + name + " into " + folder.string() +
+                    (rename_error ? ": " + rename_error.message() : ""),
+                "delete " + folder.string() + " and try again");
+  }
+  return executable;
+}
+
+// The executable named by `variable` when it is set, else the managed one.
+Result<fs::path> provide(std::string_view variable, const internal::ToolArchive& archive) {
+  if (auto value = get_env(variable); value && !value->empty()) {
+    if (auto found = find_program(*value)) {
+      return *found;
+    }
+    return fail(std::string(variable) + " is set to " + *value +
+                    ", which is not an executable file",
+                "point " + std::string(variable) + " at a " + archive.tool +
+                    " executable, or unset it to let " + std::string(names::tool) +
+                    " download " + archive.tool);
+  }
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  return install(archive, *home / "tools");
+}
+
+// "4.5.1" from the "cmake version 4.5.1" that `cmake --version` prints.
+Result<std::string> read_cmake_version(const fs::path& cmake) {
+  Command command;
+  command.program = cmake;
+  command.args = {"--version"};
+  auto printed = capture(command);
+  if (!printed) {
+    return std::unexpected(printed.error());
+  }
+  constexpr std::string_view prefix = "cmake version ";
+  const std::size_t found = printed->out.find(prefix);
+  if (printed->exit_code == 0 && found != std::string::npos) {
+    const std::size_t begin = found + prefix.size();
+    std::string version =
+        printed->out.substr(begin, printed->out.find_first_of(" \r\n", begin) - begin);
+    if (!version.empty()) {
+      return version;
+    }
+  }
+  return fail("cannot read the version of " + cmake.string() +
+              ": `--version` did not answer like CMake");
+}
+
+} // namespace
+
+internal::ToolArchive internal::cmake_archive(Os os, Arch arch) {
+  return archive_for(cmake_release, os, arch);
+}
+
+internal::ToolArchive internal::ninja_archive(Os os, Arch arch) {
+  return archive_for(ninja_release, os, arch);
+}
+
+Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja) {
+  auto cmake_path = provide(names::env_cmake, cmake);
+  if (!cmake_path) {
+    return std::unexpected(cmake_path.error());
+  }
+  auto ninja_path = provide(names::env_ninja, ninja);
+  if (!ninja_path) {
+    return std::unexpected(ninja_path.error());
+  }
+  auto version = read_cmake_version(*cmake_path);
+  if (!version) {
+    return std::unexpected(version.error());
+  }
+  return Tools{*cmake_path, *ninja_path, *version};
+}
+
+Result<Tools> ensure_tools() {
+  const Os os = internal::host_os();
+  const Arch arch = internal::host_arch();
+  return internal::ensure_tools_from(internal::cmake_archive(os, arch),
+                                     internal::ninja_archive(os, arch));
+}
+
+} // namespace mud
