@@ -373,3 +373,38 @@ use = """
 INIReader r("[s]\\nk=42\\n", 10);
 return r.ParseError() == 0 && r.GetInteger("s", "k", 0) == 42 ? 0 : 1;
 """
+
+[consumers.hiredis]
+target = "hiredis::hiredis"
+includes = ["<hiredis/hiredis.h>"]
+use = """
+redisReader *r = redisReaderCreate();
+if (!r) return 1;
+redisReaderFree(r);
+return 0;
+"""
+
+[consumers.utf8proc]
+target = "utf8proc::utf8proc"
+includes = ["<utf8proc.h>"]
+use = "return utf8proc_version() != nullptr ? 0 : 1;"
+
+[consumers.tree-sitter]
+target = "tree-sitter::tree-sitter"
+includes = ["<tree_sitter/api.h>"]
+use = """
+TSParser *p = ts_parser_new();
+if (!p) return 1;
+ts_parser_delete(p);
+return 0;
+"""
+
+[consumers.unibilium]
+target = "unibilium::unibilium"
+extern_c_includes = ["<unibilium.h>"]
+use = """
+unibi_term *ut = unibi_dummy();
+if (!ut) return 1;
+unibi_destroy(ut);
+return 0;
+"""
