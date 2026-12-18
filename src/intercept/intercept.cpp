@@ -328,7 +328,13 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot remove " + (hook_dir / log_file).string() + ": " + error.message());
   }
-  return write_file(hook_dir / state_file, *text);
+  // Unchanged bytes keep their time: the hook includes this file, so CMake would otherwise
+  // re-run a configure that has nothing new to learn.
+  auto written = write_file_if_changed(hook_dir / state_file, *text);
+  if (!written) {
+    return std::unexpected(written.error());
+  }
+  return {};
 }
 
 Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {

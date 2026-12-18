@@ -3,7 +3,7 @@ lockfile format and incremental rebuilds."""
 
 from pathlib import Path
 
-from mudtest import MudTestCase
+from mudtest import MudTestCase, needs_command
 
 
 def manifest(name="demo", rest="", cpp=20):
@@ -116,6 +116,7 @@ class DependencySourcesTest(MudTestCase):
             lockfile_text([{"name": "basic-leaf", "source": f"git+{url}?rev={rev}#{rev}"}]),
         )
 
+    @needs_command("update")
     def test_git_dependency_by_branch_stays_pinned_until_update(self):
         url, rev1 = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(
@@ -156,6 +157,7 @@ class DependencySourcesTest(MudTestCase):
         self.assertOk(after)
         self.assertEqual(after.out, "leaf=99\n", msg=repr(after))
 
+    @needs_command("update")
     def test_git_dependency_with_no_ref_uses_default_branch_and_stays_pinned(self):
         url, rev1 = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(
@@ -426,6 +428,7 @@ class TransitiveAndLockfileTest(MudTestCase):
             ),
         )
 
+    @needs_command("update")
     def test_build_never_drops_unused_lockfile_entry_and_no_deps_creates_no_lockfile(self):
         plain = self.make_project(
             "no-deps",

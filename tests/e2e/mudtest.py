@@ -72,6 +72,30 @@ def network(test):
     return wrapper
 
 
+@functools.lru_cache(maxsize=None)
+def _has_command(command):
+    result = subprocess.run(
+        [str(MUD_BINARY), "help", command], capture_output=True, text=True, timeout=60
+    )
+    return result.returncode == 0
+
+
+def needs_command(command):
+    """Marks a test that also uses `mud <command>`. Skipped while the binary under test does
+    not know that command, so that a test of another feature does not wait for it."""
+
+    def decorate(test):
+        @functools.wraps(test)
+        def wrapper(*args, **kwargs):
+            if not _has_command(command):
+                raise unittest.SkipTest(f"this mud has no `{command}` command yet")
+            return test(*args, **kwargs)
+
+        return wrapper
+
+    return decorate
+
+
 class MudTestCase(unittest.TestCase):
     """Each test gets its own temporary folder and its own MUD_HOME inside it."""
 
