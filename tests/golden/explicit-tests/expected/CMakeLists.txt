@@ -35,8 +35,8 @@ target_include_directories(test_mul PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJ
 target_link_libraries(test_mul PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,calc>")
 
 enable_testing()
-add_test(NAME add COMMAND test_add)
-add_test(NAME mul COMMAND test_mul)
+add_test(NAME add COMMAND test_add WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
+add_test(NAME mul COMMAND test_mul WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB calc)
 set(MUD_BINS "")

@@ -38,7 +38,7 @@ target_include_directories(test_sum PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJ
 target_link_libraries(test_sum PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,mixed>")
 
 enable_testing()
-add_test(NAME sum COMMAND test_sum)
+add_test(NAME sum COMMAND test_sum WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB mixed)
 set(MUD_BINS bin_mixed)

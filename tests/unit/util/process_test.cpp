@@ -45,6 +45,18 @@ TEST_CASE("run shares the parent's stdout and stderr") {
   CHECK(err == "to-err\n");
 }
 
+TEST_CASE("run can send the child's stdout to the parent's stderr") {
+  mud::Command command = sh("echo to-out");
+  command.stdout_to_stderr = true;
+  mud::Result<int> ran = 0;
+  const std::string err = test::capture_fd(STDERR_FILENO, [&] {
+    const std::string out = test::capture_fd(STDOUT_FILENO, [&] { ran = mud::run(command); });
+    CHECK(out.empty());
+  });
+  REQUIRE(ran.has_value());
+  CHECK(err == "to-out\n");
+}
+
 TEST_CASE("run and capture fail when the program cannot be started") {
   mud::Command missing;
   missing.program = "/nonexistent/mud-test-program";

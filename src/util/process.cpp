@@ -138,6 +138,8 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
       if (null_fd > STDIN_FILENO) {
         close(null_fd);
       }
+    } else if (command.stdout_to_stderr) {
+      ready = dup2(STDERR_FILENO, STDOUT_FILENO) >= 0;
     }
     if (ready && !cwd.empty()) {
       ready = chdir(cwd.c_str()) == 0;

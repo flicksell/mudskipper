@@ -20,6 +20,9 @@ struct Command {
   // When set, replaces the inherited environment completely (used for the captured MSVC
   // environment). `env` is still applied on top.
   std::optional<std::map<std::string, std::string>> base_env;
+  // run() only: the child's stdout is sent to the parent's stderr. Used for build tools, so
+  // that mud's own stdout carries nothing but the user's program.
+  bool stdout_to_stderr = false;
 };
 
 struct Captured {

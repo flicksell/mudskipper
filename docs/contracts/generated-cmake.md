@@ -40,7 +40,7 @@ In this order:
 4. Output directories: executables in `${CMAKE_BINARY_DIR}/bin`, libraries in `${CMAKE_BINARY_DIR}/lib`.
 5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies (M1).
 6. The library, executables and tests, per the target model in [manifest.md](manifest.md).
-7. `enable_testing()` and one `add_test(NAME <name> COMMAND test_<name>)` per test, when there are tests.
+7. `enable_testing()` and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test, when there are tests.
 8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`.
 9. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
 
@@ -113,7 +113,7 @@ target_include_directories(test_world PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PR
 target_link_libraries(test_world PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,game>")
 
 enable_testing()
-add_test(NAME world COMMAND test_world)
+add_test(NAME world COMMAND test_world WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB game)
 set(MUD_BINS bin_game)

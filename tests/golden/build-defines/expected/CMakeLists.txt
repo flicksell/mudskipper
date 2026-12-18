@@ -24,7 +24,7 @@ add_executable(test_defines
 target_include_directories(test_defines PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 
 enable_testing()
-add_test(NAME defines COMMAND test_defines)
+add_test(NAME defines COMMAND test_defines WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB "")
 set(MUD_BINS bin_flags)

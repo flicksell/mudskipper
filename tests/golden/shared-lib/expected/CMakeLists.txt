@@ -36,7 +36,7 @@ target_include_directories(test_hello PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PR
 target_link_libraries(test_hello PRIVATE greet)
 
 enable_testing()
-add_test(NAME hello COMMAND test_hello)
+add_test(NAME hello COMMAND test_hello WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB greet)
 set(MUD_BINS bin_greet)

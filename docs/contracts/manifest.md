@@ -7,8 +7,9 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 ## Parsing rules
 
 - Unknown tables and unknown keys are errors. The message names the key and, when one is close, suggests the intended spelling.
-- A wrong type is an error that names the key, the expected type and the line.
-- All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths), except `path` dependencies.
+- A wrong type is an error that names the key, the expected type and the line. Types are called `string`, `integer`, `boolean`, `array` and `table`.
+- When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
+- All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths), except `path` dependencies. A `\` in a path is an error on every platform.
 - Manifest errors exit with code 2.
 
 ## Schema
@@ -44,8 +45,8 @@ sources = ["tools/*.cpp"]       # optional. Extra sources for this executable on
 name = "parse"
 main = "tests/parse.cpp"
 
-[dependencies]                  # M1
-[dev-dependencies]              # M1. Linked into tests only
+[dependencies]                  # parsed and validated now; building with any is an error until M1
+[dev-dependencies]              # the same. Linked into tests only
 
 [cmake]
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
@@ -89,13 +90,17 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 |---|---|
 | `src/main.<ext>` | An executable named after the package |
 | `src/bin/<name>.<ext>` | An executable named `<name>` |
-| Every other source file under `src/` | The library's sources |
+| Every other source file under `src/` | The library's sources (see below) |
 | `include/` exists | The library's public include directory |
 | `tests/<name>.<ext>` | A test named `<name>` |
 
+- **The library's default sources** are every source file under `src/` except `src/main.<ext>`, everything under `src/bin/`, and any file that a `[[bin]]` or `[[test]]` table names as its `main` or matches with its `sources`. Those exclusions apply whether or not discovery of executables is switched off.
 - **The library exists** when `[lib]` is present, or there is at least one library source, or `include/` exists. With no sources it is header-only.
+- `type = "header-only"` with sources, and `type = "static"` or `"shared"` with none, are errors.
+- A header-only library with no executables and no tests is a valid package: building it succeeds and compiles nothing.
 - **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.
-- A package with nothing to build is an error.
+- A package with no library, no executables and no tests is an error.
+- A `main` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
 - Two targets of the same kind with the same name is an error.
 
 ## Target model
@@ -125,4 +130,4 @@ The prefixes mean an executable, a test and the library can share a name without
 
 ### Tests
 
-A test is an executable registered with CTest under its plain name. It passes when it exits with 0.
+A test is an executable registered with CTest under its plain name. It passes when it exits with 0. It runs with the project root as its current directory, so it can open its data files by relative path.

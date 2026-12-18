@@ -38,7 +38,7 @@ target_include_directories(test_strings PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_
 target_link_libraries(test_strings PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,odd-paths>")
 
 enable_testing()
-add_test(NAME strings COMMAND test_strings)
+add_test(NAME strings COMMAND test_strings WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB odd-paths)
 set(MUD_BINS bin_odd-paths)

@@ -36,7 +36,7 @@ target_include_directories(test_world PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PR
 target_link_libraries(test_world PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,game>")
 
 enable_testing()
-add_test(NAME world COMMAND test_world)
+add_test(NAME world COMMAND test_world WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB game)
 set(MUD_BINS bin_game)

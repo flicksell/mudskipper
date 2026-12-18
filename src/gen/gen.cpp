@@ -197,7 +197,8 @@ Generated generate(const Package& package) {
   if (!package.tests.empty()) {
     out += "\nenable_testing()\n";
     for (const auto& test : package.tests) {
-      out += "add_test(NAME " + test.name + " COMMAND " + test.cmake_name + ")\n";
+      out += "add_test(NAME " + test.name + " COMMAND " + test.cmake_name +
+             " WORKING_DIRECTORY \"${MUD_PROJECT_DIR}\")\n";
     }
   }
 

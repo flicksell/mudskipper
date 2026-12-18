@@ -38,7 +38,7 @@ target_include_directories(test_twice PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PR
 target_link_libraries(test_twice PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,cee>")
 
 enable_testing()
-add_test(NAME twice COMMAND test_twice)
+add_test(NAME twice COMMAND test_twice WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB cee)
 set(MUD_BINS bin_cee)

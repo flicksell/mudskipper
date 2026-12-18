@@ -32,8 +32,8 @@ target_include_directories(test_dot PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJ
 target_link_libraries(test_dot PRIVATE vec)
 
 enable_testing()
-add_test(NAME dim COMMAND test_dim)
-add_test(NAME dot COMMAND test_dot)
+add_test(NAME dim COMMAND test_dim WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
+add_test(NAME dot COMMAND test_dot WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
 
 set(MUD_LIB vec)
 set(MUD_BINS "")
