@@ -209,6 +209,22 @@ class DepsRegressionTests(MudTestCase):
         self.assertOk(build)
         self.assertNotIn("twice", build.err, msg=repr(build))
 
+    def test_a_dependency_builds_with_cc_and_cxx_set_to_bare_names(self):
+        # CI sets CC and CXX. On macOS the bare names are launchers in /usr/bin, and the real
+        # compiler's own headers must not be taken for something picked up from the machine.
+        url, _ = self.lib_repo("alpha")
+        proj = self.make_project(
+            "bare-names",
+            {
+                "mud.toml": _manifest("bare_names", f"alpha = {{ git = {_toml_str(url)}, tag = \"v1\" }}\n"),
+                "src/main.cpp": MAIN,
+            },
+        )
+        env = self.env()
+        env["CC"] = "cc"
+        env["CXX"] = "c++"
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
 
 if __name__ == "__main__":
     import unittest

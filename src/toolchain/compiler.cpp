@@ -69,6 +69,13 @@ struct Language {
 Result<fs::path> locate(const Language& language) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
     if (auto found = find_program(*value)) {
+      // On macOS the programs in /usr/bin are small launchers for the selected toolchain. The
+      // real compiler is what builds, and its folder is what the leak checks have to allow.
+      if (internal::host_os() == Os::macos && found->parent_path() == "/usr/bin") {
+        if (auto real = xcrun_path({"--find", found->filename().string()})) {
+          return *real;
+        }
+      }
       return *found;
     }
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
