@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.28)
+project(store_rejected LANGUAGES NONE)
+# A copy of Alpha 9 is reachable by CMake's own search, through PATHS and the system prefixes.
+list(APPEND CMAKE_SYSTEM_PREFIX_PATH "${DECOY}")
+find_package(Alpha 9.0 PATHS "${DECOY}")
+message(STATUS "R first Alpha_FOUND=${Alpha_FOUND}")
+find_package(Alpha 1.0)
+message(STATUS "R second Alpha_FOUND=${Alpha_FOUND}")
+# Without the hook the same search finds the decoy.
+function(control)
+  find_package(Alpha 9.0 CONFIG BYPASS_PROVIDER PATHS "${DECOY}")
+  message(STATUS "R control Alpha_FOUND=${Alpha_FOUND}")
+endfunction()
+control()
+find_package(Alpha 9.0 REQUIRED)
+message(STATUS "R not reached")

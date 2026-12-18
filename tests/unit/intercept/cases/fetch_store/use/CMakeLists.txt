@@ -1,0 +1,5 @@
+foreach(target Alpha::alpha alpha alpha_static Base::base)
+  if(TARGET ${target})
+    message(STATUS "R target ${target}")
+  endif()
+endforeach()

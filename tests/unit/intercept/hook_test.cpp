@@ -1,0 +1,376 @@
+// The hook inside real configures: one configure per test, against stand-in packages written
+// into a temporary store. Rules: docs/contracts/interception.md.
+#include "doctest/doctest.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "helpers.hpp"
+#include "intercept/intercept.hpp"
+
+namespace fs = std::filesystem;
+using itest::config_package;
+using itest::configure;
+using itest::contains;
+using itest::defines;
+using itest::known;
+using itest::printed;
+using Answer = mud::Request::Answer;
+using Kind = mud::Request::Kind;
+
+namespace {
+
+std::vector<std::string> targets(const mud::Request& request) { return request.targets; }
+
+// The Alpha package of most tests: one interface target, version 1.2.0.
+mud::KnownPackage alpha(const fs::path& store) {
+  const fs::path prefix = store / "alpha";
+  return known("alpha", prefix, "Alpha",
+               config_package(prefix, "Alpha", "1.2.0", defines("Alpha::alpha")));
+}
+
+} // namespace
+
+TEST_CASE("a known name is answered from its config file, without regard to case") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+
+  const itest::Run run = configure(temp.path, "store_config", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "alpha_FOUND=1"));
+  CHECK(printed(run, "alpha_DIR=" + state.known[0].names[0].config_dir.generic_string()));
+  CHECK(printed(run, "alpha_ROOT=" + state.known[0].prefix.generic_string()));
+  CHECK(printed(run, "target=yes"));
+
+  REQUIRE(run.requests.size() == 1);
+  const mud::Request& request = run.requests[0];
+  CHECK(request.kind == Kind::find_package);
+  CHECK(request.name == "alpha");
+  CHECK_FALSE(request.required);
+  CHECK(request.quiet);
+  CHECK(request.mode == "config");
+  CHECK(request.version == "1.0");
+  CHECK(request.url.empty());
+  CHECK(request.answer == Answer::store);
+  CHECK(request.found);
+  CHECK(targets(request) == std::vector<std::string>{"Alpha::alpha"});
+  CHECK(request.from == (itest::case_dir("store_config") / "CMakeLists.txt").string());
+}
+
+TEST_CASE("a Find module is pointed at the store by <Name>_ROOT") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "beta";
+  test::put(prefix / "include" / "beta.h", "");
+  test::put(temp.path / "decoy" / "include" / "beta.h", "");
+  mud::HookState state;
+  state.known.push_back(known("beta", prefix, "Beta"));
+
+  const itest::Run run = configure(temp.path, "store_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Beta_INCLUDE_DIR=" + (prefix / "include").generic_string()));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].required);
+  CHECK(run.requests[0].mode == "default");
+  CHECK(run.requests[0].found);
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Beta::Beta"});
+}
+
+TEST_CASE("an entry's dependencies are loaded first, and nested lookups own their targets") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  mud::KnownPackage a = alpha(store);
+  mud::KnownPackage delta =
+      known("delta", store / "delta", "Delta",
+            config_package(store / "delta", "Delta", "1.0",
+                           "if(NOT TARGET Alpha::alpha)\n"
+                           "  message(FATAL_ERROR \"Alpha::alpha is not loaded\")\n"
+                           "endif()\n" +
+                               defines("Delta::delta")));
+  delta.built_against = {"Alpha"};
+  mud::KnownPackage epsilon =
+      known("epsilon", store / "epsilon", "Epsilon",
+            config_package(store / "epsilon", "Epsilon", "1.0",
+                           defines("Epsilon::epsilon", "include(CMakeFindDependencyMacro)\n"
+                                                       "find_dependency(Alpha)\n")));
+  mud::HookState state;
+  state.known = {a, delta, epsilon};
+
+  const itest::Run run = configure(temp.path, "store_closure", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Delta_FOUND=1"));
+
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].name == "Epsilon");
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Epsilon::epsilon"});
+  CHECK(run.requests[1].name == "Alpha");
+  CHECK(contains(run.requests[1].from, "epsilon-config.cmake"));
+  CHECK(targets(run.requests[1]) == std::vector<std::string>{"Alpha::alpha"});
+  CHECK(run.requests[2].name == "Delta");
+  CHECK(targets(run.requests[2]) == std::vector<std::string>{"Delta::delta"});
+  // Loaded by the hook before Delta, in Delta's directory.
+  CHECK(run.requests[3].name == "Alpha");
+  CHECK(contains(run.requests[3].from, "mud-hook-"));
+  CHECK(targets(run.requests[3]) == std::vector<std::string>{"Alpha::alpha"});
+  for (const mud::Request& request : run.requests) {
+    CHECK(request.answer == Answer::store);
+    CHECK(request.found);
+  }
+}
+
+TEST_CASE("a Module-only name skips the config file; find-variables are set first") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  mud::KnownPackage gamma =
+      known("gamma", store / "gamma", "Gamma",
+            config_package(store / "gamma", "Gamma", "1.0",
+                           "message(FATAL_ERROR \"the broken config was read\")\n"));
+  gamma.names[0].module_only = true;
+  test::put(store / "gamma" / "include" / "gamma.h", "");
+  mud::KnownPackage zeta =
+      known("zeta", store / "zeta", "Zeta",
+            config_package(store / "zeta", "Zeta", "1.0",
+                           "if(NOT ZETA_FLAVOUR STREQUAL \"store\")\n"
+                           "  message(FATAL_ERROR \"ZETA_FLAVOUR is not set\")\n"
+                           "endif()\n"));
+  zeta.find_variables = {{"ZETA_FLAVOUR", "store"}};
+  mud::HookState state;
+  state.known = {gamma, zeta};
+
+  const itest::Run run = configure(temp.path, "store_module_only", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Gamma_INCLUDE_DIR=" + (store / "gamma" / "include").generic_string()));
+  CHECK(printed(run, "Zeta_FOUND=1"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].mode == "config");
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Gamma::Gamma"});
+  CHECK(run.requests[1].answer == Answer::store);
+}
+
+TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  config_package(temp.path / "decoy", "Alpha", "9.0", defines("Alpha::alpha"));
+
+  const itest::Run run = configure(temp.path, "store_rejected", state);
+  INFO(run.output);
+  CHECK(run.exit_code != 0);
+  CHECK(printed(run, "first Alpha_FOUND=0"));
+  CHECK(printed(run, "second Alpha_FOUND=1"));
+  CHECK(printed(run, "control Alpha_FOUND=1"));
+  CHECK_FALSE(contains(run.output, "R not reached"));
+
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::store_rejected);
+  CHECK(run.requests[0].version == "9.0");
+  CHECK_FALSE(run.requests[0].found);
+  CHECK(run.requests[0].targets.empty());
+  CHECK(run.requests[1].answer == Answer::store);
+  CHECK(run.requests[1].found);
+  // REQUIRED: the configure stops inside the lookup, which is logged as it stood.
+  CHECK(run.requests[2].answer == Answer::store_rejected);
+  CHECK(run.requests[2].required);
+  CHECK_FALSE(run.requests[2].found);
+}
+
+TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.system_allowlist = {"SysLib", "SysMissing"};
+  state.tool_allowlist = mud::tool_allowlist(false);
+  state.tool_allowlist.push_back("HelperTool");
+
+  const itest::Run run = configure(temp.path, "allowlists", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SysLib_FOUND=TRUE"));
+  CHECK(printed(run, "HelperTool_FOUND=TRUE"));
+  CHECK(printed(run, "SysMissing_FOUND=0"));
+  CHECK(printed(run, "syslib_FOUND=0"));
+  CHECK(printed(run, "Python3_FOUND=0"));
+
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].answer == Answer::system);
+  CHECK(run.requests[0].found);
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"SysLib::SysLib"});
+  CHECK(run.requests[1].answer == Answer::tool);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[2].answer == Answer::system);
+  CHECK_FALSE(run.requests[2].found);
+  CHECK(run.requests[3].answer == Answer::not_found);
+  CHECK(run.requests[4].name == "Python3");
+  CHECK(run.requests[4].answer == Answer::not_found);
+}
+
+TEST_CASE("an unknown name is not found in every mode, with a copy within reach") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  for (const char* name : {"Ghost", "Ghost2", "Ghost3", "GhostA", "GhostB"}) {
+    config_package(decoy, name, "1.0", defines(std::string(name) + "::lib"));
+  }
+
+  const itest::Run run = configure(temp.path, "not_found", mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  for (const char* name : {"Ghost", "Ghost2", "Ghost3", "GhostMod", "Ghost4"}) {
+    CHECK(printed(run, std::string(name) + "_FOUND=0"));
+  }
+  CHECK(contains(run.output, "mud: package Ghost is not a dependency of this build"));
+  const fs::path redirects = run.build / "CMakeFiles" / "pkgRedirects";
+  CHECK(fs::exists(redirects / "GhostAConfig.cmake"));
+  CHECK(fs::exists(redirects / "GhostBConfigVersion.cmake"));
+
+  REQUIRE(run.requests.size() == 5);
+  const std::vector<std::string> modes = {"default", "default", "config", "module", "config"};
+  for (std::size_t i = 0; i < run.requests.size(); ++i) {
+    CHECK(run.requests[i].answer == Answer::not_found);
+    CHECK_FALSE(run.requests[i].found);
+    CHECK(run.requests[i].mode == modes[i]);
+  }
+  CHECK_FALSE(run.requests[0].quiet);
+  CHECK(run.requests[1].quiet);
+  CHECK(run.requests[2].version == "1.0");
+}
+
+TEST_CASE("an unknown REQUIRED name stops the configure with mud's message") {
+  test::TempDir temp;
+  const itest::Run run =
+      configure(temp.path, "not_found", mud::HookState{}, {"-DMUD_CASE_REQUIRED=ON"});
+  INFO(run.output);
+  CHECK(run.exit_code != 0);
+  CHECK(contains(run.output, "mud: package GhostMod is not a dependency of this build"));
+  CHECK_FALSE(contains(run.output, "R not reached"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].required);
+  CHECK(run.requests[0].mode == "module");
+  CHECK(run.requests[0].answer == Answer::not_found);
+}
+
+TEST_CASE("FetchContent by URL loads the entry globally, with short names and aliases") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  mud::KnownPackage base =
+      known("base", store / "base", "Base",
+            config_package(store / "base", "Base", "1.0", defines("Base::base")));
+  mud::KnownPackage a = known(
+      "alpha", store / "alpha", "Alpha",
+      config_package(store / "alpha", "Alpha", "1.0",
+                     "if(NOT TARGET Base::base)\n"
+                     "  message(FATAL_ERROR \"Base::base is not loaded\")\n"
+                     "endif()\n" +
+                         defines("Alpha::alpha")));
+  a.built_against = {"Base"};
+  a.urls = {"github.com/example/alpha"};
+  a.aliases = {{"alpha_static", "Alpha::alpha"}};
+  mud::HookState state;
+  state.known = {base, a};
+
+  const itest::Run run = configure(temp.path, "fetch_store", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "alpha_lib_SOURCE_DIR=" + a.source_dir.generic_string()));
+  CHECK(printed(run, "base_SOURCE_DIR=" + base.source_dir.generic_string()));
+  for (const char* target : {"Alpha::alpha", "alpha", "alpha_static", "Base::base"}) {
+    CHECK(printed(run, std::string("target ") + target));
+  }
+
+  REQUIRE(run.requests.size() == 3);
+  const mud::Request& fetch = run.requests[0];
+  CHECK(fetch.kind == Kind::fetch_content);
+  CHECK(fetch.name == "alpha_lib");
+  CHECK(fetch.url == "git@github.com:Example/Alpha.git");
+  CHECK(fetch.required);
+  CHECK(fetch.mode.empty());
+  CHECK(fetch.answer == Answer::store);
+  CHECK(fetch.found);
+  CHECK(targets(fetch) == std::vector<std::string>{"Alpha::alpha"});
+  CHECK(run.requests[1].kind == Kind::find_package);
+  CHECK(run.requests[1].name == "Base");
+  CHECK(targets(run.requests[1]) == std::vector<std::string>{"Base::base"});
+  CHECK(run.requests[2].kind == Kind::fetch_content);
+  CHECK(run.requests[2].name == "Base");
+  CHECK(run.requests[2].url.empty());
+  CHECK(run.requests[2].answer == Answer::store);
+}
+
+TEST_CASE("FetchContent of a URL that matches nothing stops, whatever its name") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  state.known[0].urls = {"github.com/example/alpha"};
+
+  const itest::Run run = configure(temp.path, "fetch_unknown", state);
+  INFO(run.output);
+  CHECK(run.exit_code != 0);
+  CHECK(contains(run.output, "mud: FetchContent request alpha"));
+  CHECK_FALSE(contains(run.output, "R not reached"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].kind == Kind::fetch_content);
+  CHECK(run.requests[0].url == "https://github.com/other/alpha-ng/archive/1.0.tar.gz");
+  CHECK(run.requests[0].answer == Answer::not_found);
+  CHECK(run.requests[0].required);
+}
+
+TEST_CASE("a vendored request named on the command line never reaches the hook") {
+  test::TempDir temp;
+  const fs::path vendored = temp.path / "src" / "imgui";
+  test::put(vendored / "CMakeLists.txt", "add_library(imgui INTERFACE)\n");
+
+  const itest::Run run = configure(temp.path, "fetch_vendored", mud::HookState{},
+                                   {"-DFETCHCONTENT_SOURCE_DIR_IMGUI=" + vendored.string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "imgui_SOURCE_DIR=" + vendored.string()));
+  CHECK(run.requests.empty());
+}
+
+TEST_CASE("the hook normalises declared URLs as index.md's table does") {
+  test::TempDir temp;
+  mud::HookState state;
+  const std::vector<std::pair<std::string, std::string>> packages = {
+      {"fmt", "github.com/fmtlib/fmt"},      {"lib", "git.example.com/team/lib"},
+      {"ogg", "gitlab.xiph.org/xiph/ogg"},   {"zlib", "zlib.net/zlib-1.3.2.tar.gz"},
+      {"alpha", "file:/tmp/libs/alpha"},
+  };
+  for (const auto& [name, url] : packages) {
+    mud::KnownPackage package = known(name, temp.path / "store" / name, name + "_cmake");
+    package.urls = {url};
+    state.known.push_back(package);
+  }
+
+  const itest::Run run = configure(temp.path, "fetch_urls", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  const auto source = [&](const std::string& name) {
+    return (temp.path / "store" / "src" / name).generic_string();
+  };
+  const std::vector<std::pair<std::string, std::string>> table = {
+      {"https://github.com/fmtlib/fmt", "fmt"},
+      {"https://github.com/fmtlib/fmt.git", "fmt"},
+      {"HTTPS://GitHub.com/FmtLib/FMT", "fmt"},
+      {"git@github.com:fmtlib/fmt.git", "fmt"},
+      {"ssh://git@github.com/fmtlib/fmt", "fmt"},
+      {"https://github.com/fmtlib/fmt/archive/refs/tags/12.2.1.tar.gz", "fmt"},
+      {"https://github.com/fmtlib/fmt/releases/download/12.2.1/fmt-12.2.1.zip", "fmt"},
+      {"https://git.example.com:8443/team/lib.git", "lib"},
+      {"https://gitlab.xiph.org/xiph/ogg.git", "ogg"},
+      {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib"},
+      {"file:///tmp/Libs/Alpha.git/", "alpha"},
+  };
+  for (const auto& [url, package] : table) {
+    CHECK(printed(run, url + " -> " + source(package)));
+  }
+  REQUIRE(run.requests.size() == table.size());
+  for (const mud::Request& request : run.requests) {
+    CHECK(request.answer == Answer::store);
+  }
+}
