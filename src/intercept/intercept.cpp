@@ -474,6 +474,7 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
   std::map<std::string, std::string> options = {
       {"BUILD_SHARED_LIBS", "OFF"},
       {"BUILD_TESTING", "OFF"},
+      {"CMAKE_INSTALL_INCLUDEDIR", "include"},
       {"CMAKE_INSTALL_LIBDIR", "lib"},
       {"CMAKE_POLICY_VERSION_MINIMUM", "3.5"},
       {"CPM_USE_LOCAL_PACKAGES", "ON"},

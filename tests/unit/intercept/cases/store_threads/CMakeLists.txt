@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.28)
+project(store_threads LANGUAGES C)
+file(WRITE "${CMAKE_BINARY_DIR}/main.c" "int main(void) { return 0; }\n")
+if(MUD_CASE STREQUAL "fetch")
+  # Siblings: the target made available in fetch/ links Threads::Threads in use/.
+  add_subdirectory(fetch)
+  add_subdirectory(use)
+else()
+  find_package(Harf REQUIRED)
+  add_executable(use "${CMAKE_BINARY_DIR}/main.c")
+  target_link_libraries(use PRIVATE Harf::harf)
+endif()
