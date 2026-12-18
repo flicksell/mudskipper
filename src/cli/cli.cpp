@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
@@ -26,8 +27,27 @@ namespace fs = std::filesystem;
 
 const std::string tool(names::tool);
 const std::string manifest_name(names::manifest);
+const std::string lockfile_name(names::lockfile);
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+bool is_hex(std::string_view text, std::size_t length) {
+  return text.size() == length && std::all_of(text.begin(), text.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+         });
+}
+
+std::string_view label_detail(std::string_view name, std::string_view label) {
+  if (label.starts_with(name)) {
+    if (label.size() == name.size()) {
+      return {};
+    }
+    if (label[name.size()] == ' ') {
+      return label.substr(name.size() + 1);
+    }
+  }
+  return label;
+}
 
 std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
   return fail(std::move(message), std::move(help), exit_usage);
@@ -35,7 +55,8 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 // --- Arguments ----------------------------------------------------------------------------
 
-constexpr std::string_view commands[] = {"new", "init", "build", "run", "test", "clean", "help"};
+constexpr std::string_view commands[] = {"new",   "init",   "build",  "run",    "test",
+                                         "clean", "add",    "remove", "update", "help"};
 
 struct Flag {
   std::string_view name;
@@ -59,6 +80,13 @@ const std::vector<Flag>& flags() {
       {"--bin", true, {"run"}},
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
+      {"--dev", false, {"add"}},
+      {"--git", true, {"add"}},
+      {"--tag", true, {"add"}},
+      {"--branch", true, {"add"}},
+      {"--rev", true, {"add"}},
+      {"--url", true, {"add"}},
+      {"--sha256", true, {"add"}},
   };
   return all;
 }
@@ -75,6 +103,14 @@ struct Args {
   std::string bin;
   bool lib = false;
   std::optional<std::string> name;
+  bool dev = false;
+  std::optional<std::string> git;
+  std::optional<std::string> tag;
+  std::optional<std::string> branch;
+  std::optional<std::string> rev;
+  std::optional<std::string> url;
+  std::optional<std::string> sha256;
+  int ref_flags = 0;
   std::vector<std::string> positional;   // what follows the command and is not a flag
   std::vector<std::string> program_args; // `run`: what follows `--`
 };
@@ -176,6 +212,23 @@ Result<Args> parse(int argc, char** argv) {
       args.lib = true;
     } else if (name == "--name") {
       args.name = value;
+    } else if (name == "--dev") {
+      args.dev = true;
+    } else if (name == "--git") {
+      args.git = value;
+    } else if (name == "--tag") {
+      args.tag = value;
+      ++args.ref_flags;
+    } else if (name == "--branch") {
+      args.branch = value;
+      ++args.ref_flags;
+    } else if (name == "--rev") {
+      args.rev = value;
+      ++args.ref_flags;
+    } else if (name == "--url") {
+      args.url = value;
+    } else if (name == "--sha256") {
+      args.sha256 = value;
     }
   }
 
@@ -229,6 +282,31 @@ std::string usage(std::string_view command) {
            "Deletes " + std::string(names::project_dir) +
            "/ and compile_commands.json from the project.\n";
   }
+  if (command == "add") {
+    return "Usage: " + tool + " add <name> [--dev]\n"
+           "       " + tool +
+           " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
+           "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n\n"
+           "Adds a dependency to " + manifest_name + " and pins it in " + lockfile_name + ".\n"
+           "Fetches and builds nothing.\n\n"
+           "Options:\n"
+           "      --dev              Add to [dev-dependencies]\n"
+           "      --git <url>        Git repository source\n"
+           "      --tag <tag>        Git tag to resolve (with --git)\n"
+           "      --branch <branch>  Git branch to resolve (with --git)\n"
+           "      --rev <commit>     Full 40-character git commit (with --git)\n"
+           "      --url <url>        Archive source\n"
+           "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n";
+  }
+  if (command == "remove") {
+    return "Usage: " + tool + " remove <name>...\n\n"
+           "Removes dependencies from " + manifest_name + " and " + lockfile_name + ".\n";
+  }
+  if (command == "update") {
+    return "Usage: " + tool + " update [<name>...]\n\n"
+           "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
+           "Without names, updates every dependency and drops unused lockfile entries.\n";
+  }
   if (command == "help") {
     return "Usage: " + tool + " help [<command>]\n\n"
            "Shows how to use " + tool + ", or one of its commands.\n";
@@ -236,19 +314,31 @@ std::string usage(std::string_view command) {
   return tool + " " + MUD_VERSION + ": builds C and C++ projects\n\n"
          "Usage: " + tool + " [-C <dir>] [-v | -q] <command> [<arguments>]\n\n"
          "Commands:\n"
-         "  new <name>        Create a project in a new folder\n"
-         "  init              Create a project in the current folder\n"
-         "  build             Build every target\n"
-         "  run               Build, then run an executable\n"
-         "  test              Build, then run the tests\n"
-         "  clean             Delete what " + tool + " generated\n"
-         "  help [<command>]  Show this text, or how to use one command\n\n"
+         "  new <name>          Create a project in a new folder\n"
+         "  init                Create a project in the current folder\n"
+         "  build               Build every target\n"
+         "  run                 Build, then run an executable\n"
+         "  test                Build, then run the tests\n"
+         "  clean               Delete what " + tool + " generated\n"
+         "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
+         "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
+         "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
+         "  help [<command>]    Show this text, or how to use one command\n\n"
          "Options:\n"
-         "  -C <dir>          Act as if started in <dir>\n"
-         "  -v, --verbose     Show the commands " + tool + " runs and full compiler command lines\n"
-         "  -q, --quiet       Print nothing but errors and the program's own output\n"
-         "      --help        Show this text\n"
-         "      --version     Print the version\n";
+         "  -C <dir>            Act as if started in <dir>\n"
+         "  -v, --verbose       Show the commands " + tool + " runs and full compiler command lines\n"
+         "  -q, --quiet         Print nothing but errors and the program's own output\n"
+         "      --help          Show this text\n"
+         "      --version       Print the version\n\n"
+         "Environment:\n"
+         "  " + std::string(names::env_home) +
+         "              Location of the per-user folder\n"
+         "  " + std::string(names::env_cmake) + ", " + std::string(names::env_ninja) +
+         "  Use these executables instead of the managed ones\n"
+         "  " + std::string(names::env_registry) +
+         "          Folder of index files to use instead of the built-in index\n"
+         "  CC, CXX               Choose the compiler\n"
+         "  NO_COLOR              Disable colour\n";
 }
 
 int print(const std::string& text) {
@@ -369,9 +459,11 @@ Result<int> execute(const Args& args) {
     return print(usage(command));
   }
 
-  const std::size_t accepted = command == "test"                        ? args.positional.max_size()
-                               : command == "new" || command == "help" ? 1
-                                                                       : 0;
+  const std::size_t accepted =
+      command == "test" || command == "remove" || command == "update"
+          ? args.positional.max_size()
+          : command == "new" || command == "add" || command == "help" ? 1
+                                                                      : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`"
@@ -435,6 +527,36 @@ Result<int> execute(const Args& args) {
     return create(cwd, name, args.lib);
   }
 
+  if (command == "add") {
+    if (args.positional.empty()) {
+      return usage_error(ticked(tool + " add") + " needs a dependency name",
+                         "for example: " + tool + " add fmt");
+    }
+    if (args.git && args.url) {
+      return usage_error("`--git` and `--url` cannot be used together");
+    }
+    if (args.ref_flags > 1) {
+      return usage_error("at most one of `--tag`, `--branch` and `--rev` may be used");
+    }
+    if (args.ref_flags > 0 && !args.git) {
+      const std::string_view ref_flag = args.tag ? "--tag" : args.branch ? "--branch" : "--rev";
+      return usage_error(ticked(ref_flag) + " needs `--git`");
+    }
+    if (args.sha256 && !args.url) {
+      return usage_error("`--sha256` needs `--url`");
+    }
+    if (args.rev && !is_hex(*args.rev, 40)) {
+      return usage_error("`--rev` must be a full commit of 40 hexadecimal characters");
+    }
+    if (args.sha256 && !is_hex(*args.sha256, 64)) {
+      return usage_error("`--sha256` must be 64 hexadecimal characters");
+    }
+  }
+  if (command == "remove" && args.positional.empty()) {
+    return usage_error(ticked(tool + " remove") + " needs at least one dependency name",
+                       "for example: " + tool + " remove fmt");
+  }
+
   const auto root = find_project_root(cwd);
   if (!root) {
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
@@ -445,6 +567,69 @@ Result<int> execute(const Args& args) {
   if (command == "clean") {
     if (auto cleaned = clean(*root); !cleaned) {
       return std::unexpected(cleaned.error());
+    }
+    return 0;
+  }
+  if (command == "add") {
+    AddRequest request;
+    request.project_root = *root;
+    request.name = args.positional.front();
+    request.dev = args.dev;
+    if (args.git) {
+      request.git = *args.git;
+      if (args.tag) {
+        request.ref_kind = "tag";
+        request.ref = *args.tag;
+      } else if (args.branch) {
+        request.ref_kind = "branch";
+        request.ref = *args.branch;
+      } else if (args.rev) {
+        request.ref_kind = "rev";
+        request.ref = *args.rev;
+      }
+    } else if (args.url) {
+      request.url = *args.url;
+      if (args.sha256) {
+        request.sha256 = *args.sha256;
+      }
+    }
+    auto added = add_dependency(request);
+    if (!added) {
+      return std::unexpected(added.error());
+    }
+    status("Adding", added->label + " to " + added->table);
+    return 0;
+  }
+  if (command == "remove") {
+    auto removed = remove_dependencies(*root, args.positional);
+    if (!removed) {
+      return std::unexpected(removed.error());
+    }
+    for (const Removed& entry : *removed) {
+      status("Removing", entry.name + " from " + entry.table);
+    }
+    return 0;
+  }
+  if (command == "update") {
+    auto updated = update_dependencies(*root, args.positional);
+    if (!updated) {
+      return std::unexpected(updated.error());
+    }
+    if (updated->empty()) {
+      status("Updating", "nothing: " + lockfile_name + " is up to date");
+      return 0;
+    }
+    for (const Updated& entry : *updated) {
+      if (entry.after.empty()) {
+        status("Removing", entry.name + " from " + lockfile_name);
+      } else if (entry.before.empty()) {
+        const std::string_view now = label_detail(entry.name, entry.after);
+        status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));
+      } else {
+        const std::string_view old = label_detail(entry.name, entry.before);
+        const std::string_view now = label_detail(entry.name, entry.after);
+        status("Updating", entry.name + " " + std::string(old) + " -> " + std::string(now));
+      }
     }
     return 0;
   }

@@ -86,7 +86,8 @@ fs::path project_in(const fs::path& folder) {
 
 TEST_CASE("cli: usage goes to stdout and succeeds") {
   test::TempDir temp;
-  const std::vector<std::string> all = {"new", "init", "build", "run", "test", "clean", "help"};
+  const std::vector<std::string> all = {"new",   "init",   "build",  "run",    "test",
+                                        "clean", "add",    "remove", "update", "help"};
 
   for (const std::vector<std::string>& args :
        {std::vector<std::string>{}, {"help"}, {"--help"}, {"-q", "--help"}}) {
@@ -99,6 +100,9 @@ TEST_CASE("cli: usage goes to stdout and succeeds") {
     }
     for (const std::string flag : {"-C <dir>", "--verbose", "--quiet", "--version"}) {
       CHECK(contains(outcome.out, flag));
+    }
+    for (const std::string var : {"MUD_HOME", "MUD_CMAKE", "MUD_NINJA", "MUD_REGISTRY", "NO_COLOR"}) {
+      CHECK(contains(outcome.out, var));
     }
   }
   for (const std::string& command : all) {
@@ -115,6 +119,12 @@ TEST_CASE("cli: usage goes to stdout and succeeds") {
   CHECK(contains(mud_in(temp.path, {"help", "test"}).out, "--jobs <n>"));
   CHECK(contains(mud_in(temp.path, {"help", "init"}).out, "--name <name>"));
   CHECK(contains(mud_in(temp.path, {"help", "new"}).out, "--lib"));
+  const std::string add_help = mud_in(temp.path, {"help", "add"}).out;
+  for (const std::string flag :
+       {"--dev", "--git <url>", "--tag <tag>", "--branch <branch>", "--rev <commit>",
+        "--url <url>", "--sha256 <hash>"}) {
+    CHECK(contains(add_help, flag));
+  }
 }
 
 TEST_CASE("cli: --version prints the name and the version") {
@@ -146,11 +156,17 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"run", "--bin"}), "`--bin` needs a value"));
     CHECK(contains(usage_error(project, {"run", "--bin="}), "`--bin` needs a value"));
     CHECK(contains(usage_error(project, {"init", "--name"}), "`--name` needs a value"));
+    for (const std::string flag : {"--git", "--tag", "--branch", "--rev", "--url", "--sha256"}) {
+      CHECK(contains(usage_error(project, {"add", "fmt", flag}), "`" + flag + "` needs a value"));
+      CHECK(contains(usage_error(project, {"add", "fmt", flag + "="}),
+                     "`" + flag + "` needs a value"));
+    }
   }
   SUBCASE("a flag that takes no value and is given one") {
     CHECK(contains(usage_error(project, {"build", "--release=yes"}),
                    "`--release` takes no value"));
     CHECK(contains(usage_error(project, {"build", "--quiet=1"}), "`--quiet` takes no value"));
+    CHECK(contains(usage_error(project, {"add", "fmt", "--dev=1"}), "`--dev` takes no value"));
   }
   SUBCASE("a number of jobs that is not 1 or more") {
     for (const std::vector<std::string>& jobs : {std::vector<std::string>{"-j", "0"},
@@ -184,6 +200,11 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"--release", "build"}), "must come after the command"));
     CHECK(contains(usage_error(project, {"-j", "2", "build"}), "must come after the command"));
     CHECK(contains(usage_error(project, {"--lib", "init"}), "must come after the command"));
+    CHECK(contains(usage_error(project, {"--dev", "add", "fmt"}), "must come after the command"));
+    CHECK(contains(usage_error(project, {"--git", "https://example.com/a.git", "add", "fmt"}),
+                   "must come after the command"));
+    CHECK(contains(usage_error(project, {"--url", "https://example.com/a.tar.gz", "add", "fmt"}),
+                   "must come after the command"));
   }
   SUBCASE("a flag of another command") {
     CHECK(contains(usage_error(project, {"clean", "--release"}), "`mud clean`"));
@@ -194,6 +215,14 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"new", "x", "--name", "y"}), "`mud new`"));
     CHECK(contains(usage_error(project, {"init", "--release"}), "`mud init`"));
     CHECK(contains(usage_error(project, {"help", "--release"}), "`mud help`"));
+    CHECK(contains(usage_error(project, {"add", "fmt", "--release"}), "`mud add`"));
+    CHECK(contains(usage_error(project, {"add", "fmt", "-j", "2"}), "`mud add`"));
+    CHECK(contains(usage_error(project, {"remove", "fmt", "--dev"}), "`mud remove`"));
+    CHECK(contains(usage_error(project, {"remove", "fmt", "--release"}), "`mud remove`"));
+    CHECK(contains(usage_error(project, {"update", "--dev"}), "`mud update`"));
+    CHECK(contains(usage_error(project, {"update", "--git", "https://example.com/a.git"}),
+                   "`mud update`"));
+    CHECK(contains(usage_error(project, {"build", "--dev"}), "`mud build`"));
     CHECK_FALSE(fs::exists(project / "x"));
   }
   SUBCASE("arguments a command does not take") {
@@ -201,6 +230,7 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"clean", "extra"}), "unexpected argument `extra`"));
     CHECK(contains(usage_error(project, {"init", "extra"}), "unexpected argument `extra`"));
     CHECK(contains(usage_error(project, {"new", "one", "two"}), "unexpected argument `two`"));
+    CHECK(contains(usage_error(project, {"add", "one", "two"}), "unexpected argument `two`"));
     CHECK(contains(usage_error(project, {"help", "build", "run"}), "unexpected argument `run`"));
     CHECK(contains(usage_error(project, {"build", "--", "x"}), "unexpected argument `--`"));
     // For `run` the help says where the program's arguments go.
@@ -211,6 +241,50 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
   SUBCASE("mud new without a name") {
     CHECK(contains(usage_error(temp.path, {"new"}), "needs a package name"));
     CHECK(contains(usage_error(temp.path, {"new", "--lib"}), "needs a package name"));
+  }
+  SUBCASE("mud add missing name and invalid flag combinations") {
+    const std::string valid_rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90";
+    const std::string valid_sha =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    CHECK(contains(usage_error(project, {"add"}), "needs a dependency name"));
+    CHECK(contains(usage_error(project, {"add", "--dev"}), "needs a dependency name"));
+    CHECK(contains(usage_error(project, {"add", "x", "--git", "https://a", "--url", "https://b"}),
+                   "`--git` and `--url`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--git=https://a", "--url=https://b"}),
+                   "`--git` and `--url`"));
+    CHECK(contains(
+        usage_error(project, {"add", "x", "--git", "https://a", "--tag", "v1", "--branch", "main"}),
+        "`--tag`"));
+    CHECK(contains(
+        usage_error(project, {"add", "x", "--git", "https://a", "--tag", "v1", "--rev", valid_rev}),
+        "`--tag`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--git", "https://a", "--branch", "main",
+                                         "--rev", valid_rev}),
+                   "`--tag`"));
+    CHECK(contains(
+        usage_error(project, {"add", "x", "--git", "https://a", "--tag", "v1", "--tag", "v2"}),
+        "`--tag`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--tag", "v1"}), "`--tag` needs `--git`"));
+    CHECK(
+        contains(usage_error(project, {"add", "x", "--branch", "main"}), "`--branch` needs `--git`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--rev", valid_rev}), "`--rev` needs `--git`"));
+    CHECK(
+        contains(usage_error(project, {"add", "x", "--sha256", valid_sha}), "`--sha256` needs `--url`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--git", "https://a", "--rev", "deadbeef"}),
+                   "40"));
+    CHECK(contains(
+        usage_error(project, {"add", "x", "--git=https://a", "--rev=" + std::string(40, 'g')}),
+        "40"));
+    CHECK(contains(usage_error(project, {"add", "x", "--url", "https://a", "--sha256", "deadbeef"}),
+                   "64"));
+    CHECK(contains(
+        usage_error(project, {"add", "x", "--url=https://a", "--sha256=" + std::string(64, 'g')}),
+        "64"));
+  }
+  SUBCASE("mud remove without a name") {
+    CHECK(contains(usage_error(project, {"remove"}), "needs at least one dependency name"));
+    CHECK(contains(usage_error(project, {"remove", "-q"}), "needs at least one dependency name"));
   }
 }
 
@@ -245,8 +319,20 @@ TEST_CASE("cli: commands that need a project refuse to run without one") {
   // Things `clean` would delete, were it to run in a folder that is no project.
   test::put(temp.path / ".mud/keep", "");
   test::put(temp.path / "compile_commands.json", "[]");
-  for (const std::string command : {"build", "run", "test", "clean"}) {
-    const std::string err = usage_error(temp.path, {command});
+  for (const std::vector<std::string>& args :
+       {std::vector<std::string>{"build"},
+        {"run"},
+        {"test"},
+        {"clean"},
+        {"add", "fmt"},
+        {"add", "--dev", "fmt", "--git=https://example.com/fmt.git",
+         "--rev=4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90"},
+        {"add", "fmt", "--url=https://example.com/fmt.tar.gz",
+         "--sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+        {"remove", "fmt"},
+        {"update"},
+        {"update", "fmt"}}) {
+    const std::string err = usage_error(temp.path, args);
     CHECK(contains(err, "no mud.toml found"));
     CHECK(contains(err, "  help: "));
     CHECK(contains(err, "mud init"));
