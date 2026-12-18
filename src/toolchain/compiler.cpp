@@ -80,7 +80,8 @@ Result<Compiler> identify(const fs::path& cxx) {
   // -include looks in the working directory first. The compiler's own folder is the one place
   // where a file of that name is no less trusted than the compiler.
   probe.cwd = cxx.parent_path();
-  if (internal::host_os() == Os::macos && !get_env("SDKROOT")) {
+  const auto sdkroot = get_env("SDKROOT");
+  if (internal::host_os() == Os::macos && (!sdkroot || sdkroot->empty())) {
     // Apple's compilers find the standard library only inside an SDK. CMake passes them one
     // when it builds; a compiler run directly has to be told.
     if (auto sdk = xcrun({"--show-sdk-path"})) {

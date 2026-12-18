@@ -246,6 +246,26 @@ TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by na
   }
 }
 
+TEST_CASE("an empty SDKROOT counts as unset when identifying a compiler on macOS") {
+  if (mud::internal::host_os() != Os::macos) {
+    return; // only Apple's compilers need an SDK named
+  }
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  // Stands for a compiler that finds the standard library only when it is told the SDK.
+  test::TempDir temp;
+  const fs::path cxx = script(temp.path / "c++", "[ -n \"$SDKROOT\" ] || exit 1\nexec '" +
+                                                     system->cxx.string() + "' \"$@\"");
+  ScopedEnv set_cxx("CXX", cxx.string());
+  ScopedEnv empty_sdk("SDKROOT", "");
+  const auto compiler = mud::detect_compiler();
+  REQUIRE_MESSAGE(compiler.has_value(), (compiler ? std::string() : compiler.error().message));
+  CHECK(compiler->cxx == cxx);
+}
+
 TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
   ScopedEnv no_cxx("CXX", std::nullopt);
   ScopedEnv no_cc("CC", std::nullopt);
