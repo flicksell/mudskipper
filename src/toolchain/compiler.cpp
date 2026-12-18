@@ -56,7 +56,7 @@ Result<fs::path> locate(const Language& language) {
     if (auto found = find_program(*value)) {
       return *found;
     }
-    return fail(std::string(language.variable) + " is set to " + *value +
+    return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
                     " compiler, or unset it to use the system's");

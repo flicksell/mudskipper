@@ -166,7 +166,9 @@ TEST_CASE("ensure_tools rejects an override that is not an executable file") {
       ScopedEnv set_ninja("MUD_NINJA", good.string());
       const auto tools = mud::ensure_tools();
       REQUIRE_FALSE(tools.has_value());
-      CHECK(contains(tools.error().message, "MUD_CMAKE is set to " + path.string()));
+      // cli.md: a message starts lower-case, so the variable's name cannot come first.
+      CHECK(tools.error().message.starts_with("environment variable MUD_CMAKE is set to " +
+                                              path.string()));
       CHECK(contains(tools.error().message, "not an executable file"));
       CHECK(contains(tools.error().help, "MUD_CMAKE"));
     }
@@ -174,7 +176,8 @@ TEST_CASE("ensure_tools rejects an override that is not an executable file") {
     ScopedEnv set_ninja("MUD_NINJA", path.string());
     const auto tools = mud::ensure_tools();
     REQUIRE_FALSE(tools.has_value());
-    CHECK(contains(tools.error().message, "MUD_NINJA is set to " + path.string()));
+    CHECK(tools.error().message.starts_with("environment variable MUD_NINJA is set to " +
+                                            path.string()));
     CHECK(contains(tools.error().help, "MUD_NINJA"));
   }
   CHECK_FALSE(fs::exists(fixture.home));

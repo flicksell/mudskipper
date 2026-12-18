@@ -1,0 +1,647 @@
+// The driver against stand-ins for CMake and CTest that record how they were called, so that
+// what is generated, when configure runs and where output goes can be checked exactly. Real
+// builds are the business of the end-to-end tests. The compiler is the machine's own.
+#include "doctest/doctest.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include "../util/test_support.hpp"
+#include "driver/driver.hpp"
+#include "gen/gen.hpp"
+#include "util/log.hpp"
+
+namespace fs = std::filesystem;
+using test::ScopedEnv;
+
+namespace {
+
+using Call = std::vector<std::string>;
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+struct ScopedVerbosity {
+  explicit ScopedVerbosity(mud::Verbosity verbosity) { mud::set_verbosity(verbosity); }
+  ~ScopedVerbosity() { mud::set_verbosity(mud::Verbosity::normal); }
+};
+
+// Sends stderr nowhere for as long as it lives: status lines and the stand-ins' chatter would
+// otherwise fill the test log. Tests that look at the output capture it inside this.
+struct SilentStderr {
+  int saved = dup(STDERR_FILENO);
+  SilentStderr() {
+    std::fflush(stderr);
+    const int nowhere = open("/dev/null", O_WRONLY);
+    dup2(nowhere, STDERR_FILENO);
+    close(nowhere);
+  }
+  ~SilentStderr() {
+    std::fflush(stderr);
+    dup2(saved, STDERR_FILENO);
+    close(saved);
+  }
+};
+
+fs::path script(const fs::path& file, const std::string& body) {
+  test::put(file, "#!/bin/sh\n" + body);
+  fs::permissions(file, fs::perms::owner_all);
+  return file;
+}
+
+// A project in a temporary folder, and tools that do nothing but leave a trace:
+//   - every call is appended to `log`, one argument a line, closed by a line "--";
+//   - configure creates build.ninja and compile_commands.json, as CMake would;
+//   - the build copies `program` to bin/app;
+//   - a file named fail-configure, fail-build or fail-ctest makes that step exit with 1.
+struct Fixture {
+  test::TempDir temp;
+  fs::path root = temp.path / "project";
+  fs::path tools = temp.path / "tools";
+  fs::path log = temp.path / "log";
+  fs::path cmake;
+  fs::path ninja;
+  ScopedEnv home{"MUD_HOME", (temp.path / "home").string()};
+  ScopedEnv no_cmake{"MUD_CMAKE", std::nullopt};
+  ScopedEnv no_ninja{"MUD_NINJA", std::nullopt};
+  SilentStderr silent;
+
+  Fixture() {
+    const std::string dir = temp.path.string();
+    const std::string record =
+        "for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '" + log.string() + "'; done\n"
+        "echo -- >> '" + log.string() + "'\n";
+    cmake = script(tools / "cmake",
+                   "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n" +
+                       record +
+                       "if [ \"$1\" = --build ]; then\n"
+                       "  echo BUILD-OUT; echo BUILD-ERR >&2\n"
+                       "  if [ -f '" + dir + "/fail-build' ]; then exit 1; fi\n"
+                       "  mkdir -p \"$2/bin\" && cp '" + dir + "/program' \"$2/bin/app\"\n"
+                       "  exit 0\n"
+                       "fi\n"
+                       "echo CONFIGURE-OUT; echo CONFIGURE-ERR >&2\n"
+                       "if [ -f '" + dir + "/fail-configure' ]; then exit 1; fi\n"
+                       "mkdir -p \"$4\" && : > \"$4/build.ninja\" &&\n"
+                       "  echo \"[\\\"$4\\\"]\" > \"$4/compile_commands.json\"\n");
+    script(tools / "ctest", "echo ctest >> '" + log.string() + "'\n" + record +
+                                "echo CTEST-OUT; echo CTEST-ERR >&2\n"
+                                "if [ -f '" + dir + "/fail-ctest' ]; then exit 1; fi\n");
+    ninja = script(tools / "ninja", "exit 0\n");
+    // The program `run` starts: it leaves its folder and its arguments behind.
+    script(temp.path / "program", "pwd > '" + dir + "/ran'\n"
+                                  "for arg in \"$@\"; do echo \"$arg\" >> '" + dir + "/ran'; done\n"
+                                  "exit 7\n");
+    setenv("MUD_CMAKE", cmake.c_str(), 1);
+    setenv("MUD_NINJA", ninja.c_str(), 1);
+
+    manifest();
+    test::put(root / "src/main.cpp", "int main() {}\n");
+  }
+
+  void manifest(const std::string& rest = "") {
+    test::put(root / "mud.toml", "[package]\nname = \"app\"\nversion = \"1.2.3\"\n" + rest);
+  }
+
+  mud::BuildOptions options(mud::ProfileName profile = mud::ProfileName::dev) const {
+    mud::BuildOptions options;
+    options.project_root = root;
+    options.profile = profile;
+    return options;
+  }
+
+  // The calls made since the last time this was asked.
+  std::vector<Call> calls() const {
+    std::vector<Call> all(1);
+    std::istringstream lines(test::get(log));
+    for (std::string line; std::getline(lines, line);) {
+      if (line == "--") {
+        all.emplace_back();
+      } else {
+        all.back().push_back(line);
+      }
+    }
+    all.pop_back();
+    fs::remove(log);
+    return all;
+  }
+
+  fs::path build_dir(const std::string& profile = "dev") const {
+    return root / ".mud" / "build" / profile;
+  }
+
+  Call configure_call(const std::string& profile, const std::string& build_type) const {
+    return {"-S",
+            (root / ".mud/gen").string(),
+            "-B",
+            build_dir(profile).string(),
+            "-G",
+            "Ninja",
+            "-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
+            "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud/toolchain" / (profile + ".cmake")).string(),
+            "-DCMAKE_BUILD_TYPE=" + build_type,
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "-DMUD_PROFILE=" + profile,
+            "--no-warn-unused-cli"};
+  }
+  Call build_call(const std::string& profile = "dev") const {
+    return {"--build", build_dir(profile).string()};
+  }
+};
+
+// Runs `body`, returning what it wrote to stdout and to stderr.
+template <class Body> std::pair<std::string, std::string> output_of(Body&& body) {
+  std::string out;
+  std::string err = test::capture_fd(STDERR_FILENO, [&] {
+    out = test::capture_fd(STDOUT_FILENO, body);
+  });
+  return {out, err};
+}
+
+} // namespace
+
+TEST_CASE("build generates, configures with the contract's command line, and builds") {
+  Fixture f;
+  f.manifest("[cmake]\n"
+             "options = { FLAG = true, LEVEL = 3, OFF_FLAG = false, TEXT = \"two words\" }\n");
+
+  const auto built = mud::build(f.options());
+  REQUIRE_MESSAGE(built.has_value(), (built ? "" : built.error().message));
+  CHECK(built->build_dir == f.build_dir());
+  CHECK(built->package.manifest.name == "app");
+
+  Call configure = f.configure_call("dev", "Debug");
+  configure.insert(configure.end(),
+                   {"-DFLAG=ON", "-DLEVEL=3", "-DOFF_FLAG=OFF", "-DTEXT=two words"});
+  CHECK(f.calls() == std::vector<Call>{configure, f.build_call()});
+
+  // The generated file is exactly what gen produces for the package on disk.
+  const auto package = mud::load_package(f.root);
+  REQUIRE(package.has_value());
+  CHECK(test::get(f.root / ".mud/gen/CMakeLists.txt") ==
+        mud::generate(*package).files.at("CMakeLists.txt"));
+  CHECK(contains(test::get(f.root / ".mud/toolchain/dev.cmake"), "CMAKE_CXX_COMPILER"));
+  CHECK(fs::is_regular_file(f.root / ".mud/state.json"));
+  // Nothing but .mud/ and compile_commands.json appears in the project.
+  CHECK(test::names_in(f.root) ==
+        std::vector<std::string>{".mud", "compile_commands.json", "mud.toml", "src"});
+  CHECK(test::names_in(f.root / ".mud") ==
+        std::vector<std::string>{"build", "gen", "state.json", "toolchain"});
+  CHECK(test::get(f.root / "compile_commands.json") ==
+        test::get(f.build_dir() / "compile_commands.json"));
+}
+
+TEST_CASE("an unchanged project is neither regenerated nor configured again") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  f.calls();
+  const fs::path generated = f.root / ".mud/gen/CMakeLists.txt";
+  const fs::path toolchain = f.root / ".mud/toolchain/dev.cmake";
+  // Were either file written again, its time would move off this old one.
+  const auto long_ago = fs::file_time_type::clock::now() - std::chrono::hours(1);
+  fs::last_write_time(generated, long_ago);
+  fs::last_write_time(toolchain, long_ago);
+  const auto generated_time = fs::last_write_time(generated);
+  const auto toolchain_time = fs::last_write_time(toolchain);
+
+  SUBCASE("nothing changed") {
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.build_call()});
+    CHECK(fs::last_write_time(generated) == generated_time);
+  }
+  SUBCASE("a change that leaves the generated files as they were") {
+    f.manifest("# only a comment\n");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.build_call()});
+    CHECK(fs::last_write_time(generated) == generated_time);
+    CHECK(fs::last_write_time(toolchain) == toolchain_time);
+  }
+  SUBCASE("a new source file") {
+    test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(contains(test::get(generated), "src/extra.cpp"));
+    CHECK(fs::last_write_time(toolchain) == toolchain_time);
+
+    fs::remove(f.root / "src/extra.cpp");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK_FALSE(contains(test::get(generated), "src/extra.cpp"));
+  }
+  SUBCASE("a new include folder") {
+    test::put(f.root / "include/app/app.hpp", "");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(contains(test::get(generated), "${MUD_PROJECT_DIR}/include"));
+  }
+  SUBCASE("a new build.cmake") {
+    test::put(f.root / "build.cmake", "");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(contains(test::get(generated), "build.cmake"));
+  }
+  SUBCASE("a changed [cmake] option") {
+    f.manifest("[cmake]\noptions = { FLAG = true }\n");
+    REQUIRE(mud::build(f.options()).has_value());
+    Call configure = f.configure_call("dev", "Debug");
+    configure.push_back("-DFLAG=ON");
+    CHECK(f.calls() == std::vector<Call>{configure, f.build_call()});
+    CHECK(fs::last_write_time(generated) == generated_time);
+  }
+  SUBCASE("a build directory that is gone") {
+    fs::remove_all(f.build_dir());
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  }
+  SUBCASE("a state file that cannot be read") {
+    test::put(f.root / ".mud/state.json", "not json");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.build_call()});
+  }
+}
+
+TEST_CASE("each profile has its own build directory and toolchain file") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(contains(test::get(f.root / "compile_commands.json"), "build/dev"));
+  f.calls();
+
+  const auto release = mud::build(f.options(mud::ProfileName::release));
+  REQUIRE(release.has_value());
+  CHECK(release->build_dir == f.build_dir("release"));
+  CHECK(f.calls() ==
+        std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+  CHECK(fs::is_regular_file(f.root / ".mud/toolchain/release.cmake"));
+  // The root copy follows the profile built last.
+  CHECK(contains(test::get(f.root / "compile_commands.json"), "build/release"));
+
+  // Going back and forth configures nothing again.
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.build_call()});
+  CHECK(contains(test::get(f.root / "compile_commands.json"), "build/dev"));
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.build_call("release")});
+
+  // A change made while on one profile still reaches the other.
+  test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+}
+
+TEST_CASE("a build directory made with another compiler is started afresh") {
+  Fixture f;
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  REQUIRE(mud::build(f.options()).has_value());
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  f.calls();
+  const std::string system_toolchain = test::get(f.root / ".mud/toolchain/dev.cmake");
+  // Stands for everything the old compiler left in the build directory.
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir("release") / "left-over", "");
+
+  // The same compiler under another path. Nothing in the project changes.
+  const fs::path other = script(f.temp.path / "other/c++", "exec c++ \"$@\"\n");
+  {
+    ScopedEnv set_cxx("CXX", other.string());
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(contains(test::get(f.root / ".mud/toolchain/dev.cmake"), other.string()));
+    CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+    // The other profile is untouched until it is built.
+    CHECK(fs::exists(f.build_dir("release") / "left-over"));
+
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.build_call()});
+
+    REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+    CHECK(f.calls() ==
+          std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+    CHECK_FALSE(fs::exists(f.build_dir("release") / "left-over"));
+  }
+
+  // And back again.
+  test::put(f.build_dir() / "left-over", "");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  CHECK(test::get(f.root / ".mud/toolchain/dev.cmake") == system_toolchain);
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+}
+
+TEST_CASE("a failed configure is an error and is not remembered as done") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  f.calls();
+  const std::string good = test::get(f.root / ".mud/gen/CMakeLists.txt");
+
+  test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+  test::put(f.temp.path / "fail-configure", "");
+  mud::Result<mud::BuildResult> failed = mud::fail("not run");
+  const auto [out, err] = output_of([&] { failed = mud::build(f.options()); });
+  REQUIRE_FALSE(failed.has_value());
+  CHECK(failed.error().exit_code == mud::exit_failure);
+  CHECK(contains(failed.error().message, "configuring `app` failed"));
+  // What CMake said is shown, on stderr, because it failed.
+  CHECK(out == "");
+  CHECK(contains(err, "CONFIGURE-OUT"));
+  CHECK(contains(err, "CONFIGURE-ERR"));
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug")});
+
+  SUBCASE("the next build configures again") {
+    fs::remove(f.temp.path / "fail-configure");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  }
+  SUBCASE("so does one after the project is put back as it was") {
+    fs::remove(f.temp.path / "fail-configure");
+    fs::remove(f.root / "src/extra.cpp");
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(test::get(f.root / ".mud/gen/CMakeLists.txt") == good);
+  }
+}
+
+TEST_CASE("build tools write to stderr, never to stdout") {
+  Fixture f;
+  mud::Result<mud::BuildResult> built = mud::fail("not run");
+  const auto build = [&] { built = mud::build(f.options()); };
+
+  SUBCASE("normally: status lines and the build's output, configure hidden") {
+    const auto [out, err] = output_of(build);
+    REQUIRE(built.has_value());
+    CHECK(out == "");
+    CHECK(contains(err, " Configuring app v1.2.3 (dev)\n"));
+    CHECK(contains(err, "    Building app v1.2.3 (dev)\n"));
+    CHECK(contains(err, "    Finished dev in "));
+    CHECK_FALSE(contains(err, "CONFIGURE-"));
+    CHECK(contains(err, "BUILD-OUT"));
+    CHECK(contains(err, "BUILD-ERR"));
+
+    // The second time there is nothing to configure.
+    const auto [out2, err2] = output_of(build);
+    CHECK(out2 == "");
+    CHECK_FALSE(contains(err2, "Configuring"));
+    CHECK(contains(err2, "    Building app v1.2.3 (dev)\n"));
+  }
+  SUBCASE("verbose: configure output and the commands too") {
+    ScopedVerbosity verbose(mud::Verbosity::verbose);
+    const auto [out, err] = output_of(build);
+    REQUIRE(built.has_value());
+    CHECK(out == "");
+    CHECK(contains(err, "CONFIGURE-OUT"));
+    CHECK(contains(err, "CONFIGURE-ERR"));
+    CHECK(contains(err, "BUILD-OUT"));
+    CHECK(contains(err, f.cmake.string() + " -S "));
+    Call verbose_build = f.build_call();
+    verbose_build.push_back("--verbose");
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), verbose_build});
+  }
+  SUBCASE("quiet: nothing at all") {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    const auto [out, err] = output_of(build);
+    REQUIRE(built.has_value());
+    CHECK(out == "");
+    CHECK(err == "");
+  }
+  SUBCASE("quiet: a failing build is still shown") {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    test::put(f.temp.path / "fail-build", "");
+    const auto [out, err] = output_of(build);
+    REQUIRE_FALSE(built.has_value());
+    CHECK(out == "");
+    CHECK(contains(err, "BUILD-OUT"));
+    CHECK(contains(err, "BUILD-ERR"));
+    CHECK_FALSE(contains(err, "CONFIGURE-"));
+  }
+}
+
+TEST_CASE("a failed build is an error with the failure exit code") {
+  Fixture f;
+  test::put(f.temp.path / "fail-build", "");
+  const auto built = mud::build(f.options());
+  REQUIRE_FALSE(built.has_value());
+  CHECK(built.error().exit_code == mud::exit_failure);
+  CHECK(contains(built.error().message, "building `app` failed"));
+  // compile_commands.json is refreshed all the same: editors need it most when code is broken.
+  CHECK(fs::is_regular_file(f.root / "compile_commands.json"));
+}
+
+TEST_CASE("build passes the number of jobs on") {
+  Fixture f;
+  mud::BuildOptions options = f.options();
+  options.jobs = 3;
+  REQUIRE(mud::build(options).has_value());
+  Call build = f.build_call();
+  build.insert(build.end(), {"-j", "3"});
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), build});
+}
+
+TEST_CASE("a manifest with dependencies is rejected before anything is written") {
+  Fixture f;
+  const std::string dependency = "fmt = { git = \"https://example.com/fmt.git\" }\n";
+  for (const std::string table : {"[dependencies]\n", "[dev-dependencies]\n"}) {
+    CAPTURE(table);
+    f.manifest(table + dependency);
+    const auto check = [&](const mud::Error& error) {
+      CHECK(error.exit_code == mud::exit_usage);
+      CHECK(contains(error.message, "dependencies"));
+      CHECK(contains(error.message, "milestone 1"));
+      CHECK_FALSE(error.help.empty());
+    };
+    const auto built = mud::build(f.options());
+    REQUIRE_FALSE(built.has_value());
+    check(built.error());
+    const auto ran = mud::run(f.options(), "", {}, f.root);
+    REQUIRE_FALSE(ran.has_value());
+    check(ran.error());
+    const auto tested = mud::test(f.options(), {});
+    REQUIRE_FALSE(tested.has_value());
+    check(tested.error());
+  }
+  CHECK(f.calls().empty());
+  CHECK_FALSE(fs::exists(f.root / ".mud"));
+}
+
+TEST_CASE("a project that cannot be loaded gives the loader's error") {
+  Fixture f;
+  f.manifest("bogus = 1\n");
+  const auto built = mud::build(f.options());
+  REQUIRE_FALSE(built.has_value());
+  CHECK(built.error().exit_code == mud::exit_usage);
+  CHECK(contains(built.error().message, "bogus"));
+  CHECK(f.calls().empty());
+}
+
+TEST_CASE("run builds, then starts the executable where the user is") {
+  Fixture f;
+  const fs::path elsewhere = f.temp.path / "elsewhere";
+  fs::create_directories(elsewhere);
+
+  mud::Result<int> code = mud::fail("not run");
+  const auto [out, err] = output_of(
+      [&] { code = mud::run(f.options(), "", {"one", "two words", "--release"}, elsewhere); });
+  REQUIRE_MESSAGE(code.has_value(), (code ? "" : code.error().message));
+  CHECK(*code == 7); // the program's own exit code
+  CHECK(test::get(f.temp.path / "ran") == elsewhere.string() + "\none\ntwo words\n--release\n");
+  CHECK(out == "");
+  CHECK(contains(err, "     Running .mud/build/dev/bin/app\n"));
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+
+  SUBCASE("chosen by name, from the release profile") {
+    fs::remove(f.temp.path / "ran");
+    const auto named = mud::run(f.options(mud::ProfileName::release), "app", {}, f.root);
+    REQUIRE(named.has_value());
+    CHECK(*named == 7);
+    CHECK(test::get(f.temp.path / "ran") == f.root.string() + "\n");
+    CHECK(fs::is_regular_file(f.build_dir("release") / "bin/app"));
+  }
+}
+
+TEST_CASE("run refuses, before building, when there is no one executable to run") {
+  Fixture f;
+  const auto refused = [&](const std::string& bin) {
+    const auto code = mud::run(f.options(), bin, {}, f.root);
+    REQUIRE_FALSE(code.has_value());
+    CHECK(code.error().exit_code == mud::exit_usage);
+    CHECK(f.calls().empty());
+    return code.error();
+  };
+
+  SUBCASE("an unknown name") {
+    const mud::Error error = refused("nope");
+    CHECK(contains(error.message, "`nope`"));
+    CHECK(contains(error.help, "app"));
+  }
+  SUBCASE("several executables and none chosen") {
+    test::put(f.root / "src/bin/alpha.cpp", "int main() {}\n");
+    test::put(f.root / "src/bin/beta.cpp", "int main() {}\n");
+    const mud::Error error = refused("");
+    CHECK(contains(error.message, "several executables"));
+    CHECK(contains(error.help, "--bin"));
+    CHECK(contains(error.help, "alpha, app, beta"));
+  }
+  SUBCASE("no executable at all") {
+    fs::remove(f.root / "src/main.cpp");
+    test::put(f.root / "src/lib.cpp", "int f() { return 1; }\n");
+    CHECK(contains(refused("").message, "no executable"));
+    CHECK(contains(refused("app").message, "no executable"));
+  }
+}
+
+TEST_CASE("test builds, then runs CTest in the build directory") {
+  Fixture f;
+  mud::Result<int> code = mud::fail("not run");
+  const auto ctest_call = [&](Call extra = {}) {
+    Call call = {"ctest", "--test-dir", f.build_dir().string(), "--output-on-failure"};
+    call.insert(call.end(), extra.begin(), extra.end());
+    return call;
+  };
+
+  SUBCASE("a package with no tests succeeds without CTest") {
+    const auto [out, err] = output_of([&] { code = mud::test(f.options(), {}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 0);
+    CHECK(out == "");
+    CHECK(contains(err, "     Testing no tests\n"));
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  }
+
+  test::put(f.root / "tests/alpha.cpp", "int main() {}\n");
+  test::put(f.root / "tests/v1.0.cpp", "int main() {}\n");
+  test::put(f.root / "tests/c++.cpp", "int main() {}\n");
+
+  SUBCASE("all tests, with the results on stdout") {
+    const auto [out, err] = output_of([&] { code = mud::test(f.options(), {}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 0);
+    CHECK(out == "CTEST-OUT\n");
+    CHECK(contains(err, "     Testing 3 tests\n"));
+    CHECK(contains(err, "CTEST-ERR"));
+    CHECK(f.calls() ==
+          std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call(), ctest_call()});
+  }
+  SUBCASE("named tests are matched exactly") {
+    const auto [out, err] =
+        output_of([&] { code = mud::test(f.options(), {"v1.0", "c++", "v1.0"}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 0);
+    CHECK(contains(err, "     Testing 2 tests\n"));
+    CHECK(f.calls().back() == ctest_call({"-R", "^(c\\+\\+|v1\\.0)$"}));
+
+    output_of([&] { code = mud::test(f.options(), {"alpha"}); });
+    REQUIRE(code.has_value());
+    CHECK(f.calls().back() == ctest_call({"-R", "^(alpha)$"}));
+  }
+  SUBCASE("a failing test gives 1, not an error") {
+    test::put(f.temp.path / "fail-ctest", "");
+    output_of([&] { code = mud::test(f.options(), {}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 1);
+  }
+  SUBCASE("quiet shows the results only when a test fails") {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    const auto [out, err] = output_of([&] { code = mud::test(f.options(), {}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 0);
+    CHECK(out == "");
+    CHECK(err == "");
+
+    test::put(f.temp.path / "fail-ctest", "");
+    const auto [out2, err2] = output_of([&] { code = mud::test(f.options(), {}); });
+    REQUIRE(code.has_value());
+    CHECK(*code == 1);
+    CHECK(out2 == "CTEST-OUT\n");
+    CHECK(err2 == "CTEST-ERR\n");
+  }
+  SUBCASE("an unknown name is refused before building, and the help lists the tests") {
+    for (const std::string name : {"nope", "alph", "v1x0"}) {
+      CAPTURE(name);
+      code = mud::test(f.options(), {"alpha", name});
+      REQUIRE_FALSE(code.has_value());
+      CHECK(code.error().exit_code == mud::exit_usage);
+      CHECK(contains(code.error().message, "`" + name + "`"));
+      CHECK(contains(code.error().help, "alpha, c++, v1.0"));
+    }
+    CHECK(f.calls().empty());
+  }
+}
+
+TEST_CASE("test with a name, in a package with no tests, is refused") {
+  Fixture f;
+  const auto code = mud::test(f.options(), {"anything"});
+  REQUIRE_FALSE(code.has_value());
+  CHECK(code.error().exit_code == mud::exit_usage);
+  CHECK(contains(code.error().help, "no tests"));
+}
+
+TEST_CASE("clean deletes .mud/ and the root compile_commands.json, and nothing else") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  REQUIRE(fs::is_directory(f.root / ".mud"));
+  REQUIRE(fs::is_regular_file(f.root / "compile_commands.json"));
+
+  mud::Result<void> cleaned = mud::fail("not run");
+  const auto [out, err] = output_of([&] { cleaned = mud::clean(f.root); });
+  REQUIRE(cleaned.has_value());
+  CHECK(out == "");
+  CHECK(err == "    Removing .mud\n    Removing compile_commands.json\n");
+  CHECK(test::names_in(f.root) == std::vector<std::string>{"mud.toml", "src"});
+
+  // With nothing to delete it succeeds, and says nothing.
+  const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
+  CHECK(cleaned.has_value());
+  CHECK(err2 == "");
+}

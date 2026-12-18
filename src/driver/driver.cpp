@@ -1,0 +1,455 @@
+// Runs the pipeline: load -> generate -> configure -> build, then run or test.
+// Rules: docs/contracts/generated-cmake.md ("Files in the project", "Regeneration"),
+// toolchain.md ("Configure command") and cli.md.
+#include "driver/driver.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <map>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "gen/gen.hpp"
+#include "nlohmann/json.hpp"
+#include "util/fs.hpp"
+#include "util/hash.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::string_view compile_commands = "compile_commands.json";
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string names_of(const std::vector<Target>& targets) {
+  std::string list;
+  for (const Target& target : targets) {
+    list += (list.empty() ? "" : ", ") + target.name;
+  }
+  return list;
+}
+
+bool has_target(const std::vector<Target>& targets, std::string_view name) {
+  return std::any_of(targets.begin(), targets.end(),
+                     [&](const Target& target) { return target.name == name; });
+}
+
+// The package at the project root. Dependencies are parsed but cannot be built until
+// milestone 1.
+Result<Package> load(const BuildOptions& options) {
+  auto package = load_package(options.project_root);
+  if (!package) {
+    return package;
+  }
+  if (!package->manifest.dependencies.empty() || !package->manifest.dev_dependencies.empty()) {
+    return fail("dependencies are not supported yet: they arrive in milestone 1",
+                "remove [dependencies] and [dev-dependencies] from " +
+                    std::string(names::manifest) + " to build now",
+                exit_usage);
+  }
+  return package;
+}
+
+// `.mud/state.json`: what the generated files and each build directory were last made from.
+struct State {
+  std::string hash;                              // the input hash of the last generation
+  std::map<std::string, std::string> configured; // profile -> what its build directory holds
+};
+
+// A state file that is missing or unreadable is an empty state: everything is then redone.
+State read_state(const fs::path& path) {
+  State state;
+  const auto text = read_file(path);
+  if (!text) {
+    return state;
+  }
+  const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
+  if (!json.is_object()) {
+    return state;
+  }
+  if (const auto hash = json.find("hash"); hash != json.end() && hash->is_string()) {
+    state.hash = hash->get<std::string>();
+  }
+  if (const auto all = json.find("configured"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, stamp] : all->items()) {
+      if (stamp.is_string()) {
+        state.configured[profile] = stamp.get<std::string>();
+      }
+    }
+  }
+  return state;
+}
+
+Result<void> write_state(const fs::path& path, const State& state) {
+  nlohmann::json json = nlohmann::json::object();
+  json["hash"] = state.hash;
+  json["configured"] = state.configured;
+  return write_file(path, json.dump(2) + "\n");
+}
+
+// The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
+// Beyond the contract's list: the discovered paths include the library's public include
+// directories, so that a new include/ folder is noticed like a new source file, and CC and CXX
+// are in it, because they choose the compiler the toolchain file names.
+std::string input_hash(const BuildOptions& options, const Package& package) {
+  std::string input;
+  const auto add = [&](std::string_view field) {
+    input += std::to_string(field.size()) + ':';
+    input += field;
+  };
+  add(read_file(options.project_root / names::manifest).value_or(""));
+  add(read_file(options.project_root / names::lockfile).value_or(""));
+  const auto add_target = [&](const Target& target) {
+    add(target.cmake_name);
+    for (const auto* paths : {&target.sources, &target.public_includes}) {
+      add(std::to_string(paths->size()));
+      for (const std::string& path : *paths) {
+        add(path);
+      }
+    }
+  };
+  if (package.library) {
+    add_target(*package.library);
+  }
+  std::for_each(package.executables.begin(), package.executables.end(), add_target);
+  std::for_each(package.tests.begin(), package.tests.end(), add_target);
+  add(package.script ? "script" : "");
+  add(to_string(options.profile));
+  add(MUD_VERSION);
+  add(get_env("CC").value_or(""));
+  add(get_env("CXX").value_or(""));
+  return sha256_hex(input);
+}
+
+std::string option_text(const OptionValue& value) {
+  if (const auto* text = std::get_if<std::string>(&value)) {
+    return *text;
+  }
+  if (const auto* flag = std::get_if<bool>(&value)) {
+    return *flag ? "ON" : "OFF";
+  }
+  return std::to_string(std::get<std::int64_t>(value));
+}
+
+// Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
+// and its stderr to stderr.
+Result<int> run_hidden(const Command& command, std::FILE* out) {
+  auto captured = capture(command);
+  if (!captured) {
+    return std::unexpected(captured.error());
+  }
+  if (captured->exit_code != 0) {
+    std::fwrite(captured->out.data(), 1, captured->out.size(), out);
+    std::fflush(out);
+    std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
+    std::fflush(stderr);
+  }
+  return captured->exit_code;
+}
+
+// Runs CMake or Ninja. Everything they print belongs on stderr (cli.md, "Output"); with
+// `show` off it is printed only when the command fails.
+Result<int> run_tool(Command command, bool show) {
+  detail(display(command));
+  if (!show) {
+    return run_hidden(command, stderr);
+  }
+  command.stdout_to_stderr = true;
+  return run(command);
+}
+
+// Writes the generated files and the toolchain file, and configures the build directory:
+// each only when what is there differs from what is wanted.
+Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
+                        const std::string& title, const std::string& hash, State state) {
+  const std::string profile_name(to_string(options.profile));
+  const fs::path dir = options.project_root / names::project_dir;
+  const fs::path build_dir = dir / "build" / profile_name;
+  const fs::path toolchain_path = dir / "toolchain" / (profile_name + ".cmake");
+  const fs::path state_path = dir / "state.json";
+
+  auto compiler = detect_compiler();
+  if (!compiler) {
+    return std::unexpected(compiler.error());
+  }
+  const Profile profile =
+      make_profile(*compiler, tools, options.profile, package.manifest.cpp, false);
+  const std::string toolchain = toolchain_file(profile);
+  const Generated generated = generate(package);
+
+  Command configure;
+  configure.program = tools.cmake;
+  configure.args = {"-S",
+                    (dir / "gen").string(),
+                    "-B",
+                    build_dir.string(),
+                    "-G",
+                    "Ninja",
+                    "-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
+                    "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
+                    "-DCMAKE_BUILD_TYPE=" + profile.build_type,
+                    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                    "-DMUD_PROFILE=" + profile_name,
+                    "--no-warn-unused-cli"};
+  for (const auto& [name, value] : package.manifest.cmake_options) {
+    configure.args.push_back("-D" + name + "=" + option_text(value));
+  }
+
+  // A build directory is up to date when it was configured from these bytes by this command.
+  std::string configure_input = display(configure) + '\n' + toolchain;
+  for (const auto& [name, content] : generated.files) {
+    configure_input += name + '\n' + content;
+  }
+  const std::string stamp = sha256_hex(configure_input);
+  // CMake keeps the compiler a build directory was first configured with, whatever the
+  // toolchain file says later. One made with another toolchain is therefore started afresh.
+  const bool new_toolchain = read_file(toolchain_path).value_or(toolchain) != toolchain;
+  std::error_code error;
+  const auto configured = state.configured.find(profile_name);
+  const bool needs_configure = new_toolchain ||
+                               !fs::is_regular_file(build_dir / "build.ninja", error) ||
+                               configured == state.configured.end() ||
+                               configured->second != stamp;
+
+  // What is about to be replaced is forgotten first, so that a run that fails or is
+  // interrupted half-way leaves nothing behind that a later run would trust.
+  state.hash.clear();
+  if (needs_configure) {
+    state.configured.erase(profile_name);
+  }
+  if (auto written = write_state(state_path, state); !written) {
+    return written;
+  }
+
+  if (new_toolchain) {
+    fs::remove_all(build_dir, error);
+    if (error) {
+      return fail("cannot remove " + build_dir.string() + ": " + error.message());
+    }
+  }
+  for (const auto& [name, content] : generated.files) {
+    if (auto written = write_file_if_changed(dir / "gen" / name, content); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  if (auto written = write_file_if_changed(toolchain_path, toolchain); !written) {
+    return std::unexpected(written.error());
+  }
+
+  if (needs_configure) {
+    status("Configuring", title);
+    // CMake's own output is noise unless something is wrong or it was asked for.
+    auto code = run_tool(configure, verbosity() == Verbosity::verbose);
+    if (!code) {
+      return std::unexpected(code.error());
+    }
+    if (*code != 0) {
+      return fail("configuring " + ticked(package.manifest.name) + " failed");
+    }
+  }
+
+  state.hash = hash;
+  state.configured[profile_name] = stamp;
+  return write_state(state_path, state);
+}
+
+Result<BuildResult> build_package(const BuildOptions& options, Package package,
+                                  const Tools& tools) {
+  const auto started = std::chrono::steady_clock::now();
+  const std::string profile_name(to_string(options.profile));
+  const fs::path dir = options.project_root / names::project_dir;
+  const fs::path build_dir = dir / "build" / profile_name;
+  const std::string title =
+      package.manifest.name + " v" + package.manifest.version + " (" + profile_name + ")";
+
+  // Unchanged input and a configured build directory: straight to the build.
+  const std::string hash = input_hash(options, package);
+  State state = read_state(dir / "state.json");
+  std::error_code ignored;
+  if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored)) {
+    auto done = regenerate(options, package, tools, title, hash, std::move(state));
+    if (!done) {
+      return std::unexpected(done.error());
+    }
+  }
+
+  // The root copy follows the profile that was built last.
+  if (auto commands = read_file(build_dir / compile_commands)) {
+    auto copied = write_file_if_changed(options.project_root / compile_commands, *commands);
+    if (!copied) {
+      return std::unexpected(copied.error());
+    }
+  }
+
+  status("Building", title);
+  Command build;
+  build.program = tools.cmake;
+  build.args = {"--build", build_dir.string()};
+  if (options.jobs) {
+    build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
+  }
+  if (verbosity() == Verbosity::verbose) {
+    build.args.push_back("--verbose");
+  }
+  auto code = run_tool(build, verbosity() != Verbosity::quiet);
+  if (!code) {
+    return std::unexpected(code.error());
+  }
+  if (*code != 0) {
+    return fail("building " + ticked(package.manifest.name) + " failed");
+  }
+
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+  char seconds[32];
+  std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
+  status("Finished", profile_name + " in " + seconds);
+  return BuildResult{std::move(package), build_dir};
+}
+
+// A CTest regular expression that matches exactly the given test names.
+std::string exact_names(const std::set<std::string>& names) {
+  std::string pattern;
+  for (const std::string& name : names) {
+    pattern += pattern.empty() ? "^(" : "|";
+    for (const char c : name) {
+      // Test names hold letters, digits and `_ . + -`: the dot and the plus mean something.
+      if (c == '.' || c == '+') {
+        pattern += '\\';
+      }
+      pattern += c;
+    }
+  }
+  return pattern + ")$";
+}
+
+} // namespace
+
+Result<BuildResult> build(const BuildOptions& options) {
+  auto package = load(options);
+  if (!package) {
+    return std::unexpected(package.error());
+  }
+  auto tools = ensure_tools();
+  if (!tools) {
+    return std::unexpected(tools.error());
+  }
+  return build_package(options, std::move(*package), *tools);
+}
+
+Result<int> run(const BuildOptions& options, const std::string& bin,
+                const std::vector<std::string>& args, const std::filesystem::path& cwd) {
+  auto package = load(options);
+  if (!package) {
+    return std::unexpected(package.error());
+  }
+  // The choice is checked before anything is built.
+  const std::vector<Target>& executables = package->executables;
+  const std::string package_name = ticked(package->manifest.name);
+  std::string name = bin;
+  if (executables.empty()) {
+    return fail("package " + package_name + " has no executable to run",
+                "add src/main.cpp, or a [[bin]] table in " + std::string(names::manifest),
+                exit_usage);
+  }
+  if (name.empty() && executables.size() > 1) {
+    return fail("package " + package_name + " has several executables",
+                "choose one with `--bin <name>`: " + names_of(executables), exit_usage);
+  }
+  if (name.empty()) {
+    name = executables.front().name;
+  } else if (!has_target(executables, name)) {
+    return fail("package " + package_name + " has no executable named " + ticked(name),
+                "its executables: " + names_of(executables), exit_usage);
+  }
+
+  auto tools = ensure_tools();
+  if (!tools) {
+    return std::unexpected(tools.error());
+  }
+  auto built = build_package(options, std::move(*package), *tools);
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+
+  Command program;
+  program.program = built->build_dir / "bin" / name;
+  program.args = args;
+  program.cwd = cwd;
+  status("Running", generic_relative(program.program, options.project_root));
+  detail(display(program));
+  return run(program);
+}
+
+Result<int> test(const BuildOptions& options, const std::vector<std::string>& names) {
+  auto package = load(options);
+  if (!package) {
+    return std::unexpected(package.error());
+  }
+  const std::set<std::string> selected(names.begin(), names.end());
+  for (const std::string& name : selected) {
+    if (!has_target(package->tests, name)) {
+      return fail("package " + ticked(package->manifest.name) + " has no test named " +
+                      ticked(name),
+                  package->tests.empty() ? "it has no tests"
+                                         : "its tests: " + names_of(package->tests),
+                  exit_usage);
+    }
+  }
+
+  auto tools = ensure_tools();
+  if (!tools) {
+    return std::unexpected(tools.error());
+  }
+  auto built = build_package(options, std::move(*package), *tools);
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+  if (built->package.tests.empty()) {
+    status("Testing", "no tests");
+    return 0;
+  }
+  const std::size_t count = selected.empty() ? built->package.tests.size() : selected.size();
+  status("Testing", count == 1 ? "1 test" : std::to_string(count) + " tests");
+
+  Command ctest;
+  // CTest is installed beside CMake.
+  ctest.program = tools->cmake.parent_path() / "ctest";
+  ctest.args = {"--test-dir", built->build_dir.string(), "--output-on-failure"};
+  if (!selected.empty()) {
+    ctest.args.insert(ctest.args.end(), {"-R", exact_names(selected)});
+  }
+  detail(display(ctest));
+  // The results are what the user asked for, so they go to stdout untouched; when quiet,
+  // only those of a failing run.
+  auto code = verbosity() == Verbosity::quiet ? run_hidden(ctest, stdout) : run(ctest);
+  if (!code) {
+    return std::unexpected(code.error());
+  }
+  return *code == 0 ? 0 : 1;
+}
+
+Result<void> clean(const std::filesystem::path& project_root) {
+  for (const std::string_view name : {names::project_dir, compile_commands}) {
+    const fs::path path = project_root / name;
+    std::error_code error;
+    if (!fs::exists(fs::symlink_status(path, error))) {
+      continue;
+    }
+    status("Removing", name);
+    fs::remove_all(path, error);
+    if (error) {
+      return fail("cannot remove " + path.string() + ": " + error.message());
+    }
+  }
+  return {};
+}
+
+} // namespace mud
