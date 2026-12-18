@@ -1,4 +1,5 @@
-# gRPC_SSL_PROVIDER = "package" requires OpenSSL, which has no CMake entry in M1.
+# Its configure needs the .proto files of its git submodules (third_party/grpc-proto, envoy-api,
+# googleapis, xds and others), which mud does not fetch, and gRPC publishes no archive that holds them.
 name = "grpc"
 version = "1.86.1"
 
