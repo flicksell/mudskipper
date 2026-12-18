@@ -145,6 +145,9 @@ Generated generate(const Package& package, const DependencyLinks& links) {
   std::string out;
   out += header_line();
   out += "cmake_minimum_required(VERSION 3.28)\n";
+  out += "if(POLICY CMP0156)\n";
+  out += "  cmake_policy(SET CMP0156 NEW)\n";
+  out += "endif()\n";
   out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
   out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
   out += '\n';

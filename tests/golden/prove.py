@@ -14,7 +14,8 @@ as they are:
   sources call these, so a missing include directory or link fails the build.
 - A target belongs to the find named before its `::` (a target without one, to the find of
   the same name). A Config-mode find gets a `<Name>Config.cmake` defining its targets as
-  imported libraries. A Module-mode find is answered by the Find module that ships with
+  imported libraries (with `INTERFACE_LINK_LIBRARIES` from an optional `interface_links` map
+  in `links.json`). A Module-mode find is answered by the Find module that ships with
   CMake, from a stand-in install laid out the way that module expects; only ZLIB is provided.
 - The prefixes reach the project as mud's configure command passes them: in
   CMAKE_PREFIX_PATH, and through a stand-in for mud's hook given with
@@ -91,6 +92,7 @@ def standins(links, work):
     cmake = ["cmake_minimum_required(VERSION 3.28)", "project(standins LANGUAGES C)",
              "set(CMAKE_POSITION_INDEPENDENT_CODE ON)"]
     configs = {name: [] for name in finds}
+    interface_links = links.get("interface_links", {})
     for target in targets:
         name, sym = owner(target), symbol(target)
         (src / (sym + ".h")).write_text(
@@ -105,13 +107,16 @@ def standins(links, work):
             cmake.append("set_target_properties(%s PROPERTIES OUTPUT_NAME %s)" % (sym, module["library"]))
             cmake.append('install(FILES %s DESTINATION "%s/include")' % (module["header"], prefixes[name]))
         else:
+            extra_props = ""
+            if target in interface_links:
+                extra_props = '\n    INTERFACE_LINK_LIBRARIES "%s"' % ";".join(interface_links[target])
             configs[name].append(
                 "if(NOT TARGET %(t)s)\n"
                 "  add_library(%(t)s STATIC IMPORTED)\n"
                 "  set_target_properties(%(t)s PROPERTIES\n"
                 '    IMPORTED_LOCATION "${_prefix}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}%(s)s${CMAKE_STATIC_LIBRARY_SUFFIX}"\n'
-                '    INTERFACE_INCLUDE_DIRECTORIES "${_prefix}/include")\n'
-                "endif()\n" % {"t": target, "s": sym})
+                '    INTERFACE_INCLUDE_DIRECTORIES "${_prefix}/include"%(extra)s)\n'
+                "endif()\n" % {"t": target, "s": sym, "extra": extra_props})
     (src / "CMakeLists.txt").write_text("\n".join(cmake) + "\n")
     for cmd in [["cmake", "-S", "src", "-B", "build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug"],
                 ["cmake", "--build", "build"], ["cmake", "--install", "build"]]:
@@ -167,6 +172,8 @@ def prove(case, work):
         ok, output = run(cmd, project)
         if not ok:
             return False, "%s failed:\n%s" % (" ".join(cmd), output)
+        if "ignoring duplicate libraries" in output:
+            return False, "%s warned about duplicate libraries:\n%s" % (" ".join(cmd), output)
 
     bin_dir = build / "bin"
     exes = sorted(p for p in (bin_dir.iterdir() if bin_dir.is_dir() else []) if p.is_file() and os.access(p, os.X_OK)

@@ -36,6 +36,15 @@ TEST_CASE("generate is deterministic") {
   CHECK(cmake_lists(package) == cmake_lists(package));
 }
 
+TEST_CASE("CMP0156 is set to NEW right after cmake_minimum_required") {
+  const std::string text = cmake_lists(header_only_package());
+  CHECK(contains(text,
+                 "cmake_minimum_required(VERSION 3.28)\n"
+                 "if(POLICY CMP0156)\n"
+                 "  cmake_policy(SET CMP0156 NEW)\n"
+                 "endif()\n"));
+}
+
 TEST_CASE("a package without sources enables CXX") {
   CHECK(contains(cmake_lists(header_only_package()), "LANGUAGES CXX)\n"));
 }
