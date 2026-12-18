@@ -13,11 +13,12 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | File | Covers | Status |
 |---|---|---|
 | [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Implemented (M1) |
-| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in M2 |
+| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in [wrapped.md](wrapped.md) |
 | [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1, macOS and Linux); Windows in M2 |
 | [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Implemented (M1) |
 | [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Implemented (M1) |
 | [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1, macOS and Linux); Windows in M2 |
+| [wrapped.md](wrapped.md) | Wrapped mode: driving a project's own `CMakeLists.txt`, with or without a manifest | Implemented (M2, macOS and Linux) |
 | [lockfile.md](lockfile.md) | `mud.lock` | Implemented (M1) |
 | [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
 | [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |

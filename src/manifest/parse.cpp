@@ -978,9 +978,26 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
   }
 
   if (const auto cmake = top.child("cmake")) {
-    cmake->check_keys({"options", "script"}, {"root"});
+    cmake->check_keys({"options", "script", "root", "conventions"});
     manifest.cmake_options = cmake->options("options");
     manifest.script = cmake->file_path("script");
+    manifest.root = cmake->file_path("root");
+    if (manifest.root && !ctx.error) {
+      const std::size_t slash = manifest.root->rfind('/');
+      const std::string_view file_name =
+          slash == std::string::npos ? std::string_view(*manifest.root)
+                                     : std::string_view(*manifest.root).substr(slash + 1);
+      if (file_name != "CMakeLists.txt") {
+        ctx.fail(cmake->at("root"), "`cmake.root` must name a file called CMakeLists.txt: " +
+                                        ticked(one_line(*manifest.root)));
+      }
+    }
+    if (const auto conventions = cmake->boolean("conventions")) {
+      if (!manifest.root) {
+        ctx.fail(cmake->at("conventions"), "`cmake.conventions` needs `cmake.root`");
+      }
+      manifest.conventions = *conventions;
+    }
   }
   return manifest;
 }

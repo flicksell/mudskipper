@@ -1,6 +1,6 @@
 # Manifest: `mud.toml`
 
-Status: Implemented (M1). Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
+Status: Implemented (M1); `[cmake] root` and `conventions` in M2, specified in [wrapped.md](wrapped.md). Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
 
 The manifest lives at the project root. `mud` finds it by walking up from the current directory.
 
@@ -54,7 +54,8 @@ main = "tests/parse.cpp"
 [cmake]
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
-root = "CMakeLists.txt"         # reserved (M2): wrapped mode
+root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMakeLists.txt
+conventions = false             # wrapped mode only: apply the layout conventions
 ```
 
 `[profile.*]` and `[overrides]` are *reserved*.
@@ -110,7 +111,7 @@ What these do during a build is specified in [interception.md](interception.md).
 
 ## Layout conventions
 
-With no `[lib]`, `[[bin]]` or `[[test]]` tables, the targets come from the files on disk.
+With no `[lib]`, `[[bin]]` or `[[test]]` tables, the targets come from the files on disk. In wrapped mode they apply only with `conventions = true`; [wrapped.md](wrapped.md), "Targets", says what holds without it.
 
 Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C). Hidden files and folders are skipped. Lists are sorted by path so that output is the same on every machine.
 
@@ -127,7 +128,7 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 - `type = "header-only"` with sources, and `type = "static"` or `"shared"` with none, are errors.
 - A header-only library with no executables and no tests is a valid package: building it succeeds and compiles nothing.
 - **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.
-- A package with no library, no executables and no tests is an error.
+- A package with no library, no executables and no tests is an error, except in wrapped mode.
 - A `main` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
 - Two targets of the same kind with the same name is an error.
 - A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.

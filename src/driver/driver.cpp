@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -14,6 +15,7 @@
 #include <utility>
 
 #include "deps/deps.hpp"
+#include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "intercept/intercept.hpp"
 #include "nlohmann/json.hpp"
@@ -233,6 +235,12 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
+  // Wrapped mode: the checks of wrapped.md run again whenever the top-level CMakeLists.txt
+  // changes. Native mode adds nothing, so its hash is what it was.
+  if (is_wrapped(package)) {
+    add("wrapped");
+    add(read_file(options.project_root / *package.manifest.root).value_or(""));
+  }
   return sha256_hex(input);
 }
 
@@ -283,6 +291,19 @@ DependencyLinks dependency_links(const Graph& graph) {
   links.targets = plan.targets;
   links.dev_targets = plan.dev_targets;
   return links;
+}
+
+// Wrapped mode: the folder of the project's own top-level CMakeLists.txt.
+fs::path source_folder(const fs::path& project_root, const Package& package) {
+  return (project_root / *package.manifest.root).parent_path();
+}
+
+// What status lines call the project: "game v0.1.0 (dev)", or "game (dev)" without a version
+// (wrapped mode without a manifest).
+std::string title_of(const Package& package, const std::string& profile_name) {
+  const Manifest& manifest = package.manifest;
+  return manifest.name + (manifest.version.empty() ? "" : " v" + manifest.version) + " (" +
+         profile_name + ")";
 }
 
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
@@ -347,7 +368,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   Command configure;
   configure.program = tools.cmake;
   configure.base_env = *env;
-  configure.args = {"-S", (dir / "gen").string(), "-B", build_dir.string(), "-G", "Ninja"};
+  const bool wrapped = is_wrapped(package);
+  const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
+  configure.args = {"-S", source_dir.string(), "-B", build_dir.string(), "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
   configure.args.insert(configure.args.end(),
                         {"-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
@@ -362,6 +385,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
       configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
     }
+  }
+  if (wrapped) {
+    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
+    configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   }
   configure.args.push_back("--no-warn-unused-cli");
   for (const auto& [name, value] : package.manifest.cmake_options) {
@@ -385,7 +412,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const bool moved =
       build_exists &&
       ((previous_root != state.roots.end() && previous_root->second != root_path) ||
-       cache_moved(build_dir, dir / "gen"));
+       cache_moved(build_dir, source_dir));
   const std::set<std::string> current_options = option_names(package.manifest.cmake_options);
   // Options removed from mud.toml stay in CMake's cache unless unset with -U. If the build
   // directory has no recorded options (e.g. a missing state file) or a removed name has glob
@@ -424,7 +451,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
-                               configured->second != stamp;
+                               configured->second != stamp ||
+                               (wrapped && !wrapped::has_reply(build_dir));
 
   // What is about to be replaced is forgotten first, so that a run that fails or is
   // interrupted half-way leaves nothing behind that a later run would trust.
@@ -481,6 +509,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure.args.insert(configure.args.begin() + static_cast<std::ptrdiff_t>(unset_pos),
                           unsets.begin(), unsets.end());
 
+    const fs::path error_file = build_dir / wrapped_error_file;
+    if (wrapped) {
+      fs::remove(error_file, error);
+      if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
+        return std::unexpected(written.error());
+      }
+    }
     status("Configuring", title);
     // CMake's own output is noise unless something is wrong or it was asked for.
     auto code = run_tool(configure, verbosity() == Verbosity::verbose);
@@ -488,6 +523,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       return std::unexpected(code.error());
     }
     if (*code != 0) {
+      // The toolchain check of wrapped.md says what went wrong itself.
+      const auto report = wrapped ? read_file(error_file).value_or("") : std::string();
+      if (!report.empty()) {
+        const std::size_t newline = report.find('\n');
+        std::string help = newline == std::string::npos ? "" : report.substr(newline + 1);
+        while (!help.empty() && help.back() == '\n') {
+          help.pop_back();
+        }
+        return fail(report.substr(0, newline), help, exit_usage);
+      }
       return fail("configuring " + ticked(package.manifest.name) + " failed");
     }
   }
@@ -521,8 +566,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
-  const std::string title =
-      package.manifest.name + " v" + package.manifest.version + " (" + profile_name + ")";
+  const std::string title = title_of(package, profile_name);
 
   // Unchanged input, a configured build directory and every store entry it used: straight to
   // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
@@ -530,7 +574,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   State state = read_state(dir / "state.json");
   std::error_code ignored;
   if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
-      !prefixes_exist(state, profile_name)) {
+      !prefixes_exist(state, profile_name) ||
+      (is_wrapped(package) && !wrapped::has_reply(build_dir))) {
+    if (is_wrapped(package)) {
+      const std::string& root = *package.manifest.root;
+      auto text = read_file(options.project_root / root);
+      if (!text) {
+        return std::unexpected(text.error());
+      }
+      if (auto checked = wrapped::check(*text, root, tools.cmake_version); !checked) {
+        return std::unexpected(checked.error());
+      }
+    }
     auto compiler = detect_compiler();
     if (!compiler) {
       return std::unexpected(compiler.error());
@@ -593,14 +648,127 @@ std::string exact_names(const std::set<std::string>& names) {
   for (const std::string& name : names) {
     pattern += pattern.empty() ? "^(" : "|";
     for (const char c : name) {
-      // Test names hold letters, digits and `_ . + -`: the dot and the plus mean something.
-      if (c == '.' || c == '+') {
+      // Native test names hold letters, digits and `_ . + -`; a wrapped project's may hold
+      // anything, so every character a CMake regular expression gives a meaning is escaped.
+      if (std::string_view("^$.[]|()*+?\\").find(c) != std::string_view::npos) {
         pattern += '\\';
       }
       pattern += c;
     }
   }
   return pattern + ")$";
+}
+
+// The tests CTest lists for a build directory.
+Result<std::vector<wrapped::Test>> list_tests(const Tools& tools, const fs::path& build_dir) {
+  Command ctest;
+  ctest.program = tools.cmake.parent_path() / "ctest";
+  ctest.args = {"--show-only=json-v1", "--test-dir", build_dir.string()};
+  detail(display(ctest));
+  auto listed = capture(ctest);
+  if (!listed) {
+    return std::unexpected(listed.error());
+  }
+  if (listed->exit_code != 0) {
+    return fail("cannot list the tests of " + build_dir.string() + ": " + listed->err);
+  }
+  return wrapped::parse_tests(listed->out);
+}
+
+std::string listed(const std::vector<std::string>& names) {
+  std::string list;
+  for (const std::string& name : names) {
+    list += (list.empty() ? "" : ", ") + name;
+  }
+  return list;
+}
+
+// wrapped.md, "Commands": the executables to choose from are those of the File API reply
+// that are not the command of a CTest test.
+Result<wrapped::Executable> choose_executable(const BuildResult& built, const Tools& tools,
+                                              const std::string& bin) {
+  auto all = wrapped::executables(built.build_dir);
+  if (!all) {
+    return std::unexpected(all.error());
+  }
+  auto tests = list_tests(tools, built.build_dir);
+  if (!tests) {
+    return std::unexpected(tests.error());
+  }
+  std::set<std::string> test_programs;
+  for (const wrapped::Test& test : *tests) {
+    if (!test.command.empty()) {
+      test_programs.insert(normalized_path(test.command));
+    }
+  }
+  std::vector<wrapped::Executable> candidates;
+  std::vector<std::string> names;
+  for (const wrapped::Executable& executable : *all) {
+    if (!test_programs.contains(normalized_path(executable.file))) {
+      names.push_back(executable.name);
+      candidates.push_back(executable);
+    }
+  }
+  // When every executable is a test's program, any of them may be meant.
+  if (candidates.empty()) {
+    candidates = *all;
+    for (const wrapped::Executable& executable : candidates) {
+      names.push_back(executable.name);
+    }
+  }
+  const std::string package_name = ticked(built.package.manifest.name);
+  if (candidates.empty()) {
+    return fail("package " + package_name + " has no executable to run",
+                "its CMake defines no executable", exit_usage);
+  }
+  if (bin.empty()) {
+    if (candidates.size() > 1) {
+      return fail("package " + package_name + " has several executables",
+                  "choose one with `--bin <name>`: " + listed(names), exit_usage);
+    }
+    return candidates.front();
+  }
+  // `--bin` may name any executable, a test's program included.
+  for (const wrapped::Executable& executable : *all) {
+    if (executable.name == bin) {
+      return executable;
+    }
+  }
+  for (const wrapped::Executable& executable : *all) {
+    if (executable.file.filename() == bin) {
+      return executable;
+    }
+  }
+  std::vector<std::string> all_names;
+  for (const wrapped::Executable& executable : *all) {
+    all_names.push_back(executable.name);
+  }
+  return fail("package " + package_name + " has no executable named " + ticked(bin),
+              "its executables: " + listed(all_names), exit_usage);
+}
+
+// Builds one target, for an executable the default build skipped.
+Result<void> build_target(const BuildResult& built, const Tools& tools, const std::string& target,
+                          const BuildOptions& options) {
+  const State state = read_state(options.project_root / names::project_dir / "state.json");
+  const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
+  auto env = cmake_environment(pkgconfig == state.pkgconfig.end() ? std::vector<std::string>()
+                                                                  : pkgconfig->second);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+  Command build;
+  build.program = tools.cmake;
+  build.base_env = std::move(*env);
+  build.args = {"--build", built.build_dir.string(), "--target", target};
+  auto code = run_tool(build, verbosity() != Verbosity::quiet);
+  if (!code) {
+    return std::unexpected(code.error());
+  }
+  if (*code != 0) {
+    return fail("building " + ticked(target) + " failed");
+  }
+  return {};
 }
 
 } // namespace
@@ -631,6 +799,35 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   if (!package) {
     return std::unexpected(package.error());
   }
+  if (is_wrapped(*package)) {
+    auto tools = ensure_tools();
+    if (!tools) {
+      return std::unexpected(tools.error());
+    }
+    auto built = build_package(options, std::move(*package), *tools);
+    if (!built) {
+      return std::unexpected(built.error());
+    }
+    auto chosen = choose_executable(*built, *tools, bin);
+    if (!chosen) {
+      return std::unexpected(chosen.error());
+    }
+    std::error_code error;
+    if (!fs::is_regular_file(chosen->file, error)) {
+      if (auto made = build_target(*built, *tools, chosen->name, options); !made) {
+        return std::unexpected(made.error());
+      }
+    }
+    lock->release();
+    Command program;
+    program.program = chosen->file;
+    program.args = args;
+    program.cwd = cwd;
+    status("Running", generic_relative(program.program, options.project_root));
+    detail(display(program));
+    return run(program);
+  }
+
   // The choice is checked before anything is built.
   const std::vector<Target>& executables = package->executables;
   const std::string package_name = ticked(package->manifest.name);
@@ -681,7 +878,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     return std::unexpected(package.error());
   }
   const std::set<std::string> selected(names.begin(), names.end());
-  for (const std::string& name : selected) {
+  for (const std::string& name : is_wrapped(*package) ? std::set<std::string>() : selected) {
     if (!has_target(package->tests, name)) {
       return fail("package " + ticked(package->manifest.name) + " has no test named " +
                       ticked(name),
@@ -699,11 +896,34 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!built) {
     return std::unexpected(built.error());
   }
-  if (built->package.tests.empty()) {
+  std::size_t total = built->package.tests.size();
+  if (is_wrapped(built->package)) {
+    // The tests are what CTest lists, known only now (wrapped.md, "Commands").
+    auto tests = list_tests(*tools, built->build_dir);
+    if (!tests) {
+      return std::unexpected(tests.error());
+    }
+    std::vector<std::string> known;
+    for (const wrapped::Test& test : *tests) {
+      known.push_back(test.name);
+    }
+    std::sort(known.begin(), known.end());
+    known.erase(std::unique(known.begin(), known.end()), known.end());
+    for (const std::string& name : selected) {
+      if (!std::binary_search(known.begin(), known.end(), name)) {
+        return fail("package " + ticked(built->package.manifest.name) + " has no test named " +
+                        ticked(name),
+                    known.empty() ? "it has no tests" : "its tests: " + listed(known),
+                    exit_usage);
+      }
+    }
+    total = known.size();
+  }
+  if (total == 0) {
     status("Testing", "no tests");
     return 0;
   }
-  const std::size_t count = selected.empty() ? built->package.tests.size() : selected.size();
+  const std::size_t count = selected.empty() ? total : selected.size();
   status("Testing", count == 1 ? "1 test" : std::to_string(count) + " tests");
 
   Command ctest;

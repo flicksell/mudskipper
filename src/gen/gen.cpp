@@ -107,69 +107,50 @@ WarningFlags warning_flags(Warnings warnings) {
 
 } // namespace
 
-Generated generate(const Package& package, const DependencyLinks& links) {
-  const Manifest& manifest = package.manifest;
-  const bool has_deps = !manifest.dependencies.empty() || !manifest.dev_dependencies.empty();
-  const Target* library = package.library ? &*package.library : nullptr;
-  const bool header_only = library && library->lib_type == LibType::header_only;
+namespace {
 
-  std::vector<const Target*> targets;
-  if (library) {
-    targets.push_back(library);
-  }
-  for (const auto& target : package.executables) {
-    targets.push_back(&target);
-  }
-  for (const auto& target : package.tests) {
-    targets.push_back(&target);
-  }
-
+// What the native and the wrapped file share: the package's targets and the languages they need.
+struct Shape {
+  const Target* library = nullptr;
+  bool header_only = false;
+  bool has_deps = false;
+  std::vector<const Target*> targets; // library, executables, tests
   bool has_c = false;
   bool has_cxx = false;
   bool has_sources = false;
-  for (const Target* target : targets) {
+};
+
+Shape shape_of(const Package& package) {
+  Shape shape;
+  const Manifest& manifest = package.manifest;
+  shape.has_deps = !manifest.dependencies.empty() || !manifest.dev_dependencies.empty();
+  shape.library = package.library ? &*package.library : nullptr;
+  shape.header_only = shape.library && shape.library->lib_type == LibType::header_only;
+  if (shape.library) {
+    shape.targets.push_back(shape.library);
+  }
+  for (const auto& target : package.executables) {
+    shape.targets.push_back(&target);
+  }
+  for (const auto& target : package.tests) {
+    shape.targets.push_back(&target);
+  }
+  for (const Target* target : shape.targets) {
     for (const auto& source : target->sources) {
-      has_sources = true;
-      has_c = has_c || is_c_source(source);
-      has_cxx = has_cxx || is_cxx_source(source);
+      shape.has_sources = true;
+      shape.has_c = shape.has_c || is_c_source(source);
+      shape.has_cxx = shape.has_cxx || is_cxx_source(source);
     }
   }
-  const bool enable_cxx = has_cxx || !has_sources;
-  std::string languages = enable_cxx ? "CXX" : "";
-  if (has_c) {
-    languages += enable_cxx ? " C" : "C";
-  }
+  return shape;
+}
 
-  const std::string version = manifest.version.substr(0, manifest.version.find_first_of("-+"));
-
+// The library, executables and tests, the tests' registration, and the MUD_* target lists.
+std::string targets_text(const Package& package, const Shape& shape) {
   std::string out;
-  out += header_line();
-  out += "cmake_minimum_required(VERSION 3.28)\n";
-  out += "if(POLICY CMP0156)\n";
-  out += "  cmake_policy(SET CMP0156 NEW)\n";
-  out += "endif()\n";
-  out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
-  out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
-  out += '\n';
-  out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
-  out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
-  out += "set(CMAKE_CXX_STANDARD " + std::to_string(manifest.cpp) + ")\n";
-  out += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
-  out += "set(CMAKE_CXX_EXTENSIONS OFF)\n";
-  // Without this CMake scans every C++20 file for modules, which needs a Clang tool that a
-  // plain Clang install does not have.
-  out += "set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
-  if (manifest.c) {
-    out += "set(CMAKE_C_STANDARD " + std::to_string(*manifest.c) + ")\n";
-    out += "set(CMAKE_C_STANDARD_REQUIRED ON)\n";
-    out += "set(CMAKE_C_EXTENSIONS OFF)\n";
-  }
-  out += "set(CMAKE_RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n";
-  out += "set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
-  out += "set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
-  if (has_deps) {
-    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
-  }
+  const Target* library = shape.library;
+  const bool header_only = shape.header_only;
+  const bool has_deps = shape.has_deps;
 
   // How the package's own executables and tests link the library.
   std::string link;
@@ -256,15 +237,23 @@ Generated generate(const Package& package, const DependencyLinks& links) {
     return out.empty() ? std::string("\"\"") : out;
   };
   std::string all;
-  for (const Target* target : targets) {
+  for (const Target* target : shape.targets) {
     all += (all.empty() ? "" : " ") + target->cmake_name;
   }
   out += '\n';
   out += "set(MUD_LIB " + (library ? library->cmake_name : std::string("\"\"")) + ")\n";
   out += "set(MUD_BINS " + names_of(package.executables) + ")\n";
   out += "set(MUD_TESTS " + names_of(package.tests) + ")\n";
-  out += "set(MUD_TARGETS " + all + ")\n";
+  out += "set(MUD_TARGETS " + (all.empty() ? std::string("\"\"") : all) + ")\n";
+  return out;
+}
 
+// The [build] settings loop. `per_target` is written into the loop before them (wrapped mode
+// puts the language standard there).
+std::string settings_text(const Package& package, const Shape& shape, bool enable_cxx,
+                          const std::string& per_target) {
+  const Manifest& manifest = package.manifest;
+  std::string out;
   // [build] settings. The flag column is chosen by the frontend of an enabled language.
   WarningFlags flags = warning_flags(manifest.warnings);
   out += "# [build] warnings = \"" + std::string(flags.name) + '"';
@@ -284,23 +273,147 @@ Generated generate(const Package& package, const DependencyLinks& links) {
   // [build] settings are private to this package. A header-only library compiles nothing
   // itself, and putting them on it as INTERFACE would push them onto every package that
   // uses it, so they go on this package's own executables and tests only.
-  out += header_only ? "foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
-                     : "foreach(_mud_target IN LISTS MUD_TARGETS)\n";
+  out += shape.header_only ? "foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
+                           : "foreach(_mud_target IN LISTS MUD_TARGETS)\n";
+  out += per_target;
   out += "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n";
   if (!defines.empty()) {
     out += "  target_compile_definitions(${_mud_target} PRIVATE" + defines + ")\n";
   }
   out += "endforeach()\n";
+  return out;
+}
+
+// docs/contracts/wrapped.md, "mud-targets.cmake".
+std::string wrapped_text(const Package& package, const Shape& shape) {
+  const Manifest& manifest = package.manifest;
+  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
+  std::string out;
+  out += header_line();
+  out += "# Included after every project() call (CMAKE_PROJECT_INCLUDE); does its work once, after\n";
+  out += "# the first project() call of the top-level CMakeLists.txt.\n";
+  out += "if(NOT PROJECT_IS_TOP_LEVEL)\n";
+  out += "  return()\n";
+  out += "endif()\n";
+  out += "get_property(_mud_included GLOBAL PROPERTY MUD_WRAPPED_INCLUDED)\n";
+  out += "if(_mud_included)\n";
+  out += "  return()\n";
+  out += "endif()\n";
+  out += "set_property(GLOBAL PROPERTY MUD_WRAPPED_INCLUDED TRUE)\n";
+  out += "unset(_mud_included)\n";
+  out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  out += '\n';
+  out += "# The project must not have replaced mud's toolchain file.\n";
+  out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + std::string(names::project_dir) +
+         "/toolchain/${MUD_PROFILE}.cmake\" _mud_expected)\n";
+  out += "file(REAL_PATH \"${CMAKE_TOOLCHAIN_FILE}\" _mud_actual)\n";
+  out += "if(NOT _mud_actual STREQUAL _mud_expected)\n";
+  out += "  file(WRITE \"${CMAKE_BINARY_DIR}/" + std::string(wrapped_error_file) + "\"\n";
+  out += "    \"the project replaced mud's toolchain file with `${CMAKE_TOOLCHAIN_FILE}`\\n\"\n";
+  out += "    \"remove the line that sets CMAKE_TOOLCHAIN_FILE, or guard it with "
+         "`if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`: mud's toolchain file chooses the compiler and "
+         "where packages are found\\n\")\n";
+  out += "  message(FATAL_ERROR \"mud: the project replaced mud's toolchain file with "
+         "${CMAKE_TOOLCHAIN_FILE}\")\n";
+  out += "endif()\n";
+  out += "unset(_mud_expected)\n";
+  out += "unset(_mud_actual)\n";
+  out += '\n';
+  out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
+  out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
+  if (shape.has_cxx) {
+    out += "enable_language(CXX)\n";
+  }
+  if (shape.has_c) {
+    out += "enable_language(C)\n";
+  }
+  if (shape.has_deps) {
+    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+  }
+  out += targets_text(package, shape);
+  if (!shape.targets.empty()) {
+    // Per target, as native mode sets for the whole project: the project's own targets keep
+    // their settings, and mud's outputs cannot collide with theirs.
+    std::string standard = "  set_target_properties(${_mud_target} PROPERTIES CXX_STANDARD " +
+                           std::to_string(manifest.cpp) +
+                           " CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF";
+    if (manifest.c) {
+      standard += " C_STANDARD " + std::to_string(*manifest.c) +
+                  " C_STANDARD_REQUIRED ON C_EXTENSIONS OFF";
+    }
+    standard += ")\n";
+    standard += "  set_target_properties(${_mud_target} PROPERTIES"
+                " RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\""
+                " LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\""
+                " ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
+    out += settings_text(package, shape, enable_cxx, standard);
+  }
+  if (package.script) {
+    out += "\ncmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/" +
+           escape(*package.script, false) + "\")\n";
+  }
+  return out;
+}
+
+} // namespace
+
+Generated generate(const Package& package, const DependencyLinks& links) {
+  const Manifest& manifest = package.manifest;
+  const Shape shape = shape_of(package);
+
+  Generated generated;
+  if (shape.has_deps) {
+    generated.files[std::string(deps_file)] = deps_text(links);
+  }
+  if (is_wrapped(package)) {
+    generated.files[std::string(wrapped_file)] = wrapped_text(package, shape);
+    return generated;
+  }
+
+  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
+  std::string languages = enable_cxx ? "CXX" : "";
+  if (shape.has_c) {
+    languages += enable_cxx ? " C" : "C";
+  }
+
+  const std::string version = manifest.version.substr(0, manifest.version.find_first_of("-+"));
+
+  std::string out;
+  out += header_line();
+  out += "cmake_minimum_required(VERSION 3.28)\n";
+  out += "if(POLICY CMP0156)\n";
+  out += "  cmake_policy(SET CMP0156 NEW)\n";
+  out += "endif()\n";
+  out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
+  out += '\n';
+  out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
+  out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
+  out += "set(CMAKE_CXX_STANDARD " + std::to_string(manifest.cpp) + ")\n";
+  out += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
+  out += "set(CMAKE_CXX_EXTENSIONS OFF)\n";
+  // Without this CMake scans every C++20 file for modules, which needs a Clang tool that a
+  // plain Clang install does not have.
+  out += "set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
+  if (manifest.c) {
+    out += "set(CMAKE_C_STANDARD " + std::to_string(*manifest.c) + ")\n";
+    out += "set(CMAKE_C_STANDARD_REQUIRED ON)\n";
+    out += "set(CMAKE_C_EXTENSIONS OFF)\n";
+  }
+  out += "set(CMAKE_RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n";
+  out += "set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
+  out += "set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
+  if (shape.has_deps) {
+    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+  }
+  out += targets_text(package, shape);
+  out += settings_text(package, shape, enable_cxx, "");
 
   if (package.script) {
     out += "\ninclude(\"${MUD_PROJECT_DIR}/" + escape(*package.script, false) + "\")\n";
   }
 
-  Generated generated;
   generated.files["CMakeLists.txt"] = std::move(out);
-  if (has_deps) {
-    generated.files[std::string(deps_file)] = deps_text(links);
-  }
   return generated;
 }
 

@@ -309,10 +309,6 @@ TEST_CASE("manifest: [cmake].options key pattern") {
 }
 
 TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet") {
-  CHECK(message(package + "[cmake]\nroot = \"CMakeLists.txt\"\n") ==
-        "mud.toml:5: `cmake.root` is not supported yet");
-  CHECK(message(package + "[cmake]\nscript = \"build.cmake\"\nroot = \"CMakeLists.txt\"\n") ==
-        "mud.toml:6: `cmake.root` is not supported yet");
   CHECK(message(package + "[profile.release]\nopt-level = 3\n") ==
         "mud.toml:4: [profile] is not supported yet");
   CHECK(message(package + "[profile.dev]\n\n[profile.release]\n") ==
@@ -320,4 +316,23 @@ TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet"
   CHECK(message(package + "[overrides]\nfmt = { path = \"../fmt\" }\n") ==
         "mud.toml:4: [overrides] is not supported yet");
   CHECK(message(package + "[overrides]\n") == "mud.toml:4: [overrides] is not supported yet");
+}
+
+TEST_CASE("manifest: [cmake] root and conventions (wrapped.md)") {
+  const mud::Manifest plain = parse_ok(package + "[cmake]\nroot = \"CMakeLists.txt\"\n");
+  CHECK(plain.root == "CMakeLists.txt");
+  CHECK_FALSE(plain.conventions);
+  const mud::Manifest sub =
+      parse_ok(package + "[cmake]\nroot = \"./cpp/CMakeLists.txt\"\nconventions = true\n");
+  CHECK(sub.root == "cpp/CMakeLists.txt");
+  CHECK(sub.conventions);
+
+  CHECK(message(package + "[cmake]\nroot = \"cmake/project.cmake\"\n") ==
+        "mud.toml:5: `cmake.root` must name a file called CMakeLists.txt: `cmake/project.cmake`");
+  CHECK(message(package + "[cmake]\nroot = \"../CMakeLists.txt\"\n").starts_with(
+      "mud.toml:5: `cmake.root` "));
+  CHECK(message(package + "[cmake]\nconventions = true\n") ==
+        "mud.toml:5: `cmake.conventions` needs `cmake.root`");
+  CHECK(message(package + "[cmake]\nroot = \"CMakeLists.txt\"\nconventions = \"yes\"\n") ==
+        "mud.toml:6: `cmake.conventions` must be a boolean, found a string");
 }

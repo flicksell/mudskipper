@@ -76,7 +76,7 @@ class ManifestTest(MudTestCase):
         self.assertIn("bool", res_bool.err.lower(), msg=repr(res_bool))
         self.assertIn("6", res_bool.err, msg=repr(res_bool))
 
-    def test_reserved_cmake_root_exits_2(self):
+    def test_reserved_table_exits_2(self):
         proj = self.project("bad-reserved")
 
         res = self.mud("build", cwd=proj)

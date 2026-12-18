@@ -1,0 +1,167 @@
+"""Wrapped mode without a manifest: docs/contracts/wrapped.md, stage 1 of adoption."""
+
+import json
+
+from mudtest import MudTestCase
+
+
+class WrappedNoManifest(MudTestCase):
+    def test_build_run_clean_a_plain_cmake_project(self):
+        proj = self.project("wrapped/plain-exe")
+        before = self.project_entries(proj)
+
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("Configuring plain-exe (dev)", res.err, msg=repr(res))
+        self.assertIn("Finished dev", res.err, msg=repr(res))
+        self.assertTrue((proj / ".mud" / "build" / "dev" / "build.ninja").is_file())
+        self.assertTrue((proj / ".mud" / "gen" / "mud-targets.cmake").is_file())
+        self.assertFalse((proj / ".mud" / "gen" / "CMakeLists.txt").exists())
+        commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertTrue(any(entry["file"].endswith("main.cpp") for entry in commands))
+        # Nothing but compile_commands.json appears outside .mud/; no manifest is written.
+        self.assertEqual(self.project_entries(proj) - before, {"compile_commands.json"})
+
+        # Configured with mud's toolchain file and hook, from the project's own folder.
+        cache = (proj / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
+        self.assertIn(".mud/toolchain/dev.cmake", cache)
+        self.assertIn("CMAKE_PROJECT_INCLUDE", cache)
+        self.assertIn(f"CMAKE_HOME_DIRECTORY:INTERNAL={proj}", cache)
+
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+
+        run = self.mud("run", "--", "a", "b c", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "Hello from plain a b c\n", msg=repr(run))
+        self.assertIn("Running .mud/build/dev/plain", run.err, msg=repr(run))
+
+        test = self.mud("test", cwd=proj)
+        self.assertOk(test)
+        self.assertIn("Testing no tests", test.err, msg=repr(test))
+
+        clean = self.mud("clean", cwd=proj)
+        self.assertOk(clean)
+        self.assertFalse((proj / "compile_commands.json").exists())
+        self.assertFalse((proj / ".mud" / "build").exists())
+        self.assertEqual(self.project_entries(proj), before)
+
+    def test_release_profile_and_dash_c(self):
+        proj = self.project("wrapped/plain-exe")
+        res = self.mud("-C", proj, "run", "--release")
+        self.assertOk(res)
+        self.assertEqual(res.out, "Hello from plain\n", msg=repr(res))
+        self.assertTrue((proj / ".mud" / "build" / "release" / "build.ninja").is_file())
+
+    def test_a_change_to_the_cmake_files_is_picked_up(self):
+        proj = self.project("wrapped/plain-exe")
+        self.assertOk(self.mud("build", cwd=proj))
+        (proj / "main.cpp").write_text(
+            '#include <cstdio>\nint main() { std::printf("changed %d\\n", VALUE); }\n',
+            encoding="utf-8",
+        )
+        cmakelists = proj / "CMakeLists.txt"
+        cmakelists.write_text(
+            cmakelists.read_text(encoding="utf-8")
+            + "target_compile_definitions(plain PRIVATE VALUE=7)\n",
+            encoding="utf-8",
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "changed 7\n", msg=repr(res))
+
+    def test_library_executables_and_ctest_tests_in_subdirectories(self):
+        proj = self.project("wrapped/lib-exe-tests")
+
+        several = self.mud("run", cwd=proj)
+        self.assertExit(several, 2)
+        _, help_line = self.assertErrorFormat(several, require_help=True)
+        self.assertIn("several executables", several.err, msg=repr(several))
+        # The test program is not offered.
+        self.assertIn("app, tool", help_line, msg=repr(several))
+        self.assertNotIn("calc_test", help_line, msg=repr(several))
+
+        by_target = self.mud("run", "--bin", "app", cwd=proj)
+        self.assertOk(by_target)
+        self.assertEqual(by_target.out, "app: 2 + 3 = 5\n", msg=repr(by_target))
+
+        by_file = self.mud("run", "--bin", "calc-tool", cwd=proj)
+        self.assertOk(by_file)
+        self.assertEqual(by_file.out, "tool: 4 + 5 = 9\n", msg=repr(by_file))
+
+        unknown = self.mud("run", "--bin", "nope", cwd=proj)
+        self.assertExit(unknown, 2)
+        _, help_line = self.assertErrorFormat(unknown, require_help=True)
+        self.assertIn("no executable named `nope`", unknown.err, msg=repr(unknown))
+        # Every executable may be named, the test program included.
+        self.assertIn("app, calc_test, tool", help_line, msg=repr(unknown))
+        test_program = self.mud("run", "--bin", "calc_test", "--", "adds", cwd=proj)
+        self.assertOk(test_program)
+
+        test = self.mud("test", cwd=proj)
+        self.assertOk(test)
+        self.assertIn("Testing 3 tests", test.err, msg=repr(test))
+        self.assertIn("100% tests passed", test.out, msg=repr(test))
+
+        # The project's test runs in the folder its add_test gives: the project root.
+        (proj / "fail.txt").write_text("", encoding="utf-8")
+        failing = self.mud("test", cwd=proj)
+        self.assertExit(failing, 1)
+        self.assertIn("fail.txt is here", failing.out, msg=repr(failing))
+
+        selected = self.mud("test", "adds", "adds negative", cwd=proj)
+        self.assertOk(selected)
+        self.assertIn("Testing 2 tests", selected.err, msg=repr(selected))
+        self.assertNotIn("checks", selected.out, msg=repr(selected))
+
+        unknown_test = self.mud("test", "add", cwd=proj)
+        self.assertExit(unknown_test, 2)
+        _, help_line = self.assertErrorFormat(unknown_test, require_help=True)
+        self.assertIn("no test named `add`", unknown_test.err, msg=repr(unknown_test))
+        self.assertIn("adds, adds negative, checks", help_line, msg=repr(unknown_test))
+
+    def test_only_the_starting_folder_counts_and_dependency_commands_need_a_manifest(self):
+        proj = self.project("wrapped/lib-exe-tests")
+        sub = self.mud("build", cwd=proj / "app")
+        # app/ has its own CMakeLists.txt, which has no project() call.
+        self.assertExit(sub, 2)
+        self.assertIn("`CMakeLists.txt` has no project() call", sub.err, msg=repr(sub))
+
+        nothing = self.mud("build", cwd=proj / "lib" / "src")
+        self.assertExit(nothing, 2)
+        self.assertIn("no mud.toml found", nothing.err, msg=repr(nothing))
+
+        for command in (("add", "fmt"), ("remove", "fmt"), ("update",)):
+            res = self.mud(*command, cwd=proj)
+            self.assertExit(res, 2)
+            self.assertIn("no mud.toml found", res.err, msg=repr(res))
+
+    def test_no_executable_to_run(self):
+        proj = self.make_project(
+            "only-lib",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(only_lib CXX)\n"
+                "add_library(only_lib lib.cpp)\n",
+                "lib.cpp": "int f() { return 1; }\n",
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertIn("no executable to run", res.err, msg=repr(res))
+
+    def test_an_executable_left_out_of_all_is_built_when_run(self):
+        proj = self.make_project(
+            "excluded",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(excluded CXX)\n"
+                "add_executable(extra EXCLUDE_FROM_ALL main.cpp)\n",
+                "main.cpp": '#include <cstdio>\nint main() { std::puts("extra"); }\n',
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertFalse((proj / ".mud" / "build" / "dev" / "extra").exists())
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "extra\n", msg=repr(res))
