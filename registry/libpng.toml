@@ -1,0 +1,15 @@
+name = "libpng"
+version = "1.6.59"
+
+git = "https://github.com/pnggroup/libpng"
+tag = "v1.6.59"
+rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
+
+repositories = [
+  "https://git.code.sf.net/p/libpng/code",
+  "https://github.com/glennrp/libpng",
+]
+
+find = ["PNG"]
+options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
+aliases = { png = "PNG::PNG" }

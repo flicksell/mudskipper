@@ -1,0 +1,9 @@
+name = "cpp-lazy"
+version = "9.0.1"
+
+git = "https://github.com/Kaaserne/cpp-lazy"
+tag = "v9.0.1"
+rev = "99715931445a8ed0ef16cf26bb97dbfe53cae8a4"
+
+options = { CPP_LAZY_INSTALL = true, CPP_LAZY_USE_INSTALLED_FMT = true }
+find-variables = { CPP_LAZY_USE_INSTALLED_FMT = true }

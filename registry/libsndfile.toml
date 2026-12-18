@@ -1,0 +1,10 @@
+name = "libsndfile"
+version = "1.2.2"
+
+git = "https://github.com/libsndfile/libsndfile"
+tag = "1.2.2"
+rev = "72f6af15e8f85157bd622ed45b979025828b7001"
+
+repositories = ["https://github.com/erikd/libsndfile"]
+
+find = ["SndFile"]

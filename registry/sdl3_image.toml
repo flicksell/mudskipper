@@ -1,0 +1,6 @@
+name = "sdl3_image"
+version = "3.4.10"
+
+git = "https://github.com/libsdl-org/SDL_image"
+tag = "release-3.4.10"
+rev = "9c8724d8d375b5576571ab1da7dd4ae384406308"

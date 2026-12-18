@@ -1,0 +1,10 @@
+name = "sdl3"
+version = "3.4.22"
+
+git = "https://github.com/libsdl-org/SDL"
+tag = "release-3.4.22"
+rev = "4efb4a0d95e8187a77f2574d197e6843e483c5bf"
+
+repositories = ["https://github.com/SDL-mirror/SDL"]
+
+find = ["SDL"]

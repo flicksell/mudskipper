@@ -1,0 +1,8 @@
+name = "pugixml"
+version = "1.16"
+
+git = "https://github.com/zeux/pugixml"
+tag = "v1.16"
+rev = "c8033ce9d039e7f9d134877c363397b3cfe20816"
+
+aliases = { pugixml-static = "pugixml::pugixml" }

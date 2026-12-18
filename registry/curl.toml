@@ -1,0 +1,8 @@
+name = "curl"
+version = "8.24.0"
+
+git = "https://github.com/curl/curl"
+tag = "curl-8_24_0"
+rev = "e84766b621302deca6061aa5687a24e73bfaabbe"
+
+options = { CURL_ENABLE_SSL = false, CURL_USE_LIBPSL = false }

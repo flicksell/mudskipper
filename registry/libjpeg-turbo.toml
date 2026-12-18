@@ -1,0 +1,10 @@
+name = "libjpeg-turbo"
+version = "3.2.2"
+
+git = "https://github.com/libjpeg-turbo/libjpeg-turbo"
+tag = "3.2.2"
+rev = "1c00544ba99ec151c3f4aa3c93c099f9079950cc"
+
+find = ["JPEG"]
+targets = ["libjpeg-turbo::jpeg-static"]
+options = { ENABLE_SHARED = false }

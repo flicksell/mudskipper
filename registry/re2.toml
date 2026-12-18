@@ -1,0 +1,6 @@
+name = "re2"
+version = "2026.12.8"
+
+git = "https://github.com/google/re2"
+tag = "2026-12-08"
+rev = "bacc11854a14cb9dc628f95a489c611a15268431"

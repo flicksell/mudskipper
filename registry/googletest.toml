@@ -1,0 +1,8 @@
+name = "googletest"
+version = "1.18.0"
+
+git = "https://github.com/google/googletest"
+tag = "v1.18.0"
+rev = "063de7e9578f82b369302001269680b4b1553359"
+
+find = ["GTest"]
