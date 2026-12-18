@@ -55,7 +55,7 @@ Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
   std::filesystem::directory_iterator it(dir, ec);
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
-                ": " + ec.message());
+                ": " + os_message(ec));
   }
   const std::filesystem::directory_iterator end;
   for (; !ec && it != end; it.increment(ec)) {
@@ -71,7 +71,7 @@ Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
   }
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
-                ": " + ec.message());
+                ": " + os_message(ec));
   }
   std::sort(files.begin(), files.end());
 

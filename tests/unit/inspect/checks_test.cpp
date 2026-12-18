@@ -124,7 +124,7 @@ TEST_CASE("check_cache classifies paths by the four-row rule and skips false pos
   CHECK(findings.leaks[8].path == leaked_fw_dir);
 }
 
-TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored prefixes") {
+TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored prefixes" * test::needs_dependencies_on_windows) {
   Roots roots;
   roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
 
@@ -278,7 +278,7 @@ TEST_CASE("check_headers rejects ignored prefixes even under broader allowed roo
   CHECK(leaks[3].path == "/home/linuxbrew/.linuxbrew/include/mud-no-such.h");
 }
 
-TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes") {
+TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path allowed = temp.path / "store";
   const fs::path src_dir = temp.path / "src";
@@ -341,7 +341,7 @@ TEST_CASE("check_headers validates ninja -t deps output against roots and ignore
   CHECK(leaks[7].path == "/somewhere/include/escaped.h");
 }
 
-TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives") {
+TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/pkg";
   const fs::path platform = temp.path / "sdk";

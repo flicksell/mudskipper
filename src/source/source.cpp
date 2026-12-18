@@ -295,13 +295,13 @@ bool is_unreachable_git_error(std::string_view stderr_text) {
 Result<void> init_git_repo(const fs::path& git, const fs::path& dir, std::string_view url) {
   if (const std::error_code rm_err = remove_tree(dir); rm_err) {
     return fail("cannot fetch " + std::string(url) + ": cannot reset staging folder " +
-                dir.string() + ": " + rm_err.message());
+                dir.string() + ": " + os_message(rm_err));
   }
   std::error_code error;
   fs::create_directory(dir, error);
   if (error) {
     return fail("cannot fetch " + std::string(url) + ": cannot create " + dir.string() + ": " +
-                error.message());
+                os_message(error));
   }
   auto initialized =
       capture(make_git_command(git, {"-c", "init.templateDir=", "init", "-q", dir.string()}));
@@ -450,7 +450,7 @@ Result<void> fetch_git_source(const fs::path& staging, const Pin& pin, std::stri
   // Remove .git so the unpacked source holds only the working tree.
   const fs::path git_dir = staging / ".git";
   if (const std::error_code rm_err = remove_tree(git_dir); rm_err) {
-    return fail("cannot fetch " + pin.url + ": cannot remove .git: " + rm_err.message());
+    return fail("cannot fetch " + pin.url + ": cannot remove .git: " + os_message(rm_err));
   }
   std::error_code stat_err;
   if (fs::exists(fs::symlink_status(git_dir, stat_err))) {
@@ -535,7 +535,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
     }
   }
   if (iter_err) {
-    return fail("cannot inspect unpacked " + pin.url + ": " + iter_err.message());
+    return fail("cannot inspect unpacked " + pin.url + ": " + os_message(iter_err));
   }
   return single_dir.empty() ? unpacked : single_dir;
 }
@@ -545,7 +545,7 @@ Result<fs::path> make_temp_dir(std::string_view url) {
   const fs::path base = fs::temp_directory_path(error);
   if (error) {
     return fail("cannot download " + std::string(url) + ": cannot find temporary folder: " +
-                error.message());
+                os_message(error));
   }
   std::random_device random;
   fs::path dir;
@@ -554,7 +554,7 @@ Result<fs::path> make_temp_dir(std::string_view url) {
   } while (!fs::create_directory(dir, error) && !error);
   if (error) {
     return fail("cannot download " + std::string(url) + ": cannot create " + dir.string() + ": " +
-                error.message());
+                os_message(error));
   }
   return dir;
 }
@@ -763,19 +763,19 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   fs::create_directories(layout.src(), error);
   if (error) {
     return fail("cannot fetch " + pin.url + ": cannot create " + layout.src().string() + ": " +
-                error.message());
+                os_message(error));
   }
 
   // Constructed after `lock` so CleanupDir always runs before the lock is released.
   const fs::path staging = layout.src() / (folder_name + ".tmp-" + std::to_string(process_id()));
   if (const std::error_code rm_err = remove_tree(staging); rm_err) {
     return fail("cannot fetch " + pin.url + ": cannot clean staging folder " + staging.string() +
-                ": " + rm_err.message());
+                ": " + os_message(rm_err));
   }
   fs::create_directory(staging, error);
   if (error) {
     return fail("cannot fetch " + pin.url + ": cannot create " + staging.string() + ": " +
-                error.message());
+                os_message(error));
   }
   CleanupDir cleanup(staging);
 
@@ -796,7 +796,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   rename_path(ready_root, dest, error);
   if (error) {
     return fail("cannot fetch " + pin.url + ": cannot move source into " + dest.string() + ": " +
-                error.message());
+                os_message(error));
   }
   if (ready_root == staging) {
     cleanup.dismiss();

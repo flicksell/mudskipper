@@ -349,7 +349,12 @@ TEST_CASE("toolchain_file escapes paths and gives the same result when read agai
   profile.msvc_runtime = "MD";
   const std::string text = mud::toolchain_file(profile);
   CHECK(contains(text, "set(CMAKE_C_COMPILER \"/opt/my \\\"tools\\\"/\\$HOME/gcc\")\n"));
+#ifdef _WIN32
+  // A backslash separates folders on Windows, and CMake is given '/'.
+  CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back/slash/g++\")\n"));
+#else
   CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back\\\\slash/g++\")\n"));
+#endif
 
   Profile mac = macos_profile();
   mac.compiler.sysroot = "/SDKs/Mac \"1\"/$VER/MacOSX.sdk";

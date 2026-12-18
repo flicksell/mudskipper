@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
 
+# A newer push to the same branch replaces a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: ${{ matrix.name }}
@@ -13,8 +18,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (Apple Clang)
+          - name: macOS arm64 (Apple Clang)
             os: macos-15
+            cc: clang
+            cxx: clang++
+          - name: macOS Intel (Apple Clang)
+            os: macos-15-intel
             cc: clang
             cxx: clang++
           - name: Ubuntu (GCC)
@@ -25,10 +34,16 @@ jobs:
             os: ubuntu-24.04
             cc: clang-19
             cxx: clang++-19
+          - name: Ubuntu arm64 (GCC)
+            os: ubuntu-24.04-arm
+            cc: gcc
+            cxx: g++
           - name: Windows (MSVC)
             os: windows-latest
             cc: cl
             cxx: cl
+            python: python
+            mud: build/mud.exe
 
     env:
       CC: ${{ matrix.cc }}
@@ -44,6 +59,11 @@ jobs:
       - name: Ensure Ninja is installed (Ubuntu)
         if: runner.os == 'Linux'
         run: command -v ninja >/dev/null || (sudo apt-get update && sudo apt-get install -y ninja-build)
+
+      # Clang before 19 cannot use std::expected from libstdc++.
+      - name: Install Clang 19
+        if: matrix.cxx == 'clang++-19'
+        run: sudo apt-get update && sudo apt-get install -y clang-19
 
       # The environment of a Visual Studio developer prompt, for every later step.
       - name: Set up MSVC (Windows)
@@ -63,17 +83,17 @@ jobs:
         shell: pwsh
         run: if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
 
-      # Clang before 19 cannot use std::expected from libstdc++.
-      - name: Install Clang 19
-        if: matrix.cxx == 'clang++-19'
-        run: sudo apt-get update && sudo apt-get install -y clang-19
-
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 
       # Keeps going after an error, so that one run reports every file that does not compile.
-      - name: Build
+      - id: build
+        name: Build
         run: cmake --build build -- -k 0
 
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure -R '^unit$'
+
+      - name: End-to-end tests
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0

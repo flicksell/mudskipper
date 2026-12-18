@@ -47,7 +47,8 @@ Result<int> run(const Command& command);
 // Runs with stdout and stderr captured and stdin closed.
 Result<Captured> capture(const Command& command);
 
-// Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path.
+// Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path. A name with a
+// folder is checked, not looked up. On Windows a program is a file named .exe or .com.
 std::optional<std::filesystem::path> find_program(std::string_view name);
 
 // The command as one line, quoted for display in --verbose output. Never executed.

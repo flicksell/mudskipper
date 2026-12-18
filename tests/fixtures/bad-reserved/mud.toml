@@ -3,5 +3,5 @@ name = "bad_reserved"
 version = "0.1.0"
 cpp = 20
 
-[cmake]
-root = "CMakeLists.txt"
+[overrides]
+fmt = "1"

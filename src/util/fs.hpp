@@ -41,4 +41,8 @@ std::optional<std::string> get_env(std::string_view name);
 void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
                  std::error_code& error);
 
+// What `error` says, written as mud's messages are: on Windows the system's text, which starts
+// with a capital and ends with a full stop, is given a lower-case start and no full stop.
+std::string os_message(const std::error_code& error);
+
 } // namespace mud

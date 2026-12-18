@@ -10,6 +10,7 @@
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
 #include "util/process.hpp"
 
 namespace fs = std::filesystem;
@@ -148,7 +149,7 @@ TEST_CASE("compiler identification goes by the macros that are defined") {
     CHECK(compiler->stdlib == "libc++");
   }
   SUBCASE("neither Clang nor GCC") {
-    for (const std::string text : {"", "hello\n", "#define _MSC_VER 1944\n"}) {
+    for (const std::string text : {"", "hello", "#define _MSC_VER 1944\n"}) {
       const auto compiler = parse_compiler_macros(text);
       REQUIRE_FALSE(compiler.has_value());
       CHECK(contains(compiler.error().message, "neither Clang nor GCC"));
@@ -197,6 +198,8 @@ TEST_CASE("install help is the platform's one command") {
                                 "VARIANT_ID=fedora\n") == generic);
   CHECK(install_help(Os::linux_os, "ID=archlinuxarm-ish\n") == generic);
 }
+
+#ifndef _WIN32
 
 TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
   ScopedEnv no_cxx("CXX", std::nullopt);
@@ -458,6 +461,215 @@ TEST_CASE("detect_compiler with no compiler to be found gives the install comman
     CHECK(compiler.error().help == install_help(Os::linux_os, test::get("/etc/os-release")));
   }
 }
+
+#else
+
+// On Windows the compiler is MSVC's, found through vswhere (msvc_test.cpp checks the real one).
+// The stand-ins print what the MSVC probe prints, or fail.
+
+// A stand-in compiler that prints `out` for the probe, then exits with `code`.
+fs::path fake_compiler(const fs::path& file, const std::string& out, int code = 0) {
+  return test::stand_in(file, "run_actions", {"out=" + out, "exit=" + std::to_string(code)});
+}
+
+TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by name") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+  const fs::path cxx = fake_compiler(temp.path / "cl.exe", "mud_clang 19 1 5");
+  const fs::path cc = fake_compiler(temp.path / "tool.exe", "mud_msvc 194435207 1");
+
+  SUBCASE("both") {
+    ScopedEnv set_cxx("CXX", cxx.string());
+    ScopedEnv set_cc("CC", cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_MESSAGE(compiler.has_value(), (compiler ? std::string() : compiler.error().message));
+    CHECK(compiler->cxx == cxx);
+    CHECK(compiler->cc == cc);
+    CHECK(compiler->id == "Clang");
+    CHECK(compiler->version == "19.1.5");
+    CHECK(compiler->frontend == "msvc");
+    CHECK(compiler->stdlib == "msvc");
+    CHECK(compiler->c_id == "MSVC");
+    CHECK(compiler->c_version == "19.44.35207.1");
+    CHECK(compiler->c_frontend == "msvc");
+  }
+  SUBCASE("each overrides only its own compiler") {
+    {
+      ScopedEnv set_cxx("CXX", cxx.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE(compiler.has_value());
+      CHECK(compiler->cxx == cxx);
+      CHECK(compiler->cc == system->cc);
+    }
+    ScopedEnv set_cc("CC", cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == system->cxx);
+    CHECK(compiler->cc == cc);
+  }
+  SUBCASE("a bare name is looked up on PATH, .exe added, and made absolute") {
+    ScopedEnv path("PATH", temp.path.string() + ";" + mud::get_env("PATH").value_or(""));
+    ScopedEnv set_cxx("CXX", "cl.exe");
+    ScopedEnv set_cc("CC", "tool");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == cxx);
+    CHECK(compiler->cc == cc);
+  }
+  SUBCASE("an empty variable counts as unset") {
+    ScopedEnv set_cxx("CXX", "");
+    ScopedEnv set_cc("CC", "");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == system->cxx);
+    CHECK(compiler->cc == system->cc);
+  }
+}
+
+TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  test::TempDir temp;
+
+  SUBCASE("CXX is not an executable file") {
+    test::put(temp.path / "plain-file", "not a program");
+    test::put(temp.path / "script.cmd", "@echo off\n");
+    for (const fs::path& bad : {temp.path / "missing", temp.path / "plain-file",
+                                temp.path / "script.cmd", temp.path}) {
+      ScopedEnv set_cxx("CXX", bad.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(compiler.error().message.starts_with("environment variable CXX is set to " +
+                                                 bad.string()));
+      CHECK(contains(compiler.error().help, "CXX"));
+    }
+  }
+  SUBCASE("CC is not an executable file") {
+    ScopedEnv set_cc("CC", "no-such-compiler-anywhere");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(compiler.error().message.starts_with(
+        "environment variable CC is set to no-such-compiler-anywhere"));
+  }
+  SUBCASE("CXX runs but fails") {
+    const fs::path bad = test::stand_in(temp.path / "cl.exe", "run_actions",
+                                        {"err=this is not a compiler", "exit=3"});
+    ScopedEnv set_cxx("CXX", bad.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + bad.string()));
+    CHECK(contains(compiler.error().message, "this is not a compiler"));
+  }
+  SUBCASE("CXX runs but is no compiler, whatever it is called") {
+    const fs::path bad = fake_compiler(temp.path / "clang-cl.exe", "hello");
+    ScopedEnv set_cxx("CXX", bad.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + bad.string()));
+    CHECK(contains(compiler.error().message, "neither MSVC nor clang-cl"));
+  }
+  SUBCASE("CC runs but fails or is no compiler") {
+    const fs::path failing =
+        test::stand_in(temp.path / "cc.exe", "run_actions", {"err=broken cc", "exit=2"});
+    {
+      ScopedEnv set_cc("CC", failing.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(contains(compiler.error().message, "cannot identify the compiler " + failing.string()));
+      CHECK(contains(compiler.error().message, "broken cc"));
+    }
+    const fs::path not_cc = fake_compiler(temp.path / "c.exe", "hello");
+    ScopedEnv set_cc("CC", not_cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + not_cc.string()));
+    CHECK(contains(compiler.error().message, "neither MSVC nor clang-cl"));
+  }
+}
+
+TEST_CASE("detect_compiler runs probes in Visual Studio's environment and identifies CC "
+          "separately") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+
+  SUBCASE("hostile INCLUDE and CL cannot break or redirect compiler detection") {
+    const fs::path poison = temp.path / "poison";
+    test::put(poison / "stddef.h", "#error poisoned stddef.h from user environment\n");
+    ScopedEnv include("INCLUDE", poison.string());
+    ScopedEnv cl("CL", "/I" + poison.string() + " /FIstddef.h");
+
+    const auto detected = mud::detect_compiler();
+    REQUIRE_MESSAGE(detected.has_value(),
+                    (detected ? std::string{} : detected.error().message));
+    CHECK(detected->id == system->id);
+    CHECK(detected->version == system->version);
+    CHECK(detected->c_id == system->c_id);
+    CHECK(detected->c_version == system->c_version);
+  }
+
+  SUBCASE("different CC compilers with the same CXX give different profile keys") {
+    const fs::path fake_msvc = fake_compiler(temp.path / "fake-msvc.exe", "mud_msvc 193933523 0");
+    const fs::path fake_clang = fake_compiler(temp.path / "fake-clang.exe", "mud_clang 19 1 0");
+
+    mud::Tools tools;
+    tools.cmake_version = "4.5.1";
+
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+
+    mud::Compiler with_msvc;
+    {
+      ScopedEnv set_cc("CC", fake_msvc.string());
+      const auto detected = mud::detect_compiler();
+      REQUIRE_MESSAGE(detected.has_value(),
+                      (detected ? std::string{} : detected.error().message));
+      with_msvc = *detected;
+    }
+    mud::Compiler with_clang;
+    {
+      ScopedEnv set_cc("CC", fake_clang.string());
+      const auto detected = mud::detect_compiler();
+      REQUIRE_MESSAGE(detected.has_value(),
+                      (detected ? std::string{} : detected.error().message));
+      with_clang = *detected;
+    }
+
+    CHECK(with_msvc.id == with_clang.id);
+    CHECK(with_msvc.version == with_clang.version);
+    CHECK(with_msvc.c_id == "MSVC");
+    CHECK(with_msvc.c_version == "19.39.33523.0");
+    CHECK(with_clang.c_id == "Clang");
+    CHECK(with_clang.c_version == "19.1.0");
+
+    const mud::Profile p_msvc =
+        mud::make_profile(with_msvc, tools, mud::ProfileName::dev, 20, true);
+    const mud::Profile p_clang =
+        mud::make_profile(with_clang, tools, mud::ProfileName::dev, 20, true);
+    CHECK(mud::profile_key(p_msvc) != mud::profile_key(p_clang));
+  }
+}
+
+TEST_CASE("detect_compiler with no Visual Studio to be found gives the install command") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  test::TempDir empty;
+  ScopedEnv program_files("ProgramFiles(x86)", empty.path.string());
+
+  const auto compiler = mud::detect_compiler();
+  REQUIRE_FALSE(compiler.has_value());
+  CHECK(compiler.error().message.starts_with("no C++ compiler found"));
+  CHECK(compiler.error().help == install_help(Os::windows, ""));
+  CHECK_FALSE(compiler.error().help.empty());
+}
+
+#endif
 
 TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
   if (mud::internal::host_os() != Os::macos) {

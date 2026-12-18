@@ -381,11 +381,11 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   std::error_code error;
   fs::create_directories(hook_dir, error);
   if (error) {
-    return fail("cannot create " + hook_dir.string() + ": " + error.message());
+    return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
   fs::remove(hook_dir / log_file, error);
   if (error) {
-    return fail("cannot remove " + (hook_dir / log_file).string() + ": " + error.message());
+    return fail("cannot remove " + (hook_dir / log_file).string() + ": " + os_message(error));
   }
   // Unchanged bytes keep their time: the hook includes this file, so CMake would otherwise
   // re-run a configure that has nothing new to learn.
@@ -463,7 +463,7 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
     std::error_code error;
     fs::create_directories(empty, error);
     if (error) {
-      return fail("cannot create " + empty.string() + ": " + error.message());
+      return fail("cannot create " + empty.string() + ": " + os_message(error));
     }
     dirs.push_back(empty.string());
   }

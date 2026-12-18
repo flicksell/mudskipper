@@ -1,5 +1,7 @@
 // Helpers shared by the unit tests.
 #pragma once
+#include "doctest/doctest.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -27,6 +29,9 @@
 #include <io.h>
 #include <sys/stat.h>
 #include <windows.h>
+
+#include "util/fs.hpp"
+#include "util/win32.hpp"
 #ifndef STDOUT_FILENO
 #define STDOUT_FILENO 1
 #define STDERR_FILENO 2
@@ -37,6 +42,17 @@
 #endif
 
 namespace test {
+
+inline constexpr bool on_windows =
+#ifdef _WIN32
+    true;
+#else
+    false;
+#endif
+
+// Dependencies are not ported to Windows yet. A test of them that cannot pass there yet is
+// skipped there: TEST_CASE("..." * test::needs_dependencies_on_windows).
+inline const doctest::skip needs_dependencies_on_windows(on_windows);
 
 // A fresh folder under the system temporary folder, deleted with everything in it at scope exit.
 struct TempDir {
@@ -94,9 +110,13 @@ inline int process_id() {
 class ScopedEnv {
 public:
   ScopedEnv(std::string name, const std::optional<std::string>& value) : name_(std::move(name)) {
+#ifdef _WIN32
+    old_ = mud::get_env(name_);
+#else
     if (const char* old = std::getenv(name_.c_str())) {
       old_ = old;
     }
+#endif
     set(value);
   }
   ~ScopedEnv() { set(old_); }
@@ -106,8 +126,10 @@ public:
 private:
   void set(const std::optional<std::string>& value) {
 #ifdef _WIN32
-    // An empty value removes the variable on Windows, where no variable is set and empty.
-    _putenv_s(name_.c_str(), value ? value->c_str() : "");
+    // The process environment that get_env reads and children inherit. (_putenv_s would
+    // remove a variable set to an empty value.)
+    SetEnvironmentVariableW(mud::win32::wide(name_).c_str(),
+                            value ? mud::win32::wide(*value).c_str() : nullptr);
 #else
     if (value) {
       setenv(name_.c_str(), value->c_str(), 1);
@@ -175,8 +197,8 @@ struct RegisterChild {
   static const test::RegisterChild register_child_##name(#name, name);                         \
   static int name([[maybe_unused]] const std::vector<std::string>& args)
 
-// Called by main() for `--child <name> <args>...`.
-inline int run_child(int argc, char** argv) {
+// Runs the child body `name`: called by main() for `--child <name> <args>...`, and for a stand-in.
+inline int run_child(std::string_view name, const std::vector<std::string>& args) {
   // Binary, so that "\n" stays one byte. A stream the child was started without is left alone.
   for (const auto& [stream, which] : {std::pair{stdin, STD_INPUT_HANDLE},
                                       std::pair{stdout, STD_OUTPUT_HANDLE},
@@ -186,12 +208,12 @@ inline int run_child(int argc, char** argv) {
       _setmode(_fileno(stream), _O_BINARY);
     }
   }
-  const auto body = child_bodies().find(std::string_view(argv[2]));
+  const auto body = child_bodies().find(name);
   if (body == child_bodies().end()) {
-    std::fprintf(stderr, "no child body named %s\n", argv[2]);
+    std::fprintf(stderr, "no child body named %s\n", std::string(name).c_str());
     return 125;
   }
-  return body->second(std::vector<std::string>(argv + 3, argv + argc));
+  return body->second(args);
 }
 
 // In a child: one byte to the test, and the next byte from it (0 when the test is gone).
@@ -215,6 +237,37 @@ inline std::filesystem::path self_path() {
     }
     path.resize(path.size() * 2);
   }
+}
+
+// A program at `file` that stands in for a compiler or a tool: a copy of this test binary that
+// runs the child body `name` with `args` before the arguments it is given. The body and its
+// arguments are named in a file beside it, with .child for extension, one to a line.
+inline std::filesystem::path stand_in(const std::filesystem::path& file, const std::string& name,
+                                      const std::vector<std::string>& args = {}) {
+  std::filesystem::create_directories(file.parent_path());
+  std::filesystem::copy_file(self_path(), file,
+                             std::filesystem::copy_options::overwrite_existing);
+  std::string lines = name + "\n";
+  for (const std::string& arg : args) {
+    lines += arg + "\n";
+  }
+  put(std::filesystem::path(file).replace_extension(".child"), lines);
+  return file;
+}
+
+// Called by main(): when this binary is a stand-in, runs its body and gives the exit code.
+inline std::optional<int> run_stand_in(int argc, char** argv) {
+  std::ifstream lines(self_path().replace_extension(".child"), std::ios::binary);
+  std::string name;
+  if (!std::getline(lines, name)) {
+    return std::nullopt;
+  }
+  std::vector<std::string> args;
+  for (std::string line; std::getline(lines, line);) {
+    args.push_back(line);
+  }
+  args.insert(args.end(), argv + 1, argv + argc);
+  return run_child(name, args);
 }
 
 // Appends `arg` quoted for CommandLineToArgvW and the C runtime.

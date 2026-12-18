@@ -484,13 +484,13 @@ Result<int> execute(const Args& args) {
   if (args.dir) {
     fs::current_path(*args.dir, error);
     if (error) {
-      return usage_error("cannot use the folder " + ticked(*args.dir) + ": " + error.message(),
+      return usage_error("cannot use the folder " + ticked(*args.dir) + ": " + os_message(error),
                          "`-C` takes a folder that exists");
     }
   }
   const fs::path cwd = fs::current_path(error);
   if (error) {
-    return fail("cannot find the current folder: " + error.message());
+    return fail("cannot find the current folder: " + os_message(error));
   }
 
   if (command == "new") {
@@ -557,7 +557,19 @@ Result<int> execute(const Args& args) {
                        "for example: " + tool + " remove fmt");
   }
 
-  const auto root = find_project_root(cwd);
+  auto root = find_project_root(cwd);
+  // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
+  // "Choosing the mode"). Editing dependencies still needs a manifest.
+  if (!root && (command == "build" || command == "run" || command == "test" || command == "clean")) {
+    std::error_code ignored;
+    fs::path start = fs::absolute(cwd, ignored).lexically_normal();
+    if (!start.has_filename() && start.has_relative_path()) {
+      start = start.parent_path();
+    }
+    if (fs::is_regular_file(start / "CMakeLists.txt", ignored)) {
+      root = start;
+    }
+  }
   if (!root) {
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
                            " or any folder above it",

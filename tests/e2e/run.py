@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Runs the end-to-end tests against a built mud binary.
 
-    python3 tests/e2e/run.py --mud build/mud [-k pattern]
+    python3 tests/e2e/run.py --mud build/mud [-k pattern] [-j jobs]
 """
 
 import argparse
+import concurrent.futures
 import os
+import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -30,10 +33,130 @@ def without_gated_tests(suite):
     return kept
 
 
+def collect_module_counts(suite):
+    counts = {}
+
+    def walk(item):
+        if isinstance(item, unittest.TestSuite):
+            for sub in item:
+                walk(sub)
+        else:
+            mod = type(item).__module__
+            counts[mod] = counts.get(mod, 0) + 1
+
+    walk(suite)
+    return counts
+
+
+def run_module_subprocess(binary, module_name, options):
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--mud",
+        str(binary),
+        "--file",
+        f"{module_name}.py",
+        "--jobs",
+        "1",
+    ]
+    if options.pattern:
+        cmd.extend(["-k", options.pattern])
+    if options.verbose:
+        cmd.append("-v")
+    if options.deps:
+        cmd.append("--deps")
+
+    started = time.monotonic()
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    elapsed = time.monotonic() - started
+    return module_name, proc.returncode, proc.stdout, elapsed
+
+
+def run_parallel(binary, module_counts, jobs, options):
+    # Schedule larger test files first to reduce straggler tail time.
+    ordered = sorted(
+        module_counts.items(),
+        key=lambda pair: (-(HERE / f"{pair[0]}.py").stat().st_size, pair[0]),
+    )
+    total_files = len(ordered)
+    total_tests = sum(count for _, count in ordered)
+    workers = min(jobs, total_files)
+
+    started = time.monotonic()
+    failures = []
+    completed = 0
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {
+            pool.submit(run_module_subprocess, binary, mod, options): (mod, count)
+            for mod, count in ordered
+        }
+        for future in concurrent.futures.as_completed(future_map):
+            mod, count = future_map[future]
+            mod_name, rc, output, elapsed = future.result()
+            completed += 1
+            status = "PASS" if rc == 0 else "FAIL"
+            print(
+                f"[{completed:>{len(str(total_files))}}/{total_files}] "
+                f"{status} {mod_name}.py ({count} tests, {elapsed:.1f}s)",
+                file=sys.stderr,
+                flush=True,
+            )
+            if rc != 0:
+                failures.append((mod_name, rc, output))
+            elif options.verbose and output:
+                sys.stderr.write(output)
+                sys.stderr.flush()
+
+    total_elapsed = time.monotonic() - started
+    if failures:
+        failures.sort(key=lambda item: item[0])
+        for mod_name, rc, output in failures:
+            print("=" * 70, file=sys.stderr)
+            print(f"FAILED: {mod_name}.py (exit {rc})", file=sys.stderr)
+            print("=" * 70, file=sys.stderr)
+            if output:
+                sys.stderr.write(output)
+                if not output.endswith("\n"):
+                    sys.stderr.write("\n")
+        failed_list = ", ".join(f"{mod}.py" for mod, _, _ in failures)
+        print(
+            f"Ran {total_tests} tests across {total_files} files in {total_elapsed:.2f}s "
+            f"(FAILED: {failed_list})",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"Ran {total_tests} tests across {total_files} files in {total_elapsed:.2f}s (OK)",
+        file=sys.stderr,
+    )
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mud", required=True, help="path to the mud binary under test")
     parser.add_argument("-k", dest="pattern", default=None, help="only run tests matching this")
+    parser.add_argument(
+        "--file",
+        dest="file_pattern",
+        default=None,
+        help="only run tests from this file (e.g. test_cli.py)",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="parallel worker processes across test files (0 uses CPU count; default: 1)",
+    )
     parser.add_argument("-v", dest="verbose", action="store_true")
     parser.add_argument(
         "--deps",
@@ -41,6 +164,11 @@ def main():
         help="also run the tests of `mud add`, `remove` and `update` (test_deps_cli)",
     )
     options = parser.parse_args()
+
+    if options.jobs < 0:
+        print("error: --jobs must be 0 or greater", file=sys.stderr)
+        return 2
+    jobs = (os.cpu_count() or 1) if options.jobs == 0 else options.jobs
 
     binary = Path(options.mud).resolve()
     if not binary.is_file():
@@ -51,10 +179,20 @@ def main():
     loader = unittest.TestLoader()
     if options.pattern:
         loader.testNamePatterns = [f"*{options.pattern}*"]
-    suite = loader.discover(str(HERE), pattern="test_*.py")
+    discover_pattern = options.file_pattern or "test_*.py"
+    suite = loader.discover(str(HERE), pattern=discover_pattern)
     if not (options.deps or os.environ.get("MUD_TEST_DEPS") == "1"):
         # `mud add`, `remove` and `update` are not in the commands yet; these tests cannot pass.
         suite = without_gated_tests(suite)
+
+    if jobs > 1 and not options.file_pattern:
+        module_counts = collect_module_counts(suite)
+        if len(module_counts) > 1 and all(
+            mod != "unittest.loader" and (HERE / f"{mod}.py").is_file()
+            for mod in module_counts
+        ):
+            return run_parallel(binary, module_counts, jobs, options)
+
     result = unittest.TextTestRunner(verbosity=2 if options.verbose else 1).run(suite)
     return 0 if result.wasSuccessful() else 1
 

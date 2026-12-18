@@ -2,6 +2,7 @@
 #pragma once
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "model/package.hpp"
@@ -9,8 +10,8 @@
 namespace mud {
 
 struct Generated {
-  // File name relative to `.mud/gen/` -> content. "CMakeLists.txt", and "mud-deps.cmake" when the
-  // package has dependencies.
+  // File name relative to `.mud/gen/` -> content. "CMakeLists.txt" (native mode) or
+  // "mud-targets.cmake" (wrapped mode), and "mud-deps.cmake" when the package has dependencies.
   std::map<std::string, std::string> files;
 };
 
@@ -24,6 +25,12 @@ struct DependencyLinks {
   std::vector<std::string> targets;
   std::vector<std::string> dev_targets;
 };
+
+// Wrapped mode (docs/contracts/wrapped.md): the file included after the project's first
+// project() call, in .mud/gen, and the file in the build directory where it reports a replaced
+// toolchain file (the message on the first line, the help on the second).
+inline constexpr std::string_view wrapped_file = "mud-targets.cmake";
+inline constexpr std::string_view wrapped_error_file = "mud-error.txt";
 
 // Pure: same input, same bytes. Reads no files, starts no processes, cannot fail
 // (everything that can be wrong with a package is rejected by resolve_package).

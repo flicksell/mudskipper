@@ -35,7 +35,8 @@ Collected from the milestone 0 work and its code review. Each item is a place wh
 
 - **[partly done]** The unit tests for `util` and `toolchain` use `/bin/sh`, `fork`, pseudo-terminals and Unix permissions throughout. They need Windows equivalents, not just skips.
   - `mud_unit.exe` stands in for `fork`: `mud_unit --child <name> <args>` runs a body registered with `TEST_CHILD` (`tests/unit/util/test_support.hpp`). The process and file lock tests have Windows counterparts built on it (`process_windows_test.cpp`, `filelock_test.cpp`).
-  - Still skipped on Windows, for want of counterparts: the stand-in compilers and tools in `tools_test.cpp`, `driver_test.cpp` and the POSIX compiler detection tests (shell scripts), the multi-process store tests and `source_test.cpp` (dependencies). `log_test.cpp` has no pseudo-terminal on Windows, so the terminal colour tests only run elsewhere.
+  - It also stands in for shell-script compilers and tools: `test::stand_in` copies `mud_unit.exe` to the path wanted and writes the body and its arguments beside it in a `.child` file. The compiler detection tests have Windows counterparts built on it (`compiler_test.cpp`); the POSIX build environment tests have theirs in `msvc_test.cpp`.
+  - Still skipped on Windows, for want of counterparts: the stand-in tools in `tools_test.cpp` and `driver_test.cpp` (they could move to `test::stand_in`), the multi-process store tests and `source_test.cpp` (dependencies). The tests of the dependency machinery that cannot pass yet (`probe_test.cpp`, `checks_test.cpp`, `hook_test.cpp`, `intercept_test.cpp`) are marked `test::needs_dependencies_on_windows`. `log_test.cpp` has no pseudo-terminal on Windows, so the terminal colour tests only run elsewhere. Unix permission bits and shell scripts have no Windows meaning: those checks in `fetch_test.cpp` are left out there.
   - The end-to-end tests that use dependencies are skipped on Windows (`mudtest.without_dependencies_on_windows`).
 
 ## What the port learned
@@ -44,6 +45,10 @@ Collected from the milestone 0 work and its code review. Each item is a place wh
 - **Telling `cl` from `clang-cl`.** Both are asked to preprocess a probe file (`<home>/toolchain/msvc-probe.c`) with `/nologo /EP`; the probe prints `_MSC_FULL_VER` and `_MSC_BUILD`, or `__clang_major__` and friends. `CC`/`CXX` choose the compiler; otherwise `cl.exe` under `VCToolsInstallDir` is used.
 - **The toolchain file on Windows** also names `CMAKE_RC_COMPILER` and `CMAKE_MT` from `WindowsSdkVerBinPath`, so that CMake does not search a `PATH` that may hold another SDK.
 - **`msvc_runtime`** is `MDd` for Debug and `MD` otherwise; `windows_sdk` is the SDK version from `WindowsSDKVersion`.
-- **File locks** use `LockFileEx` on the first byte of the lock file, with a handle that is not inherited. Windows releases the lock when the holding process dies, as `flock` does.
+- **File locks** use `LockFileEx` on the byte at offset `0x7fffffff`, with a handle that is not inherited. Windows locks are mandatory, so a lock on the first byte would make the file unreadable to everyone else; that byte lies past the end of any lock file. Windows releases the lock when the holding process dies, as `flock` does.
 - **`mud` home** is `%LOCALAPPDATA%\mud`, as toolchain.md says.
+- **What counts as a program.** On Windows `find_program` accepts a file named `.exe` or `.com`, and adds `.exe` to a name without it; any other file is "not an executable file", as one without the executable bit is elsewhere.
+- **System error text.** Windows' messages start with a capital and end with a full stop. `os_message` (`util/fs.hpp`) gives every `std::error_code` mud reports the form `cli.md` asks for.
+- **Line endings.** `.gitattributes` checks every text file out with LF, so that golden files and fixtures compare byte for byte on Windows.
+- **Paths from CMake.** CMake may write a path in `CMakeCache.txt` in another case than mud does; on Windows the check for a moved project compares them without regard to case.
 - **The test harness** needs `<ostream>` wherever doctest prints a `std::string_view`; libstdc++ and libc++ include it from `<string_view>`, the MSVC library does not.

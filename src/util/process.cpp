@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <cwctype>
 #include <mutex>
 #include <thread>
 
@@ -67,18 +68,19 @@ bool is_file(const fs::path& path) {
   return fs::is_regular_file(path, ignored);
 }
 
-// `path`, or `path` with .exe added when it names no extension: Windows runs a program only by
-// its full file name. The .exe comes first, so that a script without an extension beside the
-// program (as npm and others install) is never chosen.
+// `path` when Windows starts it as a program, that is, when it is an .exe or a .com; else
+// `path` with .exe added, as Windows looks programs up. A script without an extension beside
+// the program (as npm and others install) is never chosen.
 std::optional<fs::path> executable(const fs::path& path) {
-  if (!path.has_extension()) {
-    fs::path exe = path;
-    exe += ".exe";
-    if (is_file(exe)) {
-      return exe;
-    }
+  std::wstring extension = path.extension().wstring();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+  if ((extension == L".exe" || extension == L".com") && is_file(path)) {
+    return path;
   }
-  return is_file(path) ? std::optional(path) : std::nullopt;
+  fs::path exe = path;
+  exe += ".exe";
+  return is_file(exe) ? std::optional(exe) : std::nullopt;
 }
 
 std::optional<fs::path> search_path(std::string_view name, std::string_view path_variable) {
@@ -209,7 +211,7 @@ Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) 
     std::error_code error;
     program = fs::absolute(program, error);
     if (error) {
-      return fail(failure(command, error.message()));
+      return fail(failure(command, os_message(error)));
     }
     program = executable(program).value_or(program);
   }
@@ -542,7 +544,7 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
     std::error_code error;
     program = std::filesystem::absolute(program, error);
     if (error) {
-      return fail("cannot run " + command.program.string() + ": " + error.message());
+      return fail("cannot run " + command.program.string() + ": " + os_message(error));
     }
   } else if (!program.has_parent_path()) {
     const auto path_variable = environment.find("PATH");

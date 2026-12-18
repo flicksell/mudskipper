@@ -171,7 +171,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   }
   if (!is_executable_file(executable)) {
     return fail("cannot install " + name + " into " + folder.string() +
-                    (rename_error ? ": " + rename_error.message() : ""),
+                    (rename_error ? ": " + os_message(rename_error) : ""),
                 "delete " + folder.string() + " and try again");
   }
   return executable;

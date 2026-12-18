@@ -108,6 +108,28 @@ ERROR_HINT_PATTERNS = (
     re.compile(r":\d+:\d+:\s*error:", re.IGNORECASE),
 )
 
+TRANSIENT_NETWORK_PATTERNS = (
+    re.compile(r"Failed to connect to", re.IGNORECASE),
+    re.compile(r"Couldn't connect to server", re.IGNORECASE),
+    re.compile(r"Connection reset by peer", re.IGNORECASE),
+    re.compile(r"Connection timed out", re.IGNORECASE),
+    re.compile(r"Operation timed out", re.IGNORECASE),
+    re.compile(r"Could not resolve host", re.IGNORECASE),
+    re.compile(r"Recv failure", re.IGNORECASE),
+    re.compile(r"TLS connect error", re.IGNORECASE),
+    re.compile(r"Empty reply from server", re.IGNORECASE),
+    re.compile(r"HTTP/2 stream", re.IGNORECASE),
+    re.compile(r"curl:\s*\((?:6|7|28|35|52|56)\)", re.IGNORECASE),
+    re.compile(r"The requested URL returned error:\s*50[0234]", re.IGNORECASE),
+)
+
+NETWORK_RETRY_DELAYS = (2.0, 5.0, 10.0)
+
+
+def is_transient_network_error(stderr: str, stdout: str) -> bool:
+    combined = strip_ansi(stderr) + "\n" + strip_ansi(stdout)
+    return any(pat.search(combined) for pat in TRANSIENT_NETWORK_PATTERNS)
+
 
 class RunnerError(Exception):
     """Fatal runner configuration or setup failure (exit code 1)."""
@@ -751,6 +773,126 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def parse_shard(raw: str | None) -> tuple[int, int] | None:
+    if raw is None:
+        return None
+    match = re.match(r"^\s*(\d+)\s*/\s*(\d+)\s*$", raw)
+    if not match:
+        raise RunnerError(f"--shard must be in I/N format (got {raw!r})")
+    index = int(match.group(1))
+    total = int(match.group(2))
+    if total < 1 or index < 1 or index > total:
+        raise RunnerError(f"--shard must satisfy 1 <= I <= N (got {raw!r})")
+    return (index, total)
+
+
+def shard_libraries(
+    libs: list[dict[str, Any]],
+    shard: tuple[int, int] | None,
+) -> list[dict[str, Any]]:
+    if shard is None:
+        return libs
+    index, total = shard
+    return [lib for idx, lib in enumerate(libs) if idx % total == (index - 1)]
+
+
+def discover_result_files(paths: list[Path]) -> list[Path]:
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for path in paths:
+        if path.is_file():
+            candidates = [path]
+        elif path.is_dir():
+            candidates = sorted(path.rglob("results.json"))
+        else:
+            raise RunnerError(f"merge input does not exist: {path}")
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(candidate)
+    if not found:
+        raise RunnerError("no results.json files found to merge")
+    return found
+
+
+def merge_result_files(paths: list[Path], out_dir: Path | None) -> dict[str, Any]:
+    result_files = discover_result_files(paths)
+    records: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    mode: str | None = None
+    dry_run: bool | None = None
+    platform: str | None = None
+    log_dirs: list[Path] = []
+
+    for file_path in result_files:
+        try:
+            data = json.loads(file_path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise RunnerError(f"cannot read {file_path}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise RunnerError(f"invalid JSON in {file_path}: {exc}") from exc
+
+        if not isinstance(data, dict) or not isinstance(data.get("libraries"), list):
+            raise RunnerError(f"{file_path} does not contain a top-level 'libraries' list")
+
+        file_mode = data.get("mode")
+        if isinstance(file_mode, str):
+            if mode is None:
+                mode = file_mode
+            elif mode != file_mode:
+                raise RunnerError(
+                    f"conflicting corpus modes in merge inputs: {mode!r} vs {file_mode!r}"
+                )
+        if dry_run is None and isinstance(data.get("dry_run"), bool):
+            dry_run = data["dry_run"]
+        if platform is None and isinstance(data.get("platform"), str):
+            platform = data["platform"]
+
+        for rec in data["libraries"]:
+            if not isinstance(rec, dict) or not isinstance(rec.get("name"), str):
+                raise RunnerError(f"invalid library record in {file_path}")
+            lib_name = rec["name"]
+            if lib_name in seen_names:
+                raise RunnerError(f"duplicate library {lib_name!r} across merge inputs")
+            seen_names.add(lib_name)
+            records.append(rec)
+
+        shard_logs = file_path.parent / "logs"
+        if shard_logs.is_dir():
+            log_dirs.append(shard_logs)
+
+    records.sort(key=lambda rec: (int(rec.get("rank", 0)), str(rec.get("name", ""))))
+    payload: dict[str, Any] = {
+        "mode": mode if mode is not None else "default",
+        "dry_run": bool(dry_run) if dry_run is not None else False,
+        "platform": platform if platform is not None else sys.platform,
+        "total": len(records),
+        "worked": sum(1 for rec in records if rec.get("works")),
+        "libraries": records,
+    }
+    markdown = render_markdown_table(records)
+
+    if out_dir is not None:
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "results.json").write_text(
+                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+            )
+            (out_dir / "results.md").write_text(markdown, encoding="utf-8")
+            for shard_logs in log_dirs:
+                dest_logs = out_dir / "logs"
+                for log_file in sorted(shard_logs.iterdir()):
+                    if log_file.is_file():
+                        dest_logs.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(log_file, dest_logs / log_file.name)
+        except OSError as exc:
+            raise RunnerError(f"failed to write merged results in {out_dir}: {exc}") from exc
+
+    sys.stdout.write(markdown)
+    return payload
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run the mudskipper C/C++ library corpus measurement."
@@ -772,6 +914,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="append",
         default=[],
         help="Comma-separated library names to run (overrides --top).",
+    )
+    parser.add_argument(
+        "--shard",
+        type=str,
+        default=None,
+        help="Run shard I of N (1-based, e.g. 1/6) over the selected libraries.",
+    )
+    parser.add_argument(
+        "--merge",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="Merge shard results.json files (or directories containing them) and render the combined table.",
     )
     parser.add_argument(
         "--bare",
@@ -896,6 +1051,9 @@ def resolve_registry_dir(registry_arg: Path | None) -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
+        if args.merge is not None:
+            merge_result_files(args.merge, args.out)
+            return 0
         if args.jobs is not None and args.jobs < 1:
             raise RunnerError("--jobs must be 1 or more")
         if args.timeout < 0:
@@ -905,9 +1063,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.embedded_index and args.bare:
             raise RunnerError("--embedded-index cannot be combined with --bare")
 
+        shard = parse_shard(args.shard)
         mud_bin = resolve_mud_binary(args.mud, args.dry_run)
         all_libs = load_corpus(args.corpus)
-        selected = select_libraries(all_libs, args.top, args.only)
+        selected = shard_libraries(select_libraries(all_libs, args.top, args.only), shard)
         consumers_data = load_consumers(args.consumers)
         consumers_dir = args.consumers.parent / "consumers"
         if args.embedded_index:
@@ -1058,10 +1217,31 @@ def main(argv: list[str] | None = None) -> int:
                 ("build", build_cmd),
                 ("run", run_cmd),
             ):
-                rc, out, err, elapsed, _timed_out = run_step(
-                    cmd, proj_dir, mud_env, args.timeout
-                )
-                stage_seconds[stage_name] = round(elapsed, 3)
+                stage_elapsed = 0.0
+                attempt = 0
+                while True:
+                    rc, out, err, elapsed, timed_out = run_step(
+                        cmd, proj_dir, mud_env, args.timeout
+                    )
+                    stage_elapsed += elapsed
+                    if (
+                        rc != 0
+                        and not timed_out
+                        and stage_name in ("add", "build")
+                        and attempt < len(NETWORK_RETRY_DELAYS)
+                        and is_transient_network_error(err, out)
+                    ):
+                        delay = NETWORK_RETRY_DELAYS[attempt]
+                        attempt += 1
+                        sys.stderr.write(
+                            f"[{rank:02d}] {name} ({stage_name}): transient network error, "
+                            f"retrying in {delay:.0f}s ({attempt}/{len(NETWORK_RETRY_DELAYS)})...\n"
+                        )
+                        time.sleep(delay)
+                        continue
+                    break
+
+                stage_seconds[stage_name] = round(stage_elapsed, 3)
                 if err:
                     all_stderr.append(err)
                 if stage_name == "run":
@@ -1130,6 +1310,8 @@ def main(argv: list[str] | None = None) -> int:
                 "worked": sum(1 for rec in records if rec["works"]),
                 "libraries": records,
             }
+            if shard is not None:
+                payload["shard"] = {"index": shard[0], "total": shard[1]}
             try:
                 (args.out / "results.json").write_text(
                     json.dumps(payload, indent=2) + "\n", encoding="utf-8"

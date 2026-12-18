@@ -1,0 +1,18 @@
+[package]
+name = "mixed"
+version = "0.1.0"
+
+[lib]
+sources = ["mudlib/*.cpp"]
+include = ["mudlib/include"]
+
+[[bin]]
+name = "tool"
+main = "tools/tool.cpp"
+
+[[test]]
+name = "lib_test"
+main = "tests/lib_test.cpp"
+
+[cmake]
+root = "CMakeLists.txt"

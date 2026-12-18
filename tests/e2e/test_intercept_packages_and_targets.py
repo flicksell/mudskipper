@@ -507,7 +507,8 @@ class InterceptPackagesAndTargets(MudTestCase):
         self.assertIn("installs", err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-no-install")), [])
 
-    def test_no_cmake_package_rejected(self):
+    def test_no_cmake_package_gets_a_generated_one(self):
+        # Headers and one static library: mud writes the package (test_deps_generated.py).
         url, rev = self.lib_repo("ix-no-cmake-pkg")
         self.registry({})
         proj = self.make_project(
@@ -522,12 +523,10 @@ class InterceptPackagesAndTargets(MudTestCase):
             },
         )
 
-        failed = self.mud("build", cwd=proj)
-        self.assertExit(failed, 1)
-        err, _ = self.assertErrorFormat(failed)
-        self.assertIn("`ix-no-cmake-pkg`", err, msg=repr(failed))
-        self.assertIn("installs", err, msg=repr(failed))
-        self.assertEqual(_entry_metas(self.entries("ix-no-cmake-pkg")), [])
+        self.assertOk(self.mud("build", cwd=proj))
+        [meta] = _entry_metas(self.entries("ix-no-cmake-pkg"))
+        self.assertEqual(meta["generated"]["from"], "library")
+        self.assertEqual(meta["default_targets"], ["ix-no-cmake-pkg::ix-no-cmake-pkg"])
 
     def test_forced_shared_library_rejected_and_accepted_with_option(self):
         url, rev = self.lib_repo("ix-forced-shared")

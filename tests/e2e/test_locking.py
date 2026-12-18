@@ -14,10 +14,14 @@ else:
     import fcntl
 
 
+# On Windows mud locks one byte far past the end of the file (src/util/filelock.cpp).
+WINDOWS_LOCK_OFFSET = 0x7FFFFFFF
+
+
 def lock(lock_file):
-    """Takes the project lock as mud does: flock, or on Windows the first byte."""
+    """Takes the project lock as mud does: flock, or on Windows the byte mud locks."""
     if sys.platform == "win32":
-        lock_file.seek(0)
+        lock_file.seek(WINDOWS_LOCK_OFFSET)
         msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
     else:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
@@ -25,7 +29,7 @@ def lock(lock_file):
 
 def unlock(lock_file):
     if sys.platform == "win32":
-        lock_file.seek(0)
+        lock_file.seek(WINDOWS_LOCK_OFFSET)
         msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
     else:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)

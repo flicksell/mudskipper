@@ -469,11 +469,11 @@ Result<fs::path> require_existing_dir(const fs::path& prefix) {
   std::error_code error;
   if (!fs::exists(prefix, error) || error) {
     return fail("cannot inspect " + prefix.string() + ": " +
-                (error ? error.message() : "folder does not exist"));
+                (error ? os_message(error) : "folder does not exist"));
   }
   if (!fs::is_directory(prefix, error) || error) {
     return fail("cannot inspect " + prefix.string() + ": " +
-                (error ? error.message() : "it is not a folder"));
+                (error ? os_message(error) : "it is not a folder"));
   }
   return normalize_path(prefix);
 }
@@ -646,7 +646,7 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
     }
   }
   if (error) {
-    return fail("cannot inspect " + root->string() + ": " + error.message());
+    return fail("cannot inspect " + root->string() + ": " + os_message(error));
   }
 
   std::sort(files.begin(), files.end(), [&](const fs::path& a, const fs::path& b) {
@@ -722,7 +722,7 @@ Result<std::vector<std::string>> find_shared_libraries(const std::filesystem::pa
     }
   }
   if (error) {
-    return fail("cannot inspect " + root->string() + ": " + error.message());
+    return fail("cannot inspect " + root->string() + ": " + os_message(error));
   }
 
   std::sort(found.begin(), found.end());
@@ -749,7 +749,7 @@ Result<std::vector<std::string>> find_pkgconfig_dirs(const std::filesystem::path
     }
   }
   if (error) {
-    return fail("cannot inspect " + root->string() + ": " + error.message());
+    return fail("cannot inspect " + root->string() + ": " + os_message(error));
   }
 
   return std::vector<std::string>(dirs.begin(), dirs.end());

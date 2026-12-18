@@ -267,8 +267,9 @@ class MudTestCase(unittest.TestCase):
         )
         message = error_lines[-1][len("error: "):]
         self.assertTrue(message, msg=f"empty error message\n{completed!r}")
+        # A message may start with a path, which on Windows starts with a drive letter.
         self.assertFalse(
-            message[0].isupper(),
+            message[0].isupper() and message[1:2] != ":",
             msg=f"error message must start lower-case: {message!r}\n{completed!r}",
         )
         self.assertFalse(

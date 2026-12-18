@@ -4,6 +4,8 @@
 #include <system_error>
 #include <utility>
 
+#include "util/fs.hpp"
+
 #ifdef _WIN32
 #include <windows.h>
 
@@ -28,7 +30,7 @@ Result<void> create_parent(const std::filesystem::path& path) {
     std::filesystem::create_directories(path.parent_path(), error);
     if (error) {
       return fail("cannot create the folder of lock file " + path.string() + ": " +
-                  error.message());
+                  os_message(error));
     }
   }
   return {};
@@ -56,9 +58,15 @@ Result<std::intptr_t> open_lock_file(const std::filesystem::path& path) {
 
 HANDLE as_handle(std::intptr_t handle) { return reinterpret_cast<HANDLE>(handle); }
 
-// Locks the first byte. Windows drops the lock when the handle is closed or the process ends.
+// The byte that is locked. Windows locks are mandatory: a locked byte cannot be read through
+// another handle. This one is far past the end of any lock file, which stays readable.
+constexpr DWORD lock_offset = 0x7fffffff;
+
+// Locks the byte at lock_offset. Windows drops the lock when the handle is closed or the
+// process ends.
 Taken lock_handle(std::intptr_t handle, bool wait, std::string& reason) {
   OVERLAPPED at = {};
+  at.Offset = lock_offset;
   const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
   if (LockFileEx(as_handle(handle), flags, 0, 1, 0, &at)) {
     return Taken::yes;
@@ -75,6 +83,7 @@ void close_handle(std::intptr_t handle) { CloseHandle(as_handle(handle)); }
 
 void unlock_handle(std::intptr_t handle) {
   OVERLAPPED at = {};
+  at.Offset = lock_offset;
   UnlockFileEx(as_handle(handle), 0, 1, 0, &at);
 }
 

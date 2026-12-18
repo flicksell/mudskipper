@@ -61,7 +61,7 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
   if (path.has_parent_path()) {
     std::filesystem::create_directories(path.parent_path(), error);
     if (error) {
-      return fail("cannot create folder " + path.parent_path().string() + ": " + error.message());
+      return fail("cannot create folder " + path.parent_path().string() + ": " + os_message(error));
     }
   }
 
@@ -81,7 +81,7 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
 
   rename_path(temporary, path, error);
   if (error) {
-    const std::string reason = error.message();
+    const std::string reason = os_message(error);
     std::filesystem::remove(temporary, error);
     return fail("cannot write " + path.string() + ": " + reason);
   }
@@ -119,11 +119,11 @@ Result<std::filesystem::path> home_dir() {
   std::error_code error;
   std::filesystem::path absolute = std::filesystem::absolute(folder, error);
   if (error) {
-    return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
+    return fail("cannot resolve the per-user folder " + folder.string() + ": " + os_message(error));
   }
   std::filesystem::path resolved = std::filesystem::weakly_canonical(absolute, error);
   if (error) {
-    return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
+    return fail("cannot resolve the per-user folder " + folder.string() + ": " + os_message(error));
   }
   std::filesystem::path normal = resolved.lexically_normal();
   while (normal.has_relative_path() && !normal.parent_path().empty() &&
@@ -224,6 +224,15 @@ void rename_path(const std::filesystem::path& from, const std::filesystem::path&
     std::filesystem::rename(from, to, error);
   }
 #endif
+}
+
+std::string os_message(const std::error_code& error) {
+#ifdef _WIN32
+  if (error.category() == std::system_category()) {
+    return win32::error_text(static_cast<unsigned long>(error.value()));
+  }
+#endif
+  return error.message();
 }
 
 } // namespace mud

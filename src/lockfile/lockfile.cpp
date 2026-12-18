@@ -355,7 +355,7 @@ Result<bool> save_lockfile(const std::filesystem::path& project_root, const Lock
     std::error_code ec;
     const bool removed = std::filesystem::remove(path, ec);
     if (ec) {
-      return fail("cannot remove " + path.string() + ": " + ec.message());
+      return fail("cannot remove " + path.string() + ": " + os_message(ec));
     }
     return removed;
   }

@@ -541,7 +541,7 @@ class RegenerationTest(MudTestCase):
             proj / ".mud" / "toolchain" / f"{profile}.cmake",
             proj / ".mud" / "build" / profile / "CMakeCache.txt",
             proj / ".mud" / "build" / profile / "build.ninja",
-            proj / ".mud" / "build" / profile / "bin" / "game",
+            proj / ".mud" / "build" / profile / "bin" / ("game.exe" if sys.platform == "win32" else "game"),
         ]
         return {path.name: path.stat().st_mtime_ns for path in watched}
 
