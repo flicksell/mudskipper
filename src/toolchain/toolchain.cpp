@@ -242,6 +242,11 @@ std::string toolchain_file(const Profile& profile) {
   text += "if(NOT DEFINED CMAKE_CXX_STANDARD)\n";
   text += "  set(CMAKE_CXX_STANDARD " + std::to_string(profile.cpp) + ")\n";
   text += "endif()\n";
+  // Scanning C++20 sources for modules needs clang-scan-deps, which a plain Clang install
+  // lacks. Without this every compiler check a library makes fails with such a Clang.
+  text += "if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)\n";
+  text += "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
+  text += "endif()\n";
   text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
   if (profile.msvc_runtime) {
     text += "set(CMAKE_MSVC_RUNTIME_LIBRARY " +
