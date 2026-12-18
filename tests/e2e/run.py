@@ -17,7 +17,7 @@ import mudtest  # noqa: E402
 
 
 # Tests of commands that are not in the binary yet: run only with --deps.
-GATED = ("test_deps_cli",)
+GATED = ()
 
 
 def without_gated_tests(suite):
