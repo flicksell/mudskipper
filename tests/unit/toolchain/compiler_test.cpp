@@ -1,0 +1,303 @@
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <string>
+
+#include "../util/test_support.hpp"
+#include "toolchain/internal.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/process.hpp"
+
+namespace fs = std::filesystem;
+using mud::Os;
+using mud::internal::install_help;
+using mud::internal::parse_compiler_macros;
+using test::ScopedEnv;
+
+namespace {
+
+// What a real compiler printed for `-x c++ -dM -E -include cstddef`, unedited. The Apple Clang
+// file is from the machine this module was written on; the others are from Compiler Explorer.
+std::string sample(const std::string& name) {
+  const std::string text = test::get(fs::path(MUD_TEST_DATA_DIR) / "unit/toolchain/data" / name);
+  REQUIRE_FALSE(text.empty());
+  return text;
+}
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+// An executable shell script.
+fs::path script(const fs::path& file, const std::string& body) {
+  test::put(file, "#!/bin/sh\n" + body + "\n");
+  fs::permissions(file, fs::perms::owner_all);
+  return file;
+}
+
+// Three numbers separated by full stops.
+bool is_version(const std::string& text) {
+  int numbers = 0;
+  std::size_t begin = 0;
+  while (begin <= text.size()) {
+    const std::size_t end = std::min(text.find('.', begin), text.size());
+    if (end == begin || text.find_first_not_of("0123456789", begin) < end) {
+      return false;
+    }
+    ++numbers;
+    begin = end + 1;
+  }
+  return numbers == 3;
+}
+
+} // namespace
+
+TEST_CASE("compiler identification reads real compiler output") {
+  struct Case {
+    std::string file;
+    std::string id;
+    std::string version;
+    std::string stdlib;
+  };
+  for (const Case& expected : {
+           Case{"apple-clang-21.0.0-arm64-macos.txt", "AppleClang", "21.0.0", "libc++"},
+           Case{"clang-17.0.1-x86_64-linux-libstdcxx.txt", "Clang", "17.0.1", "libstdc++"},
+           Case{"clang-21.1.0-x86_64-linux-libcxx.txt", "Clang", "21.1.0", "libc++"},
+           Case{"gcc-13.2-x86_64-linux.txt", "GNU", "13.2.0", "libstdc++"},
+       }) {
+    CAPTURE(expected.file);
+    const auto compiler = parse_compiler_macros(sample(expected.file));
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == expected.id);
+    CHECK(compiler->version == expected.version);
+    CHECK(compiler->stdlib == expected.stdlib);
+    CHECK(compiler->frontend == "gnu");
+    CHECK(compiler->cc.empty());
+    CHECK(compiler->cxx.empty());
+  }
+}
+
+TEST_CASE("compiler identification goes by the macros that are defined") {
+  const std::string clang = "#define __clang__ 1\n"
+                            "#define __clang_major__ 19\n"
+                            "#define __clang_minor__ 1\n"
+                            "#define __clang_patchlevel__ 7\n"
+                            "#define __GNUC__ 4\n"
+                            "#define __GNUC_MINOR__ 2\n"
+                            "#define __GNUC_PATCHLEVEL__ 1\n";
+
+  SUBCASE("Clang is not mistaken for the GCC it claims compatibility with") {
+    const auto compiler = parse_compiler_macros(clang + "#define __GLIBCXX__ 20240904\n");
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == "Clang");
+    CHECK(compiler->version == "19.1.7");
+    CHECK(compiler->stdlib == "libstdc++");
+  }
+  SUBCASE("Windows line endings") {
+    const auto compiler = parse_compiler_macros("#define __GNUC__ 14\r\n"
+                                                "#define __GNUC_MINOR__ 2\r\n"
+                                                "#define __GNUC_PATCHLEVEL__ 0\r\n"
+                                                "#define __GLIBCXX__ 20240801\r\n");
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == "GNU");
+    CHECK(compiler->version == "14.2.0");
+  }
+  SUBCASE("a name inside another macro's value or parameter list does not count") {
+    const std::string noise = "#define _LIBCPP_ODR_SIGNATURE _LIBCPP_VERSION\n"
+                              "#define __GLIBCXX__(x) x\n"
+                              "#define NOTE __apple_build_version__\n";
+    const auto no_library = parse_compiler_macros(clang + noise);
+    REQUIRE_FALSE(no_library.has_value());
+    CHECK(contains(no_library.error().message, "standard library"));
+
+    const auto compiler = parse_compiler_macros(clang + noise + "#define _LIBCPP_VERSION 190107\n");
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == "Clang");
+    CHECK(compiler->stdlib == "libc++");
+  }
+  SUBCASE("neither Clang nor GCC") {
+    for (const std::string text : {"", "hello\n", "#define _MSC_VER 1944\n"}) {
+      const auto compiler = parse_compiler_macros(text);
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(contains(compiler.error().message, "neither Clang nor GCC"));
+    }
+  }
+  SUBCASE("a version that is missing or not a number") {
+    for (const std::string text : {
+             "#define __GNUC__ 14\n#define __GNUC_MINOR__ 2\n#define __GLIBCXX__ 1\n",
+             "#define __GNUC__ 14\n#define __GNUC_MINOR__ x\n#define __GNUC_PATCHLEVEL__ 0\n",
+             "#define __GNUC__\n#define __GNUC_MINOR__ 2\n#define __GNUC_PATCHLEVEL__ 0\n",
+         }) {
+      const auto compiler = parse_compiler_macros(text);
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(contains(compiler.error().message, "version"));
+    }
+  }
+}
+
+TEST_CASE("install help is the platform's one command") {
+  CHECK(install_help(Os::macos, "") == "xcode-select --install");
+  CHECK(install_help(Os::macos, "ID=ubuntu\n") == "xcode-select --install");
+  CHECK(install_help(Os::windows, "") ==
+        "winget install Microsoft.VisualStudio.2022.BuildTools with the C++ workload");
+
+  const std::string apt = "sudo apt install build-essential";
+  const std::string dnf = "sudo dnf install gcc-c++";
+  const std::string pacman = "sudo pacman -S base-devel";
+  CHECK(install_help(Os::linux, "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n"
+                                "VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n") == apt);
+  CHECK(install_help(Os::linux, "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n"
+                                "NAME=\"Debian GNU/Linux\"\nID=debian\n") == apt);
+  CHECK(install_help(Os::linux, "NAME=\"Linux Mint\"\nID=linuxmint\n"
+                                "ID_LIKE=\"ubuntu debian\"\n") == apt);
+  CHECK(install_help(Os::linux, "NAME=\"Fedora Linux\"\nVERSION_ID=41\nID=fedora\n") == dnf);
+  CHECK(install_help(Os::linux, "NAME=\"Rocky Linux\"\nID=\"rocky\"\n"
+                                "ID_LIKE=\"rhel centos fedora\"\n") == dnf);
+  CHECK(install_help(Os::linux, "NAME=\"Arch Linux\"\nID=arch\nBUILD_ID=rolling\n") == pacman);
+  CHECK(install_help(Os::linux, "NAME=\"Manjaro Linux\"\r\nID=manjaro\r\nID_LIKE=arch\r\n") ==
+        pacman);
+
+  // Other variables that mention a distribution do not decide.
+  const std::string generic = install_help(Os::linux, "");
+  CHECK(contains(generic, "C++ compiler"));
+  CHECK(install_help(Os::linux, "NAME=\"Alpine Linux\"\nID=alpine\n"
+                                "HOME_URL=\"https://debian.example/\"\nVERSION_ID=arch\n"
+                                "VARIANT_ID=fedora\n") == generic);
+  CHECK(install_help(Os::linux, "ID=archlinuxarm-ish\n") == generic);
+}
+
+TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto compiler = mud::detect_compiler();
+  REQUIRE(compiler.has_value());
+  CHECK(compiler->cxx.is_absolute());
+  CHECK(compiler->cc.is_absolute());
+  CHECK(fs::is_regular_file(compiler->cxx));
+  CHECK(fs::is_regular_file(compiler->cc));
+  CHECK(compiler->cxx != compiler->cc);
+  CHECK(compiler->frontend == "gnu");
+  CHECK(is_version(compiler->version));
+  CHECK((compiler->stdlib == "libc++" || compiler->stdlib == "libstdc++"));
+  if (mud::internal::host_os() == Os::macos) {
+    CHECK(compiler->id == "AppleClang");
+    CHECK(compiler->stdlib == "libc++");
+    CHECK(compiler->cxx.filename() == "clang++");
+    CHECK(compiler->cc.filename() == "clang");
+  } else {
+    CHECK((compiler->id == "GNU" || compiler->id == "Clang"));
+    CHECK(compiler->cxx == mud::find_program("c++").value_or(""));
+    CHECK(compiler->cc == mud::find_program("cc").value_or(""));
+  }
+}
+
+TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by name") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+  const fs::path cxx = script(temp.path / "cl.exe", "exec '" + system->cxx.string() + "' \"$@\"");
+  const fs::path cc = script(temp.path / "tool", "exec '" + system->cc.string() + "' \"$@\"");
+
+  SUBCASE("both") {
+    ScopedEnv set_cxx("CXX", cxx.string());
+    ScopedEnv set_cc("CC", cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == cxx);
+    CHECK(compiler->cc == cc);
+    CHECK(compiler->id == system->id);
+    CHECK(compiler->version == system->version);
+    CHECK(compiler->frontend == "gnu");
+    CHECK(compiler->stdlib == system->stdlib);
+  }
+  SUBCASE("each overrides only its own compiler") {
+    {
+      ScopedEnv set_cxx("CXX", cxx.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE(compiler.has_value());
+      CHECK(compiler->cxx == cxx);
+      CHECK(compiler->cc == system->cc);
+    }
+    ScopedEnv set_cc("CC", cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == system->cxx);
+    CHECK(compiler->cc == cc);
+  }
+  SUBCASE("a bare name is looked up on PATH and made absolute") {
+    ScopedEnv path("PATH", temp.path.string() + ":" + std::string(std::getenv("PATH")));
+    ScopedEnv set_cxx("CXX", "cl.exe");
+    ScopedEnv set_cc("CC", "tool");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == cxx);
+    CHECK(compiler->cc == cc);
+  }
+  SUBCASE("an empty variable counts as unset") {
+    ScopedEnv set_cxx("CXX", "");
+    ScopedEnv set_cc("CC", "");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cxx == system->cxx);
+    CHECK(compiler->cc == system->cc);
+  }
+}
+
+TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  test::TempDir temp;
+
+  SUBCASE("CXX is not an executable file") {
+    test::put(temp.path / "plain-file", "not a program");
+    for (const fs::path& bad : {temp.path / "missing", temp.path / "plain-file", temp.path}) {
+      ScopedEnv set_cxx("CXX", bad.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(contains(compiler.error().message, "CXX is set to " + bad.string()));
+      CHECK(contains(compiler.error().help, "CXX"));
+    }
+  }
+  SUBCASE("CC is not an executable file") {
+    ScopedEnv set_cc("CC", "no-such-compiler-anywhere");
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "CC is set to no-such-compiler-anywhere"));
+  }
+  SUBCASE("CXX runs but fails") {
+    const fs::path bad = script(temp.path / "g++", "echo 'this is not a compiler' >&2\nexit 3");
+    ScopedEnv set_cxx("CXX", bad.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + bad.string()));
+    CHECK(contains(compiler.error().message, "this is not a compiler"));
+  }
+  SUBCASE("CXX runs but is no compiler, whatever it is called") {
+    const fs::path bad = script(temp.path / "clang++", "echo hello");
+    ScopedEnv set_cxx("CXX", bad.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + bad.string()));
+    CHECK(contains(compiler.error().message, "neither Clang nor GCC"));
+  }
+}
+
+TEST_CASE("detect_compiler with no compiler to be found gives the install command") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  test::TempDir empty;
+  ScopedEnv path("PATH", empty.path.string());
+
+  const auto compiler = mud::detect_compiler();
+  REQUIRE_FALSE(compiler.has_value());
+  CHECK(compiler.error().message == "no C++ compiler found");
+  CHECK_FALSE(compiler.error().help.empty());
+  if (mud::internal::host_os() == Os::macos) {
+    CHECK(compiler.error().help == "xcode-select --install");
+  } else {
+    CHECK(compiler.error().help == install_help(Os::linux, test::get("/etc/os-release")));
+  }
+}

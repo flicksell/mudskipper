@@ -1,0 +1,205 @@
+// The build profile, its key, and the toolchain file. See docs/contracts/toolchain.md.
+#include "toolchain/toolchain.hpp"
+
+#include <algorithm>
+
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
+#include "nlohmann/json.hpp"
+#include "toolchain/internal.hpp"
+#include "util/hash.hpp"
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+// "27.0" on macOS 27.2: the major version of the system doing the build, so that what is built
+// here runs on every update of this macOS release. Nothing on other systems.
+std::optional<std::string> default_macos_deployment_target() {
+#ifdef __APPLE__
+  char version[32] = {};
+  std::size_t size = sizeof version - 1;
+  if (sysctlbyname("kern.osproductversion", version, &size, nullptr, 0) == 0) {
+    // Every macOS our compilers run on is version 11 or later, where the first number alone
+    // names the release.
+    const std::string_view text(version);
+    const std::string_view major = text.substr(0, text.find('.'));
+    if (!major.empty()) {
+      return std::string(major) + ".0";
+    }
+  }
+#endif
+  return std::nullopt;
+}
+
+std::vector<std::string> sorted(std::vector<std::string> values) {
+  std::sort(values.begin(), values.end());
+  return values;
+}
+
+// `text` as a CMake quoted argument.
+std::string cmake_quoted(std::string_view text) {
+  std::string result = "\"";
+  for (const char c : text) {
+    if (c == '\\' || c == '"' || c == '$') {
+      result += '\\';
+    }
+    result += c;
+  }
+  return result + '"';
+}
+
+// "MD" | "MDd" | "MT" | "MTd" as a value of CMAKE_MSVC_RUNTIME_LIBRARY.
+std::string msvc_runtime_library(std::string_view runtime) {
+  std::string name = "MultiThreaded";
+  if (runtime.ends_with('d')) {
+    name += "Debug";
+  }
+  if (runtime.starts_with("MD")) {
+    name += "DLL";
+  }
+  return name;
+}
+
+} // namespace
+
+Os internal::host_os() {
+#if defined(__APPLE__)
+  return Os::macos;
+#elif defined(__linux__)
+  return Os::linux;
+#elif defined(_WIN32)
+  return Os::windows;
+#else
+#error "mud supports macOS, Linux and Windows"
+#endif
+}
+
+Arch internal::host_arch() {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return Arch::arm64;
+#elif defined(__x86_64__) || defined(_M_X64)
+  return Arch::x86_64;
+#else
+#error "mud supports arm64 and x86-64"
+#endif
+}
+
+std::string_view to_string(Os os) {
+  switch (os) {
+  case Os::macos:
+    return "macos";
+  case Os::linux:
+    return "linux";
+  case Os::windows:
+    break;
+  }
+  return "windows";
+}
+
+std::string_view to_string(Arch arch) { return arch == Arch::arm64 ? "arm64" : "x86_64"; }
+
+std::string_view to_string(ProfileName name) {
+  return name == ProfileName::dev ? "dev" : "release";
+}
+
+Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
+                     bool for_dependency) {
+  Profile profile;
+  profile.os = internal::host_os();
+  profile.arch = internal::host_arch();
+  profile.compiler = compiler;
+  profile.cpp = cpp;
+  if (name == ProfileName::release) {
+    profile.build_type = "Release";
+  } else if (for_dependency && compiler.stdlib != "msvc") {
+    // Optimised dependencies under a debug project. Not with the MSVC runtime, where debug
+    // and release builds cannot be linked together.
+    profile.build_type = "RelWithDebInfo";
+  } else {
+    profile.build_type = "Debug";
+  }
+  if (profile.os == Os::macos) {
+    profile.macos_deployment_target = default_macos_deployment_target();
+  }
+  profile.cmake_version = tools.cmake_version;
+  return profile;
+}
+
+std::string profile_json(const Profile& profile) {
+  // nlohmann keeps object keys sorted, and dump() without an indent writes no whitespace.
+  nlohmann::json json = {
+      {"os", to_string(profile.os)},
+      {"arch", to_string(profile.arch)},
+      {"compiler",
+       {{"id", profile.compiler.id},
+        {"version", profile.compiler.version},
+        {"frontend", profile.compiler.frontend}}},
+      {"stdlib", profile.compiler.stdlib},
+      {"cpp", profile.cpp},
+      {"build_type", profile.build_type},
+      {"link", profile.link},
+      {"sanitizers", sorted(profile.sanitizers)},
+      {"libstdcxx_debug", profile.libstdcxx_debug},
+      {"cmake", profile.cmake_version},
+  };
+  if (profile.msvc_runtime) {
+    json["msvc_runtime"] = *profile.msvc_runtime;
+  }
+  if (profile.macos_deployment_target) {
+    json["macos_deployment_target"] = *profile.macos_deployment_target;
+  }
+  if (profile.windows_sdk) {
+    json["windows_sdk"] = *profile.windows_sdk;
+  }
+  // `replace` so that bytes that are not UTF-8 cannot make dump() throw.
+  return json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+std::string profile_key(const Profile& profile) { return sha256_hex(profile_json(profile)); }
+
+std::string toolchain_file(const Profile& profile) {
+  // CMake reads this file again for every compiler check, so each line must give the same
+  // result however often it runs: plain assignments only, nothing appended.
+  std::string text = "# Generated by " + std::string(names::tool) +
+                     ". Do not edit: changes are overwritten.\n";
+  text += "set(CMAKE_C_COMPILER " + cmake_quoted(profile.compiler.cc.generic_string()) + ")\n";
+  text += "set(CMAKE_CXX_COMPILER " + cmake_quoted(profile.compiler.cxx.generic_string()) + ")\n";
+  // A default: a library that asks for its own standard keeps it.
+  text += "if(NOT DEFINED CMAKE_CXX_STANDARD)\n";
+  text += "  set(CMAKE_CXX_STANDARD " + std::to_string(profile.cpp) + ")\n";
+  text += "endif()\n";
+  text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
+  if (profile.msvc_runtime) {
+    text += "set(CMAKE_MSVC_RUNTIME_LIBRARY " +
+            cmake_quoted(msvc_runtime_library(*profile.msvc_runtime)) + ")\n";
+  }
+  if (profile.macos_deployment_target) {
+    // A cache entry, as CMake's documentation asks: an ordinary variable can be dropped when
+    // CMake creates its own cache entry of this name.
+    text += "set(CMAKE_OSX_DEPLOYMENT_TARGET " + cmake_quoted(*profile.macos_deployment_target) +
+            " CACHE STRING \"\" FORCE)\n";
+  }
+  if (!profile.sanitizers.empty()) {
+    const bool msvc = profile.compiler.frontend == "msvc";
+    std::string flag = msvc ? "/fsanitize=" : "-fsanitize=";
+    for (const std::string& sanitizer : sorted(profile.sanitizers)) {
+      flag += (flag.ends_with('=') ? "" : ",") + sanitizer;
+    }
+    std::vector<std::string_view> variables = {"CMAKE_C_FLAGS_INIT", "CMAKE_CXX_FLAGS_INIT"};
+    if (!msvc) {
+      // The compiler is also the link driver and needs the flag to add the runtime.
+      variables.insert(variables.end(),
+                       {"CMAKE_EXE_LINKER_FLAGS_INIT", "CMAKE_SHARED_LINKER_FLAGS_INIT",
+                        "CMAKE_MODULE_LINKER_FLAGS_INIT"});
+    }
+    for (const std::string_view variable : variables) {
+      text += "set(" + std::string(variable) + " " + cmake_quoted(flag) + ")\n";
+    }
+  }
+  return text;
+}
+
+} // namespace mud
