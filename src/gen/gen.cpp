@@ -127,6 +127,9 @@ Generated generate(const Package& package) {
   out += "set(CMAKE_CXX_STANDARD " + std::to_string(manifest.cpp) + ")\n";
   out += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
   out += "set(CMAKE_CXX_EXTENSIONS OFF)\n";
+  // Without this CMake scans every C++20 file for modules, which needs a Clang tool that a
+  // plain Clang install does not have.
+  out += "set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
   if (manifest.c) {
     out += "set(CMAKE_C_STANDARD " + std::to_string(*manifest.c) + ")\n";
     out += "set(CMAKE_C_STANDARD_REQUIRED ON)\n";
