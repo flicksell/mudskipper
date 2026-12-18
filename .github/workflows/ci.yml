@@ -12,8 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (Apple Clang)
+          - name: macOS arm64 (Apple Clang)
             os: macos-15
+            cc: clang
+            cxx: clang++
+          - name: macOS Intel (Apple Clang)
+            os: macos-15-intel
             cc: clang
             cxx: clang++
           - name: Ubuntu (GCC)
@@ -24,6 +28,10 @@ jobs:
             os: ubuntu-24.04
             cc: clang-19
             cxx: clang++-19
+          - name: Ubuntu arm64 (GCC)
+            os: ubuntu-24.04-arm
+            cc: gcc
+            cxx: g++
 
     env:
       CC: ${{ matrix.cc }}
@@ -51,5 +59,8 @@ jobs:
       - name: Build
         run: cmake --build build
 
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure -R '^unit$'
+
+      - name: End-to-end tests
+        run: python3 tests/e2e/run.py --mud build/mud --jobs 0
