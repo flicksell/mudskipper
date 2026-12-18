@@ -5,4 +5,4 @@ git = "https://github.com/mm2/Little-CMS"
 tag = "lcms2.20"
 rev = "7717fce0d85447ef3b2df0cca2e99207c15eeecd"
 
-options = { LCMS2_BUILD_SHARED = false }
+options = { LCMS2_BUILD_SHARED = false, LCMS2_WITH_THREADS = false }

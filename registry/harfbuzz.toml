@@ -6,3 +6,5 @@ tag = "15.2.0"
 rev = "ed51d202cfd0c29372d3ee056eb0dc715688a410"
 
 repositories = ["https://github.com/behdad/harfbuzz"]
+
+options = { CMAKE_INSTALL_INCLUDEDIR = "include", CMAKE_DISABLE_FIND_PACKAGE_Threads = true }
