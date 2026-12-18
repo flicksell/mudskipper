@@ -344,6 +344,41 @@ void scan_installed_cmake_candidates(const fs::path& abs_prefix, std::set<std::s
   }
 }
 
+// Whether a CMake file in `config_dir` calls find_dependency() or find_package() for `package`.
+// A config file that loads a dependency only when it is not loaded yet
+// (`if(NOT boost_assert_FOUND) find_dependency(boost_assert ...)`, as Boost's do) makes no
+// lookup when the probe has loaded that package before, and still loads it for a consumer.
+bool names_dependency(const fs::path& config_dir, std::string_view package) {
+  const std::string wanted = ascii_lower(package);
+  std::error_code error;
+  for (fs::directory_iterator it(config_dir, error), end; !error && it != end;
+       it.increment(error)) {
+    if (ascii_lower(it->path().extension().string()) != ".cmake") {
+      continue;
+    }
+    const std::string text = ascii_lower(read_file(it->path()).value_or(""));
+    for (const std::string_view call : {"find_dependency", "find_package"}) {
+      for (std::size_t at = text.find(call); at != std::string::npos;
+           at = text.find(call, at + 1)) {
+        std::size_t i = text.find_first_not_of(" \t", at + call.size());
+        if (i == std::string::npos || text[i] != '(') {
+          continue;
+        }
+        i = text.find_first_not_of(" \t\r\n\"", i + 1);
+        if (i == std::string::npos || text.compare(i, wanted.size(), wanted) != 0) {
+          continue;
+        }
+        const std::size_t after = i + wanted.size();
+        if (after >= text.size() || std::string_view(" \t\r\n\")").find(text[after]) !=
+                                        std::string_view::npos) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 std::string_view strip_cr(std::string_view line) {
   if (!line.empty() && line.back() == '\r') {
     line.remove_suffix(1);
@@ -1274,7 +1309,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       for (const std::string& link : it->second) {
         const auto own = owner.find(link);
         if (own != owner.end() && ascii_lower(own->second) != wanted_lower &&
-            !loaded.contains(ascii_lower(own->second))) {
+            !loaded.contains(ascii_lower(own->second)) &&
+            !names_dependency(lk.config_dir_abs, own->second)) {
           return "target " + target + " links " + link + ", which " + own->second +
                  " defines and " + lk.find + " does not load";
         }

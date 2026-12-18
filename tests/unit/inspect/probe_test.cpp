@@ -821,6 +821,14 @@ TEST_CASE("probe records a package that links another package of the prefix with
                            "set_property(TARGET Loads::loads PROPERTY INTERFACE_LINK_LIBRARIES "
                            "Core::core)\n");
 
+  // As Boost's config files: loaded only when not loaded yet, which it is by then.
+  write_config_package(prefix, "Guarded", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nif(NOT Core_FOUND)\n"
+                       "  find_dependency(Core 1.0.0)\nendif()\n" +
+                           define_imported("Guarded::guarded", "INTERFACE") +
+                           "set_property(TARGET Guarded::guarded PROPERTY "
+                           "INTERFACE_LINK_LIBRARIES Core::core)\n");
+
   mud::KnownPackage entry;
   entry.name = "suite";
   entry.prefix = prefix;
@@ -833,7 +841,7 @@ TEST_CASE("probe records a package that links another package of the prefix with
   for (const mud::ExportedPackage& pkg : result->packages) {
     finds.push_back(pkg.find);
   }
-  CHECK(finds == std::vector<std::string>{"Core", "Loads"});
+  CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Loads"});
   REQUIRE(result->broken.size() == 1);
   CHECK(result->broken[0].find == "Extra");
   CHECK(contains(result->broken[0].error, "Core::core"));
