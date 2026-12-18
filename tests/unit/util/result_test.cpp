@@ -1,5 +1,7 @@
 #include "doctest/doctest.h"
 
+#include <ostream>
+
 #include "util/names.hpp"
 #include "util/result.hpp"
 

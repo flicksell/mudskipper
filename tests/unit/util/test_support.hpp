@@ -177,9 +177,15 @@ struct RegisterChild {
 
 // Called by main() for `--child <name> <args>...`.
 inline int run_child(int argc, char** argv) {
-  _setmode(_fileno(stdin), _O_BINARY);
-  _setmode(_fileno(stdout), _O_BINARY);
-  _setmode(_fileno(stderr), _O_BINARY);
+  // Binary, so that "\n" stays one byte. A stream the child was started without is left alone.
+  for (const auto& [stream, which] : {std::pair{stdin, STD_INPUT_HANDLE},
+                                      std::pair{stdout, STD_OUTPUT_HANDLE},
+                                      std::pair{stderr, STD_ERROR_HANDLE}}) {
+    const HANDLE handle = GetStdHandle(which);
+    if (handle != nullptr && handle != INVALID_HANDLE_VALUE) {
+      _setmode(_fileno(stream), _O_BINARY);
+    }
+  }
   const auto body = child_bodies().find(std::string_view(argv[2]));
   if (body == child_bodies().end()) {
     std::fprintf(stderr, "no child body named %s\n", argv[2]);

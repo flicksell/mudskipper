@@ -3,6 +3,11 @@ flag positions and spellings, exact exit codes, where output goes, and when mud 
 
 import os
 import shutil
+import sys
+from pathlib import Path
+
+if sys.platform == "win32":
+    import _winapi
 
 from mudtest import MudTestCase
 
@@ -726,6 +731,10 @@ class RegenerationTest(MudTestCase):
         proj = self.project("exe-only")
         self.assertOk(self.mud("build", cwd=proj))
 
+        if sys.platform == "win32":
+            self._changed_cxx_on_windows(proj)
+            return
+
         # The same compiler behind another path, which notes every time it is used.
         real = shutil.which(os.environ.get("CXX") or "c++")
         self.assertTrue(real, msg="no C++ compiler on PATH")
@@ -749,6 +758,30 @@ class RegenerationTest(MudTestCase):
         self.assertOk(res)
         self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
         self.assertFalse(log.exists(), msg=repr(res))
+
+    def _changed_cxx_on_windows(self, proj):
+        # The same compiler behind another path: its folder seen through a directory junction,
+        # since cl.exe needs the files next to it.
+        real = shutil.which(os.environ.get("CXX") or "cl")
+        self.assertTrue(real, msg="no C++ compiler on PATH")
+        wrapped = self.tmp / "wrapped"
+        _winapi.CreateJunction(str(Path(real).parent), str(wrapped))
+        try:
+            env = self.env()
+            env["CXX"] = str(wrapped / Path(real).name)
+            res = self.mud("run", cwd=proj, env=env)
+            self.assertOk(res)
+            self.assertEqual(res.out, "hello from exe-only\n", msg=repr(res))
+            self.assertIn(self.CONFIGURING, res.err, msg=repr(res))
+            commands = (proj / "compile_commands.json").read_text(encoding="utf-8")
+            self.assertIn("wrapped", commands, msg="the program was not rebuilt with CXX")
+
+            # With the same CXX again there is nothing to do.
+            res = self.mud("build", cwd=proj, env=env)
+            self.assertOk(res)
+            self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
+        finally:
+            os.rmdir(wrapped)
 
     def test_moved_project_folder_reconfigures_and_builds_automatically(self):
         proj = self.project("app-lib-test")
