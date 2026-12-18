@@ -1,0 +1,17 @@
+name = "openal-soft"
+version = "1.25.2"
+
+git = "https://github.com/kcat/openal-soft"
+tag = "1.25.2"
+rev = "b2c48f7718ef3fcf67921a8b6534c4914e328970"
+
+find = ["OpenAL"]
+
+[options]
+ALSOFT_EXAMPLES = false
+ALSOFT_INSTALL_EXAMPLES = false
+ALSOFT_INSTALL_UTILS = false
+ALSOFT_TESTS = false
+ALSOFT_UTILS = false
+HAVE_WFUNCTION_EFFECTS = false
+LIBTYPE = "STATIC"

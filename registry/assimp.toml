@@ -1,0 +1,13 @@
+name = "assimp"
+version = "6.0.6"
+
+git = "https://github.com/assimp/assimp"
+tag = "v6.0.6"
+rev = "a79ff6bbce54d3e01186a918dc6374ed55317426"
+
+[options]
+ASSIMP_BUILD_ASSIMP_TOOLS = false
+ASSIMP_BUILD_DOCS = false
+ASSIMP_BUILD_SAMPLES = false
+ASSIMP_BUILD_TESTS = false
+ASSIMP_WARNINGS_AS_ERRORS = false

@@ -1,0 +1,14 @@
+name = "entt"
+version = "4.0.0"
+
+git = "https://github.com/skypjack/entt"
+tag = "v4.0.0"
+rev = "85c6bba014049b5de8fad49d25424df2f1f6a8c1"
+
+find = ["EnTT"]
+
+[options]
+ENTT_BUILD_DOCS = false
+ENTT_BUILD_TESTBED = false
+ENTT_BUILD_TESTING = false
+ENTT_INSTALL = true
