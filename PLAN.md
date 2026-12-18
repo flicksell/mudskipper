@@ -238,7 +238,7 @@ png = { cmake = ["-DSDLIMAGE_PNG=ON"] }
 
 **Version resolution.** One version of each package in the whole graph, because C++ cannot link two. Manifests state a minimum or a range. The resolver picks the highest version that satisfies everyone, and a conflict is an error that explains who wants what. The user's way out of a conflict is an `[overrides]` table in their own manifest that forces a version or a source for any package in the graph. Recipes map upstream tag styles (`release-2.30.0`, `VER-2-13-3`, date tags) onto plain version numbers.
 
-**Where recipes come from.** vcpkg ports and Conan Center recipes are both MIT-licensed and already list the options, patches and platform quirks each library needs. Agents read those as input when writing our recipes. Nothing runs through vcpkg or Conan.
+**Where recipes come from.** vcpkg ports and Conan Center recipes are both MIT-licensed and already list the options, patches and platform quirks each library needs. They are a starting point when writing our recipes. Nothing runs through vcpkg or Conan.
 
 ### Hard libraries
 
