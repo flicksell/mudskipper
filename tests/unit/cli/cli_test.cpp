@@ -1,0 +1,435 @@
+// The command line: parsing, help, exit codes, and `new` and `init`. Commands that build are
+// the business of the end-to-end tests.
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include <unistd.h>
+
+#include "../util/test_support.hpp"
+#include "cli/cli.hpp"
+#include "manifest/manifest.hpp"
+#include "util/log.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+struct Outcome {
+  int code = 0;
+  std::string out;
+  std::string err;
+};
+
+// Runs `mud <args>` in `folder`. The working directory and the verbosity belong to the whole
+// process, so both are put back afterwards.
+Outcome mud_in(const fs::path& folder, std::vector<std::string> args) {
+  const fs::path before = fs::current_path();
+  fs::current_path(folder);
+  args.insert(args.begin(), "mud");
+  std::vector<char*> argv;
+  for (std::string& arg : args) {
+    argv.push_back(arg.data());
+  }
+  argv.push_back(nullptr);
+
+  Outcome outcome;
+  outcome.err = test::capture_fd(STDERR_FILENO, [&] {
+    outcome.out = test::capture_fd(STDOUT_FILENO, [&] {
+      outcome.code = mud::run_cli(static_cast<int>(args.size()), argv.data());
+    });
+  });
+  mud::set_verbosity(mud::Verbosity::normal);
+  fs::current_path(before);
+  return outcome;
+}
+
+// A usage error: exit code 2, nothing on stdout, and the error format of cli.md on stderr.
+// Returns stderr.
+std::string usage_error(const fs::path& folder, std::vector<std::string> args) {
+  std::string line;
+  for (const std::string& arg : args) {
+    line += arg + ' ';
+  }
+  CAPTURE(line);
+  const Outcome outcome = mud_in(folder, std::move(args));
+  CHECK(outcome.code == 2);
+  CHECK(outcome.out == "");
+  REQUIRE(outcome.err.starts_with("error: "));
+  const std::string message = outcome.err.substr(7, outcome.err.find('\n') - 7);
+  CHECK_FALSE(message.empty());
+  CHECK_FALSE((message[0] >= 'A' && message[0] <= 'Z'));
+  CHECK(message.back() != '.');
+  // Nothing follows the message but an optional help line.
+  const std::string rest = outcome.err.substr(outcome.err.find('\n') + 1);
+  if (!rest.empty()) {
+    CHECK(rest.starts_with("  help: "));
+    CHECK(rest.find('\n') == rest.size() - 1);
+  }
+  return outcome.err;
+}
+
+// A folder that is a project: `clean` is the one project command that needs no tools.
+fs::path project_in(const fs::path& folder) {
+  test::put(folder / "mud.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
+  test::put(folder / "src/main.cpp", "int main() {}\n");
+  return folder;
+}
+
+} // namespace
+
+TEST_CASE("cli: usage goes to stdout and succeeds") {
+  test::TempDir temp;
+  const std::vector<std::string> all = {"new", "init", "build", "run", "test", "clean", "help"};
+
+  for (const std::vector<std::string>& args :
+       {std::vector<std::string>{}, {"help"}, {"--help"}, {"-q", "--help"}}) {
+    const Outcome outcome = mud_in(temp.path, args);
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    CHECK(contains(outcome.out, "Usage: mud "));
+    for (const std::string& command : all) {
+      CHECK(contains(outcome.out, "\n  " + command + " "));
+    }
+    for (const std::string flag : {"-C <dir>", "--verbose", "--quiet", "--version"}) {
+      CHECK(contains(outcome.out, flag));
+    }
+  }
+  for (const std::string& command : all) {
+    CAPTURE(command);
+    const Outcome outcome = mud_in(temp.path, {"help", command});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    CHECK(contains(outcome.out, "Usage: mud " + command));
+    // `--help` after a command is that command's usage.
+    CHECK(mud_in(temp.path, {command, "--help"}).out == outcome.out);
+  }
+  CHECK(contains(mud_in(temp.path, {"help", "run"}).out, "--bin <name>"));
+  CHECK(contains(mud_in(temp.path, {"help", "build"}).out, "--release"));
+  CHECK(contains(mud_in(temp.path, {"help", "test"}).out, "--jobs <n>"));
+  CHECK(contains(mud_in(temp.path, {"help", "init"}).out, "--name <name>"));
+  CHECK(contains(mud_in(temp.path, {"help", "new"}).out, "--lib"));
+}
+
+TEST_CASE("cli: --version prints the name and the version") {
+  test::TempDir temp;
+  const Outcome outcome = mud_in(temp.path, {"--version"});
+  CHECK(outcome.code == 0);
+  CHECK(outcome.out == std::string("mud ") + MUD_VERSION + "\n");
+  CHECK(outcome.err == "");
+}
+
+TEST_CASE("cli: what cannot be understood is a usage error") {
+  test::TempDir temp;
+  const fs::path project = project_in(temp.path / "project");
+
+  SUBCASE("unknown commands and flags") {
+    CHECK(contains(usage_error(temp.path, {"frobnicate"}), "unknown command `frobnicate`"));
+    CHECK(contains(usage_error(temp.path, {"help", "frobnicate"}), "`frobnicate`"));
+    CHECK(contains(usage_error(project, {"build", "--frob"}), "unknown flag `--frob`"));
+    CHECK(contains(usage_error(project, {"build", "--frob=1"}), "unknown flag `--frob`"));
+    CHECK(contains(usage_error(project, {"-x", "build"}), "unknown flag `-x`"));
+    CHECK(contains(usage_error(project, {"build", "-h"}), "unknown flag `-h`"));
+    CHECK(contains(usage_error(project, {"build", "-Cx"}), "unknown flag `-Cx`"));
+  }
+  SUBCASE("a flag that needs a value and has none") {
+    CHECK(contains(usage_error(project, {"-C"}), "`-C` needs a value"));
+    CHECK(contains(usage_error(project, {"build", "-j"}), "`-j` needs a value"));
+    CHECK(contains(usage_error(project, {"build", "--jobs"}), "`--jobs` needs a value"));
+    CHECK(contains(usage_error(project, {"build", "--jobs="}), "`--jobs` needs a value"));
+    CHECK(contains(usage_error(project, {"run", "--bin"}), "`--bin` needs a value"));
+    CHECK(contains(usage_error(project, {"run", "--bin="}), "`--bin` needs a value"));
+    CHECK(contains(usage_error(project, {"init", "--name"}), "`--name` needs a value"));
+  }
+  SUBCASE("a flag that takes no value and is given one") {
+    CHECK(contains(usage_error(project, {"build", "--release=yes"}),
+                   "`--release` takes no value"));
+    CHECK(contains(usage_error(project, {"build", "--quiet=1"}), "`--quiet` takes no value"));
+  }
+  SUBCASE("a number of jobs that is not 1 or more") {
+    for (const std::vector<std::string>& jobs : {std::vector<std::string>{"-j", "0"},
+                                                  {"-j0"},
+                                                  {"--jobs", "0"},
+                                                  {"--jobs=0"},
+                                                  {"-j", "-2"},
+                                                  {"-j", "four"},
+                                                  {"-j4x"},
+                                                  {"-j", "1.5"},
+                                                  {"-j", "+2"},
+                                                  {"-j", "99999999999999999999"}}) {
+      for (const std::string command : {"build", "run", "test"}) {
+        std::vector<std::string> args = {command};
+        args.insert(args.end(), jobs.begin(), jobs.end());
+        CHECK(contains(usage_error(project, args), "invalid number of jobs"));
+      }
+    }
+  }
+  SUBCASE("-q together with -v, in any position") {
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{"-q", "-v", "clean"},
+          {"clean", "-v", "-q"},
+          {"--quiet", "clean", "--verbose"},
+          {"-v", "--quiet"}}) {
+      CHECK(contains(usage_error(project, args), "`-q` and `-v`"));
+    }
+    CHECK(fs::exists(project / "mud.toml"));
+  }
+  SUBCASE("a command's flag before the command") {
+    CHECK(contains(usage_error(project, {"--release", "build"}), "must come after the command"));
+    CHECK(contains(usage_error(project, {"-j", "2", "build"}), "must come after the command"));
+    CHECK(contains(usage_error(project, {"--lib", "init"}), "must come after the command"));
+  }
+  SUBCASE("a flag of another command") {
+    CHECK(contains(usage_error(project, {"clean", "--release"}), "`mud clean`"));
+    CHECK(contains(usage_error(project, {"clean", "-j", "2"}), "`mud clean`"));
+    CHECK(contains(usage_error(project, {"build", "--bin", "x"}), "`mud build`"));
+    CHECK(contains(usage_error(project, {"test", "--bin=x"}), "`mud test`"));
+    CHECK(contains(usage_error(project, {"build", "--lib"}), "`mud build`"));
+    CHECK(contains(usage_error(project, {"new", "x", "--name", "y"}), "`mud new`"));
+    CHECK(contains(usage_error(project, {"init", "--release"}), "`mud init`"));
+    CHECK(contains(usage_error(project, {"help", "--release"}), "`mud help`"));
+    CHECK_FALSE(fs::exists(project / "x"));
+  }
+  SUBCASE("arguments a command does not take") {
+    CHECK(contains(usage_error(project, {"build", "extra"}), "unexpected argument `extra`"));
+    CHECK(contains(usage_error(project, {"clean", "extra"}), "unexpected argument `extra`"));
+    CHECK(contains(usage_error(project, {"init", "extra"}), "unexpected argument `extra`"));
+    CHECK(contains(usage_error(project, {"new", "one", "two"}), "unexpected argument `two`"));
+    CHECK(contains(usage_error(project, {"help", "build", "run"}), "unexpected argument `run`"));
+    CHECK(contains(usage_error(project, {"build", "--", "x"}), "unexpected argument `--`"));
+    // For `run` the help says where the program's arguments go.
+    CHECK(contains(usage_error(project, {"run", "extra"}), "after `--`"));
+    CHECK(fs::exists(project / "mud.toml"));
+    CHECK_FALSE(fs::exists(project / "one"));
+  }
+  SUBCASE("mud new without a name") {
+    CHECK(contains(usage_error(temp.path, {"new"}), "needs a package name"));
+    CHECK(contains(usage_error(temp.path, {"new", "--lib"}), "needs a package name"));
+  }
+}
+
+TEST_CASE("cli: -C names the folder to work in, before or after the command") {
+  test::TempDir temp;
+  const fs::path project = project_in(temp.path / "project");
+  const fs::path elsewhere = temp.path / "elsewhere";
+  fs::create_directories(elsewhere);
+
+  for (const std::vector<std::string>& args :
+       {std::vector<std::string>{"-C", project.string(), "clean"},
+        {"clean", "-C", project.string()},
+        {"-C", "../project/src", "clean"}}) {
+    test::put(project / ".mud/state.json", "{}");
+    const Outcome outcome = mud_in(elsewhere, args);
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "    Removing .mud\n");
+    CHECK_FALSE(fs::exists(project / ".mud"));
+  }
+  // The process is not left in that folder by mistake of the test, and new works there too.
+  CHECK(mud_in(elsewhere, {"-C", project.string(), "new", "inner"}).code == 0);
+  CHECK(fs::is_regular_file(project / "inner/mud.toml"));
+  CHECK_FALSE(fs::exists(elsewhere / "inner"));
+
+  CHECK(contains(usage_error(elsewhere, {"-C", "no-such-folder", "clean"}), "`no-such-folder`"));
+  CHECK(contains(usage_error(elsewhere, {"clean", "-C", (project / "mud.toml").string()}),
+                 "cannot use the folder"));
+}
+
+TEST_CASE("cli: commands that need a project refuse to run without one") {
+  test::TempDir temp;
+  // Things `clean` would delete, were it to run in a folder that is no project.
+  test::put(temp.path / ".mud/keep", "");
+  test::put(temp.path / "compile_commands.json", "[]");
+  for (const std::string command : {"build", "run", "test", "clean"}) {
+    const std::string err = usage_error(temp.path, {command});
+    CHECK(contains(err, "no mud.toml found"));
+    CHECK(contains(err, "  help: "));
+    CHECK(contains(err, "mud init"));
+  }
+  CHECK(fs::exists(temp.path / ".mud/keep"));
+  CHECK(fs::exists(temp.path / "compile_commands.json"));
+}
+
+TEST_CASE("cli: clean works from a subfolder, and -q silences it") {
+  test::TempDir temp;
+  const fs::path project = project_in(temp.path / "project");
+  test::put(project / ".mud/state.json", "{}");
+  test::put(project / "compile_commands.json", "[]");
+
+  const Outcome quiet = mud_in(project / "src", {"clean", "-q"});
+  CHECK(quiet.code == 0);
+  CHECK(quiet.out == "");
+  CHECK(quiet.err == "");
+  CHECK(test::names_in(project) == std::vector<std::string>{"mud.toml", "src"});
+
+  // Nothing to delete: still a success.
+  const Outcome again = mud_in(project, {"-v", "clean"});
+  CHECK(again.code == 0);
+  CHECK(again.err == "");
+}
+
+TEST_CASE("cli: an error from a module is printed with its help and gives its exit code") {
+  test::TempDir temp;
+  const fs::path project = temp.path / "project";
+  test::put(project / "mud.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n"
+                                  "[build]\nwarning = \"all\"\n");
+  // Quiet does not hide errors.
+  const std::string err = usage_error(project, {"-q", "build"});
+  CHECK(contains(err, "warning"));
+  CHECK(contains(err, "\n  help: did you mean `warnings`?\n"));
+
+  // Rejected before any tool is looked for: nothing was generated.
+  test::put(project / "mud.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n"
+            "[dependencies]\nfmt = { git = \"https://example.com/fmt.git\" }\n");
+  test::put(project / "src/main.cpp", "int main() {}\n");
+  for (const std::string command : {"build", "run", "test"}) {
+    CHECK(contains(usage_error(project, {command}), "milestone 1"));
+  }
+  CHECK_FALSE(fs::exists(project / ".mud"));
+}
+
+TEST_CASE("cli: new creates an application") {
+  test::TempDir temp;
+  const Outcome outcome = mud_in(temp.path, {"new", "hello-world"});
+  CHECK(outcome.code == 0);
+  CHECK(outcome.out == "");
+  CHECK(outcome.err == "    Creating application `hello-world`\n");
+
+  const fs::path project = temp.path / "hello-world";
+  CHECK(test::names_in(project) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+  CHECK(test::names_in(project / "src") == std::vector<std::string>{"main.cpp"});
+  CHECK(test::get(project / "mud.toml") ==
+        "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\ncpp = 20\n");
+  CHECK(test::get(project / ".gitignore") == ".mud/\ncompile_commands.json\n");
+  CHECK(contains(test::get(project / "src/main.cpp"), "\"Hello from hello-world!\\n\""));
+  // The manifest it wrote is one the manifest module accepts.
+  const auto manifest = mud::load_manifest(project / "mud.toml");
+  REQUIRE(manifest.has_value());
+  CHECK(manifest->name == "hello-world");
+  CHECK(manifest->version == "0.1.0");
+  CHECK(manifest->cpp == 20);
+
+  SUBCASE("and refuses a folder that exists, leaving it alone") {
+    test::put(project / "src/main.cpp", "mine");
+    CHECK(contains(usage_error(temp.path, {"new", "hello-world"}), "already exists"));
+    CHECK(contains(usage_error(temp.path, {"new", "hello-world", "--lib"}), "already exists"));
+    CHECK(test::get(project / "src/main.cpp") == "mine");
+    CHECK_FALSE(fs::exists(project / "include"));
+    // A file of that name is in the way just the same.
+    test::put(temp.path / "taken", "");
+    CHECK(contains(usage_error(temp.path, {"new", "taken"}), "already exists"));
+  }
+  SUBCASE("-q hides the status line") {
+    const Outcome quiet = mud_in(temp.path, {"-q", "new", "other"});
+    CHECK(quiet.code == 0);
+    CHECK(quiet.err == "");
+    CHECK(fs::is_regular_file(temp.path / "other/mud.toml"));
+  }
+}
+
+TEST_CASE("cli: new --lib creates a library with a test") {
+  test::TempDir temp;
+  const Outcome outcome = mud_in(temp.path, {"new", "my-lib", "--lib"});
+  CHECK(outcome.code == 0);
+  CHECK(outcome.err == "    Creating library `my-lib`\n");
+
+  const fs::path project = temp.path / "my-lib";
+  CHECK(test::names_in(project) ==
+        std::vector<std::string>{".gitignore", "include", "mud.toml", "src", "tests"});
+  CHECK(test::names_in(project / "src") == std::vector<std::string>{"my-lib.cpp"});
+  // The namespace is the name with `-` replaced by `_`.
+  CHECK(contains(test::get(project / "include/my-lib/my-lib.hpp"),
+                 "namespace my_lib {\n\nint add(int a, int b);\n"));
+  CHECK(contains(test::get(project / "src/my-lib.cpp"), "#include \"my-lib/my-lib.hpp\"\n"));
+  CHECK(contains(test::get(project / "src/my-lib.cpp"), "namespace my_lib {"));
+  CHECK(contains(test::get(project / "tests/add.cpp"), "my_lib::add("));
+  CHECK(test::get(project / "mud.toml") ==
+        "[package]\nname = \"my-lib\"\nversion = \"0.1.0\"\ncpp = 20\n");
+}
+
+TEST_CASE("cli: new takes a valid package name, not a path") {
+  test::TempDir temp;
+  const std::string longest(64, 'a');
+  CHECK(mud_in(temp.path, {"new", longest}).code == 0);
+  CHECK(mud_in(temp.path, {"new", "a"}).code == 0);
+  CHECK(mud_in(temp.path, {"new", "a1_b-c"}).code == 0);
+
+  fs::create_directories(temp.path / "sub");
+  const std::vector<std::string> invalid = {"Hello", "1st",        "_x",  "x_Y", "sub/inner",
+                                            "./x",   "..",         "a.b", "ünï", "with space",
+                                            longest + "a"};
+  for (const std::string& name : invalid) {
+    const std::string err = usage_error(temp.path, {"new", name});
+    CHECK(contains(err, "invalid package name"));
+    CHECK(contains(err, "  help: "));
+  }
+  CHECK(test::names_in(temp.path / "sub").empty());
+  CHECK(test::names_in(temp.path) == std::vector<std::string>{"a", "a1_b-c", longest, "sub"});
+}
+
+TEST_CASE("cli: init creates the project in the current folder") {
+  test::TempDir temp;
+  const fs::path folder = temp.path / "thing";
+  fs::create_directories(folder);
+
+  SUBCASE("named after the folder") {
+    const Outcome outcome = mud_in(folder, {"init"});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "    Creating application `thing`\n");
+    CHECK(test::names_in(folder) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+    CHECK(contains(test::get(folder / "mud.toml"), "name = \"thing\"\n"));
+    CHECK(contains(test::get(folder / "src/main.cpp"), "Hello from thing!"));
+  }
+  SUBCASE("as a library, named by --name") {
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{"init", "--lib", "--name", "other"},
+          {"init", "--name=other", "--lib"}}) {
+      fs::remove_all(folder);
+      fs::create_directories(folder);
+      const Outcome outcome = mud_in(folder, args);
+      CHECK(outcome.code == 0);
+      CHECK(outcome.err == "    Creating library `other`\n");
+      CHECK(contains(test::get(folder / "mud.toml"), "name = \"other\"\n"));
+      CHECK(fs::is_regular_file(folder / "include/other/other.hpp"));
+      CHECK(fs::is_regular_file(folder / "src/other.cpp"));
+      CHECK(fs::is_regular_file(folder / "tests/add.cpp"));
+      CHECK(fs::is_regular_file(folder / ".gitignore"));
+    }
+  }
+  SUBCASE("a folder whose name is no package name needs --name") {
+    const fs::path odd = temp.path / "My Project";
+    fs::create_directories(odd);
+    const std::string err = usage_error(odd, {"init"});
+    CHECK(contains(err, "invalid package name `My Project`"));
+    CHECK(contains(err, "--name"));
+    CHECK(test::names_in(odd).empty());
+
+    CHECK(contains(usage_error(odd, {"init", "--name", "Still Bad"}), "`Still Bad`"));
+    CHECK(test::names_in(odd).empty());
+
+    CHECK(mud_in(odd, {"init", "--name", "fine"}).code == 0);
+    CHECK(contains(test::get(odd / "mud.toml"), "name = \"fine\"\n"));
+  }
+  SUBCASE("files that exist are left alone, .gitignore included") {
+    test::put(folder / "mud.toml", "mine\n");
+    test::put(folder / ".gitignore", "*.o\n");
+    test::put(folder / "src/main.cpp", "// mine\n");
+    for (int i = 0; i < 2; ++i) {
+      CHECK(mud_in(folder, {"init"}).code == 0);
+      CHECK(test::get(folder / "mud.toml") == "mine\n");
+      CHECK(test::get(folder / ".gitignore") == "*.o\n");
+      CHECK(test::get(folder / "src/main.cpp") == "// mine\n");
+    }
+    // What is missing is still added.
+    CHECK(mud_in(folder, {"init", "--lib"}).code == 0);
+    CHECK(test::get(folder / "src/main.cpp") == "// mine\n");
+    CHECK(fs::is_regular_file(folder / "include/thing/thing.hpp"));
+    CHECK(fs::is_regular_file(folder / "tests/add.cpp"));
+  }
+}
