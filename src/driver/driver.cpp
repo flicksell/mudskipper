@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -60,8 +61,9 @@ Result<Package> load(const BuildOptions& options) {
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
 struct State {
-  std::string hash;                              // the input hash of the last generation
-  std::map<std::string, std::string> configured; // profile -> what its build directory holds
+  std::string hash;                                     // the input hash of the last generation
+  std::map<std::string, std::string> configured;        // profile -> what its build directory holds
+  std::map<std::string, std::set<std::string>> options; // profile -> [cmake].options names cached
 };
 
 // A state file that is missing or unreadable is an empty state: everything is then redone.
@@ -85,6 +87,19 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  if (const auto all = json.find("options"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, names] : all->items()) {
+      if (!names.is_array()) {
+        continue;
+      }
+      std::set<std::string>& set = state.options[profile];
+      for (const auto& name : names) {
+        if (name.is_string()) {
+          set.insert(name.get<std::string>());
+        }
+      }
+    }
+  }
   return state;
 }
 
@@ -92,7 +107,17 @@ Result<void> write_state(const fs::path& path, const State& state) {
   nlohmann::json json = nlohmann::json::object();
   json["hash"] = state.hash;
   json["configured"] = state.configured;
-  return write_file(path, json.dump(2) + "\n");
+  json["options"] = state.options;
+  return write_file(
+      path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
+}
+
+std::set<std::string> option_names(const std::map<std::string, OptionValue>& options) {
+  std::set<std::string> names;
+  for (const auto& [name, value] : options) {
+    names.insert(name);
+  }
+  return names;
 }
 
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
@@ -187,18 +212,15 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
   Command configure;
   configure.program = tools.cmake;
-  configure.args = {"-S",
-                    (dir / "gen").string(),
-                    "-B",
-                    build_dir.string(),
-                    "-G",
-                    "Ninja",
-                    "-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
-                    "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
-                    "-DCMAKE_BUILD_TYPE=" + profile.build_type,
-                    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-                    "-DMUD_PROFILE=" + profile_name,
-                    "--no-warn-unused-cli"};
+  configure.args = {"-S", (dir / "gen").string(), "-B", build_dir.string(), "-G", "Ninja"};
+  const std::size_t unset_pos = configure.args.size();
+  configure.args.insert(configure.args.end(),
+                        {"-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
+                         "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
+                         "-DCMAKE_BUILD_TYPE=" + profile.build_type,
+                         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                         "-DMUD_PROFILE=" + profile_name,
+                         "--no-warn-unused-cli"});
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
@@ -213,8 +235,33 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   // toolchain file says later. One made with another toolchain is therefore started afresh.
   const bool new_toolchain = read_file(toolchain_path).value_or(toolchain) != toolchain;
   std::error_code error;
+  const bool build_exists = fs::exists(build_dir, error);
+  const std::set<std::string> current_options = option_names(package.manifest.cmake_options);
+  // Options removed from mud.toml stay in CMake's cache unless unset with -U. If the build
+  // directory has no recorded options (e.g. a missing state file) or a removed name has glob
+  // characters that -U would expand, start the build directory afresh instead.
+  std::vector<std::string> removed_options;
+  bool reset_for_options = false;
+  if (build_exists && !new_toolchain) {
+    const auto previous = state.options.find(profile_name);
+    if (previous == state.options.end()) {
+      reset_for_options = true;
+    } else {
+      for (const std::string& name : previous->second) {
+        if (!current_options.contains(name)) {
+          if (name.find_first_of("*?[") != std::string::npos) {
+            reset_for_options = true;
+            removed_options.clear();
+            break;
+          }
+          removed_options.push_back(name);
+        }
+      }
+    }
+  }
+  const bool reset_build = new_toolchain || reset_for_options;
   const auto configured = state.configured.find(profile_name);
-  const bool needs_configure = new_toolchain ||
+  const bool needs_configure = reset_build || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
                                configured->second != stamp;
@@ -224,15 +271,23 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.hash.clear();
   if (needs_configure) {
     state.configured.erase(profile_name);
+    if (!reset_build) {
+      // Keep every option that may already be or become cached until configure succeeds.
+      state.options[profile_name].insert(current_options.begin(), current_options.end());
+    }
   }
   if (auto written = write_state(state_path, state); !written) {
     return written;
   }
 
-  if (new_toolchain) {
+  if (reset_build) {
     fs::remove_all(build_dir, error);
     if (error) {
       return fail("cannot remove " + build_dir.string() + ": " + error.message());
+    }
+    state.options[profile_name] = current_options;
+    if (auto written = write_state(state_path, state); !written) {
+      return written;
     }
   }
   for (const auto& [name, content] : generated.files) {
@@ -245,6 +300,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
 
   if (needs_configure) {
+    // Unset removed entries before our own and the manifest's -D flags, so removing an entry
+    // that shadowed a mud-controlled variable restores mud's value.
+    std::vector<std::string> unsets;
+    unsets.reserve(removed_options.size());
+    for (const std::string& name : removed_options) {
+      unsets.push_back("-U" + name);
+    }
+    configure.args.insert(configure.args.begin() + static_cast<std::ptrdiff_t>(unset_pos),
+                          unsets.begin(), unsets.end());
+
     status("Configuring", title);
     // CMake's own output is noise unless something is wrong or it was asked for.
     auto code = run_tool(configure, verbosity() == Verbosity::verbose);
@@ -258,6 +323,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
   state.hash = hash;
   state.configured[profile_name] = stamp;
+  state.options[profile_name] = current_options;
   return write_state(state_path, state);
 }
 

@@ -649,6 +649,64 @@ class RegenerationTest(MudTestCase):
         self.assertOk(res)
         self.assertEqual(res.out, "level=5\n", msg=repr(res))
 
+    def test_removed_cmake_option_stops_applying_in_both_profiles(self):
+        build_cmake = (
+            'option(APP_FLAG "enable flag" OFF)\n'
+            'set(APP_MODE "default" CACHE STRING "")\n'
+            "if(APP_FLAG)\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_FLAG_VAL=1)\n"
+            "else()\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_FLAG_VAL=0)\n"
+            "endif()\n"
+            "if(APP_PLAIN)\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_PLAIN_VAL=1)\n"
+            "else()\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_PLAIN_VAL=0)\n"
+            "endif()\n"
+            'target_compile_definitions(bin_opts PRIVATE APP_MODE_VAL="${APP_MODE}")\n'
+        )
+        main_cpp = (
+            "#include <cstdio>\n"
+            "int main() {\n"
+            '  std::printf("flag=%d plain=%d mode=%s\\n", APP_FLAG_VAL, APP_PLAIN_VAL, APP_MODE_VAL);\n'
+            "  return 0;\n"
+            "}\n"
+        )
+        proj = self.make_project(
+            "rm-opt",
+            {
+                "mud.toml": manifest(
+                    "opts",
+                    '\n[cmake]\noptions = { APP_FLAG = true, APP_PLAIN = true, APP_MODE = "custom" }\n',
+                ),
+                "build.cmake": build_cmake,
+                "src/main.cpp": main_cpp,
+            },
+        )
+        for flags in ((), ("--release",)):
+            res = self.mud("run", *flags, cwd=proj)
+            self.assertOk(res)
+            self.assertEqual(res.out, "flag=1 plain=1 mode=custom\n", msg=repr(res))
+
+        # Remove all three options from mud.toml.
+        (proj / "mud.toml").write_text(manifest("opts"), encoding="utf-8")
+
+        for flags in ((), ("--release",)):
+            with self.subTest(flags=flags):
+                built = self.mud("build", "-v", *flags, cwd=proj)
+                self.assertOk(built)
+                self.assertIn("Configuring done", built.err, msg=repr(built))
+                self.assertNotIn("The CXX compiler identification", built.err, msg=repr(built))
+
+                ran = self.mud("run", *flags, cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "flag=0 plain=0 mode=default\n", msg=repr(ran))
+
+        # No spurious reconfigure afterwards.
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn(self.CONFIGURING, again.err, msg=repr(again))
+
     def test_changed_cxx_takes_effect_on_a_project_already_built(self):
         proj = self.project("exe-only")
         self.assertOk(self.mud("build", cwd=proj))
