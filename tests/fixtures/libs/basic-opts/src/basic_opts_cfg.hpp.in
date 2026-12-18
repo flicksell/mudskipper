@@ -1,0 +1,5 @@
+#pragma once
+
+#define BASIC_FLAG_VAL @BASIC_FLAG_INT@
+#define BASIC_NUM_VAL @BASIC_NUM@
+#define BASIC_LABEL_VAL "@BASIC_LABEL@"
