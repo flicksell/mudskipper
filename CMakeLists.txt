@@ -1,6 +1,6 @@
 # Bootstrap build for mudskipper. Replaced by mud building itself at milestone 2.
 cmake_minimum_required(VERSION 3.28)
-project(mudskipper VERSION 0.0.1 LANGUAGES CXX)
+project(mudskipper VERSION 0.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,10 @@ else()
   set(MUD_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 endif()
 
-add_library(mud_core STATIC ${MUD_CORE_SOURCES})
+# Vendored C code is compiled into mud_core, but without our warning flags.
+add_library(mud_miniz OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz/miniz.c")
+
+add_library(mud_core STATIC ${MUD_CORE_SOURCES} $<TARGET_OBJECTS:mud_miniz>)
 target_include_directories(mud_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(mud_core SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_definitions(mud_core PUBLIC MUD_VERSION="${PROJECT_VERSION}")
