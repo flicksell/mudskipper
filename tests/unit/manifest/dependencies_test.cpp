@@ -170,6 +170,26 @@ TEST_CASE("manifest: options, targets and cpp errors") {
         "mud.toml:5: `dependencies.a.cpp` must be an integer, found a string");
 }
 
+TEST_CASE("manifest: dependency option name pattern") {
+  for (const char* name : {"A", "_", "FMT_DOC", "fmt-opt", "fmt.opt", "A1_b.c-2"}) {
+    CAPTURE(name);
+    const mud::Dependency d =
+        dep(std::string("a = { path = \"p\", options = { \"") + name + "\" = true } }");
+    CHECK(d.options.at(name) == mud::OptionValue(true));
+  }
+  for (const char* name : {"", "1A", ".A", "-A", "A=B", "A B", "A:B", "A*B"}) {
+    CAPTURE(name);
+    const mud::Error error = parse_error(
+        with_dep(std::string("a = { path = \"p\", options = { \"") + name + "\" = 1 } }"));
+    CHECK(error.message == std::string("mud.toml:5: invalid option name `") + name +
+                               "` in [dependencies.a.options]");
+    CHECK(has(error.help, "letter or `_`"));
+  }
+  CHECK(message(package + "[dev-dependencies.doctest]\npath = \"p\"\n\n"
+                          "[dev-dependencies.doctest.options]\n\"BAD KEY\" = true\n") ==
+        "mud.toml:8: invalid option name `BAD KEY` in [dev-dependencies.doctest.options]");
+}
+
 TEST_CASE("manifest: dependency type errors") {
   CHECK(message(with_dep("fmt = 11")) ==
         "mud.toml:5: `dependencies.fmt` must be a table, found an integer");
