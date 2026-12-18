@@ -1,0 +1,9 @@
+name = "fast-float"
+version = "9.0.1"
+
+git = "https://github.com/fastfloat/fast_float"
+tag = "v9.0.1"
+rev = "dd25733fc73159330a883da357632ca517e17703"
+
+find = ["FastFloat"]
+options = { FASTFLOAT_BENCHMARKS = false, FASTFLOAT_TEST = false }
