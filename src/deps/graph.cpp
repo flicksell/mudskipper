@@ -185,8 +185,10 @@ std::vector<KnownName> known_names(const ResolvedPackage& package) {
     }
     names.push_back(std::move(name));
   }
-  std::vector<std::string> own{package.name};
-  own.insert(own.end(), package.settings.find.begin(), package.settings.find.end());
+  // `find` names before the package's own: when the two differ only in case, the spelling in
+  // `find` is the one CMake's file names use (FindZLIB.cmake, not Findzlib.cmake).
+  std::vector<std::string> own = package.settings.find;
+  own.push_back(package.name);
   for (const std::string& find : own) {
     if (!seen.insert(lower(find)).second) {
       continue;

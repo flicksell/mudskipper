@@ -16,12 +16,16 @@ sys.path.insert(0, str(HERE))
 import mudtest  # noqa: E402
 
 
-def without_dependency_tests(suite):
+# Tests of commands that are not in the binary yet: run only with --deps.
+GATED = ("test_deps_cli",)
+
+
+def without_gated_tests(suite):
     kept = unittest.TestSuite()
     for item in suite:
         if isinstance(item, unittest.TestSuite):
-            kept.addTest(without_dependency_tests(item))
-        elif not type(item).__module__.startswith(("test_deps_", "test_intercept_")):
+            kept.addTest(without_gated_tests(item))
+        elif type(item).__module__ not in GATED:
             kept.addTest(item)
     return kept
 
@@ -34,7 +38,7 @@ def main():
     parser.add_argument(
         "--deps",
         action="store_true",
-        help="also run the dependency tests (test_deps_*, test_intercept_*)",
+        help="also run the tests of `mud add`, `remove` and `update` (test_deps_cli)",
     )
     options = parser.parse_args()
 
@@ -49,8 +53,8 @@ def main():
         loader.testNamePatterns = [f"*{options.pattern}*"]
     suite = loader.discover(str(HERE), pattern="test_*.py")
     if not (options.deps or os.environ.get("MUD_TEST_DEPS") == "1"):
-        # Dependency support is not wired into the commands yet; these tests cannot pass.
-        suite = without_dependency_tests(suite)
+        # `mud add`, `remove` and `update` are not in the commands yet; these tests cannot pass.
+        suite = without_gated_tests(suite)
     result = unittest.TextTestRunner(verbosity=2 if options.verbose else 1).run(suite)
     return 0 if result.wasSuccessful() else 1
 

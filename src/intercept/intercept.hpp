@@ -67,6 +67,7 @@ struct Request {
   bool quiet = false;
   std::string mode;     // "default" | "config" | "module"; empty for FetchContent
   std::string version;  // the version asked for, or empty
+  std::vector<std::string> components; // the components required, in the order written
   std::string url;      // FetchContent: the declared repository or archive URL, or empty
   Answer answer = Answer::not_found;
   bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
@@ -110,6 +111,7 @@ hook_environment(const std::filesystem::path& home,
 std::map<std::string, std::string> dependency_default_options(const std::filesystem::path& python);
 
 // Environment variables that keep a dependency's configure and build off the network.
-std::map<std::string, std::string> offline_environment();
+// `home` is mud's home folder, which git is not to search above.
+std::map<std::string, std::string> offline_environment(const std::filesystem::path& home);
 
 } // namespace mud

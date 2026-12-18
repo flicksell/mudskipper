@@ -10,6 +10,22 @@ def manifest(name="demo", rest="", cpp=20):
     return f'[package]\nname = "{name}"\nversion = "0.1.0"\ncpp = {cpp}\n{rest}'
 
 
+def index_entry(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, find=None):
+    """The keys of an index file, as MudTestCase.registry takes them."""
+    entry = {"name": name, "version": version}
+    if git is not None:
+        entry["git"] = git
+        if tag is not None:
+            entry["tag"] = tag
+        entry["rev"] = rev
+    if url is not None:
+        entry["url"] = url
+        entry["sha256"] = sha256
+    if find:
+        entry["find"] = find
+    return entry
+
+
 def index_toml(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, find=None):
     lines = [f'name = "{name}"', f'version = "{version}"']
     if git is not None:
@@ -61,7 +77,7 @@ class PreFetchDependencyErrorsTest(MudTestCase):
 
     def test_manifest_asks_for_higher_version_than_index_exits_2(self):
         url, rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
-        self.registry({"basic-leaf": index_toml("basic-leaf", "1.2.0", git=url, tag="v1", rev=rev)})
+        self.registry({"basic-leaf": index_entry("basic-leaf", "1.2.0", git=url, tag="v1", rev=rev)})
         proj = self.make_project(
             "too-high-ver",
             {
@@ -78,7 +94,7 @@ class PreFetchDependencyErrorsTest(MudTestCase):
 
     def test_url_belonging_to_another_index_package_exits_2(self):
         url, rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
-        self.registry({"basic-leaf": index_toml("basic-leaf", "1.0.0", git=url, tag="v1", rev=rev)})
+        self.registry({"basic-leaf": index_entry("basic-leaf", "1.0.0", git=url, tag="v1", rev=rev)})
         proj = self.make_project(
             "wrong-url-name",
             {

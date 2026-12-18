@@ -10,36 +10,20 @@ def manifest(name="demo", rest="", cpp=20):
     return f'[package]\nname = "{name}"\nversion = "0.1.0"\ncpp = {cpp}\n{rest}'
 
 
-def format_toml_value(val):
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if isinstance(val, int):
-        return str(val)
-    if isinstance(val, str):
-        escaped = val.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    if isinstance(val, list):
-        return "[" + ", ".join(format_toml_value(x) for x in val) + "]"
-    if isinstance(val, dict):
-        pairs = ", ".join(f"{k} = {format_toml_value(v)}" for k, v in val.items())
-        return "{ " + pairs + " }"
-    raise TypeError(f"unsupported TOML value: {val!r}")
-
-
-def index_toml(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, **settings):
-    lines = [f'name = "{name}"', f'version = "{version}"']
+def index_entry(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, **settings):
+    """The keys of an index file, as MudTestCase.registry takes them."""
+    entry = {"name": name, "version": version}
     if git is not None:
-        lines.append(f'git = "{git}"')
+        entry["git"] = git
         if tag is not None:
-            lines.append(f'tag = "{tag}"')
-        lines.append(f'rev = "{rev}"')
+            entry["tag"] = tag
+        entry["rev"] = rev
     if url is not None:
-        lines.append(f'url = "{url}"')
-        lines.append(f'sha256 = "{sha256}"')
+        entry["url"] = url
+        entry["sha256"] = sha256
     for key, val in settings.items():
-        toml_key = key.replace("_", "-")
-        lines.append(f"{toml_key} = {format_toml_value(val)}")
-    return "\n".join(lines) + "\n"
+        entry[key.replace("_", "-")] = val
+    return entry
 
 
 def unpack_entries(raw, mud_home, name):
@@ -284,32 +268,39 @@ class DependencySettingsTest(MudTestCase):
         self.assertEqual(ok.out, "55\n", msg=repr(ok))
 
     def test_find_setting_required_and_works(self):
+        # basic-find installs the CMake package `custompkg`. Its config file is found without
+        # any setting (interception.md, "Target discovery"); what `find` adds is the name
+        # map: another library's find_package(custompkg) means basic-find only with it.
         url, _ = self.lib_repo("basic-find", tag="v1", branch="main")
-        main_cpp = '#include <cstdio>\n#include "basic_find.hpp"\nint main() { std::printf("%d\\n", basic_find_value()); return 0; }\n'
+        user_url, _ = self.lib_repo("basic-find-user", tag="v1", branch="main")
+        main_cpp = (
+            '#include <cstdio>\n#include "basic_find_user.hpp"\n'
+            'int main() { std::printf("%d\\n", basic_find_user_value()); return 0; }\n'
+        )
+
+        def deps(find):
+            return (
+                "\n[dependencies]\n"
+                f'basic-find = {{ git = "{url}", tag = "v1"{find} }}\n'
+                f'basic-find-user = {{ git = "{user_url}", tag = "v1" }}\n'
+            )
 
         proj = self.make_project(
             "find-setting",
-            {
-                "mud.toml": manifest("find_app", f'\n[dependencies]\nbasic-find = {{ git = "{url}", tag = "v1" }}\n'),
-                "src/main.cpp": main_cpp,
-            },
+            {"mud.toml": manifest("find_app", deps("")), "src/main.cpp": main_cpp},
         )
         fail = self.mud("build", cwd=proj)
         self.assertExit(fail, 1)
         err_line, _ = self.assertErrorFormat(fail)
-        self.assertIn("`basic-find`", err_line, msg=repr(fail))
-        self.assertIn("installs", err_line, msg=repr(fail))
+        self.assertIn("`basic-find-user`", err_line, msg=repr(fail))
+        self.assertIn("custompkg", err_line, msg=repr(fail))
 
         (proj / "mud.toml").write_text(
-            manifest(
-                "find_app",
-                f'\n[dependencies]\nbasic-find = {{ git = "{url}", tag = "v1", find = ["custompkg"] }}\n',
-            ),
-            encoding="utf-8",
+            manifest("find_app", deps(', find = ["custompkg"]')), encoding="utf-8"
         )
         ok = self.mud("run", cwd=proj)
         self.assertOk(ok)
-        self.assertEqual(ok.out, "66\n", msg=repr(ok))
+        self.assertEqual(ok.out, "1066\n", msg=repr(ok))
 
     def test_find_variables_setting_required_and_works(self):
         url, _ = self.lib_repo("basic-findvars", tag="v1", branch="main")
@@ -352,7 +343,9 @@ class DependencySettingsTest(MudTestCase):
             '#include "zlib.h"\n'
             'int main() { std::printf("%d\\n", basic_modonly_value()); return 0; }\n'
         )
-        # Without module-only, the broken ZLIBConfig.cmake fails discovery.
+        # Without module-only, a Config-mode lookup of ZLIB reaches the broken
+        # ZLIBConfig.cmake the library installs. (Target discovery records that config as
+        # broken and answers ZLIB in Module mode either way: interception.md.)
         proj = self.make_project(
             "modonly",
             {
@@ -361,6 +354,7 @@ class DependencySettingsTest(MudTestCase):
                     f'\n[dependencies]\nbasic-modonly = {{ git = "{url}", tag = "v1", find = ["ZLIB"] }}\n',
                 ),
                 "src/main.cpp": main_cpp,
+                "build.cmake": "find_package(ZLIB CONFIG REQUIRED)\n",
             },
         )
         fail = self.mud("build", cwd=proj)
@@ -383,12 +377,13 @@ class DependencySettingsTest(MudTestCase):
 
         mud_home = Path(self.env()["MUD_HOME"])
         entries = unpack_entries(self.entries("basic-modonly"), mud_home, "basic-modonly")
-        self.assertEqual(len(entries), 1)
-        _, meta = entries[0]
-        self.assertTrue(
-            any(pkg.get("find") == "ZLIB" and pkg.get("mode") == "module" for pkg in meta.get("packages", [])),
-            msg=repr(meta),
-        )
+        # One entry per build: `module-only` is part of the build key (store.md).
+        self.assertEqual(len(entries), 2)
+        for _, meta in entries:
+            self.assertTrue(
+                any(pkg.get("find") == "ZLIB" and pkg.get("mode") == "module" for pkg in meta.get("packages", [])),
+                msg=repr(meta),
+            )
 
 
 class IndexOverrideTest(MudTestCase):
@@ -402,7 +397,7 @@ class IndexOverrideTest(MudTestCase):
 
         self.registry(
             {
-                "basic-opts": index_toml(
+                "basic-opts": index_entry(
                     "basic-opts",
                     "1.0.0",
                     git=opts_url,
@@ -410,7 +405,7 @@ class IndexOverrideTest(MudTestCase):
                     rev=opts_rev,
                     options={"BASIC_FLAG": True, "BASIC_NUM": 10, "BASIC_LABEL": "from-index"},
                 ),
-                "basic-findvars": index_toml(
+                "basic-findvars": index_entry(
                     "basic-findvars",
                     "1.0.0",
                     git=fv_url,
@@ -418,7 +413,7 @@ class IndexOverrideTest(MudTestCase):
                     rev=fv_rev,
                     find_variables={"BASIC_FV_ENABLE": True, "BASIC_FV_NAME": "wrong", "BASIC_FV_COUNT": 3},
                 ),
-                "basic-subdir": index_toml(
+                "basic-subdir": index_entry(
                     "basic-subdir",
                     "1.0.0",
                     git=sub_url,
@@ -426,7 +421,7 @@ class IndexOverrideTest(MudTestCase):
                     rev=sub_rev,
                     subdir="sub",
                 ),
-                "basic-multi": index_toml(
+                "basic-multi": index_entry(
                     "basic-multi",
                     "1.0.0",
                     git=multi_url,
@@ -505,7 +500,7 @@ class IndexOverrideTest(MudTestCase):
         )
         self.registry(
             {
-                "basic-opts": index_toml(
+                "basic-opts": index_entry(
                     "basic-opts",
                     "1.0.0",
                     git=opts_url,
@@ -544,8 +539,8 @@ class IndexOverrideTest(MudTestCase):
         alt_url, _ = self.lib_repo("basic-leaf-alt", tag="v1", branch="main")
         self.registry(
             {
-                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
-                "basic-mid": index_toml("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
+                "basic-leaf": index_entry("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
+                "basic-mid": index_entry("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
             }
         )
         proj = self.make_project(

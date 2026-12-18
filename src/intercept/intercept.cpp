@@ -259,6 +259,18 @@ Result<Request> parse_request(const nlohmann::json& json) {
   request.quiet = *quiet;
   request.mode = *mode;
   request.version = *version;
+  // Absent from a record of a lookup that names no components.
+  if (const auto components = json.find("components"); components != json.end()) {
+    if (!components->is_array()) {
+      return fail("field 'components' is not an array");
+    }
+    for (const nlohmann::json& component : *components) {
+      if (!component.is_string()) {
+        return fail("a component is not a string");
+      }
+      request.components.push_back(component.get<std::string>());
+    }
+  }
   request.url = *url;
   request.from = *from;
   request.answer = *answer;
@@ -316,7 +328,13 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot remove " + (hook_dir / log_file).string() + ": " + error.message());
   }
-  return write_file(hook_dir / state_file, *text);
+  // Unchanged bytes keep their time: the hook includes this file, so CMake would otherwise
+  // re-run a configure that has nothing new to learn.
+  auto written = write_file_if_changed(hook_dir / state_file, *text);
+  if (!written) {
+    return std::unexpected(written.error());
+  }
+  return {};
 }
 
 Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {
@@ -401,7 +419,7 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
   return options;
 }
 
-std::map<std::string, std::string> offline_environment() {
+std::map<std::string, std::string> offline_environment(const fs::path& home) {
   constexpr std::string_view dead_proxy = "http://127.0.0.1:9";
   std::map<std::string, std::string> env;
   for (const char* name : {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}) {
@@ -409,10 +427,7 @@ std::map<std::string, std::string> offline_environment() {
     env[lower(name)] = dead_proxy;
   }
   env["GIT_ALLOW_PROTOCOL"] = "file";
-  // The interface takes no home folder, so this is the one this process uses.
-  if (auto home = home_dir()) {
-    env["GIT_CEILING_DIRECTORIES"] = home->string();
-  }
+  env["GIT_CEILING_DIRECTORIES"] = home.string();
   return env;
 }
 

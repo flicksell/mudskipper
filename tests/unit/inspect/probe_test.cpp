@@ -46,7 +46,7 @@ ProbeEnv make_env(const fs::path& root) {
   test::put(env.toolchain_file, mud::toolchain_file(profile));
   env.build_type = profile.build_type;
   env.environment = mud::build_environment();
-  for (const auto& [k, v] : mud::offline_environment()) {
+  for (const auto& [k, v] : mud::offline_environment(root / "home")) {
     env.environment[k] = v;
   }
   const auto hook_env = mud::hook_environment(root / "home", {});

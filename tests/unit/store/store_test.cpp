@@ -326,20 +326,20 @@ TEST_CASE("adopt_stage refuses an empty install and files outside the prefix") {
   SUBCASE("no staging folder") {
     const auto adopted = mud::adopt_stage(layout, "zlib", key);
     REQUIRE_FALSE(adopted.has_value());
-    CHECK(adopted.error().message == "installing zlib installed nothing");
+    CHECK(adopted.error().message == "`zlib` installs nothing");
   }
   SUBCASE("only empty folders") {
     fs::create_directories(stage / layout.entry_dir("zlib", key).relative_path() / "lib");
     const auto adopted = mud::adopt_stage(layout, "zlib", key);
     REQUIRE_FALSE(adopted.has_value());
-    CHECK(adopted.error().message == "installing zlib installed nothing");
+    CHECK(adopted.error().message == "`zlib` installs nothing");
   }
   SUBCASE("a file outside the prefix") {
     install(layout, "zlib", key, "lib/libz.a");
     test::put(stage / "etc/zlib.conf", "");
     const auto adopted = mud::adopt_stage(layout, "zlib", key);
     REQUIRE_FALSE(adopted.has_value());
-    CHECK(adopted.error().message.find("wrote /etc/zlib.conf, outside its prefix") !=
+    CHECK(adopted.error().message.find("installs /etc/zlib.conf, outside its prefix") !=
           std::string::npos);
   }
   CHECK_FALSE(fs::exists(stage));

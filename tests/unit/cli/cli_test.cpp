@@ -368,16 +368,6 @@ TEST_CASE("cli: an error from a module is printed with its help and gives its ex
   const std::string err = usage_error(project, {"-q", "build"});
   CHECK(contains(err, "warning"));
   CHECK(contains(err, "\n  help: did you mean `warnings`?\n"));
-
-  // Rejected before any tool is looked for: nothing was generated.
-  test::put(project / "mud.toml",
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n"
-            "[dependencies]\nfmt = { git = \"https://example.com/fmt.git\" }\n");
-  test::put(project / "src/main.cpp", "int main() {}\n");
-  for (const std::string command : {"build", "run", "test"}) {
-    CHECK(contains(usage_error(project, {command}), "milestone 1"));
-  }
-  CHECK_FALSE(fs::exists(project / ".mud"));
 }
 
 TEST_CASE("cli: new creates an application") {

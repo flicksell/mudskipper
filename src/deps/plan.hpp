@@ -133,7 +133,6 @@ struct PassInput {
   std::set<std::string> deps;     // the current dependency set
   std::set<std::string> roots;    // the names in [dependencies]
   std::vector<std::string> stack; // the packages whose resolution led here, outermost first
-  std::set<std::string> in_graph; // packages already resolved in this run
   bool configure_failed = false;
 };
 
@@ -157,6 +156,15 @@ struct PassDecision {
 // loop", steps 3 and 4, and "Cycles"). Errors: a required lookup that maps to nothing, one
 // the store's copy rejected, a required cycle. All exit_failure.
 Result<PassDecision> decide_pass(const PassInput& input);
+
+// The warning for every optional lookup that was refused a package which ended up in the graph
+// only because another package requires it (interception.md, "The discovery loop"). `lookups`
+// holds each package's final lookups, by package; `graph` every package of the graph. Decided
+// once the graph is complete, so that it does not depend on the order packages were resolved
+// in.
+std::vector<std::string>
+not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& lookups,
+                     const std::set<std::string>& graph, const std::set<std::string>& roots);
 
 // A recorded resolution: the dependency set a loop ended with and every lookup it saw.
 struct Resolution {

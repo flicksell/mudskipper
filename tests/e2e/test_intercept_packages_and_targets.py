@@ -82,7 +82,9 @@ class InterceptPackagesAndTargets(MudTestCase):
         mod_url, mod_rev = self.lib_repo("ix-modonly")
         cons_url, cons_rev = self.lib_repo("ix-modonly-consumer")
 
-        # Without module-only, the broken ZLIBConfig.cmake causes ix-modonly to fail discovery.
+        # Without module-only, the consumer's Config-mode lookup of ZLIB reaches the broken
+        # ZLIBConfig.cmake. (ix-modonly itself builds: target discovery records that config as
+        # broken and answers ZLIB in Module mode, interception.md "Target discovery".)
         self.registry(
             {
                 "ix-modonly": {
@@ -162,15 +164,18 @@ class InterceptPackagesAndTargets(MudTestCase):
         self.assertOk(run_prefer)
         self.assertEqual(run_prefer.out.strip(), "4202", msg=repr(run_prefer))
 
+        # One entry without module-only and one with it: module-only is in the build key
+        # (store.md). Both answer ZLIB in Module mode.
         mod_metas = _entry_metas(self.entries("ix-modonly"))
-        self.assertEqual(len(mod_metas), 1)
-        zlib_pkgs = [p for p in mod_metas[0]["packages"] if p["find"] == "ZLIB"]
-        self.assertEqual(len(zlib_pkgs), 1, msg=repr(mod_metas[0]))
-        self.assertEqual(zlib_pkgs[0]["mode"], "module")
-        self.assertEqual(zlib_pkgs[0]["config_dir"], "")
-        target_names = [t["name"] for t in zlib_pkgs[0]["targets"]]
-        self.assertIn("ZLIB::ZLIB", target_names)
-        self.assertEqual(mod_metas[0]["default_targets"], ["ZLIB::ZLIB"])
+        self.assertEqual(len(mod_metas), 2)
+        for meta in mod_metas:
+            zlib_pkgs = [p for p in meta["packages"] if p["find"] == "ZLIB"]
+            self.assertEqual(len(zlib_pkgs), 1, msg=repr(meta))
+            self.assertEqual(zlib_pkgs[0]["mode"], "module")
+            self.assertEqual(zlib_pkgs[0]["config_dir"], "")
+            target_names = [t["name"] for t in zlib_pkgs[0]["targets"]]
+            self.assertIn("ZLIB::ZLIB", target_names)
+            self.assertEqual(meta["default_targets"], ["ZLIB::ZLIB"])
 
     def test_installed_package_requiring_closure_loaded_first(self):
         base_url, base_rev = self.lib_repo("ix-base")

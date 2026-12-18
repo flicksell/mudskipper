@@ -153,11 +153,22 @@ TEST_CASE("hook: a package's names, config folders and what it was built against
   REQUIRE(known.names.size() == 3);
   CHECK(known.names[0].find == "PNG");
   CHECK(known.names[0].config_dir == std::filesystem::path("/home/store/libpng/lib/cmake/PNG"));
-  CHECK(known.names[1].find == "libpng");
-  CHECK(known.names[1].config_dir.empty());
-  CHECK(known.names[2].find == "libpng16");
-  CHECK(known.names[2].module_only);
+  CHECK(known.names[1].find == "libpng16");
+  CHECK(known.names[1].module_only);
+  CHECK(known.names[2].find == "libpng");
+  CHECK(known.names[2].config_dir.empty());
   CHECK(known.built_against == std::vector<std::string>{"ZLIB"});
   CHECK(known.urls == std::vector<std::string>{"github.com/pnggroup/libpng"});
   CHECK(known.aliases.at("png") == "PNG::PNG");
+}
+
+TEST_CASE("hook: a find name that differs from the package name only in case is kept") {
+  mud::ResolvedPackage zlib;
+  zlib.name = "zlib";
+  zlib.settings.find = {"ZLIB"};
+  zlib.settings.module_only = {"ZLIB"};
+  const auto names = mud::deps::known_names(zlib);
+  REQUIRE(names.size() == 1);
+  CHECK(names[0].find == "ZLIB"); // CMake's FindZLIB.cmake: the spelling matters on Linux
+  CHECK(names[0].module_only);
 }

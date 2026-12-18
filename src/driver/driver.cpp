@@ -13,8 +13,11 @@
 #include <system_error>
 #include <utility>
 
+#include "deps/deps.hpp"
 #include "gen/gen.hpp"
+#include "intercept/intercept.hpp"
 #include "nlohmann/json.hpp"
+#include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
@@ -43,20 +46,13 @@ bool has_target(const std::vector<Target>& targets, std::string_view name) {
                      [&](const Target& target) { return target.name == name; });
 }
 
-// The package at the project root. Dependencies are parsed but cannot be built until
-// milestone 1.
-Result<Package> load(const BuildOptions& options) {
-  auto package = load_package(options.project_root);
-  if (!package) {
-    return package;
-  }
-  if (!package->manifest.dependencies.empty() || !package->manifest.dev_dependencies.empty()) {
-    return fail("dependencies are not supported yet: they arrive in milestone 1",
-                "remove [dependencies] and [dev-dependencies] from " +
-                    std::string(names::manifest) + " to build now",
-                exit_usage);
-  }
-  return package;
+Result<Package> load(const BuildOptions& options) { return load_package(options.project_root); }
+
+// The project lock (store.md, "Locks"), held while the project's folders are worked on.
+Result<FileLock> lock_project(const fs::path& project_root) {
+  return lock_file(project_root / names::project_dir / names::project_lock, [] {
+    status("Waiting", "for another mud process to finish with this project");
+  });
 }
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
@@ -65,7 +61,29 @@ struct State {
   std::map<std::string, std::string> configured;        // profile -> what its build directory holds
   std::map<std::string, std::set<std::string>> options; // profile -> [cmake].options names cached
   std::map<std::string, std::string> roots;             // profile -> project root configured for
+  // profile -> the store prefixes of the dependency graph, and their folders of .pc files
+  std::map<std::string, std::vector<std::string>> prefixes;
+  std::map<std::string, std::vector<std::string>> pkgconfig;
 };
+
+void read_lists(const nlohmann::json& json, const char* key,
+                std::map<std::string, std::vector<std::string>>& out) {
+  const auto all = json.find(key);
+  if (all == json.end() || !all->is_object()) {
+    return;
+  }
+  for (const auto& [profile, list] : all->items()) {
+    if (!list.is_array()) {
+      continue;
+    }
+    std::vector<std::string>& paths = out[profile];
+    for (const auto& path : list) {
+      if (path.is_string()) {
+        paths.push_back(path.get<std::string>());
+      }
+    }
+  }
+}
 
 // A state file that is missing or unreadable is an empty state: everything is then redone.
 State read_state(const fs::path& path) {
@@ -108,6 +126,8 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  read_lists(json, "prefixes", state.prefixes);
+  read_lists(json, "pkgconfig", state.pkgconfig);
   return state;
 }
 
@@ -117,6 +137,8 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["configured"] = state.configured;
   json["options"] = state.options;
   json["roots"] = state.roots;
+  json["prefixes"] = state.prefixes;
+  json["pkgconfig"] = state.pkgconfig;
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
 }
@@ -177,8 +199,9 @@ std::set<std::string> option_names(const std::map<std::string, OptionValue>& opt
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
 // directories, so that a new include/ folder is noticed like a new source file, CC and CXX
-// are in it, because they choose the compiler the toolchain file names, and the project root
-// is in it, so that moving or renaming the folder triggers a fresh configure.
+// are in it, because they choose the compiler the toolchain file names, the project root
+// is in it, so that moving or renaming the folder triggers a fresh configure, and so is mud's
+// home folder, which holds the store the dependencies come from.
 std::string input_hash(const BuildOptions& options, const Package& package) {
   std::string input;
   const auto add = [&](std::string_view field) {
@@ -206,6 +229,9 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   add(MUD_VERSION);
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
+  add(get_env(names::env_registry).value_or(""));
+  // The store the dependencies come from.
+  add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
   return sha256_hex(input);
 }
@@ -218,6 +244,45 @@ std::string option_text(const OptionValue& value) {
     return *flag ? "ON" : "OFF";
   }
   return std::to_string(std::get<std::int64_t>(value));
+}
+
+std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
+  std::vector<std::string> texts;
+  for (const fs::path& path : paths) {
+    texts.push_back(path.string());
+  }
+  return texts;
+}
+
+// The whole environment of a CMake process for the project (toolchain.md, "Build
+// environment"): the build environment and PKG_CONFIG_LIBDIR for the graph's .pc folders.
+Result<std::map<std::string, std::string>>
+cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  auto hook_env =
+      hook_environment(*home, {pkgconfig_dirs.begin(), pkgconfig_dirs.end()});
+  if (!hook_env) {
+    return std::unexpected(hook_env.error());
+  }
+  std::map<std::string, std::string> env = build_environment();
+  for (const auto& [name, value] : *hook_env) {
+    env[name] = value;
+  }
+  return env;
+}
+
+DependencyLinks dependency_links(const Graph& graph) {
+  const LinkPlan plan = link_plan(graph);
+  DependencyLinks links;
+  for (const LinkPlan::Find& find : plan.finds) {
+    links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode});
+  }
+  links.targets = plan.targets;
+  links.dev_targets = plan.dev_targets;
+  return links;
 }
 
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
@@ -250,24 +315,38 @@ Result<int> run_tool(Command command, bool show) {
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted.
 Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
-                        const std::string& title, const std::string& hash, State state) {
+                        const Compiler& compiler, const Graph& graph, const std::string& title,
+                        const std::string& hash, State state) {
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
   const fs::path toolchain_path = dir / "toolchain" / (profile_name + ".cmake");
   const fs::path state_path = dir / "state.json";
+  const fs::path hook_dir = dir / "hook" / profile_name;
 
-  auto compiler = detect_compiler();
-  if (!compiler) {
-    return std::unexpected(compiler.error());
-  }
   const Profile profile =
-      make_profile(*compiler, tools, options.profile, package.manifest.cpp, false);
+      make_profile(compiler, tools, options.profile, package.manifest.cpp, false);
   const std::string toolchain = toolchain_file(profile);
-  const Generated generated = generate(package);
+  const Generated generated = generate(package, dependency_links(graph));
+
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  auto hook_file = install_hook(*home);
+  if (!hook_file) {
+    return std::unexpected(hook_file.error());
+  }
+  const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
+  const std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
+  auto env = cmake_environment(graph_pkgconfig);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
 
   Command configure;
   configure.program = tools.cmake;
+  configure.base_env = *env;
   configure.args = {"-S", (dir / "gen").string(), "-B", build_dir.string(), "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
   configure.args.insert(configure.args.end(),
@@ -275,8 +354,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
                          "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
                          "-DCMAKE_BUILD_TYPE=" + profile.build_type,
                          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-                         "-DMUD_PROFILE=" + profile_name,
-                         "--no-warn-unused-cli"});
+                         "-DMUD_PROFILE=" + profile_name});
+  for (std::string& argument : hook_arguments(*hook_file, hook_dir, prefixes(graph))) {
+    configure.args.push_back(std::move(argument));
+  }
+  if (!tools.python.empty()) {
+    for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
+      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
+    }
+  }
+  configure.args.push_back("--no-warn-unused-cli");
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
@@ -362,6 +449,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (auto written = write_file_if_changed(toolchain_path, toolchain); !written) {
     return std::unexpected(written.error());
   }
+  if (auto written = write_hook_state(hook_dir, hook_state(graph, tools)); !written) {
+    return written;
+  }
 
   if (needs_configure) {
     // Unset removed entries before our own and the manifest's -D flags, so removing an entry
@@ -389,7 +479,23 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.configured[profile_name] = stamp;
   state.options[profile_name] = current_options;
   state.roots[profile_name] = root_path;
+  state.prefixes[profile_name] = graph_prefixes;
+  state.pkgconfig[profile_name] = graph_pkgconfig;
   return write_state(state_path, state);
+}
+
+// Whether every store entry the last build of `profile` used is still there. An entry exists
+// only while its metadata file does (store.md).
+bool prefixes_exist(const State& state, const std::string& profile) {
+  const auto recorded = state.prefixes.find(profile);
+  if (recorded == state.prefixes.end()) {
+    return true;
+  }
+  std::error_code error;
+  return std::all_of(recorded->second.begin(), recorded->second.end(),
+                     [&](const std::string& prefix) {
+                       return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
+                     });
 }
 
 Result<BuildResult> build_package(const BuildOptions& options, Package package,
@@ -401,15 +507,29 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::string title =
       package.manifest.name + " v" + package.manifest.version + " (" + profile_name + ")";
 
-  // Unchanged input and a configured build directory: straight to the build.
-  const std::string hash = input_hash(options, package);
+  // Unchanged input, a configured build directory and every store entry it used: straight to
+  // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
+  std::string hash = input_hash(options, package);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
-  if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored)) {
-    auto done = regenerate(options, package, tools, title, hash, std::move(state));
+  if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
+      !prefixes_exist(state, profile_name)) {
+    auto compiler = detect_compiler();
+    if (!compiler) {
+      return std::unexpected(compiler.error());
+    }
+    auto graph = ensure_dependencies(package.manifest,
+                                     DepsRequest{options.project_root, options.profile, options.jobs},
+                                     *compiler, tools);
+    if (!graph) {
+      return std::unexpected(graph.error());
+    }
+    hash = input_hash(options, package);
+    auto done = regenerate(options, package, tools, *compiler, *graph, title, hash, state);
     if (!done) {
       return std::unexpected(done.error());
     }
+    state = read_state(dir / "state.json");
   }
 
   // The root copy follows the profile that was built last.
@@ -421,8 +541,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   }
 
   status("Building", title);
+  auto env = cmake_environment(state.pkgconfig[profile_name]);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
   Command build;
   build.program = tools.cmake;
+  build.base_env = std::move(*env);
   build.args = {"--build", build_dir.string()};
   if (options.jobs) {
     build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
@@ -468,6 +593,10 @@ Result<BuildResult> build(const BuildOptions& options) {
   if (!package) {
     return std::unexpected(package.error());
   }
+  auto lock = lock_project(options.project_root);
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
@@ -501,6 +630,10 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
                 "its executables: " + names_of(executables), exit_usage);
   }
 
+  auto lock = lock_project(options.project_root);
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
@@ -509,6 +642,8 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   if (!built) {
     return std::unexpected(built.error());
   }
+  // The program may run for as long as it likes; the project is free again.
+  lock->release();
 
   Command program;
   program.program = built->build_dir / "bin" / name;
@@ -535,6 +670,10 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     }
   }
 
+  auto lock = lock_project(options.project_root);
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
@@ -568,6 +707,16 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 }
 
 Result<void> clean(const std::filesystem::path& project_root) {
+  // Taken only when there is something to clean, so that cleaning creates nothing.
+  FileLock lock;
+  std::error_code exists_error;
+  if (fs::is_directory(project_root / names::project_dir, exists_error)) {
+    auto locked = lock_project(project_root);
+    if (!locked) {
+      return std::unexpected(locked.error());
+    }
+    lock = std::move(*locked);
+  }
   for (const std::string_view name : {names::project_dir, compile_commands}) {
     const fs::path path = project_root / name;
     std::error_code error;

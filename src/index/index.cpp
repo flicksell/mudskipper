@@ -47,7 +47,8 @@ bool is_url_scheme(std::string_view text) {
 Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec) || ec) {
-    return fail(std::string(names::env_registry) + " is not a folder: " + dir.string());
+    return fail("the index folder " + std::string(names::env_registry) + " names is not a folder: " +
+                dir.string());
   }
 
   std::vector<std::filesystem::path> files;

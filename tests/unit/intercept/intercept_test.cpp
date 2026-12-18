@@ -119,8 +119,7 @@ TEST_CASE("dependency_default_options are the contract's, with Python only when 
 
 TEST_CASE("offline_environment points every proxy at a closed port and git at local files") {
   test::TempDir temp;
-  test::ScopedEnv home("MUD_HOME", temp.path.string());
-  const auto env = mud::offline_environment();
+  const auto env = mud::offline_environment(temp.path);
   for (const char* name :
        {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"}) {
     CHECK(env.at(name) == "http://127.0.0.1:9");

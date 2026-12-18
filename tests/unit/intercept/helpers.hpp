@@ -91,7 +91,7 @@ inline Run configure(const fs::path& temp, const std::string& name, const mud::H
     command.args.push_back(arg);
   }
   command.args.insert(command.args.end(), extra.begin(), extra.end());
-  command.env = mud::offline_environment();
+  command.env = mud::offline_environment(temp / "home");
 
   const auto captured = mud::capture(command);
   REQUIRE(captured.has_value());
