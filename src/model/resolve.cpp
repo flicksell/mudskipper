@@ -80,18 +80,28 @@ bool segment_matches(std::string_view pattern, std::string_view text) {
   return p == pattern.size();
 }
 
-// A `**` segment stands for any number of segments, none included.
-bool glob_matches(const std::vector<std::string_view>& pattern, std::size_t p,
-                  const std::vector<std::string_view>& path, std::size_t s) {
-  if (p == pattern.size()) return s == path.size();
-  if (pattern[p] == "**") {
-    for (std::size_t next = s; next <= path.size(); ++next) {
-      if (glob_matches(pattern, p + 1, path, next)) return true;
+// A `**` segment stands for any number of segments, none included. One pass over the pattern
+// that tracks every path position reachable so far: time is pattern length times path length,
+// however many `**` there are (consecutive ones collapse, as they change nothing).
+bool glob_matches(const std::vector<std::string_view>& pattern,
+                  const std::vector<std::string_view>& path) {
+  // reached[s]: the pattern so far matches the first `s` segments of the path.
+  std::vector<bool> reached(path.size() + 1, false);
+  reached[0] = true;
+  for (std::size_t p = 0; p < pattern.size(); ++p) {
+    if (pattern[p] == "**") {
+      if (p > 0 && pattern[p - 1] == "**") continue;
+      // Any number of further segments: every position at or after a reached one.
+      for (std::size_t s = 1; s <= path.size(); ++s) reached[s] = reached[s] || reached[s - 1];
+    } else {
+      // Exactly one further segment, which must match.
+      for (std::size_t s = path.size(); s > 0; --s) {
+        reached[s] = reached[s - 1] && segment_matches(pattern[p], path[s - 1]);
+      }
+      reached[0] = false;
     }
-    return false;
   }
-  return s < path.size() && segment_matches(pattern[p], path[s]) &&
-         glob_matches(pattern, p + 1, path, s + 1);
+  return reached[path.size()];
 }
 
 // The source files that match at least one of the globs.
@@ -102,7 +112,7 @@ std::vector<std::string> matching(const std::vector<std::string>& globs,
     if (!is_source(file)) continue;
     const auto path = segments(file);
     const bool matched = std::any_of(globs.begin(), globs.end(), [&](const std::string& glob) {
-      return glob_matches(segments(glob), 0, path, 0);
+      return glob_matches(segments(glob), path);
     });
     if (matched) found.push_back(file);
   }
