@@ -21,7 +21,18 @@ One CLI that gives C++ the day-to-day experience of cargo by **driving CMake, no
 - Replacing the CMake language. It is the escape hatch.
 - Hermetic or sandboxed builds.
 - A registry server. A git repository of recipes is enough.
-- Being a skin over vcpkg or Conan. They are at most an optional fallback (see "Hard libraries").
+- Being a skin over vcpkg or Conan. Neither is used at build time.
+
+### Prior art to check before building
+
+Several cargo-style front ends over CMake appeared or grew in 2026. None has been evaluated yet, and one of them may already do part of this.
+
+- **c3pg**: CMake plus Conan.
+- **cpx**: CMake through vcpkg, plus Bazel and Meson.
+- **Leaf**: CMake with its own registry.
+- **xmake**, **Cabin**: their own build systems, not CMake.
+
+From their descriptions, the first two delegate dependencies to Conan or vcpkg. What this plan does that those descriptions do not mention: building dependencies with its own engine, working from a git URL with no recipe, and wrapping an existing CMake project unchanged. Confirming that is a half-day task before M0.
 
 ## What the user sees
 
@@ -72,9 +83,11 @@ project/
 ~/.cx/
   tools/                   pinned CMake and Ninja, downloaded by cx
   src/                     downloaded dependency sources
-  store/                   built dependencies, one folder per name + version + build profile
+  store/                   built dependencies, one folder per name + version + build key
   registry/                local clone of the recipe registry
 ```
+
+On Windows the store lives under `%LOCALAPPDATA%\cx` and folder names use a short key, because deep dependency builds hit the 260-character path limit.
 
 ## Architecture
 
@@ -83,22 +96,35 @@ Five parts. Each one is small; the difficulty is in how they behave against real
 ### 1. Toolchain and build profile
 
 - Downloads pinned CMake and Ninja into `~/.cx/tools/`. The user installs neither.
-- Finds the compiler: `vswhere` plus its own MSVC environment setup on Windows (no Developer Command Prompt), `xcrun` on macOS, `PATH` on Linux.
+- Finds the compiler: `vswhere` on Windows, `xcrun` on macOS, `PATH` on Linux.
+- On Windows, runs `vcvarsall.bat` once, captures the environment it sets, and caches that per Visual Studio install. The user needs no Developer Command Prompt, and we do not reimplement what that script does.
 - If no compiler exists, prints the one install command for that OS. MSVC and the macOS SDK cannot be bundled for licensing reasons.
-- Produces a **build profile**: compiler and version, standard library, architecture, debug or release, static or shared, MSVC runtime, extra flags. The profile is hashed into a key.
+- Produces a **build profile**: compiler and version, standard library, architecture, debug or release, static or shared, MSVC runtime, sanitizers, libstdc++ debug mode, macOS deployment target, Windows SDK version, the pinned CMake version, extra flags. The profile is hashed into a key.
 - Writes one CMake toolchain file from the profile. **Every dependency and the project itself are configured with that same file.** This is how ABI mismatches are avoided, the same way cargo avoids them.
 
 ### 2. Dependency engine
 
 For each dependency, in dependency order:
 
-1. Fetch the source at a pinned commit or tarball hash into `~/.cx/src/`.
-2. Configure it with our toolchain file, with `CMAKE_PREFIX_PATH` set to the prefixes of its own dependencies.
-3. Build and install it into `~/.cx/store/<name>-<version>-<profile key>/`.
-4. Discover what it exports by running a small probe CMake project that calls `find_package` and dumps the imported targets.
+1. Fetch the source into `~/.cx/src/`. The lockfile records the commit and a hash of the extracted files, not of the archive, because hosts regenerate archives.
+2. Configure it with our toolchain file, with `CMAKE_PREFIX_PATH` set to the prefixes of its own dependencies. The install prefix is the final store path.
+3. Build, install into a temporary folder beside the store entry (`cmake --install --prefix`), then rename it into place at `~/.cx/store/<name>-<version>-<build key>/`.
+4. Discover what it exports (see "Target discovery").
 5. Record version, hash and targets in `cx.lock`.
 
-The store is shared by every project on the machine, so a dependency is built once per profile.
+**Fetching.** Tags on GitHub and GitLab are downloaded as tarballs with `curl` and `tar`, which ship with Windows 10+, macOS and Linux. `git` does not ship with Windows, so for raw git URLs and for libraries with submodules `cx` downloads MinGit into `~/.cx/tools/` there and uses the system `git` elsewhere.
+
+**Concurrency.** Each store entry has a lock file, taken for the whole build of that entry. Two `cx` processes that want the same entry build it once; the second waits and reuses it. The rename in step 3 means a half-built entry is never visible.
+
+**Target discovery.** Scan the install prefix for every `*Config.cmake` and `.cps` file. Packages such as Qt and Boost install one per component, each in its own folder. Probe each with a small CMake project that calls `find_package` and compares the `IMPORTED_TARGETS` directory property before and after. For a library that installs only `.pc` files, generate imported targets from those.
+
+The **build key** is a hash of everything that can change the result: source hash, recipe, enabled features and options, the profile key, and the build keys of its own dependencies. Two projects that want the same library with different features get two store entries; two that want the same build share one. The same key later names the entry in a remote binary cache.
+
+Defaults that keep the common path simple:
+
+- Dependencies are built as static libraries with position-independent code. Shared builds are opt-in, later.
+- With MSVC, dependencies match the project's debug or release setting, because the two are not link-compatible there. Everywhere else dependencies default to optimised with debug info for both, so a first debug build does not build everything twice.
+- Dependency configures set `CMAKE_POLICY_VERSION_MINIMUM`, because our pinned CMake is new and many libraries still declare a minimum version it has dropped.
 
 ### 3. Dependency interception
 
@@ -106,17 +132,43 @@ CMake 3.24 added dependency providers: a hook that sees every `find_package` and
 
 - When library A asks for `find_package(PNG)`, the hook maps `PNG` to our `libpng`, makes sure it is built, and answers with our copy.
 - When library A tries to `FetchContent` its own zlib, the hook substitutes ours, so the final binary has one zlib.
-- A lookup we cannot map fails with a message that names the missing package and the command to add it.
+- A required lookup we cannot map fails with a message that names the missing package and the command to add it.
+- An optional lookup we cannot map is answered "not found". It must not fall through to whatever happens to be installed on the machine, or the same project builds differently on two computers. CMake documents no way for a hook to refuse a lookup, so the hook sets `CMAKE_DISABLE_FIND_PACKAGE_<name>` and then lets the built-in search run, which reports the package as missing.
+- A short allowlist passes through to the system: threads, OpenGL, the platform SDK, and the Linux windowing and audio packages that nobody builds from source.
 
-This is what lets a library work from a bare git URL without a recipe: its dependencies are discovered by running its configure step. It needs a name map (`PNG` → `libpng`), which ships with the registry.
+The hook is installed through `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, which is the only place CMake accepts one.
+
+This is what lets a library work from a bare git URL without a recipe: its dependencies are discovered by running its configure step. It needs a name map (`PNG` → `libpng`), which ships with the registry. `FetchContent` requests arrive with the repository URL the library declared, so those are mapped by URL, which is more reliable than by name.
+
+#### What the hook does not see
+
+The hook covers `find_package` and `FetchContent_MakeAvailable` only. Each other route needs its own answer:
+
+| Route | Answer |
+|---|---|
+| `pkg-config` (`pkg_check_modules`) | Set `PKG_CONFIG_LIBDIR` to the store prefixes plus one generated folder that links only the allowlisted system `.pc` files. |
+| CPM.cmake | Set `CPM_USE_LOCAL_PACKAGES=ON`, which makes it try `find_package` first and so reach the hook. |
+| Bare `find_library` / `find_path` | Cannot be intercepted. Narrow the search (below) and detect what gets through (leak check). |
+| `ExternalProject` and vendored `add_subdirectory` copies | Cannot be intercepted. Recipes turn on the library's "use system copy" options. |
+
+**Narrowing the search.** Turn off the CMake package registries and the environment-path search everywhere. Add `/usr/local` and `/opt/homebrew` to `CMAKE_IGNORE_PREFIX_PATH`. On macOS and Windows that removes nearly every stray library. On Linux it does not, because the base system libraries (`libm`, `libdl`) and any installed `-dev` package share the same directories under `/usr`, so `/usr` has to stay visible.
+
+**Leak check.** After a dependency configures, scan its `CMakeCache.txt` for library and include paths that point outside the store, the toolchain and the allowlist. Any hit fails the build and names the library that was picked up. This is the real guard on Linux, and a backstop elsewhere.
+
+**Duplicate check.** Before the final link, compare the static archives going in and report any library that appears twice. Planned for M4.
 
 ### 4. Project generator
 
 Two modes, chosen by whether the manifest points at an existing `CMakeLists.txt`.
 
-**Native mode** (no user CMake). We generate the root `CMakeLists.txt` in `.cx/` from the manifest, then include `build.cmake` if present.
+**Native mode** (no user CMake). We generate the root `CMakeLists.txt` in `.cx/` from the manifest, then include `build.cmake` if present. `cx` finds the source files itself and regenerates when the list changes, so adding a file never needs a manual reconfigure.
 
-**Wrapped mode** (existing CMake project). The user's `CMakeLists.txt` stays the true root, so everything in it behaves as before. We inject our generated file right after their `project()` call using `CMAKE_PROJECT_INCLUDE`. That file defines any targets declared in TOML, and the dependency hook answers their `find_package` calls.
+**Wrapped mode** (existing CMake project). The user's `CMakeLists.txt` stays the true root, so everything in it behaves as before. We inject our generated file right after their `project()` call using `CMAKE_PROJECT_INCLUDE`. That file defines any targets declared in TOML, and the dependency hook answers their `find_package` calls. `build.cmake` is deferred to the end of their file with `cmake_language(DEFER)`, so it sees their targets as well as ours.
+
+Two details of that seam:
+
+- `CMAKE_PROJECT_INCLUDE` fires on every `project()` call, including ones in subdirectories, so our file guards on `PROJECT_IS_TOP_LEVEL` and runs once. It cannot move into the hook's file, because that one runs before any language is enabled and targets cannot be defined there.
+- A project that sets its own toolchain file before `project()` (common with vcpkg users) would silently override ours. `cx` detects that and stops with an explanation.
 
 ```toml
 [package]
@@ -161,26 +213,78 @@ png = { cmake = ["-DSDLIMAGE_PNG=ON"] }
 - For a library that needs more, the recipe points at a CMake script.
 - Every registry recipe is built in CI across the platform matrix before it is merged, and the registry shows which platforms each recipe is verified on.
 
-**Version resolution.** One version of each package in the whole graph, because C++ cannot link two. Manifests state a minimum or a range. The resolver picks the highest version that satisfies everyone, and a conflict is an error that explains who wants what.
+**Version resolution.** One version of each package in the whole graph, because C++ cannot link two. Manifests state a minimum or a range. The resolver picks the highest version that satisfies everyone, and a conflict is an error that explains who wants what. The user's way out of a conflict is an `[overrides]` table in their own manifest that forces a version or a source for any package in the graph. Recipes map upstream tag styles (`release-2.30.0`, `VER-2-13-3`, date tags) onto plain version numbers.
+
+**Where recipes come from.** vcpkg ports and Conan Center recipes are both MIT-licensed and already list the options, patches and platform quirks each library needs. Agents read those as input when writing our recipes. Nothing runs through vcpkg or Conan.
 
 ### Hard libraries
 
-OpenSSL, Boost, Qt, ffmpeg, ICU and gRPC do not have well-behaved CMake builds. The plan is our own recipes with custom build scripts, written after the common path is solid.
+Two different kinds, which need different work:
 
-A vcpkg fallback stays possible but is not planned by default. It has a real cost: vcpkg resolves its own dependencies, so mixing its packages with ours risks two copies of a library in one binary.
+- **Heavy but CMake.** Qt 6, gRPC and Boost build with CMake and go through the same engine. They are slow, have many components, and need careful recipes. Boost has a catch: its official release archive cannot be built with CMake, so the recipe uses the separate CMake archive or a git checkout with submodules.
+- **Not CMake at all.** OpenSSL (a Perl configure script), ffmpeg (its own configure script and make) and ICU (autotools). These need recipes with custom build scripts, written after the common path is solid.
+
+There is no vcpkg fallback. vcpkg resolves its own dependencies, so mixing its packages with ours risks two copies of a library in one binary.
+
+### Editors and IDEs
+
+- The default is `compile_commands.json` at the project root, which clangd, VS Code and CLion all open directly.
+- `cx ide vs` and `cx ide xcode` run CMake's own generators into `.cx/ide/` for people who want a native solution or project.
+- `cx` also writes VS Code launch configurations, so debugging works without setup.
 
 ## Implementation
 
 - Written in C++20, bootstrapped with plain CMake, then self-hosted on `cx` at milestone 2. The tool's own dependencies become its first real test.
-- Shells out to `git`, `curl` and `tar` at first. All three ship with Windows 10+, macOS and most Linux installs.
+- CMake and not Bazel for the bootstrap. Everyone working on `cx` has to know CMake deeply anyway, and self-hosting is then just wrapped mode on our own `CMakeLists.txt`. Bazel would add a second system we throw away.
+- Shells out to `curl`, `tar` and `git` at first (see "Fetching" for Windows).
+- The `cx` binary itself links statically: musl on Linux, the static runtime on Windows, system libraries only on macOS.
 - CI on Windows, macOS and Linux from milestone 2. Dependency builds take minutes each, so CI time is the main limit on speed, not code writing.
+
+### Prerequisites
+
+Development happens on a Mac, so two things have to exist before milestone 2 or the Windows work stalls:
+
+- **A Windows machine and an x86-64 Linux machine that agents can reach over SSH.** Debugging MSVC failures through CI alone costs ten minutes or more per attempt. With a live machine it costs seconds.
+- **A public repository, or paid CI minutes.** The recipe matrix needs many concurrent runners on all three OSes.
+
+## Testing
+
+Agents merge without a human reading every diff, so the tests are what decides whether a change is correct. There are four layers:
+
+1. **Unit tests** for the manifest, lockfile, resolver and build key, plus golden files for generated CMake.
+2. **Fixture projects**: small projects that each exercise one feature, built and run on the full matrix (GCC, Clang, AppleClang, MSVC, clang-cl).
+3. **Library corpus**: every registry recipe has a tiny consumer program that includes a header and calls a function. Built nightly on the matrix. The share of the corpus that is green per platform is the main progress number.
+4. **Project corpus**: real open-source CMake projects at pinned commits, built in wrapped mode with no changes. The pass rate is the progress number for wrapped mode.
+
+A change merges only when layers 1 and 2 are green on all five compilers.
+
+## How the work is split
+
+Agents work in parallel on separate worktrees. That only works if the seams are fixed first.
+
+**Step 1, serial, about half a day.** One agent freezes the contracts: manifest schema, lockfile schema, recipe schema, build key definition, store layout, the conventions of generated CMake, and the test harness. Nothing else starts until these are written down.
+
+**Step 2, parallel.** One workstream per part, each owning its own directory:
+
+- manifest and lockfile
+- toolchain detection and managed CMake and Ninja
+- project generator
+- build driver (`build`, `run`, `test`, reading targets back from CMake)
+- dependency engine and store
+- dependency interception
+- CLI and error messages
+- test harness, fixtures and CI
+
+**Step 3, parallel and wide.** One agent per recipe and one per corpus project. Each must get its own test green on the matrix before it merges. Failures that point at the core go back to the owning workstream.
+
+One integrator merges into a single integration branch behind the test gate. Contract changes go through the integrator, never through a workstream.
 
 ## Milestones
 
 | # | What | Exit test |
 |---|---|---|
 | M0 | Native slice: `new`, `build`, `run`, `test`; TOML to generated CMake; `.cx/`; `compile_commands.json`; cx-managed CMake and Ninja. macOS and Linux. | A library + executable + test project builds from a clean clone on both. |
-| M1 | Dependencies: git and tarball sources, store, toolchain file, target discovery, dependency interception, lockfile. | A project using fmt, spdlog, SDL3, glfw, nlohmann-json, Catch2 and libpng (which pulls zlib) builds with no recipes. |
+| M1 | Dependencies: git and tarball sources, store, toolchain file, target discovery, dependency interception, lockfile. | A project using fmt, spdlog, SDL3, glfw, nlohmann-json, Catch2 and libpng (which pulls zlib) builds with no recipes. It builds the same on a machine that has its own copies of those libraries installed. Two `cx build` runs started together both succeed. |
 | M2 | Windows and MSVC, wrapped mode, self-hosting, CI matrix. | M1 project green on MSVC, clang-cl, AppleClang, GCC and Clang. Ten real open-source CMake projects build in wrapped mode unmodified. `cx` builds itself. |
 | M3 | Recipe format, registry, resolver, features, `cx add <name>`. About 100 recipes written by agents and verified in CI. | **Usable MVP.** A newcomer builds an SDL or networking project by name on all three OSes. |
 | M4 | Hard-library recipes, Meson and autotools drivers, 300 to 500 recipes, remote binary cache, cross-compilation (Emscripten, Android, iOS), generated install and export files so `cx` libraries work for plain CMake users, `fmt` / `lint` / `doc`. | The most-used 300 libraries are green on the matrix. |
@@ -188,29 +292,28 @@ A vcpkg fallback stays possible but is not planned by default. It has a real cos
 
 ## Timeline
 
-Assumes agents write the code, one person drives full time, and CI runs on all three OSes.
+Assumes agents write all the code, as many run in parallel as the work allows, they test and merge on their own, and the prerequisites above are in place.
 
 | Stage | Milestones | Estimate from start |
 |---|---|---|
-| First version | M0 + M1 | about 1 week |
-| Usable MVP | through M3 | 4 to 6 weeks |
-| Mature product | through M5 | 4 to 6 months |
+| First version | M0 + M1 | 3 to 5 days |
+| Usable MVP | through M3 | 2 to 3 weeks |
+| M5 exit tests met | through M5 | 2 to 3 months |
+| Mature for strangers | M5 plus real use | 4 to 6 months |
 
 What sets the pace:
 
-- **First version:** mostly code, so it is fast.
-- **MVP:** Windows and the 100 verified recipes. Each recipe is cheap to write and slow to prove on five compilers.
-- **Mature:** the hard libraries, and bugs that only real users on real projects will find. That part is calendar time and does not compress with more agents.
+- **First version:** mostly code, so parallel agents make it fast. The one part that may need a second design pass is dependency interception.
+- **MVP:** Windows, and proving 100 recipes on five compilers. Writing recipes parallelises fully. What does not is the core bugs they uncover, which land on one workstream at a time.
+- **M5 exit tests:** the hard libraries. A Qt or Boost build takes an hour or more per platform per attempt, so each attempt is slow however many agents there are.
+- **Mature for strangers:** bugs that only real users on real projects find. This is calendar time and more agents do not shorten it.
 
-## Open questions for the reviewer
+Without the SSH-reachable Windows and Linux machines, add one to two weeks to the MVP.
 
-These are the decisions most likely to be wrong. Please challenge them.
+## Still open
 
-1. **Dependency interception as the core mechanism.** Does it hold up inside third-party libraries, especially ones that use old `Find*.cmake` modules, `pkg-config`, or vendored copies that bypass `find_package` entirely?
-2. **Wrapped mode via `CMAKE_PROJECT_INCLUDE`.** Is injecting after the user's `project()` call the right seam, or does it break projects with several `project()` calls or unusual top-level logic?
-3. **Target discovery by probe project.** Is it reliable for multi-component packages such as Boost and Qt, where the user must choose components?
-4. **One version per package, highest that satisfies.** Is this the right resolution model given that C++ libraries rarely follow semver?
-5. **IDE support in native mode.** With the root `CMakeLists.txt` hidden in `.cx/`, clangd works through `compile_commands.json`, but CLion and Visual Studio expect a CMake project at the root. What do we generate for them?
-6. **Dependencies always match the project's debug or release profile.** MSVC requires this. Elsewhere it doubles build time for a first debug build. Should non-MSVC platforms default to release dependencies?
-7. **C++ as the implementation language.** Self-hosting is good dogfooding, but Rust or Go would give an easier single static binary. Is the dogfooding worth it?
-8. **No vcpkg fallback by default.** Does writing our own recipes for the hard libraries cost more than managing the two-resolver problem?
+The first review settled the earlier questions, and the answers are folded into the sections above. These remain, and all three are answered by measuring, not by arguing:
+
+1. **How many popular libraries really work with no recipe?** The whole no-recipe promise rests on interception. M1 measures it on the first 50 libraries, before any recipes are written. If fewer than about half work, recipes become the main path and the registry has to grow faster.
+2. **Is the leak check enough on Linux?** It catches stray libraries after the fact. If it fires often, Linux dependency builds need a stricter setup, such as a sysroot.
+3. **Do the 2026 tools listed under prior art already cover this?** Checked before M0.
