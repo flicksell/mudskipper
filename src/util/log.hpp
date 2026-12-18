@@ -17,6 +17,9 @@ void status(std::string_view verb, std::string_view text);
 // Shown only with --verbose.
 void detail(std::string_view text);
 
+// "warning: <message>". Hidden when quiet.
+void warning(std::string_view message);
+
 // "error: <message>" and, when present, "  help: <help>". Always shown.
 void print_error(const Error& error);
 

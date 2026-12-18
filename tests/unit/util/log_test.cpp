@@ -118,6 +118,21 @@ TEST_CASE("status is hidden when quiet and detail is shown only when verbose") {
   }
 }
 
+TEST_CASE("warning prints one line and is hidden when quiet") {
+  const auto warn = [] { mud::warning("`curl` was given `zlib`, which is a guess"); };
+  CHECK(stderr_of(warn) == "warning: `curl` was given `zlib`, which is a guess\n");
+  CHECK(stderr_of([] { mud::warning(""); }) == "warning: \n");
+  {
+    ScopedVerbosity verbose(mud::Verbosity::verbose);
+    CHECK(stderr_of(warn) == "warning: `curl` was given `zlib`, which is a guess\n");
+  }
+  {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    CHECK(stderr_of(warn).empty());
+  }
+  CHECK(test::capture_fd(STDOUT_FILENO, [&] { CHECK_FALSE(stderr_of(warn).empty()); }).empty());
+}
+
 TEST_CASE("print_error prints the message and, when present, the help line") {
   CHECK(stderr_of([] {
           mud::print_error(mud::fail("no compiler found", "xcode-select --install").error());
@@ -131,31 +146,36 @@ TEST_CASE("print_error prints the message and, when present, the help line") {
 }
 
 TEST_CASE("colour is used only on a terminal without NO_COLOR") {
-  const auto both = [] {
+  const auto all = [] {
     mud::status("Building", "game");
+    mud::warning("it is a guess");
     mud::print_error(mud::fail("it failed", "fix it").error());
   };
 
   std::optional<std::string> coloured;
   {
     test::ScopedEnv no_color("NO_COLOR", std::nullopt);
-    coloured = terminal_stderr_of(3, both);
+    coloured = terminal_stderr_of(4, all);
     // Not a terminal: plain, whatever the environment says.
-    CHECK(stderr_of(both) == "    Building game\nerror: it failed\n  help: fix it\n");
+    CHECK(stderr_of(all) ==
+          "    Building game\nwarning: it is a guess\nerror: it failed\n  help: fix it\n");
   }
   if (!coloured) {
     MESSAGE("no pseudo-terminal available: colour on a terminal was not checked");
     return;
   }
   // A terminal turns each "\n" into "\r\n".
-  CHECK(*coloured == "    \x1b[1;32mBuilding\x1b[0m game\r\n\x1b[1;31merror\x1b[0m: it failed\r\n  "
-                     "help: fix it\r\n");
+  CHECK(*coloured == "    \x1b[1;32mBuilding\x1b[0m game\r\n"
+                     "\x1b[1;33mwarning\x1b[0m: it is a guess\r\n"
+                     "\x1b[1;31merror\x1b[0m: it failed\r\n"
+                     "  help: fix it\r\n");
 
   for (const char* value : {"1", ""}) { // set to anything, even empty, disables colour
     CAPTURE(value);
     test::ScopedEnv no_color("NO_COLOR", value);
-    auto plain = terminal_stderr_of(3, both);
+    auto plain = terminal_stderr_of(4, all);
     REQUIRE(plain.has_value());
-    CHECK(*plain == "    Building game\r\nerror: it failed\r\n  help: fix it\r\n");
+    CHECK(*plain ==
+          "    Building game\r\nwarning: it is a guess\r\nerror: it failed\r\n  help: fix it\r\n");
   }
 }

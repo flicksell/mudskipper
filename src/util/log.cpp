@@ -20,6 +20,7 @@ Verbosity current_verbosity = Verbosity::normal;
 
 constexpr std::string_view bold_green = "\x1b[1;32m";
 constexpr std::string_view bold_red = "\x1b[1;31m";
+constexpr std::string_view bold_yellow = "\x1b[1;33m";
 constexpr std::string_view reset = "\x1b[0m";
 
 bool use_colour() {
@@ -66,6 +67,13 @@ void detail(std::string_view text) {
   if (current_verbosity == Verbosity::verbose) {
     write_line(std::string(text));
   }
+}
+
+void warning(std::string_view message) {
+  if (current_verbosity == Verbosity::quiet) {
+    return;
+  }
+  write_line(coloured("warning", bold_yellow).append(": ").append(message));
 }
 
 void print_error(const Error& error) {
