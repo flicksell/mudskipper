@@ -554,3 +554,98 @@ TEST_CASE("find_pkgconfig_dirs returns sorted unique folders holding .pc files")
     CHECK_FALSE(mud::find_pkgconfig_dirs(temp.path / "missing").has_value());
   }
 }
+
+TEST_CASE("a link inside an allowed folder that points outside is classified where it leads") {
+  test::TempDir temp;
+  const fs::path build_dir = temp.path / "build";
+  const fs::path secret = temp.path / "machine/secret.h";
+  test::put(secret, "// secret\n");
+  fs::create_directories(build_dir / "gen");
+  fs::create_symlink(secret, build_dir / "gen/secret.h");
+
+  Roots roots;
+  roots.allowed = {build_dir};
+  const std::string deps = "a.o: #deps 1, deps mtime 1 (VALID)\n    gen/secret.h\n";
+  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots);
+  REQUIRE(leaks.size() == 1);
+  CHECK(leaks[0].path == build_dir / "gen/secret.h");
+
+  // The installed-files check and allowed_path go by the same rule.
+  CHECK_FALSE(mud::allowed_path(build_dir / "gen/secret.h", roots));
+  CHECK(mud::allowed_path(build_dir / "gen", roots));
+}
+
+TEST_CASE("paths under the pinned interpreter's folders are that tool's") {
+  test::TempDir temp;
+  const fs::path python_home = temp.path / "tools/Python3.framework/Versions/3.9";
+  const fs::path headers = python_home / "Headers";
+  fs::create_directories(headers);
+  const fs::path outside = temp.path / "outside/include";
+  fs::create_directories(outside);
+
+  Roots roots;
+  roots.allowed = {temp.path / "store"};
+  roots.platform = {temp.path / "sdk"};
+  roots.tools = {python_home};
+  const std::string cache = "Python_INCLUDE_DIR:PATH=" + headers.string() +
+                            "\nOTHER_INCLUDE_DIR:PATH=" + outside.string() + "\n";
+  const CacheFindings findings = mud::check_cache(cache, roots);
+  CHECK(findings.tools_used ==
+        std::vector<PathNote>{PathNote{"Python_INCLUDE_DIR", headers.string()}});
+  REQUIRE(findings.leaks.size() == 1);
+  CHECK(findings.leaks[0].where == "OTHER_INCLUDE_DIR");
+
+  // A tool folder that holds a platform root takes in nothing.
+  roots.tools = {temp.path};
+  CHECK(mud::check_cache(cache, roots).leaks.size() == 2);
+}
+
+TEST_CASE("interpreter_dirs reads the folders the interpreter reports") {
+  test::TempDir temp;
+  const fs::path home = temp.path / "python";
+  fs::create_directories(home / "include/python3.9");
+  const fs::path python = make_executable(
+      temp.path / "bin/python3", "#!/bin/sh\necho '" + home.string() + "'\necho '" +
+                                     (home / "include/python3.9").string() +
+                                     "'\necho relative\necho /mud-no-such-folder\n");
+  CHECK(mud::interpreter_dirs(python) ==
+        std::vector<fs::path>{home, home / "include/python3.9"});
+  CHECK(mud::interpreter_dirs({}).empty());
+}
+
+TEST_CASE("include flags joined to a folder are checked like -I") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store/e";
+  const fs::path machine = temp.path / "machine/include";
+  fs::create_directories(machine);
+  for (const std::string flag : {"-isystem", "-iquote", "-idirafter", "-iframework"}) {
+    test::put(prefix / "lib/cmake/E" / (flag.substr(1) + ".cmake"),
+              "set(E_FLAGS \"" + flag + machine.generic_string() + "\")\n");
+  }
+  Roots roots;
+  roots.allowed = {temp.path / "store"};
+  const auto leaks = mud::check_installed_files(prefix, roots);
+  REQUIRE(leaks.has_value());
+  CHECK(leaks->size() == 4);
+}
+
+TEST_CASE("the link check refuses a library file from the machine on every platform") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store/foo";
+  test::put(prefix / "lib/libfoo.a", "archive");
+  const fs::path machine = temp.path / "machine/lib/libssl.a";
+  test::put(machine, "archive");
+  const fs::path sdk = temp.path / "sdk/usr/lib/libz.tbd";
+  test::put(sdk, "tbd");
+
+  Roots roots;
+  roots.allowed = {temp.path / "store"};
+  roots.platform = {temp.path / "sdk"};
+  const std::vector<mud::LinkItem> links = {{"Foo::foo", (prefix / "lib/libfoo.a").string()},
+                                            {"Foo::foo", "$<LINK_ONLY:" + machine.string() + ">"},
+                                            {"Foo::foo", sdk.string()},
+                                            {"Foo::foo", "-lz"}};
+  const std::vector<Leak> leaks = mud::check_links(links, roots, {prefix});
+  REQUIRE(leaks.size() == 1);
+  CHECK(leaks[0].path == machine);
+}

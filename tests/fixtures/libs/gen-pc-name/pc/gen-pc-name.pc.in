@@ -1,0 +1,7 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: gen-pc-name
+Description: Headers
+Version: @PROJECT_VERSION@
+Cflags: -I${includedir} -DGEN_PC_NAME=1

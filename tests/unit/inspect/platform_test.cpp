@@ -146,7 +146,8 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
   open.platform_contents.reset();
   const mud::CacheFindings unrestricted = mud::check_cache(cache, open);
   CHECK(unrestricted.leaks.empty());
-  CHECK(unrestricted.system_paths.size() == 11);
+  // STORE_LINK too: a link in the store is classified where it leads.
+  CHECK(unrestricted.system_paths.size() == 12);
 }
 
 TEST_CASE("the header check allows only the platform's headers and linker inputs under a platform root") {

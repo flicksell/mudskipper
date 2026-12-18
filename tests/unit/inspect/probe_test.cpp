@@ -15,6 +15,7 @@
 #include "intercept/intercept.hpp"
 #include "store/store.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/process.hpp"
 
 namespace fs = std::filesystem;
 
@@ -759,4 +760,148 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   CHECK(has("Alpha::core", "$<LINK_ONLY:brotlidec>"));
   CHECK(has("Alpha::core", "-lm"));
   CHECK_FALSE(has("Alpha::alpha", "Alpha::core"));
+}
+
+TEST_CASE("probe skips a config file whose package name is not a valid one") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "stray";
+  write_config_package(prefix, "Good", "1.0.0", define_imported("Good::good", "STATIC"));
+  test::put(prefix / "lib/cmake/Good/bad nameConfig.cmake", define_imported("Bad::bad"));
+
+  mud::KnownPackage entry;
+  entry.name = "stray";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"stray", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].find == "Good");
+  CHECK(result->broken.empty());
+  REQUIRE(result->skipped.size() == 1);
+  CHECK(result->skipped[0].path == "lib/cmake/Good/bad nameConfig.cmake");
+}
+
+TEST_CASE("probe records a package that links another package of the prefix without loading it") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "suite";
+  write_config_package(prefix, "Core", "1.0.0", define_imported("Core::core", "INTERFACE"));
+  write_config_package(prefix, "Extra", "1.0.0",
+                       define_imported("Extra::extra", "INTERFACE") +
+                           "set_property(TARGET Extra::extra PROPERTY INTERFACE_LINK_LIBRARIES "
+                           "Core::core)\n");
+  write_config_package(prefix, "Loads", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nfind_dependency(Core)\n" +
+                           define_imported("Loads::loads", "INTERFACE") +
+                           "set_property(TARGET Loads::loads PROPERTY INTERFACE_LINK_LIBRARIES "
+                           "Core::core)\n");
+
+  mud::KnownPackage entry;
+  entry.name = "suite";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"suite", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  std::vector<std::string> finds;
+  for (const mud::ExportedPackage& pkg : result->packages) {
+    finds.push_back(pkg.find);
+  }
+  CHECK(finds == std::vector<std::string>{"Core", "Loads"});
+  REQUIRE(result->broken.size() == 1);
+  CHECK(result->broken[0].find == "Extra");
+  CHECK(contains(result->broken[0].error, "Core::core"));
+  CHECK(contains(result->broken[0].error, "does not load"));
+  CHECK(result->broken[0].targets ==
+        std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
+}
+
+TEST_CASE("probe records an unusable target alone when its package has usable ones") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "arrow";
+  test::put(prefix / "lib/libarrow.a", "!<arch>\n");
+  write_config_package(
+      prefix, "Arrow", "1.0.0",
+      define_imported("Arrow::arrow_static") +
+          "set_target_properties(Arrow::arrow_static PROPERTIES IMPORTED_LOCATION \"" +
+          (prefix / "lib/libarrow.a").generic_string() + "\")\n" +
+          define_imported("Arrow::extra") +
+          "set_target_properties(Arrow::extra PROPERTIES IMPORTED_LOCATION \"" +
+          (prefix / "lib/libmissing.a").generic_string() + "\")\n" +
+          "add_library(Arrow::extra_alias ALIAS Arrow::extra)\n");
+
+  mud::KnownPackage entry;
+  entry.name = "arrow";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"Arrow", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].targets ==
+        std::vector<mud::ExportedTarget>{{"Arrow::arrow_static", "STATIC_LIBRARY", ""}});
+  REQUIRE(result->broken.size() == 1);
+  CHECK(result->broken[0].find == "Arrow");
+  CHECK(contains(result->broken[0].error, "libmissing.a"));
+  CHECK(result->broken[0].targets ==
+        std::vector<mud::ExportedTarget>{{"Arrow::extra", "STATIC_LIBRARY", ""},
+                                         {"Arrow::extra_alias", "STATIC_LIBRARY", "Arrow::extra"}});
+}
+
+TEST_CASE("probe records include folders a config gives in variables for a target with none") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "lept";
+  test::put(prefix / "lib/liblept.a", "!<arch>\n");
+  fs::create_directories(prefix / "include/leptonica");
+  fs::create_directories(temp.path / "machine/include");
+  write_config_package(
+      prefix, "Leptonica", "1.0.0",
+      define_imported("leptonica") +
+          "set_target_properties(leptonica PROPERTIES IMPORTED_LOCATION \"" +
+          (prefix / "lib/liblept.a").generic_string() + "\")\n" +
+          "set(Leptonica_INCLUDE_DIRS \"" + (prefix / "include/leptonica").generic_string() +
+          ";" + (temp.path / "machine/include").generic_string() + "\")\n");
+
+  mud::KnownPackage entry;
+  entry.name = "leptonica";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"Leptonica", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK(result->target_includes ==
+        std::vector<mud::TargetIncludes>{{"leptonica", {"include/leptonica"}}});
+
+  // The companion file gives them to the target once loaded after the package.
+  REQUIRE(mud::write_target_includes(prefix, result->target_includes).has_value());
+  const fs::path work = temp.path / "load";
+  test::put(work / "src/CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.28)\nproject(load NONE)\n"
+            "include(\"" + (prefix / "lib/cmake/Leptonica/LeptonicaConfig.cmake").generic_string() +
+            "\")\ninclude(\"" +
+            (prefix / "lib/cmake/mud-generated/mud-includes.cmake").generic_string() +
+            "\")\nget_target_property(dirs leptonica INTERFACE_INCLUDE_DIRECTORIES)\n"
+            "file(WRITE \"${CMAKE_BINARY_DIR}/dirs.txt\" \"${dirs}\")\n");
+  mud::Command command;
+  command.program = env.tools.cmake;
+  command.args = {"-S", (work / "src").string(), "-B", (work / "build").string()};
+  const auto ran = mud::capture(command);
+  REQUIRE(ran.has_value());
+  REQUIRE_MESSAGE(ran->exit_code == 0, ran->err);
+  CHECK(test::get(work / "build/dirs.txt") == (prefix / "include/leptonica").generic_string());
+
+  REQUIRE(mud::write_target_includes(prefix, {}).has_value());
+  CHECK_FALSE(fs::exists(prefix / "lib/cmake/mud-generated/mud-includes.cmake"));
 }

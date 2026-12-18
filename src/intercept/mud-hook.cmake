@@ -1009,6 +1009,8 @@ function(_mud_find_end name)
   if(answer STREQUAL "store")
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
     set_property(GLOBAL APPEND PROPERTY _MUD_PKG_${pkg}_TARGETS ${targets})
+    # Include folders that the package set only as variables, recorded when it was installed.
+    include("${MUD_PKG_${pkg}_PREFIX}/lib/cmake/mud-generated/mud-includes.cmake" OPTIONAL)
   endif()
 endfunction()
 

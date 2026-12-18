@@ -35,15 +35,39 @@ std::string lower(std::string_view text) {
   return out;
 }
 
+// Text for a CMake quoted argument that holds `text` as one list item: `;` does not split it,
+// and no variable is expanded.
 std::string escaped(std::string_view text) {
   std::string out;
   for (const char ch : text) {
-    if (ch == '\\' || ch == '"' || ch == '$') {
+    if (ch == '\n') {
+      out += "\\n";
+      continue;
+    }
+    if (ch == '\\' || ch == '"' || ch == '$' || ch == ';') {
       out.push_back('\\');
     }
     out.push_back(ch);
   }
   return out;
+}
+
+std::string cmake_quoted(std::string_view text) { return "\"" + escaped(text) + "\""; }
+
+// A name made from an installed file name or a `.pc` file: it reaches target names and commands.
+bool is_valid_name(std::string_view name) {
+  if (name.empty()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    const char ch = name[i];
+    const bool word = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                      (ch >= '0' && ch <= '9') || ch == '_';
+    if (!word && (i == 0 || (ch != '.' && ch != '+' && ch != '-'))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 fs::path canonical_or_self(const fs::path& path) {
@@ -65,6 +89,18 @@ bool is_static_library(const fs::path& path) {
   return ext == ".a" || ext == ".lib";
 }
 
+// A file name as it can be shown: control characters become '?'.
+std::string printable(std::string_view text) {
+  std::string out(text);
+  for (char& ch : out) {
+    const auto c = static_cast<unsigned char>(ch);
+    if (c < 0x20 || c == 0x7f) {
+      ch = '?';
+    }
+  }
+  return out;
+}
+
 // What the entry holds, as paths relative to its root.
 struct Contents {
   std::vector<std::string> pc_files;
@@ -72,7 +108,7 @@ struct Contents {
   std::size_t headers = 0;
 };
 
-Contents survey(const fs::path& root) {
+Contents survey(const fs::path& root, std::vector<SkippedFile>& skipped) {
   Contents contents;
   for (const std::string& rel : list_files(root)) {
     if (rel.starts_with(std::string(kGeneratedDir) + "/")) {
@@ -80,6 +116,10 @@ Contents survey(const fs::path& root) {
     }
     const fs::path path(rel);
     if (path.extension() == ".pc") {
+      if (!is_valid_name(path.stem().string())) {
+        skipped.push_back(SkippedFile{printable(rel), "its name is not a valid package name"});
+        continue;
+      }
       contents.pc_files.push_back(rel);
     } else if (is_static_library(path)) {
       contents.libraries.push_back(rel);
@@ -102,7 +142,7 @@ struct TargetDef {
 
 class Writer {
 public:
-  Writer(std::string name, fs::path root) : name_(std::move(name)), root_(std::move(root)) {}
+  explicit Writer(fs::path root) : root_(std::move(root)) {}
 
   // A path as the config file spells it: relative to the entry when it is inside it.
   std::string path(const fs::path& path) const {
@@ -118,20 +158,20 @@ public:
     }
   }
 
-  std::string text(const std::vector<TargetDef>& targets, std::string_view made_from) const {
+  std::string text(const std::vector<TargetDef>& targets) const {
     std::string out;
-    out += "# Written by mud: `" + name_ + "` installs no CMake package that defines a target.\n";
-    out += "# Made from " + std::string(made_from) + ".\n";
+    out += "# Written by mud: the entry installs no CMake package that defines a target.\n";
     out += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
     if (!finds_.empty()) {
       out += "include(CMakeFindDependencyMacro)\n";
       for (const std::string& find : finds_) {
-        out += "find_dependency(" + find + ")\n";
+        out += "find_dependency(" + cmake_quoted(find) + ")\n";
       }
     }
     for (const TargetDef& target : targets) {
-      out += "if(NOT TARGET " + target.name + ")\n";
-      out += "  add_library(" + target.name +
+      const std::string name = cmake_quoted(target.name);
+      out += "if(NOT TARGET " + name + ")\n";
+      out += "  add_library(" + name +
              (target.location.empty() ? " INTERFACE IMPORTED)\n" : " STATIC IMPORTED)\n");
       std::string properties;
       const auto property = [&](std::string_view key, const std::vector<std::string>& values) {
@@ -153,7 +193,7 @@ public:
       property("INTERFACE_LINK_LIBRARIES", target.link_libraries);
       property("INTERFACE_LINK_OPTIONS", target.link_options);
       if (!properties.empty()) {
-        out += "  set_target_properties(" + target.name + " PROPERTIES\n" + properties + "  )\n";
+        out += "  set_target_properties(" + name + " PROPERTIES\n" + properties + "  )\n";
       }
       out += "endif()\n";
     }
@@ -162,12 +202,11 @@ public:
   }
 
 private:
-  std::string name_;
   fs::path root_;
   std::vector<std::string> finds_;
 };
 
-bool is_directory(const fs::path& path) {
+bool dir_exists(const fs::path& path) {
   std::error_code error;
   return fs::is_directory(path, error);
 }
@@ -177,11 +216,35 @@ bool is_file(const fs::path& path) {
   return fs::is_regular_file(path, error);
 }
 
+bool path_exists(const fs::path& path) {
+  std::error_code error;
+  return fs::exists(path, error);
+}
+
 // The targets of a dependency that a `Requires` name means, and the packages that define them.
 struct Requirement {
   std::vector<std::string> targets;
   std::vector<std::string> finds;
 };
+
+// The default targets of `dep` and the packages that define them; nullopt when it has none.
+std::optional<Requirement> defaults_of(const BuiltAgainst& dep) {
+  const EntryMeta& meta = dep.meta;
+  if (meta.default_targets.empty()) {
+    return std::nullopt;
+  }
+  Requirement requirement{meta.default_targets, {}};
+  for (const ExportedPackage& package : meta.packages) {
+    for (const ExportedTarget& target : package.targets) {
+      if (std::find(meta.default_targets.begin(), meta.default_targets.end(), target.name) !=
+          meta.default_targets.end()) {
+        requirement.finds.push_back(package.find);
+        break;
+      }
+    }
+  }
+  return requirement;
+}
 
 std::optional<Requirement> requirement_from(const BuiltAgainst& dep, const std::string& module) {
   const EntryMeta& meta = dep.meta;
@@ -199,34 +262,113 @@ std::optional<Requirement> requirement_from(const BuiltAgainst& dep, const std::
   for (const std::string& dir : meta.pkgconfig_dirs) {
     named = named || is_file(dep.prefix / dir / (module + ".pc"));
   }
-  if (!named || meta.default_targets.empty()) {
-    return std::nullopt;
-  }
-  Requirement requirement{meta.default_targets, {}};
-  for (const ExportedPackage& package : meta.packages) {
-    for (const ExportedTarget& target : package.targets) {
-      if (std::find(meta.default_targets.begin(), meta.default_targets.end(), target.name) !=
-          meta.default_targets.end()) {
-        requirement.finds.push_back(package.find);
-        break;
-      }
-    }
-  }
-  return requirement;
+  return named ? defaults_of(dep) : std::nullopt;
 }
 
-// One target per `.pc` file.
-Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs::path& root,
-                                               const Contents& contents,
-                                               const std::vector<BuiltAgainst>& built_against,
-                                               Writer& writer) {
-  std::set<std::string> local;
-  for (const std::string& rel : contents.pc_files) {
-    local.insert(fs::path(rel).stem().string());
+void add_unique(std::vector<std::string>& list, std::string item) {
+  if (std::find(list.begin(), list.end(), item) == list.end()) {
+    list.push_back(std::move(item));
   }
-  std::vector<TargetDef> targets;
-  for (const std::string& rel : contents.pc_files) {
-    const fs::path file = root / rel;
+}
+
+// Links a target to `requirement`, and the package to what defines it.
+void link_requirement(TargetDef& target, const Requirement& requirement, Writer& writer) {
+  for (const std::string& linked : requirement.targets) {
+    add_unique(target.link_libraries, escaped(linked));
+  }
+  for (const std::string& find : requirement.finds) {
+    writer.depend_on(find);
+  }
+}
+
+// Flags that name an include folder, joined to it or followed by it.
+constexpr std::string_view kIncludeFlags[] = {"-isystem", "-iquote", "-idirafter", "-iframework",
+                                              "-I"};
+
+// The absolute paths in a flag: at its start, after `=`, `,` or `:`, or after a flag made of
+// letters (`-include/x.h`), each up to the next `,` or `:`.
+std::vector<fs::path> paths_in_flag(std::string_view arg) {
+  std::vector<fs::path> out;
+  for (std::size_t i = 0; i < arg.size(); ++i) {
+    if (arg[i] != '/') {
+      continue;
+    }
+    bool start = i == 0 || arg[i - 1] == '=' || arg[i - 1] == ',' || arg[i - 1] == ':';
+    if (!start && arg.front() == '-') {
+      start = std::all_of(arg.begin() + 1, arg.begin() + static_cast<std::ptrdiff_t>(i),
+                          [](char ch) {
+                            return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+                          });
+    }
+    if (!start) {
+      continue;
+    }
+    std::size_t end = arg.find_first_of(",:", i);
+    end = end == std::string_view::npos ? arg.size() : end;
+    out.emplace_back(arg.substr(i, end - i));
+    i = end;
+  }
+  return out;
+}
+
+// Turns the `.pc` files of an entry into targets, checking every path they name.
+class PcTranslator {
+public:
+  PcTranslator(std::string name, fs::path root, const std::vector<BuiltAgainst>& built_against,
+               const Roots& roots, Writer& writer, std::vector<SkippedFile>& skipped)
+      : name_(std::move(name)), root_(std::move(root)), built_against_(built_against),
+        writer_(writer), skipped_(skipped) {
+    // What a generated package may name: the entry, what it was built against, and the
+    // platform's part of the platform roots.
+    allowed_.allowed.push_back(root_);
+    for (const BuiltAgainst& dep : built_against) {
+      allowed_.allowed.push_back(dep.prefix);
+    }
+    allowed_.platform = roots.platform;
+    allowed_.platform_contents = roots.platform_contents;
+  }
+
+  Result<std::vector<TargetDef>> targets(const Contents& contents) {
+    for (const std::string& rel : contents.pc_files) {
+      local_.insert(fs::path(rel).stem().string());
+    }
+    std::vector<TargetDef> out;
+    for (const std::string& rel : contents.pc_files) {
+      auto target = translate(rel, contents);
+      if (!target) {
+        return std::unexpected(target.error());
+      }
+      out.push_back(std::move(*target));
+    }
+    return out;
+  }
+
+private:
+  void skip(const std::string& rel, std::string reason) {
+    skipped_.push_back(SkippedFile{rel, std::move(reason)});
+  }
+
+  // Fails when `path` exists and the generated package may not name it.
+  Result<void> check(const fs::path& path, const std::string& rel) const {
+    if (path_exists(path) && !allowed_path(path, allowed_)) {
+      return fail(rel + " names " + path.generic_string() + ", which is on the machine",
+                  "declare the package it belongs to as a dependency, or switch the feature off "
+                  "with `options`");
+    }
+    return {};
+  }
+
+  Result<void> check_flag(std::string_view arg, const std::string& rel) const {
+    for (const fs::path& path : paths_in_flag(arg)) {
+      if (auto checked = check(path, rel); !checked) {
+        return checked;
+      }
+    }
+    return {};
+  }
+
+  Result<TargetDef> translate(const std::string& rel, const Contents& contents) {
+    const fs::path file = root_ / rel;
     auto text = read_file(file);
     if (!text) {
       return std::unexpected(text.error());
@@ -238,29 +380,57 @@ Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs
       return fail("cannot read " + rel + ": " + pc.error().message);
     }
     TargetDef target;
-    target.name = name + "::" + fs::path(rel).stem().string();
+    target.name = name_ + "::" + fs::path(rel).stem().string();
+    const auto expression = [&](std::string_view arg) {
+      if (arg.find("$<") == std::string_view::npos) {
+        return false;
+      }
+      skip(rel, "a flag holds a generator expression");
+      return true;
+    };
 
     for (std::size_t i = 0; i < pc->cflags.size(); ++i) {
       const std::string& arg = pc->cflags[i];
-      std::string dir;
-      if (arg.starts_with("-I") && arg.size() > 2) {
-        dir = arg.substr(2);
-      } else if ((arg == "-I" || arg == "-isystem") && i + 1 < pc->cflags.size()) {
-        dir = pc->cflags[++i];
-      } else if (arg.starts_with("-D") && arg.size() > 2) {
-        target.definitions.push_back(escaped(arg.substr(2)));
-        continue;
-      } else {
-        target.compile_options.push_back(escaped(arg));
+      if (expression(arg)) {
         continue;
       }
-      // An include folder that does not exist would make the target unusable for nothing.
-      if (is_directory(dir)) {
-        const std::string spelled = writer.path(dir);
-        if (std::find(target.includes.begin(), target.includes.end(), spelled) ==
-            target.includes.end()) {
-          target.includes.push_back(spelled);
+      std::optional<std::string> dir;
+      for (const std::string_view flag : kIncludeFlags) {
+        if (arg == flag && i + 1 < pc->cflags.size()) {
+          dir = pc->cflags[++i];
+        } else if (arg.starts_with(flag) && arg.size() > flag.size()) {
+          dir = arg.substr(flag.size());
         }
+        if (dir) {
+          break;
+        }
+      }
+      if (!dir) {
+        if (auto checked = check_flag(arg, rel); !checked) {
+          return std::unexpected(checked.error());
+        }
+        if (arg.starts_with("-D") && arg.size() > 2) {
+          target.definitions.push_back(escaped(arg.substr(2)));
+        } else {
+          target.compile_options.push_back(escaped(arg));
+        }
+        continue;
+      }
+      if (expression(*dir)) {
+        continue;
+      }
+      // A relative folder is the entry's, and must stay inside it.
+      const fs::path path = fs::path(*dir).is_absolute() ? fs::path(*dir) : root_ / *dir;
+      if (!fs::path(*dir).is_absolute() && !relative_inside(path, root_)) {
+        skip(rel, "an include folder leaves the entry");
+        continue;
+      }
+      if (auto checked = check(path, rel); !checked) {
+        return std::unexpected(checked.error());
+      }
+      // An include folder that does not exist would make the target unusable for nothing.
+      if (dir_exists(path)) {
+        add_unique(target.includes, writer_.path(path));
       }
     }
 
@@ -277,16 +447,16 @@ Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs
     const auto find_library = [&](const std::string& lib) -> std::optional<fs::path> {
       const std::string names[] = {"lib" + lib + ".a", lib + ".lib"};
       for (const fs::path& dir : search) {
-        for (const std::string& file : names) {
-          if (is_file(dir / file) && relative_inside(dir / file, root)) {
-            return dir / file;
+        for (const std::string& name : names) {
+          if (is_file(dir / name) && relative_inside(dir / name, root_)) {
+            return dir / name;
           }
         }
       }
       for (const std::string& rel_lib : contents.libraries) {
-        for (const std::string& file : names) {
-          if (fs::path(rel_lib).filename() == file) {
-            return root / rel_lib;
+        for (const std::string& name : names) {
+          if (fs::path(rel_lib).filename() == name) {
+            return root_ / rel_lib;
           }
         }
       }
@@ -295,27 +465,42 @@ Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs
 
     std::vector<std::string> libraries;
     std::vector<std::string> flags;
-    const auto add_unique = [](std::vector<std::string>& list, std::string item) {
-      if (std::find(list.begin(), list.end(), item) == list.end()) {
-        list.push_back(std::move(item));
-      }
-    };
     for (std::size_t i = 0; i < libs.size(); ++i) {
       const std::string& arg = libs[i];
+      if (expression(arg)) {
+        continue;
+      }
       if (arg.starts_with("-L")) {
         i += arg == "-L" ? 1 : 0;
       } else if (arg.starts_with("-l") && arg.size() > 2) {
         if (auto found = find_library(arg.substr(2))) {
-          add_unique(libraries, writer.path(*found));
+          add_unique(libraries, writer_.path(*found));
         } else {
           add_unique(flags, escaped(arg));
         }
       } else if (arg == "-framework" && i + 1 < libs.size()) {
-        add_unique(flags, "-framework " + escaped(libs[++i]));
-      } else if (is_static_library(arg) && is_file(arg) && relative_inside(arg, root)) {
-        add_unique(libraries, writer.path(arg));
+        if (!expression(libs[++i])) {
+          add_unique(flags, "-framework " + escaped(libs[i]));
+        }
       } else if (arg.starts_with("-")) {
+        if (auto checked = check_flag(arg, rel); !checked) {
+          return std::unexpected(checked.error());
+        }
         target.link_options.push_back(escaped(arg));
+      } else if (arg.find('/') != std::string::npos || is_static_library(arg)) {
+        // A library file: the entry's, or one the generated package may name.
+        const fs::path path = fs::path(arg).is_absolute() ? fs::path(arg) : root_ / arg;
+        if (!fs::path(arg).is_absolute() && !relative_inside(path, root_)) {
+          skip(rel, "a library file leaves the entry");
+        } else if (!is_file(path)) {
+          skip(rel, "a library file does not exist");
+        } else if (auto checked = check(path, rel); !checked) {
+          return std::unexpected(checked.error());
+        } else if (relative_inside(path, root_) && is_static_library(path)) {
+          add_unique(libraries, writer_.path(path));
+        } else {
+          add_unique(flags, writer_.path(path));
+        }
       } else {
         add_unique(flags, escaped(arg));
       }
@@ -328,18 +513,17 @@ Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs
     std::vector<std::string> modules = pc->requires_public;
     modules.insert(modules.end(), pc->requires_private.begin(), pc->requires_private.end());
     for (const std::string& module : modules) {
-      if (local.contains(module)) {
-        add_unique(target.link_libraries, name + "::" + module);
+      if (!is_valid_name(module)) {
+        skip(rel, "a required module's name is not a valid package name");
         continue;
       }
-      for (const BuiltAgainst& dep : built_against) {
+      if (local_.contains(module)) {
+        add_unique(target.link_libraries, escaped(name_ + "::" + module));
+        continue;
+      }
+      for (const BuiltAgainst& dep : built_against_) {
         if (auto requirement = requirement_from(dep, module)) {
-          for (std::string& linked : requirement->targets) {
-            add_unique(target.link_libraries, std::move(linked));
-          }
-          for (const std::string& find : requirement->finds) {
-            writer.depend_on(find);
-          }
+          link_requirement(target, *requirement, writer_);
           break;
         }
       }
@@ -349,10 +533,17 @@ Result<std::vector<TargetDef>> targets_from_pc(const std::string& name, const fs
     for (std::string& flag : flags) {
       add_unique(target.link_libraries, std::move(flag));
     }
-    targets.push_back(std::move(target));
+    return target;
   }
-  return targets;
-}
+
+  std::string name_;
+  fs::path root_;
+  const std::vector<BuiltAgainst>& built_against_;
+  Roots allowed_;
+  Writer& writer_;
+  std::vector<SkippedFile>& skipped_;
+  std::set<std::string> local_;
+};
 
 std::string count(std::size_t n, std::string_view one, std::string_view many) {
   return std::to_string(n) + " " + std::string(n == 1 ? one : many);
@@ -362,10 +553,11 @@ std::string count(std::size_t n, std::string_view one, std::string_view many) {
 
 Result<GeneratedPackage> generate_package(std::string_view name, const fs::path& prefix,
                                           const std::vector<ExportedPackage>& found,
-                                          const std::vector<BuiltAgainst>& built_against) {
+                                          const std::vector<BuiltAgainst>& built_against,
+                                          const Roots& roots, std::vector<SkippedFile>& skipped) {
   const fs::path root = canonical_or_self(prefix);
   const std::string pkg(name);
-  const Contents contents = survey(root);
+  const Contents contents = survey(root, skipped);
 
   GeneratedPackage generated;
   generated.find = pkg;
@@ -375,11 +567,12 @@ Result<GeneratedPackage> generate_package(std::string_view name, const fs::path&
     }
   }
 
-  Writer writer(pkg, root);
+  Writer writer(root);
   std::vector<TargetDef> targets;
   const bool headers = contents.headers > 0;
   if (!contents.pc_files.empty()) {
-    auto from_pc = targets_from_pc(pkg, root, contents, built_against, writer);
+    PcTranslator translator(pkg, root, built_against, roots, writer, skipped);
+    auto from_pc = translator.targets(contents);
     if (!from_pc) {
       return std::unexpected(from_pc.error());
     }
@@ -396,6 +589,12 @@ Result<GeneratedPackage> generate_package(std::string_view name, const fs::path&
       target.location = writer.path(root / contents.libraries.front());
       generated.from = "library";
       generated.files.push_back(contents.libraries.front());
+    }
+    // What the entry was built against, as a `.pc` file's Requires would bring it.
+    for (const BuiltAgainst& dep : built_against) {
+      if (auto requirement = defaults_of(dep)) {
+        link_requirement(target, *requirement, writer);
+      }
     }
     targets.push_back(std::move(target));
   } else {
@@ -421,13 +620,8 @@ Result<GeneratedPackage> generate_package(std::string_view name, const fs::path&
                              "alone, or from headers and exactly one static library");
   }
 
-  std::string made_from;
-  for (const std::string& file : generated.files) {
-    made_from += (made_from.empty() ? "" : ", ") + file;
-  }
-  const fs::path config =
-      root / kGeneratedDir / (generated.find + "Config.cmake");
-  if (auto written = write_file(config, writer.text(targets, made_from)); !written) {
+  const fs::path config = root / kGeneratedDir / (generated.find + "Config.cmake");
+  if (auto written = write_file(config, writer.text(targets)); !written) {
     return std::unexpected(written.error());
   }
   return generated;

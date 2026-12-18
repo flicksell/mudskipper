@@ -80,6 +80,28 @@ class DepsGenerated(MudTestCase):
         self.assertIn("gen-pc-only::gen-pc-a", config)
         self.assertIn("GEN_PC_A=1", config)
 
+    def test_pc_file_name_is_not_code(self):
+        url, rev = self.lib_repo("gen-pc-name")
+        self.registry({})
+        proj = self.project(
+            "pc-name",
+            f"gen-pc-name = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}",
+            "gen_pc_name.hpp",
+            "gen_pc_name_value()",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "3", msg=repr(run))
+        self.assertIn("left out lib/pkgconfig/x)?message(FATAL_ERROR injected)?#.pc", run.err)
+        meta = self.only_meta("gen-pc-name")
+        self.assertEqual(meta["generated"]["files"], ["lib/pkgconfig/gen-pc-name.pc"])
+        self.assertEqual(meta["default_targets"], ["gen-pc-name::gen-pc-name"])
+        config = (
+            self.entries("gen-pc-name")[0].path
+            / "lib/cmake/mud-generated/gen-pc-nameConfig.cmake"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("injected", config)
+
     def test_package_from_headers_alone(self):
         url, rev = self.lib_repo("gen-headers")
         self.registry({})

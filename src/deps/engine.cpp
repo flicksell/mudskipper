@@ -640,6 +640,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
   roots.platform = platform_roots(compiler_);
   roots.platform_contents = platform_;
+  roots.tools = interpreter_dirs(tools_.python);
   std::vector<fs::path> built_against;
   for (const ResolvedPackage* package : closure) {
     built_against.push_back(package->prefix);
@@ -765,7 +766,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     for (const ResolvedPackage* package : closure) {
       built_against.push_back(BuiltAgainst{package->name, package->prefix, package->meta});
     }
-    auto made = generate_package(name, prefix, discovery->packages, built_against);
+    std::vector<SkippedFile> skipped;
+    auto made = generate_package(name, prefix, discovery->packages, built_against, roots, skipped);
+    for (const SkippedFile& file : skipped) {
+      warning(ticked(name) + ": left out " + file.path + ": " + file.reason);
+    }
     if (!made) {
       remove_quietly(probe.work_dir);
       return discard(about(name, made.error()));
@@ -776,6 +781,12 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   remove_quietly(probe.work_dir);
   if (!discovery) {
     return discard(discovery.error());
+  }
+  for (const SkippedFile& file : discovery->skipped) {
+    warning(ticked(name) + ": left out " + file.path + ": " + file.reason);
+  }
+  if (auto wrote = write_target_includes(prefix, discovery->target_includes); !wrote) {
+    return discard(wrote.error());
   }
   // What a program that links the entry is linked to.
   std::vector<fs::path> library_prefixes = {prefix};
