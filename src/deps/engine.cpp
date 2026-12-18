@@ -16,10 +16,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "deps/backends.hpp"
 #include "deps/plan.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
@@ -29,6 +31,7 @@
 #include "store/store.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
+#include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
@@ -116,9 +119,54 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir) {
   return help;
 }
 
+// A leak the checks found, as the error of `name`'s build.
+Error leaked(std::string_view name, const std::vector<Leak>& leaks) {
+  const Leak& leak = leaks.front();
+  return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
+                   leak.where + ")",
+               "declare the package it belongs to as a dependency, or switch the feature off "
+               "with `options`",
+               exit_failure};
+}
+
 // The text of /etc/os-release on Linux, for install hints; empty elsewhere.
 std::string os_release() {
   return current_os() == Os::linux_os ? read_file("/etc/os-release").value_or("") : std::string();
+}
+
+// backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
+// environment's PATH and then in the user's.
+Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
+                                                   const std::vector<std::string>& tools) {
+  std::vector<fs::path> dirs;
+  for (const std::string& path : {build_environment()["PATH"], get_env("PATH").value_or("")}) {
+    std::size_t begin = 0;
+    while (begin <= path.size()) {
+      const std::size_t end = std::min(path.find(':', begin), path.size());
+      if (end > begin) {
+        dirs.emplace_back(path.substr(begin, end - begin));
+      }
+      begin = end + 1;
+    }
+  }
+  std::map<std::string, fs::path> found;
+  for (const std::string& tool : tools) {
+    for (const fs::path& dir : dirs) {
+      std::error_code error;
+      const fs::path candidate = dir / tool;
+      const fs::file_status status = fs::status(candidate, error);
+      if (!error && fs::is_regular_file(status) &&
+          (status.permissions() & fs::perms::owner_exec) != fs::perms::none) {
+        found[tool] = candidate;
+        break;
+      }
+    }
+    if (!found.contains(tool)) {
+      return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
+                  deps::tool_install_help(tool, current_os(), os_release()));
+    }
+  }
+  return found;
 }
 
 Result<FileLock> lock_project(const fs::path& project_root) {
@@ -228,8 +276,29 @@ private:
     std::set<std::string> deps;
     std::vector<std::string> optional_not_found;
     std::vector<std::string> vendored;
+    fs::path work_dir;                          // the source folder with `subdir`
+    std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
   };
+  // Scratch folders of one build, next to its build folder (backends.md).
+  fs::path generated_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".src");
+  }
+  fs::path tools_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".tools");
+  }
+  // What only one build needed: removed when it succeeds or starts again, kept when it fails.
+  void remove_scratch(const Build& build) const {
+    for (const fs::path& path :
+         {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
+          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build)}) {
+      remove_quietly(path);
+    }
+  }
+  Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
+  Result<EntryMeta> build_commands(const Build& build);
+  Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
+                                  const Roots& roots, CacheFindings findings);
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
 
@@ -358,9 +427,26 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     vendor_dirs.emplace_back(vendored, vendor_source->dir);
     build.vendored.push_back(vendored);
   }
-  const fs::path cmake_source =
-      settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
-  if (!fs::is_regular_file(cmake_source / "CMakeLists.txt", error)) {
+  build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
+  const std::string& backend = settings.build;
+  std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
+  if (backend == "sources") {
+    auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
+                                       build.work_dir, list_files(build.work_dir));
+    if (!layout) {
+      return std::unexpected(about(name, layout.error()));
+    }
+    generated_cmake = deps::sources_cmakelists(*layout);
+  } else if (backend == "commands") {
+    if (current_os() == Os::windows) {
+      return fail(ticked(name) + " is built with `commands`, which Windows does not support yet");
+    }
+    auto tools = find_tools(name, settings.commands->tools);
+    if (!tools) {
+      return std::unexpected(tools.error());
+    }
+    build.tools = std::move(*tools);
+  } else if (!fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)) {
     return fail(ticked(name) + " has no CMakeLists.txt" +
                     (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
                 "set `subdir` to the folder that holds it; a library without a CMake build "
@@ -390,6 +476,20 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   input.find_variables = settings.find_variables;
   input.vendor = vendor_ids;
   input.profile = profile_id;
+  if (backend == "commands") {
+    input.options.clear(); // nothing is configured with them
+    std::map<std::string, std::string> tool_ids;
+    for (const auto& [tool, path] : build.tools) {
+      auto hash = sha256_file(path);
+      if (!hash) {
+        return std::unexpected(about(name, hash.error()));
+      }
+      tool_ids[tool] = path.generic_string() + " sha256:" + hash->substr(0, 16);
+    }
+    input.recipe = deps::recipe_json(settings, tool_ids);
+  } else {
+    input.recipe = deps::recipe_json(settings, {});
+  }
   const auto key_for = [&](const std::set<std::string>& deps) {
     input.deps.clear();
     for (const std::string& dep : deps) {
@@ -403,6 +503,43 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     std::vector<std::string>& stack;
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
+
+  // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
+  if (backend == "commands") {
+    for (const std::string& dep : settings.commands->deps) {
+      if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+        return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+      }
+      if (auto ensured = ensure(dep); !ensured) {
+        return std::unexpected(ensured.error());
+      }
+      build.deps.insert(dep);
+    }
+    build.key = key_for(build.deps);
+    auto lock = lock_entry(layout_, name, build.key, [&] {
+      status("Waiting", "for " + build.label + ", which another mud process is building");
+    });
+    if (!lock) {
+      return std::unexpected(lock.error());
+    }
+    auto existing = read_entry(layout_, name, build.key);
+    if (!existing) {
+      return std::unexpected(existing.error());
+    }
+    if (*existing) {
+      return finish(build, std::move(**existing));
+    }
+    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+      return std::unexpected(reset.error());
+    }
+    remove_scratch(build);
+    auto meta = build_commands(build);
+    lock->release();
+    if (!meta) {
+      return std::unexpected(meta.error());
+    }
+    return finish(build, std::move(*meta));
+  }
 
   // Step 1: a valid recorded resolution. One that names a package being resolved is not used:
   // the loop meets that lookup again and applies the cycle rule to it.
@@ -477,6 +614,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     Command configure;
     configure.program = tools_.cmake;
     configure.base_env = *env;
+    fs::path cmake_source = build.work_dir;
+    if (backend == "sources") {
+      cmake_source = generated_dir(build);
+      if (auto written = write_file(cmake_source / "CMakeLists.txt", generated_cmake); !written) {
+        return std::unexpected(written.error());
+      }
+    }
     configure.args = {"-S", cmake_source.string(), "-B", build_dir.string(), "-G", "Ninja",
                       "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.string(),
                       "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.string(),
@@ -542,9 +686,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!decision->added.empty()) {
       // One entry lock at a time: this one goes before anything it needs is built, and only
       // after this pass's folders are gone, so a process waiting for it starts clean.
-      remove_quietly(build_dir);
-      remove_quietly(hook_dir);
-      remove_quietly(log);
+      remove_scratch(build);
       lock->release();
       for (const deps::Addition& addition : decision->added) {
         auto ensured = ensure(addition.package);
@@ -577,9 +719,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(existing.error());
     }
     if (*existing) {
-      remove_quietly(build_dir);
-      remove_quietly(hook_dir);
-      remove_quietly(log);
+      remove_scratch(build);
       lock->release();
       return finish(build, std::move(**existing));
     }
@@ -621,21 +761,8 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   if (!env) {
     return std::unexpected(env.error());
   }
-  Roots roots;
-  roots.allowed = {layout_.store(), layout_.src(), build_dir, hook_dir, build.toolchain,
-                   hook_file_, tools_.cmake, tools_.ninja};
-  for (fs::path& root : compiler_roots(compiler_)) {
-    roots.allowed.push_back(std::move(root));
-  }
-  roots.platform = platform_roots(compiler_);
-  const auto leak_error = [&](const std::vector<Leak>& leaks) {
-    const Leak& leak = leaks.front();
-    return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
-                     leak.where + ")",
-                 "declare the package it belongs to as a dependency, or switch the feature off "
-                 "with `options`",
-                 exit_failure};
-  };
+  const Roots roots = leak_roots(build);
+  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
 
   // 4. Cache check.
   auto cache = read_file(build_dir / "CMakeCache.txt");
@@ -699,6 +826,136 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(adopted.error());
   }
 
+  return inspect_entry(build, *env, roots, std::move(findings));
+}
+
+Roots Engine::leak_roots(const Build& build) const {
+  Roots roots;
+  roots.allowed = {layout_.store(),
+                   layout_.src(),
+                   layout_.build_dir(build.name, build.key),
+                   layout_.hook_dir(build.name, build.key),
+                   generated_dir(build),
+                   build.toolchain,
+                   hook_file_,
+                   tools_.cmake,
+                   tools_.ninja};
+  for (fs::path& root : compiler_roots(compiler_)) {
+    roots.allowed.push_back(std::move(root));
+  }
+  roots.platform = platform_roots(compiler_);
+  return roots;
+}
+
+// backends.md, "Running": the recipe's commands in the build folder, the install staged.
+Result<EntryMeta> Engine::build_commands(const Build& build) {
+  const std::string& name = build.name;
+  const CommandsRecipe& recipe = *build.spec.settings.commands;
+  const fs::path build_dir = layout_.build_dir(name, build.key);
+  const fs::path log = layout_.log_file(name, build.key);
+  const std::string see_log = failure_help(log, build.source_dir);
+  status("Building", build.label);
+
+  std::error_code error;
+  fs::create_directories(build_dir, error);
+  const fs::path bin = tools_dir(build);
+  fs::create_directories(bin, error);
+  if (error) {
+    return fail("cannot create " + bin.string() + ": " + error.message());
+  }
+  for (const auto& [tool, path] : build.tools) {
+    fs::create_symlink(path, bin / tool, error);
+    if (error) {
+      return fail("cannot link " + ticked(tool) + " into " + bin.string() + ": " +
+                  error.message());
+    }
+  }
+
+  const auto closure = closure_of(build.deps);
+  auto env = environment(closure);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+  const Profile profile = make_profile(compiler_, tools_, request_.profile,
+                                       build.spec.settings.cpp.value_or(project_cpp_), true);
+  const deps::CompilerFlags flags = deps::profile_flags(profile);
+  (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
+  (*env)["CC"] = compiler_.cc.string();
+  (*env)["CXX"] = compiler_.cxx.string();
+  (*env)["CFLAGS"] = flags.cflags;
+  (*env)["CXXFLAGS"] = flags.cxxflags;
+  (*env)["LDFLAGS"] = flags.ldflags;
+
+  const unsigned processors = std::max(1U, std::thread::hardware_concurrency());
+  std::map<std::string, std::string> values = {
+      {"prefix", layout_.entry_dir(name, build.key).string()},
+      {"source", build.work_dir.string()},
+      {"build", build_dir.string()},
+      {"jobs", std::to_string(request_.jobs.value_or(static_cast<int>(processors)))},
+      {"cc", compiler_.cc.string()},
+      {"cxx", compiler_.cxx.string()},
+      {"cflags", flags.cflags},
+      {"cxxflags", flags.cxxflags},
+      {"ldflags", flags.ldflags},
+  };
+  for (const std::string& dep : recipe.deps) {
+    values["deps." + dep] = built_.at(dep).prefix.string();
+  }
+
+  const fs::path stage = stage_dir(layout_, name, build.key);
+  for (const auto& [step, verb] :
+       {std::pair{&recipe.configure, "configuring"}, std::pair{&recipe.build, "building"},
+        std::pair{&recipe.install, "installing"}}) {
+    for (const CommandsRecipe::Command& words : *step) {
+      auto expanded = deps::expand_command(words, values);
+      if (!expanded) {
+        return std::unexpected(about(name, expanded.error()));
+      }
+      Command command;
+      const auto tool = build.tools.find(words.front());
+      command.program = tool != build.tools.end() ? tool->second : fs::path(expanded->front());
+      command.args.assign(expanded->begin() + 1, expanded->end());
+      command.cwd = build_dir;
+      command.base_env = *env;
+      if (step == &recipe.install) {
+        command.base_env->insert_or_assign("DESTDIR", stage.string());
+      }
+      auto ran = run_logged(command, log);
+      if (!ran) {
+        return std::unexpected(about(name, ran.error()));
+      }
+      if (ran->exit_code != 0) {
+        print_output(*ran);
+        remove_quietly(stage);
+        std::string shown;
+        for (const std::string& word : *expanded) {
+          shown += (shown.empty() ? "" : " ") + word;
+        }
+        return fail(std::string(verb) + " " + ticked(name) + " failed: " + ticked(shown) +
+                        " exited with " + std::to_string(ran->exit_code),
+                    see_log);
+      }
+    }
+  }
+  if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
+    return std::unexpected(adopted.error());
+  }
+  CacheFindings findings;
+  for (const auto& [tool, path] : build.tools) {
+    findings.tools_used.push_back(PathNote{tool, path.generic_string()});
+  }
+  return inspect_entry(build, *env, leak_roots(build), std::move(findings));
+}
+
+// store.md, "Building an entry", steps 9 to 11, once the entry is in its final place.
+Result<EntryMeta> Engine::inspect_entry(const Build& build,
+                                        const std::map<std::string, std::string>& env,
+                                        const Roots& roots, CacheFindings findings) {
+  const std::string& name = build.name;
+  const fs::path prefix = layout_.entry_dir(name, build.key);
+  const auto closure = closure_of(build.deps);
+  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
+
   // From here a failure removes the entry folder.
   const auto discard = [&](Error error) -> Result<EntryMeta> {
     (void)discard_entry(layout_, name, build.key);
@@ -727,7 +984,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   probe.tools = tools_;
   probe.toolchain_file = build.toolchain;
   probe.build_type = build.build_type;
-  probe.environment = *env;
+  probe.environment = env;
   probe.hook_file = hook_file_;
   probe.work_dir = layout_.build() / (name + "-" + short_key(build.key) + ".probe");
   ResolvedPackage self;
@@ -810,9 +1067,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
 
   // 11. What only this build needed.
-  remove_quietly(build_dir);
-  remove_quietly(hook_dir);
-  remove_quietly(log);
+  remove_scratch(build);
   return meta;
 }
 

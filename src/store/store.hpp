@@ -77,6 +77,9 @@ struct KeyInput {
   std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
   std::string profile;                               // the full profile key
   std::map<std::string, std::string> deps;           // package -> its full build key
+  // The recipe of a `sources` or `commands` build as canonical JSON (backends.md, "Build
+  // key"); empty for a CMake build, whose key then has no `build` member.
+  std::string recipe;
 };
 
 // The key object as canonical JSON (sorted keys, no whitespace), and its SHA-256 in

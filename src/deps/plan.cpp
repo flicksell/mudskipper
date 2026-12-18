@@ -113,6 +113,15 @@ Result<void> check_merged_module_only(std::string_view name, const Settings& set
   return {};
 }
 
+// The backend rules on the settings a build uses: those of mud.toml over those of the index.
+Result<void> check_build(std::string_view name, const Settings& settings) {
+  if (const std::string wrong = check_build_settings(settings); !wrong.empty()) {
+    return fail("mud.toml: the settings of " + ticked(name) + ": " + wrong,
+                "see docs/contracts/backends.md", exit_usage);
+  }
+  return {};
+}
+
 } // namespace
 
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
@@ -129,6 +138,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   }
   if (manifest != nullptr && manifest->source) {
     spec.source = *manifest->source;
+    if (auto checked = check_build(name, spec.settings); !checked) {
+      return std::unexpected(checked.error());
+    }
     return spec;
   }
   if (index == nullptr) {
@@ -150,6 +162,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
     return fail(ticked(name) + " asks for version " + spec.min_version +
                     " or higher, but the index has " + index->version,
                 {}, exit_usage);
+  }
+  if (auto checked = check_build(name, spec.settings); !checked) {
+    return std::unexpected(checked.error());
   }
   return spec;
 }

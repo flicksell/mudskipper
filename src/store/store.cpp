@@ -219,7 +219,7 @@ nlohmann::json key_object(const KeyInput& input) {
     return names;
   };
   // nlohmann::json keeps object keys sorted; an empty map is written as {}, an empty list as [].
-  return nlohmann::json{
+  nlohmann::json object{
       {"mud_abi", mud_abi},
       {"name", input.name},
       {"source", input.source},
@@ -232,6 +232,10 @@ nlohmann::json key_object(const KeyInput& input) {
       {"profile", input.profile},
       {"deps", input.deps},
   };
+  if (!input.recipe.empty()) {
+    object["build"] = nlohmann::json::parse(input.recipe, nullptr, false);
+  }
+  return object;
 }
 
 } // namespace

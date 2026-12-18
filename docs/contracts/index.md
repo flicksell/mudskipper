@@ -8,7 +8,7 @@ A small table of libraries inside the `mud` binary. It does three things:
 2. **Makes `mud add zlib` work by name.**
 3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
 
-It is deliberately small. One version per library. No version ranges, no features, no remote registry, no build instructions for libraries without a CMake build: those are milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, so the format can change then without breaking a project.
+It is deliberately small. One version per library. No version ranges, no features, no remote registry. A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, so the format can change then without breaking a project.
 
 ## Where it lives
 
@@ -72,6 +72,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `aliases` | table: string values | Further target names for a project that takes the library through `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"` |
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
+| `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 
@@ -91,7 +92,7 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
 | **Version** | `I`'s, when the source is `I`'s. Otherwise none |
-| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s. An empty array or string in `M` sets nothing |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources` and `commands` included. An empty array or string in `M` sets nothing |
 
 So:
 
@@ -155,4 +156,4 @@ In the spike this one rule mapped 30 of 31 `FetchContent` declarations across gi
 - An entry for every library in ranks 1 to 50 of `corpus/libraries.toml` that has a CMake build, and for every library the spike ran.
 - Source, tag and commit come from `corpus/libraries.toml`; `find` and `repositories` from `corpus/name-map.toml`; settings from the spike's `libs.py`. A package is named as the corpus names it.
 - An entry is accepted when the corpus runner ([testing.md](testing.md)) builds and links it on macOS and on Linux.
-- A library with no CMake build (OpenSSL, sqlite3, ffmpeg and 11 more of the top 50) has no entry. A required lookup of it is "maps to nothing", and the way round it in milestone 1 is an option of the library that asks for it.
+- A library with no CMake build (OpenSSL, sqlite3, ffmpeg and 11 more of the top 50) had no entry in milestone 1. Milestone 2 adds them with the `build` setting ([backends.md](backends.md)).

@@ -1,0 +1,22 @@
+#!/bin/sh
+# A tiny configure: writes config.mk into the current folder for the Makefile next to this script.
+set -e
+prefix=
+dep=
+for arg in "$@"; do
+  case "$arg" in
+    --prefix=*) prefix="${arg#--prefix=}" ;;
+    --with-dep=*) dep="${arg#--with-dep=}" ;;
+    *) echo "configure: unknown argument $arg" >&2; exit 2 ;;
+  esac
+done
+[ -n "$prefix" ] || { echo "configure: --prefix is required" >&2; exit 2; }
+if [ -n "$dep" ] && [ ! -f "$dep/.mud-meta.json" ]; then
+  echo "configure: $dep is not a built dependency" >&2; exit 3
+fi
+srcdir=$(cd "$(dirname "$0")" && pwd)
+{
+  echo "PREFIX = $prefix"
+  echo "SRCDIR = $srcdir"
+} > config.mk
+echo "configured for $prefix"

@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "spec/build_toml.hpp"
 #include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
 #include "util/names.hpp"
@@ -713,7 +714,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   if (!found) return dep;
   const Section& spec = *found;
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
-                   "cpp", "subdir", "find", "module-only", "aliases", "find-variables", "vendor"},
+                   "cpp", "subdir", "find", "module-only", "aliases", "find-variables", "vendor",
+                   "build", "sources", "commands"},
                   {"path", "features", "default-features"});
 
   const bool has_git = spec.has("git");
@@ -897,6 +899,15 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   dep.settings.find_variables =
       spec.text_options("find-variables", /*reject_reserved=*/false, "variable");
   dep.settings.vendor = read_vendor(spec);
+  if (auto problem = read_build_settings(spec.table, dep.settings)) {
+    ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
+  } else if (!dep.settings.build.empty()) {
+    // Complete only with `build`; otherwise the index's is laid under it and checked then.
+    if (const std::string wrong = check_build_settings(dep.settings); !wrong.empty()) {
+      ctx.fail(value.source(), parent.name_of(dep.name) + ": " + wrong,
+               "see docs/contracts/backends.md");
+    }
+  }
   return dep;
 }
 

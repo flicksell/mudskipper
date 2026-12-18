@@ -1,0 +1,167 @@
+#include "spec/build_toml.hpp"
+
+#include <initializer_list>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace mud {
+namespace {
+
+using Keys = std::initializer_list<std::string_view>;
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string_view describe(const toml::node& node) {
+  switch (node.type()) {
+    case toml::node_type::string: return "a string";
+    case toml::node_type::integer: return "an integer";
+    case toml::node_type::floating_point: return "a float";
+    case toml::node_type::boolean: return "a boolean";
+    case toml::node_type::array: return "an array";
+    case toml::node_type::table: return "a table";
+    default: return "a date or time";
+  }
+}
+
+struct Reader {
+  std::optional<TomlProblem> problem;
+
+  void fail(const toml::node& at, std::string message, std::string help = {}) {
+    if (!problem) {
+      problem = TomlProblem{std::move(message), std::move(help), at.source()};
+    }
+  }
+  void wrong(const toml::node& at, std::string_view path, std::string_view expected) {
+    fail(at, ticked(path) + " must be " + std::string(expected) + ", found " +
+                 std::string(describe(at)));
+  }
+
+  void check_keys(const toml::table& table, std::string_view path, Keys known) {
+    for (auto&& [key, value] : table) {
+      bool found = false;
+      for (const std::string_view name : known) {
+        found = found || name == key.str();
+      }
+      if (!found) {
+        fail(value, "unknown key " + ticked(std::string(path) + "." + std::string(key.str())),
+             "the keys of " + ticked(path) + " are in docs/contracts/backends.md");
+      }
+    }
+  }
+
+  std::vector<std::string> strings(const toml::table& table, std::string_view key,
+                                   std::string_view path) {
+    std::vector<std::string> out;
+    const toml::node* node = table.get(key);
+    if (node == nullptr) {
+      return out;
+    }
+    const std::string full = std::string(path) + "." + std::string(key);
+    const toml::array* array = node->as_array();
+    if (array == nullptr) {
+      wrong(*node, full, "an array of strings");
+      return out;
+    }
+    for (const toml::node& item : *array) {
+      if (const auto* text = item.as_string()) {
+        out.push_back(text->get());
+      } else {
+        wrong(item, full, "an array of strings");
+      }
+    }
+    return out;
+  }
+
+  std::vector<CommandsRecipe::Command> commands(const toml::table& table, std::string_view key) {
+    std::vector<CommandsRecipe::Command> out;
+    const toml::node* node = table.get(key);
+    if (node == nullptr) {
+      return out;
+    }
+    const std::string full = "commands." + std::string(key);
+    const toml::array* array = node->as_array();
+    if (array == nullptr) {
+      wrong(*node, full, "an array of commands, each an array of strings");
+      return out;
+    }
+    for (const toml::node& item : *array) {
+      const toml::array* words = item.as_array();
+      if (words == nullptr) {
+        wrong(item, full, "an array of commands, each an array of strings");
+        continue;
+      }
+      CommandsRecipe::Command command;
+      for (const toml::node& word : *words) {
+        if (const auto* text = word.as_string()) {
+          command.push_back(text->get());
+        } else {
+          wrong(word, full, "an array of commands, each an array of strings");
+        }
+      }
+      out.push_back(std::move(command));
+    }
+    return out;
+  }
+
+  const toml::table* table_at(const toml::table& parent, std::string_view key,
+                              std::string_view path) {
+    const toml::node* node = parent.get(key);
+    if (node == nullptr) {
+      return nullptr;
+    }
+    if (const toml::table* table = node->as_table()) {
+      return table;
+    }
+    wrong(*node, path, "a table");
+    return nullptr;
+  }
+
+  SourcesPart part(const toml::table& table, std::string_view path) {
+    return SourcesPart{strings(table, "files", path), strings(table, "defines", path),
+                       strings(table, "links", path)};
+  }
+};
+
+} // namespace
+
+std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings) {
+  Reader reader;
+  if (const toml::node* node = table.get("build")) {
+    if (const auto* text = node->as_string()) {
+      settings.build = text->get();
+    } else {
+      reader.wrong(*node, "build", "a string");
+    }
+  }
+  if (const toml::table* sources = reader.table_at(table, "sources", "sources")) {
+    reader.check_keys(*sources, "sources",
+                      {"files", "include", "headers", "defines", "links", "linux", "macos",
+                       "windows"});
+    SourcesRecipe recipe;
+    recipe.all = reader.part(*sources, "sources");
+    recipe.include = reader.strings(*sources, "include", "sources");
+    recipe.headers = reader.strings(*sources, "headers", "sources");
+    for (const std::string_view os : {"linux", "macos", "windows"}) {
+      const std::string path = "sources." + std::string(os);
+      if (const toml::table* part = reader.table_at(*sources, os, path)) {
+        reader.check_keys(*part, path, {"files", "defines", "links"});
+        recipe.platform[std::string(os)] = reader.part(*part, path);
+      }
+    }
+    settings.sources = std::move(recipe);
+  }
+  if (const toml::table* commands = reader.table_at(table, "commands", "commands")) {
+    reader.check_keys(*commands, "commands", {"tools", "deps", "configure", "build", "install"});
+    CommandsRecipe recipe;
+    recipe.tools = reader.strings(*commands, "tools", "commands");
+    recipe.deps = reader.strings(*commands, "deps", "commands");
+    recipe.configure = reader.commands(*commands, "configure");
+    recipe.build = reader.commands(*commands, "build");
+    recipe.install = reader.commands(*commands, "install");
+    settings.commands = std::move(recipe);
+  }
+  return reader.problem;
+}
+
+} // namespace mud
