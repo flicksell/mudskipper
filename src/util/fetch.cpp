@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "miniz/miniz.h"
+#include "util/fs.hpp"
 #include "util/process.hpp"
 
 namespace mud {
@@ -54,6 +55,21 @@ Error escape_error(const std::filesystem::path& archive, std::string_view entry_
                                    " would be written outside the destination");
 }
 
+// On Windows the system's own tar, in System32 since Windows 10: a GNU tar from Git or MSYS
+// that comes first on PATH reads an archive name with a drive letter as a remote host.
+std::filesystem::path tar_program() {
+#ifdef _WIN32
+  if (auto root = get_env("SystemRoot"); root && !root->empty()) {
+    const std::filesystem::path system_tar = std::filesystem::path(*root) / "System32" / "tar.exe";
+    std::error_code ignored;
+    if (std::filesystem::is_regular_file(system_tar, ignored)) {
+      return system_tar;
+    }
+  }
+#endif
+  return "tar";
+}
+
 Result<void> extract_tar(const std::filesystem::path& archive,
                          const std::filesystem::path& dest_dir) {
   std::error_code error;
@@ -66,7 +82,7 @@ Result<void> extract_tar(const std::filesystem::path& archive,
   // tar itself refuses most escaping entries, but not the same ones on every system, and some
   // it only warns about. Checking the listing first makes every such entry an error.
   Command list;
-  list.program = "tar";
+  list.program = tar_program();
   list.args = {"-tf", archive_path};
   auto listed = capture(list);
   if (!listed) {
@@ -77,15 +93,20 @@ Result<void> extract_tar(const std::filesystem::path& archive,
   }
   std::string_view names = listed->out;
   while (!names.empty()) {
-    const std::string_view name = names.substr(0, names.find('\n'));
+    std::string_view name = names.substr(0, names.find('\n'));
     names.remove_prefix(std::min(name.size() + 1, names.size()));
+#ifdef _WIN32
+    if (name.ends_with('\r')) {
+      name.remove_suffix(1);
+    }
+#endif
     if (escapes(name)) {
       return std::unexpected(escape_error(archive, name));
     }
   }
 
   Command unpack;
-  unpack.program = "tar";
+  unpack.program = list.program;
   // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
   unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
                  "-C", dest_dir.string()};
@@ -239,7 +260,7 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
   std::error_code error;
   std::error_code ignored;
   if (!fs::exists(fs::symlink_status(dest, ignored))) {
-    fs::rename(staging, dest, error);
+    rename_path(staging, dest, error);
     if (error) {
       return std::unexpected(
           unpack_error(archive, "cannot create " + dest.string() + ": " + error.message()));
@@ -260,7 +281,7 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
         unpack_error(archive, "cannot read " + staging.string() + ": " + error.message()));
   }
   for (auto name = names.begin(); name != names.end(); ++name) {
-    fs::rename(staging / *name, dest / *name, error);
+    rename_path(staging / *name, dest / *name, error);
     if (error) {
       const std::string reason = error.message();
       for (auto moved = names.begin(); moved != name; ++moved) {
@@ -301,7 +322,7 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   } else if (fetched->exit_code != 0) {
     reason = first_line(fetched->err, fetched->exit_code);
   } else {
-    std::filesystem::rename(temporary, dest, error);
+    rename_path(temporary, dest, error);
     if (!error) {
       return {};
     }

@@ -542,13 +542,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       for (const deps::Addition& addition : decision->added) {
         auto ensured = ensure(addition.package);
         if (!ensured) {
-          Error error = ensured.error();
-          if (addition.fetch_content && error.message.find("installs no CMake package") !=
+          Error failed = ensured.error();
+          if (addition.fetch_content && failed.message.find("installs no CMake package") !=
                                             std::string::npos) {
-            error.help = ticked(name) + " fetches " + ticked(addition.lookup) +
-                         " and needs its option to use the installed copy; set it in `options`";
+            failed.help = ticked(name) + " fetches " + ticked(addition.lookup) +
+                          " and needs its option to use the installed copy; set it in `options`";
           }
-          return std::unexpected(std::move(error));
+          return std::unexpected(std::move(failed));
         }
         build.deps.insert(addition.package);
       }

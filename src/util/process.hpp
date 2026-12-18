@@ -12,10 +12,16 @@
 namespace mud {
 
 struct Command {
-  std::filesystem::path program;  // absolute, or a bare name looked up on PATH
-  std::vector<std::string> args;  // passed as-is: no shell, no quoting by the caller
+  // Absolute, or a bare name looked up on PATH. On Windows a name or path without an extension
+  // is tried with .exe first.
+  std::filesystem::path program;
+  // Passed as-is: no shell, no quoting by the caller. On Windows the arguments of cmd.exe are
+  // the exception: cmd reads its command line by rules of its own, so they are joined with
+  // spaces and passed unquoted.
+  std::vector<std::string> args;
   std::filesystem::path cwd;      // empty = the current directory
   // Variables set on top of the inherited environment. An empty value unsets the variable.
+  // On Windows names match without regard to case, as Windows itself treats them.
   std::map<std::string, std::string> env;
   // When set, replaces the inherited environment completely (used for the captured MSVC
   // environment). `env` is still applied on top.

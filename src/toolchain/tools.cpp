@@ -163,7 +163,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   if (fetched) {
     // Fails when another mud installed the same tool in the meantime. Its copy passed the
     // same check, so it is used and ours is dropped.
-    fs::rename(unpacked, folder, rename_error);
+    rename_path(unpacked, folder, rename_error);
   }
   fs::remove_all(staging, ignored);
   if (!fetched) {

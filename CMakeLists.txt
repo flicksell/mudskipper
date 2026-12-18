@@ -73,6 +73,11 @@ else()
   set(MUD_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+if(WIN32)
+  # <windows.h> without the min and max macros, and without what mud never uses.
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
 # Vendored C code is compiled into mud_core, but without our warning flags.
 add_library(mud_miniz OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz/miniz.c")
 
@@ -86,12 +91,21 @@ target_compile_options(mud_core PRIVATE ${MUD_WARNINGS})
 add_executable(mud src/main.cpp)
 target_link_libraries(mud PRIVATE mud_core)
 target_compile_options(mud PRIVATE ${MUD_WARNINGS})
+if(WIN32)
+  # Makes the process code page UTF-8, so that narrow strings at the OS boundary are UTF-8.
+  target_sources(mud PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/utf8.manifest")
+endif()
 
 enable_testing()
 
 add_executable(mud_unit ${MUD_UNIT_SOURCES})
 target_link_libraries(mud_unit PRIVATE mud_core)
 target_compile_options(mud_unit PRIVATE ${MUD_WARNINGS})
+if(WIN32)
+  target_sources(mud_unit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/utf8.manifest")
+  # The tests read the environment with std::getenv.
+  target_compile_definitions(mud_unit PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 # The unit tests that run CMake use the tools this build was configured with, never PATH.
 if(CMAKE_GENERATOR MATCHES "Ninja")
   set(MUD_TEST_NINJA "${CMAKE_MAKE_PROGRAM}")

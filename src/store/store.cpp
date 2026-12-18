@@ -432,7 +432,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     }
   }
   std::error_code error;
-  fs::rename(installed, entry, error);
+  rename_path(installed, entry, error);
   if (error) {
     return failed("cannot move " + installed.string() + " to " + entry.string() + ": " +
                   error.message());

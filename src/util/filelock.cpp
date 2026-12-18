@@ -1,27 +1,28 @@
-#ifdef _WIN32
-#error "Windows support for util/filelock arrives in milestone 2"
-#endif
-
 #include "util/filelock.hpp"
 
-#include <cerrno>
 #include <string>
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#include <windows.h>
+
+#include "util/win32.hpp"
+#else
+#include <cerrno>
+
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#endif
 
 namespace mud {
 namespace {
 
-std::string error_text(int code) { return std::generic_category().message(code); }
+// What taking a lock came to.
+enum class Taken { yes, busy, failed };
 
-// Opens the lock file, creating it and its parent folders. The descriptor is close-on-exec: a
-// lock belongs to the open file, so a child that inherited the descriptor would keep the lock
-// held after this process is gone.
-Result<int> open_lock_file(const std::filesystem::path& path) {
+Result<void> create_parent(const std::filesystem::path& path) {
   if (path.has_parent_path()) {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -29,6 +30,64 @@ Result<int> open_lock_file(const std::filesystem::path& path) {
       return fail("cannot create the folder of lock file " + path.string() + ": " +
                   error.message());
     }
+  }
+  return {};
+}
+
+#ifdef _WIN32
+
+// Opens the lock file, creating it and its parent folders. The handle is not inheritable: a
+// lock belongs to the handle, so a child that inherited it would keep the lock held after this
+// process is gone.
+Result<std::intptr_t> open_lock_file(const std::filesystem::path& path) {
+  if (auto created = create_parent(path); !created) {
+    return std::unexpected(created.error());
+  }
+  const HANDLE handle =
+      CreateFileW(path.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                  FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) {
+    return fail("cannot open lock file " + path.string() + ": " +
+                win32::error_text(GetLastError()));
+  }
+  return reinterpret_cast<std::intptr_t>(handle);
+}
+
+HANDLE as_handle(std::intptr_t handle) { return reinterpret_cast<HANDLE>(handle); }
+
+// Locks the first byte. Windows drops the lock when the handle is closed or the process ends.
+Taken lock_handle(std::intptr_t handle, bool wait, std::string& reason) {
+  OVERLAPPED at = {};
+  const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
+  if (LockFileEx(as_handle(handle), flags, 0, 1, 0, &at)) {
+    return Taken::yes;
+  }
+  const DWORD code = GetLastError();
+  if (!wait && code == ERROR_LOCK_VIOLATION) {
+    return Taken::busy;
+  }
+  reason = win32::error_text(code);
+  return Taken::failed;
+}
+
+void close_handle(std::intptr_t handle) { CloseHandle(as_handle(handle)); }
+
+void unlock_handle(std::intptr_t handle) {
+  OVERLAPPED at = {};
+  UnlockFileEx(as_handle(handle), 0, 1, 0, &at);
+}
+
+#else
+
+std::string error_text(int code) { return std::generic_category().message(code); }
+
+// Opens the lock file, creating it and its parent folders. The descriptor is close-on-exec: a
+// lock belongs to the open file, so a child that inherited the descriptor would keep the lock
+// held after this process is gone.
+Result<std::intptr_t> open_lock_file(const std::filesystem::path& path) {
+  if (auto created = create_parent(path); !created) {
+    return std::unexpected(created.error());
   }
   int fd = -1;
   do {
@@ -40,15 +99,29 @@ Result<int> open_lock_file(const std::filesystem::path& path) {
   return fd;
 }
 
-// flock, started again when a signal interrupts it. Returns 0 or an errno value.
-int lock_descriptor(int fd, int operation) {
-  while (flock(fd, operation) != 0) {
-    if (errno != EINTR) {
-      return errno;
+// flock, started again when a signal interrupts it.
+Taken lock_handle(std::intptr_t handle, bool wait, std::string& reason) {
+  const int operation = wait ? LOCK_EX : LOCK_EX | LOCK_NB;
+  while (flock(static_cast<int>(handle), operation) != 0) {
+    if (errno == EINTR) {
+      continue;
     }
+    if (!wait && errno == EWOULDBLOCK) {
+      return Taken::busy;
+    }
+    reason = error_text(errno);
+    return Taken::failed;
   }
-  return 0;
+  return Taken::yes;
 }
+
+void close_handle(std::intptr_t handle) { close(static_cast<int>(handle)); }
+
+// Unlocked explicitly: closing alone would leave the lock held for as long as a child that was
+// forked and has not yet called exec still has its copy of the descriptor.
+void unlock_handle(std::intptr_t handle) { flock(static_cast<int>(handle), LOCK_UN); }
+
+#endif
 
 } // namespace
 
@@ -64,36 +137,35 @@ FileLock& FileLock::operator=(FileLock&& other) noexcept {
 
 FileLock::~FileLock() { release(); }
 
-bool FileLock::held() const { return handle_ >= 0; }
+bool FileLock::held() const { return handle_ != -1; }
 
 void FileLock::release() {
-  if (handle_ < 0) {
+  if (handle_ == -1) {
     return;
   }
-  const int fd = static_cast<int>(handle_);
-  // Unlocked explicitly: closing alone would leave the lock held for as long as a child that
-  // was forked and has not yet called exec still has its copy of the descriptor.
-  flock(fd, LOCK_UN);
-  close(fd);
+  unlock_handle(handle_);
+  close_handle(handle_);
   handle_ = -1;
 }
 
 Result<std::optional<FileLock>> try_lock_file(const std::filesystem::path& path) {
-  const Result<int> fd = open_lock_file(path);
-  if (!fd) {
-    return std::unexpected(fd.error());
+  const Result<std::intptr_t> handle = open_lock_file(path);
+  if (!handle) {
+    return std::unexpected(handle.error());
   }
-  const int error = lock_descriptor(*fd, LOCK_EX | LOCK_NB);
-  if (error == EWOULDBLOCK) {
-    close(*fd);
+  std::string reason;
+  switch (lock_handle(*handle, false, reason)) {
+  case Taken::yes:
+    break;
+  case Taken::busy:
+    close_handle(*handle);
     return std::nullopt;
-  }
-  if (error != 0) {
-    close(*fd);
-    return fail("cannot lock " + path.string() + ": " + error_text(error));
+  case Taken::failed:
+    close_handle(*handle);
+    return fail("cannot lock " + path.string() + ": " + reason);
   }
   FileLock lock;
-  lock.handle_ = *fd;
+  lock.handle_ = *handle;
   return lock;
 }
 
@@ -113,17 +185,22 @@ Result<FileLock> lock_file(const std::filesystem::path& path,
     }
     waited = true;
 
-    // Sleep until the holder lets go, on a descriptor of our own, then try again. Only
+    // Sleep until the holder lets go, on a handle of our own, then try again. Only
     // try_lock_file can make a FileLock, so the lock taken here cannot be kept: it is given
     // up, and another waiter may win the next attempt, which sends this one round again.
-    const Result<int> fd = open_lock_file(path);
-    if (!fd) {
-      return std::unexpected(fd.error());
+    const Result<std::intptr_t> handle = open_lock_file(path);
+    if (!handle) {
+      return std::unexpected(handle.error());
     }
-    const int error = lock_descriptor(*fd, LOCK_EX);
-    close(*fd);
-    if (error != 0) {
-      return fail("cannot lock " + path.string() + ": " + error_text(error));
+    std::string reason;
+    const Taken result = lock_handle(*handle, true, reason);
+    if (result == Taken::yes) {
+      // Explicitly: Windows may take a moment to drop the lock of a handle that is only closed.
+      unlock_handle(*handle);
+    }
+    close_handle(*handle);
+    if (result != Taken::yes) {
+      return fail("cannot lock " + path.string() + ": " + reason);
     }
   }
 }

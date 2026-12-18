@@ -793,7 +793,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     ready_root = std::move(*fetched);
   }
 
-  fs::rename(ready_root, dest, error);
+  rename_path(ready_root, dest, error);
   if (error) {
     return fail("cannot fetch " + pin.url + ": cannot move source into " + dest.string() + ": " +
                 error.message());
