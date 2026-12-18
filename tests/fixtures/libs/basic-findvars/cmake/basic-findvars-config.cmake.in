@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+if(NOT BASIC_FV_ENABLE OR NOT BASIC_FV_NAME STREQUAL "ready" OR NOT BASIC_FV_COUNT EQUAL 3)
+  message(FATAL_ERROR "BASIC_FV_VARS_MISSING")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/basic-findvars-targets.cmake")
+check_required_components(basic-findvars)

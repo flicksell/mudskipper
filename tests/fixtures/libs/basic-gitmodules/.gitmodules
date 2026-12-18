@@ -1,0 +1,3 @@
+[submodule "third_party/sub"]
+	path = third_party/sub
+	url = https://example.com/sub.git
