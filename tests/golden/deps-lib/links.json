@@ -6,5 +6,8 @@
     {"name": "Catch2", "module_mode": false}
   ],
   "targets": ["PNG::PNG", "fmt::fmt", "ZLIB::ZLIB"],
-  "dev_targets": ["Catch2::Catch2"]
+  "dev_targets": ["Catch2::Catch2"],
+  "interface_links": {
+    "PNG::PNG": ["ZLIB::ZLIB"]
+  }
 }

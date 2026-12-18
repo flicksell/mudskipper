@@ -821,6 +821,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Path to registry/ folder (default: $MUD_REGISTRY or <repo>/registry).",
     )
     parser.add_argument(
+        "--embedded-index",
+        action="store_true",
+        help="Use the index compiled into the mud binary instead of exporting MUD_REGISTRY.",
+    )
+    parser.add_argument(
         "--keep-tmp",
         action="store_true",
         help="Keep the temporary workspace after the run finishes.",
@@ -895,13 +900,20 @@ def main(argv: list[str] | None = None) -> int:
             raise RunnerError("--jobs must be 1 or more")
         if args.timeout < 0:
             raise RunnerError("--timeout must be 0 or more")
+        if args.embedded_index and args.registry is not None:
+            raise RunnerError("--embedded-index cannot be combined with --registry")
+        if args.embedded_index and args.bare:
+            raise RunnerError("--embedded-index cannot be combined with --bare")
 
         mud_bin = resolve_mud_binary(args.mud, args.dry_run)
         all_libs = load_corpus(args.corpus)
         selected = select_libraries(all_libs, args.top, args.only)
         consumers_data = load_consumers(args.consumers)
         consumers_dir = args.consumers.parent / "consumers"
-        registry_dir = resolve_registry_dir(args.registry)
+        if args.embedded_index:
+            registry_dir = DEFAULT_REGISTRY.resolve() if DEFAULT_REGISTRY.is_dir() else None
+        else:
+            registry_dir = resolve_registry_dir(args.registry)
         index_packages = load_registry_index(registry_dir)
 
         if args.out is not None:
@@ -938,7 +950,9 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stderr.write(
                     f"[dry-run] prepared bare registry ({stripped_count} entries) at {bare_registry_dir}\n"
                 )
-        elif args.registry is not None and registry_dir is not None:
+        elif args.embedded_index:
+            mud_env.pop("MUD_REGISTRY", None)
+        elif registry_dir is not None:
             mud_env["MUD_REGISTRY"] = str(registry_dir)
 
         if args.dry_run:
@@ -946,6 +960,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"[dry-run] MUD_HOME={mud_home}\n")
             if "MUD_REGISTRY" in mud_env:
                 sys.stderr.write(f"[dry-run] MUD_REGISTRY={mud_env['MUD_REGISTRY']}\n")
+            elif args.embedded_index:
+                sys.stderr.write("[dry-run] MUD_REGISTRY=<unset: embedded index>\n")
 
         store_dir = mud_home / "store"
         build_dir = mud_home / "build"

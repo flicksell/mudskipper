@@ -119,24 +119,24 @@ TEST_CASE("write_file_if_changed leaves an unchanged file untouched") {
 TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
   {
     test::ScopedEnv mud_home("MUD_HOME", "/somewhere/custom");
-    test::ScopedEnv home("HOME", "/home/someone");
+    test::ScopedEnv home("HOME", "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
     CHECK(*dir == fs::path("/somewhere/custom"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", "/home/someone");
+    test::ScopedEnv home("HOME", "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == fs::path("/home/someone/.mud"));
+    CHECK(*dir == fs::path("/somewhere/someone/.mud"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", ""); // set but empty counts as not set
-    test::ScopedEnv home("HOME", "/home/someone");
+    test::ScopedEnv home("HOME", "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == fs::path("/home/someone/.mud"));
+    CHECK(*dir == fs::path("/somewhere/someone/.mud"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
@@ -189,10 +189,44 @@ TEST_CASE("home_dir returns a clean normalised absolute path") {
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", "/home/someone/sub/..");
+    test::ScopedEnv home("HOME", "/somewhere/someone/sub/..");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    check_clean(*dir, fs::path("/home/someone/.mud"));
+    check_clean(*dir, fs::path("/somewhere/someone/.mud"));
+  }
+}
+
+TEST_CASE("home_dir resolves symbolic links, including when the folder does not exist yet") {
+  test::TempDir temp;
+  const fs::path real = temp.path / "real" / "nested";
+  fs::create_directories(real);
+  const fs::path link = temp.path / "link";
+  fs::create_symlink(real, link);
+
+  {
+    test::ScopedEnv mud_home("MUD_HOME", link.string());
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == real);
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", (link / "not-yet" / "mud-home").string() + "/");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == real / "not-yet" / "mud-home");
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", (link / ".." / "sibling").string());
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == temp.path / "real" / "sibling");
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
+    test::ScopedEnv home("HOME", link.string());
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == real / ".mud");
   }
 }
 

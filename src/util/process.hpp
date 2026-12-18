@@ -23,6 +23,9 @@ struct Command {
   // run() only: the child's stdout is sent to the parent's stderr. Used for build tools, so
   // that mud's own stdout carries nothing but the user's program.
   bool stdout_to_stderr = false;
+  // capture() only: copy the child's stdout and stderr to the parent's stderr as they arrive,
+  // while still capturing them separately in Captured.
+  bool tee_to_stderr = false;
 };
 
 struct Captured {

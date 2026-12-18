@@ -5,6 +5,7 @@
 #include "util/process.hpp"
 
 #include <cerrno>
+#include <cstdio>
 #include <system_error>
 #include <utility>
 
@@ -102,6 +103,32 @@ bool open_pipe(int (&ends)[2]) {
 bool move_fd(int from, int to) {
   while (dup2(from, to) < 0) {
     if (errno != EINTR) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Writes all `size` bytes to `fd`, retrying short writes, signals and non-blocking backpressure.
+// Returns false if the descriptor cannot be written (for example, closed or broken pipe).
+bool write_all(int fd, const char* data, std::size_t size) {
+  while (size > 0) {
+    const ssize_t written = write(fd, data, size);
+    if (written > 0) {
+      data += written;
+      size -= static_cast<std::size_t>(written);
+    } else if (written < 0 && errno == EINTR) {
+      continue;
+#if EAGAIN != EWOULDBLOCK
+    } else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+#else
+    } else if (written < 0 && errno == EAGAIN) {
+#endif
+      pollfd target = {fd, POLLOUT, 0};
+      if (poll(&target, 1, -1) < 0 && errno != EINTR) {
+        return false;
+      }
+    } else {
       return false;
     }
   }
@@ -259,6 +286,10 @@ Result<Captured> capture(const Command& command) {
   // Both pipes are drained together: a child that fills one while we wait on the other would
   // otherwise block for ever.
   Captured captured;
+  if (command.tee_to_stderr) {
+    std::fflush(stderr);
+  }
+  bool tee = command.tee_to_stderr;
   pollfd streams[2] = {{out_pipe[0], POLLIN, 0}, {err_pipe[0], POLLIN, 0}};
   std::string* const sinks[2] = {&captured.out, &captured.err};
   int open_streams = 2;
@@ -277,6 +308,9 @@ Result<Captured> capture(const Command& command) {
       const ssize_t count = read(streams[i].fd, buffer, sizeof buffer);
       if (count > 0) {
         sinks[i]->append(buffer, static_cast<std::size_t>(count));
+        if (tee && !write_all(STDERR_FILENO, buffer, static_cast<std::size_t>(count))) {
+          tee = false;
+        }
       } else if (count == 0 || errno != EINTR) {
         close(streams[i].fd);
         streams[i].fd = -1; // poll ignores negative descriptors

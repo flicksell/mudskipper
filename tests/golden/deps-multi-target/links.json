@@ -1,5 +1,9 @@
 {
   "finds": [{"name": "absl", "module_mode": false}],
   "targets": ["absl::strings", "absl::base"],
-  "dev_targets": []
+  "dev_targets": [],
+  "interface_links": {
+    "absl::strings": ["absl::base"],
+    "absl::base": ["absl::strings"]
+  }
 }
