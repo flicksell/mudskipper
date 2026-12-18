@@ -23,16 +23,32 @@ One CLI that gives C++ the day-to-day experience of cargo by **driving CMake, no
 - A registry server. A git repository of recipes is enough.
 - Being a skin over vcpkg or Conan. Neither is used at build time.
 
-### Prior art to check before building
+### Prior art
 
-Several cargo-style front ends over CMake appeared or grew in 2026. None has been evaluated yet, and one of them may already do part of this.
+Checked on 2026-12-18 by reading each project's source, not only its README. Nothing found combines the three things this plan rests on: its own dependency engine, libraries working from a git URL through interception, and wrapping an existing CMake project with targets in both places.
 
-- **c3pg**: CMake plus Conan.
-- **cpx**: CMake through vcpkg, plus Bazel and Meson.
-- **Leaf**: CMake with its own registry.
-- **xmake**, **Cabin**: their own build systems, not CMake.
+| Tool | What it is | Dependencies | State |
+|---|---|---|---|
+| **cxpm** | Rust CLI with its own Ninja generator; CMake for dependencies and as an optional backend | Own engine, 135 TOML recipes, git URLs with no recipe | Created 2026-12-06, one author, no MSVC support |
+| **c3pg** | Generates CMake from TOML | Conan only | One author, last commit February 2026 |
+| **cpx** | Command wrapper and scaffolder; no manifest | vcpkg only | One author, dormant since January 2026 |
+| **Leaf** | Scaffolder over CMake | Conan only | One author, last release May 2026 |
+| **xmake** | Its own build system | Own engine, about 2,050 recipes; every library needs one | Mature |
 
-From their descriptions, the first two delegate dependencies to Conan or vcpkg. What this plan does that those descriptions do not mention: building dependencies with its own engine, working from a git URL with no recipe, and wrapping an existing CMake project unchanged. Confirming that is a half-day task before M0.
+**cxpm is the closest.** It covers the same user-facing ground. The differences, from its source:
+
+- It does not discover a git library's own dependencies. A plain CMake library is treated as having none, so its lookups fail or find a system copy. Its history records one such leak.
+- It has no toolchain file and no search restrictions. Its store key leaves out compiler flags and the CMake version.
+- A project is either its own TOML or CMake, never both.
+- It does not support MSVC, and has no OpenSSL, ffmpeg, ICU or Qt.
+
+**Dependency providers are in real use**, which is evidence the mechanism works: cmake-conan, tipi, ROCm's TheRock and others set one. All of them serve dependencies that were declared by hand. None uses a provider to discover an unknown library's dependencies.
+
+Ideas taken from these tools:
+
+- From cxpm: per-platform `unsupported = "<reason>"` and `without` in recipes, so one lockfile serves every OS; and a recipe check that builds a consumer program per recipe per toolchain.
+- From Leaf: a `doctor` command that reports what is missing on the machine.
+- From c3pg: one-flag sanitizers.
 
 ## What the user sees
 
@@ -83,7 +99,7 @@ project/
 ~/.cx/
   tools/                   pinned CMake and Ninja, downloaded by cx
   src/                     downloaded dependency sources
-  store/                   built dependencies, one folder per name + version + build key
+  store/                   built dependencies, one folder per name + build key
   registry/                local clone of the recipe registry
 ```
 
@@ -106,11 +122,11 @@ Five parts. Each one is small; the difficulty is in how they behave against real
 
 For each dependency, in dependency order:
 
-1. Fetch the source into `~/.cx/src/`. The lockfile records the commit and a hash of the extracted files, not of the archive, because hosts regenerate archives.
+1. Fetch the source into `~/.cx/src/`. A git source is pinned in the lockfile by its full commit; a plain URL by the SHA-256 of its archive.
 2. Configure it with our toolchain file, with `CMAKE_PREFIX_PATH` set to the prefixes of its own dependencies. The install prefix is the final store path.
-3. Build, install into a temporary folder beside the store entry (`cmake --install --prefix`), then rename it into place at `~/.cx/store/<name>-<version>-<build key>/`.
+3. Build, install into a temporary folder beside the store entry (`cmake --install --prefix`), then rename it into place at `~/.cx/store/<name>-<build key>/`.
 4. Discover what it exports (see "Target discovery").
-5. Record version, hash and targets in `cx.lock`.
+5. Record the version and pinned source in `cx.lock`, and the exported targets in the store entry's own metadata. Targets vary by platform and options; the lockfile must be the same on every machine.
 
 **Fetching.** Tags on GitHub and GitLab are downloaded as tarballs with `curl` and `tar`, which ship with Windows 10+, macOS and Linux. `git` does not ship with Windows, so for raw git URLs and for libraries with submodules `cx` downloads MinGit into `~/.cx/tools/` there and uses the system `git` elsewhere.
 
@@ -234,7 +250,7 @@ There is no vcpkg fallback. vcpkg resolves its own dependencies, so mixing its p
 
 ## Implementation
 
-- Written in C++20, bootstrapped with plain CMake, then self-hosted on `cx` at milestone 2. The tool's own dependencies become its first real test.
+- Written in C++23 (for `std::expected`; nothing else from C++23), bootstrapped with plain CMake, then self-hosted on `cx` at milestone 2. The tool's own dependencies become its first real test.
 - CMake and not Bazel for the bootstrap. Everyone working on `cx` has to know CMake deeply anyway, and self-hosting is then just wrapped mode on our own `CMakeLists.txt`. Bazel would add a second system we throw away.
 - Shells out to `curl`, `tar` and `git` at first (see "Fetching" for Windows).
 - The `cx` binary itself links statically: musl on Linux, the static runtime on Windows, system libraries only on macOS.
@@ -262,7 +278,7 @@ A change merges only when layers 1 and 2 are green on all five compilers.
 
 Agents work in parallel on separate worktrees. That only works if the seams are fixed first.
 
-**Step 1, serial, about half a day.** One agent freezes the contracts: manifest schema, lockfile schema, recipe schema, build key definition, store layout, the conventions of generated CMake, and the test harness. Nothing else starts until these are written down.
+**Step 1, serial, about half a day.** One agent freezes the contracts in `docs/contracts/`. Each contract is frozen just before the milestone that builds on it, so that one milestone's results can shape the next: manifest, generated CMake, toolchain, CLI and testing for M0; store, lockfile and interception for M1; recipes for M3. No workstream starts until its contracts are frozen.
 
 **Step 2, parallel.** One workstream per part, each owning its own directory:
 
@@ -316,4 +332,4 @@ The first review settled the earlier questions, and the answers are folded into 
 
 1. **How many popular libraries really work with no recipe?** The whole no-recipe promise rests on interception. M1 measures it on the first 50 libraries, before any recipes are written. If fewer than about half work, recipes become the main path and the registry has to grow faster.
 2. **Is the leak check enough on Linux?** It catches stray libraries after the fact. If it fires often, Linux dependency builds need a stricter setup, such as a sysroot.
-3. **Do the 2026 tools listed under prior art already cover this?** Checked before M0.
+3. **Does cxpm close the gap?** It is two weeks old and moving fast. Re-read its source at each milestone.

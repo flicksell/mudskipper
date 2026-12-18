@@ -1,0 +1,23 @@
+// Status output. Everything cx prints about itself goes to stderr; see docs/contracts/cli.md.
+#pragma once
+#include <string_view>
+
+#include "util/result.hpp"
+
+namespace cx {
+
+enum class Verbosity { quiet, normal, verbose };
+
+void set_verbosity(Verbosity verbosity);
+Verbosity verbosity();
+
+// "   Compiling game v0.1.0": verb right-aligned to 12 columns. Hidden when quiet.
+void status(std::string_view verb, std::string_view text);
+
+// Shown only with --verbose.
+void detail(std::string_view text);
+
+// "error: <message>" and, when present, "  help: <help>". Always shown.
+void print_error(const Error& error);
+
+} // namespace cx

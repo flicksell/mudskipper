@@ -1,0 +1,44 @@
+// The only way any module starts a child process.
+#pragma once
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "util/result.hpp"
+
+namespace cx {
+
+struct Command {
+  std::filesystem::path program;  // absolute, or a bare name looked up on PATH
+  std::vector<std::string> args;  // passed as-is: no shell, no quoting by the caller
+  std::filesystem::path cwd;      // empty = the current directory
+  // Variables set on top of the inherited environment. An empty value unsets the variable.
+  std::map<std::string, std::string> env;
+  // When set, replaces the inherited environment completely (used for the captured MSVC
+  // environment). `env` is still applied on top.
+  std::optional<std::map<std::string, std::string>> base_env;
+};
+
+struct Captured {
+  int exit_code = 0;
+  std::string out;
+  std::string err;
+};
+
+// Runs with the parent's stdin, stdout and stderr. Returns the exit code.
+// Fails only when the process could not be started.
+Result<int> run(const Command& command);
+
+// Runs with stdout and stderr captured and stdin closed.
+Result<Captured> capture(const Command& command);
+
+// Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path.
+std::optional<std::filesystem::path> find_program(std::string_view name);
+
+// The command as one line, quoted for display in --verbose output. Never executed.
+std::string display(const Command& command);
+
+} // namespace cx

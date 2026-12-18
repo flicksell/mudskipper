@@ -1,0 +1,70 @@
+// Compiler detection, the build profile, the toolchain file, and managed CMake and Ninja.
+// Rules: docs/contracts/toolchain.md.
+#pragma once
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "util/result.hpp"
+
+namespace cx {
+
+enum class Os { macos, linux, windows };
+enum class Arch { arm64, x86_64 };
+enum class ProfileName { dev, release };
+
+std::string_view to_string(Os os);
+std::string_view to_string(Arch arch);
+std::string_view to_string(ProfileName name); // "dev" | "release"
+
+struct Compiler {
+  std::filesystem::path cc;  // absolute
+  std::filesystem::path cxx; // absolute
+  std::string id;            // "AppleClang" | "Clang" | "GNU" | "MSVC"
+  std::string version;       // "21.0.0"
+  std::string frontend;      // "gnu" | "msvc"
+  std::string stdlib;        // "libc++" | "libstdc++" | "msvc"
+};
+
+struct Tools {
+  std::filesystem::path cmake;
+  std::filesystem::path ninja;
+  std::string cmake_version; // as reported by the executable
+};
+
+struct Profile {
+  Os os = Os::linux;
+  Arch arch = Arch::x86_64;
+  Compiler compiler;
+  int cpp = 20;
+  std::string build_type; // "Debug" | "Release" | "RelWithDebInfo"
+  std::string link = "static";
+  std::vector<std::string> sanitizers; // sorted
+  bool libstdcxx_debug = false;
+  std::optional<std::string> msvc_runtime;            // Windows only
+  std::optional<std::string> macos_deployment_target; // macOS only
+  std::optional<std::string> windows_sdk;             // Windows only
+  std::string cmake_version;
+};
+
+// Returns CMake and Ninja, downloading the pinned versions on first use unless
+// CX_CMAKE / CX_NINJA point at existing executables.
+Result<Tools> ensure_tools();
+
+// Errors carry the platform's install command as `help`.
+Result<Compiler> detect_compiler();
+
+// `for_dependency` selects the dependency column of the build-type table.
+Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
+                     bool for_dependency);
+
+// Canonical JSON (sorted keys, no whitespace) and its SHA-256.
+std::string profile_json(const Profile& profile);
+std::string profile_key(const Profile& profile);
+
+// The text of the toolchain file. Pure.
+std::string toolchain_file(const Profile& profile);
+
+} // namespace cx
