@@ -10,17 +10,18 @@ def manifest(name="demo", rest="", cpp=20):
     return f'[package]\nname = "{name}"\nversion = "0.1.0"\ncpp = {cpp}\n{rest}'
 
 
-def index_toml(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None):
-    lines = [f'name = "{name}"', f'version = "{version}"']
+def index_entry(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None):
+    """The keys of an index file, as MudTestCase.registry takes them."""
+    entry = {"name": name, "version": version}
     if git is not None:
-        lines.append(f'git = "{git}"')
+        entry["git"] = git
         if tag is not None:
-            lines.append(f'tag = "{tag}"')
-        lines.append(f'rev = "{rev}"')
+            entry["tag"] = tag
+        entry["rev"] = rev
     if url is not None:
-        lines.append(f'url = "{url}"')
-        lines.append(f'sha256 = "{sha256}"')
-    return "\n".join(lines) + "\n"
+        entry["url"] = url
+        entry["sha256"] = sha256
+    return entry
 
 
 def lockfile_text(packages):
@@ -216,8 +217,8 @@ class DependencySourcesTest(MudTestCase):
         arch_url, sha = self.lib_archive("basic-dev")
         self.registry(
             {
-                "basic-leaf": index_toml("basic-leaf", "1.2.3", git=git_url, tag="v1", rev=rev),
-                "basic-dev": index_toml("basic-dev", "2.0.0", url=arch_url, sha256=sha),
+                "basic-leaf": index_entry("basic-leaf", "1.2.3", git=git_url, tag="v1", rev=rev),
+                "basic-dev": index_entry("basic-dev", "2.0.0", url=arch_url, sha256=sha),
             }
         )
 
@@ -270,8 +271,8 @@ class TransitiveAndLockfileTest(MudTestCase):
         mid_url, mid_rev = self.lib_repo("basic-mid", tag="v1", branch="main")
         self.registry(
             {
-                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
-                "basic-mid": index_toml("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
+                "basic-leaf": index_entry("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
+                "basic-mid": index_entry("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
             }
         )
         proj = self.make_project(
@@ -322,8 +323,8 @@ class TransitiveAndLockfileTest(MudTestCase):
         mid_url, mid_rev = self.lib_repo("basic-mid", tag="v1", branch="main")
         self.registry(
             {
-                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
-                "basic-mid": index_toml("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
+                "basic-leaf": index_entry("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
+                "basic-mid": index_entry("basic-mid", "1.0.0", git=mid_url, tag="v1", rev=mid_rev),
             }
         )
         proj = self.make_project(

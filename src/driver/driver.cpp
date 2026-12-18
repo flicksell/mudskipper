@@ -481,7 +481,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   return write_state(state_path, state);
 }
 
-// Whether every store entry the last build of `profile` used is still there.
+// Whether every store entry the last build of `profile` used is still there. An entry exists
+// only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
   const auto recorded = state.prefixes.find(profile);
   if (recorded == state.prefixes.end()) {
@@ -489,7 +490,9 @@ bool prefixes_exist(const State& state, const std::string& profile) {
   }
   std::error_code error;
   return std::all_of(recorded->second.begin(), recorded->second.end(),
-                     [&](const std::string& prefix) { return fs::is_directory(prefix, error); });
+                     [&](const std::string& prefix) {
+                       return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
+                     });
 }
 
 Result<BuildResult> build_package(const BuildOptions& options, Package package,

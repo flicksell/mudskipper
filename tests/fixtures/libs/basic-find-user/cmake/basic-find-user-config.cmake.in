@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(custompkg)
+include("${CMAKE_CURRENT_LIST_DIR}/basic-find-user-targets.cmake")
+check_required_components(basic-find-user)
