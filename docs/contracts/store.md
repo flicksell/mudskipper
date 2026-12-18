@@ -4,7 +4,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 
 ## Location
 
-`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set. Below it is called `<home>`.
+`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set. The path is turned into an absolute path with symbolic links resolved (`weakly_canonical`) and trailing slashes stripped, so paths recorded by CMake match `<home>` even when a parent folder (such as `/var` on macOS) is a symbolic link. Below it is called `<home>`.
 
 ## Layout
 
@@ -47,7 +47,7 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
 2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Submodules are not fetched. The `.git` folder is removed.
-   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it. When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
+   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry is checked against path traversal (and zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 
 Rules that follow:
@@ -135,7 +135,7 @@ Why it is done this way:
 
 ### Output
 
-CMake's and the build tool's output for a dependency goes to `build/<name>-<key16>.log`. It is shown on the terminal only with `-v`, or, for the step that failed, when a step fails ([cli.md](cli.md)).
+CMake's and the build tool's output for a dependency goes to `build/<name>-<key16>.log`. With `-v`, it is also streamed to stderr as it arrives; otherwise it is shown on the terminal only for the step that failed ([cli.md](cli.md)).
 
 ## Entry metadata: `.mud-meta.json`
 
@@ -157,19 +157,34 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
       ]
     }
   ],
-  "broken_configs": [],
+  "broken_configs": [
+    {
+      "find": "BrokenPkg",
+      "error": "target BrokenPkg::lib has the include folder /no/such/dir, which does not exist",
+      "targets": [
+        { "name": "BrokenPkg::lib", "type": "STATIC_LIBRARY" }
+      ]
+    }
+  ],
   "default_targets": ["PNG::PNG"],
   "optional_not_found": ["BZip2"],
   "vendored": [],
   "tools_used": [{ "entry": "AWK", "path": "/usr/bin/awk" }],
   "system_paths": [],
-  "pkgconfig_dirs": ["lib/pkgconfig"]
+  "pkgconfig_dirs": ["lib/pkgconfig"],
+  "generated": {
+    "find": "brotli",
+    "from": "pkg-config",
+    "files": ["lib/pkgconfig/libbrotlicommon.pc", "lib/pkgconfig/libbrotlidec.pc"]
+  }
 }
 ```
 
 - `version` is the index's version, or empty.
 - `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`.
+- `broken_configs`: config packages that failed to load, or packages whose targets are unusable. Each object has `find` and `error`; when the package loaded but had an unusable target, it also holds `targets` (omitted when empty).
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
+- `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
 - `source` names the source folder: `src/<name>-<source id>/`. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
 - All paths inside the prefix are relative, with `/`. The entry itself cannot be moved: its own files hold its absolute path.
 

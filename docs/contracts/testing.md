@@ -24,6 +24,8 @@ ctest --test-dir build --output-on-failure
 
 CTest runs two tests: `unit` (the `mud_unit` binary) and `e2e` (`python3 tests/e2e/run.py --mud <path to mud>`).
 
+`tests/e2e/run.py` accepts `-j <n>` / `--jobs <n>` (default `1`; `0` uses the machine's CPU count) to run `test_*.py` modules in parallel subprocesses, scheduling larger files first; it also accepts `--file <name>` and `-k <pattern>`. CI runs the end-to-end suite with `--jobs 0` (and still runs it if unit tests fail).
+
 Both need `git` on the machine from milestone 1 on, as `mud` itself does for a git dependency.
 
 ## Unit tests that run CMake
@@ -114,25 +116,34 @@ Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`
 `tests/corpus/run.py` measures the promise the plan rests on: how many of the most-used libraries work. **Its count for ranks 1 to 50 of `corpus/libraries.toml` is milestone 1's exit measurement.** It is not part of `ctest` and does not gate a merge.
 
 ```
-python3 tests/corpus/run.py --mud build/mud [--top 50] [--only zlib,fmt] [--bare] [--out <folder>]
+python3 tests/corpus/run.py --mud build/mud [--top 50] [--only zlib,fmt] [--bare] [--shard I/N] [--embedded-index] [--out <folder>]
+python3 tests/corpus/run.py --merge <path>... --out <folder>
 ```
 
 For each library, in rank order:
 
-1. Make a project in a temporary folder with that one dependency and the consumer program `tests/corpus/consumers/<name>.c` or `.cpp`: a few lines that include a header and call a function, exiting 0.
+1. Make a project in a temporary folder with that one dependency and its consumer program (`tests/corpus/consumers/<name>.cpp` or `.c`, else generated from `[consumers.<name>]` in `tests/corpus/consumers.toml`): a few lines that include a header and call a function, exiting 0.
 2. The dependency is written by name when the index has the library; otherwise as `{ git = <repository>, rev = <commit> }` from the corpus.
-3. Run `mud build`, then `mud run`. **The library works when both exit 0.**
+3. Run `mud build`, then `mud run` (retrying transient network errors up to three times on `add` and `build`). **The library works when both exit 0.**
 4. Record, from the project's `mud.lock` and the store: the other packages it pulled in, the `tools_used` and `system_paths` of every entry built, and any shared library the program is linked to outside the platform (`otool -L`, `ldd`).
 
 - One `MUD_HOME` per run, in a temporary folder, shared by all libraries of the run so that common dependencies build once. Never the user's.
+- By default the runner exports `MUD_REGISTRY` pointing at `--registry`, else the caller's `MUD_REGISTRY`, else the repository's `registry/` folder, so index edits take effect without rebuilding `mud`. Pass `--embedded-index` to unset `MUD_REGISTRY` and test the index compiled into the binary (cannot be combined with `--registry` or `--bare`).
+- `--shard I/N` runs 1-based shard `I` of `N` over the selected libraries (round-robin: index `% N == I - 1`). `--merge` combines shard `results.json` files (and any shard `logs/` folders) into one `results.json`, `results.md` and `logs/` under `--out`.
 - `--bare` measures the no-recipe case as the spike did: `MUD_REGISTRY` points at a copy of `registry/` in which every entry keeps only `name`, `version`, its source, `find` and `repositories`, and the library under test is written as a git dependency with no settings.
 - A library with no CMake build, or with no consumer program yet, is not attempted and is reported as such; it counts as not working.
-- Output: `results.json` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
+- Output: `results.json` and `results.md` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
 - Exit code 0 when the run finished, whatever the count. 1 when the runner itself could not run.
 
-Before milestone 1 is called done the runner is run with and without `--bare`, on macOS and on Linux, and the tables go into `docs/notes/m1-corpus.md`. On Linux it is run twice more for the leak question of [interception.md](interception.md): on a minimal machine and on one with the development packages of the corpus libraries installed. The two `results.json` files must agree on what worked and on every `system_paths` list; each difference is a leak the checks did not catch.
+The manual Linux corpus workflow (`.github/workflows/corpus.yml`) plans up to 6 shards and runs them in `ubuntu:24.04` containers across three machine kinds:
 
-The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
+- `minimal` (`ubuntu-24.04`, x86-64): build toolchain and allowlisted platform development packages only;
+- `loaded` (`ubuntu-24.04`, x86-64): the same, plus the distribution `-dev` packages of the corpus libraries installed in `/usr`;
+- `minimal-arm` (`ubuntu-24.04-arm`, arm64): the minimal package set on arm64.
+
+Its `compare` job downloads and merges each machine kind's shards (`tests/corpus/run.py --merge`), uploads the merged artifacts (`corpus-minimal`, `corpus-loaded`, `corpus-minimal-arm`), and runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
+
+Before milestone 1 was called done, results were recorded in `docs/notes/m1-corpus-*.md`. The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
 
 ## Rules
 
@@ -148,5 +159,5 @@ A change merges into the integration branch when the bootstrap build has no warn
 
 | Milestone | Matrix |
 |---|---|
-| M0, M1 | macOS (Apple Clang), Linux (GCC), Linux (Clang) |
+| M0, M1 | macOS arm64 and Intel (Apple Clang), Linux x86-64 (GCC, Clang), Linux arm64 (GCC) |
 | M2 onward | plus Windows (MSVC), Windows (clang-cl) |

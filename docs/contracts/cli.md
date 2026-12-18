@@ -82,7 +82,7 @@ When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry 
 
 - **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin, and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
 - **`-j`** applies to each dependency's build as well. Dependencies are built one after another.
-- **Output.** CMake's and the compiler's output for a dependency is written to a log file and not shown. With `-v` it is shown as it happens. When a step fails, that step's output is printed to stderr, and the error's help names the log file.
+- **Output.** CMake's and the compiler's output for a dependency is written to a log file and not shown. With `-v` it is streamed to stderr as it arrives and also written to its log file. When a step fails, that step's output is printed to stderr (unless `-v` already showed it), and the error's help names the log file.
 - **Two `mud` processes** never build the same thing twice and never work in the same project folder at once: the second waits, prints one `Waiting` line, and carries on when the first is done ([store.md](store.md), "Locks").
 
 ### `mud add`
@@ -203,7 +203,10 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |
-| It installs no CMake package | `installs no CMake package` | | 1 |
+| A required allowlisted system package is missing | `a system package that is not installed` | The distribution's install command, or switch the feature off | 1 |
+| It installs no CMake package (and no `.pc` file, headers alone, or headers plus one static library to generate one from) | `installs no CMake package`, or `defines no target` | What headers and static libraries it installed, and what `mud` generates a package from | 1 |
+| Every installed CMake package failed to load or is broken | `installs no usable CMake package` | Set the library's option that leaves the broken part out | 1 |
+| A chosen or default target belongs to a broken package | `cannot link <target>: its CMake package <find> is broken` | Choose another target, install the missing platform package, set an option, or add the missing dependency | 1 |
 | No default target, or an unknown name in `targets` | Its exported library targets | The `targets = [...]` line | 1 |
 
 ## Exit codes
