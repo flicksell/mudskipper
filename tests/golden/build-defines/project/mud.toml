@@ -1,0 +1,8 @@
+[package]
+name = "flags"
+version = "0.1.0"
+
+[build]
+defines = ["APP_MODE=2", "APP_NAME=\"flags app\"", "APP_FLAG"]
+warnings = "all"
+warnings-as-errors = true

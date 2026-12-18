@@ -1,0 +1,7 @@
+[package]
+name = "hello"
+version = "0.0.1"
+cpp = 20
+
+[build]
+warnings = "none"

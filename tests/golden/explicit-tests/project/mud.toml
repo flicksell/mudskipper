@@ -1,0 +1,12 @@
+[package]
+name = "calc"
+version = "0.1.0"
+
+[[test]]
+name = "mul"
+main = "tests/mul.cpp"
+sources = ["tests/support/*.cpp"]
+
+[[test]]
+name = "add"
+main = "tests/add.cpp"
