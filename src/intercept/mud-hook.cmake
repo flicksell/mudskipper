@@ -524,6 +524,18 @@ function(_mud_store_lookup lookup_out args_out name k)
   set(lookup "${name}")
   set(config_only FALSE)
   _mud_mode(mode ${args})
+  # The library's own Find module for an entry whose dependencies the hook has loaded would define
+  # their targets again (SFML's FindVorbis adds Ogg::ogg): the entry's config file answers instead.
+  list(GET MUD_NAME_PKG ${k} pkg)
+  if(NOT mode STREQUAL "config" AND NOT MUD_NAME_${k}_MODULE_ONLY AND MUD_PKG_${pkg}_BUILT_AGAINST
+     AND NOT "${MUD_NAME_${k}_DIR}" STREQUAL "")
+    _mud_find_module_in(own_module "${name}" ${CMAKE_MODULE_PATH})
+    _mud_find_module_in(own_canonical "${canonical}" ${CMAKE_MODULE_PATH})
+    if(own_module OR own_canonical)
+      list(REMOVE_ITEM args MODULE)
+      set(mode "config")
+    endif()
+  endif()
   if(mode STREQUAL "config")
     set(config_only TRUE)
   else()

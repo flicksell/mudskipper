@@ -591,6 +591,37 @@ TEST_CASE("a Find module a store entry installed answers while that entry is loa
   CHECK(run.requests[2].answer == Answer::not_found);
 }
 
+TEST_CASE("the library's own Find module for an entry with dependencies gives way to its config") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  const mud::KnownPackage ogg =
+      known("ogg", store / "ogg", "Ogg",
+            config_package(store / "ogg", "Ogg", "1.0", defines("Ogg::ogg")));
+  mud::KnownPackage vorbis =
+      known("vorbis", store / "vorbis", "Vorbis",
+            config_package(store / "vorbis", "Vorbis", "1.0", defines("Vorbis::vorbis")));
+  vorbis.built_against = {"Ogg"};
+  const mud::KnownPackage shaper =
+      known("shaper", store / "shaper", "Shaper",
+            config_package(store / "shaper", "Shaper", "1.0", defines("shaper::shaper")));
+  mud::HookState state;
+  state.known = {ogg, vorbis, shaper};
+
+  const itest::Run run = configure(temp.path, "store_own_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Vorbis=1 module="));
+  CHECK(printed(run, "Shaper=TRUE module=TRUE"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].name == "Vorbis");
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Vorbis::vorbis"});
+  CHECK(run.requests[1].name == "Ogg");
+  CHECK(run.requests[2].name == "Shaper");
+  CHECK(run.requests[2].answer == Answer::store);
+  CHECK(targets(run.requests[2]) == std::vector<std::string>{"Shaper::Shaper"});
+}
+
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
   test::TempDir temp;
   mud::HookState state;
