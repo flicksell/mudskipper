@@ -261,26 +261,6 @@ class ExitCodeTest(MudTestCase):
                 self.assertErrorFormat(res)
                 self.assertFalse((proj / ".mud").exists())
 
-    def test_manifest_with_dependencies_is_exit_2_until_milestone_1(self):
-        tables = {
-            "dependencies": '\n[dependencies]\nfmt = { git = "https://example.com/fmt.git", tag = "1.0.0" }\n',
-            "dev-dependencies": '\n[dev-dependencies]\nlocal = { git = "https://example.com/local.git", tag = "v1" }\n',
-        }
-        for label, table in tables.items():
-            proj = self.make_project(label, {"mud.toml": manifest(rest=table), "src/main.cpp": MAIN})
-            for command in ("build", "run", "test"):
-                with self.subTest(table=label, command=command):
-                    res = self.mud(command, cwd=proj)
-                    self.assertExit(res, 2)
-                    self.assertErrorFormat(res)
-                    self.assertIn("dependencies", res.err, msg=repr(res))
-                    self.assertIn("milestone 1", res.err, msg=repr(res))
-            self.assertFalse((proj / ".mud").exists())
-
-            # An empty table is not a dependency.
-            (proj / "mud.toml").write_text(manifest(rest=f"\n[{label}]\n"), encoding="utf-8")
-            self.assertOk(self.mud("build", cwd=proj))
-
     def test_work_that_fails_is_exit_1(self):
         proj = self.make_project(
             "broken",

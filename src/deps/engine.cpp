@@ -17,9 +17,9 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include "deps/manifest_view.hpp"
 #include "deps/plan.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
@@ -52,25 +52,26 @@ Os current_os() {
 #endif
 }
 
-// Whether a python3 is chosen for configures: the first one on the build environment's PATH
-// (toolchain.md, "Build environment"), which is where ensure_tools looks.
-bool python_chosen() {
-  const auto env = build_environment();
-  const auto path = env.find("PATH");
-  if (path == env.end()) {
-    return false;
+// What the hook is told about `packages`: each with the closure of what it was built against,
+// found among `all`.
+HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
+                          const std::map<std::string, const ResolvedPackage*>& all,
+                          bool python) {
+  std::map<std::string, std::vector<std::string>> edges;
+  for (const auto& [name, package] : all) {
+    edges[name] = package->deps;
   }
-  std::string_view rest = path->second;
-  while (!rest.empty()) {
-    const std::size_t colon = rest.find(':');
-    const std::string_view dir = rest.substr(0, colon);
-    std::error_code error;
-    if (!dir.empty() && fs::is_regular_file(fs::path(dir) / "python3", error)) {
-      return true;
+  HookState state;
+  for (const ResolvedPackage* package : packages) {
+    std::vector<const ResolvedPackage*> closure;
+    for (const std::string& name : deps::build_order(edges, package->deps)) {
+      closure.push_back(all.at(name));
     }
-    rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
+    state.known.push_back(deps::known_package(*package, closure, package->urls));
   }
-  return false;
+  state.system_allowlist = system_allowlist(current_os());
+  state.tool_allowlist = tool_allowlist(python);
+  return state;
 }
 
 void remove_quietly(const fs::path& path) {
@@ -113,6 +114,81 @@ Result<FileLock> lock_project(const fs::path& project_root) {
   });
 }
 
+// ---------------------------------------------------------------------------- the manifest
+
+ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
+  ManifestDep out;
+  out.name = dep.name;
+  out.dev = dev;
+  out.version = dep.version;
+  out.settings = dep.settings;
+  if (!dep.source) {
+    return out;
+  }
+  Pin pin;
+  if (const auto* git = std::get_if<GitSource>(&*dep.source)) {
+    pin.kind = Pin::Kind::git;
+    pin.url = git->url;
+    if (!git->tag.empty()) {
+      pin.ref_kind = "tag";
+      pin.ref = git->tag;
+    } else if (!git->branch.empty()) {
+      pin.ref_kind = "branch";
+      pin.ref = git->branch;
+    } else if (!git->rev.empty()) {
+      pin.ref_kind = "rev";
+      pin.ref = git->rev;
+    }
+  } else {
+    const auto& url = std::get<UrlSource>(*dep.source);
+    pin.kind = Pin::Kind::url;
+    pin.url = url.url;
+    pin.sha256 = url.sha256;
+  }
+  out.source = std::move(pin);
+  return out;
+}
+
+// Both tables, sorted by name.
+std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
+  std::vector<ManifestDep> out;
+  for (const Dependency& dep : manifest.dependencies) {
+    out.push_back(to_manifest_dep(dep, false));
+  }
+  for (const Dependency& dep : manifest.dev_dependencies) {
+    out.push_back(to_manifest_dep(dep, true));
+  }
+  std::sort(out.begin(), out.end(),
+            [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
+  return out;
+}
+
+// The manifest text with `entry` added to its table (cli.md, `mud add`).
+Result<std::string> manifest_with(std::string_view text, const ManifestDep& entry) {
+  Dependency dep;
+  dep.name = entry.name;
+  if (!entry.source) {
+    dep.version = entry.version;
+  } else if (entry.source->kind == Pin::Kind::git) {
+    GitSource git;
+    git.url = entry.source->url;
+    if (entry.source->ref_kind == "tag") {
+      git.tag = entry.source->ref;
+    } else if (entry.source->ref_kind == "branch") {
+      git.branch = entry.source->ref;
+    } else if (entry.source->ref_kind == "rev") {
+      git.rev = entry.source->ref;
+    }
+    dep.source = git;
+  } else {
+    UrlSource url;
+    url.url = entry.source->url;
+    url.sha256 = entry.source->sha256;
+    dep.source = url;
+  }
+  return with_dependency(text, entry.dev, dep);
+}
+
 // ---------------------------------------------------------------------------- one run
 
 class Engine {
@@ -137,6 +213,10 @@ private:
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
   HookState hook_state_for(const std::vector<const ResolvedPackage*>& closure) const;
+  std::vector<std::string> urls_of(const std::string& name) const {
+    const auto it = urls_of_.find(name);
+    return it == urls_of_.end() ? std::vector<std::string>() : it->second;
+  }
   Result<std::map<std::string, std::string>>
   environment(const std::vector<const ResolvedPackage*>& closure) const;
 
@@ -205,16 +285,11 @@ std::vector<const ResolvedPackage*> Engine::closure_of(const std::set<std::strin
 }
 
 HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& closure) const {
-  HookState state;
-  for (const ResolvedPackage* package : closure) {
-    const auto urls = urls_of_.find(package->name);
-    state.known.push_back(deps::known_package(
-        *package, closure_of({package->deps.begin(), package->deps.end()}),
-        urls == urls_of_.end() ? std::vector<std::string>() : urls->second));
+  std::map<std::string, const ResolvedPackage*> all;
+  for (const auto& [name, package] : built_) {
+    all[name] = &package;
   }
-  state.system_allowlist = system_allowlist(current_os());
-  state.tool_allowlist = tool_allowlist(!tools_.python.empty());
-  return state;
+  return make_hook_state(closure, all, !tools_.python.empty());
 }
 
 Result<std::map<std::string, std::string>>
@@ -233,11 +308,9 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
   for (const auto& [key, value] : *hook_env) {
     env[key] = value;
   }
-  for (const auto& [key, value] : offline_environment()) {
+  for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
   }
-  // interception.md, "Environment": offline_environment() has no home to name.
-  env.try_emplace("GIT_CEILING_DIRECTORIES", layout_.home.string());
   return env;
 }
 
@@ -640,10 +713,8 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   self.settings = build.spec.settings;
   self.prefix = prefix;
   self.source_dir = build.source_dir;
-  const auto urls = urls_of_.find(name);
-  probe.entry = deps::known_package(self, closure,
-                                    urls == urls_of_.end() ? std::vector<std::string>()
-                                                           : urls->second);
+  self.urls = urls_of(name);
+  probe.entry = deps::known_package(self, closure, self.urls);
   probe.visible = hook_state_for(closure);
   auto discovery = discover_targets(probe);
   remove_quietly(probe.work_dir);
@@ -698,6 +769,7 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.key = build.key;
   package.prefix = layout_.entry_dir(build.name, build.key);
   package.source_dir = build.source_dir;
+  package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
   auto targets = deps::link_targets(build.name, package.settings, meta,
                                     entry(build.name) != nullptr);
@@ -796,21 +868,6 @@ Result<Graph> Engine::run() {
   return graph;
 }
 
-// The normalised URLs that mean a package, as the name map has them: its own source's and,
-// for a package the index knows, the index's.
-std::vector<std::string> urls_for(const ResolvedPackage& package, const Index* index) {
-  std::set<std::string> urls{normalize_url(package.pin.url)};
-  if (index != nullptr) {
-    if (const IndexEntry* entry = index->find(package.name)) {
-      urls.insert(normalize_url(entry->source.url));
-      for (const std::string& url : entry->repositories) {
-        urls.insert(normalize_url(url));
-      }
-    }
-  }
-  return {urls.begin(), urls.end()};
-}
-
 struct ProjectFiles {
   fs::path manifest_path;
   std::string text;
@@ -829,7 +886,7 @@ Result<ProjectFiles> read_project(const fs::path& project_root) {
   if (!manifest) {
     return std::unexpected(manifest.error());
   }
-  files.entries = deps::manifest_deps(*manifest);
+  files.entries = manifest_deps(*manifest);
   return files;
 }
 
@@ -858,7 +915,7 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools) {
-  std::vector<ManifestDep> entries = deps::manifest_deps(manifest);
+  std::vector<ManifestDep> entries = manifest_deps(manifest);
   if (entries.empty()) {
     return Graph{};
   }
@@ -870,25 +927,14 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   return engine.run();
 }
 
-HookState hook_state(const Graph& graph) {
-  const auto index = load_index();
-  const Index* known_index = index ? &*index : nullptr;
-  std::map<std::string, std::vector<std::string>> edges;
+HookState hook_state(const Graph& graph, const Tools& tools) {
+  std::vector<const ResolvedPackage*> packages;
+  std::map<std::string, const ResolvedPackage*> all;
   for (const ResolvedPackage& package : graph.packages) {
-    edges[package.name] = package.deps;
+    packages.push_back(&package);
+    all[package.name] = &package;
   }
-  HookState state;
-  for (const ResolvedPackage& package : graph.packages) {
-    std::vector<const ResolvedPackage*> closure;
-    for (const std::string& name : deps::build_order(edges, package.deps)) {
-      closure.push_back(graph.find(name));
-    }
-    state.known.push_back(
-        deps::known_package(package, closure, urls_for(package, known_index)));
-  }
-  state.system_allowlist = system_allowlist(current_os());
-  state.tool_allowlist = tool_allowlist(python_chosen());
-  return state;
+  return make_hook_state(packages, all, !tools.python.empty());
 }
 
 Result<Added> add_dependency(const AddRequest& request) {
@@ -927,7 +973,7 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!locked) {
     return std::unexpected(locked.error());
   }
-  auto text = deps::manifest_with(files->text, *dep);
+  auto text = manifest_with(files->text, *dep);
   if (!text) {
     return std::unexpected(text.error());
   }
@@ -965,7 +1011,7 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   }
   std::string text = files->text;
   for (const Removed& entry : *removed) {
-    auto edited = deps::manifest_without(std::string_view(text), entry.name);
+    auto edited = without_dependency(text, entry.name);
     if (!edited) {
       return std::unexpected(edited.error());
     }

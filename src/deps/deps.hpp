@@ -33,6 +33,7 @@ struct ResolvedPackage {
   std::string key;      // the full build key
   std::filesystem::path prefix;     // its store entry
   std::filesystem::path source_dir; // its source checkout
+  std::vector<std::string> urls;    // the normalised URLs that mean it (index.md)
   EntryMeta meta;
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
@@ -71,8 +72,9 @@ struct LinkPlan {
 };
 LinkPlan link_plan(const Graph& graph);
 
-// What the hook is told for the project's own configure: every package of the graph.
-HookState hook_state(const Graph& graph);
+// What the hook is told for the project's own configure: every package of the graph. The
+// Python names are on the tool allowlist when `tools` has an interpreter.
+HookState hook_state(const Graph& graph, const Tools& tools);
 
 // The install prefixes of the graph's packages, in graph order.
 std::vector<std::filesystem::path> prefixes(const Graph& graph);

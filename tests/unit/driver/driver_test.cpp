@@ -17,6 +17,8 @@
 #include "../util/test_support.hpp"
 #include "driver/driver.hpp"
 #include "gen/gen.hpp"
+#include "intercept/intercept.hpp"
+#include "toolchain/toolchain.hpp"
 #include "util/log.hpp"
 
 namespace fs = std::filesystem;
@@ -140,7 +142,7 @@ struct Fixture {
   }
 
   Call configure_call(const std::string& profile, const std::string& build_type) const {
-    return {"-S",
+    Call call = {"-S",
             (root / ".mud/gen").string(),
             "-B",
             build_dir(profile).string(),
@@ -151,7 +153,24 @@ struct Fixture {
             "-DCMAKE_BUILD_TYPE=" + build_type,
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             "-DMUD_PROFILE=" + profile,
-            "--no-warn-unused-cli"};
+            "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
+            "-DMUD_HOOK_DIR=" + (root / ".mud/hook" / profile).generic_string()};
+    // The chosen interpreter, as ensure_tools picks it.
+    const auto tools = mud::ensure_tools();
+    REQUIRE(tools.has_value());
+    if (!tools->python.empty()) {
+      for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
+        call.push_back("-D" + std::string(name) + "=" + tools->python.string());
+      }
+    }
+    call.push_back("--no-warn-unused-cli");
+    return call;
+  }
+  // The hook every configure is given: written once into the home folder.
+  fs::path hook_file() const {
+    const auto hook = mud::install_hook(temp.path / "home");
+    REQUIRE(hook.has_value());
+    return *hook;
   }
   Call build_call(const std::string& profile = "dev") const {
     return {"--build", build_dir(profile).string()};
@@ -195,7 +214,7 @@ TEST_CASE("build generates, configures with the contract's command line, and bui
   CHECK(test::names_in(f.root) ==
         std::vector<std::string>{".mud", "compile_commands.json", "mud.toml", "src"});
   CHECK(test::names_in(f.root / ".mud") ==
-        std::vector<std::string>{"build", "gen", "state.json", "toolchain"});
+        std::vector<std::string>{"build", "gen", "hook", "lock", "state.json", "toolchain"});
   CHECK(test::get(f.root / "compile_commands.json") ==
         test::get(f.build_dir() / "compile_commands.json"));
 }
@@ -541,32 +560,6 @@ TEST_CASE("build passes the number of jobs on") {
   Call build = f.build_call();
   build.insert(build.end(), {"-j", "3"});
   CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), build});
-}
-
-TEST_CASE("a manifest with dependencies is rejected before anything is written") {
-  Fixture f;
-  const std::string dependency = "fmt = { git = \"https://example.com/fmt.git\" }\n";
-  for (const std::string table : {"[dependencies]\n", "[dev-dependencies]\n"}) {
-    CAPTURE(table);
-    f.manifest(table + dependency);
-    const auto check = [&](const mud::Error& error) {
-      CHECK(error.exit_code == mud::exit_usage);
-      CHECK(contains(error.message, "dependencies"));
-      CHECK(contains(error.message, "milestone 1"));
-      CHECK_FALSE(error.help.empty());
-    };
-    const auto built = mud::build(f.options());
-    REQUIRE_FALSE(built.has_value());
-    check(built.error());
-    const auto ran = mud::run(f.options(), "", {}, f.root);
-    REQUIRE_FALSE(ran.has_value());
-    check(ran.error());
-    const auto tested = mud::test(f.options(), {});
-    REQUIRE_FALSE(tested.has_value());
-    check(tested.error());
-  }
-  CHECK(f.calls().empty());
-  CHECK_FALSE(fs::exists(f.root / ".mud"));
 }
 
 TEST_CASE("a project that cannot be loaded gives the loader's error") {

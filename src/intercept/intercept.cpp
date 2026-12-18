@@ -401,7 +401,7 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
   return options;
 }
 
-std::map<std::string, std::string> offline_environment() {
+std::map<std::string, std::string> offline_environment(const fs::path& home) {
   constexpr std::string_view dead_proxy = "http://127.0.0.1:9";
   std::map<std::string, std::string> env;
   for (const char* name : {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}) {
@@ -409,10 +409,7 @@ std::map<std::string, std::string> offline_environment() {
     env[lower(name)] = dead_proxy;
   }
   env["GIT_ALLOW_PROTOCOL"] = "file";
-  // The interface takes no home folder, so this is the one this process uses.
-  if (auto home = home_dir()) {
-    env["GIT_CEILING_DIRECTORIES"] = home->string();
-  }
+  env["GIT_CEILING_DIRECTORIES"] = home.string();
   return env;
 }
 
