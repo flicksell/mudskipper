@@ -95,9 +95,11 @@ struct CacheFindings {
 // they exist and what they are, and reads nothing else.
 CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 
-// The header check, on what `ninja -t deps` printed for a build folder. One Leak per header
-// outside `roots.allowed` and `roots.platform`; `where` is the first object file that read it.
-std::vector<Leak> check_headers(std::string_view ninja_deps_text, const Roots& roots);
+// The header check, on what `ninja -t deps` printed for `build_dir`. Relative paths are resolved
+// against `build_dir` before classifying. One Leak per header outside `roots.allowed` and
+// `roots.platform`; `where` is the first object file that read it.
+std::vector<Leak> check_headers(std::string_view ninja_deps_text,
+                                const std::filesystem::path& build_dir, const Roots& roots);
 
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`
 // files under `prefix`.

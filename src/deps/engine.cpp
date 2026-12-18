@@ -640,7 +640,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   if (deps_text->exit_code != 0) {
     return fail("could not read the dependency log of " + ticked(name), deps_text->err);
   }
-  if (auto leaks = check_headers(deps_text->out, roots); !leaks.empty()) {
+  if (auto leaks = check_headers(deps_text->out, build_dir, roots); !leaks.empty()) {
     return std::unexpected(leak_error(leaks));
   }
 
