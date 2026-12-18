@@ -328,3 +328,122 @@ mbedtls_ssl_config_init(&conf);
 mbedtls_ssl_config_free(&conf);
 return 0;
 """
+
+[consumers.sdl2]
+target = "SDL2::SDL2"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL2/SDL.h>"]
+use = """
+SDL_version v{};
+SDL_GetVersion(&v);
+return v.major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_image]
+target = "SDL2_image::SDL2_image-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_image.h>"]
+use = """
+const SDL_version *v = IMG_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_mixer]
+target = "SDL2_mixer::SDL2_mixer-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_mixer.h>"]
+use = """
+const SDL_version *v = Mix_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_ttf]
+target = "SDL2_ttf::SDL2_ttf-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_ttf.h>"]
+use = """
+const SDL_version *v = TTF_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.inih]
+target = "inih::inih"
+includes = ["<INIReader.h>", "<ini.h>"]
+use = """
+INIReader r("[s]\\nk=42\\n", 10);
+return r.ParseError() == 0 && r.GetInteger("s", "k", 0) == 42 ? 0 : 1;
+"""
+
+[consumers.hiredis]
+target = "hiredis::hiredis"
+includes = ["<hiredis/hiredis.h>"]
+use = """
+redisReader *r = redisReaderCreate();
+if (!r) return 1;
+redisReaderFree(r);
+return 0;
+"""
+
+[consumers.utf8proc]
+target = "utf8proc::utf8proc"
+includes = ["<utf8proc.h>"]
+use = "return utf8proc_version() != nullptr ? 0 : 1;"
+
+[consumers.tree-sitter]
+target = "tree-sitter::tree-sitter"
+includes = ["<tree_sitter/api.h>"]
+use = """
+TSParser *p = ts_parser_new();
+if (!p) return 1;
+ts_parser_delete(p);
+return 0;
+"""
+
+[consumers.unibilium]
+target = "unibilium::unibilium"
+extern_c_includes = ["<unibilium.h>"]
+use = """
+unibi_term *ut = unibi_dummy();
+if (!ut) return 1;
+unibi_destroy(ut);
+return 0;
+"""
+
+[consumers.lua]
+target = "lua::lua"
+includes = ["<lua.hpp>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+int rc = luaL_dostring(L, "return 1 + 1");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.lpeg]
+target = "lpeg::lpeg"
+includes = ["<lua.hpp>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+lua_close(L);
+return 0;
+"""
+
+[consumers.luajit]
+target = "luajit::luajit"
+includes = ["<lua.hpp>", "<luajit.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+int rc = luaL_dostring(L, "assert(jit ~= nil)");
+lua_close(L);
+return rc == 0 ? 0 : 1;
+"""
+
+[consumers.ncurses]
+target = "ncurses::ncursesw"
+includes = ["<curses.h>"]
+use = "return curses_version() != nullptr ? 0 : 1;"

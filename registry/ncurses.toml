@@ -1,0 +1,19 @@
+name = "ncurses"
+version = "6.6"
+
+url = "https://ftp.gnu.org/pub/gnu/ncurses/ncurses-6.6.tar.gz"
+sha256 = "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11"
+
+find = ["Curses"]
+targets = ["ncurses::ncursesw"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "-ec",
+  "cf=''; pf=''; prev=''; for w in $CFLAGS; do if [ \"$prev\" = -isysroot ]; then pf=\"$pf -isysroot $w\"; prev=''; continue; fi; case \"$w\" in -isysroot) prev=-isysroot ;; -D*|-I*|-U*) pf=\"$pf $w\" ;; *) cf=\"$cf $w\" ;; esac; done; export CFLAGS=\"$cf\" CPPFLAGS=\"$pf\"; exec sh \"{source}/configure\" --prefix=\"{prefix}\" --without-shared --with-normal --without-debug --without-profile --without-cxx-binding --without-ada --without-manpages --without-progs --without-tests --enable-widec --enable-pc-files --with-pkg-config-libdir=\"{prefix}/lib/pkgconfig\" --disable-pkg-ldflags --disable-stripping",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install.libs", "install.includes", "DESTDIR={destdir}"]]
