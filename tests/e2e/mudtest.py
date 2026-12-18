@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -58,6 +59,13 @@ def _toml_value(value):
         items = [f"{_toml_key(key)} = {_toml_value(item)}" for key, item in value.items()]
         return "{ " + ", ".join(items) + " }" if items else "{}"
     raise TypeError(f"no TOML form for {value!r}")
+
+
+# Dependencies are not ported to Windows yet: tests that fetch, build or intercept them are
+# skipped there.
+without_dependencies_on_windows = unittest.skipIf(
+    sys.platform == "win32", "dependencies are not supported on Windows yet"
+)
 
 
 def network(test):

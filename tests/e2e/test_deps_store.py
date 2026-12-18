@@ -9,6 +9,7 @@ import sys
 import threading
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -53,6 +54,7 @@ SLOW_MAIN = (
 )
 
 
+@mudtest.without_dependencies_on_windows
 class StoreSharingAndKeysTest(MudTestCase):
     """store.md: sharing entries across projects, distinct options/profiles and --release."""
 
@@ -203,6 +205,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         self.assertEqual(len(metas), 1, msg=f"expected store entry under ./home/store, got {metas!r}")
 
 
+@mudtest.without_dependencies_on_windows
 class StoreRecoveryTest(MudTestCase):
     """store.md & testing.md: deleted entries, incomplete entries and failed builds."""
 
@@ -322,6 +325,7 @@ class StoreRecoveryTest(MudTestCase):
         self.assertFalse(stale_stage.exists(), msg="dead staging folder should be deleted when next seen")
 
 
+@mudtest.without_dependencies_on_windows
 class StoreConcurrencyTest(MudTestCase):
     """store.md & testing.md: two mud builds started together both succeed."""
 
