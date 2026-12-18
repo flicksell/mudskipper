@@ -10,6 +10,8 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - A wrong type is an error that names the key, the expected type and the line. Types are called `string`, `integer`, `boolean`, `array` and `table`.
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths), except `path` dependencies. A `\` in a path is an error on every platform.
+- `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
+- The sequence `$<` is an error in any define and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
 - Manifest errors exit with code 2.
 
 ## Schema
@@ -91,11 +93,11 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 | `src/main.<ext>` | An executable named after the package |
 | `src/bin/<name>.<ext>` | An executable named `<name>` |
 | Every other source file under `src/` | The library's sources (see below) |
-| `include/` exists | The library's public include directory |
+| `include/` holds at least one file | The library's public include directory |
 | `tests/<name>.<ext>` | A test named `<name>` |
 
 - **The library's default sources** are every source file under `src/` except `src/main.<ext>`, everything under `src/bin/`, and any file that a `[[bin]]` or `[[test]]` table names as its `main` or matches with its `sources`. Those exclusions apply whether or not discovery of executables is switched off.
-- **The library exists** when `[lib]` is present, or there is at least one library source, or `include/` exists. With no sources it is header-only.
+- **The library exists** when `[lib]` is present, or there is at least one library source, or `include/` holds at least one file. With no sources it is header-only. An empty `include/` folder counts as absent: git does not store empty folders, and a project must build the same from a fresh clone.
 - `type = "header-only"` with sources, and `type = "static"` or `"shared"` with none, are errors.
 - A header-only library with no executables and no tests is a valid package: building it succeeds and compiles nothing.
 - **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.

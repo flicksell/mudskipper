@@ -97,6 +97,11 @@ internal::ToolArchive archive_for(const Release& release, Os os, Arch arch) {
           std::string(asset.executable)};
 }
 
+// A regular file this process may run. A tool unpacked without its executable bit is not one.
+bool is_executable_file(const fs::path& path) {
+  return find_program(path.string()).has_value(); // a path with a folder is checked, not searched
+}
+
 int process_id() {
 #ifdef _WIN32
   return _getpid();
@@ -125,9 +130,8 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
   if (auto extracted = extract(file, unpacked); !extracted) {
     return std::unexpected(extracted.error());
   }
-  std::error_code ignored;
-  if (!fs::is_regular_file(unpacked / archive.executable, ignored)) {
-    return fail(archive.url + " does not contain " + archive.executable);
+  if (!is_executable_file(unpacked / archive.executable)) {
+    return fail(archive.url + " does not contain " + archive.executable + " as an executable file");
   }
   return {};
 }
@@ -139,7 +143,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   const fs::path executable = folder / archive.executable;
   std::error_code ignored;
   // The folder only ever appears complete, by the rename below.
-  if (fs::is_regular_file(executable, ignored)) {
+  if (is_executable_file(executable)) {
     return executable;
   }
 
@@ -160,7 +164,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   if (!fetched) {
     return std::unexpected(fetched.error());
   }
-  if (!fs::is_regular_file(executable, ignored)) {
+  if (!is_executable_file(executable)) {
     return fail("cannot install " + name + " into " + folder.string() +
                     (rename_error ? ": " + rename_error.message() : ""),
                 "delete " + folder.string() + " and try again");

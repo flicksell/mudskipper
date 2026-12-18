@@ -75,6 +75,39 @@ std::optional<std::filesystem::path> search_path(std::string_view name,
   return std::nullopt;
 }
 
+// Opens a pipe whose ends are close-on-exec and numbered above 2. When the parent runs with a
+// standard stream closed, pipe() hands out that number, and the child's own setup of its
+// standard streams would then overwrite or silently keep the pipe end.
+bool open_pipe(int (&ends)[2]) {
+  int raw[2];
+  if (pipe(raw) != 0) {
+    return false;
+  }
+  ends[0] = fcntl(raw[0], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  ends[1] = ends[0] < 0 ? -1 : fcntl(raw[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  const int code = errno;
+  close(raw[0]);
+  close(raw[1]);
+  if (ends[1] < 0) {
+    if (ends[0] >= 0) {
+      close(ends[0]);
+    }
+    errno = code;
+    return false;
+  }
+  return true;
+}
+
+// dup2, retried when a signal interrupts it. Async-signal-safe.
+bool move_fd(int from, int to) {
+  while (dup2(from, to) < 0) {
+    if (errno != EINTR) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Starts the child. With `out_fd` and `err_fd` set, they become its stdout and stderr and its
 // stdin reads end-of-file; otherwise it shares the parent's three streams.
 Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
@@ -82,7 +115,14 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
 
   // A bare name is looked up on the PATH the child will have.
   std::filesystem::path program = command.program;
-  if (!program.has_parent_path()) {
+  if (program.is_relative() && program.has_parent_path()) {
+    // Resolved here, because the child changes into `cwd` before it starts the program.
+    std::error_code error;
+    program = std::filesystem::absolute(program, error);
+    if (error) {
+      return fail("cannot run " + command.program.string() + ": " + error.message());
+    }
+  } else if (!program.has_parent_path()) {
     const auto path_variable = environment.find("PATH");
     auto found = search_path(program.string(),
                              path_variable == environment.end() ? "" : path_variable->second);
@@ -115,11 +155,9 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
   // The child reports a failure to start through this pipe. It closes by itself when the
   // program starts, so reading nothing from it means success.
   int report[2];
-  if (pipe(report) != 0) {
+  if (!open_pipe(report)) {
     return fail("cannot run " + program.string() + ": pipe: " + error_text(errno));
   }
-  fcntl(report[0], F_SETFD, FD_CLOEXEC);
-  fcntl(report[1], F_SETFD, FD_CLOEXEC);
 
   const pid_t pid = fork();
   if (pid < 0) {
@@ -133,13 +171,14 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
     bool ready = true;
     if (out_fd >= 0) {
       const int null_fd = open("/dev/null", O_RDONLY);
-      ready = null_fd >= 0 && dup2(null_fd, STDIN_FILENO) >= 0 &&
-              dup2(out_fd, STDOUT_FILENO) >= 0 && dup2(err_fd, STDERR_FILENO) >= 0;
-      if (null_fd > STDIN_FILENO) {
+      ready = null_fd >= 0 && move_fd(null_fd, STDIN_FILENO) &&
+              move_fd(out_fd, STDOUT_FILENO) && move_fd(err_fd, STDERR_FILENO);
+      // Opened as 1 or 2 when the parent has those closed; then already replaced above.
+      if (null_fd > STDERR_FILENO) {
         close(null_fd);
       }
     } else if (command.stdout_to_stderr) {
-      ready = dup2(STDERR_FILENO, STDOUT_FILENO) >= 0;
+      ready = move_fd(STDERR_FILENO, STDOUT_FILENO);
     }
     if (ready && !cwd.empty()) {
       ready = chdir(cwd.c_str()) == 0;
@@ -198,20 +237,16 @@ Result<int> run(const Command& command) {
 Result<Captured> capture(const Command& command) {
   int out_pipe[2];
   int err_pipe[2];
-  if (pipe(out_pipe) != 0) {
+  if (!open_pipe(out_pipe)) {
     return fail("cannot run " + command.program.string() + ": pipe: " + error_text(errno));
   }
-  if (pipe(err_pipe) != 0) {
+  if (!open_pipe(err_pipe)) {
     const std::string reason = error_text(errno);
     close(out_pipe[0]);
     close(out_pipe[1]);
     return fail("cannot run " + command.program.string() + ": pipe: " + reason);
   }
-  // Only the copies made onto the child's stdout and stderr survive into the child.
-  for (const int fd : {out_pipe[0], out_pipe[1], err_pipe[0], err_pipe[1]}) {
-    fcntl(fd, F_SETFD, FD_CLOEXEC);
-  }
-
+  // Close-on-exec: only the copies made onto the child's stdout and stderr survive into it.
   auto pid = spawn(command, out_pipe[1], err_pipe[1]);
   close(out_pipe[1]);
   close(err_pipe[1]);

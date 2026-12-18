@@ -35,6 +35,19 @@ TEST_CASE("model: `*` matches within one path segment") {
   CHECK(glob("*", tree) == Strings{"a.cpp"});
 }
 
+TEST_CASE("model: repeated `**` segments match in one pass, without backtracking") {
+  std::string deep;
+  for (int i = 0; i < 30; ++i) deep += "d" + std::to_string(i) + "/";
+  deep += "file.cpp";
+  std::string stars;
+  for (int i = 0; i < 20; ++i) stars += "**/";
+  // Trying every split of the path between the `**` would take longer than the universe.
+  CHECK(glob(stars + "nomatch.cpp", {deep}).empty());
+  CHECK(glob(stars + "file.cpp", {deep}) == Strings{deep});
+  CHECK(glob(stars + "d29/" + stars + "file.cpp", {deep}) == Strings{deep});
+  CHECK(glob(stars + "d29/" + stars + "d0/file.cpp", {deep}).empty());
+}
+
 TEST_CASE("model: `**` matches across path segments, none included") {
   CHECK(glob("lib/**/*.cpp", tree) ==
         Strings{"lib/a.cpp", "lib/ab.cpp", "lib/x/c.cpp", "lib/x/y/d.cpp"});

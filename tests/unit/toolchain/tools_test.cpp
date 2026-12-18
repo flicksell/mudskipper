@@ -54,8 +54,19 @@ ToolArchive pack(const std::string& tool, const std::string& version, const fs::
   return {tool, version, "file://" + archive.string(), *sha256, executable};
 }
 
+// Writes `entries` as the zip `archive`, the way Ninja is published on every platform, and
+// describes it as a file:// download.
+ToolArchive pack_zip(const std::string& tool, const std::string& version,
+                     const std::vector<test::ZipEntry>& entries, const fs::path& archive,
+                     const std::string& executable) {
+  test::put(archive, test::make_zip(entries));
+  const auto sha256 = mud::sha256_file(archive);
+  REQUIRE(sha256.has_value());
+  return {tool, version, "file://" + archive.string(), *sha256, executable};
+}
+
 // A private home folder, no overrides, and one archive for each tool, laid out like the real
-// ones: CMake inside a top folder, Ninja as a single file.
+// ones: CMake inside a top folder of a tarball, Ninja as a single file in a zip.
 struct Fixture {
   test::TempDir temp;
   fs::path home = temp.path / "home";
@@ -73,9 +84,8 @@ struct Fixture {
     test::put(temp.path / "cmake-content/cmake-9.8.7-test/share/Modules/CMake.cmake", "# data");
     cmake = pack("cmake", "9.8.7", temp.path / "cmake-content",
                  temp.path / "served/cmake-9.8.7-test.tar.gz", "cmake-9.8.7-test/bin/cmake");
-    fake_tool(temp.path / "ninja-content/ninja", "1.2.3");
-    ninja = pack("ninja", "1.2.3", temp.path / "ninja-content", temp.path / "served/ninja-test.tgz",
-                 "ninja");
+    ninja = pack_zip("ninja", "1.2.3", {{"ninja", "#!/bin/sh\necho '1.2.3'\n", 0100755}},
+                     temp.path / "served/ninja-test.zip", "ninja");
   }
   ~Fixture() { mud::set_verbosity(verbosity_before); }
 };
@@ -206,6 +216,11 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
   // Only the two tools: no archive and no temporary folder is left.
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   CHECK(names_in(fixture.tools / "ninja-1.2.3") == std::vector<std::string>{"ninja"});
+  mud::Command ninja;
+  ninja.program = tools->ninja; // unpacked from the zip, and runs
+  const auto ran = mud::capture(ninja);
+  REQUIRE(ran.has_value());
+  CHECK(ran->out == "1.2.3\n");
   CHECK(contains(first, " Downloading cmake 9.8.7\n"));
   CHECK(contains(first, " Downloading ninja 1.2.3\n"));
 
@@ -299,6 +314,27 @@ TEST_CASE("ensure_tools leaves nothing behind when a download or an archive is b
     CHECK(contains(tools.error().message, "cannot unpack"));
   }
   CHECK(names_in(fixture.tools).empty());
+}
+
+TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
+  Fixture fixture;
+
+  // The archive leaves it without its executable bit: nothing is installed.
+  const ToolArchive good_ninja = fixture.ninja;
+  fixture.ninja = pack_zip("ninja", "1.2.3", {{"ninja", "#!/bin/sh\necho '1.2.3'\n", 0100644}},
+                           fixture.temp.path / "served/ninja-plain.zip", "ninja");
+  const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
+  REQUIRE_FALSE(tools.has_value());
+  CHECK(contains(tools.error().message, "does not contain ninja"));
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7"});
+
+  // An installed copy that has lost it is a damaged install, not a tool to use.
+  test::put(fixture.tools / "ninja-1.2.3/ninja", "#!/bin/sh\necho '1.2.3'\n");
+  const auto damaged = ensure_tools_from(fixture.cmake, good_ninja);
+  REQUIRE_FALSE(damaged.has_value());
+  CHECK(contains(damaged.error().message, "cannot install ninja-1.2.3"));
+  CHECK(contains(damaged.error().help, "delete " + (fixture.tools / "ninja-1.2.3").string()));
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
 }
 
 TEST_CASE("ensure_tools does not build on a damaged tool folder") {

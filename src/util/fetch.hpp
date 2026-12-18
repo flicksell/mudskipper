@@ -15,7 +15,9 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
 //   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`
 //   .zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
 //           in the zip (notably the executable bit) are restored on macOS and Linux.
-// Entries that would escape `dest_dir` (absolute paths, "..") are an error.
+// Entries that would escape `dest_dir` (absolute paths, "..", symbolic links that lead outside
+// it) are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
+// unpacked behind.
 Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir);
 
 } // namespace mud

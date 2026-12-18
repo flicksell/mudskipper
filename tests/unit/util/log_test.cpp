@@ -151,8 +151,11 @@ TEST_CASE("colour is used only on a terminal without NO_COLOR") {
   CHECK(*coloured == "    \x1b[1;32mBuilding\x1b[0m game\r\n\x1b[1;31merror\x1b[0m: it failed\r\n  "
                      "help: fix it\r\n");
 
-  test::ScopedEnv no_color("NO_COLOR", "1");
-  auto plain = terminal_stderr_of(3, both);
-  REQUIRE(plain.has_value());
-  CHECK(*plain == "    Building game\r\nerror: it failed\r\n  help: fix it\r\n");
+  for (const char* value : {"1", ""}) { // set to anything, even empty, disables colour
+    CAPTURE(value);
+    test::ScopedEnv no_color("NO_COLOR", value);
+    auto plain = terminal_stderr_of(3, both);
+    REQUIRE(plain.has_value());
+    CHECK(*plain == "    Building game\r\nerror: it failed\r\n  help: fix it\r\n");
+  }
 }

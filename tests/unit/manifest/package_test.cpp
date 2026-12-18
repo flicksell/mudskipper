@@ -301,3 +301,22 @@ TEST_CASE("manifest: [build] errors") {
     CHECK(has(error.help, "NAME=VALUE"));
   }
 }
+
+TEST_CASE("manifest: `$<` in a definition is an error, because CMake would expand it") {
+  for (const std::string table : {"build", "lib"}) {
+    CAPTURE(table);
+    for (const char* define : {"FOO=$<1:X>", "FOO=a$<b", "FOO=$<"}) {
+      CAPTURE(define);
+      const mud::Error error =
+          parse_error(package + "[" + table + "]\ndefines = ['OK=1', '" + define + "']\n");
+      CHECK(has(error.message, "mud.toml:5: `" + table + ".defines`"));
+      CHECK(has(error.message, define));
+      CHECK(has(error.message, "generator expression"));
+    }
+    // `$` alone, and `<` alone, are fine.
+    const mud::Manifest m =
+        parse_ok(package + "[" + table + "]\ndefines = ['A=$x', 'B=<y>', 'C=$ <']\n");
+    CHECK((table == "build" ? m.defines : m.lib->defines) ==
+          std::vector<std::string>{"A=$x", "B=<y>", "C=$ <"});
+  }
+}
