@@ -1,0 +1,234 @@
+name: Linux Library Corpus
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated library names to run (empty runs ranks 1 to 50)"
+        required: false
+        default: ""
+        type: string
+      bare:
+        description: "Run in --bare (no-recipe) mode"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    name: Ubuntu 24.04 (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [minimal, loaded]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+
+    steps:
+      - name: Install toolchain and platform development packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            bzip2 \
+            ca-certificates \
+            cmake \
+            curl \
+            git \
+            libasound2-dev \
+            libdbus-1-dev \
+            libegl-dev \
+            libgl-dev \
+            libglx-dev \
+            libpulse-dev \
+            libudev-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxext-dev \
+            libxfixes-dev \
+            libxi-dev \
+            libxinerama-dev \
+            libxkbcommon-dev \
+            libxrandr-dev \
+            libxss-dev \
+            ninja-build \
+            pkg-config \
+            python3 \
+            wayland-protocols \
+            xz-utils
+
+      - name: Install corpus library development packages
+        if: matrix.profile == 'loaded'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get install -y --no-install-recommends \
+            libabsl-dev \
+            libboost-dev \
+            libboost-filesystem-dev \
+            libboost-system-dev \
+            libbrotli-dev \
+            libbz2-dev \
+            libcares-dev \
+            libcurl4-openssl-dev \
+            libdeflate-dev \
+            libevent-dev \
+            libexpat1-dev \
+            libflatbuffers-dev \
+            libfmt-dev \
+            libfreetype-dev \
+            libglfw3-dev \
+            libgtest-dev \
+            libharfbuzz-dev \
+            libicu-dev \
+            libjpeg-turbo8-dev \
+            liblcms2-dev \
+            liblz4-dev \
+            liblzma-dev \
+            libmbedtls-dev \
+            libopenjp2-7-dev \
+            libpcre2-dev \
+            libpng-dev \
+            libprotobuf-dev \
+            libre2-dev \
+            libsdl2-dev \
+            libsnappy-dev \
+            libspdlog-dev \
+            libsqlite3-dev \
+            libssl-dev \
+            libtbb-dev \
+            libtiff-dev \
+            libturbojpeg0-dev \
+            libuv1-dev \
+            libwebp-dev \
+            libxml2-dev \
+            libzstd-dev \
+            nlohmann-json3-dev \
+            zlib1g-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Build mud (Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target mud
+
+      - name: Run library corpus
+        shell: bash
+        env:
+          MUD_REGISTRY: ${{ github.workspace }}/registry
+          INPUT_ONLY: ${{ inputs.only }}
+          INPUT_BARE: ${{ inputs.bare }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          rm -rf corpus-out
+          mkdir -p corpus-out
+
+          tmp_parent="$(mktemp -d)"
+          trap 'rm -rf "${tmp_parent}"' EXIT
+
+          args=(--mud build/mud --out corpus-out --keep-tmp)
+          only_trimmed="${INPUT_ONLY#"${INPUT_ONLY%%[![:space:]]*}"}"
+          only_trimmed="${only_trimmed%"${only_trimmed##*[![:space:]]}"}"
+          if [[ -n "${only_trimmed}" ]]; then
+            args+=(--only "${only_trimmed}")
+          fi
+          if [[ "${INPUT_BARE}" == "true" ]]; then
+            args+=(--bare)
+          fi
+
+          TMPDIR="${tmp_parent}" python3 tests/corpus/run.py "${args[@]}"
+
+          python3 - "${tmp_parent}" corpus-out <<'PY'
+          import json
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          tmp_parent = Path(sys.argv[1])
+          out_dir = Path(sys.argv[2])
+          results_path = out_dir / "results.json"
+          data = json.loads(results_path.read_text(encoding="utf-8"))
+          libs = data.get("libraries", [])
+
+          failed_names = {
+              str(rec["name"])
+              for rec in libs
+              if rec.get("result") == "fail" and isinstance(rec.get("name"), str)
+          }
+          passed_only = {
+              str(rec["name"])
+              for rec in libs
+              if rec.get("works") and isinstance(rec.get("name"), str)
+          } - failed_names
+
+          if failed_names:
+              logs_dir = out_dir / "logs"
+              key_suffix_re = re.compile(r"^(?P<pkg>.+)-[0-9a-fA-F]{16}\.log$")
+              for log_path in sorted(tmp_parent.glob("mud-corpus-*/mud-home/build/*.log")):
+                  match = key_suffix_re.match(log_path.name)
+                  pkg_name = match.group("pkg") if match else log_path.stem
+                  if pkg_name in passed_only:
+                      continue
+                  logs_dir.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(log_path, logs_dir / log_path.name)
+          PY
+
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            {
+              echo "## Corpus results (${PROFILE})"
+              echo ""
+              cat corpus-out/results.md
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload corpus results
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-${{ matrix.profile }}
+          path: corpus-out
+          if-no-files-found: error
+
+  compare:
+    name: Compare minimal vs loaded
+    needs: corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download minimal results
+        uses: actions/download-artifact@v4
+        with:
+          name: corpus-minimal
+          path: artifacts/minimal
+
+      - name: Download loaded results
+        uses: actions/download-artifact@v4
+        with:
+          name: corpus-loaded
+          path: artifacts/loaded
+
+      - name: Compare minimal and loaded results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/corpus/compare.py \
+            artifacts/minimal/results.json \
+            artifacts/loaded/results.json \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
