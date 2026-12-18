@@ -2,6 +2,7 @@
 // Rules: docs/contracts/toolchain.md.
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,18 +21,21 @@ std::string_view to_string(Arch arch);
 std::string_view to_string(ProfileName name); // "dev" | "release"
 
 struct Compiler {
-  std::filesystem::path cc;  // absolute
-  std::filesystem::path cxx; // absolute
-  std::string id;            // "AppleClang" | "Clang" | "GNU" | "MSVC"
-  std::string version;       // "21.0.0"
-  std::string frontend;      // "gnu" | "msvc"
-  std::string stdlib;        // "libc++" | "libstdc++" | "msvc"
+  std::filesystem::path cc;      // absolute
+  std::filesystem::path cxx;     // absolute
+  std::string id;                // "AppleClang" | "Clang" | "GNU" | "MSVC"
+  std::string version;           // "21.0.0"
+  std::string frontend;          // "gnu" | "msvc"
+  std::string stdlib;            // "libc++" | "libstdc++" | "msvc"
+  std::filesystem::path sysroot; // macOS: the SDK, symbolic links resolved; empty elsewhere
+  std::string sdk_version;       // macOS: e.g. "27.3"; empty elsewhere
 };
 
 struct Tools {
   std::filesystem::path cmake;
   std::filesystem::path ninja;
-  std::string cmake_version; // as reported by the executable
+  std::string cmake_version;    // as reported by the executable
+  std::filesystem::path python; // the chosen python3, or empty
 };
 
 struct Profile {
@@ -45,6 +49,7 @@ struct Profile {
   bool libstdcxx_debug = false;
   std::optional<std::string> msvc_runtime;            // Windows only
   std::optional<std::string> macos_deployment_target; // macOS only
+  std::optional<std::string> macos_sdk;               // macOS only
   std::optional<std::string> windows_sdk;             // Windows only
   std::string cmake_version;
 };
@@ -66,5 +71,13 @@ std::string profile_key(const Profile& profile);
 
 // The text of the toolchain file. Pure.
 std::string toolchain_file(const Profile& profile);
+
+// The whole environment of a CMake process mud starts (toolchain.md, "Build environment").
+// Used as Command::base_env.
+std::map<std::string, std::string> build_environment();
+
+// toolchain.md, "Roots".
+std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);
+std::vector<std::filesystem::path> platform_roots(const Compiler& compiler);
 
 } // namespace mud

@@ -1,8 +1,10 @@
 // Parts of the toolchain module that its own source files share and its unit tests reach
 // directly. No other module includes this.
 #pragma once
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "toolchain/toolchain.hpp"
 
@@ -11,6 +13,9 @@ namespace mud::internal {
 // The platform this binary was built for.
 Os host_os();
 Arch host_arch();
+
+// The fixed PATH of build_environment() on POSIX (toolchain.md, "Build environment").
+inline constexpr std::string_view build_path = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 // One downloadable tool.
 struct ToolArchive {
@@ -29,6 +34,9 @@ ToolArchive ninja_archive(Os os, Arch arch);
 // the host; tests pass file:// archives they built.
 Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja);
 
+// First executable `python3` in `path_list` (`:`-separated folders), or empty.
+std::filesystem::path find_python(std::string_view path_list);
+
 // Reads `id`, `version`, `frontend` and `stdlib` out of what
 // `<compiler> -x c++ -dM -E -include cstddef -` prints. The paths are left empty.
 Result<Compiler> parse_compiler_macros(std::string_view macros);
@@ -36,5 +44,9 @@ Result<Compiler> parse_compiler_macros(std::string_view macros);
 // The command that installs a compiler. `os_release` is the text of /etc/os-release and is
 // looked at only for Linux.
 std::string install_help(Os os, std::string_view os_release);
+
+// Roots for a given platform. compiler_roots() and platform_roots() pass host_os().
+std::vector<std::filesystem::path> compiler_roots_for(Os os, const Compiler& compiler);
+std::vector<std::filesystem::path> platform_roots_for(Os os, const Compiler& compiler);
 
 } // namespace mud::internal

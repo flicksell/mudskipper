@@ -1,7 +1,17 @@
-// The build profile, its key, and the toolchain file. See docs/contracts/toolchain.md.
+// The build profile, its key, the toolchain file, build environment, and roots.
+// See docs/contracts/toolchain.md.
 #include "toolchain/toolchain.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -9,11 +19,14 @@
 
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
+#include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/names.hpp"
 
 namespace mud {
 namespace {
+
+namespace fs = std::filesystem;
 
 // "27.0" on macOS 27.2: the major version of the system doing the build, so that what is built
 // here runs on every update of this macOS release. Nothing on other systems.
@@ -61,6 +74,32 @@ std::string msvc_runtime_library(std::string_view runtime) {
     name += "DLL";
   }
   return name;
+}
+
+// Resolves symbolic links on `path` when possible, normalizing trailing slashes away.
+fs::path resolve_path(const fs::path& path) {
+  std::error_code error;
+  fs::path resolved = fs::canonical(path, error);
+  if (error) {
+    error.clear();
+    resolved = fs::weakly_canonical(path, error);
+    if (error) {
+      resolved = path.lexically_normal();
+    }
+  }
+  if (!resolved.has_filename() && resolved.has_relative_path()) {
+    resolved = resolved.parent_path(); // "/a/b/" -> "/a/b"
+  }
+  return resolved;
+}
+
+bool is_platform_root(const fs::path& candidate, const std::vector<fs::path>& platform) {
+  for (const fs::path& root : platform) {
+    if (candidate == root || candidate == resolve_path(root)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace
@@ -123,6 +162,9 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
   }
   if (profile.os == Os::macos) {
     profile.macos_deployment_target = default_macos_deployment_target();
+    if (!compiler.sdk_version.empty()) {
+      profile.macos_sdk = compiler.sdk_version;
+    }
   }
   profile.cmake_version = tools.cmake_version;
   return profile;
@@ -150,6 +192,9 @@ std::string profile_json(const Profile& profile) {
   }
   if (profile.macos_deployment_target) {
     json["macos_deployment_target"] = *profile.macos_deployment_target;
+  }
+  if (profile.macos_sdk) {
+    json["macos_sdk"] = *profile.macos_sdk;
   }
   if (profile.windows_sdk) {
     json["windows_sdk"] = *profile.windows_sdk;
@@ -182,6 +227,12 @@ std::string toolchain_file(const Profile& profile) {
     text += "set(CMAKE_OSX_DEPLOYMENT_TARGET " + cmake_quoted(*profile.macos_deployment_target) +
             " CACHE STRING \"\" FORCE)\n";
   }
+  if (profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
+    // CMake 4 leaves CMAKE_OSX_SYSROOT empty; without it, Apple's compilers search /usr/local
+    // and /Library/Frameworks on their own.
+    text += "set(CMAKE_OSX_SYSROOT " + cmake_quoted(profile.compiler.sysroot.generic_string()) +
+            " CACHE PATH \"\" FORCE)\n";
+  }
   if (!profile.sanitizers.empty()) {
     const bool msvc = profile.compiler.frontend == "msvc";
     std::string flag = msvc ? "/fsanitize=" : "-fsanitize=";
@@ -199,7 +250,76 @@ std::string toolchain_file(const Profile& profile) {
       text += "set(" + std::string(variable) + " " + cmake_quoted(flag) + ")\n";
     }
   }
+  // Search restrictions (toolchain.md, "Search restrictions").
+  text += "set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)\n";
+  text += "set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)\n";
+  text += "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n";
+  text += "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n";
+  text += "set(CMAKE_IGNORE_PREFIX_PATH "
+          "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n";
+  if (profile.os == Os::macos) {
+    text += "set(CMAKE_IGNORE_PATH "
+            "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
+  }
   return text;
+}
+
+std::map<std::string, std::string> build_environment() {
+  std::map<std::string, std::string> environment;
+  environment["PATH"] = std::string(internal::build_path);
+  for (const std::string_view name :
+       {"HOME", "USER", "LOGNAME", "TMPDIR", "TERM", "LANG", "LC_ALL", "LC_CTYPE"}) {
+    if (auto value = get_env(name); value && !value->empty()) {
+      environment.emplace(std::string(name), std::move(*value));
+    }
+  }
+  return environment;
+}
+
+std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compiler) {
+  if (os == Os::macos) {
+    if (compiler.sysroot.empty()) {
+      return {};
+    }
+    return {resolve_path(compiler.sysroot)};
+  }
+  if (os == Os::linux_os) {
+    return {"/usr", "/lib", "/lib32", "/lib64"};
+  }
+  return {};
+}
+
+std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compiler) {
+  if (os == Os::windows) {
+    return {};
+  }
+  const std::vector<fs::path> platform = platform_roots_for(os, compiler);
+  std::vector<fs::path> roots;
+  for (const fs::path* path : {&compiler.cc, &compiler.cxx}) {
+    if (path->empty()) {
+      continue;
+    }
+    const fs::path resolved = resolve_path(*path);
+    const fs::path root = resolved.parent_path().parent_path();
+    if (root.empty() || root == root.root_path()) {
+      continue;
+    }
+    if (os == Os::linux_os && is_platform_root(root, platform)) {
+      continue;
+    }
+    if (std::find(roots.begin(), roots.end(), root) == roots.end()) {
+      roots.push_back(root);
+    }
+  }
+  return roots;
+}
+
+std::vector<fs::path> compiler_roots(const Compiler& compiler) {
+  return internal::compiler_roots_for(internal::host_os(), compiler);
+}
+
+std::vector<fs::path> platform_roots(const Compiler& compiler) {
+  return internal::platform_roots_for(internal::host_os(), compiler);
 }
 
 } // namespace mud

@@ -1,5 +1,10 @@
 // Managed CMake and Ninja. See docs/contracts/toolchain.md, "Managed tools".
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 #ifdef _WIN32
 #include <process.h>
@@ -224,6 +229,25 @@ internal::ToolArchive internal::ninja_archive(Os os, Arch arch) {
   return archive_for(ninja_release, os, arch);
 }
 
+fs::path internal::find_python(std::string_view path_list) {
+  std::size_t begin = 0;
+  while (begin <= path_list.size()) {
+    std::size_t end = path_list.find(':', begin);
+    if (end == std::string_view::npos) {
+      end = path_list.size();
+    }
+    const std::string_view folder = path_list.substr(begin, end - begin);
+    if (!folder.empty()) {
+      const fs::path candidate = fs::path(folder) / "python3";
+      if (auto found = find_program(candidate.string())) {
+        return *found;
+      }
+    }
+    begin = end + 1;
+  }
+  return {};
+}
+
 Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja) {
   auto cmake_path = provide(names::env_cmake, cmake);
   if (!cmake_path) {
@@ -237,7 +261,11 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
   if (!version) {
     return std::unexpected(version.error());
   }
-  return Tools{*cmake_path, *ninja_path, *version};
+  fs::path python;
+  if (internal::host_os() != Os::windows) {
+    python = internal::find_python(internal::build_path);
+  }
+  return Tools{*cmake_path, *ninja_path, *version, std::move(python)};
 }
 
 Result<Tools> ensure_tools() {

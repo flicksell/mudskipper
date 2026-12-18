@@ -1,6 +1,10 @@
 #include "doctest/doctest.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "../util/test_support.hpp"
@@ -74,6 +78,8 @@ TEST_CASE("compiler identification reads real compiler output") {
     CHECK(compiler->frontend == "gnu");
     CHECK(compiler->cc.empty());
     CHECK(compiler->cxx.empty());
+    CHECK(compiler->sysroot.empty());
+    CHECK(compiler->sdk_version.empty());
   }
 }
 
@@ -184,10 +190,16 @@ TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
     CHECK(compiler->stdlib == "libc++");
     CHECK(compiler->cxx.filename() == "clang++");
     CHECK(compiler->cc.filename() == "clang");
+    CHECK(compiler->sysroot.is_absolute());
+    CHECK(fs::is_directory(compiler->sysroot));
+    CHECK(fs::canonical(compiler->sysroot) == compiler->sysroot);
+    CHECK_FALSE(compiler->sdk_version.empty());
   } else {
     CHECK((compiler->id == "GNU" || compiler->id == "Clang"));
     CHECK(compiler->cxx == mud::find_program("c++").value_or(""));
     CHECK(compiler->cc == mud::find_program("cc").value_or(""));
+    CHECK(compiler->sysroot.empty());
+    CHECK(compiler->sdk_version.empty());
   }
 }
 
@@ -322,5 +334,94 @@ TEST_CASE("detect_compiler with no compiler to be found gives the install comman
     CHECK(compiler.error().help == "xcode-select --install");
   } else {
     CHECK(compiler.error().help == install_help(Os::linux_os, test::get("/etc/os-release")));
+  }
+}
+
+TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
+  if (mud::internal::host_os() != Os::macos) {
+    return;
+  }
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+  const fs::path bin = temp.path / "bin";
+  fs::create_directories(bin);
+  const std::string orig_path = std::getenv("PATH") ? std::getenv("PATH") : "";
+
+  SUBCASE("resolves symbolic links on the SDK path and reads its version") {
+    const fs::path sdk_link = temp.path / "MacOSX.sdk";
+    fs::create_directory_symlink(system->sysroot, sdk_link);
+    script(bin / "xcrun",
+           "case \"$*\" in\n"
+           "  '--show-sdk-path') echo '" +
+               sdk_link.string() +
+               "' ;;\n"
+               "  '--show-sdk-version') echo '27.9' ;;\n"
+               "  *) exit 1 ;;\n"
+               "esac");
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+    ScopedEnv set_cc("CC", system->cc.string());
+    ScopedEnv path("PATH", bin.string() + ":" + orig_path);
+
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_MESSAGE(compiler.has_value(), (compiler ? std::string() : compiler.error().message));
+    CHECK(compiler->sysroot == system->sysroot);
+    CHECK(compiler->sdk_version == "27.9");
+  }
+  SUBCASE("missing SDK path is reported as no compiler found") {
+    script(bin / "xcrun", "exit 1");
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+    ScopedEnv set_cc("CC", system->cc.string());
+    ScopedEnv path("PATH", bin.string());
+
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "no compiler found"));
+    CHECK(compiler.error().help == "xcode-select --install");
+  }
+  SUBCASE("missing SDK version is reported as no compiler found") {
+    script(bin / "xcrun",
+           "case \"$*\" in\n"
+           "  '--show-sdk-path') echo '" +
+               system->sysroot.string() +
+               "' ;;\n"
+               "  *) exit 1 ;;\n"
+               "esac");
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+    ScopedEnv set_cc("CC", system->cc.string());
+    ScopedEnv path("PATH", bin.string());
+
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "no compiler found"));
+    CHECK(compiler.error().help == "xcode-select --install");
+  }
+  SUBCASE("non-existent SDK path is reported as no compiler found") {
+    script(bin / "xcrun",
+           "case \"$*\" in\n"
+           "  '--show-sdk-path') echo '" +
+               (temp.path / "missing.sdk").string() +
+               "' ;;\n"
+               "  '--show-sdk-version') echo '27.3' ;;\n"
+               "  *) exit 1 ;;\n"
+               "esac");
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+    ScopedEnv set_cc("CC", system->cc.string());
+    ScopedEnv path("PATH", bin.string());
+
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "no compiler found"));
+    CHECK(compiler.error().help == "xcode-select --install");
+  }
+  SUBCASE("a hostile SDKROOT in the user's environment does not redirect detection") {
+    ScopedEnv hostile_sdk("SDKROOT", (temp.path / "bogus.sdk").string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_MESSAGE(compiler.has_value(), (compiler ? std::string() : compiler.error().message));
+    CHECK(compiler->sysroot == system->sysroot);
+    CHECK(compiler->sdk_version == system->sdk_version);
   }
 }

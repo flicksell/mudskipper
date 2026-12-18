@@ -1,6 +1,8 @@
 #include "doctest/doctest.h"
 
+#include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -388,4 +390,56 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   REQUIRE(tools.has_value());
   CHECK(tools->cmake_version == "9.8.7");
+}
+
+TEST_CASE("find_python searches only the given PATH in order") {
+  test::TempDir temp;
+  const fs::path empty_dir = temp.path / "empty";
+  const fs::path bad_dir = temp.path / "bad";
+  const fs::path dir_a = temp.path / "a";
+  const fs::path dir_b = temp.path / "b";
+  fs::create_directories(empty_dir);
+  fs::create_directories(bad_dir);
+  fs::create_directories(dir_a);
+  fs::create_directories(dir_b);
+
+  // Non-executable file and directory named python3 must both be skipped.
+  test::put(bad_dir / "python3", "#!/bin/sh\n");
+  fs::create_directories(empty_dir / "python3");
+
+  const fs::path py_a = fake_tool(dir_a / "python3", "Python 3.11.0");
+  const fs::path py_b = fake_tool(dir_b / "python3", "Python 3.12.0");
+
+  CHECK(mud::internal::find_python("").empty());
+  CHECK(mud::internal::find_python(empty_dir.string() + ":" + bad_dir.string()).empty());
+  CHECK(mud::internal::find_python(":" + empty_dir.string() + "::" + bad_dir.string() + ":" +
+                                   dir_a.string() + ":" + dir_b.string() + ":") == py_a);
+  CHECK(mud::internal::find_python(dir_b.string() + ":" + dir_a.string()) == py_b);
+}
+
+TEST_CASE("ensure_tools chooses python3 from the build PATH, not the user's PATH") {
+  Fixture fixture;
+  const fs::path cmake = fake_tool(fixture.temp.path / "my/cmake", "cmake version 4.5.1");
+  const fs::path ninja = fake_tool(fixture.temp.path / "my/ninja", "1.13.2");
+  const fs::path decoy_dir = fixture.temp.path / "decoy-bin";
+  const fs::path decoy_python = fake_tool(decoy_dir / "python3", "Python 3.99.0");
+
+  const std::string orig_path = std::getenv("PATH") ? std::getenv("PATH") : "";
+  ScopedEnv set_path("PATH", decoy_dir.string() + ":" + orig_path);
+  ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
+  ScopedEnv set_ninja("MUD_NINJA", ninja.string());
+
+  const auto tools = mud::ensure_tools();
+  REQUIRE(tools.has_value());
+  CHECK(tools->python != decoy_python);
+  if (!tools->python.empty()) {
+    CHECK(tools->python.filename() == "python3");
+    const fs::path parent = tools->python.parent_path();
+    const bool in_build_path =
+        parent == "/usr/bin" || parent == "/bin" || parent == "/usr/sbin" || parent == "/sbin";
+    CHECK(in_build_path);
+  }
+  if (mud::internal::host_os() == Os::macos) {
+    CHECK(tools->python == "/usr/bin/python3");
+  }
 }

@@ -1,10 +1,13 @@
 #include "doctest/doctest.h"
 
+#include <cstddef>
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/hash.hpp"
@@ -20,11 +23,18 @@ Profile macos_profile() {
   Profile profile;
   profile.os = Os::macos;
   profile.arch = Arch::arm64;
-  profile.compiler = {"/usr/bin/clang", "/usr/bin/clang++", "AppleClang", "21.0.0", "gnu",
-                      "libc++"};
+  profile.compiler = {"/usr/bin/clang",
+                      "/usr/bin/clang++",
+                      "AppleClang",
+                      "21.0.0",
+                      "gnu",
+                      "libc++",
+                      "/Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk",
+                      "27.3"};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.macos_deployment_target = "27.0";
+  profile.macos_sdk = "27.3";
   profile.cmake_version = "4.5.1";
   return profile;
 }
@@ -33,7 +43,7 @@ Profile linux_profile() {
   Profile profile;
   profile.os = Os::linux_os;
   profile.arch = Arch::x86_64;
-  profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++"};
+  profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++", {}, {}};
   profile.cpp = 20;
   profile.build_type = "Release";
   profile.cmake_version = "4.5.1";
@@ -44,7 +54,8 @@ Profile windows_profile() {
   Profile profile;
   profile.os = Os::windows;
   profile.arch = Arch::x86_64;
-  profile.compiler = {"C:/VS/cl.exe", "C:/VS/cl.exe", "MSVC", "19.44.35207", "msvc", "msvc"};
+  profile.compiler = {"C:/VS/cl.exe", "C:/VS/cl.exe", "MSVC", "19.44.35207", "msvc", "msvc", {},
+                      {}};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.msvc_runtime = "MDd";
@@ -76,7 +87,7 @@ TEST_CASE("make_profile follows the build-type table") {
   msvc.stdlib = "msvc";
   mud::Compiler clang_cl = msvc; // a different compiler on the same runtime
   clang_cl.id = "Clang";
-  const mud::Tools tools{"cmake", "ninja", "4.5.1"};
+  const mud::Tools tools{"cmake", "ninja", "4.5.1", {}};
   const auto build_type = [&](const mud::Compiler& compiler, ProfileName name, bool dependency) {
     return mud::make_profile(compiler, tools, name, 23, dependency).build_type;
   };
@@ -95,8 +106,9 @@ TEST_CASE("make_profile follows the build-type table") {
 }
 
 TEST_CASE("make_profile describes this machine") {
-  const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1", "gnu", "libstdc++"};
-  const mud::Tools tools{"/bin/cmake", "/bin/ninja", "4.5.1"};
+  const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1",
+                               "gnu",     "libstdc++", "/sdk/MacOSX27.3.sdk", "27.3"};
+  const mud::Tools tools{"/bin/cmake", "/bin/ninja", "4.5.1", "/usr/bin/python3"};
   const Profile profile = mud::make_profile(compiler, tools, ProfileName::dev, 20, false);
 
   CHECK(profile.os == mud::internal::host_os());
@@ -117,8 +129,15 @@ TEST_CASE("make_profile describes this machine") {
     REQUIRE(target.size() > 2);
     CHECK(target.ends_with(".0"));
     CHECK(target.find_first_not_of("0123456789") == target.size() - 2);
+    CHECK(profile.macos_sdk == std::optional<std::string>("27.3"));
+
+    mud::Compiler without_sdk = compiler;
+    without_sdk.sdk_version.clear();
+    CHECK_FALSE(mud::make_profile(without_sdk, tools, ProfileName::dev, 20, false)
+                    .macos_sdk.has_value());
   } else {
     CHECK_FALSE(profile.macos_deployment_target.has_value());
+    CHECK_FALSE(profile.macos_sdk.has_value());
   }
 }
 
@@ -127,7 +146,8 @@ TEST_CASE("profile_json is canonical: sorted keys, no whitespace, absent fields 
         R"({"arch":"arm64","build_type":"Debug","cmake":"4.5.1",)"
         R"("compiler":{"frontend":"gnu","id":"AppleClang","version":"21.0.0"},)"
         R"("cpp":23,"libstdcxx_debug":false,"link":"static",)"
-        R"("macos_deployment_target":"27.0","os":"macos","sanitizers":[],"stdlib":"libc++"})");
+        R"("macos_deployment_target":"27.0","macos_sdk":"27.3","os":"macos",)"
+        R"("sanitizers":[],"stdlib":"libc++"})");
 
   CHECK(mud::profile_json(linux_profile()) ==
         R"({"arch":"x86_64","build_type":"Release","cmake":"4.5.1",)"
@@ -163,7 +183,7 @@ TEST_CASE("profile_key is the SHA-256 of the JSON and is stable") {
   CHECK(mud::profile_key(profile) == mud::profile_key(macos_profile()));
   // Fixed for all time: store entries are found by this value.
   CHECK(mud::profile_key(profile) ==
-        "251ded663cc09dc46c4243eee65eba4722802610fcd60e5c954f0b1f66a1d4f3");
+        "864087d27a7abd480970da409238068c1006c4a8a5f66f888707c04dc977cb83");
 }
 
 TEST_CASE("profile_key changes when any field of the profile changes") {
@@ -184,6 +204,8 @@ TEST_CASE("profile_key changes when any field of the profile changes") {
       [](Profile& p) { p.msvc_runtime = "MDd"; },
       [](Profile& p) { p.macos_deployment_target = "26.0"; },
       [](Profile& p) { p.macos_deployment_target.reset(); },
+      [](Profile& p) { p.macos_sdk = "27.2"; },
+      [](Profile& p) { p.macos_sdk.reset(); },
       [](Profile& p) { p.windows_sdk = "10.0.26100.0"; },
       [](Profile& p) { p.cmake_version = "4.5.0"; },
   };
@@ -200,6 +222,8 @@ TEST_CASE("profile_key ignores what does not affect the binaries") {
   Profile moved = macos_profile();
   moved.compiler.cc = "/opt/toolchain/bin/clang";
   moved.compiler.cxx = "/opt/toolchain/bin/clang++";
+  moved.compiler.sysroot = "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/"
+                           "Developer/SDKs/MacOSX27.3.sdk";
   CHECK(mud::profile_key(moved) == mud::profile_key(macos_profile()));
 
   Profile one = macos_profile();
@@ -210,15 +234,30 @@ TEST_CASE("profile_key ignores what does not affect the binaries") {
 }
 
 TEST_CASE("toolchain_file on macOS") {
-  CHECK(mud::toolchain_file(macos_profile()) ==
-        "# Generated by mud. Do not edit: changes are overwritten.\n"
-        "set(CMAKE_C_COMPILER \"/usr/bin/clang\")\n"
-        "set(CMAKE_CXX_COMPILER \"/usr/bin/clang++\")\n"
-        "if(NOT DEFINED CMAKE_CXX_STANDARD)\n"
-        "  set(CMAKE_CXX_STANDARD 23)\n"
-        "endif()\n"
-        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
-        "set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\" FORCE)\n");
+  const std::string expected =
+      "# Generated by mud. Do not edit: changes are overwritten.\n"
+      "set(CMAKE_C_COMPILER \"/usr/bin/clang\")\n"
+      "set(CMAKE_CXX_COMPILER \"/usr/bin/clang++\")\n"
+      "if(NOT DEFINED CMAKE_CXX_STANDARD)\n"
+      "  set(CMAKE_CXX_STANDARD 23)\n"
+      "endif()\n"
+      "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
+      "set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\" FORCE)\n"
+      "set(CMAKE_OSX_SYSROOT \"/Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk\" CACHE "
+      "PATH \"\" FORCE)\n"
+      "set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)\n"
+      "set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)\n"
+      "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n"
+      "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
+      "set(CMAKE_IGNORE_PREFIX_PATH "
+      "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
+      "set(CMAKE_IGNORE_PATH "
+      "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
+  CHECK(mud::toolchain_file(macos_profile()) == expected);
+
+  // Pure: changing HOME does not change the generated text ($ENV{HOME} is left for CMake).
+  test::ScopedEnv home("HOME", "/some/other/home");
+  CHECK(mud::toolchain_file(macos_profile()) == expected);
 }
 
 TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
@@ -229,7 +268,13 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "if(NOT DEFINED CMAKE_CXX_STANDARD)\n"
         "  set(CMAKE_CXX_STANDARD 20)\n"
         "endif()\n"
-        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n");
+        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
+        "set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)\n"
+        "set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)\n"
+        "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n"
+        "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
+        "set(CMAKE_IGNORE_PREFIX_PATH "
+        "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n");
 }
 
 TEST_CASE("toolchain_file names the MSVC runtime on Windows") {
@@ -249,6 +294,9 @@ TEST_CASE("toolchain_file names the MSVC runtime on Windows") {
   const std::string text = mud::toolchain_file(profile);
   CHECK(contains(text, "set(CMAKE_C_COMPILER \"C:/VS/cl.exe\")\n"));
   CHECK_FALSE(contains(text, "CMAKE_OSX_DEPLOYMENT_TARGET"));
+  CHECK_FALSE(contains(text, "CMAKE_OSX_SYSROOT"));
+  CHECK_FALSE(contains(text, "CMAKE_IGNORE_PATH"));
+  CHECK(contains(text, "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"));
 }
 
 TEST_CASE("toolchain_file adds sanitizer flags only when requested") {
@@ -282,11 +330,19 @@ TEST_CASE("toolchain_file escapes paths and gives the same result when read agai
   CHECK(contains(text, "set(CMAKE_C_COMPILER \"/opt/my \\\"tools\\\"/\\$HOME/gcc\")\n"));
   CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back\\\\slash/g++\")\n"));
 
+  Profile mac = macos_profile();
+  mac.compiler.sysroot = "/SDKs/Mac \"1\"/$VER/MacOSX.sdk";
+  const std::string mac_text = mud::toolchain_file(mac);
+  CHECK(contains(mac_text, "set(CMAKE_OSX_SYSROOT \"/SDKs/Mac \\\"1\\\"/\\$VER/MacOSX.sdk\" "
+                           "CACHE PATH \"\" FORCE)\n"));
+
   // CMake reads the file for every compiler check: nothing in it may accumulate.
   CHECK_FALSE(contains(text, "APPEND"));
   CHECK_FALSE(contains(text, "PREPEND"));
   // And it leaves alone what belongs on the command line.
-  for (const std::string absent : {"CMAKE_BUILD_TYPE", "CMAKE_MAKE_PROGRAM", "CMAKE_GENERATOR"}) {
+  for (const std::string absent :
+       {"CMAKE_BUILD_TYPE", "CMAKE_MAKE_PROGRAM", "CMAKE_GENERATOR", "CMAKE_PREFIX_PATH"}) {
     CHECK_FALSE(contains(text, absent));
+    CHECK_FALSE(contains(mac_text, absent));
   }
 }
