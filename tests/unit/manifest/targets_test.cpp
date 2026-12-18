@@ -1,0 +1,283 @@
+// [lib], [[bin]], [[test]], [cmake], the path rules and the reserved keys.
+#include "doctest/doctest.h"
+
+#include <string>
+#include <vector>
+
+#include "helpers.hpp"
+
+using namespace manifest_test;
+
+namespace {
+
+using Strings = std::vector<std::string>;
+
+// A manifest whose [lib].include holds one path, written on line 5.
+std::string with_path(const std::string& path) {
+  return package + "[lib]\ninclude = ['" + path + "']\n";
+}
+
+} // namespace
+
+TEST_CASE("manifest: [lib] with every key") {
+  const mud::Manifest m = parse_ok(package + R"(
+[lib]
+type = "shared"
+sources = ["src/**/*.cpp", "extra/*.c"]
+include = ["include", "third_party/include"]
+defines = ["GAME_API=1", "GAME_SHARED"]
+)");
+  REQUIRE(m.lib.has_value());
+  CHECK(m.lib->type == mud::LibType::shared_lib);
+  CHECK(m.lib->sources == Strings{"src/**/*.cpp", "extra/*.c"});
+  CHECK(m.lib->include == Strings{"include", "third_party/include"});
+  CHECK(m.lib->defines == Strings{"GAME_API=1", "GAME_SHARED"});
+}
+
+TEST_CASE("manifest: an empty [lib] is present with nothing set") {
+  const mud::Manifest m = parse_ok(package + "[lib]\n");
+  REQUIRE(m.lib.has_value());
+  CHECK_FALSE(m.lib->type.has_value());
+  CHECK_FALSE(m.lib->sources.has_value());
+  CHECK_FALSE(m.lib->include.has_value());
+  CHECK(m.lib->defines.empty());
+}
+
+TEST_CASE("manifest: an empty list in [lib] is set, which differs from absent") {
+  const mud::Manifest m = parse_ok(package + "[lib]\nsources = []\ninclude = []\n");
+  REQUIRE(m.lib.has_value());
+  REQUIRE(m.lib->sources.has_value());
+  CHECK(m.lib->sources->empty());
+  REQUIRE(m.lib->include.has_value());
+  CHECK(m.lib->include->empty());
+}
+
+TEST_CASE("manifest: library types") {
+  CHECK(parse_ok(package + "[lib]\ntype = \"static\"\n").lib->type == mud::LibType::static_lib);
+  CHECK(parse_ok(package + "[lib]\ntype = \"shared\"\n").lib->type == mud::LibType::shared_lib);
+  CHECK(parse_ok(package + "[lib]\ntype = \"header-only\"\n").lib->type ==
+        mud::LibType::header_only);
+  CHECK(message(package + "[lib]\ntype = \"dynamic\"\n") ==
+        "mud.toml:5: `lib.type` must be one of \"static\", \"shared\", \"header-only\", found "
+        "\"dynamic\"");
+  CHECK(message(package + "[lib]\ntype = 1\n") ==
+        "mud.toml:5: `lib.type` must be a string, found an integer");
+}
+
+TEST_CASE("manifest: [lib] type errors") {
+  CHECK(message(package + "[lib]\nsources = \"src/*.cpp\"\n") ==
+        "mud.toml:5: `lib.sources` must be an array of strings, found a string");
+  CHECK(message(package + "[lib]\ninclude = [true]\n") ==
+        "mud.toml:5: `lib.include` must be an array of strings, found a boolean");
+  CHECK(message(package + "[lib]\ndefines = 1\n") ==
+        "mud.toml:5: `lib.defines` must be an array of strings, found an integer");
+  CHECK(has(message(package + "[lib]\ndefines = [\"9LIVES\"]\n"),
+            "mud.toml:5: `lib.defines` has an invalid definition: `9LIVES`"));
+}
+
+TEST_CASE("manifest: paths are relative, use '/' and stay inside the project") {
+  CHECK(message(with_path("/usr/include")) ==
+        "mud.toml:5: `lib.include` must be relative to the project: `/usr/include`");
+  CHECK(message(with_path("C:/sdk/include")) ==
+        "mud.toml:5: `lib.include` must be relative to the project: `C:/sdk/include`");
+  CHECK(message(with_path("include\\game")) ==
+        "mud.toml:5: `lib.include` must use `/` as the separator: `include\\game`");
+  CHECK(message(with_path("C:\\sdk")) ==
+        "mud.toml:5: `lib.include` must use `/` as the separator: `C:\\sdk`");
+  CHECK(message(with_path("..")) == "mud.toml:5: `lib.include` must stay inside the project: `..`");
+  CHECK(message(with_path("../include")) ==
+        "mud.toml:5: `lib.include` must stay inside the project: `../include`");
+  CHECK(message(with_path("src/../../include")) ==
+        "mud.toml:5: `lib.include` must stay inside the project: `src/../../include`");
+  CHECK(message(with_path("./../include")) ==
+        "mud.toml:5: `lib.include` must stay inside the project: `./../include`");
+  CHECK(message(with_path("")) == "mud.toml:5: `lib.include` must not be empty");
+}
+
+TEST_CASE("manifest: paths are stored without '.', '..' and doubled or trailing slashes") {
+  const auto stored = [](const std::string& path) {
+    return parse_ok(with_path(path)).lib->include->front();
+  };
+  CHECK(stored("include") == "include");
+  CHECK(stored("./include") == "include");
+  CHECK(stored("include/") == "include");
+  CHECK(stored("src//game") == "src/game");
+  CHECK(stored("src/../include") == "include");
+  CHECK(stored("a/b/../../c/./d") == "c/d");
+  CHECK(stored("a/..b/c") == "a/..b/c");
+  CHECK(stored(".") == ".");
+  CHECK(stored("src/..") == ".");
+}
+
+TEST_CASE("manifest: the path rules apply to every path and glob") {
+  CHECK(message(package + "[lib]\nsources = [\"src/*.cpp\",\n  \"../other/*.cpp\"]\n") ==
+        "mud.toml:6: `lib.sources` must stay inside the project: `../other/*.cpp`");
+  CHECK(message(package + "[[bin]]\nname = \"tool\"\nmain = \"/tmp/tool.cpp\"\n") ==
+        "mud.toml:6: `bin.main` must be relative to the project: `/tmp/tool.cpp`");
+  CHECK(message(package +
+                "[[bin]]\nname = \"tool\"\nmain = \"tool.cpp\"\nsources = ['tools\\*.cpp']\n") ==
+        "mud.toml:7: `bin.sources` must use `/` as the separator: `tools\\*.cpp`");
+  CHECK(message(package + "[[test]]\nname = \"t\"\nmain = \"../t.cpp\"\n") ==
+        "mud.toml:6: `test.main` must stay inside the project: `../t.cpp`");
+  CHECK(message(package + "[[test]]\nname = \"t\"\nmain = \"t.cpp\"\nsources = [\"\"]\n") ==
+        "mud.toml:7: `test.sources` must not be empty");
+  CHECK(message(package + "[cmake]\nscript = \"../build.cmake\"\n") ==
+        "mud.toml:5: `cmake.script` must stay inside the project: `../build.cmake`");
+
+  const mud::Manifest m = parse_ok(package + R"(
+[lib]
+sources = ["./src/**/*.cpp"]
+[[bin]]
+name = "tool"
+main = "./tools/../src/tool.cpp"
+sources = ["tools//*.cpp"]
+[cmake]
+script = "./cmake/extra.cmake"
+)");
+  CHECK(m.lib->sources == Strings{"src/**/*.cpp"});
+  CHECK(m.bins[0].main == "src/tool.cpp");
+  CHECK(m.bins[0].sources == Strings{"tools/*.cpp"});
+  CHECK(m.script == "cmake/extra.cmake");
+}
+
+TEST_CASE("manifest: [[bin]] tables are kept in manifest order") {
+  const mud::Manifest m = parse_ok(package + R"(
+[[bin]]
+name = "zebra"
+main = "src/zebra.cpp"
+sources = ["tools/*.cpp", "shared/**/*.cc"]
+
+[[bin]]
+name = "apple"
+main = "src/apple.cpp"
+)");
+  REQUIRE(m.bins.size() == 2);
+  CHECK(m.bins[0].name == "zebra");
+  CHECK(m.bins[0].main == "src/zebra.cpp");
+  CHECK(m.bins[0].sources == Strings{"tools/*.cpp", "shared/**/*.cc"});
+  CHECK(m.bins[1].name == "apple");
+  CHECK(m.bins[1].main == "src/apple.cpp");
+  CHECK(m.bins[1].sources.empty());
+  CHECK(m.tests.empty());
+}
+
+TEST_CASE("manifest: [[test]] tables take the same keys as [[bin]]") {
+  const mud::Manifest m = parse_ok(package + R"(
+[[test]]
+name = "parse"
+main = "tests/parse.cpp"
+
+[[test]]
+name = "eval"
+main = "tests/eval.cpp"
+sources = ["tests/support/*.cpp"]
+)");
+  REQUIRE(m.tests.size() == 2);
+  CHECK(m.tests[0].name == "parse");
+  CHECK(m.tests[0].main == "tests/parse.cpp");
+  CHECK(m.tests[1].name == "eval");
+  CHECK(m.tests[1].sources == Strings{"tests/support/*.cpp"});
+  CHECK(m.bins.empty());
+}
+
+TEST_CASE("manifest: an inline array of tables works like [[bin]]") {
+  const mud::Manifest m = parse_ok("bin = [{ name = \"a\", main = \"a.cpp\" }]\n" + package);
+  REQUIRE(m.bins.size() == 1);
+  CHECK(m.bins[0].name == "a");
+  CHECK(parse_ok("bin = []\ntest = []\n" + package).bins.empty());
+}
+
+TEST_CASE("manifest: [[bin]] and [[test]] need a name and a main") {
+  CHECK(message(package + "[[bin]]\nmain = \"src/tool.cpp\"\n") ==
+        "mud.toml:4: missing required key `bin.name`");
+  CHECK(message(package + "[[bin]]\nname = \"tool\"\n") ==
+        "mud.toml:4: missing required key `bin.main`");
+  CHECK(message(package + "[[test]]\nmain = \"tests/t.cpp\"\n") ==
+        "mud.toml:4: missing required key `test.name`");
+  CHECK(message(package + "[[test]]\nname = \"t\"\n") ==
+        "mud.toml:4: missing required key `test.main`");
+  // The line is that of the table at fault, not of the first one.
+  CHECK(message(package + "[[bin]]\nname = \"a\"\nmain = \"a.cpp\"\n[[bin]]\nname = \"b\"\n") ==
+        "mud.toml:7: missing required key `bin.main`");
+}
+
+TEST_CASE("manifest: [[bin]] and [[test]] names follow the package name pattern") {
+  for (const char* name : {"", "Tool", "2nd", "my tool", "a.b"}) {
+    CAPTURE(name);
+    const std::string body = std::string("name = \"") + name + "\"\nmain = \"main.cpp\"\n";
+    CHECK(has(message(package + "[[bin]]\n" + body), "mud.toml:5: `bin.name` is not a valid name"));
+    CHECK(
+        has(message(package + "[[test]]\n" + body), "mud.toml:5: `test.name` is not a valid name"));
+  }
+  CHECK(parse_ok(package + "[[bin]]\nname = \"my-tool_2\"\nmain = \"m.cpp\"\n").bins[0].name ==
+        "my-tool_2");
+}
+
+TEST_CASE("manifest: [[bin]] and [[test]] type errors") {
+  mud::Error error = parse_error(package + "[bin]\nname = \"tool\"\nmain = \"src/tool.cpp\"\n");
+  CHECK(error.message == "mud.toml:4: `bin` must be an array of tables, found a table");
+  CHECK(error.help == "write it as [[bin]]");
+
+  error = parse_error(package + "[test]\nname = \"t\"\n");
+  CHECK(error.message == "mud.toml:4: `test` must be an array of tables, found a table");
+  CHECK(error.help == "write it as [[test]]");
+
+  CHECK(message("bin = \"tool\"\n" + package) ==
+        "mud.toml:1: `bin` must be an array of tables, found a string");
+  CHECK(message("test = [1, 2]\n" + package) ==
+        "mud.toml:1: `test` must be an array of tables, found an array");
+  CHECK(message(package + "[[bin]]\nname = 1\nmain = \"m.cpp\"\n") ==
+        "mud.toml:5: `bin.name` must be a string, found an integer");
+  CHECK(message(package + "[[bin]]\nname = \"a\"\nmain = [\"m.cpp\"]\n") ==
+        "mud.toml:6: `bin.main` must be a string, found an array");
+  CHECK(message(package + "[[test]]\nname = \"a\"\nmain = \"m.cpp\"\nsources = \"x.cpp\"\n") ==
+        "mud.toml:7: `test.sources` must be an array of strings, found a string");
+}
+
+TEST_CASE("manifest: [cmake] options and script") {
+  const mud::Manifest m = parse_ok(package + R"(
+[cmake]
+options = { MYAPP_GPU = true, MYAPP_BACKEND = "vulkan", MYAPP_JOBS = 8, MYAPP_OFF = false }
+script = "cmake/extra.cmake"
+)");
+  REQUIRE(m.cmake_options.size() == 4);
+  CHECK(m.cmake_options.at("MYAPP_GPU") == mud::OptionValue(true));
+  CHECK(m.cmake_options.at("MYAPP_OFF") == mud::OptionValue(false));
+  CHECK(m.cmake_options.at("MYAPP_BACKEND") == mud::OptionValue(std::string("vulkan")));
+  CHECK(m.cmake_options.at("MYAPP_JOBS") == mud::OptionValue(std::int64_t{8}));
+  CHECK(m.script == "cmake/extra.cmake");
+
+  // The script is set only when the manifest gives it.
+  CHECK_FALSE(parse_ok(package + "[cmake]\n").script.has_value());
+  CHECK(parse_ok(package + "[cmake.options]\nA = 1\n").cmake_options.at("A") ==
+        mud::OptionValue(std::int64_t{1}));
+}
+
+TEST_CASE("manifest: [cmake] errors") {
+  CHECK(
+      message(package + "[cmake]\noptions = { RATIO = 1.5 }\n") ==
+      "mud.toml:5: `cmake.options.RATIO` must be a string, a boolean or an integer, found a float");
+  CHECK(
+      message(package + "[cmake]\noptions = { LIST = [1] }\n") ==
+      "mud.toml:5: `cmake.options.LIST` must be a string, a boolean or an integer, found an array");
+  CHECK(message(package + "[cmake]\noptions = [\"A=1\"]\n") ==
+        "mud.toml:5: `cmake.options` must be a table, found an array");
+  CHECK(message(package + "[cmake]\nscript = true\n") ==
+        "mud.toml:5: `cmake.script` must be a string, found a boolean");
+  CHECK(message(package + "[cmake]\nscript = \"\"\n") ==
+        "mud.toml:5: `cmake.script` must not be empty");
+}
+
+TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet") {
+  CHECK(message(package + "[cmake]\nroot = \"CMakeLists.txt\"\n") ==
+        "mud.toml:5: `cmake.root` is not supported yet");
+  CHECK(message(package + "[cmake]\nscript = \"build.cmake\"\nroot = \"CMakeLists.txt\"\n") ==
+        "mud.toml:6: `cmake.root` is not supported yet");
+  CHECK(message(package + "[profile.release]\nopt-level = 3\n") ==
+        "mud.toml:4: [profile] is not supported yet");
+  CHECK(message(package + "[profile.dev]\n\n[profile.release]\n") ==
+        "mud.toml:4: [profile] is not supported yet");
+  CHECK(message(package + "[overrides]\nfmt = { path = \"../fmt\" }\n") ==
+        "mud.toml:4: [overrides] is not supported yet");
+  CHECK(message(package + "[overrides]\n") == "mud.toml:4: [overrides] is not supported yet");
+}
