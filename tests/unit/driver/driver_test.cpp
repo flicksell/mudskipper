@@ -302,6 +302,45 @@ TEST_CASE("each profile has its own build directory and toolchain file") {
   CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
 }
 
+TEST_CASE("a build directory made with another compiler is started afresh") {
+  Fixture f;
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  REQUIRE(mud::build(f.options()).has_value());
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  f.calls();
+  const std::string system_toolchain = test::get(f.root / ".mud/toolchain/dev.cmake");
+  // Stands for everything the old compiler left in the build directory.
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir("release") / "left-over", "");
+
+  // The same compiler under another path. Nothing in the project changes.
+  const fs::path other = script(f.temp.path / "other/c++", "exec c++ \"$@\"\n");
+  {
+    ScopedEnv set_cxx("CXX", other.string());
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+    CHECK(contains(test::get(f.root / ".mud/toolchain/dev.cmake"), other.string()));
+    CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+    // The other profile is untouched until it is built.
+    CHECK(fs::exists(f.build_dir("release") / "left-over"));
+
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls() == std::vector<Call>{f.build_call()});
+
+    REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+    CHECK(f.calls() ==
+          std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+    CHECK_FALSE(fs::exists(f.build_dir("release") / "left-over"));
+  }
+
+  // And back again.
+  test::put(f.build_dir() / "left-over", "");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  CHECK(test::get(f.root / ".mud/toolchain/dev.cmake") == system_toolchain);
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+}
+
 TEST_CASE("a failed configure is an error and is not remembered as done") {
   Fixture f;
   REQUIRE(mud::build(f.options()).has_value());

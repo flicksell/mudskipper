@@ -96,8 +96,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
 }
 
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
-// The discovered paths include the library's public include directories, so that a new
-// include/ folder is noticed like a new source file.
+// Beyond the contract's list: the discovered paths include the library's public include
+// directories, so that a new include/ folder is noticed like a new source file, and CC and CXX
+// are in it, because they choose the compiler the toolchain file names.
 std::string input_hash(const BuildOptions& options, const Package& package) {
   std::string input;
   const auto add = [&](std::string_view field) {
@@ -123,6 +124,8 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   add(package.script ? "script" : "");
   add(to_string(options.profile));
   add(MUD_VERSION);
+  add(get_env("CC").value_or(""));
+  add(get_env("CXX").value_or(""));
   return sha256_hex(input);
 }
 
@@ -206,9 +209,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure_input += name + '\n' + content;
   }
   const std::string stamp = sha256_hex(configure_input);
-  std::error_code ignored;
+  // CMake keeps the compiler a build directory was first configured with, whatever the
+  // toolchain file says later. One made with another toolchain is therefore started afresh.
+  const bool new_toolchain = read_file(toolchain_path).value_or(toolchain) != toolchain;
+  std::error_code error;
   const auto configured = state.configured.find(profile_name);
-  const bool needs_configure = !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
+  const bool needs_configure = new_toolchain ||
+                               !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
                                configured->second != stamp;
 
@@ -222,6 +229,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     return written;
   }
 
+  if (new_toolchain) {
+    fs::remove_all(build_dir, error);
+    if (error) {
+      return fail("cannot remove " + build_dir.string() + ": " + error.message());
+    }
+  }
   for (const auto& [name, content] : generated.files) {
     if (auto written = write_file_if_changed(dir / "gen" / name, content); !written) {
       return std::unexpected(written.error());

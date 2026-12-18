@@ -2,6 +2,7 @@
 flag positions and spellings, exact exit codes, where output goes, and when mud configures."""
 
 import os
+import shutil
 
 from mudtest import MudTestCase
 
@@ -647,6 +648,34 @@ class RegenerationTest(MudTestCase):
         res = self.mud("run", cwd=proj)
         self.assertOk(res)
         self.assertEqual(res.out, "level=5\n", msg=repr(res))
+
+    def test_changed_cxx_takes_effect_on_a_project_already_built(self):
+        proj = self.project("exe-only")
+        self.assertOk(self.mud("build", cwd=proj))
+
+        # The same compiler behind another path, which notes every time it is used.
+        real = shutil.which(os.environ.get("CXX") or "c++")
+        self.assertTrue(real, msg="no C++ compiler on PATH")
+        log = self.tmp / "compiler.log"
+        wrapper = self.tmp / "wrapped" / "c++"
+        wrapper.parent.mkdir()
+        wrapper.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real}" "$@"\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+
+        env = self.env()
+        env["CXX"] = str(wrapper)
+        res = self.mud("run", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "hello from exe-only\n", msg=repr(res))
+        self.assertIn(self.CONFIGURING, res.err, msg=repr(res))
+        self.assertIn("main.cpp", log.read_text(encoding="utf-8"), msg="the program was not rebuilt with CXX")
+
+        # With the same CXX again there is nothing to do.
+        log.unlink()
+        res = self.mud("build", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
+        self.assertFalse(log.exists(), msg=repr(res))
 
     def test_header_only_library_alone_builds_and_compiles_nothing(self):
         proj = self.make_project(
