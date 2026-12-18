@@ -13,19 +13,18 @@ def manifest(name="demo", rest="", cpp=20):
 
 
 def index_toml(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, find=None):
-    lines = [f'name = "{name}"', f'version = "{version}"']
+    entry = {"name": name, "version": version}
     if git is not None:
-        lines.append(f'git = "{git}"')
+        entry["git"] = git
         if tag is not None:
-            lines.append(f'tag = "{tag}"')
-        lines.append(f'rev = "{rev}"')
+            entry["tag"] = tag
+        entry["rev"] = rev
     if url is not None:
-        lines.append(f'url = "{url}"')
-        lines.append(f'sha256 = "{sha256}"')
+        entry["url"] = url
+        entry["sha256"] = sha256
     if find:
-        quoted = ", ".join(f'"{item}"' for item in find)
-        lines.append(f"find = [{quoted}]")
-    return "\n".join(lines) + "\n"
+        entry["find"] = list(find)
+    return entry
 
 
 def lockfile_text(packages):
