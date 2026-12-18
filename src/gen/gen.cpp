@@ -314,9 +314,7 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "if(NOT _mud_actual STREQUAL _mud_expected)\n";
   out += "  file(WRITE \"${CMAKE_BINARY_DIR}/" + std::string(wrapped_error_file) + "\"\n";
   out += "    \"the project replaced mud's toolchain file with `${CMAKE_TOOLCHAIN_FILE}`\\n\"\n";
-  out += "    \"remove the line that sets CMAKE_TOOLCHAIN_FILE, or guard it with "
-         "`if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`: mud's toolchain file chooses the compiler and "
-         "where packages are found\\n\")\n";
+  out += "    \"" + std::string(wrapped_toolchain_help) + "\\n\")\n";
   out += "  message(FATAL_ERROR \"mud: the project replaced mud's toolchain file with "
          "${CMAKE_TOOLCHAIN_FILE}\")\n";
   out += "endif()\n";

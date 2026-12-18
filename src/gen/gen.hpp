@@ -31,6 +31,10 @@ struct DependencyLinks {
 // toolchain file (the message on the first line, the help on the second).
 inline constexpr std::string_view wrapped_file = "mud-targets.cmake";
 inline constexpr std::string_view wrapped_error_file = "mud-error.txt";
+inline constexpr std::string_view wrapped_toolchain_help =
+    "remove the line that sets CMAKE_TOOLCHAIN_FILE, or guard it with "
+    "`if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`: mud's toolchain file chooses the compiler and "
+    "where packages are found";
 
 // Pure: same input, same bytes. Reads no files, starts no processes, cannot fail
 // (everything that can be wrong with a package is rejected by resolve_package).

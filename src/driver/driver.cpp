@@ -192,6 +192,38 @@ bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
   return false;
 }
 
+// The CMAKE_TOOLCHAIN_FILE that CMakeCache.txt in `build_dir` holds, when it is not `expected`.
+// A project that sets the variable before project() makes newer CMake rewrite its cache around
+// the project's file, without ever reaching the check in mud-targets.cmake.
+std::optional<std::string> foreign_toolchain(const fs::path& build_dir, const fs::path& expected) {
+  const auto text = read_file(build_dir / "CMakeCache.txt");
+  if (!text) {
+    return std::nullopt;
+  }
+  constexpr std::string_view name = "CMAKE_TOOLCHAIN_FILE:";
+  std::size_t start = 0;
+  while (start < text->size()) {
+    const std::size_t end = text->find('\n', start);
+    std::string_view line =
+        std::string_view(*text).substr(start, end == std::string::npos ? end : end - start);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    if (const std::size_t equals = line.find('='); line.starts_with(name) && equals != line.npos) {
+      const std::string value(line.substr(equals + 1));
+      std::error_code error;
+      const fs::path actual = fs::weakly_canonical(fs::path(value), error);
+      const fs::path wanted = fs::weakly_canonical(expected, error);
+      return actual == wanted ? std::nullopt : std::optional<std::string>(value);
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  return std::nullopt;
+}
+
 std::set<std::string> option_names(const std::map<std::string, OptionValue>& options) {
   std::set<std::string> names;
   for (const auto& [name, value] : options) {
@@ -291,10 +323,18 @@ cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
   return env;
 }
 
-// Reads the error file written by mud-targets.cmake when the toolchain or hook check fails.
+// Reads the error file written by mud-targets.cmake when the toolchain or hook check fails, and
+// failing that, recognises a cache that CMake rebuilt around another toolchain file.
 std::optional<Error> read_wrapped_error(const fs::path& build_dir) {
   const auto report = read_file(build_dir / wrapped_error_file).value_or("");
   if (report.empty()) {
+    // .mud/build/<profile> and .mud/toolchain/<profile>.cmake.
+    const fs::path toolchain = build_dir.parent_path().parent_path() / "toolchain" /
+                               (build_dir.filename().string() + ".cmake");
+    if (const auto replaced = foreign_toolchain(build_dir, toolchain)) {
+      return Error{"the project replaced mud's toolchain file with " + ticked(*replaced),
+                   std::string(wrapped_toolchain_help), exit_usage};
+    }
     return std::nullopt;
   }
   const std::size_t newline = report.find('\n');
@@ -517,7 +557,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
     }
   }
-  const bool reset_build = new_toolchain || moved || reset_for_options;
+  // A cache that names another toolchain file is no longer one mud made.
+  const bool replaced_toolchain =
+      build_exists && foreign_toolchain(build_dir, toolchain_path).has_value();
+  const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
   // may still name old entries and would be used again. Dropping the cache makes CMake look
@@ -676,7 +719,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::error_code ignored;
   if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
       !prefixes_exist(state, profile_name) ||
-      (is_wrapped(package) && !wrapped::has_reply(build_dir))) {
+      (is_wrapped(package) &&
+       (!wrapped::has_reply(build_dir) ||
+        foreign_toolchain(build_dir, dir / "toolchain" / (profile_name + ".cmake"))))) {
     if (is_wrapped(package)) {
       const std::string& root = *package.manifest.root;
       auto text = read_file(options.project_root / root);
