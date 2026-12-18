@@ -1,8 +1,8 @@
-from cxtest import CxTestCase
+from mudtest import MudTestCase
 
 
-class Basics(CxTestCase):
+class Basics(MudTestCase):
     def test_version(self):
-        result = self.cx("--version")
+        result = self.mud("--version")
         self.assertOk(result)
-        self.assertRegex(result.out, r"^cx \d+\.\d+\.\d+\n$")
+        self.assertRegex(result.out, r"^mud \d+\.\d+\.\d+\n$")

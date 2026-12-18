@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 
-namespace cx {
+namespace mud {
 
 // Exit codes, per docs/contracts/cli.md.
 inline constexpr int exit_failure = 1; // a build, test or operation failed
@@ -25,4 +25,4 @@ inline std::unexpected<Error> fail(std::string message, std::string help = {},
   return std::unexpected(Error{std::move(message), std::move(help), exit_code});
 }
 
-} // namespace cx
+} // namespace mud

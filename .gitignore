@@ -7,8 +7,8 @@
 /CMakeFiles/
 /Testing/
 
-# What cx generates, here and inside test fixtures
-.cx/
+# What mud generates, here and inside test fixtures
+.mud/
 compile_commands.json
 
 # Python test harness

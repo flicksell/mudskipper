@@ -1,4 +1,4 @@
-// cx.toml parsed and validated. Schema and rules: docs/contracts/manifest.md.
+// mud.toml parsed and validated. Schema and rules: docs/contracts/manifest.md.
 #pragma once
 #include <cstdint>
 #include <filesystem>
@@ -11,7 +11,7 @@
 
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 // A CMake cache value from `options = { ... }`.
 using OptionValue = std::variant<std::string, bool, std::int64_t>;
@@ -84,4 +84,4 @@ struct Manifest {
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name);
 Result<Manifest> load_manifest(const std::filesystem::path& path);
 
-} // namespace cx
+} // namespace mud

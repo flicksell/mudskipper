@@ -1,8 +1,8 @@
-# Manifest: `cx.toml`
+# Manifest: `mud.toml`
 
 Status: frozen for M0. Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
 
-The manifest lives at the project root. `cx` finds it by walking up from the current directory.
+The manifest lives at the project root. `mud` finds it by walking up from the current directory.
 
 ## Parsing rules
 

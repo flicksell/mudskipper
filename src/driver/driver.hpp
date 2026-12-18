@@ -11,7 +11,7 @@
 #include "toolchain/toolchain.hpp"
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 struct BuildOptions {
   std::filesystem::path project_root;
@@ -21,7 +21,7 @@ struct BuildOptions {
 
 struct BuildResult {
   Package package;
-  std::filesystem::path build_dir; // .cx/build/<profile>
+  std::filesystem::path build_dir; // .mud/build/<profile>
 };
 
 // Generates, configures when needed, builds every target, and refreshes the root
@@ -37,7 +37,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
 // Builds, then runs the named tests (all when empty). Returns 0 when all pass, 1 otherwise.
 Result<int> test(const BuildOptions& options, const std::vector<std::string>& names);
 
-// Deletes `.cx/` and the root compile_commands.json.
+// Deletes `.mud/` and the root compile_commands.json.
 Result<void> clean(const std::filesystem::path& project_root);
 
-} // namespace cx
+} // namespace mud

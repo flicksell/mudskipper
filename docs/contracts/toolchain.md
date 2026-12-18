@@ -4,9 +4,9 @@ Status: frozen for M0 (macOS and Linux). The Windows parts are specified here an
 
 ## Managed tools
 
-`cx` provides CMake and Ninja itself. The user installs neither.
+`mud` provides CMake and Ninja itself. The user installs neither.
 
-- Pinned versions and the SHA-256 of each platform's archive are compiled into `cx`.
+- Pinned versions and the SHA-256 of each platform's archive are compiled into `mud`.
 - On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error.
 - Downloads use `curl`. `.tar.*` archives are unpacked with the system `tar`; `.zip` archives are unpacked in-process, because GNU `tar` on Linux cannot read them.
 - Platforms: macOS (universal), Linux x86-64, Linux arm64, Windows x86-64, Windows arm64.
@@ -15,9 +15,9 @@ Overrides, for tests, offline use and unusual machines:
 
 | Variable | Effect |
 |---|---|
-| `CX_CMAKE` | Path to a `cmake` executable to use. Nothing is downloaded for CMake. |
-| `CX_NINJA` | Path to a `ninja` executable to use. Nothing is downloaded for Ninja. |
-| `CX_HOME` | Replaces `~/.cx` (`%LOCALAPPDATA%\cx` on Windows). |
+| `MUD_CMAKE` | Path to a `cmake` executable to use. Nothing is downloaded for CMake. |
+| `MUD_NINJA` | Path to a `ninja` executable to use. Nothing is downloaded for Ninja. |
+| `MUD_HOME` | Replaces `~/.mud` (`%LOCALAPPDATA%\mud` on Windows). |
 
 ## Compiler detection
 
@@ -68,7 +68,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
 
 ### User-facing profiles
 
-| `cx` profile | Flag | Project build type | Dependency build type with MSVC | Dependency build type elsewhere |
+| `mud` profile | Flag | Project build type | Dependency build type with MSVC | Dependency build type elsewhere |
 |---|---|---|---|---|
 | `dev` | default | `Debug` | `Debug` | `RelWithDebInfo` |
 | `release` | `--release` | `Release` | `Release` | `Release` |
@@ -77,7 +77,7 @@ Debug and release are not link-compatible with MSVC, so dependencies must match 
 
 ## Toolchain file
 
-Written to `.cx/toolchain/<profile>.cmake`. The project and every dependency are configured with a toolchain file generated from the same profile, which is how ABI mismatches are avoided.
+Written to `.mud/toolchain/<profile>.cmake`. The project and every dependency are configured with a toolchain file generated from the same profile, which is how ABI mismatches are avoided.
 
 It sets only:
 
@@ -96,12 +96,12 @@ Not in the toolchain file: the build type, the generator, and the Ninja path. Th
 ## Configure command
 
 ```
-<cmake> -S .cx/gen -B .cx/build/<profile> -G Ninja
+<cmake> -S .mud/gen -B .mud/build/<profile> -G Ninja
         -DCMAKE_MAKE_PROGRAM=<ninja>
-        -DCMAKE_TOOLCHAIN_FILE=.cx/toolchain/<profile>.cmake
+        -DCMAKE_TOOLCHAIN_FILE=.mud/toolchain/<profile>.cmake
         -DCMAKE_BUILD_TYPE=<build type>
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-        -DCX_PROFILE=<profile>
+        -DMUD_PROFILE=<profile>
         -D<each [cmake].options entry>
 ```
 

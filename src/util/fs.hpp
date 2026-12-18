@@ -8,7 +8,7 @@
 
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
 
@@ -19,7 +19,7 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
 // Returns true when the file was written.
 Result<bool> write_file_if_changed(const std::filesystem::path& path, std::string_view content);
 
-// The per-user folder: $CX_HOME, else ~/.cx, else %LOCALAPPDATA%\cx on Windows.
+// The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 
 // Walks up from `start` to the nearest folder containing the manifest.
@@ -35,4 +35,4 @@ std::string generic_relative(const std::filesystem::path& path, const std::files
 
 std::optional<std::string> get_env(std::string_view name);
 
-} // namespace cx
+} // namespace mud

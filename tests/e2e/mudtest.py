@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "fixtures"
 
 # Set by run.py before tests are loaded.
-CX_BINARY = None
+MUD_BINARY = None
 
 
 class Completed:
@@ -26,24 +26,24 @@ class Completed:
 
 
 def network(test):
-    """Marks a test that needs the network. Skipped unless CX_TEST_NETWORK=1."""
+    """Marks a test that needs the network. Skipped unless MUD_TEST_NETWORK=1."""
 
     @functools.wraps(test)
     def wrapper(*args, **kwargs):
-        if os.environ.get("CX_TEST_NETWORK") != "1":
-            raise unittest.SkipTest("needs the network; set CX_TEST_NETWORK=1")
+        if os.environ.get("MUD_TEST_NETWORK") != "1":
+            raise unittest.SkipTest("needs the network; set MUD_TEST_NETWORK=1")
         return test(*args, **kwargs)
 
     return wrapper
 
 
-class CxTestCase(unittest.TestCase):
-    """Each test gets its own temporary folder and its own CX_HOME inside it."""
+class MudTestCase(unittest.TestCase):
+    """Each test gets its own temporary folder and its own MUD_HOME inside it."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="cxtest-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mudtest-")
         self.tmp = Path(self._tmp.name).resolve()
-        self.home = self.tmp / "cx-home"
+        self.home = self.tmp / "mud-home"
         self.home.mkdir()
 
     def tearDown(self):
@@ -57,20 +57,20 @@ class CxTestCase(unittest.TestCase):
 
     def env(self):
         env = dict(os.environ)
-        env["CX_HOME"] = str(self.home)
+        env["MUD_HOME"] = str(self.home)
         env["NO_COLOR"] = "1"
         # Use the machine's own tools when present so that tests download nothing.
-        for variable, tool in (("CX_CMAKE", "cmake"), ("CX_NINJA", "ninja")):
+        for variable, tool in (("MUD_CMAKE", "cmake"), ("MUD_NINJA", "ninja")):
             if variable not in env:
                 found = shutil.which(tool)
                 if found:
                     env[variable] = found
         return env
 
-    def cx(self, *args, cwd=None, env=None, stdin=None):
-        """Runs the cx binary. Returns a Completed with code, out and err."""
+    def mud(self, *args, cwd=None, env=None, stdin=None):
+        """Runs the mud binary. Returns a Completed with code, out and err."""
         result = subprocess.run(
-            [str(CX_BINARY), *map(str, args)],
+            [str(MUD_BINARY), *map(str, args)],
             cwd=str(cwd or self.tmp),
             env=env or self.env(),
             input=stdin,

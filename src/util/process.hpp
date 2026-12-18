@@ -9,7 +9,7 @@
 
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 struct Command {
   std::filesystem::path program;  // absolute, or a bare name looked up on PATH
@@ -41,4 +41,4 @@ std::optional<std::filesystem::path> find_program(std::string_view name);
 // The command as one line, quoted for display in --verbose output. Never executed.
 std::string display(const Command& command);
 
-} // namespace cx
+} // namespace mud

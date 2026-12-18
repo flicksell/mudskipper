@@ -9,7 +9,7 @@
 
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 enum class Os { macos, linux, windows };
 enum class Arch { arm64, x86_64 };
@@ -50,7 +50,7 @@ struct Profile {
 };
 
 // Returns CMake and Ninja, downloading the pinned versions on first use unless
-// CX_CMAKE / CX_NINJA point at existing executables.
+// MUD_CMAKE / MUD_NINJA point at existing executables.
 Result<Tools> ensure_tools();
 
 // Errors carry the platform's install command as `help`.
@@ -67,4 +67,4 @@ std::string profile_key(const Profile& profile);
 // The text of the toolchain file. Pure.
 std::string toolchain_file(const Profile& profile);
 
-} // namespace cx
+} // namespace mud

@@ -1,10 +1,10 @@
-// Status output. Everything cx prints about itself goes to stderr; see docs/contracts/cli.md.
+// Status output. Everything mud prints about itself goes to stderr; see docs/contracts/cli.md.
 #pragma once
 #include <string_view>
 
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 enum class Verbosity { quiet, normal, verbose };
 
@@ -20,4 +20,4 @@ void detail(std::string_view text);
 // "error: <message>" and, when present, "  help: <help>". Always shown.
 void print_error(const Error& error);
 
-} // namespace cx
+} // namespace mud

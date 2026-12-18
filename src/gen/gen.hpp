@@ -5,10 +5,10 @@
 
 #include "model/package.hpp"
 
-namespace cx {
+namespace mud {
 
 struct Generated {
-  // File name relative to `.cx/gen/` -> content. M0 produces "CMakeLists.txt" only.
+  // File name relative to `.mud/gen/` -> content. M0 produces "CMakeLists.txt" only.
   std::map<std::string, std::string> files;
 };
 
@@ -16,4 +16,4 @@ struct Generated {
 // (everything that can be wrong with a package is rejected by resolve_package).
 Generated generate(const Package& package);
 
-} // namespace cx
+} // namespace mud

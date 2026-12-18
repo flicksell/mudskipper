@@ -1,6 +1,6 @@
-# cx: a cargo-style front end for C++ (plan)
+# mudskipper: a cargo-style front end for C++ (plan)
 
-`cx` is a placeholder name. This document is the plan to be reviewed before any code is written.
+The project is **mudskipper**. Its command is `mud`. This document is the plan.
 
 ## Goal
 
@@ -8,11 +8,11 @@ One CLI that gives C++ the day-to-day experience of cargo by **driving CMake, no
 
 ### Promises
 
-1. `cx build` on a fresh clone either works, or names the one thing to install.
-2. The user never runs `cmake` and never opens a build folder. Generated files live in `.cx/`.
-3. Most projects need only `cx.toml`. Anything it can't express is plain CMake in a small file.
+1. `mud build` on a fresh clone either works, or names the one thing to install.
+2. The user never runs `cmake` and never opens a build folder. Generated files live in `.mud/`.
+3. Most projects need only `mud.toml`. Anything it can't express is plain CMake in a small file.
 4. A CMake library with install rules works from a git URL with no recipe. Other libraries need a short recipe.
-5. An existing CMake project can adopt `cx` without being rewritten, and can stop at any stage of adoption.
+5. An existing CMake project can adopt `mud` without being rewritten, and can stop at any stage of adoption.
 6. Windows, macOS and Linux, with MSVC, Clang and GCC.
 
 ### Non-goals
@@ -65,8 +65,8 @@ mylib = { git = "https://github.com/someone/mylib", tag = "v1.2" }
 ```
 
 ```
-cx new game     cx add sdl3     cx build     cx run     cx test
-cx update       cx clean        cx remove fmt
+mud new game     mud add sdl3     mud build     mud run     mud test
+mud update       mud clean        mud remove fmt
 ```
 
 Conventions, so that a simple project needs no target declarations:
@@ -79,7 +79,7 @@ Explicit `[[bin]]`, `[lib]` and `[[test]]` tables override the conventions.
 
 ### Escape hatch
 
-A `build.cmake` next to `cx.toml` is included after all targets are defined. It is ordinary CMake against targets that already exist:
+A `build.cmake` next to `mud.toml` is included after all targets are defined. It is ordinary CMake against targets that already exist:
 
 ```cmake
 target_compile_options(game PRIVATE -ffast-math)
@@ -89,21 +89,21 @@ target_compile_options(game PRIVATE -ffast-math)
 
 ```
 project/
-  cx.toml                  manifest (committed)
-  cx.lock                  exact versions and hashes (committed)
+  mud.toml                  manifest (committed)
+  mud.lock                  exact versions and hashes (committed)
   build.cmake              optional CMake escape hatch (committed)
-  compile_commands.json    the one generated file outside .cx/, because editors look for it here
+  compile_commands.json    the one generated file outside .mud/, because editors look for it here
   src/  include/  tests/
-  .cx/                     generated CMake and all build output (ignored)
+  .mud/                     generated CMake and all build output (ignored)
 
-~/.cx/
-  tools/                   pinned CMake and Ninja, downloaded by cx
+~/.mud/
+  tools/                   pinned CMake and Ninja, downloaded by mud
   src/                     downloaded dependency sources
   store/                   built dependencies, one folder per name + build key
   registry/                local clone of the recipe registry
 ```
 
-On Windows the store lives under `%LOCALAPPDATA%\cx` and folder names use a short key, because deep dependency builds hit the 260-character path limit.
+On Windows the store lives under `%LOCALAPPDATA%\mud` and folder names use a short key, because deep dependency builds hit the 260-character path limit.
 
 ## Architecture
 
@@ -111,7 +111,7 @@ Five parts. Each one is small; the difficulty is in how they behave against real
 
 ### 1. Toolchain and build profile
 
-- Downloads pinned CMake and Ninja into `~/.cx/tools/`. The user installs neither.
+- Downloads pinned CMake and Ninja into `~/.mud/tools/`. The user installs neither.
 - Finds the compiler: `vswhere` on Windows, `xcrun` on macOS, `PATH` on Linux.
 - On Windows, runs `vcvarsall.bat` once, captures the environment it sets, and caches that per Visual Studio install. The user needs no Developer Command Prompt, and we do not reimplement what that script does.
 - If no compiler exists, prints the one install command for that OS. MSVC and the macOS SDK cannot be bundled for licensing reasons.
@@ -122,15 +122,15 @@ Five parts. Each one is small; the difficulty is in how they behave against real
 
 For each dependency, in dependency order:
 
-1. Fetch the source into `~/.cx/src/`. A git source is pinned in the lockfile by its full commit; a plain URL by the SHA-256 of its archive.
+1. Fetch the source into `~/.mud/src/`. A git source is pinned in the lockfile by its full commit; a plain URL by the SHA-256 of its archive.
 2. Configure it with our toolchain file, with `CMAKE_PREFIX_PATH` set to the prefixes of its own dependencies. The install prefix is the final store path.
-3. Build, install into a temporary folder beside the store entry (`cmake --install --prefix`), then rename it into place at `~/.cx/store/<name>-<build key>/`.
+3. Build, install into a temporary folder beside the store entry (`cmake --install --prefix`), then rename it into place at `~/.mud/store/<name>-<build key>/`.
 4. Discover what it exports (see "Target discovery").
-5. Record the version and pinned source in `cx.lock`, and the exported targets in the store entry's own metadata. Targets vary by platform and options; the lockfile must be the same on every machine.
+5. Record the version and pinned source in `mud.lock`, and the exported targets in the store entry's own metadata. Targets vary by platform and options; the lockfile must be the same on every machine.
 
-**Fetching.** Tags on GitHub and GitLab are downloaded as tarballs with `curl` and `tar`, which ship with Windows 10+, macOS and Linux. `git` does not ship with Windows, so for raw git URLs and for libraries with submodules `cx` downloads MinGit into `~/.cx/tools/` there and uses the system `git` elsewhere.
+**Fetching.** Tags on GitHub and GitLab are downloaded as tarballs with `curl` and `tar`, which ship with Windows 10+, macOS and Linux. `git` does not ship with Windows, so for raw git URLs and for libraries with submodules `mud` downloads MinGit into `~/.mud/tools/` there and uses the system `git` elsewhere.
 
-**Concurrency.** Each store entry has a lock file, taken for the whole build of that entry. Two `cx` processes that want the same entry build it once; the second waits and reuses it. The rename in step 3 means a half-built entry is never visible.
+**Concurrency.** Each store entry has a lock file, taken for the whole build of that entry. Two `mud` processes that want the same entry build it once; the second waits and reuses it. The rename in step 3 means a half-built entry is never visible.
 
 **Target discovery.** Scan the install prefix for every `*Config.cmake` and `.cps` file. Packages such as Qt and Boost install one per component, each in its own folder. Probe each with a small CMake project that calls `find_package` and compares the `IMPORTED_TARGETS` directory property before and after. For a library that installs only `.pc` files, generate imported targets from those.
 
@@ -177,14 +177,14 @@ The hook covers `find_package` and `FetchContent_MakeAvailable` only. Each other
 
 Two modes, chosen by whether the manifest points at an existing `CMakeLists.txt`.
 
-**Native mode** (no user CMake). We generate the root `CMakeLists.txt` in `.cx/` from the manifest, then include `build.cmake` if present. `cx` finds the source files itself and regenerates when the list changes, so adding a file never needs a manual reconfigure.
+**Native mode** (no user CMake). We generate the root `CMakeLists.txt` in `.mud/` from the manifest, then include `build.cmake` if present. `mud` finds the source files itself and regenerates when the list changes, so adding a file never needs a manual reconfigure.
 
 **Wrapped mode** (existing CMake project). The user's `CMakeLists.txt` stays the true root, so everything in it behaves as before. We inject our generated file right after their `project()` call using `CMAKE_PROJECT_INCLUDE`. That file defines any targets declared in TOML, and the dependency hook answers their `find_package` calls. `build.cmake` is deferred to the end of their file with `cmake_language(DEFER)`, so it sees their targets as well as ours.
 
 Two details of that seam:
 
 - `CMAKE_PROJECT_INCLUDE` fires on every `project()` call, including ones in subdirectories, so our file guards on `PROJECT_IS_TOP_LEVEL` and runs once. It cannot move into the hook's file, because that one runs before any language is enabled and targets cannot be defined there.
-- A project that sets its own toolchain file before `project()` (common with vcpkg users) would silently override ours. `cx` detects that and stops with an explanation.
+- A project that sets its own toolchain file before `project()` (common with vcpkg users) would silently override ours. `mud` detects that and stops with an explanation.
 
 ```toml
 [package]
@@ -200,7 +200,7 @@ fmt = "11"
 
 Adoption stages for an existing project:
 
-1. No manifest: `cx build` just drives their CMake.
+1. No manifest: `mud build` just drives their CMake.
 2. Manifest holds options and dependencies; their CMake is untouched.
 3. Some targets move into TOML and link against targets still defined in CMake, and the reverse.
 4. Mostly TOML, with leftover CMake in small snippets.
@@ -224,7 +224,7 @@ png = { cmake = ["-DSDLIMAGE_PNG=ON"] }
 ```
 
 - A recipe can live in the library's own repository, in the user's project, or in the registry.
-- The registry is a git repository of recipes plus the name map. `cx.lock` pins the registry commit.
+- The registry is a git repository of recipes plus the name map. `mud.lock` pins the registry commit.
 - For a library with no install rules, the recipe lists headers and sources and we generate the build.
 - For a library that needs more, the recipe points at a CMake script.
 - Every registry recipe is built in CI across the platform matrix before it is merged, and the registry shows which platforms each recipe is verified on.
@@ -245,15 +245,15 @@ There is no vcpkg fallback. vcpkg resolves its own dependencies, so mixing its p
 ### Editors and IDEs
 
 - The default is `compile_commands.json` at the project root, which clangd, VS Code and CLion all open directly.
-- `cx ide vs` and `cx ide xcode` run CMake's own generators into `.cx/ide/` for people who want a native solution or project.
-- `cx` also writes VS Code launch configurations, so debugging works without setup.
+- `mud ide vs` and `mud ide xcode` run CMake's own generators into `.mud/ide/` for people who want a native solution or project.
+- `mud` also writes VS Code launch configurations, so debugging works without setup.
 
 ## Implementation
 
-- Written in C++23 (for `std::expected`; nothing else from C++23), bootstrapped with plain CMake, then self-hosted on `cx` at milestone 2. The tool's own dependencies become its first real test.
-- CMake and not Bazel for the bootstrap. Everyone working on `cx` has to know CMake deeply anyway, and self-hosting is then just wrapped mode on our own `CMakeLists.txt`. Bazel would add a second system we throw away.
+- Written in C++23 (for `std::expected`; nothing else from C++23), bootstrapped with plain CMake, then self-hosted on `mud` at milestone 2. The tool's own dependencies become its first real test.
+- CMake and not Bazel for the bootstrap. Everyone working on `mud` has to know CMake deeply anyway, and self-hosting is then just wrapped mode on our own `CMakeLists.txt`. Bazel would add a second system we throw away.
 - Shells out to `curl`, `tar` and `git` at first (see "Fetching" for Windows).
-- The `cx` binary itself links statically: musl on Linux, the static runtime on Windows, system libraries only on macOS.
+- The `mud` binary itself links statically: musl on Linux, the static runtime on Windows, system libraries only on macOS.
 - CI on Windows, macOS and Linux from milestone 2. Dependency builds take minutes each, so CI time is the main limit on speed, not code writing.
 
 ### Prerequisites
@@ -299,11 +299,11 @@ One integrator merges into a single integration branch behind the test gate. Con
 
 | # | What | Exit test |
 |---|---|---|
-| M0 | Native slice: `new`, `build`, `run`, `test`; TOML to generated CMake; `.cx/`; `compile_commands.json`; cx-managed CMake and Ninja. macOS and Linux. | A library + executable + test project builds from a clean clone on both. |
-| M1 | Dependencies: git and tarball sources, store, toolchain file, target discovery, dependency interception, lockfile. | A project using fmt, spdlog, SDL3, glfw, nlohmann-json, Catch2 and libpng (which pulls zlib) builds with no recipes. It builds the same on a machine that has its own copies of those libraries installed. Two `cx build` runs started together both succeed. |
-| M2 | Windows and MSVC, wrapped mode, self-hosting, CI matrix. | M1 project green on MSVC, clang-cl, AppleClang, GCC and Clang. Ten real open-source CMake projects build in wrapped mode unmodified. `cx` builds itself. |
-| M3 | Recipe format, registry, resolver, features, `cx add <name>`. About 100 recipes written by agents and verified in CI. | **Usable MVP.** A newcomer builds an SDL or networking project by name on all three OSes. |
-| M4 | Hard-library recipes, Meson and autotools drivers, 300 to 500 recipes, remote binary cache, cross-compilation (Emscripten, Android, iOS), generated install and export files so `cx` libraries work for plain CMake users, `fmt` / `lint` / `doc`. | The most-used 300 libraries are green on the matrix. |
+| M0 | Native slice: `new`, `build`, `run`, `test`; TOML to generated CMake; `.mud/`; `compile_commands.json`; mud-managed CMake and Ninja. macOS and Linux. | A library + executable + test project builds from a clean clone on both. |
+| M1 | Dependencies: git and tarball sources, store, toolchain file, target discovery, dependency interception, lockfile. | A project using fmt, spdlog, SDL3, glfw, nlohmann-json, Catch2 and libpng (which pulls zlib) builds with no recipes. It builds the same on a machine that has its own copies of those libraries installed. Two `mud build` runs started together both succeed. |
+| M2 | Windows and MSVC, wrapped mode, self-hosting, CI matrix. | M1 project green on MSVC, clang-cl, AppleClang, GCC and Clang. Ten real open-source CMake projects build in wrapped mode unmodified. `mud` builds itself. |
+| M3 | Recipe format, registry, resolver, features, `mud add <name>`. About 100 recipes written by agents and verified in CI. | **Usable MVP.** A newcomer builds an SDL or networking project by name on all three OSes. |
+| M4 | Hard-library recipes, Meson and autotools drivers, 300 to 500 recipes, remote binary cache, cross-compilation (Emscripten, Android, iOS), generated install and export files so `mud` libraries work for plain CMake users, `fmt` / `lint` / `doc`. | The most-used 300 libraries are green on the matrix. |
 | M5 | Wrapped mode tested against 100+ real projects, error messages, docs, IDE integration, `eject`. | **Mature.** Most projects work without help. |
 
 ## Timeline

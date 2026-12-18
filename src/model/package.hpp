@@ -9,7 +9,7 @@
 #include "manifest/manifest.hpp"
 #include "util/result.hpp"
 
-namespace cx {
+namespace mud {
 
 enum class TargetKind { library, executable, test };
 
@@ -41,4 +41,4 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
 // Reads the manifest at the project root, lists its files, and resolves.
 Result<Package> load_package(const std::filesystem::path& project_root);
 
-} // namespace cx
+} // namespace mud
