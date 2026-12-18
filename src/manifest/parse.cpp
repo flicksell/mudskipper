@@ -62,6 +62,27 @@ bool is_reserved_option(std::string_view name) {
   return false;
 }
 
+bool is_reserved_cmake_option(std::string_view name) {
+  if (is_reserved_option(name)) return true;
+  for (const std::string_view reserved :
+       {"CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE", "MUD_PROFILE"}) {
+    if (name == reserved) return true;
+  }
+  return false;
+}
+
+bool is_reserved_find_variable(std::string_view name) {
+  for (const std::string_view prefix :
+       {"MUD_", "CMAKE_IGNORE_", "CMAKE_FIND_", "CMAKE_SYSTEM_", "CMAKE_PROJECT_"}) {
+    if (name.starts_with(prefix)) return true;
+  }
+  for (const std::string_view exact :
+       {"CMAKE_PREFIX_PATH", "CMAKE_MODULE_PATH", "CMAKE_TOOLCHAIN_FILE"}) {
+    if (name == exact) return true;
+  }
+  return false;
+}
+
 // ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$
 bool valid_cmake_package_name(std::string_view name) {
   const auto allowed = [](char c) {
@@ -88,7 +109,7 @@ bool valid_cmake_target_name(std::string_view name) {
   }
 }
 
-bool valid_vendor_name(std::string_view name) { return valid_cmake_package_name(name); }
+bool valid_vendor_name(std::string_view name) { return is_package_name(name); }
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
@@ -455,6 +476,14 @@ struct Section {
                  "`_`, `.` or `-`");
         continue;
       }
+      if (is_reserved_cmake_option(name.str())) {
+        ctx.fail(name.source(),
+                 entries->name_of(name.str()) + " is reserved by " + std::string(names::tool) +
+                     " and cannot be set",
+                 std::string(names::tool) +
+                     " sets this variable itself when configuring the project");
+        continue;
+      }
       if (const auto* text_value = value.as_string()) {
         out.emplace(name.str(), text_value->get());
       } else if (const auto* flag = value.as_boolean()) {
@@ -468,8 +497,10 @@ struct Section {
     return out;
   }
 
+  enum class ReservedCheck { dep_option, find_variable };
+
   // `options` or `find-variables` of a dependency: CMake values stored as text.
-  std::map<std::string, std::string> text_options(std::string_view key, bool reject_reserved,
+  std::map<std::string, std::string> text_options(std::string_view key, ReservedCheck reserved,
                                                   std::string_view noun) const {
     std::map<std::string, std::string> out;
     const auto entries = child(key);
@@ -484,7 +515,7 @@ struct Section {
                            "`_`, `.` or `-`");
         continue;
       }
-      if (reject_reserved && is_reserved_option(name.str())) {
+      if (reserved == ReservedCheck::dep_option && is_reserved_option(name.str())) {
         const bool is_fetch = name.str().starts_with("FETCHCONTENT_SOURCE_DIR_");
         ctx.fail(name.source(),
                  entries->name_of(name.str()) + " is reserved by " + std::string(names::tool) +
@@ -492,6 +523,14 @@ struct Section {
                  is_fetch ? "use `vendor` to supply a FetchContent source"
                           : std::string(names::tool) +
                                 " sets this variable itself when configuring dependencies");
+        continue;
+      }
+      if (reserved == ReservedCheck::find_variable && is_reserved_find_variable(name.str())) {
+        ctx.fail(name.source(),
+                 entries->name_of(name.str()) + " is reserved by " + std::string(names::tool) +
+                     " and cannot be set",
+                 std::string(names::tool) +
+                     " controls search restrictions and hook variables itself");
         continue;
       }
       if (const auto* text_value = value.as_string()) {
@@ -635,13 +674,9 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
     const std::string_view raw_name = key.str();
     if (!valid_vendor_name(raw_name)) {
       ctx.fail(key.source(),
-               "invalid vendor name " + ticked(one_line(raw_name)) + " in " + vendor->header);
-      continue;
-    }
-    const std::string lower_name = ascii_lower(raw_name);
-    if (out.contains(lower_name)) {
-      ctx.fail(key.source(),
-               "duplicate vendor name " + ticked(one_line(raw_name)) + " in " + vendor->header);
+               "invalid vendor name " + ticked(one_line(raw_name)) + " in " + vendor->header,
+               "a vendor name starts with a lower-case letter or a digit and continues with "
+               "lower-case letters, digits, `_`, `.`, `+` or `-`");
       continue;
     }
     const auto found = vendor->child(raw_name);
@@ -685,7 +720,7 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
       pin.url = url.value_or("");
       pin.sha256 = check_hex(vspec, "sha256", 64);
     }
-    out.emplace(lower_name, std::move(pin));
+    out.emplace(raw_name, std::move(pin));
   }
   return out;
 }
@@ -762,7 +797,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     ctx.fail(spec.at("sha256"), spec.name_of("sha256") + " needs a `url` source");
   }
 
-  dep.settings.options = spec.text_options("options", /*reject_reserved=*/true, "option");
+  dep.settings.options =
+      spec.text_options("options", Section::ReservedCheck::dep_option, "option");
   const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
     if (item.empty()) {
       ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
@@ -895,7 +931,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   }
 
   dep.settings.find_variables =
-      spec.text_options("find-variables", /*reject_reserved=*/false, "variable");
+      spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
   dep.settings.vendor = read_vendor(spec);
   return dep;
 }

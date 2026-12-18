@@ -394,14 +394,32 @@ TEST_CASE("index: validates aliases, find-variables and vendor") {
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "find-variables = { X = 3.14 }\n"),
                             "a.toml"),
                   "a.toml", "find-variables.X");
+  for (const char* name :
+       {"MUD_SYSTEM_ALLOWLIST", "MUD_HOOK_DIR", "MUD_PACKAGES", "CMAKE_IGNORE_PREFIX_PATH",
+        "CMAKE_IGNORE_PATH", "CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH", "CMAKE_FIND_ROOT_PATH",
+        "CMAKE_PREFIX_PATH", "CMAKE_MODULE_PATH", "CMAKE_SYSTEM_PREFIX_PATH",
+        "CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_PROJECT_INCLUDE"}) {
+    CAPTURE(name);
+    const mud::Error err = parse_err(
+        git_toml("a", "https://x/y/z",
+                 std::string("find-variables = { ") + name + " = \"x\" }\n"),
+        "a.toml");
+    check_err_names(err, "a.toml", std::string("find-variables.") + name);
+    CHECK(err.message.find("is reserved") != std::string::npos);
+    CHECK(err.exit_code == mud::exit_usage);
+  }
 
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "vendor = []\n"), "a.toml"), "a.toml",
                   "vendor");
-  check_err_names(
-      parse_err(git_toml("a", "https://x/y/z",
-                         "[vendor.ImGui]\ngit = \"u\"\nrev = \"" + rev_a + "\"\n"),
-                "a.toml"),
-      "a.toml", "vendor");
+  for (const char* bad : {"ImGui", "_imgui"}) {
+    CAPTURE(bad);
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z",
+                           std::string("[vendor.") + bad + "]\ngit = \"u\"\nrev = \"" + rev_a +
+                               "\"\n"),
+                  "a.toml"),
+        "a.toml", "vendor");
+  }
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "vendor = { imgui = \"x\" }\n"),
                             "a.toml"),
                   "a.toml", "vendor.imgui");

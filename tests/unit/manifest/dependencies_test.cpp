@@ -289,7 +289,7 @@ module-only = ["PNG", "libpng"]
 aliases = { png = "PNG::PNG", "PNG::png_static" = "PNG::PNG" }
 find-variables = { PNG_USE_STATIC = true, PNG_LEVEL = 2, PNG_FLAVOUR = "std" }
 
-[dependencies.libpng.vendor.ImGui]
+[dependencies.libpng.vendor.imgui]
 git = "https://github.com/ocornut/imgui"
 rev = "4F1C2AB3D05E6F7A8B9C0D1E2F3A4B5C6D7E8F90"
 
@@ -404,6 +404,18 @@ TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables error
   CHECK(message(with_dep(R"(a = { find-variables = { X = 1.5 } })")) ==
         "mud.toml:5: `dependencies.a.find-variables.X` must be a string, a boolean or an integer, "
         "found a float");
+  for (const char* name :
+       {"MUD_SYSTEM_ALLOWLIST", "MUD_HOOK_DIR", "MUD_PACKAGES", "CMAKE_IGNORE_PREFIX_PATH",
+        "CMAKE_IGNORE_PATH", "CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH", "CMAKE_FIND_ROOT_PATH",
+        "CMAKE_PREFIX_PATH", "CMAKE_MODULE_PATH", "CMAKE_SYSTEM_PREFIX_PATH",
+        "CMAKE_TOOLCHAIN_FILE", "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_PROJECT_INCLUDE"}) {
+    CAPTURE(name);
+    const mud::Error error =
+        parse_error(with_dep(std::string("a = { find-variables = { ") + name + " = \"x\" } }"));
+    CHECK(has(error.message,
+              std::string("mud.toml:5: `dependencies.a.find-variables.") + name + "` is reserved"));
+    CHECK_FALSE(error.help.empty());
+  }
 }
 
 TEST_CASE("manifest: vendor errors") {
@@ -423,10 +435,7 @@ TEST_CASE("manifest: vendor errors") {
         "mud.toml:5: `dependencies.a.vendor.x` needs exactly one of `git` or `url`");
   CHECK(message(with_dep(R"(a = { vendor = { x = { git = "u", tag = "v1" } } })")) ==
         "mud.toml:5: unknown key `tag` in [dependencies.a.vendor.x]");
-  CHECK(message(with_dep("a = { vendor = { ImGui = { git = \"u\", rev = \"" + valid_rev +
-                         "\" }, imgui = { git = \"u\", rev = \"" + valid_rev + "\" } } }")) ==
-        "mud.toml:5: duplicate vendor name `imgui` in [dependencies.a.vendor]");
-  for (const char* bad : {"bad key", ".", "..", ".foo", "-foo", "+foo"}) {
+  for (const char* bad : {"ImGui", "_imgui", "bad key", ".", "..", ".foo", "-foo", "+foo"}) {
     CAPTURE(bad);
     CHECK(message(with_dep("a = { vendor = { \"" + std::string(bad) + "\" = { git = \"u\", rev = \"" +
                            valid_rev + "\" } } }")) ==

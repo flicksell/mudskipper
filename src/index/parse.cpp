@@ -135,6 +135,22 @@ bool is_reserved_option(std::string_view name) {
   return name.starts_with("FETCHCONTENT_SOURCE_DIR_");
 }
 
+bool is_reserved_find_variable(std::string_view name) {
+  for (const std::string_view prefix :
+       {"MUD_", "CMAKE_IGNORE_", "CMAKE_FIND_", "CMAKE_SYSTEM_", "CMAKE_PROJECT_"}) {
+    if (name.starts_with(prefix)) {
+      return true;
+    }
+  }
+  for (const std::string_view exact :
+       {"CMAKE_PREFIX_PATH", "CMAKE_MODULE_PATH", "CMAKE_TOOLCHAIN_FILE"}) {
+    if (name == exact) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Checks `subdir` and removes redundant `.` and empty segments. Returns what is wrong, or empty.
 std::string normalize_subdir(std::string& path) {
   if (path.empty()) {
@@ -224,7 +240,8 @@ struct Context {
   std::string_view file;
   std::optional<Error> error;
 
-  void fail(const Region& at, std::string message, std::string help = {}) {
+  void fail(const Region& at, std::string message, std::string help = {},
+            int exit_code = exit_failure) {
     if (error) {
       return;
     }
@@ -232,7 +249,7 @@ struct Context {
     if (at.begin.line > 0) {
       where += ":" + std::to_string(at.begin.line);
     }
-    error = Error{where + ": " + std::move(message), std::move(help), exit_failure};
+    error = Error{where + ": " + std::move(message), std::move(help), exit_code};
   }
 };
 
@@ -342,9 +359,11 @@ struct Section {
     return Section{ctx, *found, std::move(child_path)};
   }
 
+  enum class ReservedCheck { option, find_variable };
+
   // Reads a table of CMake variable values (string, bool -> ON/OFF, int -> decimal digits).
   std::map<std::string, std::string> cmake_variables(std::string_view key,
-                                                     bool check_reserved) const {
+                                                     ReservedCheck reserved) const {
     std::map<std::string, std::string> out;
     const auto entries = child(key);
     if (!entries) {
@@ -359,9 +378,18 @@ struct Section {
                  "`_`, `.` or `-`");
         continue;
       }
-      if (check_reserved && is_reserved_option(var_name)) {
+      if (reserved == ReservedCheck::option && is_reserved_option(var_name)) {
         ctx.fail(name.source(), entries->name_of(var_name) + " is reserved by " +
                                     std::string(names::tool) + " and cannot be set");
+        continue;
+      }
+      if (reserved == ReservedCheck::find_variable && is_reserved_find_variable(var_name)) {
+        ctx.fail(name.source(),
+                 entries->name_of(var_name) + " is reserved by " + std::string(names::tool) +
+                     " and cannot be set",
+                 std::string(names::tool) +
+                     " controls search restrictions and hook variables itself",
+                 exit_usage);
         continue;
       }
       if (const auto* text_value = value.as_string()) {
@@ -607,7 +635,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
         }
       });
 
-  entry.settings.options = top.cmake_variables("options", /*check_reserved=*/true);
+  entry.settings.options = top.cmake_variables("options", Section::ReservedCheck::option);
 
   entry.settings.targets = top.strings("targets", [&](const Region& where, std::string& item) {
     if (item.empty()) {
@@ -633,7 +661,8 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   }
 
   entry.settings.aliases = read_aliases(top);
-  entry.settings.find_variables = top.cmake_variables("find-variables", /*check_reserved=*/false);
+  entry.settings.find_variables =
+      top.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
   entry.settings.vendor = read_vendor(top);
 
   return entry;
