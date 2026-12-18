@@ -301,8 +301,8 @@ TEST_CASE("cli: -C names the folder to work in, before or after the command") {
     test::put(project / ".mud/state.json", "{}");
     const Outcome outcome = mud_in(elsewhere, args);
     CHECK(outcome.code == 0);
-    CHECK(outcome.err == "    Removing .mud\n");
-    CHECK_FALSE(fs::exists(project / ".mud"));
+    CHECK(outcome.err == "    Removing .mud/state.json\n");
+    CHECK(test::names_in(project / ".mud") == std::vector<std::string>{"lock"});
   }
   // The process is not left in that folder by mistake of the test, and new works there too.
   CHECK(mud_in(elsewhere, {"-C", project.string(), "new", "inner"}).code == 0);
@@ -351,7 +351,8 @@ TEST_CASE("cli: clean works from a subfolder, and -q silences it") {
   CHECK(quiet.code == 0);
   CHECK(quiet.out == "");
   CHECK(quiet.err == "");
-  CHECK(test::names_in(project) == std::vector<std::string>{"mud.toml", "src"});
+  CHECK(test::names_in(project) == std::vector<std::string>{".mud", "mud.toml", "src"});
+  CHECK(test::names_in(project / ".mud") == std::vector<std::string>{"lock"});
 
   // Nothing to delete: still a success.
   const Outcome again = mud_in(project, {"-v", "clean"});

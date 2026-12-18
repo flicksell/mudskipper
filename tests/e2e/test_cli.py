@@ -89,7 +89,8 @@ class CliTest(MudTestCase):
 
         res = self.mud("-C", proj, "clean", cwd=elsewhere)
         self.assertOk(res)
-        self.assertFalse((proj / ".mud").exists())
+        self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+        self.assertFalse((proj / "compile_commands.json").exists())
 
     def test_dash_c_nonexistent_dir_fails(self):
         missing = self.tmp / "does-not-exist"

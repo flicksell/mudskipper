@@ -89,6 +89,32 @@ bool valid_option_name(std::string_view name) {
   return !name.empty() && (is_alpha(name[0]) || name[0] == '_') && all_of(name, allowed);
 }
 
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$
+bool valid_cmake_package_name(std::string_view name) {
+  const auto allowed = [](char c) {
+    return is_alnum(c) || c == '_' || c == '.' || c == '+' || c == '-';
+  };
+  return !name.empty() && (is_alnum(name[0]) || name[0] == '_') && all_of(name, allowed);
+}
+
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$
+bool valid_cmake_target_name(std::string_view name) {
+  if (name.empty()) {
+    return false;
+  }
+  for (;;) {
+    const std::size_t sep = name.find("::");
+    const std::string_view part = name.substr(0, sep);
+    if (!valid_cmake_package_name(part)) {
+      return false;
+    }
+    if (sep == std::string_view::npos) {
+      return true;
+    }
+    name.remove_prefix(sep + 2);
+  }
+}
+
 // Options set by mud on every dependency configure (interception.md, "Configure command for a
 // dependency").
 bool is_reserved_option(std::string_view name) {
@@ -432,6 +458,13 @@ std::map<std::string, std::string> read_aliases(const Section& top) {
                                      "expression");
       continue;
     }
+    if (!valid_cmake_target_name(alias)) {
+      top.ctx.fail(key.source(),
+                   "invalid alias name " + ticked(one_line(alias)) + " in `aliases`",
+                   "an alias name starts with a letter, digit or `_` and continues with letters, "
+                   "digits, `_`, `.`, `+`, `-` or `::`");
+      continue;
+    }
     const auto* target = value.as_string();
     if (!target) {
       aliases->wrong_type(alias, value, "a string");
@@ -446,6 +479,14 @@ std::map<std::string, std::string> read_aliases(const Section& top) {
                                        " contains `$<`, which CMake would read as a generator "
                                        "expression: " +
                                        ticked(one_line(target->get())));
+      continue;
+    }
+    if (!valid_cmake_target_name(target->get())) {
+      top.ctx.fail(value.source(),
+                   aliases->name_of(alias) + " has an invalid target name: " +
+                       ticked(one_line(target->get())),
+                   "a target name starts with a letter, digit or `_` and continues with letters, "
+                   "digits, `_`, `.`, `+`, `-` or `::`");
       continue;
     }
     out.emplace(alias, target->get());
@@ -530,6 +571,10 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   entry.settings.find = top.strings("find", [&](const Region& where, std::string& item) {
     if (item.empty()) {
       ctx.fail(where, "`find` must not contain an empty name");
+    } else if (!valid_cmake_package_name(item)) {
+      ctx.fail(where, "`find` has an invalid CMake package name: " + ticked(one_line(item)),
+               "a CMake package name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
     }
   });
 
@@ -537,6 +582,13 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
       top.strings("module-only", [&](const Region& where, std::string& item) {
         if (item.empty()) {
           ctx.fail(where, "`module-only` must not contain an empty name");
+          return;
+        }
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where,
+                   "`module-only` has an invalid CMake package name: " + ticked(one_line(item)),
+                   "a CMake package name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
           return;
         }
         const std::string lower = ascii_lower(item);
@@ -564,6 +616,10 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
       ctx.fail(where, "`targets` contains `$<`, which CMake would read as a generator "
                       "expression: " +
                           ticked(one_line(item)));
+    } else if (!valid_cmake_target_name(item)) {
+      ctx.fail(where, "`targets` has an invalid target name: " + ticked(one_line(item)),
+               "a target name starts with a letter, digit or `_` and continues with letters, "
+               "digits, `_`, `.`, `+`, `-` or `::`");
     }
   });
 

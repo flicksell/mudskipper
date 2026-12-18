@@ -613,7 +613,7 @@ class ManifestDependencyValidationTest(MudTestCase):
                 res = self.mud("build", cwd=proj)
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res)
-                self.assertFalse((proj / ".mud").exists())
+                self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
 
         # Reserved keys reject with "not supported yet".
         reserved = {

@@ -103,7 +103,12 @@ Result<std::filesystem::path> home_dir() {
   if (error) {
     return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
   }
-  return absolute;
+  std::filesystem::path normal = absolute.lexically_normal();
+  while (normal.has_relative_path() && !normal.parent_path().empty() &&
+         (normal.filename().empty() || normal.filename() == ".")) {
+    normal = normal.parent_path(); // "/a/b/" or "/a/b/." -> "/a/b"
+  }
+  return normal;
 }
 
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start) {

@@ -278,6 +278,19 @@ TEST_CASE("index: validates repositories, find, module-only, targets and subdir"
                   "find");
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "find = [\"\"]\n"), "a.toml"), "a.toml",
                   "find");
+  for (const char* bad :
+       {"a)\\nmessage(FATAL_ERROR x)", "../escape", "foo bar", "foo;bar", "foo::bar", ".foo",
+        "-foo", "+foo", "$<1:x>"}) {
+    CAPTURE(bad);
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z", std::string("find = [\"") + bad + "\"]\n"),
+                  "a.toml"),
+        "a.toml", "find");
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z", std::string("module-only = [\"") + bad + "\"]\n"),
+                  "a.toml"),
+        "a.toml", "module-only");
+  }
 
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "module-only = \"a\"\n"), "a.toml"),
                   "a.toml", "module-only");
@@ -291,6 +304,15 @@ TEST_CASE("index: validates repositories, find, module-only, targets and subdir"
   check_err_names(
       parse_err(git_toml("a", "https://x/y/z", "targets = [\"$<TARGET_FILE:x>\"]\n"), "a.toml"),
       "a.toml", "targets");
+  for (const char* bad :
+       {"$x", "<y>", "foo bar", "foo)\\nmsg()", "../foo", "foo:bar", "::foo", "foo::", "foo:::bar",
+        "foo::::bar", "foo::-bar", ".foo", "-foo", "foo;bar"}) {
+    CAPTURE(bad);
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z", std::string("targets = [\"") + bad + "\"]\n"),
+                  "a.toml"),
+        "a.toml", "targets");
+  }
 
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = 1\n"), "a.toml"), "a.toml",
                   "subdir");
@@ -344,6 +366,25 @@ TEST_CASE("index: validates aliases, find-variables and vendor") {
   check_err_names(
       parse_err(git_toml("a", "https://x/y/z", "aliases = { x = \"$<BOOL:1>\" }\n"), "a.toml"),
       "a.toml", "aliases.x");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "aliases = { \"$<BOOL:1>\" = \"a::a\" }\n"),
+                "a.toml"),
+      "a.toml", "aliases");
+  for (const char* bad :
+       {"foo bar", "foo)\\nmsg()", "../foo", "foo:bar", "::foo", "foo::", "foo:::bar", ".foo",
+        "-foo", "foo;bar"}) {
+    CAPTURE(bad);
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z",
+                           std::string("aliases = { \"") + bad + "\" = \"a::a\" }\n"),
+                  "a.toml"),
+        "a.toml", "aliases");
+    check_err_names(
+        parse_err(git_toml("a", "https://x/y/z",
+                           std::string("aliases = { x = \"") + bad + "\" }\n"),
+                  "a.toml"),
+        "a.toml", "aliases.x");
+  }
 
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "find-variables = []\n"), "a.toml"),
                   "a.toml", "find-variables");

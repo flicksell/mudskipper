@@ -257,4 +257,4 @@ class ManifestTest(MudTestCase):
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res, require_help=True)
                 self.assertIn("6", res.err, msg=repr(res))
-                self.assertFalse((proj / ".mud").exists())
+                self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])

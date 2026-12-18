@@ -226,9 +226,17 @@ TEST_CASE("manifest: options, targets and cpp errors") {
   CHECK(message(with_dep(R"(a = { targets = ["a::$<1:x>"] })")) ==
         "mud.toml:5: `dependencies.a.targets` contains `$<`, which CMake would read as a "
         "generator expression: `a::$<1:x>`");
-  // `$` alone and `<` alone are fine in targets.
-  CHECK(dep(R"(a = { targets = ["$x", "<y>"] })").settings.targets ==
-        std::vector<std::string>{"$x", "<y>"});
+  for (const char* bad : {"$x", "<y>", "a b", "a)\\nmsg()", "../a", "a:b", "::a", "a::", "a:::b",
+                          "a::::b", "a::-b", ".a", "-a", "a;b"}) {
+    CAPTURE(bad);
+    const mud::Error err =
+        parse_error(with_dep(std::string("a = { targets = [\"") + bad + "\"] }"));
+    CHECK(has(err.message, "`dependencies.a.targets` has an invalid target name"));
+    CHECK_FALSE(err.help.empty());
+  }
+  CHECK(dep(R"(a = { targets = ["fmt::fmt", "PCRE2::8BIT", "a::b::c", "_a::_b", "libzmq-static"] })")
+            .settings.targets ==
+        std::vector<std::string>{"fmt::fmt", "PCRE2::8BIT", "a::b::c", "_a::_b", "libzmq-static"});
   CHECK(message(with_dep(R"(a = { cpp = 18 })")) ==
         "mud.toml:5: `dependencies.a.cpp` must be one of 11, 14, 17, 20, 23, 26, found 18");
   CHECK(message(with_dep(R"(a = { cpp = "17" })")) ==
@@ -335,21 +343,61 @@ TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables error
         "mud.toml:5: `dependencies.a.find` must not contain an empty name");
   CHECK(message(with_dep(R"(a = { find = "Foo" })")) ==
         "mud.toml:5: `dependencies.a.find` must be an array of strings, found a string");
+  for (const char* bad :
+       {"a)\\nmessage(FATAL_ERROR x)", "../escape", "foo bar", "foo;bar", "foo::bar", ".foo",
+        "-foo", "+foo", "$<1:x>"}) {
+    CAPTURE(bad);
+    const mud::Error find_err =
+        parse_error(with_dep(std::string("a = { find = [\"") + bad + "\"] }"));
+    CHECK(has(find_err.message, "`dependencies.a.find` has an invalid CMake package name"));
+    CHECK_FALSE(find_err.help.empty());
+
+    const mud::Error mod_bad =
+        parse_error(with_dep(std::string("a = { module-only = [\"") + bad + "\"] }"));
+    CHECK(has(mod_bad.message, "`dependencies.a.module-only` has an invalid CMake package name"));
+    CHECK_FALSE(mod_bad.help.empty());
+  }
+  CHECK(dep(R"(a = { find = ["PNG", "glfw3", "unofficial-brotli", "_Pkg", "3d+lib.1"] })")
+            .settings.find ==
+        std::vector<std::string>{"PNG", "glfw3", "unofficial-brotli", "_Pkg", "3d+lib.1"});
 
   const mud::Error mod_err =
       parse_error(with_dep(R"(zlib = { find = ["ZLIB"], module-only = ["PNG"] })"));
   CHECK(mod_err.message ==
         "mud.toml:5: `dependencies.zlib.module-only` names `PNG`, which is not `zlib` or in `find`");
   CHECK(has(mod_err.help, "find"));
+  CHECK(message(with_dep(R"(zlib = { git = "u", module-only = ["PNG"] })")) ==
+        "mud.toml:5: `dependencies.zlib.module-only` names `PNG`, which is not `zlib` or in `find`");
   CHECK(message(with_dep(R"(a = { module-only = [""] })")) ==
         "mud.toml:5: `dependencies.a.module-only` must not contain an empty name");
 
   CHECK(message(with_dep(R"(a = { aliases = { "" = "a::a" } })")) ==
         "mud.toml:5: alias name must not be empty in [dependencies.a.aliases]");
+  CHECK(message(with_dep(R"(a = { aliases = { "$<1:x>" = "a::a" } })")) ==
+        "mud.toml:5: `dependencies.a.aliases.$<1:x>` contains `$<`, which CMake would read as a "
+        "generator expression");
   CHECK(message(with_dep(R"(a = { aliases = { foo = "" } })")) ==
         "mud.toml:5: `dependencies.a.aliases.foo` must not be empty");
+  CHECK(message(with_dep(R"(a = { aliases = { foo = "$<1:x>" } })")) ==
+        "mud.toml:5: `dependencies.a.aliases.foo` contains `$<`, which CMake would read as a "
+        "generator expression: `$<1:x>`");
   CHECK(message(with_dep(R"(a = { aliases = { foo = 1 } })")) ==
         "mud.toml:5: `dependencies.a.aliases.foo` must be a string, found an integer");
+  for (const char* bad :
+       {"foo bar", "foo)\\nmsg()", "../foo", "foo:bar", "::foo", "foo::", "foo:::bar", ".foo",
+        "-foo", "foo;bar"}) {
+    CAPTURE(bad);
+    const mud::Error key_err =
+        parse_error(with_dep(std::string("a = { aliases = { \"") + bad + "\" = \"a::a\" } }"));
+    CHECK(has(key_err.message, "invalid alias name"));
+    CHECK(has(key_err.message, "[dependencies.a.aliases]"));
+    CHECK_FALSE(key_err.help.empty());
+
+    const mud::Error val_err =
+        parse_error(with_dep(std::string("a = { aliases = { foo = \"") + bad + "\" } }"));
+    CHECK(has(val_err.message, "`dependencies.a.aliases.foo` has an invalid target name"));
+    CHECK_FALSE(val_err.help.empty());
+  }
 
   CHECK(message(with_dep(R"(a = { find-variables = { "BAD KEY" = true } })")) ==
         "mud.toml:5: invalid variable name `BAD KEY` in [dependencies.a.find-variables]");
@@ -378,11 +426,37 @@ TEST_CASE("manifest: vendor errors") {
   CHECK(message(with_dep("a = { vendor = { ImGui = { git = \"u\", rev = \"" + valid_rev +
                          "\" }, imgui = { git = \"u\", rev = \"" + valid_rev + "\" } } }")) ==
         "mud.toml:5: duplicate vendor name `imgui` in [dependencies.a.vendor]");
-  CHECK(message(with_dep("a = { vendor = { \"bad key\" = { git = \"u\", rev = \"" + valid_rev +
-                         "\" } } }")) ==
-        "mud.toml:5: invalid vendor name `bad key` in [dependencies.a.vendor]");
+  for (const char* bad : {"bad key", ".", "..", ".foo", "-foo", "+foo"}) {
+    CAPTURE(bad);
+    CHECK(message(with_dep("a = { vendor = { \"" + std::string(bad) + "\" = { git = \"u\", rev = \"" +
+                           valid_rev + "\" } } }")) ==
+          "mud.toml:5: invalid vendor name `" + std::string(bad) + "` in [dependencies.a.vendor]");
+  }
   CHECK(message(with_dep(R"(a = { vendor = { x = "u" } })")) ==
         "mud.toml:5: `dependencies.a.vendor.x` must be a table, found a string");
+}
+
+TEST_CASE("manifest: module-only matches ignoring case and defers index overrides without find") {
+  // Own name matched case-insensitively with a git source.
+  const mud::Dependency z = dep(R"(zlib = { git = "https://example.com/zlib.git", module-only = ["ZLIB"] })");
+  CHECK(z.settings.module_only == std::vector<std::string>{"ZLIB"});
+
+  // `find` entry matched case-insensitively.
+  const mud::Dependency f =
+      dep(R"(myz = { git = "https://example.com/zlib.git", find = ["ZLibPkg"], module-only = ["zlibpkg"] })");
+  CHECK(f.settings.module_only == std::vector<std::string>{"zlibpkg"});
+
+  // Index override with no source and no `find`: membership is checked after merging with index.
+  CHECK(dep(R"(libpng = { module-only = ["PNG"] })").settings.module_only ==
+        std::vector<std::string>{"PNG"});
+  CHECK(dep(R"(libpng = { version = "1.6", module-only = ["PNG"] })").settings.module_only ==
+        std::vector<std::string>{"PNG"});
+  CHECK(dep(R"(libpng = { find = [], module-only = ["PNG"] })").settings.module_only ==
+        std::vector<std::string>{"PNG"});
+
+  // Invalid package name is still rejected on an index override.
+  CHECK(has(message(with_dep(R"(libpng = { module-only = ["bad name"] })")),
+            "invalid CMake package name"));
 }
 
 TEST_CASE("manifest: two dependencies cannot claim the same CMake package name") {
