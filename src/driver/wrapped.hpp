@@ -2,6 +2,7 @@
 // CMakeLists.txt, CMake's File API reply and CTest's list of tests.
 // Rules: docs/contracts/wrapped.md.
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -14,16 +15,34 @@
 
 namespace mud::wrapped {
 
+// One forbidden command or variable assignment before the first top-level project() call.
+struct BeforeProject {
+  enum class Kind {
+    toolchain,
+    compiler,
+    hook_variable,
+    search_restriction,
+    find_command,
+    fetch_content,
+  };
+  Kind kind = Kind::toolchain;
+  std::string name;
+  std::size_t line = 0;
+  bool is_unset = false;
+};
+
 // What `mud` needs to know of a top-level CMakeLists.txt before configuring it.
 struct Scan {
   bool has_project = false;
   // VERSION of the first cmake_minimum_required outside any block: its lower bound.
   std::optional<std::string> min_version;
   // CMAKE_TOOLCHAIN_FILE, CMAKE_C_COMPILER or CMAKE_CXX_COMPILER, each time one is set before
-  // the first project() call and outside any if, foreach or while block, in order.
+  // the first top-level project() call and outside any if, foreach or while block, in order.
   std::vector<std::string> set_before_project;
-  // First argument of the first project() call, if any.
+  // First argument of the first top-level project() call, if any.
   std::optional<std::string> project_name;
+  // Every forbidden command or variable change before the first top-level project() call, in order.
+  std::vector<BeforeProject> before_project;
 };
 Scan scan(std::string_view cmakelists);
 

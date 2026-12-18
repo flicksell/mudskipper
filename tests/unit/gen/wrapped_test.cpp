@@ -40,6 +40,7 @@ TEST_CASE("wrapped gen: no targets, only the guard, the check and the variables"
   CHECK(contains(text, "set_property(GLOBAL PROPERTY MUD_WRAPPED_INCLUDED TRUE)\n"));
   CHECK(contains(text, "file(REAL_PATH \"${MUD_PROJECT_DIR}/.mud/toolchain/${MUD_PROFILE}.cmake\""));
   CHECK(contains(text, "file(WRITE \"${CMAKE_BINARY_DIR}/mud-error.txt\""));
+  CHECK(contains(text, "MUD_HOOK_LOADED"));
   CHECK(contains(text, "set(MUD_PACKAGE_VERSION \"1.2.0\")\n"));
   CHECK(contains(text, "set(MUD_TARGETS \"\")\n"));
   // Nothing for the whole project, no language, no settings loop and no script.
