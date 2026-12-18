@@ -1,0 +1,240 @@
+// The leak checks under a platform root that holds more than the platform, as /usr does on
+// Linux: only the C and C++ runtime and toolchain and the system allowlist's packages are the
+// platform's. Literal inputs in temporary folders stand in for /usr, so these run anywhere.
+// Rules: docs/contracts/interception.md, "Leak checks".
+#include "doctest/doctest.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../util/test_support.hpp"
+#include "inspect/inspect.hpp"
+#include "store/store.hpp"
+
+namespace fs = std::filesystem;
+using mud::Leak;
+using mud::LinkItem;
+using mud::PathNote;
+using mud::PlatformContents;
+using mud::Roots;
+
+namespace {
+
+bool has(const std::vector<std::string>& list, const std::string& item) {
+  return std::ranges::find(list, item) != list.end();
+}
+
+bool leaked(const std::vector<Leak>& leaks, const std::string& where, const fs::path& path) {
+  return std::ranges::any_of(
+      leaks, [&](const Leak& leak) { return leak.where == where && leak.path == path; });
+}
+
+// A stand-in /usr under `temp` with the platform's contents of a machine that has X11 and the
+// C runtime, and brotli's development files besides.
+struct FakeUsr {
+  fs::path usr;
+  fs::path lib;
+  fs::path include;
+  Roots roots;
+
+  explicit FakeUsr(const fs::path& temp) : usr(temp / "usr") {
+    lib = usr / "lib" / "x86_64-linux-gnu";
+    include = usr / "include";
+    for (const char* name : {"libm.so.6", "libX11.so.6.4.0", "libbrotlidec.so.1.1.0",
+                             "libXft.so.2", "librt.a", "libstdc++.so.6"}) {
+      test::put(lib / name, "elf");
+    }
+    fs::create_symlink("libX11.so.6.4.0", lib / "libX11.so");
+    fs::create_symlink("libbrotlidec.so.1.1.0", lib / "libbrotlidec.so");
+    // A name that is the platform's, for a file that is not.
+    fs::create_symlink("libbrotlidec.so.1.1.0", lib / "libGL.so");
+    for (const char* header : {"stdio.h", "X11/Xlib.h", "brotli/decode.h", "zlib.h",
+                               "x86_64-linux-gnu/bits/types.h", "c++/13/vector",
+                               "x86_64-linux-gnu/c++/13/bits/c++config.h", "freetype2/ft2build.h"}) {
+      test::put(include / header, "/* */");
+    }
+    test::put(usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h", "/* */");
+    test::put(lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", "/* */");
+    test::put(lib / "glib-2.0/include/glibconfig.h", "/* */");
+    fs::create_directories(usr / "share/wayland-protocols");
+
+    roots.allowed = {temp / "store"};
+    roots.platform = {usr};
+    PlatformContents contents;
+    contents.libraries = {"c", "m", "rt", "stdc++", "pthread", "X11", "xcb", "GL"};
+    contents.headers = {"stdio.h", "bits", "c++", "X11", "xcb"};
+    contents.include_dirs = {lib / "dbus-1.0/include"};
+    contents.pc_names = {"x11", "xcb"};
+    roots.platform_contents = contents;
+  }
+};
+
+} // namespace
+
+TEST_CASE("the platform's libraries and headers come from the system .pc folder") {
+  test::TempDir temp;
+  const fs::path dir = temp.path / "pkgconfig" / "system";
+  test::put(dir / "x11.pc", "prefix=/usr\nlibdir=${prefix}/lib/x86_64-linux-gnu\n"
+                            "includedir=${prefix}/include\n"
+                            "Name: X11\nLibs: -L${libdir} -lX11\nCflags: -I${includedir}\n");
+  test::put(dir / "alsa.pc", "prefix=/usr\nlibdir=${prefix}/lib\n"
+                             "Name: alsa\nLibs: -L${libdir} -lasound\n"
+                             "Libs.private: -lm -ldl -lpthread -lrt\n");
+  test::put(dir / "dbus-1.pc", "prefix=/usr\nlibdir=${prefix}/lib/x86_64-linux-gnu\n"
+                               "includedir=${prefix}/include\n"
+                               "Name: dbus\nLibs: -L${libdir} -ldbus-1\n"
+                               "Cflags: -I${includedir}/dbus-1.0 -I${libdir}/dbus-1.0/include "
+                               "-I/usr/include/x86_64-linux-gnu\n");
+  test::put(dir / "broken.pc", "Libs: -l${undefined}\n");
+
+  const PlatformContents contents = mud::linux_platform_contents(dir);
+  CHECK(has(contents.libraries, "X11"));
+  CHECK(has(contents.libraries, "asound"));
+  CHECK(has(contents.libraries, "dbus-1"));
+  CHECK(has(contents.libraries, "rt"));
+  CHECK(has(contents.libraries, "stdc++"));
+  CHECK(has(contents.headers, "stdio.h"));
+  CHECK(contents.include_dirs ==
+        std::vector<fs::path>{"/usr/include/dbus-1.0",
+                              "/usr/lib/x86_64-linux-gnu/dbus-1.0/include"});
+  CHECK(contents.pc_names == std::vector<std::string>{"alsa", "broken", "dbus-1", "x11"});
+  CHECK(has(contents.headers, "X11"));
+  CHECK(has(contents.headers, "libudev.h"));
+  CHECK(has(contents.headers, "wayland-*"));
+}
+
+TEST_CASE("the cache check refuses a library under a platform root that is not the platform's") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path store_link = temp.path / "store" / "e" / "lib" / "libdec.so";
+  fs::create_directories(store_link.parent_path());
+  fs::create_symlink(usr.lib / "libbrotlidec.so.1.1.0", store_link);
+
+  std::string cache;
+  cache += "MATH:FILEPATH=" + (usr.lib / "libm.so.6").string() + "\n";
+  cache += "RT:FILEPATH=" + (usr.lib / "librt.a").string() + "\n";
+  cache += "X11_X11_LIB:FILEPATH=" + (usr.lib / "libX11.so").string() + "\n";
+  cache += "BROTLIDEC_LIBRARIES:FILEPATH=" + (usr.lib / "libbrotlidec.so").string() + "\n";
+  cache += "LINKED:FILEPATH=" + (usr.lib / "libGL.so").string() + "\n";
+  cache += "STORE_LINK:FILEPATH=" + store_link.string() + "\n";
+  cache += "X11_Xft_LIB:FILEPATH=" + (usr.lib / "libXft.so.2").string() + "\n";
+  cache += "X11_INCLUDE:PATH=" + usr.include.string() + "\n";
+  cache += "X11_HEADER:FILEPATH=" + (usr.include / "X11/Xlib.h").string() + "\n";
+  cache += "BROTLI_HEADER:FILEPATH=" + (usr.include / "brotli/decode.h").string() + "\n";
+  cache += "FT_DIR:PATH=" + (usr.include / "freetype2").string() + "\n";
+  cache += "PROTOCOLS:PATH=" + (usr.usr / "share/wayland-protocols").string() + "\n";
+
+  const mud::CacheFindings findings = mud::check_cache(cache, usr.roots);
+  std::vector<std::string> leaks;
+  for (const Leak& leak : findings.leaks) {
+    leaks.push_back(leak.where);
+  }
+  CHECK(leaks == std::vector<std::string>{"BROTLIDEC_LIBRARIES", "LINKED", "STORE_LINK",
+                                          "X11_Xft_LIB", "BROTLI_HEADER", "FT_DIR"});
+  std::vector<std::string> noted;
+  for (const PathNote& note : findings.system_paths) {
+    noted.push_back(note.entry);
+  }
+  CHECK(noted == std::vector<std::string>{"MATH", "RT", "X11_X11_LIB", "X11_INCLUDE",
+                                          "X11_HEADER", "PROTOCOLS"});
+
+  // Unrestricted, as on macOS: everything under the platform root is noted.
+  Roots open = usr.roots;
+  open.platform_contents.reset();
+  const mud::CacheFindings unrestricted = mud::check_cache(cache, open);
+  CHECK(unrestricted.leaks.empty());
+  CHECK(unrestricted.system_paths.size() == 11);
+}
+
+TEST_CASE("the header check allows only the platform's headers under a platform root") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  std::string deps = "obj.o: #deps 9, deps mtime 1 (VALID)\n";
+  for (const fs::path& header :
+       {usr.include / "stdio.h", usr.include / "x86_64-linux-gnu/bits/types.h",
+        usr.include / "c++/13/vector", usr.include / "x86_64-linux-gnu/c++/13/bits/c++config.h",
+        usr.include / "X11/Xlib.h", usr.usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h",
+        usr.lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", usr.include / "brotli/decode.h",
+        usr.include / "zlib.h", usr.lib / "glib-2.0/include/glibconfig.h"}) {
+    deps += "    " + header.string() + "\n";
+  }
+  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", usr.roots);
+  REQUIRE(leaks.size() == 3);
+  CHECK(leaks[0].path == usr.include / "brotli/decode.h");
+  CHECK(leaks[1].path == usr.include / "zlib.h");
+  CHECK(leaks[2].path == usr.lib / "glib-2.0/include/glibconfig.h");
+  CHECK(leaks[0].where == "obj.o");
+}
+
+TEST_CASE("the installed-files check refuses what a package exports from the machine") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "foo";
+  const fs::path zlib = temp.path / "store" / "zlib";
+  test::put(prefix / "lib/libfoo.a", "archive");
+  test::put(zlib / "lib/libz.a", "archive");
+  test::put(zlib / "lib/pkgconfig/zlib.pc", "Name: zlib\n");
+  test::put(prefix / "lib/cmake/Foo/FooTargets.cmake",
+            "set_target_properties(Foo::foo PROPERTIES INTERFACE_LINK_LIBRARIES \"" +
+                (usr.lib / "libX11.so").string() + ";$<LINK_ONLY:" +
+                (usr.lib / "libbrotlidec.so").string() + ">\")\n");
+  test::put(prefix / "lib/pkgconfig/foo.pc",
+            "prefix=" + prefix.string() +
+                "\nlibdir=${prefix}/lib\n"
+                "Name: foo\nLibs: -L${libdir} -lfoo\n"
+                "Libs.private: -lbrotlidec -lm -lz -lX11\n"
+                "Requires.private: libbrotlidec, x11 >= 1.6, zlib\n");
+
+  const auto leaks = mud::check_installed_files(prefix, usr.roots, {zlib});
+  REQUIRE(leaks.has_value());
+  CHECK(leaks->size() == 3);
+  CHECK(leaked(*leaks, "lib/cmake/Foo/FooTargets.cmake", usr.lib / "libbrotlidec.so"));
+  CHECK(leaked(*leaks, "lib/pkgconfig/foo.pc", "-lbrotlidec"));
+  CHECK(leaked(*leaks, "lib/pkgconfig/foo.pc", "libbrotlidec.pc"));
+
+  // Unrestricted, as on macOS: nothing under the platform root is refused.
+  Roots open = usr.roots;
+  open.platform_contents.reset();
+  const auto unrestricted = mud::check_installed_files(prefix, open, {zlib});
+  REQUIRE(unrestricted.has_value());
+  CHECK(unrestricted->empty());
+}
+
+TEST_CASE("the link check refuses what a target would link from the machine") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "foo";
+  test::put(prefix / "lib/libfoo.a", "archive");
+
+  const std::vector<LinkItem> links = {
+      {"Foo::foo", (prefix / "lib/libfoo.a").string()},
+      {"Foo::foo", (usr.lib / "libX11.so").string()},
+      {"Foo::foo", (usr.lib / "libbrotlidec.so").string()},
+      {"Foo::foo", (usr.lib / "libGL.so").string()},
+      {"Foo::foo", "-lm"},
+      {"Foo::foo", "-lbrotlidec"},
+      {"Foo::foo", "pthread"},
+      {"Foo::foo", "$<LINK_ONLY:brotlienc>"},
+      {"Foo::foo", "$<$<CONFIG:Debug>:zstd>"},
+      {"Foo::foo", "$<BUILD_INTERFACE:ignored>"},
+      {"Foo::foo", "foo"},
+      {"Foo::foo", "-pthread"},
+      {"Foo::foo", "Missing::target"},
+      {"Foo::bar", "-l:libbrotlidec.a"},
+  };
+  const std::vector<Leak> leaks = mud::check_links(links, usr.roots, {prefix});
+  std::vector<std::string> refused;
+  for (const Leak& leak : leaks) {
+    refused.push_back(leak.where + " " + leak.path.string());
+  }
+  CHECK(refused == std::vector<std::string>{"Foo::foo " + (usr.lib / "libbrotlidec.so").string(),
+                                            "Foo::foo " + (usr.lib / "libGL.so").string(),
+                                            "Foo::foo -lbrotlidec", "Foo::foo brotlienc",
+                                            "Foo::foo zstd", "Foo::bar -l:libbrotlidec.a"});
+
+  Roots open = usr.roots;
+  open.platform_contents.reset();
+  CHECK(mud::check_links(links, open, {prefix}).empty());
+}

@@ -2,6 +2,7 @@
 // stand-in installed packages in a temporary folder. Rules: docs/contracts/interception.md.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -720,4 +721,40 @@ TEST_CASE("probe skips a config file whose name is already owned by a dependency
   CHECK(result->packages[0].targets ==
         std::vector<mud::ExportedTarget>{
             mud::ExportedTarget{"Consumer::consumer", "STATIC_LIBRARY", ""}});
+}
+
+TEST_CASE("probe reports what each target links, followed through the targets it names") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "alpha";
+  test::put(prefix / "lib" / "libalpha.a", "archive");
+  write_config_package(
+      prefix, "Alpha", "1.0",
+      define_imported("Alpha::core", "INTERFACE") + define_imported("Alpha::alpha", "STATIC") +
+          "set_target_properties(Alpha::alpha PROPERTIES IMPORTED_LOCATION \"" +
+          (prefix / "lib" / "libalpha.a").generic_string() +
+          "\" INTERFACE_LINK_LIBRARIES \"Alpha::core;-lm\")\n"
+          "set_target_properties(Alpha::core PROPERTIES INTERFACE_LINK_LIBRARIES "
+          "\"$<LINK_ONLY:brotlidec>;Alpha::alpha\")\n");
+
+  mud::KnownPackage entry;
+  entry.name = "alpha";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"Alpha", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  const auto has = [&](const std::string& target, const std::string& item) {
+    return std::find(result->links.begin(), result->links.end(),
+                     mud::LinkItem{target, item}) != result->links.end();
+  };
+  CHECK(has("Alpha::alpha", (prefix / "lib" / "libalpha.a").generic_string()));
+  CHECK(has("Alpha::alpha", "-lm"));
+  CHECK(has("Alpha::alpha", "$<LINK_ONLY:brotlidec>"));
+  CHECK(has("Alpha::core", "$<LINK_ONLY:brotlidec>"));
+  CHECK(has("Alpha::core", "-lm"));
+  CHECK_FALSE(has("Alpha::alpha", "Alpha::core"));
 }

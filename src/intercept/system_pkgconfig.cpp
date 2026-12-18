@@ -96,25 +96,31 @@ bool under(const fs::path& path, const fs::path& root) {
 
 } // namespace
 
-const std::vector<std::pair<std::string_view, std::vector<std::string_view>>>& system_pc_names() {
-  static const std::vector<std::pair<std::string_view, std::vector<std::string_view>>> table = {
-      {"OpenGL", {"gl", "opengl", "glu", "glesv1_cm", "glesv2"}},
-      {"GLX", {"glx"}},
-      {"EGL", {"egl"}},
+const std::vector<SystemPackage>& system_packages() {
+  // The X11 names are what FindX11 looks for, less Xft, whose .pc requires freetype and
+  // fontconfig, which are not the platform's.
+  static const std::vector<SystemPackage> table = {
+      {"OpenGL",
+       {"gl", "opengl", "glu", "glesv1_cm", "glesv2"},
+       {"GL", "GLES", "GLES2", "GLES3", "KHR"}},
+      {"GLX", {"glx"}, {"GL"}},
+      {"EGL", {"egl"}, {"EGL", "KHR"}},
       {"X11",
        {"x11",       "x11-xcb",  "xau",     "xdmcp",     "xext",     "xrandr",  "xrender",
         "xcursor",   "xi",       "xinerama", "xfixes",   "xscrnsaver", "xxf86vm", "xtst",
         "xcomposite", "xdamage", "xkbfile", "xpresent",  "xshmfence", "xt",     "xmu",
-        "xpm",       "ice",      "sm",      "xcb",       "xcb-*"}},
+        "xpm",       "ice",      "sm",      "xv",        "xres",     "xcb",     "xcb-*"},
+       {"X11", "xcb"}},
       {"Wayland",
        {"wayland-client", "wayland-server", "wayland-cursor", "wayland-egl", "wayland-scanner",
-        "wayland-protocols"}},
-      {"ALSA", {"alsa"}},
-      {"PulseAudio", {"libpulse", "libpulse-simple"}},
-      {"PipeWire", {"libpipewire-0.3", "libspa-0.2"}},
-      {"udev", {"libudev"}},
-      {"DBus1", {"dbus-1"}},
-      {"xkbcommon", {"xkbcommon", "xkbcommon-x11"}},
+        "wayland-protocols"},
+       {"wayland-*"}},
+      {"ALSA", {"alsa"}, {"alsa"}},
+      {"PulseAudio", {"libpulse", "libpulse-simple"}, {"pulse"}},
+      {"PipeWire", {"libpipewire-0.3", "libspa-0.2"}, {"pipewire-*", "spa-*"}},
+      {"udev", {"libudev"}, {"libudev.h"}},
+      {"DBus1", {"dbus-1"}, {"dbus-1.0"}},
+      {"xkbcommon", {"xkbcommon", "xkbcommon-x11"}, {"xkbcommon"}},
   };
   return table;
 }
@@ -167,8 +173,8 @@ std::map<std::string, fs::path> system_pc_files(const std::vector<fs::path>& fol
   }
 
   std::deque<std::string> pending;
-  for (const auto& [package, names] : system_pc_names()) {
-    for (const std::string_view name : names) {
+  for (const SystemPackage& package : system_packages()) {
+    for (const std::string_view name : package.pc) {
       if (name.ends_with('*')) {
         const std::string_view stem = name.substr(0, name.size() - 1);
         for (const auto& [candidate, path] : available) {

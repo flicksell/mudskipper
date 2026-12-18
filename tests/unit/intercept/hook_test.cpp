@@ -557,6 +557,70 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(run.requests[3].answer == Answer::not_found);
 }
 
+TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.package_names = {"brotli", "zstd"};
+
+  const itest::Run run = configure(temp.path, "package_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Brotli_FOUND=0"));
+  CHECK(printed(run, "BROTLI_LIBRARY="));
+  CHECK(printed(run, "LibM_FOUND=TRUE"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].name == "Brotli");
+  CHECK(run.requests[0].answer == Answer::not_found);
+  CHECK_FALSE(run.requests[0].found);
+  CHECK(run.requests[1].name == "LibM");
+  CHECK(run.requests[1].answer == Answer::system);
+  CHECK(run.requests[1].found);
+}
+
+TEST_CASE("a find command that finds what is not the platform's under a platform root fails") {
+  test::TempDir temp;
+  const fs::path usr = temp.path / "usr";
+  for (const char* name : {"libm.so.6", "libX11.so", "libbrotlidec.so.1"}) {
+    test::put(usr / "lib" / name, "elf");
+  }
+  fs::create_symlink("libm.so.6", usr / "lib" / "libm.so");
+  fs::create_symlink("libbrotlidec.so.1", usr / "lib" / "libbrotlidec.so");
+  fs::create_symlink("libbrotlidec.so.1", usr / "lib" / "libGL.so"); // the platform's name only
+  test::put(temp.path / "other" / "libother.so", "elf");
+  for (const char* header :
+       {"X11/Xlib.h", "brotli/decode.h", "zlib.h", "x86_64-linux-gnu/bits/types.h"}) {
+    test::put(usr / "include" / header, "/* */");
+  }
+  mud::HookState state;
+  state.platform_roots = {usr};
+  state.platform_libraries = {"m", "X11", "GL"};
+  state.platform_headers = {"X11", "bits", "stdio.h"};
+
+  const itest::Run run = configure(temp.path, "platform_finds", state,
+                                   {"-DROOT=" + usr.string(),
+                                    "-DOTHER=" + (temp.path / "other").string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  for (const char* var : {"M_LIB", "X11_LIB", "OTHER_LIB", "X11_DIR", "BITS_DIR"}) {
+    CHECK(printed(run, std::string(var) + "=found"));
+  }
+  for (const char* var : {"BROTLI_LIB", "GL_LIB", "NOCACHE_LIB", "BROTLI_DIR", "ZLIB_H"}) {
+    CHECK(printed(run, std::string(var) + "=not found"));
+  }
+  CHECK(printed(run, "doc=with; a semicolon"));
+  CHECK(contains(run.output, "mud: BROTLI_LIB is not found"));
+
+  // Without platform roots, as on macOS, the commands are CMake's own.
+  test::TempDir open;
+  const itest::Run unrestricted = configure(open.path, "platform_finds", mud::HookState{},
+                                            {"-DROOT=" + usr.string(),
+                                             "-DOTHER=" + (temp.path / "other").string()});
+  INFO(unrestricted.output);
+  REQUIRE(unrestricted.exit_code == 0);
+  CHECK(printed(unrestricted, "BROTLI_LIB=found"));
+  CHECK(printed(unrestricted, "ZLIB_H=found"));
+}
+
 TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";

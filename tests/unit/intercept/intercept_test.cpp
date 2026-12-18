@@ -224,3 +224,13 @@ TEST_CASE("the system .pc folders are pkg-config's own, kept to the platform") {
   CHECK(std::ranges::find(standard, fs::path("/usr/share/pkgconfig")) != standard.end());
   CHECK(mud::system_pc_folders(std::string("")) == standard);
 }
+
+TEST_CASE("the system allowlist's headers come from the same table as its .pc files") {
+  const std::vector<std::string> headers = mud::system_header_names();
+  for (const char* name : {"X11", "xcb", "GL", "EGL", "KHR", "alsa", "pulse", "libudev.h",
+                           "dbus-1.0", "xkbcommon", "wayland-*"}) {
+    CHECK(std::ranges::find(headers, std::string(name)) != headers.end());
+  }
+  CHECK(std::ranges::find(headers, std::string("brotli")) == headers.end());
+  CHECK(mud::system_pc_dir("/home/me/.mud") == fs::path("/home/me/.mud/pkgconfig/system"));
+}

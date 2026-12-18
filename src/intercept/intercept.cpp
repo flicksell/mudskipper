@@ -191,11 +191,21 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_NAME_PKG", &name_packages},      {"MUD_URL_KEYS", &url_keys},
       {"MUD_URL_PKGS", &url_packages},       {"MUD_SYSTEM_ALLOWLIST", &state.system_allowlist},
       {"MUD_TOOL_ALLOWLIST", &state.tool_allowlist},
+      {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
+      {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
+      {"MUD_PLATFORM_HEADERS", &state.platform_headers},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
       return std::unexpected(ok.error());
     }
+  }
+  std::vector<std::string> platform_roots;
+  for (const fs::path& root : state.platform_roots) {
+    platform_roots.push_back(path_text(root));
+  }
+  if (auto ok = out.set_list("MUD_PLATFORM_ROOTS", platform_roots, "platform root"); !ok) {
+    return std::unexpected(ok.error());
   }
   return out.text();
 }
@@ -451,7 +461,7 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   }
 #ifdef __linux__
   // The machine's .pc files of the system allowlist, and nothing else of the machine's.
-  const fs::path system = home / "pkgconfig" / "system";
+  const fs::path system = system_pc_dir(home);
   if (auto linked = link_pc_files(system, system_pc_files(system_pc_folders(pkg_config_path())));
       !linked) {
     return std::unexpected(linked.error());
@@ -468,6 +478,20 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
     dirs.push_back(empty.string());
   }
   return std::map<std::string, std::string>{{"PKG_CONFIG_LIBDIR", joined(dirs, separator)}};
+}
+
+fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
+
+std::vector<std::string> system_header_names() {
+  std::vector<std::string> names;
+  for (const SystemPackage& package : system_packages()) {
+    for (const std::string_view header : package.headers) {
+      if (std::ranges::find(names, header) == names.end()) {
+        names.emplace_back(header);
+      }
+    }
+  }
+  return names;
 }
 
 std::map<std::string, std::string> dependency_default_options(const fs::path& python) {

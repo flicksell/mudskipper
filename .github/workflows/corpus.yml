@@ -326,7 +326,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tests/corpus/compare.py \
+          python3 tests/corpus/compare.py --fail-on-diff \
             merged/minimal/results.json \
             merged/loaded/results.json \
             | tee -a "${GITHUB_STEP_SUMMARY}"

@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run import is_platform_library  # noqa: E402
 
 
 class CompareError(Exception):
@@ -98,18 +102,55 @@ def format_outcome(record: dict[str, Any]) -> str:
     return result
 
 
+def system_path_of(item: Any) -> str:
+    """The path of one recorded system path: `ENTRY=/path`, a dict, or a bare path."""
+    if isinstance(item, dict):
+        return str(item.get("path", ""))
+    text = str(item)
+    if "=" in text and not text.startswith("/"):
+        return text.split("=", 1)[1]
+    return text
+
+
 def extract_system_paths(record: dict[str, Any]) -> set[str]:
-    paths = {str(p) for p in (record.get("system_paths") or []) if p}
+    paths = {system_path_of(p) for p in (record.get("system_paths") or []) if p}
     for entry in record.get("entries") or []:
         if isinstance(entry, dict):
             for p in entry.get("system_paths") or []:
                 if p:
-                    paths.add(str(p))
+                    paths.add(system_path_of(p))
+    paths.discard("")
     return paths
 
 
 def extract_shared_libs(record: dict[str, Any]) -> set[str]:
+    libs = record.get("linked_libs")
+    if libs is None:
+        libs = record.get("non_platform_shared_libs")
+    return {str(lib) for lib in (libs or []) if lib}
+
+
+def extract_non_platform_libs(record: dict[str, Any]) -> set[str]:
     return {str(lib) for lib in (record.get("non_platform_shared_libs") or []) if lib}
+
+
+def platform_libraries(*datas: dict[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for data in datas:
+        for rec in data["libraries"]:
+            if isinstance(rec, dict):
+                names.update(str(n) for n in (rec.get("platform_libraries") or []))
+    return names
+
+
+def is_library_path(path: str) -> bool:
+    base = os.path.basename(path)
+    return ".so." in base or base.endswith((".so", ".a"))
+
+
+def expected_difference(path: str, platform_names: set[str]) -> bool:
+    """A difference that two machines may have: a library of the platform's packages."""
+    return is_library_path(path) and is_platform_library(path, platform_names)
 
 
 def escape_cell(text: str, max_len: int = 160) -> str:
@@ -151,9 +192,16 @@ def compare_runs(
     only_right = [n for n in all_names if n not in left_map]
     common_names = [n for n in all_names if n in left_map and n in right_map]
 
+    platform_names = platform_libraries(left_data, right_data)
     outcome_diffs: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
-    sys_path_diffs: list[tuple[int, str, list[str], list[str]]] = []
-    shared_lib_diffs: list[tuple[int, str, list[str], list[str]]] = []
+    sys_path_diffs: list[tuple[int, str, list[str], list[str], bool]] = []
+    shared_lib_diffs: list[tuple[int, str, list[str], list[str], bool]] = []
+    foreign_libs: list[tuple[int, str, str, list[str]]] = []
+
+    def diff(left: set[str], right: set[str]) -> tuple[list[str], list[str], bool]:
+        only_l, only_r = sorted(left - right), sorted(right - left)
+        expected = all(expected_difference(p, platform_names) for p in only_l + only_r)
+        return only_l, only_r, expected
 
     for name in common_names:
         left_rec = left_map[name]
@@ -166,20 +214,27 @@ def compare_runs(
         left_sp = extract_system_paths(left_rec)
         right_sp = extract_system_paths(right_rec)
         if left_sp != right_sp:
-            sys_path_diffs.append(
-                (rank, name, sorted(left_sp - right_sp), sorted(right_sp - left_sp))
-            )
+            sys_path_diffs.append((rank, name, *diff(left_sp, right_sp)))
 
         left_sh = extract_shared_libs(left_rec)
         right_sh = extract_shared_libs(right_rec)
         if left_sh != right_sh:
-            shared_lib_diffs.append(
-                (rank, name, sorted(left_sh - right_sh), sorted(right_sh - left_sh))
-            )
+            shared_lib_diffs.append((rank, name, *diff(left_sh, right_sh)))
 
-    has_diff = bool(
-        only_left or only_right or outcome_diffs or sys_path_diffs or shared_lib_diffs
+        for label, rec in ((left_label, left_rec), (right_label, right_rec)):
+            foreign = sorted(extract_non_platform_libs(rec))
+            if foreign:
+                foreign_libs.append((rank, name, label, foreign))
+
+    unexpected = bool(
+        only_left
+        or only_right
+        or outcome_diffs
+        or foreign_libs
+        or any(not d[4] for d in sys_path_diffs)
+        or any(not d[4] for d in shared_lib_diffs)
     )
+    has_diff = unexpected
 
     left_worked = sum(1 for r in left_map.values() if record_works(r))
     right_worked = sum(1 for r in right_map.values() if record_works(r))
@@ -193,17 +248,22 @@ def compare_runs(
         + (f" (mode: `{right_data['mode']}`)" if "mode" in right_data else ""),
     ]
 
-    if not has_diff:
-        lines.append("- **Result**: No differences found.")
+    expected_count = sum(1 for d in sys_path_diffs + shared_lib_diffs if d[4])
+    if not unexpected:
+        lines.append(
+            "- **Result**: No unexpected differences"
+            + (f" ({expected_count} expected, all platform packages)." if expected_count else ".")
+        )
     else:
         parts = [
             f"{len(outcome_diffs)} outcome",
-            f"{len(sys_path_diffs)} `system_paths`",
-            f"{len(shared_lib_diffs)} linked shared library",
+            f"{sum(1 for d in sys_path_diffs if not d[4])} `system_paths`",
+            f"{sum(1 for d in shared_lib_diffs if not d[4])} linked shared library",
+            f"{len(foreign_libs)} non-platform linked library",
         ]
         if only_left or only_right:
             parts.append(f"{len(only_left) + len(only_right)} unmatched library")
-        lines.append(f"- **Differences**: {', '.join(parts)}.")
+        lines.append(f"- **Unexpected differences**: {', '.join(parts)}.")
 
     if only_left or only_right:
         lines.extend(["", "### Unmatched libraries", ""])
@@ -232,33 +292,37 @@ def compare_runs(
     else:
         lines.append("None.")
 
-    lines.extend(["", "### `system_paths` differences", ""])
-    if sys_path_diffs:
-        lines.append(
-            f"| Rank | Library | Only in {escape_cell(left_label, 40)} | Only in {escape_cell(right_label, 40)} |"
-        )
+    lines.extend(["", "### Linked libraries that are not the platform's", ""])
+    if foreign_libs:
+        lines.append("| Rank | Library | Machine | Libraries |")
         lines.append("|---:|---|---|---|")
-        for rank, name, left_only_sp, right_only_sp in sys_path_diffs:
+        for rank, name, label, libs in foreign_libs:
             lines.append(
-                f"| {rank} | `{escape_cell(name, 40)}` "
-                f"| {format_code_list(left_only_sp)} | {format_code_list(right_only_sp)} |"
+                f"| {rank} | `{escape_cell(name, 40)}` | {escape_cell(label, 40)} "
+                f"| {format_code_list(libs)} |"
             )
     else:
         lines.append("None.")
 
-    lines.extend(["", "### Linked shared library differences", ""])
-    if shared_lib_diffs:
-        lines.append(
-            f"| Rank | Library | Only in {escape_cell(left_label, 40)} | Only in {escape_cell(right_label, 40)} |"
-        )
-        lines.append("|---:|---|---|---|")
-        for rank, name, left_only_sh, right_only_sh in shared_lib_diffs:
+    for title, diffs in (
+        ("`system_paths` differences", sys_path_diffs),
+        ("Linked shared library differences", shared_lib_diffs),
+    ):
+        lines.extend(["", f"### {title}", ""])
+        if diffs:
             lines.append(
-                f"| {rank} | `{escape_cell(name, 40)}` "
-                f"| {format_code_list(left_only_sh)} | {format_code_list(right_only_sh)} |"
+                f"| Rank | Library | Only in {escape_cell(left_label, 40)} "
+                f"| Only in {escape_cell(right_label, 40)} | Expected |"
             )
-    else:
-        lines.append("None.")
+            lines.append("|---:|---|---|---|---|")
+            for rank, name, left_only, right_only, expected in diffs:
+                lines.append(
+                    f"| {rank} | `{escape_cell(name, 40)}` "
+                    f"| {format_code_list(left_only)} | {format_code_list(right_only)} "
+                    f"| {'yes (platform package)' if expected else '**no**'} |"
+                )
+        else:
+            lines.append("None.")
 
     return ("\n".join(lines) + "\n", has_diff)
 
@@ -290,7 +354,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--fail-on-diff",
         action="store_true",
-        help="Exit with status 1 if any difference is found.",
+        help="Exit with status 1 if any unexpected difference is found: differences in "
+        "outcome, in recorded system paths or linked libraries other than libraries of "
+        "allowlisted platform packages, or a linked library that is not the platform's.",
     )
     return parser.parse_args(argv)
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -35,6 +36,44 @@ constexpr std::array<std::string_view, 4> kIgnoredPrefixes = {
     "/opt/homebrew",
     "/opt/local",
     "/home/linuxbrew/.linuxbrew",
+};
+
+// The C and C++ runtime and toolchain of Linux: what glibc installs (with libcrypt, which the
+// compiler packages require), the dynamic loader, and the runtime libraries of GCC and Clang
+// that the compiler links by itself or through Threads, OpenMP and the sanitizer flags.
+constexpr std::string_view kRuntimeLibraries[] = {
+    "c",       "c_nonshared", "m",       "mvec",      "dl",      "pthread", "rt",
+    "resolv",  "util",        "anl",     "crypt",     "BrokenLocale",     "thread_db",
+    "ld-linux*", "gcc",       "gcc_s",   "gcc_eh",    "stdc++",  "stdc++fs", "stdc++exp",
+    "supc++",  "atomic",      "quadmath", "gomp",     "itm",     "ssp",     "ssp_nonshared",
+    "asan",    "ubsan",       "tsan",    "lsan",      "hwasan",  "c++",     "c++abi",
+    "unwind",  "omp",         "clang_rt.*", "gfortran", "nsl",
+};
+
+// The headers of glibc, of the kernel's interface (linux-libc-dev) and of libstdc++, by the
+// first component of their path below /usr/include or its multiarch folder.
+constexpr std::string_view kRuntimeHeaders[] = {
+    // Folders.
+    "arpa", "asm", "asm-generic", "bits", "c++", "drm", "finclude", "gnu", "linux", "misc",
+    "mtd", "net", "netash", "netatalk", "netax25", "neteconet", "netinet", "netipx", "netiucv",
+    "netpacket", "netrom", "netrose", "nfs", "protocols", "rdma", "regulator", "rpc", "rpcsvc",
+    "scsi", "sound", "sys", "video", "xen",
+    // Files.
+    "a.out.h", "aio.h", "aliases.h", "alloca.h", "ar.h", "argp.h", "argz.h", "assert.h",
+    "byteswap.h", "complex.h", "cpio.h", "crypt.h", "ctype.h", "dirent.h", "dlfcn.h", "elf.h",
+    "endian.h", "envz.h", "err.h", "errno.h", "error.h", "execinfo.h", "fcntl.h", "features.h",
+    "features-time64.h", "fenv.h", "fmtmsg.h", "fnmatch.h", "fpu_control.h", "fstab.h", "fts.h",
+    "ftw.h", "gconv.h", "getopt.h", "glob.h", "gnu-versions.h", "grp.h", "gshadow.h", "iconv.h",
+    "ieee754.h", "ifaddrs.h", "inttypes.h", "langinfo.h", "lastlog.h", "libgen.h", "libintl.h",
+    "limits.h", "link.h", "locale.h", "malloc.h", "math.h", "mcheck.h", "memory.h", "mntent.h",
+    "monetary.h", "mqueue.h", "netdb.h", "nl_types.h", "nss.h", "obstack.h", "paths.h", "poll.h",
+    "printf.h", "proc_service.h", "pthread.h", "pty.h", "pwd.h", "re_comp.h", "regex.h",
+    "regexp.h", "resolv.h", "sched.h", "search.h", "semaphore.h", "setjmp.h", "sgtty.h",
+    "shadow.h", "signal.h", "spawn.h", "stab.h", "stdbit.h", "stdc-predef.h", "stdint.h",
+    "stdio.h", "stdio_ext.h", "stdlib.h", "string.h", "strings.h", "syscall.h", "sysexits.h",
+    "syslog.h", "tar.h", "termio.h", "termios.h", "tgmath.h", "thread_db.h", "threads.h",
+    "time.h", "ttyent.h", "uchar.h", "ucontext.h", "ulimit.h", "unistd.h", "utime.h", "utmp.h",
+    "utmpx.h", "values.h", "wait.h", "wchar.h", "wctype.h", "wordexp.h", "xlocale.h",
 };
 
 std::string ascii_lower(std::string_view text) {
@@ -185,6 +224,18 @@ public:
     return result;
   }
 
+  // Whether `path`, with links resolved, lies under a platform root and not under an allowed
+  // root or an ignored prefix.
+  bool resolves_into_platform(const fs::path& path) const {
+    const fs::path resolved = resolve_path(path);
+    const auto under = [&](const std::vector<fs::path>& list) {
+      return std::ranges::any_of(list, [&](const fs::path& root) { return is_within(resolved, root); });
+    };
+    return under(platform_) && !under(allowed_) && !under(ignored_);
+  }
+
+  const std::vector<fs::path>& platform() const { return platform_; }
+
 private:
   std::vector<fs::path> allowed_;
   std::vector<fs::path> platform_;
@@ -246,6 +297,158 @@ bool is_library_path(const fs::path& path) {
   }
   return false;
 }
+
+// Whether `name` is one of `patterns`, where a pattern that ends in '*' stands for every name
+// that begins with what comes before it.
+template <typename Patterns> bool matches_name(std::string_view name, const Patterns& patterns) {
+  for (const auto& raw : patterns) {
+    const std::string_view pattern(raw);
+    if (pattern.ends_with('*') ? name.starts_with(pattern.substr(0, pattern.size() - 1))
+                               : name == pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The name `-l` takes for a library file name: "libbrotlidec.so.1" gives "brotlidec",
+// "ld-linux-x86-64.so.2" gives "ld-linux-x86-64", "libclang_rt.asan-x86_64.a" gives
+// "clang_rt.asan-x86_64".
+std::string library_name(std::string_view filename) {
+  std::string name(filename);
+  if (const std::size_t so = name.find(".so"); so != std::string::npos &&
+                                                (so + 3 == name.size() || name[so + 3] == '.')) {
+    name.resize(so);
+  } else {
+    while (true) {
+      const std::size_t dot = name.rfind('.');
+      if (dot == std::string::npos || !is_all_digits(std::string_view(name).substr(dot + 1))) {
+        break;
+      }
+      name.resize(dot);
+    }
+    for (const std::string_view suffix : {".a", ".so", ".dylib", ".tbd", ".lib", ".dll"}) {
+      if (name.ends_with(suffix)) {
+        name.resize(name.size() - suffix.size());
+        break;
+      }
+    }
+  }
+  if (name.starts_with("lib") && name.size() > 3) {
+    name.erase(0, 3);
+  }
+  return name;
+}
+
+bool is_header_name(std::string_view filename) {
+  const std::string lower = ascii_lower(filename);
+  for (const std::string_view suffix :
+       {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tcc"}) {
+    if (lower.ends_with(suffix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// What is the platform's under the platform roots, by Roots::platform_contents.
+class PlatformJudge {
+public:
+  PlatformJudge(const Roots& roots, const RootMatcher& matcher)
+      : contents_(roots.platform_contents), matcher_(matcher) {
+    if (contents_) {
+      for (const fs::path& dir : contents_->include_dirs) {
+        add_root_variants(include_dirs_, dir);
+      }
+    }
+  }
+
+  bool restricted() const { return contents_.has_value(); }
+
+  bool library_name_allowed(std::string_view name) const {
+    return !contents_ || matches_name(name, contents_->libraries);
+  }
+
+  // A library file under a platform root: the platform's by its own name and by the name of
+  // what it resolves to.
+  bool library_allowed(const fs::path& path) const {
+    if (!contents_) {
+      return true;
+    }
+    return library_name_allowed(library_name(path.filename().string())) &&
+           library_name_allowed(library_name(resolve_path(path).filename().string()));
+  }
+
+  // A header, or an include folder, under a platform root.
+  bool header_allowed(const fs::path& path) const {
+    if (!contents_) {
+      return true;
+    }
+    const fs::path normalized = normalize_path(path);
+    for (const fs::path& dir : include_dirs_) {
+      if (is_within(normalized, dir)) {
+        return true;
+      }
+    }
+    for (const fs::path& root : matcher_.platform()) {
+      if (!is_within(normalized, root)) {
+        continue;
+      }
+      std::vector<std::string> parts;
+      for (const fs::path& part : normalized.lexically_relative(root)) {
+        parts.push_back(part.string());
+      }
+      if (!parts.empty() && parts[0] == "include") {
+        std::size_t first = 1;
+        // A multiarch folder: x86_64-linux-gnu, arm-linux-gnueabihf.
+        if (parts.size() > 2 && parts[1].find("-linux-") != std::string::npos) {
+          first = 2;
+        }
+        return first >= parts.size() || matches_name(parts[first], contents_->headers);
+      }
+      // The compiler's own folders: lib/gcc/<triple>/<version>/include,
+      // lib/llvm-<version>/lib/clang/<version>/include.
+      for (std::size_t i = 0; i < parts.size() && i < 3; ++i) {
+        if (parts[i] == "gcc" || parts[i] == "clang" || parts[i].starts_with("llvm-")) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+
+  // A path found under a platform root, or resolving into one: whether it is the platform's.
+  // Files other than libraries and headers, and folders outside an include folder, are.
+  bool allowed(const fs::path& path) const {
+    if (!contents_) {
+      return true;
+    }
+    if (is_library_path(path)) {
+      return library_allowed(path);
+    }
+    std::error_code error;
+    if (fs::is_directory(path, error)) {
+      return !under_include(path) || header_allowed(path);
+    }
+    if (is_header_name(path.filename().string())) {
+      return header_allowed(path);
+    }
+    return true;
+  }
+
+private:
+  bool under_include(const fs::path& path) const {
+    const fs::path normalized = normalize_path(path);
+    return std::ranges::any_of(matcher_.platform(), [&](const fs::path& root) {
+      return is_within(normalized, root / "include");
+    });
+  }
+
+  const std::optional<PlatformContents>& contents_;
+  const RootMatcher& matcher_;
+  std::vector<fs::path> include_dirs_;
+};
 
 bool is_executable_regular_file(const fs::path& path) {
   std::error_code error;
@@ -478,11 +681,181 @@ Result<fs::path> require_existing_dir(const fs::path& prefix) {
   return normalize_path(prefix);
 }
 
+// What a link-interface item gives the linker, generator expressions taken off: `$<LINK_ONLY:x>`,
+// `$<INSTALL_INTERFACE:x>` and a condition `$<$<...>:x>` give x. Nothing for
+// `$<BUILD_INTERFACE:...>` or what cannot be read.
+std::optional<std::string> link_item_value(std::string_view item) {
+  while (item.starts_with("$<")) {
+    if (!item.ends_with('>') || item.starts_with("$<BUILD_INTERFACE:")) {
+      return std::nullopt;
+    }
+    // The ':' that ends the expression's head, outside nested expressions.
+    int depth = 0;
+    std::size_t colon = std::string_view::npos;
+    for (std::size_t i = 2; i + 1 < item.size(); ++i) {
+      if (item[i] == '$' && item[i + 1] == '<') {
+        ++depth;
+        ++i;
+      } else if (item[i] == '>') {
+        --depth;
+      } else if (item[i] == ':' && depth == 0) {
+        colon = i;
+        break;
+      }
+    }
+    if (colon == std::string_view::npos) {
+      return std::nullopt;
+    }
+    item = item.substr(colon + 1, item.size() - colon - 2);
+  }
+  if (item.find("$<") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return std::string(item);
+}
+
+// Whether the linker, told `-l<name>`, takes a library mud built or the platform's: a file of
+// that name in one of `dirs` or in the lib folders of `prefixes`, or a platform library.
+bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
+              const std::vector<fs::path>& prefixes, const PlatformJudge& judge) {
+  if (name.starts_with(':')) {
+    name.remove_prefix(1); // -l:libfoo.a names the file
+    return linkable(library_name(name), dirs, prefixes, judge);
+  }
+  if (judge.library_name_allowed(name)) {
+    return true;
+  }
+  std::vector<fs::path> folders = dirs;
+  for (const fs::path& prefix : prefixes) {
+    folders.push_back(prefix / "lib");
+    folders.push_back(prefix / "lib64");
+  }
+  for (const fs::path& folder : folders) {
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+      const std::string filename = it->path().filename().string();
+      if (is_library_path(it->path()) && filename.starts_with("lib") &&
+          library_name(filename) == name) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// The `.pc` file checks of check_installed_files: each `-l` names a library mud built or the
+// platform's, and each required module is a `.pc` file mud built or the system .pc folder's.
+void check_pc_names(std::string_view content, const fs::path& file,
+                    const std::vector<fs::path>& prefixes, const PlatformJudge& judge,
+                    const Roots& roots, std::vector<Leak>& leaks) {
+  auto parsed = parse_pkgconfig(content, {{"pcfiledir", file.parent_path().generic_string()}});
+  if (!parsed) {
+    return;
+  }
+  const std::string where = generic_relative(file, prefixes.front());
+  std::vector<fs::path> dirs;
+  for (const std::vector<std::string>* list : {&parsed->libs, &parsed->libs_private}) {
+    for (const std::string& arg : *list) {
+      if (arg.starts_with("-L") && arg.size() > 2) {
+        dirs.emplace_back(arg.substr(2));
+      }
+    }
+  }
+  std::set<std::string> seen;
+  for (const std::vector<std::string>* list : {&parsed->libs, &parsed->libs_private}) {
+    for (const std::string& arg : *list) {
+      if (arg.starts_with("-l") && arg.size() > 2 && seen.insert(arg).second &&
+          !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
+        leaks.push_back(Leak{where, fs::path(arg)});
+      }
+    }
+  }
+  const std::vector<std::string>& system_pc = roots.platform_contents->pc_names;
+  for (const std::vector<std::string>* list :
+       {&parsed->requires_public, &parsed->requires_private}) {
+    for (const std::string& module : *list) {
+      if (!seen.insert(module).second ||
+          std::ranges::find(system_pc, module) != system_pc.end()) {
+        continue;
+      }
+      bool built = false;
+      for (const fs::path& prefix : prefixes) {
+        std::error_code error;
+        for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
+             it.increment(error)) {
+          if (it->path().filename() == module + ".pc") {
+            built = true;
+            break;
+          }
+        }
+        if (built) {
+          break;
+        }
+      }
+      if (!built) {
+        leaks.push_back(Leak{where, fs::path(module + ".pc")});
+      }
+    }
+  }
+}
+
 } // namespace
+
+PlatformContents linux_platform_contents(const fs::path& system_pc_dir) {
+  PlatformContents contents;
+  contents.libraries.assign(std::begin(kRuntimeLibraries), std::end(kRuntimeLibraries));
+  contents.headers.assign(std::begin(kRuntimeHeaders), std::end(kRuntimeHeaders));
+  for (const std::string& header : system_header_names()) {
+    contents.headers.push_back(header);
+  }
+  std::vector<fs::path> files;
+  std::error_code error;
+  for (fs::directory_iterator it(system_pc_dir, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().extension() == ".pc") {
+      files.push_back(it->path());
+    }
+  }
+  std::ranges::sort(files);
+  const std::array<fs::path, 2> broad = {"/usr/include", "/usr/local/include"};
+  for (const fs::path& file : files) {
+    contents.pc_names.push_back(file.stem().string());
+    auto text = read_file(file);
+    if (!text) {
+      continue;
+    }
+    auto parsed = parse_pkgconfig(*text, {{"pcfiledir", file.parent_path().generic_string()}});
+    if (!parsed) {
+      continue;
+    }
+    for (const std::vector<std::string>* list : {&parsed->libs, &parsed->libs_private}) {
+      for (const std::string& arg : *list) {
+        if (arg.starts_with("-l") && arg.size() > 2 &&
+            std::ranges::find(contents.libraries, arg.substr(2)) == contents.libraries.end()) {
+          contents.libraries.push_back(arg.substr(2));
+        }
+      }
+    }
+    for (const std::string& arg : parsed->cflags) {
+      if (!arg.starts_with("-I") || arg.size() <= 2) {
+        continue;
+      }
+      const fs::path dir = normalize_path(fs::path(arg.substr(2)));
+      const bool multiarch = dir.parent_path() == "/usr/include" &&
+                             dir.filename().string().find("-linux-") != std::string::npos;
+      if (dir.is_absolute() && !multiarch && std::ranges::find(broad, dir) == broad.end() &&
+          std::ranges::find(contents.include_dirs, dir) == contents.include_dirs.end()) {
+        contents.include_dirs.push_back(dir);
+      }
+    }
+  }
+  return contents;
+}
 
 CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
   CacheFindings findings;
   const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
   std::set<std::pair<std::string, std::string>> seen_leaks;
   std::set<std::pair<std::string, std::string>> seen_tools;
   std::set<std::pair<std::string, std::string>> seen_system;
@@ -521,7 +894,15 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
         const fs::path path(item);
         std::error_code error;
         if (path.is_absolute() && fs::exists(path, error) && !error) {
-          const RootKind kind = matcher.classify(path);
+          RootKind kind = matcher.classify(path);
+          // A library of mud's that is a link to one of the machine's is the machine's.
+          if (kind == RootKind::allowed && judge.restricted() && is_library_path(path) &&
+              matcher.resolves_into_platform(path)) {
+            kind = RootKind::platform;
+          }
+          if (kind == RootKind::platform && !judge.allowed(path)) {
+            kind = RootKind::outside;
+          }
           if (kind == RootKind::allowed) {
             // Allowed root: nothing reported.
           } else if (is_tool_executable(path)) {
@@ -559,6 +940,7 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
                                 const std::filesystem::path& build_dir, const Roots& roots) {
   std::vector<Leak> leaks;
   const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
   std::unordered_set<std::string> seen_headers;
   std::string current_object;
 
@@ -594,7 +976,8 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
         reported_path = normalize_path(full_path);
       }
       const RootKind kind = matcher.classify(full_path);
-      if (kind == RootKind::outside) {
+      if (kind == RootKind::outside ||
+          (kind == RootKind::platform && !judge.header_allowed(full_path))) {
         const std::string norm_key = normalize_path(full_path).generic_string();
         if (seen_headers.insert(norm_key).second) {
           leaks.push_back(Leak{current_object, std::move(reported_path)});
@@ -625,7 +1008,8 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
 }
 
 Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& prefix,
-                                                const Roots& roots) {
+                                                const Roots& roots,
+                                                const std::vector<fs::path>& built_against) {
   auto root = require_existing_dir(prefix);
   if (!root) {
     return std::unexpected(root.error());
@@ -654,7 +1038,10 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
   });
 
   const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
   std::vector<Leak> leaks;
+  std::vector<fs::path> prefixes = {*root};
+  prefixes.insert(prefixes.end(), built_against.begin(), built_against.end());
 
   for (const fs::path& file : files) {
     auto content = read_file(file);
@@ -681,15 +1068,63 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
       if (!exists_non_root_absolute(candidate)) {
         continue;
       }
-      if (matcher.classify(candidate) == RootKind::outside) {
+      const RootKind kind = matcher.classify(candidate);
+      const bool machine_library = kind == RootKind::allowed && judge.restricted() &&
+                                   is_library_path(candidate) &&
+                                   matcher.resolves_into_platform(candidate);
+      if (kind == RootKind::outside ||
+          ((kind == RootKind::platform || machine_library) && !judge.allowed(candidate))) {
         const std::string norm_key = normalize_path(candidate).generic_string();
         if (seen_in_file.insert(norm_key).second) {
           leaks.push_back(Leak{where, candidate});
         }
       }
     }
+    if (ext == ".pc" && judge.restricted()) {
+      check_pc_names(*content, file, prefixes, judge, roots, leaks);
+    }
   }
 
+  return leaks;
+}
+
+std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& roots,
+                              const std::vector<fs::path>& library_prefixes) {
+  std::vector<Leak> leaks;
+  const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
+  if (!judge.restricted()) {
+    return leaks;
+  }
+  std::set<std::pair<std::string, std::string>> seen;
+  for (const LinkItem& link : links) {
+    const std::optional<std::string> item = link_item_value(link.item);
+    if (!item || item->empty()) {
+      continue;
+    }
+    bool refused = false;
+    if (item->starts_with("-l")) {
+      refused = !linkable(item->substr(2), {}, library_prefixes, judge);
+    } else if (item->starts_with('-') || item->find("::") != std::string::npos ||
+               item->starts_with("LINKER:") || item->starts_with("SHELL:")) {
+      continue; // a flag, or a target the probe could not resolve, reported elsewhere
+    } else if (item->find('/') != std::string::npos) {
+      const fs::path path(*item);
+      if (!path.is_absolute() || !is_library_path(path)) {
+        continue;
+      }
+      const RootKind kind = matcher.classify(path);
+      refused = (kind == RootKind::platform || (kind == RootKind::allowed &&
+                                                matcher.resolves_into_platform(path))) &&
+                !judge.library_allowed(path);
+    } else {
+      const std::string name = is_library_path(fs::path(*item)) ? library_name(*item) : *item;
+      refused = !linkable(name, {}, library_prefixes, judge);
+    }
+    if (refused && seen.emplace(link.target, *item).second) {
+      leaks.push_back(Leak{link.target, fs::path(*item)});
+    }
+  }
   return leaks;
 }
 

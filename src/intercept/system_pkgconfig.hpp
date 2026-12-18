@@ -14,9 +14,21 @@
 
 namespace mud {
 
-// The .pc names of each package on the Linux system allowlist. A name that ends in '*' stands
-// for every .pc name that begins with what comes before it.
-const std::vector<std::pair<std::string_view, std::vector<std::string_view>>>& system_pc_names();
+// One package of the Linux system allowlist, as the machine holds it. A name that ends in '*'
+// stands for every name that begins with what comes before it.
+struct SystemPackage {
+  std::string_view name; // the CMake package name on the allowlist
+  // Its .pc names. The libraries the package may supply are those these files link (`-l` in
+  // Libs and Libs.private), so this column is also the list of the platform's libraries.
+  std::vector<std::string_view> pc;
+  // The first component of each of its header paths below an include folder: a folder ("X11")
+  // or a file ("libudev.h").
+  std::vector<std::string_view> headers;
+};
+
+// The Linux system allowlist's packages: the one table the system .pc folder, and the libraries
+// and headers the leak checks count as the platform's, are taken from.
+const std::vector<SystemPackage>& system_packages();
 
 // The folders to take system .pc files from, in pkg-config's order: those of `pc_path` (the
 // output of `pkg-config --variable pc_path pkg-config`) when there is one, else the standard
