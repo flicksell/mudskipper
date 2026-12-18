@@ -72,9 +72,10 @@ struct LinkPlan {
 };
 LinkPlan link_plan(const Graph& graph);
 
-// What the hook is told for the project's own configure: every package of the graph. The
+// What the hook is told for the project's own configure: every package of the graph, and on
+// Linux what the platform's libraries and headers are, as a dependency's build is told. The
 // Python names are on the tool allowlist when `tools` has an interpreter.
-HookState hook_state(const Graph& graph, const Tools& tools);
+Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compiler& compiler);
 
 // The install prefixes of the graph's packages, in graph order.
 std::vector<std::filesystem::path> prefixes(const Graph& graph);

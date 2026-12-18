@@ -133,6 +133,28 @@ Error leaked(std::string_view name, const std::vector<Leak>& leaks) {
                exit_failure};
 }
 
+// On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
+// The system .pc folder, refreshed here, holds what the platform's packages are.
+Result<std::optional<PlatformContents>> platform_contents(const fs::path& home) {
+  if (current_os() != Os::linux_os) {
+    return std::nullopt;
+  }
+  if (auto refreshed = hook_environment(home, {}); !refreshed) {
+    return std::unexpected(refreshed.error());
+  }
+  return linux_platform_contents(system_pc_dir(home));
+}
+
+// Tells the hook what the platform's libraries and headers are.
+void set_platform(HookState& state, const std::optional<PlatformContents>& platform,
+                  const Compiler& compiler) {
+  if (platform) {
+    state.platform_roots = platform_roots(compiler);
+    state.platform_libraries = platform->libraries;
+    state.platform_headers = platform->headers;
+  }
+}
+
 // The text of /etc/os-release on Linux, for install hints; empty elsewhere.
 std::string os_release() {
   return current_os() == Os::linux_os ? read_file("/etc/os-release").value_or("") : std::string();
@@ -364,11 +386,7 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
   for (const auto& [find, package] : names_.by_find) {
     state.package_names.push_back(find);
   }
-  if (platform_) {
-    state.platform_roots = platform_roots(compiler_);
-    state.platform_libraries = platform_->libraries;
-    state.platform_headers = platform_->headers;
-  }
+  set_platform(state, platform_, compiler_);
   return state;
 }
 
@@ -863,6 +881,16 @@ Roots Engine::leak_roots(const Build& build) const {
   for (fs::path& root : compiler_roots(compiler_)) {
     roots.allowed.push_back(std::move(root));
   }
+  // CMake's own modules and templates, which a generated build rule may depend on (Qt's
+  // autogen does): <prefix>/share/cmake-<version> beside <prefix>/bin/cmake.
+  std::error_code error;
+  const fs::path share =
+      fs::weakly_canonical(tools_.cmake, error).parent_path().parent_path() / "share";
+  for (fs::directory_iterator it(share, error), end; !error && it != end; it.increment(error)) {
+    if (it->path().filename().string().starts_with("cmake")) {
+      roots.allowed.push_back(it->path());
+    }
+  }
   roots.platform = platform_roots(compiler_);
   roots.platform_contents = platform_;
   roots.tools = interpreter_dirs(tools_.python);
@@ -1183,13 +1211,11 @@ Result<Graph> Engine::run() {
     return std::unexpected(hook.error());
   }
   hook_file_ = *hook;
-  if (current_os() == Os::linux_os) {
-    // The system .pc folder, refreshed here, holds what the platform's packages are.
-    if (auto refreshed = hook_environment(layout_.home, {}); !refreshed) {
-      return std::unexpected(refreshed.error());
-    }
-    platform_ = linux_platform_contents(system_pc_dir(layout_.home));
+  auto platform = platform_contents(layout_.home);
+  if (!platform) {
+    return std::unexpected(platform.error());
   }
+  platform_ = std::move(*platform);
 
   // Bring mud.lock in line with mud.toml, then build. The lockfile is saved whatever
   // happens: what was pinned stays pinned.
@@ -1306,14 +1332,24 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   return engine.run();
 }
 
-HookState hook_state(const Graph& graph, const Tools& tools) {
+Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compiler& compiler) {
   std::vector<const ResolvedPackage*> packages;
   std::map<std::string, const ResolvedPackage*> all;
   for (const ResolvedPackage& package : graph.packages) {
     packages.push_back(&package);
     all[package.name] = &package;
   }
-  return make_hook_state(packages, all, !tools.python.empty());
+  HookState state = make_hook_state(packages, all, !tools.python.empty());
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  auto platform = platform_contents(*home);
+  if (!platform) {
+    return std::unexpected(platform.error());
+  }
+  set_platform(state, *platform, compiler);
+  return state;
 }
 
 namespace deps {

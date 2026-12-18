@@ -633,7 +633,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (auto written = write_file_if_changed(toolchain_path, toolchain); !written) {
     return std::unexpected(written.error());
   }
-  if (auto written = write_hook_state(hook_dir, hook_state(graph, tools)); !written) {
+  auto hook = hook_state(graph, tools, compiler);
+  if (!hook) {
+    return std::unexpected(hook.error());
+  }
+  if (auto written = write_hook_state(hook_dir, *hook); !written) {
     return written;
   }
 
