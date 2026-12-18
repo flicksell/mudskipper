@@ -79,7 +79,7 @@ jobs:
             libboost-system-dev \
             libbrotli-dev \
             libbz2-dev \
-            libcares-dev \
+            libc-ares-dev \
             libcurl4-openssl-dev \
             libdeflate-dev \
             libevent-dev \
