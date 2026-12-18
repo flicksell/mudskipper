@@ -44,6 +44,8 @@ class WrappedUxTest(MudTestCase):
         # Name comes from project(plain LANGUAGES CXX) in CMakeLists.txt, not the folder plain-exe.
         self.assertIn('name = "plain"', manifest)
         self.assertIn('root = "CMakeLists.txt"', manifest)
+        # No `cpp`: the project keeps its own C++ standard.
+        self.assertNotIn("cpp", manifest)
         self.assertFalse((proj / "src").exists())
 
         ran = self.mud("run", cwd=proj)
@@ -216,7 +218,7 @@ class WrappedUxTest(MudTestCase):
         self.assertEqual(ran.out, "fc=101\n", msg=repr(ran))
 
         requests = json.loads(
-            (proj / ".mud" / "hook" / "dev" / "requests.json").read_text(encoding="utf-8")
+            (proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json").read_text(encoding="utf-8")
         )
         fc_records = [r for r in requests if r["kind"] == "FetchContent" and r["name"] == "my_base"]
         self.assertTrue(fc_records, msg=repr(requests))

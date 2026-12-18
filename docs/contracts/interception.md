@@ -92,6 +92,7 @@ CMake empties the redirects folder at the start of every configure, so no stub o
 
 - All platforms: `Threads`, `OpenGL`, `OpenMP`, `Iconv`, `Intl`, `Backtrace`.
 - Linux: `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `EGL`, `GLX`, `udev`, `DBus1`, `xkbcommon`.
+- macOS: `Curses`, `Cups`, `GLUT`, `OpenCL`: libraries of the SDK that the index does not build. The SDK also has zlib, bzip2, libxml2, libxslt, sqlite3, curl, expat and libedit; those that the index builds (zlib, libxml2, sqlite3, curl, expat) must come from the store and are not on the list, nor are the ones that link them (libxslt) or that the index may build later (bzip2). libedit has no Find module in CMake.
 
 **Tools**: "packages" that are programs or helper modules, not libraries: `PkgConfig`, `Git`, `Perl`, and, when an interpreter was chosen (below), `Python3`, `Python`, `PythonInterp`. Refusing these breaks configures outright: libzmq calls `pkg_check_modules` after an optional `find_package(PkgConfig)`. Because the hook's own policy version removes `FindPythonInterp` (`CMP0148`), a pass-through lookup for `PythonInterp` sets `CMP0148` to `OLD` around the search so libraries asking for the deprecated module still get it.
 
@@ -142,6 +143,7 @@ Every dependency configure, build and install runs in the build environment of [
 | Variable | Value |
 |---|---|
 | `PKG_CONFIG_LIBDIR` | The folders that hold `.pc` files in the entries of the closure, joined with `:`; on Linux, always ending with the generated system `.pc` folder described below. With no folder at all, `<home>/pkgconfig/empty` |
+| `PKG_CONFIG` | macOS only: `<home>/pkgconfig/bin/pkg-config`, mud's own pkg-config (below). CMake's `FindPkgConfig` takes it as the program |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and the same in lower case | `http://127.0.0.1:9`, where nothing listens |
 | `GIT_ALLOW_PROTOCOL` | `file` |
 | `GIT_CEILING_DIRECTORIES` | `<home>` |
@@ -154,7 +156,7 @@ The proxy and git variables keep a dependency's build off the network: `file(DOW
 
 | Route | Answer |
 |---|---|
-| `pkg-config` (`pkg_check_modules`) | `PKG_CONFIG_LIBDIR` as above. On macOS no `pkg-config` is reachable once the search restrictions are on, so the route is closed there: `mud` does not provide one in milestone 1. No library in the spike needed it. On Linux `/usr/bin/pkg-config` is reachable, and the route is open for the closure and for the system `.pc` folder only |
+| `pkg-config` (`pkg_check_modules`) | `PKG_CONFIG_LIBDIR` as above. On Linux `/usr/bin/pkg-config` is reachable, and the route is open for the closure and for the system `.pc` folder only. On macOS no `pkg-config` is reachable once the search restrictions are on, so `mud` provides its own: `<home>/pkgconfig/bin/pkg-config`, a symbolic link to the `mud` program, refreshed before each configure, which acts as pkg-config when it is run under that name, and which `PKG_CONFIG` names. It reads `.pc` files only from the folders of `PKG_CONFIG_PATH` (which `FindPkgConfig` sets from `CMAKE_PREFIX_PATH`, the store prefixes) and then `PKG_CONFIG_LIBDIR`, and has no folders of its own, so a module the closure does not provide is not found, whatever the machine has. It answers to version 0.29.2 and covers what `FindPkgConfig` and hand-written calls use: `--modversion`, `--exists`, `--cflags` and `--libs` with their `-only-` forms, `--static`, `--variable`, `--define-variable`, version constraints and the `--*-version` checks, `--print-requires`, `--print-variables`, `--list-all`, and the error options |
 | CPM.cmake | `CPM_USE_LOCAL_PACKAGES=ON`. Works when CPM reaches `FetchContent_MakeAvailable` (CMake 3.30.3 or newer and CPM 0.40 or newer; ran with CMake 4.1 and CPM 0.42). Older combinations call `FetchContent_Populate`, which the rows below stop |
 | `FetchContent_Populate`, `file(DOWNLOAD)`, `ExternalProject`, a nested `cmake` or `git` process | Not interceptable. Stopped by `FETCHCONTENT_FULLY_DISCONNECTED` and by the environment above. The configure then fails, and the fix is an option of the library or a `vendor` entry |
 | Bare `find_library`, `find_path`, `find_program`, `check_include_file` | Not interceptable. Narrowed by the search restrictions and the build environment; caught by the leak checks |

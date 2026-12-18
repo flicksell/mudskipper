@@ -937,7 +937,12 @@ TEST_CASE("the library's variables cannot change what the hook was told") {
 TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not found is rejected") {
   test::TempDir temp;
   mud::HookState state;
-  state.known.push_back(alpha(temp.path / "store"));
+  // Two targets: every short alias is made, not only every other one.
+  const fs::path prefix = temp.path / "store" / "alpha";
+  state.known.push_back(known(
+      "alpha", prefix, "Alpha",
+      config_package(prefix, "Alpha", "1.2.0",
+                     defines("Alpha::alpha_main", defines("Alpha::alpha")))));
   state.known[0].urls = {"github.com/example/alpha"};
   mud::KnownPackage ghost = known("ghost", temp.path / "store" / "ghost", "Ghost");
   ghost.urls = {"github.com/example/ghost"};
@@ -947,6 +952,7 @@ TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not fou
   INFO(loaded.output);
   REQUIRE(loaded.exit_code == 0);
   CHECK(printed(loaded, "alias alpha"));
+  CHECK(printed(loaded, "alias alpha_main"));
   REQUIRE(loaded.requests.size() == 2);
   CHECK(loaded.requests[1].kind == Kind::fetch_content);
   CHECK(loaded.requests[1].answer == Answer::store);

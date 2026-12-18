@@ -16,6 +16,7 @@
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
+#include "inspect/inspect.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -424,9 +425,10 @@ std::string wrapped_init_name(const fs::path& folder,
   return folder.filename().string();
 }
 
+// No `cpp`: the project keeps the C++ standard its own CMake chooses (wrapped.md).
 std::string wrapped_manifest_text(std::string_view name) {
   return "[package]\nname = \"" + std::string(name) +
-         "\"\nversion = \"0.1.0\"\ncpp = 20\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
+         "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
 // Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
@@ -738,7 +740,37 @@ Result<int> execute(const Args& args) {
 
 } // namespace
 
+// Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
+// use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
+// then those of PKG_CONFIG_LIBDIR, and none of its own.
+int run_pkg_config(int argc, char** argv) {
+#ifdef _WIN32
+  constexpr char separator = ';';
+#else
+  constexpr char separator = ':';
+#endif
+  std::vector<fs::path> dirs;
+  for (const std::string_view variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
+    const std::string value = get_env(variable).value_or("");
+    std::size_t start = 0;
+    while (start <= value.size()) {
+      const std::size_t end = std::min(value.find(separator, start), value.size());
+      if (end > start) {
+        dirs.emplace_back(value.substr(start, end - start));
+      }
+      start = end + 1;
+    }
+  }
+  const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
+  std::fwrite(output.out.data(), 1, output.out.size(), stdout);
+  std::fwrite(output.err.data(), 1, output.err.size(), stderr);
+  return output.exit_code;
+}
+
 int run_cli(int argc, char** argv) {
+  if (argc > 0 && fs::path(argv[0]).stem() == pkg_config_program_name) {
+    return run_pkg_config(argc, argv);
+  }
   auto args = parse(argc, argv);
   const Result<int> code = args ? execute(*args) : std::unexpected(args.error());
   if (!code) {

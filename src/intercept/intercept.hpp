@@ -111,11 +111,16 @@ std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
                                         const std::filesystem::path& hook_dir,
                                         const std::vector<std::filesystem::path>& prefixes);
 
+// The file name under which the mud program acts as pkg-config.
+inline constexpr std::string_view pkg_config_program_name = "pkg-config";
+
 // PKG_CONFIG_LIBDIR for a configure that sees `pkgconfig_dirs` (absolute folders of the
 // visible entries that hold .pc files). On Linux they are followed by `<home>/pkgconfig/system`,
 // refreshed here: links to the machine's .pc files of the system allowlist and of what those
 // require. With no folder at all it names an empty folder under `home`, created here, so that
-// pkg-config finds nothing on the machine.
+// pkg-config finds nothing on the machine. On macOS, where no pkg-config is reachable, also
+// PKG_CONFIG, which CMake's FindPkgConfig takes as the program: `<home>/pkgconfig/bin/pkg-config`,
+// a link to the running mud program, made here.
 Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
                  const std::vector<std::filesystem::path>& pkgconfig_dirs);

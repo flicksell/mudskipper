@@ -4,6 +4,7 @@ import http.server
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -126,8 +127,11 @@ class InterceptEnvAndAllowlists(MudTestCase):
         run = self.mud("run", cwd=proj, env=env)
         self.assertOk(run)
 
-        has_sys_pkgconfig = bool(shutil.which("pkg-config", path=BUILD_ENV_PATH))
-        expected_pc_flag = "1" if has_sys_pkgconfig else "0"
+        # macOS has no pkg-config of its own: mud provides one (interception.md).
+        has_pkgconfig = sys.platform == "darwin" or bool(
+            shutil.which("pkg-config", path=BUILD_ENV_PATH)
+        )
+        expected_pc_flag = "1" if has_pkgconfig else "0"
         self.assertEqual(run.out.strip(), f"3301 {expected_pc_flag}", msg=repr(run))
 
         prov_metas = _entry_metas(self.entries("ix-pc-provider"))

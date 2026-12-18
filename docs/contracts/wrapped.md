@@ -24,7 +24,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 | Neither | The usual "no `mud.toml` found" error, exit 2 | |
 
 - Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`. When neither is found, the help mentions `mud init`, `mud new <name>`, and running in a folder with a `CMakeLists.txt`.
-- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with `--name`, else the first `project()` call when it is a valid package name, else the folder name; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
+- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with `--name`, else the first `project()` call when it is a valid package name, else the folder name, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
 - Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. `remove` and `update` still need `mud.toml` and give the usual error.
 - The mixed case is an error and not a silent choice, because either guess builds something other than what the user may expect. Message: `` `CMakeLists.txt` is beside mud.toml, which has no `cmake.root` ``. Help: ``add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone``.
 
@@ -33,7 +33,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 The project behaves as a manifest with only `[package]` and `[cmake] root = "CMakeLists.txt"`, except:
 
 - Its name, in status lines and messages, is the project root's folder name; it has no version. The title of status lines is `<name> (<profile>)`.
-- `cpp` is 20, the manifest's default: the toolchain file's `CMAKE_CXX_STANDARD` default, which a project that sets its own keeps.
+- `cpp` is 20, the manifest's default, for the dependencies' profile. The project's toolchain file sets no `CMAKE_CXX_STANDARD`, as with a manifest that has no `package.cpp` (below).
 - No dependencies, no targets of `mud`'s, and no `build.cmake`: a file of that name belongs to the project.
 
 ## Manifest
@@ -90,6 +90,8 @@ Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of eve
 12. When the escape-hatch script exists: `cmake_language(DEFER CALL include "${MUD_PROJECT_DIR}/<script>")`, so that it runs at the end of the project's top-level `CMakeLists.txt` and sees the project's targets as well as `mud`'s.
 
 What native mode sets for the whole project is **not** set: no `CMAKE_CXX_STANDARD`, no `CMAKE_*_OUTPUT_DIRECTORY`, no `CMAKE_CXX_SCAN_FOR_MODULES`. The project's own settings are left as they are.
+
+The toolchain file of a wrapped project sets the `CMAKE_CXX_STANDARD` default of [toolchain.md](toolchain.md) only when the manifest names `package.cpp`. Otherwise the project compiles with the standard its own CMake asks for, or the compiler's default: a default of 20 would change how an existing project compiles (jsonnet's C++17 tests stop compiling). Dependencies are built with `package.cpp`, 20 when it is not named, as in native mode.
 
 The variables of [generated-cmake.md](generated-cmake.md), "Variables available to `build.cmake`", are set in the top-level directory, so the project's CMake can use them after its first `project()` call too.
 

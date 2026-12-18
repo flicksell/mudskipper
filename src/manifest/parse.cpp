@@ -577,7 +577,10 @@ void read_package(const Section& package, Manifest& manifest) {
                        "write MAJOR.MINOR.PATCH, such as 0.1.0 or 1.2.3-beta.1");
     }
   }
-  if (auto cpp = package.standard("cpp", cpp_standards)) manifest.cpp = *cpp;
+  if (auto cpp = package.standard("cpp", cpp_standards)) {
+    manifest.cpp = *cpp;
+    manifest.cpp_set = true;
+  }
   manifest.c = package.standard("c", c_standards);
   // Not used by the build, but still checked for type.
   package.string("description");

@@ -1,10 +1,13 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest/doctest.h"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "cli/cli.hpp"
+#include "intercept/intercept.hpp"
 #include "util/test_support.hpp"
 
 int main(int argc, char** argv) {
@@ -17,5 +20,10 @@ int main(int argc, char** argv) {
     return *code;
   }
 #endif
+  // On macOS the configures that tests run get this program as their pkg-config, as the mud
+  // program would be (intercept.hpp, hook_environment): it acts as pkg-config under that name.
+  if (argc > 0 && std::filesystem::path(argv[0]).stem() == mud::pkg_config_program_name) {
+    return mud::run_cli(argc, argv);
+  }
   return doctest::Context(argc, argv).run();
 }

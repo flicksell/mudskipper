@@ -71,6 +71,10 @@ if(MSVC)
   set(MUD_WARNINGS /W4 /WX /permissive- /utf-8)
 else()
   set(MUD_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # What MSVC's /W4 also refuses, so that it is caught before a Windows build.
+    list(APPEND MUD_WARNINGS -Wshadow)
+  endif()
 endif()
 
 if(WIN32)

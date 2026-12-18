@@ -60,6 +60,7 @@ struct Manifest {
   std::string name;
   std::string version;
   int cpp = 20;
+  bool cpp_set = false; // whether [package] names `cpp`; else `cpp` is the default above
   std::optional<int> c;
 
   // [build]

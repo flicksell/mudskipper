@@ -197,9 +197,13 @@ std::vector<std::string> module_names(std::string_view text) {
 } // namespace
 
 Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
-                                      const std::map<std::string, std::string>& predefined) {
+                                      const std::map<std::string, std::string>& predefined,
+                                      const std::map<std::string, std::string>& overrides) {
   PkgConfigFile pc;
   pc.variables = predefined;
+  for (const auto& [name, value] : overrides) {
+    pc.variables[name] = value;
+  }
   for (const std::string& raw : logical_lines(text)) {
     const std::string_view line = trim(raw);
     std::size_t end = 0;
@@ -218,6 +222,9 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
       continue;
     }
     const bool variable = rest.front() == '=';
+    if (variable && overrides.contains(key)) {
+      continue;
+    }
     auto value = expand(trim(rest.substr(1)), pc.variables);
     if (!value) {
       return std::unexpected(value.error());

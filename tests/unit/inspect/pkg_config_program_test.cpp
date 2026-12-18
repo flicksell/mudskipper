@@ -1,0 +1,95 @@
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../util/test_support.hpp"
+#include "inspect/inspect.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Two folders: `first` holds foo (which needs bar, and baz privately) and an old bar that the
+// second folder's newer bar does not replace.
+struct Folders {
+  test::TempDir temp;
+  fs::path first = temp.path / "first";
+  fs::path second = temp.path / "second";
+
+  Folders() {
+    test::put(first / "foo.pc", "prefix=/s/foo\n"
+                                "libdir=${prefix}/lib\n"
+                                "Name: Foo\n"
+                                "Version: 1.2.10\n"
+                                "Requires: bar >= 1\n"
+                                "Requires.private: baz\n"
+                                "Cflags: -I${prefix}/include -DFOO\n"
+                                "Libs: -L${libdir} -lfoo\n"
+                                "Libs.private: -lm -framework CoreFoundation\n");
+    test::put(first / "bar.pc", "Name: Bar\nVersion: 2.0\nCflags: -I/s/bar/include\n"
+                                "Libs: -L/s/bar/lib -lbar\n");
+    test::put(second / "bar.pc", "Name: Bar\nVersion: 3.0\nLibs: -lnewbar\n");
+    test::put(second / "baz.pc", "Name: Baz\nVersion: 0.1\nCflags: -I\"/s/baz dir/include\"\n"
+                                 "Libs: -lbaz\n");
+    test::put(second / "broken.pc", "Name: Broken\nVersion: 1\nRequires: missing\n");
+  }
+
+  mud::PkgConfigOutput run(const std::vector<std::string>& args) const {
+    return mud::pkg_config_program(args, {first, second});
+  }
+};
+
+} // namespace
+
+TEST_CASE("mud's pkg-config answers what FindPkgConfig asks") {
+  const Folders f;
+  CHECK(f.run({"--version"}).out == "0.29.2\n");
+
+  const auto version = f.run({"--print-errors", "--short-errors", "--modversion", "foo"});
+  CHECK(version.exit_code == 0);
+  CHECK(version.out == "1.2.10\n");
+
+  // Compile flags follow private requirements too; the first folder's bar wins.
+  CHECK(f.run({"--cflags-only-I", "foo"}).out ==
+        "-I/s/foo/include -I/s/baz\\ dir/include -I/s/bar/include \n");
+  CHECK(f.run({"--cflags-only-other", "foo"}).out == "-DFOO \n");
+  CHECK(f.run({"--libs", "foo"}).out == "-L/s/foo/lib -L/s/bar/lib -lfoo -lbar \n");
+  CHECK(f.run({"--static", "--libs", "foo"}).out ==
+        "-L/s/foo/lib -L/s/bar/lib -lfoo -lm -lbaz -lbar -framework CoreFoundation \n");
+  CHECK(f.run({"--libs-only-l", "--static", "foo"}).out == "-lfoo -lm -lbaz -lbar \n");
+  CHECK(f.run({"--variable=libdir", "foo"}).out == "/s/foo/lib\n");
+  CHECK(f.run({"--variable", "pcfiledir", "foo"}).out == f.first.generic_string() + "\n");
+  CHECK(f.run({"--define-variable=prefix=/x", "--variable=libdir", "foo"}).out == "/x/lib\n");
+}
+
+TEST_CASE("mud's pkg-config checks versions as pkg-config does") {
+  const Folders f;
+  CHECK(f.run({"--exists", "foo >= 1.2.9"}).exit_code == 0);
+  CHECK(f.run({"--exists", "foo", ">=", "1.10"}).exit_code == 1);
+  CHECK(f.run({"--exists", "foo>1.2.9,bar"}).exit_code == 0);
+  CHECK(f.run({"--exists", "foo = 1.2.10"}).exit_code == 0);
+  CHECK(f.run({"--atleast-version=1.2", "foo"}).exit_code == 0);
+  CHECK(f.run({"--max-version=1.2", "foo"}).exit_code == 1);
+  CHECK(f.run({"--exists", "foo >="}).exit_code == 1);
+  const auto wrong = f.run({"--print-errors", "--modversion", "foo < 1"});
+  CHECK(wrong.exit_code == 1);
+  CHECK(wrong.err == "Requested 'foo < 1' but version of Foo is 1.2.10\n");
+}
+
+TEST_CASE("mud's pkg-config finds nothing outside its folders") {
+  const Folders f;
+  const auto missing = f.run({"--print-errors", "--short-errors", "--modversion", "zlib"});
+  CHECK(missing.exit_code == 1);
+  CHECK(missing.out.empty());
+  CHECK(missing.err == "Package 'zlib' was not found: mud's pkg-config sees only the .pc files "
+                       "of this build's dependencies\n");
+  // --exists is silent unless asked; a missing requirement fails the module that needs it.
+  CHECK(f.run({"--exists", "zlib"}).err.empty());
+  CHECK(f.run({"--exists", "broken"}).exit_code == 1);
+  CHECK(f.run({"--silence-errors", "--libs", "zlib"}).err.empty());
+  CHECK(mud::pkg_config_program({"--exists", "foo"}, {}).exit_code == 1);
+  CHECK(f.run({"--list-all"}).out == "bar Bar\nfoo Foo\nbaz Baz\nbroken Broken\n");
+  CHECK(f.run({"--bogus", "foo"}).exit_code == 1);
+}

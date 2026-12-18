@@ -96,7 +96,8 @@ The project and every dependency are configured with a toolchain file generated 
 It sets only:
 
 - `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER`, as absolute paths.
-- `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it).
+- `CMAKE_OBJC_COMPILER` and `CMAKE_OBJCXX_COMPILER` on macOS: the same two compilers, because with `PATH` out of the search CMake cannot find one for a project that enables `OBJC` or `OBJCXX`.
+- `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it). Not in the toolchain file of a wrapped project whose manifest has no `package.cpp` (or that has no manifest): its own CMake chooses its standard ([wrapped.md](wrapped.md)).
 - `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows.
@@ -136,7 +137,7 @@ Every CMake process `mud` starts (configure, build and install, for dependencies
 | `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
 | `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE` | The user's value, when set |
 
-[interception.md](interception.md) adds `PKG_CONFIG_LIBDIR` to every one of them, and the variables that keep dependency builds off the network.
+[interception.md](interception.md) adds `PKG_CONFIG_LIBDIR` to every one of them (and `PKG_CONFIG`, `mud`'s own pkg-config, on macOS), and the variables that keep dependency builds off the network.
 
 Why nothing else: no CMake setting covers what Find modules and compilers read from the environment by themselves. In the spike `OPENSSL_ROOT_DIR` found Homebrew's OpenSSL with every search restriction on, and `CPATH` and `LIBRARY_PATH` made `check_include_file(png.h)` succeed. The same goes for `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `PKG_CONFIG_PATH`, `CMAKE_*`, `<Name>_ROOT` and `<Name>_DIR`. A list of variables to remove would always miss one.
 
@@ -171,7 +172,7 @@ For the project:
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
         -DMUD_PROFILE=<profile>
         -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook file>
-        -DMUD_HOOK_DIR=.mud/hook/<profile>
+        -DMUD_HOOK_DIR=.mud/build/<profile>/.mud-hook
         -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...
         -DPython3_EXECUTABLE=<chosen python> -DPython_EXECUTABLE=... -DPYTHON_EXECUTABLE=...
         --no-warn-unused-cli
@@ -179,6 +180,7 @@ For the project:
 ```
 
 - The three Python variables are passed only when an interpreter was chosen ("Build environment").
+- The hook folder is inside the build folder, so that everything a configure writes stays in the build folder: a project that sets `CMAKE_DISABLE_SOURCE_CHANGES ON` (civetweb, upx) makes CMake refuse any write inside its source folder that is not inside its build folder, and in wrapped mode the source folder is the project root, `.mud/` included.
 - The hook is on every project configure, with or without dependencies, so that a `find_package` in `build.cmake` is answered by the same rules as one inside a library: from the project's dependencies, from the allowlists, or "not found".
 - `CMAKE_PREFIX_PATH` holds the store prefixes of every package in the project's dependency graph, dependencies first. It is left out when there are none.
 - The command for a dependency is in [interception.md](interception.md).

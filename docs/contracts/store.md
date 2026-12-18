@@ -20,7 +20,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   resolved/                     recorded resolutions (interception.md)
   toolchain/<profile key16>.cmake   toolchain files for dependency builds
   hook/mud-hook-<id>.cmake      the hook, written from the binary
-  pkgconfig/                    the empty and the system .pc folders (interception.md)
+  pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
 ```
 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
