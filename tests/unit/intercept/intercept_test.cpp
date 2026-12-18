@@ -112,15 +112,25 @@ TEST_CASE("hook_environment joins the .pc folders, or names an empty one") {
   const auto some =
       mud::hook_environment(temp.path, {"/s/a/lib/pkgconfig", "/s/b/share/pkgconfig"});
   REQUIRE(some.has_value());
-  CHECK(*some == std::map<std::string, std::string>{
-                     {"PKG_CONFIG_LIBDIR", "/s/a/lib/pkgconfig:/s/b/share/pkgconfig"}});
+  REQUIRE(some->size() == 1);
+  const std::string joined = some->at("PKG_CONFIG_LIBDIR");
+#ifdef __linux__
+  // On Linux the folder of allowlisted system .pc files comes last.
+  CHECK(joined == "/s/a/lib/pkgconfig:/s/b/share/pkgconfig:" +
+                      (temp.path / "pkgconfig" / "system").string());
+#else
+  CHECK(joined == "/s/a/lib/pkgconfig:/s/b/share/pkgconfig");
+#endif
 
   const auto none = mud::hook_environment(temp.path, {});
   REQUIRE(none.has_value());
   const fs::path empty = none->at("PKG_CONFIG_LIBDIR");
   CHECK(empty.string().starts_with(temp.path.string()));
   CHECK(fs::is_directory(empty));
+#ifndef __linux__
+  // On Linux this is the system folder, which holds whatever the machine has installed.
   CHECK(fs::is_empty(empty));
+#endif
 }
 
 TEST_CASE("dependency_default_options are the contract's, with Python only when chosen") {
