@@ -1,0 +1,8 @@
+name = "doctest"
+version = "2.5.3"
+
+git = "https://github.com/doctest/doctest"
+tag = "v2.5.3"
+rev = "2d0a9359a60c51affe2a9bebb1be1dca47868151"
+
+options = { DOCTEST_WITH_TESTS = false }
