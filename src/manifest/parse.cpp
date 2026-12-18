@@ -327,9 +327,17 @@ struct Section {
   }
   std::vector<std::string> defines(std::string_view key) const {
     auto found = strings(key, [&](const Region& where, std::string& item) {
-      if (valid_define(item)) return;
-      ctx.fail(where, name_of(key) + " has an invalid definition: " + ticked(item),
-               "write NAME or NAME=VALUE, where NAME is made of letters, digits and `_`");
+      if (!valid_define(item)) {
+        ctx.fail(where, name_of(key) + " has an invalid definition: " + ticked(item),
+                 "write NAME or NAME=VALUE, where NAME is made of letters, digits and `_`");
+      } else if (item.find("$<") != std::string::npos) {
+        // CMake expands it even when the `$` is escaped, so it cannot be passed through.
+        ctx.fail(where,
+                 name_of(key) + " has a definition containing `$<`, which CMake would read as "
+                                "a generator expression: " +
+                     ticked(item),
+                 "remove the `$<` from the definition");
+      }
     });
     return found.value_or(std::vector<std::string>{});
   }
@@ -420,9 +428,17 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
   const toml::node* node = top.table.get(key);
   if (!node) return specs;
   const std::string header = "[[" + std::string(key) + "]]";
-  if (!node->is_array() || !node->is_array_of_tables()) {
-    const bool empty_array = node->is_array() && node->as_array()->empty();
-    if (!empty_array) top.wrong_type(key, *node, "an array of tables", "write it as " + header);
+  if (node->is_array() && node->as_array()->empty()) {
+    // An array of tables has at least one: an empty one is a mistake, not a way to say "none".
+    const std::string noun = key == "bin" ? "executable" : "test";
+    top.ctx.fail(node->source(),
+                 top.name_of(key) + " must be an array of tables, found an empty array",
+                 "write each " + noun + " as a " + header + " table, or leave " +
+                     top.name_of(key) + " out");
+    return specs;
+  }
+  if (!node->is_array_of_tables()) {
+    top.wrong_type(key, *node, "an array of tables", "write it as " + header);
     return specs;
   }
   for (const toml::node& element : *node->as_array()) {
