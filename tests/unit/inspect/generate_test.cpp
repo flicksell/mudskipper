@@ -1,0 +1,155 @@
+// Packages mud writes for entries whose install defines no target: what a `.pc` file or the
+// entry's files may put into them. Rules: docs/contracts/interception.md, "Target discovery".
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../util/test_support.hpp"
+#include "inspect/inspect.hpp"
+#include "store/store.hpp"
+#include "util/process.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+std::string config_of(const fs::path& prefix, const std::string& find) {
+  return test::get(prefix / "lib/cmake/mud-generated" / (find + "Config.cmake"));
+}
+
+// Configures a project that includes the generated config file; returns the configure's exit
+// code. The project runs in `work`.
+int load_config(const fs::path& work, const fs::path& config) {
+  test::put(work / "src/CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.28)\nproject(load NONE)\ninclude(\"" +
+                config.generic_string() + "\")\n");
+  mud::Command command;
+  command.program = MUD_TEST_CMAKE;
+  command.args = {"-S", (work / "src").string(), "-B", (work / "build").string()};
+  command.cwd = work;
+  const auto ran = mud::capture(command);
+  REQUIRE(ran.has_value());
+  return ran->exit_code;
+}
+
+} // namespace
+
+TEST_CASE("generate_package leaves out a .pc file whose name is not a valid name") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  const std::string pc = "Name: x\nVersion: 1\nCflags: -DX=1\n";
+  test::put(prefix / "include/x.h", "// x\n");
+  test::put(prefix / "lib/pkgconfig/good.pc", pc);
+  const std::string evil = "x)\nexecute_process(COMMAND touch PWNED)\n#.pc";
+  test::put(prefix / "lib/pkgconfig" / evil, pc);
+
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("pkg", prefix, {}, {}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  CHECK(made->files == std::vector<std::string>{"lib/pkgconfig/good.pc"});
+  REQUIRE(skipped.size() == 1);
+  CHECK(skipped[0].path == "lib/pkgconfig/x)?execute_process(COMMAND touch PWNED)?#.pc");
+
+  const std::string config = config_of(prefix, "pkg");
+  CHECK_FALSE(contains(config, "PWNED"));
+  CHECK(contains(config, "add_library(\"pkg::good\" INTERFACE IMPORTED)"));
+  // No installed text reaches a comment.
+  CHECK_FALSE(contains(config, "good.pc"));
+
+  CHECK(load_config(temp.path / "load", prefix / "lib/cmake/mud-generated/pkgConfig.cmake") == 0);
+  CHECK_FALSE(fs::exists(temp.path / "load/build/PWNED"));
+}
+
+TEST_CASE("generate_package keeps a .pc value one item, refuses generator expressions and keeps "
+          "relative folders inside the entry") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  fs::create_directories(prefix / "include/sub");
+  fs::create_directories(temp.path / "outside");
+  test::put(prefix / "lib/pkgconfig/v.pc",
+            "Name: v\nVersion: 1\n"
+            "Cflags: '-DA=1;B' -DC=$<1:x> -Iinclude/sub -I../../outside\n");
+
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("v", prefix, {}, {}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  const std::string config = config_of(prefix, "v");
+  CHECK(contains(config, "INTERFACE_COMPILE_DEFINITIONS \"A=1\\;B\""));
+  CHECK_FALSE(contains(config, "$<"));
+  CHECK(contains(config, "INTERFACE_INCLUDE_DIRECTORIES \"${_mud_prefix}/include/sub\""));
+  CHECK_FALSE(contains(config, "outside"));
+  REQUIRE(skipped.size() == 2);
+  CHECK(skipped[0].path == "lib/pkgconfig/v.pc");
+  CHECK(contains(skipped[0].reason, "generator expression"));
+  CHECK(contains(skipped[1].reason, "leaves the entry"));
+}
+
+TEST_CASE("generate_package refuses a path from the machine that a .pc file assembles") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  const fs::path machine = temp.path / "machine";
+  test::put(machine / "lib/libssl.a", "!<arch>\n");
+  fs::create_directories(machine / "include");
+  fs::create_directories(prefix / "include");
+  const fs::path dep_prefix = temp.path / "dep";
+  test::put(dep_prefix / "lib/libdep.a", "!<arch>\n");
+
+  mud::Roots roots;
+  roots.platform = {temp.path / "sdk"};
+  std::vector<mud::SkippedFile> skipped;
+
+  SUBCASE("a library path made of variables") {
+    test::put(prefix / "lib/pkgconfig/s.pc", "root=" + machine.generic_string() +
+                                                 "\nlibdir=${root}/lib\nName: s\nVersion: 1\n"
+                                                 "Libs: ${libdir}/libssl.a\n");
+    const auto made = mud::generate_package("s", prefix, {}, {}, roots, skipped);
+    REQUIRE_FALSE(made.has_value());
+    CHECK(contains(made.error().message, "libssl.a"));
+  }
+  SUBCASE("an -isystem folder") {
+    test::put(prefix / "lib/pkgconfig/s.pc", "Name: s\nVersion: 1\nCflags: -isystem" +
+                                                 (machine / "include").generic_string() + "\n");
+    const auto made = mud::generate_package("s", prefix, {}, {}, roots, skipped);
+    REQUIRE_FALSE(made.has_value());
+    CHECK(contains(made.error().message, "machine/include"));
+  }
+  SUBCASE("a library of what the entry was built against is accepted") {
+    test::put(prefix / "lib/pkgconfig/s.pc", "Name: s\nVersion: 1\nLibs: " +
+                                                 (dep_prefix / "lib/libdep.a").generic_string() +
+                                                 "\n");
+    mud::BuiltAgainst dep{"dep", dep_prefix, {}};
+    const auto made = mud::generate_package("s", prefix, {}, {dep}, roots, skipped);
+    REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+    CHECK(contains(config_of(prefix, "s"), "libdep.a"));
+  }
+}
+
+TEST_CASE("generate_package links what a package of headers was built against") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  test::put(prefix / "include/h.hpp", "#pragma once\n");
+
+  mud::BuiltAgainst dep;
+  dep.name = "base";
+  dep.prefix = temp.path / "base";
+  dep.meta.default_targets = {"Base::base"};
+  dep.meta.packages = {
+      mud::ExportedPackage{"Base", false, "lib/cmake/Base", {{"Base::base", "STATIC_LIBRARY", ""}}}};
+  mud::BuiltAgainst none;
+  none.name = "none";
+  none.prefix = temp.path / "none";
+
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("h", prefix, {}, {dep, none}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  CHECK(made->from == "headers");
+  const std::string config = config_of(prefix, "h");
+  CHECK(contains(config, "find_dependency(\"Base\")"));
+  CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"Base::base\""));
+}

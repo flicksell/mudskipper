@@ -45,15 +45,46 @@ struct LinkItem {
   bool operator==(const LinkItem&) const = default;
 };
 
+// A file the inspection left out, relative to the prefix, and why.
+struct SkippedFile {
+  std::string path;
+  std::string reason;
+
+  bool operator==(const SkippedFile&) const = default;
+};
+
+// Include folders a package's config gives in `<Pkg>_INCLUDE_DIRS` or `<Pkg>_INCLUDE_DIR` rather
+// than on its library target, which has none: folders relative to the prefix, in order.
+struct TargetIncludes {
+  std::string target;
+  std::vector<std::string> dirs;
+
+  bool operator==(const TargetIncludes&) const = default;
+};
+
 struct Discovery {
   std::vector<ExportedPackage> packages; // sorted by `find`, config packages first
   // What the imported targets of the probe link, for check_links: their library files and the
   // items of their link interfaces, followed through the targets they name.
   std::vector<LinkItem> links = {};
-  // Config files that stop with an error, and packages with a target that cannot be used: an
-  // include folder or library file that does not exist, or a linked `A::B` that nothing defines.
+  // Config files that stop with an error or reach outside the store, whole packages, with no
+  // targets. And targets that cannot be used: an include folder or library file that does not
+  // exist, or a linked `A::B` that neither their package nor what it loads defines; one entry
+  // per target, holding it and its aliases. A package whose every target is unusable is not in
+  // `packages`.
   std::vector<BrokenConfig> broken;
+  // Config files whose package name is not a valid one.
+  std::vector<SkippedFile> skipped = {};
+  // Library targets of `packages` that have no include folder, with those their config gives in
+  // variables.
+  std::vector<TargetIncludes> target_includes = {};
 };
+
+// Writes `lib/cmake/mud-generated/mud-includes.cmake` into the entry at `prefix`, which adds
+// `includes` to their targets once a package of the entry is loaded, if those targets have none;
+// removes it when `includes` is empty.
+Result<void> write_target_includes(const std::filesystem::path& prefix,
+                                   const std::vector<TargetIncludes>& includes);
 
 // Runs the probe. An entry that exports no package at all is a Discovery with no packages,
 // not an error. Fails when CMake cannot be started or the probe's own files cannot be written.
@@ -104,6 +135,8 @@ struct PkgConfigFile {
 Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
                                       const std::map<std::string, std::string>& predefined = {});
 
+struct Roots;
+
 // A package an entry was built against, as generating a package for the entry sees it.
 struct BuiltAgainst {
   std::string name; // the mud package name
@@ -114,13 +147,19 @@ struct BuiltAgainst {
 // Writes a CMake package into the entry at `prefix`, under `lib/cmake/mud-generated/`, for an
 // entry whose own packages (`found`) define no target. Its targets are `<name>::<pc name>`, one
 // per `.pc` file, when the entry has any; else `<name>::<name>`, an INTERFACE target for headers
-// alone or an imported library for headers and exactly one static library. Its name is `name`,
-// or `<name>-mud` when one of `found` already has that name. Returns what it wrote, for the
-// metadata; fails, saying what the entry holds, when no rule applies.
+// alone or an imported library for headers and exactly one static library, which links the
+// default targets of everything in `built_against`. Its name is `name`, or `<name>-mud` when one
+// of `found` already has that name. Returns what it wrote, for the metadata; fails, saying what
+// the entry holds, when no rule applies, and fails on a path a `.pc` file names that lies outside
+// the prefix, the prefixes of `built_against` and the platform's part of `roots.platform`.
+// A `.pc` file whose name is not a valid name, and a flag or module it cannot carry over
+// safely, is left out and added to `skipped`.
 Result<GeneratedPackage> generate_package(std::string_view name,
                                           const std::filesystem::path& prefix,
                                           const std::vector<ExportedPackage>& found,
-                                          const std::vector<BuiltAgainst>& built_against);
+                                          const std::vector<BuiltAgainst>& built_against,
+                                          const Roots& roots,
+                                          std::vector<SkippedFile>& skipped);
 
 // ---------------------------------------------------------------------------- leaks
 
@@ -157,7 +196,19 @@ struct Roots {
   // library file reached through a symbolic link must be the platform's by both names. Unset,
   // everything under `platform` is (the macOS SDK).
   std::optional<PlatformContents> platform_contents = std::nullopt;
+  // The folders of the tools mud pinned, from `interpreter_dirs`: what lies under one is that
+  // tool's, recorded as tool use by the cache check and accepted by the header check. A folder
+  // that holds a platform root, an ignored prefix or the root folder is not one.
+  std::vector<std::filesystem::path> tools = {};
 };
+
+// The folders of the Python interpreter `python` (its installation and its include folders), as
+// it reports them, links resolved; empty when `python` is empty or does not answer.
+std::vector<std::filesystem::path> interpreter_dirs(const std::filesystem::path& python);
+
+// Whether a dependency may use `path`: it lies under `roots.allowed`, or under `roots.platform`
+// and is the platform's, by the rules of the leak checks. Links are resolved.
+bool allowed_path(const std::filesystem::path& path, const Roots& roots);
 
 struct Leak {
   std::string where;          // the cache entry, the object file or the installed file

@@ -23,6 +23,7 @@
 
 #include "nlohmann/json.hpp"
 #include "util/fs.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -149,7 +150,7 @@ void add_root_variants(std::vector<fs::path>& out, const fs::path& raw) {
   }
 }
 
-enum class RootKind { outside, allowed, platform };
+enum class RootKind { outside, allowed, platform, tool };
 
 // Matches paths against allowed and platform roots, applying symlink resolution and
 // subtracting the ignored prefixes from platform roots.
@@ -165,6 +166,20 @@ public:
     for (const std::string_view ignored : kIgnoredPrefixes) {
       add_root_variants(ignored_, fs::path(ignored));
     }
+    // A tool's folder that holds the root folder, a platform root or an ignored prefix would
+    // take in the machine.
+    for (const fs::path& raw : roots.tools) {
+      std::vector<fs::path> variants;
+      add_root_variants(variants, raw);
+      const bool broad = std::ranges::any_of(variants, [&](const fs::path& dir) {
+        const auto holds = [&](const fs::path& root) { return is_within(root, dir); };
+        return !dir.has_relative_path() || std::ranges::any_of(platform_, holds) ||
+               std::ranges::any_of(ignored_, holds);
+      });
+      if (!broad) {
+        tools_.insert(tools_.end(), variants.begin(), variants.end());
+      }
+    }
   }
 
   RootKind classify(const fs::path& path) const {
@@ -176,13 +191,11 @@ public:
     const fs::path normalized = normalize_path(path);
     const fs::path resolved = resolve_path(path);
 
+    // Where the path leads, links followed: a link inside an allowed folder that points
+    // outside it is outside.
     const auto matches_any = [&](const std::vector<fs::path>& list) {
-      for (const fs::path& root : list) {
-        if (is_within(normalized, root) || is_within(resolved, root)) {
-          return true;
-        }
-      }
-      return false;
+      return std::ranges::any_of(list,
+                                 [&](const fs::path& root) { return is_within(resolved, root); });
     };
 
     bool matched_ignored = false;
@@ -194,10 +207,13 @@ public:
         }
         matched_ignored = true;
         bool covered_by_specific_allowed = false;
-        for (const fs::path& allowed : allowed_) {
-          if (is_within(*candidate, allowed) && is_within(allowed, ignored) && allowed != ignored) {
-            covered_by_specific_allowed = true;
-            break;
+        for (const std::vector<fs::path>* list : {&allowed_, &tools_}) {
+          for (const fs::path& allowed : *list) {
+            if (is_within(*candidate, allowed) && is_within(allowed, ignored) &&
+                allowed != ignored) {
+              covered_by_specific_allowed = true;
+              break;
+            }
           }
         }
         if (!covered_by_specific_allowed) {
@@ -211,12 +227,12 @@ public:
     }
 
     RootKind result = RootKind::outside;
-    if (matched_ignored) {
-      if (allowed_under_ignored) {
-        result = RootKind::allowed;
-      }
+    if (matched_ignored && !allowed_under_ignored) {
+      result = RootKind::outside;
     } else if (matches_any(allowed_)) {
       result = RootKind::allowed;
+    } else if (matches_any(tools_)) {
+      result = RootKind::tool;
     } else if (matches_any(platform_)) {
       result = RootKind::platform;
     }
@@ -240,6 +256,7 @@ private:
   std::vector<fs::path> allowed_;
   std::vector<fs::path> platform_;
   std::vector<fs::path> ignored_;
+  std::vector<fs::path> tools_;
   mutable std::unordered_map<std::string, RootKind> cache_;
 };
 
@@ -529,10 +546,14 @@ bool is_absolute_path_start(std::string_view text, std::size_t pos) {
   if (is_path_start_delimiter(prev)) {
     return true;
   }
-  // Compiler and linker flags with no space before the path: -I/path, -L/path, -F/path.
-  if (pos >= 2 && text[pos - 2] == '-' && (prev == 'I' || prev == 'L' || prev == 'F') &&
-      (pos == 2 || is_path_start_delimiter(text[pos - 3]))) {
-    return true;
+  // Compiler and linker flags with no space before the path: -I/path, -L/path, -F/path,
+  // -isystem/path, -iquote/path, -idirafter/path, -iframework/path.
+  for (const std::string_view flag : {"-I", "-L", "-F", "-isystem", "-iquote", "-idirafter",
+                                      "-iframework"}) {
+    if (pos >= flag.size() && text.substr(pos - flag.size(), flag.size()) == flag &&
+        (pos == flag.size() || is_path_start_delimiter(text[pos - flag.size() - 1]))) {
+      return true;
+    }
   }
   return false;
 }
@@ -817,6 +838,53 @@ void check_pc_names(std::string_view content, const fs::path& file,
 
 } // namespace
 
+std::vector<fs::path> interpreter_dirs(const fs::path& python) {
+  std::vector<fs::path> dirs;
+  if (python.empty()) {
+    return dirs;
+  }
+  Command command;
+  command.program = python;
+  command.args = {"-I", "-c",
+                  "import sys, sysconfig\n"
+                  "print(sys.base_prefix)\n"
+                  "print(sysconfig.get_path('include'))\n"
+                  "print(sysconfig.get_path('platinclude'))\n"};
+  auto ran = capture(command);
+  if (!ran || ran->exit_code != 0) {
+    return dirs;
+  }
+  std::string_view out = ran->out;
+  while (!out.empty()) {
+    const std::size_t nl = out.find('\n');
+    const std::string_view line = strip_cr(out.substr(0, nl));
+    out.remove_prefix(nl == std::string_view::npos ? out.size() : nl + 1);
+    const fs::path dir(line);
+    std::error_code error;
+    if (dir.is_absolute() && fs::is_directory(dir, error)) {
+      const fs::path resolved = resolve_path(dir);
+      if (std::ranges::find(dirs, resolved) == dirs.end()) {
+        dirs.push_back(resolved);
+      }
+    }
+  }
+  return dirs;
+}
+
+bool allowed_path(const fs::path& path, const Roots& roots) {
+  const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
+  switch (matcher.classify(path)) {
+  case RootKind::allowed:
+    return !(judge.restricted() && is_library_path(path) &&
+             matcher.resolves_into_platform(path) && !judge.allowed(path));
+  case RootKind::platform: return judge.allowed(path);
+  case RootKind::outside:
+  case RootKind::tool: break;
+  }
+  return false;
+}
+
 PlatformContents linux_platform_contents(const fs::path& system_pc_dir) {
   PlatformContents contents;
   contents.libraries.assign(std::begin(kRuntimeLibraries), std::end(kRuntimeLibraries));
@@ -852,11 +920,24 @@ PlatformContents linux_platform_contents(const fs::path& system_pc_dir) {
         }
       }
     }
-    for (const std::string& arg : parsed->cflags) {
-      if (!arg.starts_with("-I") || arg.size() <= 2) {
+    for (std::size_t i = 0; i < parsed->cflags.size(); ++i) {
+      const std::string& arg = parsed->cflags[i];
+      std::string value;
+      for (const std::string_view flag :
+           {"-isystem", "-iquote", "-idirafter", "-iframework", "-I"}) {
+        if (arg == flag && i + 1 < parsed->cflags.size()) {
+          value = parsed->cflags[++i];
+        } else if (arg.starts_with(flag) && arg.size() > flag.size()) {
+          value = arg.substr(flag.size());
+        }
+        if (!value.empty()) {
+          break;
+        }
+      }
+      if (value.empty()) {
         continue;
       }
-      const fs::path dir = normalize_path(fs::path(arg.substr(2)));
+      const fs::path dir = normalize_path(fs::path(value));
       const bool multiarch = dir.parent_path() == "/usr/include" &&
                              dir.filename().string().find("-linux-") != std::string::npos;
       if (dir.is_absolute() && !multiarch && std::ranges::find(broad, dir) == broad.end() &&
@@ -921,7 +1002,7 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
           }
           if (kind == RootKind::allowed) {
             // Allowed root: nothing reported.
-          } else if (is_tool_executable(path)) {
+          } else if (kind == RootKind::tool || is_tool_executable(path)) {
             const std::string entry(key);
             const std::string path_str(item);
             if (seen_tools.emplace(entry, path_str).second) {
@@ -1088,7 +1169,7 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
       const bool machine_library = kind == RootKind::allowed && judge.restricted() &&
                                    is_library_path(candidate) &&
                                    matcher.resolves_into_platform(candidate);
-      if (kind == RootKind::outside ||
+      if (kind == RootKind::outside || kind == RootKind::tool ||
           ((kind == RootKind::platform || machine_library) && !judge.allowed(candidate))) {
         const std::string norm_key = normalize_path(candidate).generic_string();
         if (seen_in_file.insert(norm_key).second) {
@@ -1109,9 +1190,6 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
   std::vector<Leak> leaks;
   const RootMatcher matcher(roots);
   const PlatformJudge judge(roots, matcher);
-  if (!judge.restricted()) {
-    return leaks;
-  }
   std::set<std::pair<std::string, std::string>> seen;
   for (const LinkItem& link : links) {
     const std::optional<std::string> item = link_item_value(link.item);
@@ -1119,7 +1197,11 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
       continue;
     }
     bool refused = false;
-    if (item->starts_with("-l")) {
+    if (!judge.restricted()) {
+      // Names are the linker's to resolve; a library file is checked like any other path.
+      const fs::path path(*item);
+      refused = path.is_absolute() && exists_non_root_absolute(path) && !allowed_path(path, roots);
+    } else if (item->starts_with("-l")) {
       refused = !linkable(item->substr(2), {}, library_prefixes, judge);
     } else if (item->starts_with('-') || item->find("::") != std::string::npos ||
                item->starts_with("LINKER:") || item->starts_with("SHELL:")) {
@@ -1130,9 +1212,11 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
         continue;
       }
       const RootKind kind = matcher.classify(path);
-      refused = (kind == RootKind::platform || (kind == RootKind::allowed &&
-                                                matcher.resolves_into_platform(path))) &&
-                !judge.library_allowed(path);
+      refused = ((kind == RootKind::outside || kind == RootKind::tool) &&
+                 exists_non_root_absolute(path)) ||
+                ((kind == RootKind::platform ||
+                  (kind == RootKind::allowed && matcher.resolves_into_platform(path))) &&
+                 !judge.library_allowed(path));
     } else {
       const std::string name = is_library_path(fs::path(*item)) ? library_name(*item) : *item;
       refused = !linkable(name, {}, library_prefixes, judge);

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -392,8 +393,30 @@ std::optional<std::string> config_package_name(std::string_view filename) {
   return std::string(stem);
 }
 
-// Step 1: find every *Config.cmake, *-config.cmake and .cps file under `prefix`.
-Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefix) {
+// A file name as it can be shown: control characters become '?'.
+std::string printable(std::string_view text) {
+  std::string out(text);
+  for (char& ch : out) {
+    const auto c = static_cast<unsigned char>(ch);
+    if (c < 0x20 || c == 0x7f) {
+      ch = '?';
+    }
+  }
+  return out;
+}
+
+// A CMake package name the hook accepts.
+bool is_valid_package_name(std::string_view name) {
+  return !name.empty() && std::all_of(name.begin(), name.end(), [](char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+           ch == '_' || ch == '.' || ch == '+' || ch == '-';
+  });
+}
+
+// Step 1: find every *Config.cmake, *-config.cmake and .cps file under `prefix`. Those whose
+// package name is not a valid one go to `skipped`.
+Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefix,
+                                                           std::vector<SkippedFile>& skipped) {
   std::error_code error;
   if (!fs::exists(prefix, error) || error) {
     return fail("cannot inspect " + prefix.string() + ": " +
@@ -419,6 +442,11 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
     }
     const std::string filename = it->path().filename().string();
     if (auto pkg_name = config_package_name(filename)) {
+      if (!is_valid_package_name(*pkg_name)) {
+        skipped.push_back(SkippedFile{printable(generic_relative(it->path(), root)),
+                                      "its package name is not a valid one"});
+        continue;
+      }
       const fs::path dir_abs = it->path().parent_path();
       found.push_back(DiscoveredConfig{std::move(*pkg_name), generic_relative(dir_abs, root),
                                        dir_abs});
@@ -491,10 +519,29 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
   text += "  endif()\n";
   text += "  _add_executable(${ARGN})\n";
   text += "endmacro()\n";
+  // Each lookup's span of the hook's request log, which holds what it loads itself, and the
+  // include folders its package gives in variables.
+  text += "set(_mud_spans_out \"\")\n";
+  text += "set(_mud_vars_out \"\")\n";
   for (const ProbeLookup& lk : lookups) {
-    text += "find_package(" + cmake_quoted(lk.find) +
-            (lk.module_mode ? " MODULE QUIET)\n" : " CONFIG QUIET)\n");
+    const std::string name = cmake_quoted(lk.find);
+    text += "get_property(_mud_before GLOBAL PROPERTY _MUD_REQUEST_COUNT)\n";
+    text += "find_package(" + name + (lk.module_mode ? " MODULE QUIET)\n" : " CONFIG QUIET)\n");
+    text += "get_property(_mud_after GLOBAL PROPERTY _MUD_REQUEST_COUNT)\n";
+    text += "string(APPEND _mud_spans_out " + name + " \"\\t${_mud_before}\\t${_mud_after}\\n\")\n";
+    text += "foreach(_mud_v IN ITEMS";
+    for (const std::string& stem : {lk.find, ascii_upper(lk.find)}) {
+      text += ' ' + cmake_quoted(stem + "_INCLUDE_DIRS");
+      text += ' ' + cmake_quoted(stem + "_INCLUDE_DIR");
+    }
+    text += ")\n";
+    text += "  foreach(_mud_d IN LISTS \"${_mud_v}\")\n";
+    text += "    string(APPEND _mud_vars_out " + name + " \"\\t${_mud_d}\\n\")\n";
+    text += "  endforeach()\n";
+    text += "endforeach()\n";
   }
+  text += "file(WRITE \"${CMAKE_BINARY_DIR}/spans.tsv\" \"${_mud_spans_out}\")\n";
+  text += "file(WRITE \"${CMAKE_BINARY_DIR}/include_vars.tsv\" \"${_mud_vars_out}\")\n";
   text += "get_directory_property(_mud_imported IMPORTED_TARGETS)\n";
   text += "set(_mud_targets_out \"\")\n";
   text += "set(_mud_paths_out \"\")\n";
@@ -537,6 +584,7 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
   }
   text += ")\n";
   text += R"(set(_mud_links_out "")
+set(_mud_defined_out "")
 foreach(_mud_t IN LISTS _mud_imported)
   get_target_property(_mud_links "${_mud_t}" INTERFACE_LINK_LIBRARIES)
   if(NOT _mud_links)
@@ -546,7 +594,11 @@ foreach(_mud_t IN LISTS _mud_imported)
     if(_mud_l MATCHES "^[$]<LINK_ONLY:(.+)>$")
       set(_mud_l "${CMAKE_MATCH_1}")
     endif()
-    if(NOT _mud_l MATCHES "^([A-Za-z0-9_.+-]+)::[A-Za-z0-9_.+-]+$" OR TARGET "${_mud_l}")
+    if(TARGET "${_mud_l}")
+      string(APPEND _mud_defined_out "${_mud_t}\t${_mud_l}\n")
+      continue()
+    endif()
+    if(NOT _mud_l MATCHES "^([A-Za-z0-9_.+-]+)::[A-Za-z0-9_.+-]+$")
       continue()
     endif()
     set(_mud_ns "${CMAKE_MATCH_1}")
@@ -562,6 +614,7 @@ foreach(_mud_t IN LISTS _mud_imported)
   endforeach()
 endforeach()
 file(WRITE "${CMAKE_BINARY_DIR}/links.tsv" "${_mud_links_out}")
+file(WRITE "${CMAKE_BINARY_DIR}/defined_links.tsv" "${_mud_defined_out}")
 # What each imported target gives to what links it: the library files and the link-interface
 # items of every target it reaches, `root<TAB>item` per line.
 function(_mud_walk_links root target)
@@ -831,6 +884,7 @@ struct PassResult {
   std::vector<ExportedPackage> packages;
   std::vector<BrokenConfig> broken;
   std::vector<LinkItem> links; // of the targets of `packages` and `broken`
+  std::vector<TargetIncludes> target_includes;
 };
 
 // link_items.tsv: `root<TAB>item` per line.
@@ -1044,6 +1098,26 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto itsv = read_file(build_dir / "link_items.tsv")) {
     link_items = parse_link_items_tsv(*itsv);
   }
+  std::map<std::string, std::vector<std::string>> defined_links;
+  if (auto dtsv = read_file(build_dir / "defined_links.tsv")) {
+    defined_links = parse_link_items_tsv(*dtsv);
+  }
+  // Per lookup (lower case): the indices of the hook's requests it made, itself first.
+  std::map<std::string, std::pair<std::size_t, std::size_t>> spans;
+  if (auto stsv = read_file(build_dir / "spans.tsv")) {
+    for (const auto& [find, props] : parse_target_paths_tsv(*stsv)) {
+      for (const TargetPathProp& prop : props) {
+        char* end = nullptr;
+        const unsigned long before = std::strtoul(prop.property.c_str(), &end, 10);
+        const unsigned long after = std::strtoul(prop.value.c_str(), &end, 10);
+        spans[ascii_lower(find)] = {before, after};
+      }
+    }
+  }
+  std::map<std::string, std::vector<std::string>> include_vars;
+  if (auto vtsv = read_file(build_dir / "include_vars.tsv")) {
+    include_vars = parse_link_items_tsv(*vtsv);
+  }
   const auto add_links = [&](const std::set<std::string>& targets) {
     for (const std::string& target : targets) {
       if (const auto it = link_items.find(target); it != link_items.end()) {
@@ -1072,6 +1146,24 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   auto requests = read_requests(hook_dir);
   if (!requests) {
     return std::unexpected(requests.error());
+  }
+
+  // Which lookup of this pass owns each target, aliases included.
+  std::map<std::string, std::string> owner;
+  for (const ProbeLookup& lk : lookups) {
+    for (const Request& req : *requests) {
+      if (req.kind == Request::Kind::find_package && req.answer == Request::Answer::store &&
+          ascii_lower(req.name) == ascii_lower(lk.find)) {
+        for (const std::string& target : req.targets) {
+          owner.emplace(target, lk.find);
+        }
+      }
+    }
+  }
+  for (const auto& [alias_name, info] : aliases) {
+    if (const auto it = owner.find(info.aliased_target); it != owner.end()) {
+      owner.emplace(alias_name, it->second);
+    }
   }
 
   for (const ProbeLookup& lk : lookups) {
@@ -1159,10 +1251,104 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 
     std::sort(pkg.targets.begin(), pkg.targets.end(),
               [](const ExportedTarget& a, const ExportedTarget& b) { return a.name < b.name; });
-    if (std::string unusable = unusable_target(owned_targets, target_paths, undefined_links);
-        !unusable.empty()) {
-      result.broken.push_back(BrokenConfig{lk.find, std::move(unusable), std::move(pkg.targets)});
+
+    // The packages this lookup loaded itself: a target it links that another package of this
+    // prefix defines must come from one of them, or a consumer that loads only this package
+    // goes without it.
+    std::set<std::string> loaded;
+    const auto span = spans.find(wanted_lower);
+    if (span != spans.end()) {
+      for (std::size_t i = span->second.first; i < span->second.second && i < requests->size();
+           ++i) {
+        if ((*requests)[i].kind == Request::Kind::find_package) {
+          loaded.insert(ascii_lower((*requests)[i].name));
+        }
+      }
+    }
+    const auto not_loaded = [&](const std::string& target) -> std::string {
+      if (span == spans.end()) {
+        return {};
+      }
+      const auto it = defined_links.find(target);
+      if (it == defined_links.end()) {
+        return {};
+      }
+      for (const std::string& link : it->second) {
+        const auto own = owner.find(link);
+        if (own != owner.end() && ascii_lower(own->second) != wanted_lower &&
+            !loaded.contains(ascii_lower(own->second))) {
+          return "target " + target + " links " + link + ", which " + own->second +
+                 " defines and " + lk.find + " does not load";
+        }
+      }
+      return {};
+    };
+
+    // Why each target cannot be used. A package is broken only when all of them are.
+    std::map<std::string, std::string> reasons;
+    for (const std::string& target : owned_targets) {
+      std::string reason = unusable_target({target}, target_paths, undefined_links);
+      if (reason.empty()) {
+        reason = not_loaded(target);
+      }
+      if (!reason.empty()) {
+        reasons.emplace(target, std::move(reason));
+      }
+    }
+    const auto broken_target = [&](const ExportedTarget& target) {
+      return reasons.contains(target.alias_of.empty() ? target.name : target.alias_of);
+    };
+    if (!reasons.empty() && reasons.size() == owned_targets.size()) {
+      result.broken.push_back(
+          BrokenConfig{lk.find, reasons.begin()->second, std::move(pkg.targets)});
       continue;
+    }
+    for (const auto& [target, reason] : reasons) {
+      BrokenConfig broken{lk.find, reason, {}};
+      for (const ExportedTarget& exported : pkg.targets) {
+        if (exported.name == target || exported.alias_of == target) {
+          broken.targets.push_back(exported);
+        }
+      }
+      result.broken.push_back(std::move(broken));
+    }
+    std::erase_if(pkg.targets, broken_target);
+
+    // Library targets with no include folder, when the package's config gives its folders in
+    // variables: those inside the entry.
+    std::vector<std::string> dirs;
+    if (const auto vars = include_vars.find(lk.find); vars != include_vars.end()) {
+      const fs::path root = resolve_path(abs_prefix);
+      for (const std::string& value : vars->second) {
+        const fs::path dir(value);
+        std::error_code error;
+        if (!dir.is_absolute() || !fs::is_directory(dir, error)) {
+          continue;
+        }
+        const fs::path resolved = resolve_path(dir);
+        if (is_within(resolved, root)) {
+          const std::string rel = resolved.lexically_relative(root).generic_string();
+          if (std::find(dirs.begin(), dirs.end(), rel) == dirs.end()) {
+            dirs.push_back(rel);
+          }
+        }
+      }
+    }
+    for (const ExportedTarget& target : pkg.targets) {
+      const bool library = target.type == "STATIC_LIBRARY" || target.type == "SHARED_LIBRARY" ||
+                           target.type == "UNKNOWN_LIBRARY";
+      if (dirs.empty() || !target.alias_of.empty() || !library) {
+        continue;
+      }
+      const auto paths = target_paths.find(target.name);
+      const bool has_includes =
+          paths != target_paths.end() &&
+          std::any_of(paths->second.begin(), paths->second.end(), [](const TargetPathProp& prop) {
+            return prop.property.starts_with("INTERFACE_");
+          });
+      if (!has_includes) {
+        result.target_includes.push_back(TargetIncludes{target.name, dirs});
+      }
     }
     result.packages.push_back(std::move(pkg));
   }
@@ -1176,9 +1362,59 @@ void append_links(Discovery& discovery, const PassResult& pass) {
       discovery.links.push_back(link);
     }
   }
+  for (const TargetIncludes& includes : pass.target_includes) {
+    if (std::find(discovery.target_includes.begin(), discovery.target_includes.end(),
+                  includes) == discovery.target_includes.end()) {
+      discovery.target_includes.push_back(includes);
+    }
+  }
+}
+
+// Text for a CMake quoted argument that holds `text` as one list item.
+std::string escaped_item(std::string_view text) {
+  std::string out;
+  for (const char ch : text) {
+    if (ch == '\\' || ch == '"' || ch == '$' || ch == ';') {
+      out.push_back('\\');
+    }
+    out.push_back(ch);
+  }
+  return out;
 }
 
 } // namespace
+
+Result<void> write_target_includes(const fs::path& prefix,
+                                   const std::vector<TargetIncludes>& includes) {
+  const fs::path file = prefix / "lib" / "cmake" / "mud-generated" / "mud-includes.cmake";
+  if (includes.empty()) {
+    std::error_code error;
+    fs::remove(file, error);
+    if (error) {
+      return fail("cannot remove " + file.string() + ": " + error.message());
+    }
+    return {};
+  }
+  std::string text = "# Written by mud: include folders a package of the entry gives in "
+                     "variables, for its targets that have none.\n";
+  text += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
+  for (const TargetIncludes& item : includes) {
+    const std::string target = "\"" + escaped_item(item.target) + "\"";
+    std::string dirs;
+    for (const std::string& dir : item.dirs) {
+      dirs += (dirs.empty() ? "" : ";") + std::string("${_mud_prefix}/") + escaped_item(dir);
+    }
+    text += "if(TARGET " + target + ")\n";
+    text += "  get_target_property(_mud_dirs " + target + " INTERFACE_INCLUDE_DIRECTORIES)\n";
+    text += "  if(NOT _mud_dirs)\n";
+    text += "    set_property(TARGET " + target + " PROPERTY INTERFACE_INCLUDE_DIRECTORIES \"" +
+            dirs + "\")\n";
+    text += "  endif()\n";
+    text += "endif()\n";
+  }
+  text += "unset(_mud_dirs)\nunset(_mud_prefix)\n";
+  return write_file(file, text);
+}
 
 Result<Discovery> discover_targets(const ProbeRequest& request) {
   std::error_code error;
@@ -1199,7 +1435,8 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   if (error) {
     return fail("cannot inspect " + request.entry.prefix.string() + ": " + error.message());
   }
-  auto configs = find_config_packages(abs_prefix);
+  Discovery discovery;
+  auto configs = find_config_packages(abs_prefix, discovery.skipped);
   if (!configs) {
     return std::unexpected(configs.error());
   }
@@ -1236,11 +1473,10 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   const std::vector<std::string> alias_candidates =
       build_alias_candidates(request.entry, abs_prefix, *configs);
 
-  Discovery discovery;
   const auto add_broken = [&](BrokenConfig item) {
     const std::string lower = ascii_lower(item.find);
     for (const BrokenConfig& existing : discovery.broken) {
-      if (ascii_lower(existing.find) == lower) {
+      if (ascii_lower(existing.find) == lower && existing.targets == item.targets) {
         return;
       }
     }
