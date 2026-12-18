@@ -23,6 +23,7 @@ TEST_CASE("manifest: a minimal manifest gets the defaults") {
   CHECK(m.name == "game");
   CHECK(m.version == "0.1.0");
   CHECK(m.cpp == 20);
+  CHECK_FALSE(m.cpp_set);
   CHECK_FALSE(m.c.has_value());
   CHECK(m.defines.empty());
   CHECK(m.warnings == mud::Warnings::standard);
@@ -51,6 +52,7 @@ repository = "https://example.com/game"
   CHECK(m.name == "my-game_2");
   CHECK(m.version == "1.2.3-beta.1");
   CHECK(m.cpp == 23);
+  CHECK(m.cpp_set);
   CHECK(m.c == 17);
 }
 

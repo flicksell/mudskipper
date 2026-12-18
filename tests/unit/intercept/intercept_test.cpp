@@ -14,6 +14,7 @@
 #include "intercept/system_pkgconfig.hpp"
 #include "util/embedded.hpp"
 #include "util/hash.hpp"
+#include "util/process.hpp"
 
 namespace fs = std::filesystem;
 using mud::Os;
@@ -112,7 +113,18 @@ TEST_CASE("hook_environment joins the .pc folders, or names an empty one") {
   const auto some =
       mud::hook_environment(temp.path, {"/s/a/lib/pkgconfig", "/s/b/share/pkgconfig"});
   REQUIRE(some.has_value());
+#ifdef __APPLE__
+  // macOS has no pkg-config of its own: PKG_CONFIG names mud's, a link to this program.
+  REQUIRE(some->size() == 2);
+  const fs::path program = some->at("PKG_CONFIG");
+  CHECK(program == temp.path / "pkgconfig" / "bin" / "pkg-config");
+  CHECK(fs::is_symlink(program));
+  const auto self = mud::current_executable();
+  REQUIRE(self.has_value());
+  CHECK(fs::read_symlink(program) == *self);
+#else
   REQUIRE(some->size() == 1);
+#endif
   const std::string joined = some->at("PKG_CONFIG_LIBDIR");
 #ifdef __linux__
   // On Linux the folder of allowlisted system .pc files comes last.
@@ -166,7 +178,8 @@ TEST_CASE("offline_environment points every proxy at a closed port and git at lo
 
 TEST_CASE("the allowlists") {
   CHECK(mud::system_allowlist(Os::macos) ==
-        std::vector<std::string>{"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"});
+        std::vector<std::string>{"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace",
+                                 "Curses", "Cups", "GLUT", "OpenCL"});
   CHECK(mud::system_allowlist(Os::linux_os).size() == 16);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
   CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl"});

@@ -5,12 +5,16 @@
 #include "util/process.hpp"
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <system_error>
 #include <utility>
 
 #include <fcntl.h>
 #include <poll.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -366,6 +370,26 @@ std::string display(const Command& command) {
     line += ' ' + quoted(arg);
   }
   return line;
+}
+
+Result<std::filesystem::path> current_executable() {
+  std::error_code error;
+#ifdef __APPLE__
+  std::uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string buffer(size, '\0');
+  if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+    return fail("cannot find the path of the running program");
+  }
+  buffer.resize(buffer.find('\0'));
+  std::filesystem::path path = std::filesystem::canonical(buffer, error);
+#else
+  std::filesystem::path path = std::filesystem::canonical("/proc/self/exe", error);
+#endif
+  if (error) {
+    return fail("cannot find the path of the running program: " + error.message());
+  }
+  return path;
 }
 
 } // namespace mud

@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include <unistd.h>
+
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
 #include "util/embedded.hpp"
@@ -343,6 +345,40 @@ Result<Request> parse_request(const nlohmann::json& json) {
   return captured->out;
 }
 
+// `<home>/pkgconfig/bin/pkg-config`, made a link to the running mud program, which acts as
+// pkg-config under that name. Replaced in one step when it leads elsewhere, so that a configure
+// running at the same time never finds it missing.
+[[maybe_unused]] Result<fs::path> pkg_config_link(const fs::path& home) {
+  auto program = current_executable();
+  if (!program) {
+    return std::unexpected(program.error());
+  }
+  const fs::path folder = home / "pkgconfig" / "bin";
+  const fs::path link = folder / pkg_config_program_name;
+  std::error_code error;
+  if (fs::is_symlink(link, error) && fs::read_symlink(link, error) == *program && !error) {
+    return link;
+  }
+  fs::create_directories(folder, error);
+  if (error) {
+    return fail("cannot create " + folder.string() + ": " + error.message());
+  }
+  const fs::path temporary =
+      folder / (std::string(pkg_config_program_name) + "." + std::to_string(getpid()) + ".tmp");
+  fs::remove(temporary, error);
+  fs::create_symlink(*program, temporary, error);
+  if (!error) {
+    fs::rename(temporary, link, error);
+  }
+  if (error) {
+    std::error_code ignored;
+    fs::remove(temporary, ignored);
+    return fail("cannot link " + link.string() + " to " + program->string() + ": " +
+                error.message());
+  }
+  return link;
+}
+
 } // namespace
 
 std::vector<std::string> system_allowlist(Os os) {
@@ -352,6 +388,11 @@ std::vector<std::string> system_allowlist(Os os) {
   if (os == Os::linux_os) {
     names.insert(names.end(), {"X11", "Wayland", "ALSA", "PulseAudio", "PipeWire", "EGL", "GLX",
                                "udev", "DBus1", "xkbcommon"});
+  }
+  if (os == Os::macos) {
+    // Libraries of the SDK that the index does not build. The SDK also has zlib, libxml2,
+    // sqlite3, curl, expat and xz, but those are in the index and come from the store.
+    names.insert(names.end(), {"Curses", "Cups", "GLUT", "OpenCL"});
   }
   return names;
 }
@@ -475,7 +516,15 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
     }
     dirs.push_back(empty.string());
   }
-  return std::map<std::string, std::string>{{"PKG_CONFIG_LIBDIR", joined(dirs, separator)}};
+  std::map<std::string, std::string> env{{"PKG_CONFIG_LIBDIR", joined(dirs, separator)}};
+#ifdef __APPLE__
+  auto program = pkg_config_link(home);
+  if (!program) {
+    return std::unexpected(program.error());
+  }
+  env["PKG_CONFIG"] = program->string();
+#endif
+  return env;
 }
 
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }

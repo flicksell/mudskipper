@@ -131,9 +131,29 @@ struct PkgConfigFile {
 };
 
 // Parses the text of a `.pc` file. `predefined` holds the variables set before the file is read
-// (pkg-config's `pcfiledir`). Fails on a variable that is never defined or an unclosed quote.
+// (pkg-config's `pcfiledir`); `overrides` those whose assignments in the file are ignored
+// (pkg-config's `--define-variable`). Fails on a variable that is never defined or an unclosed
+// quote.
 Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
-                                      const std::map<std::string, std::string>& predefined = {});
+                                      const std::map<std::string, std::string>& predefined = {},
+                                      const std::map<std::string, std::string>& overrides = {});
+
+// What the `pkg-config` program mud provides prints and returns.
+struct PkgConfigOutput {
+  int exit_code = 0;
+  std::string out;
+  std::string err;
+};
+
+// The `pkg-config` program mud provides where the machine has none it may use (macOS;
+// interception.md, "What the hook cannot see"). `args` are pkg-config's command-line arguments;
+// `.pc` files are looked for in `dirs`, in order, and nowhere else. Covers what CMake's
+// FindPkgConfig and hand-written calls use: --modversion, --exists, --cflags[-only-I|-only-other],
+// --libs[-only-L|-only-l|-only-other], --static, --variable, --define-variable, version
+// constraints, the --*-version checks, --print-requires[-private], --print-variables,
+// --list-all, --version and the error options.
+PkgConfigOutput pkg_config_program(const std::vector<std::string>& args,
+                                   const std::vector<std::filesystem::path>& dirs);
 
 struct Roots;
 

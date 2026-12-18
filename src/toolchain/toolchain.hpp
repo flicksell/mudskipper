@@ -72,8 +72,9 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
 std::string profile_json(const Profile& profile);
 std::string profile_key(const Profile& profile);
 
-// The text of the toolchain file. Pure.
-std::string toolchain_file(const Profile& profile);
+// The text of the toolchain file. Pure. Without `cxx_standard` it sets no CMAKE_CXX_STANDARD
+// default: a wrapped project whose manifest names no `cpp` keeps the standard its CMake chooses.
+std::string toolchain_file(const Profile& profile, bool cxx_standard = true);
 
 // The whole environment of a CMake process mud starts (toolchain.md, "Build environment").
 // Used as Command::base_env.

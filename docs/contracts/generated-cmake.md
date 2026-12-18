@@ -12,8 +12,8 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
-  hook/<profile>/           what the dependency hook reads and writes (see interception.md)
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
+  build/<profile>/.mud-hook/  what the dependency hook reads and writes (see interception.md)
   state.json                input hash, used to skip regeneration
   lock                      the project lock (see store.md)
 compile_commands.json       copied from the profile that was built last
@@ -54,7 +54,7 @@ A package without dependencies gets no `mud-deps.cmake`, no `include` of it and 
 
 How dependencies reach the project. Two things have to arrive: where each package is installed, and which targets to link.
 
-**Where.** Store prefixes are absolute, differ per machine and differ between `dev` and `release`, so they are **not** in any generated file. The project is configured with the dependency hook ([interception.md](interception.md)); `driver` tells the hook, through `.mud/hook/<profile>/`, about every package of the dependency graph. `mud-deps.cmake` only names packages, and the hook answers each `find_package` from the store. The prefixes are also on the configure command line as `CMAKE_PREFIX_PATH` ([toolchain.md](toolchain.md)).
+**Where.** Store prefixes are absolute, differ per machine and differ between `dev` and `release`, so they are **not** in any generated file. The project is configured with the dependency hook ([interception.md](interception.md)); `driver` tells the hook, through `.mud/build/<profile>/.mud-hook/`, about every package of the dependency graph. `mud-deps.cmake` only names packages, and the hook answers each `find_package` from the store. The prefixes are also on the configure command line as `CMAKE_PREFIX_PATH` ([toolchain.md](toolchain.md)).
 
 **Which targets.** `gen` receives, besides the `Package`:
 

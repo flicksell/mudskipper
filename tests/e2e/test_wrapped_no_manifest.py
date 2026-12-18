@@ -1,6 +1,9 @@
 """Wrapped mode without a manifest: docs/contracts/wrapped.md, stage 1 of adoption."""
 
 import json
+import shutil
+import sys
+import unittest
 
 from mudtest import MudTestCase
 
@@ -206,3 +209,133 @@ class WrappedNoManifest(MudTestCase):
             any("EXTRA_VAL=2" in entry["command"] for entry in commands),
             msg=repr(commands),
         )
+
+    def _command_of(self, proj, source):
+        commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        return next(entry["command"] for entry in commands if entry["file"].endswith(source))
+
+    def test_a_project_that_forbids_writes_to_its_source_folder(self):
+        # civetweb, upx: the hook's folder is inside the build folder, not the source folder.
+        proj = self.make_project(
+            "no-source-changes",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "set(CMAKE_DISABLE_SOURCE_CHANGES ON)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(Threads)\n"
+                    "add_executable(app main.c)\n"
+                ),
+                "main.c": "int main(void) { return 0; }\n",
+            },
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertTrue((proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json").is_file())
+        self.assertFalse((proj / ".mud" / "hook").exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Objective-C is built with Apple's compilers")
+    def test_objective_c_is_compiled_with_mud_compilers(self):
+        # SkyEmu: project(... OBJC C) with PATH out of CMake's search.
+        proj = self.make_project(
+            "objc",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES OBJC OBJCXX C)\n"
+                    "add_executable(app main.m)\n"
+                    'target_link_libraries(app PRIVATE "-framework Foundation")\n'
+                ),
+                "main.m": (
+                    "#import <Foundation/Foundation.h>\n"
+                    "int main(void) {\n"
+                    "  @autoreleasepool { printf(\"%lu\\n\", (unsigned long)[@\"objc\" length]); }\n"
+                    "  return 0;\n"
+                    "}\n"
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "4\n", msg=repr(res))
+
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS SDK provides curses")
+    def test_curses_comes_from_the_sdk_on_macos(self):
+        # textadept: find_package(Curses) is on the macOS system allowlist.
+        proj = self.make_project(
+            "curses",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(Curses REQUIRED)\n"
+                    "add_executable(app main.c)\n"
+                    "target_include_directories(app PRIVATE ${CURSES_INCLUDE_DIRS})\n"
+                    "target_link_libraries(app PRIVATE ${CURSES_LIBRARIES})\n"
+                ),
+                "main.c": (
+                    "#include <curses.h>\n"
+                    "#include <stdio.h>\n"
+                    'int main(void) { puts(curses_version() != 0 ? "curses" : "none"); return 0; }\n'
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "curses\n", msg=repr(res))
+
+    def test_pkg_config_is_found_and_sees_nothing_of_the_machine(self):
+        # angband, timg: find_package(PkgConfig REQUIRED) works; the machine's .pc files do not.
+        if sys.platform != "darwin" and not shutil.which("pkg-config", path="/usr/bin:/bin"):
+            self.skipTest("no pkg-config in the build environment")
+        decoy = self.tmp / "decoy-pc"
+        decoy.mkdir()
+        (decoy / "zlib.pc").write_text(
+            "Name: zlib\nDescription: decoy\nVersion: 9.9.9\nLibs: -lz\n", encoding="utf-8"
+        )
+        proj = self.make_project(
+            "pkgconfig",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(PkgConfig REQUIRED)\n"
+                    "pkg_check_modules(Z QUIET zlib)\n"
+                    "if(Z_FOUND)\n"
+                    '  message(FATAL_ERROR "pkg-config found the machine\'s zlib")\n'
+                    "endif()\n"
+                    "add_executable(app main.c)\n"
+                ),
+                "main.c": "int main(void) { return 0; }\n",
+            },
+        )
+        env = self.env()
+        env["PKG_CONFIG_PATH"] = str(decoy)
+        env["PKG_CONFIG_LIBDIR"] = str(decoy)
+        res = self.mud("build", cwd=proj, env=env)
+        self.assertOk(res)
+
+    def test_the_project_keeps_its_own_cxx_standard(self):
+        # jsonnet: no CMAKE_CXX_STANDARD default unless mud.toml names `cpp`.
+        proj = self.make_project(
+            "own-standard",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES CXX)\n"
+                    "add_executable(app main.cpp)\n"
+                ),
+                "main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertNotIn("-std=", self._command_of(proj, "main.cpp"))
+        self.assertNotIn("CMAKE_CXX_STANDARD", (proj / ".mud" / "toolchain" / "dev.cmake").read_text())
+
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "own-standard"\nversion = "0.1.0"\ncpp = 17\n\n'
+            '[cmake]\nroot = "CMakeLists.txt"\n',
+            encoding="utf-8",
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertIn("++17", self._command_of(proj, "main.cpp"))

@@ -421,11 +421,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const fs::path build_dir = dir / "build" / profile_name;
   const fs::path toolchain_path = dir / "toolchain" / (profile_name + ".cmake");
   const fs::path state_path = dir / "state.json";
-  const fs::path hook_dir = dir / "hook" / profile_name;
+  const fs::path hook_dir = build_dir / names::project_hook_dir;
 
   const Profile profile =
       make_profile(compiler, tools, options.profile, package.manifest.cpp, false);
-  const std::string toolchain = toolchain_file(profile);
+  // A wrapped project keeps the standard its own CMake chooses unless mud.toml names one.
+  const bool wrapped = is_wrapped(package);
+  const std::string toolchain = toolchain_file(profile, !wrapped || package.manifest.cpp_set);
   const Generated generated = generate(package, dependency_links(graph));
 
   auto home = home_dir();
@@ -446,7 +448,6 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   Command configure;
   configure.program = tools.cmake;
   configure.base_env = *env;
-  const bool wrapped = is_wrapped(package);
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
   configure.args = {"-S", source_dir.string(), "-B", build_dir.string(), "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();

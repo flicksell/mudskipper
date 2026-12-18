@@ -161,7 +161,7 @@ struct Fixture {
          "-DCMAKE_BUILD_TYPE=" + build_type, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
          "-DMUD_PROFILE=" + profile,
          "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
-         "-DMUD_HOOK_DIR=" + (root / ".mud/hook" / profile).generic_string()});
+         "-DMUD_HOOK_DIR=" + (build_dir(profile) / ".mud-hook").generic_string()});
     // The chosen interpreter, as ensure_tools picks it.
     const auto tools = mud::ensure_tools();
     REQUIRE(tools.has_value());
@@ -222,7 +222,7 @@ TEST_CASE("build generates, configures with the contract's command line, and bui
   CHECK(test::names_in(f.root) ==
         std::vector<std::string>{".mud", "compile_commands.json", "mud.toml", "src"});
   CHECK(test::names_in(f.root / ".mud") ==
-        std::vector<std::string>{"build", "gen", "hook", "lock", "state.json", "toolchain"});
+        std::vector<std::string>{"build", "gen", "lock", "state.json", "toolchain"});
   CHECK(test::get(f.root / "compile_commands.json") ==
         test::get(f.build_dir() / "compile_commands.json"));
 }
@@ -734,7 +734,6 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   CHECK(out == "");
   CHECK(err == "    Removing .mud/build\n"
                "    Removing .mud/gen\n"
-               "    Removing .mud/hook\n"
                "    Removing .mud/state.json\n"
                "    Removing .mud/toolchain\n"
                "    Removing compile_commands.json\n");

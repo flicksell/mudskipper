@@ -127,7 +127,7 @@ Without a manifest, `mud` checks only the starting folder (it does not walk upwa
 
 `mud` does not modify `CMakeLists.txt` or any project source file. It writes only:
 
-- `.mud/` (`.mud/gen/mud-targets.cmake`, `.mud/gen/mud-deps.cmake` when the manifest has dependencies, `.mud/toolchain/<profile>.cmake`, `.mud/hook/<profile>/`, `.mud/build/<profile>/`, `.mud/state.json`, and `.mud/lock`)
+- `.mud/` (`.mud/gen/mud-targets.cmake`, `.mud/gen/mud-deps.cmake` when the manifest has dependencies, `.mud/toolchain/<profile>.cmake`, `.mud/build/<profile>/` (with the dependency hook's folder `.mud/build/<profile>/.mud-hook/`), `.mud/state.json`, and `.mud/lock`)
 - `compile_commands.json` at the project root (copied from the last-built profile)
 - `mud.lock` at the project root when a `mud.toml` declares dependencies
 
@@ -987,7 +987,7 @@ mud -C multi -v build
 
 ```text
  Configuring multi v0.1.0 (dev)
-/opt/homebrew/bin/cmake -S .../multi/.mud/gen -B .../multi/.mud/build/dev -G Ninja -DCMAKE_MAKE_PROGRAM=/opt/homebrew/bin/ninja -DCMAKE_TOOLCHAIN_FILE=.../multi/.mud/toolchain/dev.cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMUD_PROFILE=dev -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=.../hook/mud-hook-....cmake -DMUD_HOOK_DIR=.../multi/.mud/hook/dev ... --no-warn-unused-cli
+/opt/homebrew/bin/cmake -S .../multi/.mud/gen -B .../multi/.mud/build/dev -G Ninja -DCMAKE_MAKE_PROGRAM=/opt/homebrew/bin/ninja -DCMAKE_TOOLCHAIN_FILE=.../multi/.mud/toolchain/dev.cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMUD_PROFILE=dev -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=.../hook/mud-hook-....cmake -DMUD_HOOK_DIR=.../multi/.mud/build/dev/.mud-hook ... --no-warn-unused-cli
 ...
     Building multi v0.1.0 (dev)
 /opt/homebrew/bin/cmake --build .../multi/.mud/build/dev --verbose
@@ -1131,7 +1131,6 @@ mud clean
 ```text
     Removing .mud/build
     Removing .mud/gen
-    Removing .mud/hook
     Removing .mud/state.json
     Removing .mud/toolchain
     Removing compile_commands.json
@@ -1254,8 +1253,8 @@ your-project/
       mud-targets.cmake            included after the project's first project() call (wrapped mode)
       mud-deps.cmake               dependency lookups and target lists (with dependencies)
     toolchain/<profile>.cmake      generated toolchain file
-    hook/<profile>/                dependency hook state and request log
     build/<profile>/               CMake build directory
+      .mud-hook/                   dependency hook state and request log
       bin/                         compiled executables and test binaries
       lib/                         compiled static or shared libraries
     state.json                     input hash, configure stamps, and store prefixes used
