@@ -183,8 +183,6 @@ class StoreSharingAndKeysTest(MudTestCase):
         self.assertEqual(len(cpp_entries), 2)
         self.assertEqual(len({meta["key"] for _, meta in cpp_entries}), 2)
 
-    # Known defect: relative MUD_HOME is not normalized, so staged install paths mismatch prefix.
-    @unittest.expectedFailure
     def test_relative_mud_home_with_dependency(self):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(

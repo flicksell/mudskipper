@@ -283,8 +283,6 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "1203", msg=repr(run))
 
-    # Known defect: on macOS CC=clang/CXX=clang++ resolves to /usr/bin, adding /usr to allowed compiler roots.
-    @unittest.expectedFailure
     def test_leak_check_fires_with_cc_cxx_clang(self):
         if not (shutil.which("clang") and shutil.which("clang++")):
             self.skipTest("clang/clang++ not on PATH")

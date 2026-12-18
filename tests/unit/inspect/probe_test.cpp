@@ -530,7 +530,8 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
     CHECK(result->packages.empty());
     REQUIRE(result->broken.size() == 1);
     CHECK(result->broken[0].find == "HostInc");
-    CHECK(contains(result->broken[0].error, "INTERFACE_INCLUDE_DIRECTORIES"));
+    // The hook refuses such a target before the probe sees it; either wording names the reason.
+    CHECK(contains(result->broken[0].error, "outside"));
   }
 
   SUBCASE("Module-mode target pointing into prefix and dependency prefix is accepted") {
@@ -555,9 +556,15 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
                   "\")\n"
                   "set(GoodMod_FOUND TRUE)\n");
 
+    // The dependency is a real package that the entry was built against: only then may the
+    // entry's targets point into its prefix.
+    const fs::path dep_config = dep_prefix / "lib" / "cmake" / "Dep";
+    test::put(dep_config / "DepConfig.cmake", "set(Dep_FOUND TRUE)\n");
+
     mud::KnownPackage dep;
     dep.name = "dep";
     dep.prefix = dep_prefix;
+    dep.names = {mud::KnownName{"Dep", dep_config, false}};
 
     mud::HookState visible;
     visible.known = {dep};
@@ -566,6 +573,7 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
     entry.name = "goodmod";
     entry.prefix = prefix;
     entry.names = {mud::KnownName{"GoodMod", {}, true}};
+    entry.built_against = {"Dep"};
     entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
 
     const auto result = mud::discover_targets(

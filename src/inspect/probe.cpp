@@ -920,16 +920,24 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   for (const ProbeLookup& lk : lookups) {
     const std::string wanted_lower = ascii_lower(lk.find);
     bool found = false;
+    std::string rejected_reason;
     std::set<std::string> owned_targets;
 
     for (const Request& req : *requests) {
       if (req.kind != Request::Kind::find_package) {
         continue;
       }
-      if (req.answer != Request::Answer::store) {
+      if (ascii_lower(req.name) != wanted_lower) {
         continue;
       }
-      if (ascii_lower(req.name) != wanted_lower) {
+      if (req.answer == Request::Answer::store_rejected &&
+          req.reason.find("outside the store") != std::string::npos) {
+        // The hook refused the store's copy, for example because its target points outside
+        // the store. That is a broken package, not a missing one.
+        rejected_reason = req.reason;
+        continue;
+      }
+      if (req.answer != Request::Answer::store) {
         continue;
       }
       if (req.found) {
@@ -941,6 +949,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     }
 
     if (!found) {
+      if (!rejected_reason.empty()) {
+        result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason)});
+      }
       continue;
     }
 
