@@ -336,6 +336,10 @@ TEST_CASE("cli: commands that need a project refuse to run without one") {
     CHECK(contains(err, "no mud.toml found"));
     CHECK(contains(err, "  help: "));
     CHECK(contains(err, "mud init"));
+    CHECK(contains(err, "mud new"));
+    if (args.front() != "remove" && args.front() != "update") {
+      CHECK(contains(err, "CMakeLists.txt"));
+    }
   }
   CHECK(fs::exists(temp.path / ".mud/keep"));
   CHECK(fs::exists(temp.path / "compile_commands.json"));
@@ -568,5 +572,72 @@ TEST_CASE("cli: new --lib and init --lib reject C++ keywords, while applications
   for (const std::string name : {"final", "override", "module", "import"}) {
     CHECK(mud_in(temp.path, {"new", name, "--lib"}).code == 0);
     CHECK(fs::is_regular_file(temp.path / name / "include" / name / (name + ".hpp")));
+  }
+}
+
+TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest and no starters") {
+  test::TempDir temp;
+
+  SUBCASE("uses first project() name when valid") {
+    const fs::path folder = temp.path / "folder-name";
+    test::put(folder / "CMakeLists.txt",
+              "cmake_minimum_required(VERSION 3.20)\nproject(cmake_name LANGUAGES CXX)\n");
+    const Outcome outcome = mud_in(folder, {"init"});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "    Creating mud.toml for `cmake_name`\n");
+    CHECK(test::names_in(folder) ==
+          std::vector<std::string>{".gitignore", "CMakeLists.txt", "mud.toml"});
+    const auto manifest = mud::load_manifest(folder / "mud.toml");
+    REQUIRE(manifest.has_value());
+    CHECK(manifest->name == "cmake_name");
+    CHECK(manifest->root == "CMakeLists.txt");
+    CHECK_FALSE(fs::exists(folder / "src"));
+  }
+  SUBCASE("--name overrides project() name") {
+    const fs::path folder = temp.path / "folder-name";
+    test::put(folder / "CMakeLists.txt", "project(cmake_name)\n");
+    const Outcome outcome = mud_in(folder, {"init", "--name", "custom"});
+    CHECK(outcome.code == 0);
+    const auto manifest = mud::load_manifest(folder / "mud.toml");
+    REQUIRE(manifest.has_value());
+    CHECK(manifest->name == "custom");
+    CHECK(manifest->root == "CMakeLists.txt");
+  }
+  SUBCASE("falls back to folder name when project() name is not a valid package name") {
+    const fs::path folder = temp.path / "valid-folder";
+    test::put(folder / "CMakeLists.txt", "project(UpperCaseName)\n");
+    const Outcome outcome = mud_in(folder, {"init"});
+    CHECK(outcome.code == 0);
+    const auto manifest = mud::load_manifest(folder / "mud.toml");
+    REQUIRE(manifest.has_value());
+    CHECK(manifest->name == "valid-folder");
+    CHECK(manifest->root == "CMakeLists.txt");
+  }
+  SUBCASE("uses valid project() name even inside an invalid folder name") {
+    const fs::path folder = temp.path / "My Folder";
+    test::put(folder / "CMakeLists.txt", "project(from_cmake)\n");
+    const Outcome outcome = mud_in(folder, {"init"});
+    CHECK(outcome.code == 0);
+    const auto manifest = mud::load_manifest(folder / "mud.toml");
+    REQUIRE(manifest.has_value());
+    CHECK(manifest->name == "from_cmake");
+  }
+  SUBCASE("fails with --name help when neither project() nor folder name is valid") {
+    const fs::path folder = temp.path / "My Folder";
+    test::put(folder / "CMakeLists.txt", "project(AlsoInvalid)\n");
+    const std::string err = usage_error(folder, {"init"});
+    CHECK(contains(err, "invalid package name `My Folder`"));
+    CHECK(contains(err, "--name"));
+    CHECK_FALSE(fs::exists(folder / "mud.toml"));
+  }
+  SUBCASE("leaves existing mud.toml and .gitignore alone") {
+    const fs::path folder = temp.path / "existing";
+    test::put(folder / "CMakeLists.txt", "project(existing)\n");
+    test::put(folder / "mud.toml", "custom\n");
+    test::put(folder / ".gitignore", "build/\n");
+    CHECK(mud_in(folder, {"init"}).code == 0);
+    CHECK(test::get(folder / "mud.toml") == "custom\n");
+    CHECK(test::get(folder / ".gitignore") == "build/\n");
+    CHECK_FALSE(fs::exists(folder / "src"));
   }
 }

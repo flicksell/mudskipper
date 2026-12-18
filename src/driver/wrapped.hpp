@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "index/index.hpp"
+#include "intercept/intercept.hpp"
 #include "util/result.hpp"
 
 namespace mud::wrapped {
@@ -20,6 +22,8 @@ struct Scan {
   // CMAKE_TOOLCHAIN_FILE, CMAKE_C_COMPILER or CMAKE_CXX_COMPILER, each time one is set before
   // the first project() call and outside any if, foreach or while block, in order.
   std::vector<std::string> set_before_project;
+  // First argument of the first project() call, if any.
+  std::optional<std::string> project_name;
 };
 Scan scan(std::string_view cmakelists);
 
@@ -51,5 +55,13 @@ struct Test {
 };
 // The tests of `ctest --show-only=json-v1`, in its order.
 Result<std::vector<Test>> parse_tests(std::string_view ctest_json);
+
+// Explains a failed configure of a wrapped project from the hook's request log, when a required
+// lookup caused it. Returns nothing when no required lookup failed, so the caller can show
+// CMake's own output.
+std::optional<Error> diagnose_configure_failure(std::string_view project_name,
+                                                const std::vector<Request>& requests,
+                                                const NameMap& map,
+                                                std::string_view os_release = {});
 
 } // namespace mud::wrapped

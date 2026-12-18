@@ -1017,7 +1017,21 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!project_lock) {
     return std::unexpected(project_lock.error());
   }
-  auto files = read_project(request.project_root);
+  bool created_manifest = false;
+  Result<ProjectFiles> files = fail("not loaded");
+  std::error_code exists_error;
+  const fs::path manifest_path = request.project_root / names::manifest;
+  if (!request.initial_manifest.empty() && !fs::exists(manifest_path, exists_error) &&
+      !exists_error) {
+    auto manifest = parse_manifest(request.initial_manifest, names::manifest);
+    if (!manifest) {
+      return std::unexpected(manifest.error());
+    }
+    files = ProjectFiles{manifest_path, request.initial_manifest, manifest_deps(*manifest)};
+    created_manifest = true;
+  } else {
+    files = read_project(request.project_root);
+  }
   if (!files) {
     return std::unexpected(files.error());
   }
@@ -1074,7 +1088,8 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());
   }
-  return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies"};
+  return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
+               created_manifest};
 }
 
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,

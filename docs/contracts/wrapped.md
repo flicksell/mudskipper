@@ -23,8 +23,9 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 | No `mud.toml`, and a file `CMakeLists.txt` in the starting folder | Wrapped, without a manifest | The starting folder |
 | Neither | The usual "no `mud.toml` found" error, exit 2 | |
 
-- Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`.
-- Without a manifest, `add`, `remove` and `update` still need `mud.toml` and give the usual error.
+- Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`. When neither is found, the help mentions `mud init`, `mud new <name>`, and running in a folder with a `CMakeLists.txt`.
+- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with `--name`, else the first `project()` call when it is a valid package name, else the folder name; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
+- Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. `remove` and `update` still need `mud.toml` and give the usual error.
 - The mixed case is an error and not a silent choice, because either guess builds something other than what the user may expect. Message: ``CMakeLists.txt is beside mud.toml, which has no `cmake.root` ``. Help: ``add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone``.
 
 ### Without a manifest
@@ -129,6 +130,7 @@ As in [toolchain.md](toolchain.md), "Configure command", with these differences:
 - Before configuring, `mud` writes an empty file `.mud/build/<profile>/.cmake/api/v1/query/client-mud/codemodel-v2`, its CMake File API query. A build directory whose reply is missing is configured again.
 - A build directory configured for another source folder (switching between native and wrapped, or changing `root`) is started afresh, as after a move.
 - The input hash of [generated-cmake.md](generated-cmake.md), "Regeneration", also covers the bytes of the top-level `CMakeLists.txt`. Changes to the project's other CMake files are noticed by CMake itself, which re-runs its configure during the build.
+- When a wrapped configure fails because a required `find_package` or `FetchContent_MakeAvailable` lookup was not provided, `mud` reads the hook's request log and replaces CMake's output with a one-line error (exit 1): when the name or declared URL maps to a library in the index, the error names it and gives `mud add <name>`; when it maps to nothing, the error says so and suggests `mud add <name> --git <url>` (or `--url <url>` for an archive). When a `FetchContent` dependency has already been added, the hook answers it from the store without downloading.
 
 ## Commands
 
