@@ -4,3 +4,5 @@ version = "6.2"
 git = "https://github.com/raysan5/raylib"
 tag = "6.2"
 rev = "02566453880e06bec97f5b8160fa6fe1e98397ca"
+
+options = { BUILD_EXAMPLES = false }

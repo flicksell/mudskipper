@@ -7,5 +7,5 @@ rev = "99623ef7097352da7993ba614161fd6a311e046e"
 
 find = ["ZLIB"]
 module-only = ["ZLIB"]
-options = { ZLIB_BUILD_SHARED = false }
+options = { ZLIB_BUILD_SHARED = false, ZLIB_BUILD_TESTING = false }
 aliases = { zlib = "ZLIB::ZLIB", zlibstatic = "ZLIB::ZLIB" }

@@ -8,3 +8,4 @@ rev = "4efb4a0d95e8187a77f2574d197e6843e483c5bf"
 repositories = ["https://github.com/SDL-mirror/SDL"]
 
 find = ["SDL"]
+options = { SDL_INSTALL_CPACK = false, SDL_TESTS = false }

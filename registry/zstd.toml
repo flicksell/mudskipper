@@ -8,4 +8,4 @@ rev = "916e8e70b33317d469a41ee837e47317807815c8"
 repositories = ["https://github.com/meta/zstd"]
 
 targets = ["zstd::libzstd_static"]
-options = { ZSTD_BUILD_SHARED = false }
+options = { ZSTD_BUILD_PROGRAMS = false, ZSTD_BUILD_SHARED = false }

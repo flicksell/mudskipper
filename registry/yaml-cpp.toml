@@ -4,3 +4,5 @@ version = "0.9.0"
 git = "https://github.com/jbeder/yaml-cpp"
 tag = "yaml-cpp-0.9.0"
 rev = "56e3bb550c91fd7005566f19c079cb7a503223cf"
+
+options = { YAML_CPP_BUILD_TOOLS = false, YAML_CPP_FORMAT_SOURCE = false }

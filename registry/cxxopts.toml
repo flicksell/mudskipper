@@ -4,3 +4,5 @@ version = "3.3.1"
 git = "https://github.com/jarro2783/cxxopts"
 tag = "v3.3.1"
 rev = "44380e5a44706ab7347f400698c703eb2a196202"
+
+options = { CXXOPTS_BUILD_EXAMPLES = false, CXXOPTS_BUILD_TESTS = false }
