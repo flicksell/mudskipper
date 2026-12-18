@@ -1,0 +1,25 @@
+name = "bzip2"
+version = "1.0.8"
+
+git = "https://sourceware.org/git/bzip2.git"
+tag = "bzip2-1.0.8"
+rev = "6a8690fc8d26c815e798c588f796eabe9d684cf0"
+
+find = ["BZip2"]
+module-only = ["BZip2"]
+targets = ["BZip2::BZip2"]
+
+build = "sources"
+
+[sources]
+files = [
+  "blocksort.c",
+  "bzlib.c",
+  "compress.c",
+  "crctable.c",
+  "decompress.c",
+  "huffman.c",
+  "randtable.c",
+]
+include = ["."]
+headers = ["bzlib.h"]

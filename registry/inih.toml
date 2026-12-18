@@ -1,0 +1,13 @@
+name = "inih"
+version = "63"
+
+git = "https://github.com/benhoyt/inih"
+tag = "r63"
+rev = "611ab51f8dd7ec583543815b0de693495045fbf8"
+
+build = "sources"
+
+[sources]
+files = ["ini.c", "cpp/INIReader.cpp"]
+include = [".", "cpp"]
+headers = ["ini.h", "cpp/INIReader.h"]

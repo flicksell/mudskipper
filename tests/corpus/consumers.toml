@@ -328,3 +328,48 @@ mbedtls_ssl_config_init(&conf);
 mbedtls_ssl_config_free(&conf);
 return 0;
 """
+
+[consumers.sdl2]
+target = "SDL2::SDL2"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL2/SDL.h>"]
+use = """
+SDL_version v{};
+SDL_GetVersion(&v);
+return v.major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_image]
+target = "SDL2_image::SDL2_image-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_image.h>"]
+use = """
+const SDL_version *v = IMG_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_mixer]
+target = "SDL2_mixer::SDL2_mixer-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_mixer.h>"]
+use = """
+const SDL_version *v = Mix_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.sdl2_ttf]
+target = "SDL2_ttf::SDL2_ttf-static"
+defines = ["SDL_MAIN_HANDLED"]
+includes = ["<SDL_ttf.h>"]
+use = """
+const SDL_version *v = TTF_Linked_Version();
+return v != nullptr && v->major == 2 ? 0 : 1;
+"""
+
+[consumers.inih]
+target = "inih::inih"
+includes = ["<INIReader.h>", "<ini.h>"]
+use = """
+INIReader r("[s]\\nk=42\\n", 10);
+return r.ParseError() == 0 && r.GetInteger("s", "k", 0) == 42 ? 0 : 1;
+"""
