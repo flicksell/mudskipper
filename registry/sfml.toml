@@ -8,6 +8,10 @@ rev = "8835b6b955c96fa1ad1278a8dae6f05c4143effc"
 find = ["SFML"]
 
 [options]
+# Graphics needs a harfbuzz with FreeType, which harfbuzz finds with include(FindFreetype).
+SFML_BUILD_GRAPHICS = false
+# Network needs Mbed TLS 3.x (the index has 4.x) and libssh2.
+SFML_BUILD_NETWORK = false
 SFML_CONFIGURE_EXTRAS = false
 SFML_USE_SYSTEM_DEPS = true
 
