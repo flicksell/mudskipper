@@ -8,3 +8,7 @@ message(STATUS "R Gamma_INCLUDE_DIR=${Gamma_INCLUDE_DIR}")
 # Zeta's config needs ZETA_FLAVOUR, a find-variable of its entry.
 find_package(Zeta REQUIRED)
 message(STATUS "R Zeta_FOUND=${Zeta_FOUND}")
+# Config-mode keywords for a Module-only name: dropped with their values, not passed with MODULE.
+find_package(Gamma CONFIG NO_DEFAULT_PATH NAMES Gamma CONFIGS GammaConfig.cmake
+  PATH_SUFFIXES x HINTS /h PATHS /p REQUIRED)
+message(STATUS "R Gamma again=${Gamma_FOUND}")

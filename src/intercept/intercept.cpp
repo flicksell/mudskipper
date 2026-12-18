@@ -277,11 +277,11 @@ Result<Request> parse_request(const nlohmann::json& json) {
   } else {
     return fail("unknown kind '" + *kind + "'");
   }
-  // A lookup passed to the library's own Find module is, to everything outside the hook, answered
-  // by the machine when it was found and refused when it was not.
+  // A lookup passed to the library's own Find module or config file is, to everything outside the
+  // hook, answered by the library when it was found and refused when it was not.
   Result<Request::Answer> answer = Request::Answer::not_found;
   if (*answer_text == "library") {
-    answer = *found ? Request::Answer::system : Request::Answer::not_found;
+    answer = *found ? Request::Answer::library : Request::Answer::not_found;
   } else {
     answer = parse_answer(*answer_text);
   }
@@ -329,14 +329,12 @@ Result<Request> parse_request(const nlohmann::json& json) {
   return request;
 }
 
-// pkg-config's own search path, when pkg-config is on PATH and answers.
+// pkg-config's own search path, when the pkg-config on the build environment's PATH answers: the
+// one dependency configures run, not one the user's PATH leads to (Linuxbrew's).
 [[maybe_unused]] std::optional<std::string> pkg_config_path() {
-  const std::optional<fs::path> program = find_program("pkg-config");
-  if (!program) {
-    return std::nullopt;
-  }
   Command command;
-  command.program = *program;
+  command.program = "pkg-config";
+  command.base_env = build_environment();
   command.args = {"--variable", "pc_path", "pkg-config"};
   const auto captured = capture(command);
   if (!captured || captured->exit_code != 0) {
@@ -501,6 +499,9 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
       {"CMAKE_INSTALL_INCLUDEDIR", "include"},
       {"CMAKE_INSTALL_LIBDIR", "lib"},
       {"CMAKE_POLICY_VERSION_MINIMUM", "3.5"},
+      // export(PACKAGE) would write into the user's package registry, ~/.cmake/packages.
+      {"CMAKE_EXPORT_NO_PACKAGE_REGISTRY", "ON"},
+      {"CMAKE_EXPORT_PACKAGE_REGISTRY", "OFF"},
       {"CPM_USE_LOCAL_PACKAGES", "ON"},
       {"FETCHCONTENT_FULLY_DISCONNECTED", "ON"},
   };

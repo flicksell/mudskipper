@@ -1,0 +1,3 @@
+find_path(LibOnly_INCLUDE_DIR libonly.h)
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args(LibOnly REQUIRED_VARS LibOnly_INCLUDE_DIR)

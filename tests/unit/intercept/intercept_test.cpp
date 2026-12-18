@@ -55,8 +55,8 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
   CHECK((*one)[0].url == "https://github.com/fmtlib/fmt");
   CHECK((*one)[0].targets == std::vector<std::string>{"fmt::fmt"});
 
-  // A lookup the library's own Find module answered: the machine's answer when it was found,
-  // a refusal when it was not. A reason is read when there is one.
+  // A lookup the library's own Find module answered: its own answer when it was found, a refusal
+  // when it was not. A reason is read when there is one.
   test::put(dir / "requests.json",
             R"([{"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
@@ -70,7 +70,7 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
   const auto three = mud::read_requests(dir);
   REQUIRE(three.has_value());
   REQUIRE(three->size() == 3);
-  CHECK((*three)[0].answer == mud::Request::Answer::system);
+  CHECK((*three)[0].answer == mud::Request::Answer::library);
   CHECK((*three)[1].answer == mud::Request::Answer::not_found);
   CHECK((*three)[2].answer == mud::Request::Answer::store_rejected);
   CHECK((*three)[2].reason == "PNG::PNG uses /usr/lib/libpng.a");
@@ -140,6 +140,8 @@ TEST_CASE("dependency_default_options are the contract's, with Python only when 
       {"CMAKE_INSTALL_INCLUDEDIR", "include"},
       {"CMAKE_INSTALL_LIBDIR", "lib"},
       {"CMAKE_POLICY_VERSION_MINIMUM", "3.5"},
+      {"CMAKE_EXPORT_NO_PACKAGE_REGISTRY", "ON"},
+      {"CMAKE_EXPORT_PACKAGE_REGISTRY", "OFF"},
       {"CPM_USE_LOCAL_PACKAGES", "ON"},
       {"FETCHCONTENT_FULLY_DISCONNECTED", "ON"},
   };
@@ -223,6 +225,22 @@ TEST_CASE("the system .pc folders are pkg-config's own, kept to the platform") {
   const std::vector<fs::path> standard = mud::system_pc_folders(std::nullopt);
   CHECK(std::ranges::find(standard, fs::path("/usr/share/pkgconfig")) != standard.end());
   CHECK(mud::system_pc_folders(std::string("")) == standard);
+  // A pkg-config that is not the platform's names none of the platform's folders.
+  CHECK(mud::system_pc_folders(std::string("/home/linuxbrew/.linuxbrew/lib/pkgconfig:"
+                                           "/home/linuxbrew/.linuxbrew/share/pkgconfig")) ==
+        standard);
+}
+
+TEST_CASE("a .pc link another process made the same way is kept; a different one is not") {
+  test::TempDir temp;
+  const fs::path target = temp.path / "usr" / "lib" / "pkgconfig" / "x11.pc";
+  test::put(target, "");
+  const fs::path link = temp.path / "system" / "x11.pc";
+  fs::create_directories(link.parent_path());
+  REQUIRE(mud::link_pc_file(link, target).has_value());
+  CHECK(mud::link_pc_file(link, target).has_value());
+  CHECK(fs::read_symlink(link) == target);
+  CHECK_FALSE(mud::link_pc_file(link, temp.path / "other.pc").has_value());
 }
 
 TEST_CASE("the system allowlist's headers come from the same table as its .pc files") {

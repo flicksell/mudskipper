@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.28)
+project(fetch_loaded LANGUAGES NONE)
+include(FetchContent)
+if(MUD_CASE STREQUAL "loaded")
+  # As in a project whose dependencies are loaded right after project().
+  find_package(Alpha REQUIRED)
+  FetchContent_Declare(alpha GIT_REPOSITORY https://github.com/example/alpha GIT_TAG v1)
+  FetchContent_MakeAvailable(alpha)
+  if(TARGET alpha)
+    message(STATUS "R alias alpha")
+  endif()
+else()
+  # The store's copy provides nothing any lookup finds.
+  FetchContent_Declare(ghost GIT_REPOSITORY https://github.com/example/ghost GIT_TAG v1)
+  FetchContent_MakeAvailable(ghost)
+  message(STATUS "R not reached")
+endif()

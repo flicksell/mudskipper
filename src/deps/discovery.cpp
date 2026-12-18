@@ -29,7 +29,7 @@ std::string lower(std::string_view text) {
 
 bool answered(Request::Answer answer) {
   return answer == Request::Answer::store || answer == Request::Answer::system ||
-         answer == Request::Answer::tool;
+         answer == Request::Answer::tool || answer == Request::Answer::library;
 }
 
 std::string describe(const Request& request) {
@@ -78,6 +78,7 @@ const char* answer_text(Request::Answer answer) {
   case Request::Answer::store_rejected: return "store-rejected";
   case Request::Answer::system: return "system";
   case Request::Answer::tool: return "tool";
+  case Request::Answer::library: return "library";
   case Request::Answer::not_found: break;
   }
   return "not-found";
@@ -86,7 +87,7 @@ const char* answer_text(Request::Answer answer) {
 std::optional<Request::Answer> answer_from(std::string_view text) {
   for (Request::Answer answer :
        {Request::Answer::store, Request::Answer::store_rejected, Request::Answer::system,
-        Request::Answer::tool, Request::Answer::not_found}) {
+        Request::Answer::tool, Request::Answer::not_found, Request::Answer::library}) {
     if (text == answer_text(answer)) {
       return answer;
     }
@@ -265,13 +266,21 @@ bool resolution_valid(const Resolution& resolution, const NameMap& map,
     }
   }
   for (const RecordedLookup& lookup : resolution.lookups) {
-    if (lookup.answer == Request::Answer::system || lookup.answer == Request::Answer::tool) {
+    if (lookup.answer == Request::Answer::tool) {
       continue;
     }
     Request request;
     request.kind = lookup.fetch_content ? Request::Kind::fetch_content
                                         : Request::Kind::find_package;
     request.name = lookup.name;
+    if (lookup.answer == Request::Answer::system || lookup.answer == Request::Answer::library) {
+      // Answered on the machine or by the library itself because the name meant no package
+      // then; a name that means one now is the store's to answer.
+      if (package_for(request, lookup.url_key, map)) {
+        return false;
+      }
+      continue;
+    }
     if (package_for(request, lookup.url_key, map) != lookup.package) {
       return false;
     }
