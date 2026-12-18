@@ -38,7 +38,7 @@ The hook state file is rewritten only when its content changes, so CMake does no
 
 ### What the hook reports
 
-A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the required components (those after `COMPONENTS` or `REQUIRED`); the declared URL (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; and the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup.
+A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the required components (those after `COMPONENTS` or `REQUIRED`); the declared URL (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup; and `reason`, explaining why a lookup was rejected (or empty).
 
 ## Answering `find_package(<Name> ...)`
 
@@ -48,17 +48,23 @@ The first row that applies:
 |---|---|---|
 | `<Name>` is a name of a known package, compared without regard to case | From the store, as described below | `store`, or `store-rejected` |
 | `<Name>` is on the system allowlist, compared exactly | Passed to CMake's own search with `BYPASS_PROVIDER` | `system` |
-| `<Name>` is on the tool allowlist, compared exactly | The same | `tool` |
+| `<Name>` is on the tool allowlist, compared exactly | The same (`PythonInterp` runs with policy `CMP0148` set to `OLD`) | `tool` |
+| The library itself answers `<Name>`: a `Find<Name>.cmake` (exact case) on `CMAKE_MODULE_PATH` inside `CMAKE_SOURCE_DIR` when not Config-only, or a matching config file in a folder inside `CMAKE_SOURCE_DIR` or `CMAKE_BINARY_DIR` (outside `CMAKE_FIND_PACKAGE_REDIRECTS_DIR`, both as given and with links resolved) named by `<Name>_DIR`, `CMAKE_PREFIX_PATH`, `PATHS` or `HINTS` when not Module-only | Passed to CMake's own search with `BYPASS_PROVIDER`, adding `MODULE` for a Find module, or `CONFIG NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH PATHS <folders>` for its own config file (writing "not found" stubs if the config lookup does not find it) | `library` |
 | Anything else | Not found, as described below | `not-found` |
+
+Outside the hook, a `library` record is read as `system` when `found` is true and as `not-found` when `found` is false.
 
 **From the store.** The hook:
 
-1. loads the packages of the entry's closure, dependencies first, once per directory. Installed config files of static libraries often name targets of their dependencies without looking them up (`SDL3_image` names `SDL3::Headers`; freetype names `ZLIB::ZLIB`);
-2. sets the entry's `find-variables`;
-3. sets `<Name>_ROOT` to the entry's prefix and, when the entry has a usable config file for that name, `<Name>_DIR` to its folder. `<Name>_DIR` alone is not enough: a Find module that ships with CMake ignores it;
-4. repeats the lookup with the original arguments (with `HINTS` and `PATHS` removed, and with `NO_CMAKE_ENVIRONMENT_PATH`, `NO_SYSTEM_ENVIRONMENT_PATH`, `NO_CMAKE_PACKAGE_REGISTRY`, `NO_CMAKE_SYSTEM_PATH` and `NO_CMAKE_SYSTEM_PACKAGE_REGISTRY` added on config-only searches) and `BYPASS_PROVIDER`. When the name is Module-only, `CONFIG` and `NO_MODULE` are removed from the arguments and `MODULE` is added.
+1. looks `Threads` up once per directory before loading a store package, when `Threads` is on the system allowlist, `Threads::Threads` does not exist yet, and `C` or `CXX` is an enabled language (installed config files of static libraries such as `harfbuzz` and `lcms2` link `Threads::Threads` without calling `find_package(Threads)`);
+2. loads the packages of the entry's closure, dependencies first, once per directory. Installed config files of static libraries often name targets of their dependencies without looking them up (`SDL3_image` names `SDL3::Headers`; freetype names `ZLIB::ZLIB`);
+3. sets the entry's `find-variables`;
+4. sets `<Name>_ROOT` to the entry's prefix and, when the entry has a usable config file for that name, `<Name>_DIR` to its folder, under both the caller's spelling and the entry's own spelling. `<Name>_DIR` alone is not enough: a Find module that ships with CMake ignores it;
+5. confines CMake's search to the entry's prefix and its dependencies' prefixes by saving `CMAKE_FIND_ROOT_PATH` and `CMAKE_FIND_ROOT_PATH_MODE_{INCLUDE,LIBRARY,PACKAGE}`, setting `CMAKE_FIND_ROOT_PATH` to those prefixes and all three modes to `ONLY`, and restoring the saved values after the lookup (and temporarily for any nested non-store lookup);
+6. repeats the lookup with the original arguments (with `HINTS` and `PATHS` removed, and with `NO_CMAKE_ENVIRONMENT_PATH`, `NO_SYSTEM_ENVIRONMENT_PATH`, `NO_CMAKE_PACKAGE_REGISTRY`, `NO_CMAKE_SYSTEM_PATH` and `NO_CMAKE_SYSTEM_PACKAGE_REGISTRY` added on config-only searches) and `BYPASS_PROVIDER`. When the name is Module-only, `CONFIG` and `NO_MODULE` are removed from the arguments and `MODULE` is added. Because names match ignoring case while file names are case-sensitive, a Find-module search uses the entry's own spelling unless a Find module with the caller's spelling exists, copying `<lookup>_*` results back to `<Name>_*` in the caller's scope; a config-only search whose caller spelling differs from the entry's adds `NAMES <entry spelling> <caller spelling>` when neither `NAMES` nor `CONFIGS` is present;
+7. checks every imported target the lookup created: every absolute path in `IMPORTED_LOCATION`, `IMPORTED_IMPLIB` (including per-configuration variants), `INTERFACE_INCLUDE_DIRECTORIES` and `INTERFACE_SYSTEM_INCLUDE_DIRECTORIES` (ignoring generator expressions) must lie under the entry's prefix or its dependencies' prefixes (as given or with symbolic links resolved). If any path lies outside them, the hook marks the lookup not found, sets `<Name>_FOUND` and `<NAME>_FOUND` to `FALSE`, records the reason (`the store's copy of <pkg> does not provide <Name>: <target> uses <path>, which is outside the store`), writes "not found" stubs, logs `store-rejected`, and refuses further lookups of that name with the same reason.
 
-When that lookup does not find the package (a version or a component the store's copy does not satisfy), the hook answers "not found" as below, setting `<Name>_NOT_FOUND_MESSAGE` to ``mud: the store's copy of <pkg> does not satisfy find_package(<Name> <args>)``, and logs `store-rejected`. It never lets the built-in search go on to the machine.
+When the lookup does not find the package (a version or a component the store's copy does not satisfy), the hook answers "not found" as below, setting `<Name>_NOT_FOUND_MESSAGE` to ``mud: the store's copy of <pkg> does not satisfy find_package(<Name> <args>)``, and logs `store-rejected` with that reason. It never lets the built-in search go on to the machine.
 
 **Not found.** The hook writes `<Name>Config.cmake` and `<Name>ConfigVersion.cmake` into `CMAKE_FIND_PACKAGE_REDIRECTS_DIR` and returns. The config file sets `<Name>_FOUND` to `FALSE` and `<Name>_NOT_FOUND_MESSAGE` to ``mud: package <Name> is not a dependency of this build`` (or the `store-rejected` message above); the version file accepts any version. CMake looks in that folder first in every mode and stops there, so a `REQUIRED` lookup fails with that message and an optional one goes on without the package. When the call has `NAMES a b`, one pair of files is written per name; when it has `CONFIGS`, files are written for those config file names.
 
@@ -70,10 +76,10 @@ CMake empties the redirects folder at the start of every configure, so no stub o
 
 1. **The declared URL** (`GIT_REPOSITORY`, else the first `URL`) is normalised ([index.md](index.md), "URL normalisation") and looked up among the known packages' URLs. The request's name is used instead **only when the request declares no URL**. A URL that matches nothing is never answered by name: that would substitute a different project (cpr declares zlib-ng under the name `zlib`).
 2. **Known package:** the hook
-   - loads the packages of the entry's closure and then the entry itself with `GLOBAL`, because `FetchContent` targets are visible everywhere and imported targets are not;
+   - looks `Threads` up with `GLOBAL` (under the same rule as `find_package`), then loads the packages of the entry's closure and the entry itself with `GLOBAL`, confined to the entry's prefix and its dependencies' prefixes, because `FetchContent` targets are visible everywhere and imported targets are not;
    - looks each of the entry's names up in Config mode first where it has a config file, then in default mode. The library's own target names exist only in its config file (`PNG::png_static`, `freetype`);
-   - adds an alias `x` for every imported target `ns::x` this created, when no target `x` exists: a subdirectory build defines both names, an installed package only the long one;
-   - adds the entry's `aliases`;
+   - checks the created targets against the entry's prefix and its dependencies' prefixes as in `find_package`; a target with a path outside them is logged as `store-rejected` with the reason and stops the configure with `message(FATAL_ERROR)`;
+   - marks any earlier non-global store targets in the directory global, adds an alias `x` for every imported target `ns::x` this created when no target `x` exists (a subdirectory build defines both names, an installed package only the long one), and adds the entry's `aliases`;
    - calls `FetchContent_SetPopulated` with `SOURCE_DIR` set to `mud`'s source folder for the package, so that `${<name>_SOURCE_DIR}` still leads to its files.
    Logged as `store`.
 3. **Anything else:** logged as `not-found`, and the configure is stopped with `message(FATAL_ERROR)`. If the hook simply returned, CMake would download.
@@ -84,10 +90,10 @@ CMake empties the redirects folder at the start of every configure, so no stub o
 
 **System**: packages that are part of the platform and are never built by `mud`.
 
-- All platforms: `Threads`, `OpenGL`, `OpenMP`.
+- All platforms: `Threads`, `OpenGL`, `OpenMP`, `Iconv`, `Intl`, `Backtrace`.
 - Linux: `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `EGL`, `GLX`, `udev`, `DBus1`, `xkbcommon`.
 
-**Tools**: "packages" that are programs or helper modules, not libraries: `PkgConfig`, `Git`, `Perl`, and, when an interpreter was chosen (below), `Python3`, `Python`, `PythonInterp`. Refusing these breaks configures outright: libzmq calls `pkg_check_modules` after an optional `find_package(PkgConfig)`.
+**Tools**: "packages" that are programs or helper modules, not libraries: `PkgConfig`, `Git`, `Perl`, and, when an interpreter was chosen (below), `Python3`, `Python`, `PythonInterp`. Refusing these breaks configures outright: libzmq calls `pkg_check_modules` after an optional `find_package(PkgConfig)`. Because the hook's own policy version removes `FindPythonInterp` (`CMP0148`), a pass-through lookup for `PythonInterp` sets `CMP0148` to `OLD` around the search so libraries asking for the deprecated module still get it.
 
 `FindPython` does not obey the search restrictions, so Python is pinned and not searched for: `mud` takes the first `python3` in the build environment's `PATH` ([toolchain.md](toolchain.md)) and passes its path as `Python3_EXECUTABLE`, `Python_EXECUTABLE` and `PYTHON_EXECUTABLE`. When there is none, the three Python names are not on the tool allowlist and are answered "not found". *To be proven in milestone 1.*
 
@@ -118,7 +124,8 @@ When an allowlisted system package is `REQUIRED` and missing on Linux, the error
 |---|---|---|
 | `BUILD_SHARED_LIBS` | `OFF` | Dependencies are static |
 | `BUILD_TESTING` | `OFF` | Every dependency is configured as a top-level project, so its tests would be on |
-| `CMAKE_INSTALL_LIBDIR` | `lib` | One layout on every distribution. *To be proven on Linux* |
+| `CMAKE_INSTALL_INCLUDEDIR` | `include` | One header layout on every distribution |
+| `CMAKE_INSTALL_LIBDIR` | `lib` | One layout on every distribution |
 | `CMAKE_POLICY_VERSION_MINIMUM` | `3.5` | gflags, libzmq and libsndfile declare a minimum that CMake 4 has dropped. It changes nothing for a library that declares 3.5 or newer |
 | `CPM_USE_LOCAL_PACKAGES` | `ON` | Sends CPM.cmake through `find_package` and then `FetchContent_MakeAvailable`, both of which the hook sees |
 | `FETCHCONTENT_FULLY_DISCONNECTED` | `ON` | Stops `FetchContent_Populate` from downloading |
@@ -134,7 +141,7 @@ Every dependency configure, build and install runs in the build environment of [
 
 | Variable | Value |
 |---|---|
-| `PKG_CONFIG_LIBDIR` | The folders that hold `.pc` files in the entries of the closure, joined with `:`; on Linux, followed by the system `.pc` folder described below. With none, one empty folder under `<home>` |
+| `PKG_CONFIG_LIBDIR` | The folders that hold `.pc` files in the entries of the closure, joined with `:`; on Linux, always ending with the generated system `.pc` folder described below. With no folder at all, `<home>/pkgconfig/empty` |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and the same in lower case | `http://127.0.0.1:9`, where nothing listens |
 | `GIT_ALLOW_PROTOCOL` | `file` |
 | `GIT_CEILING_DIRECTORIES` | `<home>` |
@@ -153,7 +160,7 @@ The proxy and git variables keep a dependency's build off the network: `file(DOW
 | Bare `find_library`, `find_path`, `find_program`, `check_include_file` | Not interceptable. Narrowed by the search restrictions and the build environment; caught by the leak checks |
 | Vendored `add_subdirectory` copies | Not interceptable, and not a leak: the copy comes from the pinned source |
 
-**The system `.pc` folder** (Linux only, *to be proven on Linux*): `<home>/pkgconfig/system/`, holding links to the machine's `.pc` files for the system allowlist and to every `.pc` file those require, and nothing else. The list of `.pc` names belongs to `intercept` and is settled by the Linux corpus run.
+**The system `.pc` folder** (Linux only): `<home>/pkgconfig/system/`, refreshed before configures with symbolic links to the machine's `.pc` files (from `pkg-config --variable pc_path pkg-config`, or standard `/usr`, `/lib` and `/lib64` `pkgconfig` folders, excluding `/usr/local`) for the Linux system allowlist packages (`OpenGL`, `GLX`, `EGL`, `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `udev`, `DBus1`, `xkbcommon`) and transitively every `.pc` file those name in `Requires:` and `Requires.private:`, and nothing else.
 
 ## Search restrictions
 
@@ -209,17 +216,17 @@ When resolving `A` leads to `B` and `B` looks `A` up:
 
 Three checks on every dependency build. A leak fails the build of `D`; the message names what was picked up and where, and its help says to declare the package as a dependency or to switch the feature off with an option.
 
-**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders. *Platform*: the SDK on macOS; `/usr`, `/lib`, `/lib32` and `/lib64` on Linux, without the ignored prefixes. Both lists come from [toolchain.md](toolchain.md).
+**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders (which never include `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root). *Platform*: the SDK on macOS; `/usr`, `/lib`, `/lib32` and `/lib64` on Linux, without the ignored prefixes. Both lists come from [toolchain.md](toolchain.md). A path under an ignored prefix is allowed only when covered by a more specific allowed root inside that prefix; otherwise it is a leak.
 
 1. **Cache check**, after the final configure. For every entry of `CMakeCache.txt` of type `FILEPATH` or `PATH`, and every `;`-separated value of it that is an absolute path that exists:
 
    | The path is | Result |
    |---|---|
    | under an allowed root | nothing |
-   | an executable regular file whose name does not end in `.a`, `.so`, `.dylib`, `.tbd`, `.lib` or `.dll` (version suffixes ignored) | recorded in the metadata as a tool used. Tools are a reproducibility question, not a link-time one |
+   | an executable regular file that is not a library (files inside a `*.framework/` bundle, filenames containing `.so.`, and filenames ending in `.a`, `.so`, `.dylib`, `.tbd`, `.lib` or `.dll` with trailing numeric version suffixes ignored — checked on both the path and its resolved symlink target — count as libraries) | recorded in the metadata as a tool used. Tools are a reproducibility question, not a link-time one |
    | under a platform root | recorded in the metadata as a system path |
    | anything else | **leak** |
-2. **Header check**, after the build. Every header in Ninja's dependency log (`ninja -t deps`) must be under an allowed or platform root. This sees what the compiler found by itself, which is in no cache entry.
+2. **Header check**, after the build. Every header in Ninja's dependency log (`ninja -t deps`) — with relative paths resolved against `D`'s build folder — must be under an allowed or platform root. This sees what the compiler found by itself, which is in no cache entry.
 3. **Installed-files check**, after the install. In every `.cmake`, `.pc` and `.cps` file under the prefix, every absolute path that exists on the machine must be under an allowed or platform root. This catches a leaked path that the library exports to its users. *To be proven in milestone 1: the spike searched every text file, which also matches documentation.*
 
 In the spike's sweeps there was nothing to catch; in its deliberate experiments with the restrictions off, the cache check caught every pickup from Homebrew.
@@ -234,14 +241,21 @@ In the spike's sweeps there was nothing to catch; in its deliberate experiments 
 
 After `D` is installed in its final place:
 
-1. Find every `*Config.cmake`, `*-config.cmake` and `.cps` file under the prefix. Version files are not config files. The name before the suffix is a CMake package name of `D`. Names that `D`'s settings mark Module-only are left out.
-2. Run one **probe**: a generated project, configured with the hook, that calls `find_package(<name> CONFIG QUIET)` for each. The hook reports the imported targets each lookup created, nested lookups taken out. For each target the probe records CMake's `TYPE`.
-3. ALIAS targets are not in `IMPORTED_TARGETS` and cannot be listed (`SDL3::SDL3` is one). The probe therefore tests, with `if(TARGET)`, the names `<X>::<X>` and `<X>` for every `<X>` among `D`'s package name, its `find` names and the names from step 1, each as written, in lower case and in upper case. An alias belongs to the package that owns the target it names.
-4. If the probe fails, each package is probed alone and the ones that stop with an error are recorded as broken. One broken config file does not hide the others (zlib built static-only installs one).
+1. Find every `*Config.cmake`, `*-config.cmake` and `.cps` file under the prefix (version files and configuration-specific `*@*.cps` files are ignored). The name before the suffix is a CMake package name of `D`. Names that `D`'s settings mark Module-only, or that are already owned by a dependency of `D`, are left out.
+2. Run one **probe**: a generated project, configured with the hook, that calls `find_package(<name> CONFIG QUIET)` for each. The hook reports the imported targets each lookup created, nested lookups taken out. For each target the probe records CMake's `TYPE`, its location/include paths, and any namespaced `A::B` it links that is not defined (trying `find_package(A QUIET)` first when `A` is on the system allowlist).
+3. ALIAS targets are not in `IMPORTED_TARGETS` and cannot be listed (`SDL3::SDL3` is one). The probe therefore intercepts `add_library(... ALIAS ...)` and `add_executable(... ALIAS ...)`, scans installed `.cmake` files for target and `ns::target` names, and also tests, with `if(TARGET)`, the names `<X>::<X>` and `<X>` for every `<X>` among `D`'s package name, its `find` names and the names from step 1, each as written, in lower case and in upper case. An alias belongs to the package that owns the target it names.
+4. If the probe fails, each package is probed alone and the ones that stop with an error are recorded in `broken_configs` with the reason. One broken config file does not hide the others (zlib built static-only installs one). Packages that load cleanly are also checked for unusable targets:
+   - a lookup rejected by the hook because a target points outside the store, or a target whose existing location or include path lies outside `D`'s prefix and its dependencies' prefixes, is recorded in `broken_configs` with the reason;
+   - a target with an absolute include folder or library file that does not exist, or that links an undefined `A::B` target (or an unavailable platform package's target), moves its package into `broken_configs` with the reason **and** its `targets`. Those targets still take part in the default-target rule so a broken default target does not silently fall through to another; trying to link one fails with that reason.
 5. `D`'s own name and its `find` names that no config file answered are probed in Module mode (`find_package(<name> MODULE QUIET)`): those are served by a Find module that ships with CMake (`ZLIB`, `JPEG`). When a `find` name differs from the package name only in case, the `find` spelling takes precedence, because Find-module file names (`FindZLIB.cmake`) are case-sensitive on Linux.
-6. If any shared library is found under the prefix, `D` is rejected: dependencies are static. Shared libraries are files named `*.dylib`, `*.so`, `*.so.*` or `*.dll`, and folders named `*.framework`. The help says to set the library's own option that switches its shared build off. Five of 35 libraries in the spike ignore `BUILD_SHARED_LIBS`, and for four the conventional target then is the shared one. *To be proven in milestone 1: the spike listed these and did not refuse them.*
-7. If no package was found at all, `D` is rejected: it installs no CMake package. Generating targets from `.pc` files is not in milestone 1 (no library in the spike needed it; in the top 50 it affects brotli).
-8. The result goes into the entry's metadata.
+6. If any shared library is found under the prefix, `D` is rejected: dependencies are static. Shared libraries are files named `*.dylib`, `*.so`, `*.so.*` or `*.dll`, and folders named `*.framework` (symbolic links are not listed). The help says to set the library's own option that switches its shared build off.
+7. **Generated packages.** If `broken_configs` is empty and no discovered package defines any target (either `D` installed no CMake package at all, or every config package it installed exports no target), `mud` writes a CMake package itself at `<prefix>/lib/cmake/mud-generated/<find>Config.cmake` (where `<find>` is `D`'s package name, or `<name>-mud` if an installed package already used that name) and runs the probe again:
+   - when the entry installs `.pc` files (`from = "pkg-config"`): one target `<name>::<pc-stem>` per `.pc` file, translating its `Cflags`, `Libs`, `Libs.private`, `Requires` and `Requires.private` (linking local `.pc` targets or dependencies in `D`'s closure through `find_dependency`);
+   - else when it installs header files under `include/` and no static libraries (`from = "headers"`): one `INTERFACE IMPORTED` target `<name>::<name>` with `include`;
+   - else when it installs header files under `include/` and exactly one static library (`from = "library"`): one `STATIC IMPORTED` target `<name>::<name>` with `include` and that static library;
+   - otherwise `D` is rejected with an error reporting how many headers and static libraries it installed and that it has no `.pc` file.
+   If no usable package (and no broken package with targets) remains after probing, `D` is rejected ("installs no CMake package" or "installs no usable CMake package").
+8. The result goes into the entry's metadata (including `generated` when step 7 wrote a package).
 
 Boost took one probe of 0.7 seconds for 172 packages.
 

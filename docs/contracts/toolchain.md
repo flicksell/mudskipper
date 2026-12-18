@@ -25,12 +25,12 @@ Overrides, for tests, offline use and unusual machines:
 
 In order:
 
-1. `CXX` and `CC` from the environment, when set.
+1. `CXX` and `CC` from the environment, when set. On macOS, a compiler resolved under `/usr/bin` (Apple's launcher shims) is resolved to the real compiler via `xcrun --find <filename>` so the toolchain file names the real compiler and the leak checks allow its folder rather than `/usr`.
 2. macOS: `xcrun --find clang++` and `clang`.
 3. Linux: `c++` and `cc` on `PATH`.
 4. Windows (M2): MSVC through `vswhere`, with the environment captured from `vcvarsall.bat` and cached per Visual Studio install.
 
-The compiler's identity and version are read by running it, not guessed from its file name.
+Both the C++ and C compilers' identities and versions are read by running them in the clean build environment below (with `SDKROOT` set to the detected SDK on macOS, and working directory set to the compiler's own folder), not guessed from their file names.
 
 **The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
 
@@ -53,6 +53,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
   "os": "macos | linux | windows",
   "arch": "arm64 | x86_64",
   "compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
+  "c_compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
   "stdlib": "libc++ | libstdc++ | msvc",
   "cpp": 23,
   "build_type": "Debug | Release | RelWithDebInfo",
@@ -96,6 +97,7 @@ It sets only:
 
 - `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER`, as absolute paths.
 - `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it).
+- `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows.
 - `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
@@ -154,7 +156,7 @@ Used by the leak checks ([interception.md](interception.md)). A path is under a 
 
 | | macOS | Linux |
 |---|---|---|
-| **The compiler's own folders** | The parent of the folder that holds the compiler, with symbolic links resolved: `/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode | The same, unless that is a platform root (it is `/usr` for a distribution's compiler) |
+| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) |
 | **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix |
 
 ## Configure command

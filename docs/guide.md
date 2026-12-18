@@ -2,12 +2,14 @@
 
 This guide documents what `mud` does today.
 
+- **Existing CMake projects:** `mud build`, `mud run`, `mud test`, and `mud clean` drive an existing `CMakeLists.txt` unchanged, with or without a `mud.toml`. See [Existing CMake projects](#existing-cmake-projects).
 - **Dependencies work for CMake libraries.** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `mud.lock`, and shared builds under `~/.mud/` are implemented. See [Dependencies](#dependencies) and [Current limits](#current-limits).
-- **Platforms:** verified on macOS and on Linux only through the automated tests. Windows is not supported.
+- **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Windows is in progress.
 
 ## Contents
 
 - [Project layout and how files become targets](#project-layout-and-how-files-become-targets)
+- [Existing CMake projects](#existing-cmake-projects)
 - [Dependencies](#dependencies)
 - [`mud.toml` reference](#mudtoml-reference)
 - [Using your own folder layout](#using-your-own-folder-layout)
@@ -57,9 +59,173 @@ When you do not declare `[lib]`, `[[bin]]`, or `[[test]]` tables, `mud` discover
 
 ---
 
+## Existing CMake projects
+
+Wrapped mode lets `mud` drive a project that already has its own `CMakeLists.txt`, leaving that file untouched as the true CMake root. You can adopt `mud` in stages: start with no manifest at all, add a small `mud.toml` for CMake options and dependencies, and optionally add `mud.toml` targets later.
+
+### Building, running, and testing with no manifest
+
+Run `mud build`, `mud run`, `mud test`, or `mud clean` in a folder that contains a top-level `CMakeLists.txt` and no `mud.toml`. `mud` uses the folder name (with no version) in status lines and builds the project with its toolchain file and Ninja:
+
+```sh
+git clone --depth=1 --branch 0.31.1 https://github.com/commonmark/cmark.git
+cd cmark
+mud build
+```
+
+```text
+ Configuring cmark (dev)
+    Building cmark (dev)
+[1/26] Building C object src/CMakeFiles/cmark.dir/cmark_ctype.c.o
+...
+[24/26] Linking C static library src/libcmark.a
+[25/26] Linking CXX executable api_test/api_test
+[26/26] Linking C executable src/cmark
+    Finished dev in 1.99s
+```
+
+`mud run` inspects CMake's File API reply for executable targets, skips executables that are CTest test programs (unless every executable is one), and runs the program when one remains (or `--bin <name>` selects any executable by target name or file name, building `EXCLUDE_FROM_ALL` targets on demand):
+
+```sh
+printf '# Hello\n' | mud run
+```
+
+```text
+    Building cmark (dev)
+ninja: no work to do.
+    Finished dev in 0.02s
+     Running .mud/build/dev/src/cmark
+<h1>Hello</h1>
+```
+
+`mud test` runs CTest over the tests registered by the project (or the exact test names you pass):
+
+```sh
+mud test
+```
+
+```text
+    Building cmark (dev)
+ninja: no work to do.
+    Finished dev in 0.02s
+     Testing 5 tests
+Test project .../cmark/.mud/build/dev
+    Start 1: api_test
+1/5 Test #1: api_test .........................   Passed    0.01 sec
+...
+    Start 5: regressiontest_executable
+5/5 Test #5: regressiontest_executable ........   Passed    0.15 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   3.75 sec
+```
+
+Without a manifest, `mud` checks only the starting folder (it does not walk upward looking for `CMakeLists.txt`), so run it from the folder of the top-level `CMakeLists.txt`. `mud add`, `mud remove`, and `mud update` still require a `mud.toml`.
+
+### What `mud` adds to the folder
+
+`mud` does not modify `CMakeLists.txt` or any project source file. It writes only:
+
+- `.mud/` (`.mud/gen/mud-targets.cmake`, `.mud/gen/mud-deps.cmake` when the manifest has dependencies, `.mud/toolchain/<profile>.cmake`, `.mud/hook/<profile>/`, `.mud/build/<profile>/`, `.mud/state.json`, and `.mud/lock`)
+- `compile_commands.json` at the project root (copied from the last-built profile)
+- `mud.lock` at the project root when a `mud.toml` declares dependencies
+
+`mud clean` removes everything inside `.mud/` (keeping `.mud/` and `.mud/lock`) and removes `compile_commands.json`.
+
+### Adding a `mud.toml` for options and dependencies
+
+Because `mud` runs CMake with its dependency hook, a wrapped project that calls `find_package` for a third-party library fails until that library is declared. For example, running `mud build` with no manifest in a checkout of `libpng` (`v1.6.59`) refuses the undeclared `ZLIB` lookup:
+
+```text
+ Configuring libpng (dev)
+...
+  mud: package ZLIB is not a dependency of this build
+error: configuring `libpng` failed
+```
+
+Add a small `mud.toml` with `[cmake] root`, any `[cmake] options`, and `[dependencies]`. `mud` fetches and builds the dependencies into `~/.mud/store/`, pins them in `mud.lock`, and answers the project's own `find_package` calls from the store without changing `CMakeLists.txt`:
+
+```toml
+[package]
+name = "libpng"
+version = "1.6.59"
+
+[cmake]
+root = "CMakeLists.txt"
+options = { PNG_FRAMEWORK = false }
+
+[dependencies]
+zlib = "*"
+```
+
+```sh
+mud build
+mud test pngtest
+```
+
+```text
+    Fetching zlib 1.4
+   Resolving zlib 1.4
+    Building zlib 1.4
+ Configuring libpng v1.6.59 (dev)
+    Building libpng v1.6.59 (dev)
+[1/68] Generating pngprefix.h
+...
+[68/68] Linking C executable pngvalid
+    Finished dev in 11.68s
+```
+
+```text
+    Building libpng v1.6.59 (dev)
+ninja: no work to do.
+    Finished dev in 0.03s
+     Testing 1 test
+Test project .../libpng/.mud/build/dev
+    Start 1: pngtest
+1/1 Test #1: pngtest ..........................   Passed    0.55 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.55 sec
+```
+
+`cmake.root` may point to a `CMakeLists.txt` in a subdirectory as well (for example, `root = "cmake/CMakeLists.txt"`), as long as the file name is `CMakeLists.txt`. Putting a `mud.toml` without `cmake.root` next to a `CMakeLists.txt` is an error (exit code 2) rather than a silent choice between native and wrapped mode.
+
+### Layout conventions and mixing targets (`[cmake] conventions`)
+
+In wrapped mode, automatic target discovery is **off** by default (`conventions = false`), so a project's existing `src/`, `include/`, and `tests/` directories are never turned into duplicate targets by surprise.
+
+- With `conventions = false` (the default), a `mud.toml` with no `[lib]`, `[[bin]]`, or `[[test]]` tables defines no targets of `mud`'s own; it holds only options and dependencies. Explicit `[lib]`, `[[bin]]`, and `[[test]]` tables are still allowed (with no default `src/` or `include/` on `[lib]`).
+- Setting `conventions = true` under `[cmake]` turns on the native layout conventions described above. (`conventions` is only valid alongside `root`.)
+- Any targets defined in `mud.toml` exist right after the project's first `project()` call, and can link targets defined in `CMakeLists.txt` (and vice versa) via `target_link_libraries` in `CMakeLists.txt` or `build.cmake`. `mud` does not set global `CMAKE_CXX_STANDARD` or `CMAKE_*_OUTPUT_DIRECTORY` on the project's own targets; it applies those per target on `mud`'s targets only.
+- With a manifest, `build.cmake` (or `[cmake].script`) is included via `cmake_language(DEFER CALL ...)` at the end of the top-level `CMakeLists.txt`, so it sees both the project's targets and `mud`'s. Without a manifest, any `build.cmake` file belongs to the project and is not included by `mud`.
+
+### What is detected and refused
+
+Before configuring (and whenever the top-level `CMakeLists.txt` changes), `mud` scans it and checks for conflicts with `mud`'s toolchain or hooks. It also checks `CMAKE_TOOLCHAIN_FILE` inside CMake right after the first `project()` call:
+
+| Condition | Exit | What to do |
+|---|---|---|
+| Top-level `CMakeLists.txt` has no `project()` call | `2` | Call `project()` in the top-level `CMakeLists.txt` (or run `mud` from the top-level folder, not a subdirectory) |
+| Unconditional `set(CMAKE_TOOLCHAIN_FILE ...)` before `project()`, or `CMAKE_TOOLCHAIN_FILE` replaced in an included file or conditional block | `2` | Remove the line, or guard it with `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)` (which leaves `mud`'s toolchain file in place) |
+| Unconditional `set(CMAKE_C_COMPILER ...)` or `set(CMAKE_CXX_COMPILER ...)` before `project()` | `2` | Remove the line and choose the compiler with `CC` and `CXX` instead |
+| First `cmake_minimum_required(VERSION <min>...)` asks for a version newer than `mud`'s CMake | `1` | Point `MUD_CMAKE` at a newer `cmake` |
+
+Projects that declare an old minimum CMake version (below 3.5) still configure under CMake 4 because `mud` passes `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`.
+
+### Limits of wrapped mode
+
+- **Isolated dependencies:** `mud` configures wrapped projects with the same dependency hook and minimal build environment as native projects. Third-party `find_package` calls for libraries installed on the machine are refused unless declared in `[dependencies]` (system allowlist packages such as `Threads` and `OpenGL`, tool allowlist packages, and Find modules or config files inside the project's own source or build tree still work).
+- **Top-level folder without a manifest:** without a `mud.toml`, `mud` does not walk upward looking for `CMakeLists.txt`. Running `mud build` inside a subdirectory that has its own sub-`CMakeLists.txt` without `project()` fails with the missing-`project()` check.
+- **Environment variables:** projects whose CMake scripts require arbitrary environment variables from the caller's shell beyond the minimal build environment cannot yet forward them through `mud.toml`.
+- **Single-configuration Ninja builds:** wrapped mode always configures with Ninja in `.mud/build/<profile>/` (`dev` or `--release`).
+
+---
+
 ## Dependencies
 
-`mud` fetches, builds, and links external C and C++ libraries that have a CMake build with install rules. Dependencies are declared in `[dependencies]` (linked by every target) or `[dev-dependencies]` (linked by tests only), pinned in `mud.lock`, and built as static libraries into a shared store under `~/.mud/store/`.
+`mud` fetches, builds, and links external C and C++ libraries that have a CMake build with install rules. Dependencies are declared in `[dependencies]` (linked by every target) or `[dev-dependencies]` (linked by tests only), pinned in `mud.lock`, and built as static libraries into a shared store under `~/.mud/store/`. When a CMake library installs no CMake package (or one that defines no targets), `mud` writes a CMake package for it automatically if the library installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library.
 
 ### Adding a dependency by name
 
@@ -198,9 +364,9 @@ On the first build, `mud` processes each dependency in name order:
 3. **Build and install** the static library into `~/.mud/store/<name>-<key>/`, check for machine leaks and shared libraries, discover its exported CMake targets, write `.mud-meta.json`, and record the resolution under `~/.mud/resolved/`.
 4. **Update `mud.lock`** with any transitive dependencies discovered during resolution, then configure and build your project.
 
-Every dependency is configured as a top-level CMake project with `BUILD_TESTING=OFF` by default. Some libraries define their own test or example flags that ignore `BUILD_TESTING`: in practice, `fmt` 12.2.1 builds its test suite unless `FMT_TEST = false` is set (3.51s with `FMT_TEST = false`, compared to over three minutes without it on a busy machine), and `nlohmann-json` 3.12.0 compiles a multi-standard test matrix unless `JSON_BuildTests = false` is set. `spdlog` 1.17.0 works standalone with no options, and when used in the same translation unit as `fmt`, setting `SPDLOG_FMT_EXTERNAL = true` makes it link the store's `fmt` instead of colliding with its bundled copy.
+Every dependency is configured as a top-level CMake project with `BUILD_TESTING=OFF` by default. Some libraries define their own test or example flags that ignore `BUILD_TESTING`; for index packages such as `fmt`, `nlohmann-json`, `spdlog`, and `libpng`, the built-in index already sets those options (including `SPDLOG_FMT_EXTERNAL = true` so `spdlog` links the store's `fmt` instead of colliding with its bundled copy).
 
-In the `four` project with those options set:
+In the `four` project with `mud.toml` exactly as `mud add` wrote it:
 
 ```toml
 [package]
@@ -209,9 +375,9 @@ version = "0.1.0"
 cpp = 20
 
 [dependencies]
-fmt = { version = "12.2.1", options = { FMT_TEST = false } }
-nlohmann-json = { version = "3.12.0", options = { JSON_BuildTests = false } }
-spdlog = { version = "1.17.0", options = { SPDLOG_FMT_EXTERNAL = true, SPDLOG_BUILD_EXAMPLE = false } }
+fmt = "12.2.1"
+nlohmann-json = "3.12.0"
+spdlog = "1.17.0"
 libpng = "1.6.59"
 ```
 
@@ -260,11 +426,10 @@ mud run
     Building four v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/bin_four.dir/.../four/src/main.cpp.o
 [2/2] Linking CXX executable bin/four
-ld: warning: ignoring duplicate libraries: '.../store/zlib-829aee791356311a/lib/libz.a'
-    Finished dev in 22.82s
+    Finished dev in 51.41s
      Running .mud/build/dev/bin/four
 info: {"fmt":120201,"png":10659}
-[2026-12-19 00:04:59.678] [info] ready with libpng 1.6.59
+[2026-12-19 02:49:46.302] [info] ready with libpng 1.6.59
 ```
 
 `mud.lock` now also contains `zlib`, which `libpng` pulled in:
@@ -288,7 +453,7 @@ ninja: no work to do.
     Finished dev in 0.02s
      Running .mud/build/dev/bin/four
 info: {"fmt":120201,"png":10659}
-[2026-12-19 00:04:59.708] [info] ready with libpng 1.6.59
+[2026-12-19 02:49:46.351] [info] ready with libpng 1.6.59
 ```
 
 Another project on the same machine that uses the same dependency (same source, options, profile, and C++ standard) reuses the existing `~/.mud/store/` entry directly and prints no `Fetching`, `Resolving`, or `Building` lines for it:
@@ -428,7 +593,7 @@ cpp-lazy = { git = "https://github.com/Kaaserne/cpp-lazy", tag = "v9.0.1", optio
 box2d = { version = "3.2.0", options = { BOX2D_SAMPLES = true }, vendor = { imgui = { git = "https://github.com/ocornut/imgui", rev = "<40-character commit>" } } }
 ```
 
-`mud` sets a small set of defaults on every dependency configure (`BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`). You can override any of those in `options`. Variables controlled by `mud` itself (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, and `FETCHCONTENT_SOURCE_DIR_*`) are rejected in `options`.
+`mud` sets a small set of defaults on every dependency configure (`BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`). You can override any of those in `options`. Variables controlled by `mud` itself (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, and `FETCHCONTENT_SOURCE_DIR_*`) are rejected in `options`.
 
 ### The built-in index
 
@@ -436,17 +601,16 @@ box2d = { version = "3.2.0", options = { BOX2D_SAMPLES = true }, vendor = { imgu
 
 Set `MUD_REGISTRY` to a directory of `<name>.toml` files to replace the built-in index for testing or trying a custom entry without rebuilding `mud`.
 
-The built-in index currently contains 56 entries (many of which have never been built end to end yet):
+The built-in index currently contains 56 entries:
 
 `abseil`, `ada`, `benchmark`, `boost`, `box2d`, `brotli`, `c-ares`, `catch2`, `cpp-lazy`, `cpr`, `curl`, `cxxopts`, `expat`, `flatbuffers`, `fmt`, `freetype`, `gflags`, `glfw`, `glm`, `glog`, `googletest`, `grpc`, `harfbuzz`, `lcms2`, `libevent`, `libjpeg-turbo`, `libogg`, `libpng`, `libsndfile`, `libtiff`, `libuv`, `libwebp`, `libxml2`, `lz4`, `mbedtls`, `nlohmann-json`, `onetbb`, `opencv`, `openjpeg`, `pcre2`, `protobuf`, `pugixml`, `qt`, `rapidjson`, `raylib`, `re2`, `sdl3`, `sdl3_image`, `snappy`, `spdlog`, `tinyxml2`, `xz`, `yaml-cpp`, `zeromq`, `zlib`, `zstd`.
 
 ### Current limits
 
-- **Platforms:** verified on macOS and on Linux only through the automated tests. Windows is not supported.
-- **Untested index entries:** many of the 56 entries in `registry/` have never been built. Some may need extra `options` or `targets` in `mud.toml`.
+- **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change. Windows is in progress.
 - **No `path` dependencies:** depending on a local directory (`path = "..."`) is rejected as not supported yet.
 - **No git submodules:** `mud` fetches git repositories without submodules. If a library requires submodules, add a release archive with `url` and `sha256` that already includes them.
-- **CMake libraries only:** a dependency must have a `CMakeLists.txt` with install rules that install a CMake config package (or match a built-in CMake Find module) and static libraries only. Libraries using Meson, Autotools, Make, or header-only repositories without CMake install rules are not supported yet.
+- **CMake builds only:** a dependency must have a `CMakeLists.txt` with install rules and install static libraries only. A library without a CMake package (or whose CMake package defines no targets) is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the CMake package itself). Libraries with no CMake build at all (Meson, Autotools, Make, or bare source repositories) are not supported yet.
 - **One version per package:** the built-in index has one version per library, and a build graph holds at most one copy of each package. Version ranges and library features (`features`, `default-features`) are not supported yet.
 
 ---
@@ -459,7 +623,7 @@ Unknown tables and unknown keys are rejected with exit code 2. When a key name i
 
 - **Names** (`package.name`, `[[bin]].name`, `[[test]].name`): 1 to 64 characters, starting with a lower-case ASCII letter and continuing with lower-case letters, digits, `_`, or `-` (`^[a-z][a-z0-9_-]{0,63}$`). Dependency names allow lower-case letters, digits, `_`, `.`, `+`, or `-` starting with a letter or digit (`^[a-z0-9][a-z0-9_.+-]*$`).
 - **Paths:** always relative to the directory containing `mud.toml`, using `/` separators (backslashes are rejected on every platform), and must stay inside the project (no absolute paths, no `..` that escapes the project root).
-- **No `$<`:** the sequence `$<` is rejected in paths, compile definitions, and a dependency's `targets` or `subdir` because CMake interprets it as a generator expression.
+- **No `$<`:** the sequence `$<` is rejected in paths, compile definitions, and a dependency's `targets`, `aliases`, or `subdir` because CMake interprets it as a generator expression.
 
 ### `[package]` (required)
 
@@ -586,7 +750,9 @@ main = "checks/arith.cpp"
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `options` | inline table / table | `{}` | CMake cache variables passed as `-D<KEY>=<VALUE>` when configuring. Values may be strings, booleans (`true` -> `ON`, `false` -> `OFF`), or integers. |
-| `script` | string | `"build.cmake"` if that file exists | Path to a CMake file included at the end of the generated `CMakeLists.txt`. Naming a file that does not exist is an error. |
+| `script` | string | `"build.cmake"` if that file exists | Path to a CMake file included at the end of the generated `CMakeLists.txt` (or deferred to the end of the project's top-level `CMakeLists.txt` in wrapped mode). Naming a file that does not exist is an error. |
+| `root` | string | — | Wrapped mode: path to the project's own top-level `CMakeLists.txt`. Its file name must be `CMakeLists.txt` and it must exist. |
+| `conventions` | boolean | `false` | Wrapped mode only (requires `root`): enable automatic target discovery from `src/`, `include/`, and `tests/`. |
 
 Example:
 
@@ -612,7 +778,7 @@ Each entry is `<name> = "<version>"` (from the built-in index: `"*"` or one to f
 ### Reserved keys (not yet supported)
 
 - `path`, `features`, and `default-features` inside a dependency table are reserved and rejected with `"is not supported yet"`.
-- `[cmake].root`, `[profile.*]`, and `[overrides]` are reserved for later milestones and rejected with `"is not supported yet"`.
+- `[profile.*]` and `[overrides]` are reserved for later milestones and rejected with `"is not supported yet"`.
 
 ---
 
@@ -721,7 +887,7 @@ These flags work with every command and are accepted either before or after the 
 | Flag | Meaning |
 |---|---|
 | `-C <dir>` | Change to `<dir>` before running the command. |
-| `-v`, `--verbose` | Print the full CMake, Ninja, CTest, and compiler command lines. |
+| `-v`, `--verbose` | Print the full CMake, Ninja, CTest, and compiler command lines, and stream dependency configure/build output live to stderr (in addition to its log file). |
 | `-q`, `--quiet` | Suppress status lines and build output (still prints errors, failing build/test output, and the program's output during `mud run`). |
 | `--help` | Show general help, or help for the named command (`mud build --help` or `mud --help build`). |
 | `--version` | Print `mud 0.0.1` and exit. |
@@ -787,7 +953,7 @@ mud init --name my-project
 
 ### `mud build [--release] [-j <n>]`
 
-Generates `.mud/gen/CMakeLists.txt` and `.mud/toolchain/<profile>.cmake` when needed, runs CMake configure if inputs changed, updates the root `compile_commands.json`, and builds every target in the package.
+Generates `.mud/gen/CMakeLists.txt` (or `.mud/gen/mud-targets.cmake` in wrapped mode) and `.mud/toolchain/<profile>.cmake` when needed, runs CMake configure if inputs changed, updates the root `compile_commands.json`, and builds every target in the project. Works in a folder with a `CMakeLists.txt` and no `mud.toml`.
 
 ```sh
 mud build --release
@@ -821,7 +987,7 @@ mud -C multi -v build
 
 ```text
  Configuring multi v0.1.0 (dev)
-/opt/homebrew/bin/cmake -S .../multi/.mud/gen -B .../multi/.mud/build/dev -G Ninja -DCMAKE_MAKE_PROGRAM=/opt/homebrew/bin/ninja -DCMAKE_TOOLCHAIN_FILE=.../multi/.mud/toolchain/dev.cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMUD_PROFILE=dev --no-warn-unused-cli
+/opt/homebrew/bin/cmake -S .../multi/.mud/gen -B .../multi/.mud/build/dev -G Ninja -DCMAKE_MAKE_PROGRAM=/opt/homebrew/bin/ninja -DCMAKE_TOOLCHAIN_FILE=.../multi/.mud/toolchain/dev.cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DMUD_PROFILE=dev -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=.../hook/mud-hook-....cmake -DMUD_HOOK_DIR=.../multi/.mud/hook/dev ... --no-warn-unused-cli
 ...
     Building multi v0.1.0 (dev)
 /opt/homebrew/bin/cmake --build .../multi/.mud/build/dev --verbose
@@ -956,7 +1122,7 @@ ninja: no work to do.
 
 ### `mud clean`
 
-Empties `.mud/` (keeping the `.mud/` folder and its `lock` file) and removes the root `compile_commands.json`. Requires a `mud.toml` so it will not delete anything outside a project. Succeeds quietly if there is nothing to delete. Leaves `mud.lock` and `~/.mud/` (built dependencies and fetched sources) intact.
+Empties `.mud/` (keeping the `.mud/` folder and its `lock` file) and removes the root `compile_commands.json`. Requires a `mud.toml`, or a `CMakeLists.txt` in the starting folder, so it will not delete anything outside a project. Succeeds quietly if there is nothing to delete. Leaves `mud.lock` and `~/.mud/` (built dependencies and fetched sources) intact.
 
 ```sh
 mud clean
@@ -1045,7 +1211,7 @@ Environment:
 |---|---|
 | `0` | Success |
 | `1` | Build/runtime failure: compile or link error, failing test, missing compiler or `git`, failed tool download or dependency fetch/configure/build/install/check, invalid `MUD_CMAKE`/`MUD_NINJA`/`MUD_REGISTRY`/`CC`/`CXX`, I/O error |
-| `2` | Usage or project error: bad command/flag, missing `mud.toml`, invalid manifest or `mud.lock`, nothing to build, ambiguous `--bin`, unknown test name, `add`/`remove`/`update` usage error, unknown index package or version mismatch |
+| `2` | Usage or project error: bad command/flag, missing `mud.toml` (and no `CMakeLists.txt` in the starting folder), invalid manifest or `mud.lock`, wrapped-mode check failure (such as missing `project()` or replaced toolchain file), nothing to build, ambiguous `--bin`, unknown test name, `add`/`remove`/`update` usage error, unknown index package or version mismatch |
 | other | `mud run` only: the executable's own exit code |
 
 ---
@@ -1065,6 +1231,7 @@ The generated toolchain file sets:
 
 - `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` (absolute paths)
 - Default `CMAKE_CXX_STANDARD` from `package.cpp` (or a dependency's `cpp` setting)
+- Default `CMAKE_CXX_SCAN_FOR_MODULES OFF`
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`
 - `CMAKE_OSX_DEPLOYMENT_TARGET` and `CMAKE_OSX_SYSROOT` on macOS
 - CMake search restrictions blocking package registries, environment paths, `/usr/local`, Homebrew, MacPorts, and non-SDK frameworks
@@ -1083,7 +1250,8 @@ your-project/
   compile_commands.json            copied from the last-built profile (gitignored)
   .mud/                            generated files and build output (gitignored)
     gen/
-      CMakeLists.txt               generated root CMakeLists.txt
+      CMakeLists.txt               generated root CMakeLists.txt (native mode)
+      mud-targets.cmake            included after the project's first project() call (wrapped mode)
       mud-deps.cmake               dependency lookups and target lists (with dependencies)
     toolchain/<profile>.cmake      generated toolchain file
     hook/<profile>/                dependency hook state and request log
@@ -1112,7 +1280,7 @@ By default, `mud` stores downloaded tools and built dependencies in `~/.mud`:
   toolchain/<profile-key16>.cmake  shared toolchain files for dependency builds
   hook/mud-hook-<id>.cmake         embedded CMake dependency hook
   locks/                           file locks coordinating concurrent mud processes
-  pkgconfig/                       empty pkg-config folder isolating builds from host .pc files
+  pkgconfig/                       empty folder (and on Linux, allowlisted system .pc links) isolating pkg-config
 ```
 
 On first use (when `MUD_CMAKE` or `MUD_NINJA` is not set), `mud` downloads the pinned GitHub release archives using `curl`, verifies their SHA-256 checksums, and unpacks them into `~/.mud/tools/`.
@@ -1135,11 +1303,11 @@ Every CMake configure, build, and install process runs in a minimal environment 
 
 Compiler detection order:
 
-1. `CXX` and `CC` from the environment, when set and non-empty.
+1. `CXX` and `CC` from the environment, when set and non-empty. On macOS, a compiler resolved under `/usr/bin` (Apple's launcher shims) is resolved to the real compiler via `xcrun --find`.
 2. On macOS: `xcrun --find clang++` and `xcrun --find clang` (plus the SDK from `xcrun --show-sdk-path`).
 3. On Linux: `c++` and `cc` on `PATH`.
 
-`mud` probes the chosen compiler by running it (`-x c++ -dM -E -include cstddef -`) to detect its identity (AppleClang, Clang, or GNU), version, and C++ standard library (`libc++` or `libstdc++`). Changing `CC` or `CXX` is tracked automatically and triggers a clean reconfigure of that profile's build directory.
+`mud` probes both the C++ compiler (`-x c++ -dM -E -include cstddef -`) and the C compiler (`-x c -dM -E -`) in the clean build environment to detect their identity (AppleClang, Clang, or GNU), version, and C++ standard library (`libc++` or `libstdc++`). Changing `CC` or `CXX` is tracked automatically and triggers a clean reconfigure of that profile's build directory.
 
 Setting `MUD_HOME`, `MUD_CMAKE`, `MUD_NINJA`, `MUD_REGISTRY`, `CC`, or `CXX` to an empty string counts as unset. Pointing `MUD_CMAKE`, `MUD_NINJA`, `CC`, or `CXX` at something that is not an executable file, or `MUD_REGISTRY` at something that is not a folder, fails with exit code 1.
 
@@ -1147,7 +1315,7 @@ Setting `MUD_HOME`, `MUD_CMAKE`, `MUD_NINJA`, `MUD_REGISTRY`, `CC`, or `CXX` to 
 
 ## The `build.cmake` escape hatch
 
-If a file named `build.cmake` exists next to `mud.toml` (or at the path set in `[cmake].script`), `mud` appends `include("${MUD_PROJECT_DIR}/<script>")` at the very end of `.mud/gen/CMakeLists.txt`, after all targets and `[build]` settings have been defined. Editing `build.cmake` causes Ninja to re-run CMake automatically on the next build.
+If a file named `build.cmake` exists next to `mud.toml` (or at the path set in `[cmake].script`), `mud` appends `include("${MUD_PROJECT_DIR}/<script>")` at the very end of `.mud/gen/CMakeLists.txt` (or defers it to the end of the project's top-level `CMakeLists.txt` in wrapped mode), after all targets and `[build]` settings have been defined. Editing `build.cmake` causes Ninja to re-run CMake automatically on the next build.
 
 ### Target names
 
@@ -1426,19 +1594,21 @@ Set `targets = [...]` in `mud.toml` with the target names you need. Changing `ta
 
 ### Slow first build, bundled copies, or git submodules
 
-- **Tests or examples built despite `BUILD_TESTING=OFF`:** some libraries default their own test or example flags to `ON` when configured as a top-level project. Pass those flags as `false` in `options` (for example, `FMT_TEST = false` for `fmt`, `JSON_BuildTests = false` for `nlohmann-json`, or `SPDLOG_BUILD_EXAMPLE = false` for `spdlog`).
-- **Header collision between `spdlog` and `fmt`:** by default `spdlog` uses its own bundled copy of `fmt`. When a source file includes both `<fmt/core.h>` and `<spdlog/spdlog.h>`, set `spdlog = { version = "1.17.0", options = { SPDLOG_FMT_EXTERNAL = true } }` so `spdlog` builds against the store's `fmt`.
+- **Tests or examples built despite `BUILD_TESTING=OFF`:** some libraries added by `--git` or `--url` default their own test or example flags to `ON` when configured as a top-level project. Pass those flags as `false` in `options` (for example, `MYLIB_BUILD_TESTS = false`). For libraries in the built-in index (`fmt`, `nlohmann-json`, `spdlog`, `libpng`, and others), the index already sets these flags.
+- **Bundled copies of another dependency:** some CMake libraries bundle a private copy of another library by default unless told to use the installed package. The built-in index sets this where needed (such as `SPDLOG_FMT_EXTERNAL = true` for `spdlog`); for a library added outside the index, pass its "use external/installed" flag in `options`.
 - **Git submodules:** if configuring a git dependency fails because a submodule directory is empty, use a release archive (`url` + `sha256`) that already includes the submodules.
-- **Inspecting a failed dependency build:** when configure, build, or install fails for a dependency, `mud` prints that step's output to stderr, keeps the scratch folder under `~/.mud/build/<name>-<key16>/`, and names `~/.mud/build/<name>-<key16>.log` in the help line. Pass `-v` to stream CMake and compiler output live.
+- **Inspecting a failed dependency build:** when configure, build, or install fails for a dependency, `mud` prints that step's output to stderr, keeps the scratch folder under `~/.mud/build/<name>-<key16>/`, and names `~/.mud/build/<name>-<key16>.log` in the help line. Pass `-v` to stream CMake and compiler output live (while still writing it to the log file).
 
 ### No `mud.toml` found, or nothing to build
 
-Running `mud build` outside a project:
+Running `mud build` outside a project (a folder with neither `mud.toml` nor a `CMakeLists.txt` in the starting folder):
 
 ```text
 error: no mud.toml found in `.../empty-dir` or any folder above it
   help: run `mud init` to make this folder a project, or `mud new <name>` to start one
 ```
+
+In a folder with a top-level `CMakeLists.txt` and no `mud.toml`, `mud build`, `mud run`, `mud test`, and `mud clean` work in wrapped mode, while `mud add`, `mud remove`, and `mud update` still require a `mud.toml`.
 
 Running `mud build` in a project that has a `mud.toml` but no source files and no files under `include/`:
 
