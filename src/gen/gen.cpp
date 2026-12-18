@@ -234,12 +234,9 @@ Generated generate(const Package& package) {
   out += "  set(_mud_warnings " + flags.gnu + ")\n";
   out += "endif()\n";
   const std::string defines = joined(manifest.defines, cmake_quoted);
-  if (header_only) {
-    out += "target_compile_options(" + library->cmake_name + " INTERFACE ${_mud_warnings})\n";
-    if (!defines.empty()) {
-      out += "target_compile_definitions(" + library->cmake_name + " INTERFACE" + defines + ")\n";
-    }
-  }
+  // [build] settings are private to this package. A header-only library compiles nothing
+  // itself, and putting them on it as INTERFACE would push them onto every package that
+  // uses it, so they go on this package's own executables and tests only.
   out += header_only ? "foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
                      : "foreach(_mud_target IN LISTS MUD_TARGETS)\n";
   out += "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n";

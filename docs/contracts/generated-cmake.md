@@ -26,8 +26,9 @@ Nothing else is written outside `.mud/`.
    `get_filename_component(MUD_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)`.
    Every source and include path is written as `"${MUD_PROJECT_DIR}/<relative path>"` with `/` separators.
 4. Deterministic order: library, then executables sorted by name, then tests sorted by name. Sources sorted by path.
-5. Every path and every value that came from the manifest is quoted and escaped for CMake.
-6. `LANGUAGES` lists `CXX` when any target has a C++ source or the package has no sources, and `C` when any target has a C source.
+5. Every path and every free-form value from the manifest (defines, the script path, output names, the package version) is quoted and escaped for CMake. Package, target and test names are written bare: the manifest restricts them to `[a-z][a-z0-9_-]*`, which needs no quoting.
+6. `LANGUAGES` lists `CXX` when any target has a C++ source or the package has no sources, and `C` when any target has a C source. With both, the order is `CXX C`.
+7. Escaping: `\`, `"` and `$` are backslash-escaped; newline, carriage return and tab become `\n`, `\r`, `\t`. A `;` is escaped as `\;` where the value lands in a CMake list (sources, include directories, defines) and left alone in `include()`.
 
 ## Structure of `CMakeLists.txt`
 
@@ -35,12 +36,12 @@ In this order:
 
 1. Header comment, `cmake_minimum_required`, `MUD_PROJECT_DIR`.
 2. `project(<pkg> VERSION <version without prerelease> LANGUAGES ...)`.
-3. Settings: `CMAKE_CXX_STANDARD` from `package.cpp`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`; the same three for C when `package.c` is set.
+3. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION` (the full version, prerelease included). Then settings: `CMAKE_CXX_STANDARD` from `package.cpp`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`; the same three for C when `package.c` is set.
 4. Output directories: executables in `${CMAKE_BINARY_DIR}/bin`, libraries in `${CMAKE_BINARY_DIR}/lib`.
 5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies (M1).
 6. The library, executables and tests, per the target model in [manifest.md](manifest.md).
 7. `enable_testing()` and one `add_test(NAME <name> COMMAND test_<name>)` per test, when there are tests.
-8. The variables below.
+8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`.
 9. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
 
 ## Variables available to `build.cmake`
@@ -57,7 +58,9 @@ In this order:
 
 ## `[build]` settings
 
-Applied to every target in `MUD_TARGETS` (as `INTERFACE` for a header-only library, `PRIVATE` otherwise).
+Applied as `PRIVATE` to every target in `MUD_TARGETS` that compiles something. They are private to the package: a header-only library compiles nothing, so it gets none of them, and they are never passed on to packages that use the library. `[lib].defines` is the way to give users of a library a definition.
+
+`[build].defines` are written in the same loop as the warnings.
 
 | Setting | GCC, Clang, Apple Clang | MSVC, clang-cl |
 |---|---|---|
@@ -66,7 +69,7 @@ Applied to every target in `MUD_TARGETS` (as `INTERFACE` for a header-only libra
 | `warnings = "all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
 | `warnings-as-errors = true` | `-Werror` | `/WX` |
 
-The choice between the two columns is made in CMake with `CMAKE_CXX_COMPILER_FRONTEND_VARIANT`, so the generated file is identical for every compiler.
+The choice between the two columns is made in CMake with `CMAKE_CXX_COMPILER_FRONTEND_VARIANT` (`CMAKE_C_COMPILER_FRONTEND_VARIANT` in a package with only C sources), so the generated file is identical for every compiler.
 
 ## Example
 

@@ -53,7 +53,9 @@ TEST_CASE("a header-only library is INTERFACE only") {
   CHECK_FALSE(contains(text, "PRIVATE \"${MUD_PROJECT_DIR}/src\""));
   CHECK_FALSE(contains(text, "PUBLIC"));
   CHECK_FALSE(contains(text, "WHOLE_ARCHIVE"));
-  CHECK(contains(text, "target_compile_options(hdr INTERFACE ${_mud_warnings})\n"));
+  // [build] settings are private to the package: none of them go on the library itself.
+  CHECK_FALSE(contains(text, "target_compile_options(hdr"));
+  CHECK_FALSE(contains(text, "target_compile_definitions(hdr"));
   CHECK(contains(text, "set(MUD_BINS \"\")\n"));
 }
 
