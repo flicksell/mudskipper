@@ -1,6 +1,7 @@
 // Compiler detection. See docs/contracts/toolchain.md, "Compiler detection".
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -105,8 +106,8 @@ Result<MacosSdk> detect_macos_sdk() {
   return MacosSdk{std::move(resolved), std::move(*version)};
 }
 
-// Runs the compiler to learn what it is.
-Result<Compiler> identify(const fs::path& cxx, const fs::path& sysroot) {
+// Runs the C++ compiler in the clean build environment to learn what it is.
+Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot) {
   Command probe;
   probe.program = cxx;
   // Every predefined macro, plus those of a standard library header: the library says which
@@ -115,6 +116,7 @@ Result<Compiler> identify(const fs::path& cxx, const fs::path& sysroot) {
   // -include looks in the working directory first. The compiler's own folder is the one place
   // where a file of that name is no less trusted than the compiler.
   probe.cwd = cxx.parent_path();
+  probe.base_env = build_environment();
   if (!sysroot.empty()) {
     // Apple's compilers find the standard library only inside an SDK. CMake passes them one
     // when it builds; a compiler run directly has to be told.
@@ -137,11 +139,36 @@ Result<Compiler> identify(const fs::path& cxx, const fs::path& sysroot) {
   return compiler;
 }
 
-} // namespace
+// Runs the C compiler in the clean build environment to learn what it is.
+Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& sysroot) {
+  Command probe;
+  probe.program = cc;
+  probe.args = {"-x", "c", "-dM", "-E", "-"};
+  probe.cwd = cc.parent_path();
+  probe.base_env = build_environment();
+  if (!sysroot.empty()) {
+    probe.env["SDKROOT"] = sysroot.string();
+  }
+  auto printed = capture(probe);
+  if (!printed) {
+    return std::unexpected(printed.error());
+  }
+  const std::string failure = "cannot identify the compiler " + cc.string() + ": ";
+  if (printed->exit_code != 0) {
+    const std::string reason = first_line(printed->err);
+    return fail(failure +
+                (reason.empty() ? "exit code " + std::to_string(printed->exit_code) : reason));
+  }
+  auto info = internal::parse_c_compiler_macros(printed->out);
+  if (!info) {
+    return fail(failure + info.error().message);
+  }
+  return info;
+}
 
-Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
-  // Lines of "#define NAME VALUE". A macro with parameters keeps them in its name here, so it
-  // matches none of the names asked for below.
+// Lines of "#define NAME VALUE". A macro with parameters keeps them in its name here, so it
+// matches none of the names asked for below.
+std::map<std::string_view, std::string_view> parse_defines(std::string_view macros) {
   std::map<std::string_view, std::string_view> defined;
   while (!macros.empty()) {
     std::string_view line = macros.substr(0, macros.find('\n'));
@@ -158,7 +185,11 @@ Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
     defined.emplace(line.substr(0, space),
                     space == std::string_view::npos ? "" : line.substr(space + 1));
   }
+  return defined;
+}
 
+Result<internal::CCompilerInfo>
+parse_identity(const std::map<std::string_view, std::string_view>& defined) {
   // "21.0.0" from three macros that each hold one number.
   const auto version = [&](std::string_view major, std::string_view minor,
                            std::string_view patch) {
@@ -174,22 +205,41 @@ Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
     return text;
   };
 
-  Compiler compiler;
+  internal::CCompilerInfo info;
   // The probe is a GCC-style command line, so whatever answered it has that front end.
-  compiler.frontend = "gnu";
+  info.frontend = "gnu";
   if (defined.contains("__clang__")) {
     // Clang also defines __GNUC__, so it is asked about first.
-    compiler.id = defined.contains("__apple_build_version__") ? "AppleClang" : "Clang";
-    compiler.version = version("__clang_major__", "__clang_minor__", "__clang_patchlevel__");
+    info.id = defined.contains("__apple_build_version__") ? "AppleClang" : "Clang";
+    info.version = version("__clang_major__", "__clang_minor__", "__clang_patchlevel__");
   } else if (defined.contains("__GNUC__")) {
-    compiler.id = "GNU";
-    compiler.version = version("__GNUC__", "__GNUC_MINOR__", "__GNUC_PATCHLEVEL__");
+    info.id = "GNU";
+    info.version = version("__GNUC__", "__GNUC_MINOR__", "__GNUC_PATCHLEVEL__");
   } else {
     return fail("it is neither Clang nor GCC");
   }
-  if (compiler.version.empty()) {
+  if (info.version.empty()) {
     return fail("it does not report its version");
   }
+  return info;
+}
+
+} // namespace
+
+Result<internal::CCompilerInfo> internal::parse_c_compiler_macros(std::string_view macros) {
+  return parse_identity(parse_defines(macros));
+}
+
+Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
+  const std::map<std::string_view, std::string_view> defined = parse_defines(macros);
+  auto info = parse_identity(defined);
+  if (!info) {
+    return std::unexpected(info.error());
+  }
+  Compiler compiler;
+  compiler.id = std::move(info->id);
+  compiler.version = std::move(info->version);
+  compiler.frontend = std::move(info->frontend);
   if (defined.contains("_LIBCPP_VERSION")) {
     compiler.stdlib = "libc++";
   } else if (defined.contains("__GLIBCXX__")) {
@@ -261,12 +311,19 @@ Result<Compiler> detect_compiler() {
     sysroot = std::move(sdk->sysroot);
     sdk_version = std::move(sdk->version);
   }
-  auto compiler = identify(*cxx, sysroot);
+  auto compiler = identify_cxx(*cxx, sysroot);
   if (!compiler) {
     return std::unexpected(compiler.error());
   }
+  auto c_compiler = identify_c(*cc, sysroot);
+  if (!c_compiler) {
+    return std::unexpected(c_compiler.error());
+  }
   compiler->cxx = *cxx;
   compiler->cc = *cc;
+  compiler->c_id = std::move(c_compiler->id);
+  compiler->c_version = std::move(c_compiler->version);
+  compiler->c_frontend = std::move(c_compiler->frontend);
   compiler->sysroot = std::move(sysroot);
   compiler->sdk_version = std::move(sdk_version);
   return compiler;

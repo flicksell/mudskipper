@@ -29,6 +29,9 @@ struct Compiler {
   std::string stdlib;            // "libc++" | "libstdc++" | "msvc"
   std::filesystem::path sysroot; // macOS: the SDK, symbolic links resolved; empty elsewhere
   std::string sdk_version;       // macOS: e.g. "27.3"; empty elsewhere
+  std::string c_id;              // C compiler: "AppleClang" | "Clang" | "GNU" | "MSVC"
+  std::string c_version;         // C compiler version, e.g. "21.0.0"
+  std::string c_frontend;        // C compiler frontend: "gnu" | "msvc"
 };
 
 struct Tools {

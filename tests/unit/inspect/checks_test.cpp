@@ -149,14 +149,16 @@ TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored 
       CHECK(findings.leaks[0].where == "BAD_DIR");
       CHECK(findings.leaks[0].path == "/usr/local");
 
-      // If /usr/local is explicitly in allowed roots, it is still allowed.
-      Roots with_allowed = roots;
-      with_allowed.allowed = {"/usr/local"};
-      const CacheFindings allowed_findings =
-          mud::check_cache("OK_DIR:PATH=/usr/local\n", with_allowed);
-      CHECK(allowed_findings.leaks.empty());
-      CHECK(allowed_findings.system_paths.empty());
-      CHECK(allowed_findings.tools_used.empty());
+      // Ignored prefixes remain leaks even when a broader or matching allowed root contains them.
+      Roots with_broader_allowed = roots;
+      with_broader_allowed.allowed = {"/usr", "/usr/local"};
+      const CacheFindings broader_findings =
+          mud::check_cache("BAD_ALLOWED:PATH=/usr/local\n", with_broader_allowed);
+      CHECK(broader_findings.system_paths.empty());
+      CHECK(broader_findings.tools_used.empty());
+      REQUIRE(broader_findings.leaks.size() == 1);
+      CHECK(broader_findings.leaks[0].where == "BAD_ALLOWED");
+      CHECK(broader_findings.leaks[0].path == "/usr/local");
       // A symlink inside a platform root that resolves to /usr/local is still rejected.
       test::TempDir temp;
       const fs::path fake_plat = temp.path / "plat";
@@ -193,22 +195,111 @@ TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored 
   }
 }
 
+TEST_CASE("check_cache treats framework binaries and non-numeric .so versions as libraries") {
+  test::TempDir temp;
+  const fs::path platform = temp.path / "sdk";
+  const fs::path outside = temp.path / "outside";
+
+  const fs::path leaked_fw_bin =
+      make_executable(outside / "Evil.framework/Versions/A/Evil", "macho");
+  const fs::path leaked_fw_link = outside / "bin/evil_link";
+  fs::create_directories(outside / "bin");
+  fs::create_symlink(leaked_fw_bin, leaked_fw_link);
+
+  const fs::path platform_fw_bin =
+      make_executable(platform / "System/Library/Frameworks/Core.framework/Versions/A/Core",
+                      "macho");
+
+  const fs::path leaked_zlib_ng =
+      make_executable(outside / "lib/libz.so.1.3.1.zlib-ng", "elf");
+  const fs::path leaked_so_alpha = make_executable(outside / "lib/libfoo.so.1a", "elf");
+  const fs::path platform_so_alpha =
+      make_executable(platform / "usr/lib/libbar.so.2beta", "elf");
+
+  Roots roots;
+  roots.platform = {platform};
+
+  std::string cache;
+  cache += "EVIL_FW:FILEPATH=" + leaked_fw_bin.string() + "\n";
+  cache += "EVIL_FW_LINK:FILEPATH=" + leaked_fw_link.string() + "\n";
+  cache += "SYS_FW:FILEPATH=" + platform_fw_bin.string() + "\n";
+  cache += "ZLIB_NG:FILEPATH=" + leaked_zlib_ng.string() + "\n";
+  cache += "SO_ALPHA:FILEPATH=" + leaked_so_alpha.string() + "\n";
+  cache += "SYS_SO_ALPHA:FILEPATH=" + platform_so_alpha.string() + "\n";
+
+  const CacheFindings findings = mud::check_cache(cache, roots);
+  CHECK(findings.tools_used.empty());
+
+  REQUIRE(findings.system_paths.size() == 2);
+  CHECK(findings.system_paths[0] == PathNote{"SYS_FW", platform_fw_bin.string()});
+  CHECK(findings.system_paths[1] == PathNote{"SYS_SO_ALPHA", platform_so_alpha.string()});
+
+  REQUIRE(findings.leaks.size() == 4);
+  CHECK(findings.leaks[0].where == "EVIL_FW");
+  CHECK(findings.leaks[0].path == leaked_fw_bin);
+  CHECK(findings.leaks[1].where == "EVIL_FW_LINK");
+  CHECK(findings.leaks[1].path == leaked_fw_link);
+  CHECK(findings.leaks[2].where == "ZLIB_NG");
+  CHECK(findings.leaks[2].path == leaked_zlib_ng);
+  CHECK(findings.leaks[3].where == "SO_ALPHA");
+  CHECK(findings.leaks[3].path == leaked_so_alpha);
+}
+
+TEST_CASE("check_headers rejects ignored prefixes even under broader allowed roots") {
+  Roots roots;
+  roots.allowed = {
+      "/",
+      "/usr",
+      "/usr/local",
+      "/opt",
+      "/opt/homebrew",
+      "/opt/local",
+      "/home/linuxbrew/.linuxbrew",
+      "/opt/homebrew/bin/mud-no-such-ninja",
+      "/usr/local/mud-no-such-store",
+  };
+  roots.platform = {"/usr"};
+
+  const std::string deps =
+      "obj.o: #deps 7, deps mtime 1 (VALID)\n"
+      "    /usr/local/include/mud-no-such.h\n"
+      "    /opt/homebrew/include/mud-no-such.h\n"
+      "    /opt/local/include/mud-no-such.h\n"
+      "    /home/linuxbrew/.linuxbrew/include/mud-no-such.h\n"
+      "    /opt/homebrew/bin/mud-no-such-ninja\n"
+      "    /usr/local/mud-no-such-store/include/ok.h\n"
+      "    /usr/include/mud-no-such-sys.h\n";
+
+  const std::vector<Leak> leaks = mud::check_headers(deps, "/mud-no-such/build", roots);
+  REQUIRE(leaks.size() == 4);
+  CHECK(leaks[0].path == "/usr/local/include/mud-no-such.h");
+  CHECK(leaks[1].path == "/opt/homebrew/include/mud-no-such.h");
+  CHECK(leaks[2].path == "/opt/local/include/mud-no-such.h");
+  CHECK(leaks[3].path == "/home/linuxbrew/.linuxbrew/include/mud-no-such.h");
+}
+
 TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes") {
   test::TempDir temp;
   const fs::path allowed = temp.path / "store";
+  const fs::path src_dir = temp.path / "src";
+  const fs::path build_dir = temp.path / "build";
   const fs::path outside = temp.path / "outside";
   test::put(allowed / "inc/ok.h", "");
+  fs::create_directories(src_dir);
+  fs::create_directories(build_dir);
   fs::create_directories(outside);
   const fs::path link_to_allowed = outside / "sym.h";
   fs::create_symlink(allowed / "inc/ok.h", link_to_allowed);
 
   Roots roots;
-  roots.allowed = {allowed};
+  roots.allowed = {allowed, src_dir, build_dir};
   roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
 
   const std::string deps =
-      "CMakeFiles/mylib.dir/src/a.cpp.o: #deps 12, deps mtime 1700000000 (VALID)\n"
+      "CMakeFiles/mylib.dir/src/a.cpp.o: #deps 14, deps mtime 1700000000 (VALID)\n"
       "    ../src/a.cpp\n"
+      "    generated/config.h\n"
+      "    ../outside/relative_leak.h\n"
       "    " + (allowed / "inc/ok.h").string() + "\n"
       "    " + link_to_allowed.string() + "\n"
       "    /usr/include/stdio.h\n"
@@ -221,28 +312,33 @@ TEST_CASE("check_headers validates ninja -t deps output against roots and ignore
       "    /opt/local/include/macports.h\n"
       "    /home/linuxbrew/.linuxbrew/include/brew.h\n"
       "\n"
-      "CMakeFiles/mylib.dir/src/b.cpp.o: #deps 3, deps mtime 1700000001 (VALID)\r\n"
+      "CMakeFiles/mylib.dir/src/b.cpp.o: #deps 4, deps mtime 1700000001 (VALID)\r\n"
       "    /opt/homebrew/include/png.h\r\n"
       "    /usr2/include/not_usr.h\r\n"
+      "    ../../../../../../../../somewhere/include/escaped.h\r\n"
       "\n"
       "CMakeFiles/mylib.dir/src/c.cpp.o: deps not found\n";
 
-  const std::vector<Leak> leaks = mud::check_headers(deps, roots);
+  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots);
 
-  REQUIRE(leaks.size() == 6);
+  REQUIRE(leaks.size() == 8);
   CHECK(leaks[0].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
-  CHECK(leaks[0].path == "/usr/local/include/leaked_local.h");
+  CHECK(leaks[0].path == outside / "relative_leak.h");
   CHECK(leaks[1].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
-  CHECK(leaks[1].path == "/usr/include/../local/include/traversal.h");
-  // Deduplicated across a.cpp.o and b.cpp.o, reporting the first object file.
+  CHECK(leaks[1].path == "/usr/local/include/leaked_local.h");
   CHECK(leaks[2].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
-  CHECK(leaks[2].path == "/opt/homebrew/include/png.h");
+  CHECK(leaks[2].path == "/usr/include/../local/include/traversal.h");
+  // Deduplicated across a.cpp.o and b.cpp.o, reporting the first object file.
   CHECK(leaks[3].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
-  CHECK(leaks[3].path == "/opt/local/include/macports.h");
+  CHECK(leaks[3].path == "/opt/homebrew/include/png.h");
   CHECK(leaks[4].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
-  CHECK(leaks[4].path == "/home/linuxbrew/.linuxbrew/include/brew.h");
-  CHECK(leaks[5].where == "CMakeFiles/mylib.dir/src/b.cpp.o");
-  CHECK(leaks[5].path == "/usr2/include/not_usr.h");
+  CHECK(leaks[4].path == "/opt/local/include/macports.h");
+  CHECK(leaks[5].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[5].path == "/home/linuxbrew/.linuxbrew/include/brew.h");
+  CHECK(leaks[6].where == "CMakeFiles/mylib.dir/src/b.cpp.o");
+  CHECK(leaks[6].path == "/usr2/include/not_usr.h");
+  CHECK(leaks[7].where == "CMakeFiles/mylib.dir/src/b.cpp.o");
+  CHECK(leaks[7].path == "/somewhere/include/escaped.h");
 }
 
 TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives") {

@@ -146,10 +146,39 @@ public:
       return false;
     };
 
+    bool matched_ignored = false;
+    bool allowed_under_ignored = true;
+    for (const fs::path* candidate : {&normalized, &resolved}) {
+      for (const fs::path& ignored : ignored_) {
+        if (!is_within(*candidate, ignored)) {
+          continue;
+        }
+        matched_ignored = true;
+        bool covered_by_specific_allowed = false;
+        for (const fs::path& allowed : allowed_) {
+          if (is_within(*candidate, allowed) && is_within(allowed, ignored) && allowed != ignored) {
+            covered_by_specific_allowed = true;
+            break;
+          }
+        }
+        if (!covered_by_specific_allowed) {
+          allowed_under_ignored = false;
+          break;
+        }
+      }
+      if (!allowed_under_ignored) {
+        break;
+      }
+    }
+
     RootKind result = RootKind::outside;
-    if (matches_any(allowed_)) {
+    if (matched_ignored) {
+      if (allowed_under_ignored) {
+        result = RootKind::allowed;
+      }
+    } else if (matches_any(allowed_)) {
       result = RootKind::allowed;
-    } else if (!matches_any(ignored_) && matches_any(platform_)) {
+    } else if (matches_any(platform_)) {
       result = RootKind::platform;
     }
     cache_.emplace(key, result);
@@ -175,9 +204,31 @@ bool is_all_digits(std::string_view text) {
   return true;
 }
 
-// Library suffixes: .a, .so, .dylib, .tbd, .lib, .dll, ignoring trailing numeric version suffixes.
-bool is_library_filename(const fs::path& path) {
+bool is_framework_dirname(std::string_view dirname) {
+  const std::string lower = ascii_lower(dirname);
+  return lower.size() > 10 && lower.ends_with(".framework");
+}
+
+bool has_framework_component(const fs::path& path) {
+  for (const fs::path& part : path.parent_path()) {
+    if (is_framework_dirname(part.string())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Library paths: files inside a `*.framework/` bundle, filenames containing `.so.` (including
+// non-numeric version suffixes), or filenames ending in .a, .so, .dylib, .tbd, .lib, .dll
+// (ignoring trailing numeric version suffixes).
+bool is_library_path(const fs::path& path) {
+  if (has_framework_component(path)) {
+    return true;
+  }
   std::string name = ascii_lower(path.filename().string());
+  if (name.find(".so.") != std::string::npos) {
+    return true;
+  }
   while (true) {
     const std::size_t dot = name.rfind('.');
     if (dot == std::string::npos || !is_all_digits(std::string_view(name).substr(dot + 1))) {
@@ -215,11 +266,11 @@ bool is_tool_executable(const fs::path& path) {
   if (!is_executable_regular_file(path)) {
     return false;
   }
-  if (is_library_filename(path)) {
+  if (is_library_path(path)) {
     return false;
   }
   const fs::path resolved = resolve_path(path);
-  if (resolved != path && is_library_filename(resolved)) {
+  if (resolved != path && is_library_path(resolved)) {
     return false;
   }
   return true;
@@ -414,11 +465,6 @@ bool is_shared_library_filename(std::string_view filename) {
   return false;
 }
 
-bool is_framework_dirname(std::string_view dirname) {
-  const std::string lower = ascii_lower(dirname);
-  return lower.size() > 10 && lower.ends_with(".framework");
-}
-
 Result<fs::path> require_existing_dir(const fs::path& prefix) {
   std::error_code error;
   if (!fs::exists(prefix, error) || error) {
@@ -509,7 +555,8 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
   return findings;
 }
 
-std::vector<Leak> check_headers(std::string_view ninja_deps_text, const Roots& roots) {
+std::vector<Leak> check_headers(std::string_view ninja_deps_text,
+                                const std::filesystem::path& build_dir, const Roots& roots) {
   std::vector<Leak> leaks;
   const RootMatcher matcher(roots);
   std::unordered_set<std::string> seen_headers;
@@ -533,15 +580,24 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text, const Roots& r
         continue;
       }
       const std::string_view dep = line.substr(start);
-      const fs::path path(dep);
-      if (!path.is_absolute()) {
-        continue;
+      const fs::path raw_path(dep);
+      fs::path full_path;
+      fs::path reported_path;
+      if (raw_path.is_absolute()) {
+        full_path = raw_path;
+        reported_path = raw_path;
+      } else {
+        if (build_dir.empty()) {
+          continue;
+        }
+        full_path = build_dir / raw_path;
+        reported_path = normalize_path(full_path);
       }
-      const RootKind kind = matcher.classify(path);
+      const RootKind kind = matcher.classify(full_path);
       if (kind == RootKind::outside) {
-        const std::string norm_key = normalize_path(path).generic_string();
+        const std::string norm_key = normalize_path(full_path).generic_string();
         if (seen_headers.insert(norm_key).second) {
-          leaks.push_back(Leak{current_object, path});
+          leaks.push_back(Leak{current_object, std::move(reported_path)});
         }
       }
       continue;

@@ -30,7 +30,10 @@ Profile macos_profile() {
                       "gnu",
                       "libc++",
                       "/Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk",
-                      "27.3"};
+                      "27.3",
+                      "AppleClang",
+                      "21.0.0",
+                      "gnu"};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.macos_deployment_target = "27.0";
@@ -43,7 +46,8 @@ Profile linux_profile() {
   Profile profile;
   profile.os = Os::linux_os;
   profile.arch = Arch::x86_64;
-  profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++", {}, {}};
+  profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++", {}, {},
+                      "GNU",          "13.2.0",       "gnu"};
   profile.cpp = 20;
   profile.build_type = "Release";
   profile.cmake_version = "4.5.1";
@@ -55,7 +59,7 @@ Profile windows_profile() {
   profile.os = Os::windows;
   profile.arch = Arch::x86_64;
   profile.compiler = {"C:/VS/cl.exe", "C:/VS/cl.exe", "MSVC", "19.44.35207", "msvc", "msvc", {},
-                      {}};
+                      {},             "MSVC",         "19.44.35207", "msvc"};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.msvc_runtime = "MDd";
@@ -106,8 +110,9 @@ TEST_CASE("make_profile follows the build-type table") {
 }
 
 TEST_CASE("make_profile describes this machine") {
-  const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1",
-                               "gnu",     "libstdc++", "/sdk/MacOSX27.3.sdk", "27.3"};
+  const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1", "gnu",
+                               "libstdc++", "/sdk/MacOSX27.3.sdk", "27.3", "Clang", "17.0.1",
+                               "gnu"};
   const mud::Tools tools{"/bin/cmake", "/bin/ninja", "4.5.1", "/usr/bin/python3"};
   const Profile profile = mud::make_profile(compiler, tools, ProfileName::dev, 20, false);
 
@@ -143,20 +148,26 @@ TEST_CASE("make_profile describes this machine") {
 
 TEST_CASE("profile_json is canonical: sorted keys, no whitespace, absent fields omitted") {
   CHECK(mud::profile_json(macos_profile()) ==
-        R"({"arch":"arm64","build_type":"Debug","cmake":"4.5.1",)"
+        R"({"arch":"arm64","build_type":"Debug",)"
+        R"("c_compiler":{"frontend":"gnu","id":"AppleClang","version":"21.0.0"},)"
+        R"("cmake":"4.5.1",)"
         R"("compiler":{"frontend":"gnu","id":"AppleClang","version":"21.0.0"},)"
         R"("cpp":23,"libstdcxx_debug":false,"link":"static",)"
         R"("macos_deployment_target":"27.0","macos_sdk":"27.3","os":"macos",)"
         R"("sanitizers":[],"stdlib":"libc++"})");
 
   CHECK(mud::profile_json(linux_profile()) ==
-        R"({"arch":"x86_64","build_type":"Release","cmake":"4.5.1",)"
+        R"({"arch":"x86_64","build_type":"Release",)"
+        R"("c_compiler":{"frontend":"gnu","id":"GNU","version":"13.2.0"},)"
+        R"("cmake":"4.5.1",)"
         R"("compiler":{"frontend":"gnu","id":"GNU","version":"13.2.0"},)"
         R"("cpp":20,"libstdcxx_debug":false,"link":"static",)"
         R"("os":"linux","sanitizers":[],"stdlib":"libstdc++"})");
 
   CHECK(mud::profile_json(windows_profile()) ==
-        R"({"arch":"x86_64","build_type":"Debug","cmake":"4.5.1",)"
+        R"({"arch":"x86_64","build_type":"Debug",)"
+        R"("c_compiler":{"frontend":"msvc","id":"MSVC","version":"19.44.35207"},)"
+        R"("cmake":"4.5.1",)"
         R"("compiler":{"frontend":"msvc","id":"MSVC","version":"19.44.35207"},)"
         R"("cpp":23,"libstdcxx_debug":false,"link":"static","msvc_runtime":"MDd",)"
         R"("os":"windows","sanitizers":[],"stdlib":"msvc","windows_sdk":"10.0.26100.0"})");
@@ -183,7 +194,7 @@ TEST_CASE("profile_key is the SHA-256 of the JSON and is stable") {
   CHECK(mud::profile_key(profile) == mud::profile_key(macos_profile()));
   // Fixed for all time: store entries are found by this value.
   CHECK(mud::profile_key(profile) ==
-        "864087d27a7abd480970da409238068c1006c4a8a5f66f888707c04dc977cb83");
+        "eb6d8a47b1f698eb5e3766562ab412ae7c77da141b71b5fdc56cfa5eb34db1a3");
 }
 
 TEST_CASE("profile_key changes when any field of the profile changes") {
@@ -193,6 +204,9 @@ TEST_CASE("profile_key changes when any field of the profile changes") {
       [](Profile& p) { p.compiler.id = "Clang"; },
       [](Profile& p) { p.compiler.version = "21.0.1"; },
       [](Profile& p) { p.compiler.frontend = "msvc"; },
+      [](Profile& p) { p.compiler.c_id = "GNU"; },
+      [](Profile& p) { p.compiler.c_version = "21.0.1"; },
+      [](Profile& p) { p.compiler.c_frontend = "msvc"; },
       [](Profile& p) { p.compiler.stdlib = "libstdc++"; },
       [](Profile& p) { p.cpp = 20; },
       [](Profile& p) { p.build_type = "RelWithDebInfo"; },

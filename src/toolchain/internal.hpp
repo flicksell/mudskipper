@@ -37,9 +37,18 @@ Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& nin
 // First executable `python3` in `path_list` (`:`-separated folders), or empty.
 std::filesystem::path find_python(std::string_view path_list);
 
+struct CCompilerInfo {
+  std::string id;
+  std::string version;
+  std::string frontend;
+};
+
 // Reads `id`, `version`, `frontend` and `stdlib` out of what
-// `<compiler> -x c++ -dM -E -include cstddef -` prints. The paths are left empty.
+// `<compiler> -x c++ -dM -E -include cstddef -` prints. The paths and C fields are left empty.
 Result<Compiler> parse_compiler_macros(std::string_view macros);
+
+// Reads `id`, `version` and `frontend` out of what `<compiler> -x c -dM -E -` prints.
+Result<CCompilerInfo> parse_c_compiler_macros(std::string_view macros);
 
 // The command that installs a compiler. `os_release` is the text of /etc/os-release and is
 // looked at only for Linux.
