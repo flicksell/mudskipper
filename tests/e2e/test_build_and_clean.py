@@ -38,9 +38,10 @@ class BuildAndCleanTest(MudTestCase):
         clean_res = self.mud("clean", cwd=proj)
         self.assertOk(clean_res)
         self.assertStatusLine(clean_res, "Removing")
-        self.assertFalse((proj / ".mud").exists())
+        self.assertTrue((proj / ".mud").is_dir())
+        self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
         self.assertFalse((proj / "compile_commands.json").exists())
-        self.assertEqual(self.project_entries(proj, ignore_mud=False), before)
+        self.assertEqual(self.project_entries(proj, ignore_mud=False), before | {".mud", ".mud/lock"})
 
         # Building again after clean works.
         self.assertOk(self.mud("build", cwd=proj))

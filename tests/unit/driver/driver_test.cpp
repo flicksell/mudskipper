@@ -3,7 +3,9 @@
 // builds are the business of the end-to-end tests. The compiler is the machine's own.
 #include "doctest/doctest.h"
 
+#include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <sstream>
@@ -12,6 +14,10 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "../util/test_support.hpp"
@@ -19,6 +25,7 @@
 #include "gen/gen.hpp"
 #include "intercept/intercept.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/filelock.hpp"
 #include "util/log.hpp"
 
 namespace fs = std::filesystem;
@@ -714,21 +721,118 @@ TEST_CASE("test with a name, in a package with no tests, is refused") {
   CHECK(contains(code.error().help, "no tests"));
 }
 
-TEST_CASE("clean deletes .mud/ and the root compile_commands.json, and nothing else") {
+TEST_CASE("clean removes everything inside .mud/ except lock, and compile_commands.json") {
   Fixture f;
   REQUIRE(mud::build(f.options()).has_value());
   REQUIRE(fs::is_directory(f.root / ".mud"));
+  REQUIRE(fs::is_regular_file(f.root / ".mud/lock"));
   REQUIRE(fs::is_regular_file(f.root / "compile_commands.json"));
+
+  struct stat before {};
+  REQUIRE(stat((f.root / ".mud/lock").c_str(), &before) == 0);
 
   mud::Result<void> cleaned = mud::fail("not run");
   const auto [out, err] = output_of([&] { cleaned = mud::clean(f.root); });
   REQUIRE(cleaned.has_value());
   CHECK(out == "");
-  CHECK(err == "    Removing .mud\n    Removing compile_commands.json\n");
-  CHECK(test::names_in(f.root) == std::vector<std::string>{"mud.toml", "src"});
+  CHECK(err == "    Removing .mud/build\n"
+               "    Removing .mud/gen\n"
+               "    Removing .mud/hook\n"
+               "    Removing .mud/state.json\n"
+               "    Removing .mud/toolchain\n"
+               "    Removing compile_commands.json\n");
+  CHECK(test::names_in(f.root) == std::vector<std::string>{".mud", "mud.toml", "src"});
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
 
-  // With nothing to delete it succeeds, and says nothing.
+  // The lock file was never unlinked or recreated.
+  struct stat after {};
+  REQUIRE(stat((f.root / ".mud/lock").c_str(), &after) == 0);
+  CHECK(after.st_dev == before.st_dev);
+  CHECK(after.st_ino == before.st_ino);
+
+  // With nothing left to delete it succeeds, says nothing, and leaves the lock file intact.
   const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
   CHECK(cleaned.has_value());
   CHECK(err2 == "");
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
+
+  // Cleaning a project that has never been built creates nothing.
+  Fixture fresh;
+  const auto [out3, err3] = output_of([&] { cleaned = mud::clean(fresh.root); });
+  CHECK(cleaned.has_value());
+  CHECK(out3 == "");
+  CHECK(err3 == "");
+  CHECK(test::names_in(fresh.root) == std::vector<std::string>{"mud.toml", "src"});
+}
+
+TEST_CASE("build, run and test wait for the project lock before reading mud.toml") {
+  const auto check_waits = [](const std::string& command) {
+    Fixture f;
+    f.manifest("[build]\ndefines = [\"STAGE=1\"]\n");
+    if (command == "test") {
+      test::put(f.root / "tests/check.cpp", "int main() {}\n");
+    }
+    REQUIRE(mud::build(f.options()).has_value());
+    f.calls();
+
+    auto lock = mud::lock_file(f.root / ".mud/lock");
+    REQUIRE(lock.has_value());
+
+    int err_pipe[2] = {-1, -1};
+    REQUIRE(pipe(err_pipe) == 0);
+    std::fflush(nullptr);
+    const pid_t child = fork();
+    REQUIRE(child >= 0);
+    if (child == 0) {
+      close(err_pipe[0]);
+      dup2(err_pipe[1], STDERR_FILENO);
+      close(err_pipe[1]);
+      const int nowhere = open("/dev/null", O_WRONLY);
+      if (nowhere >= 0) {
+        dup2(nowhere, STDOUT_FILENO);
+        close(nowhere);
+      }
+      if (command == "build") {
+        _exit(mud::build(f.options()).has_value() ? 0 : 1);
+      } else if (command == "run") {
+        auto code = mud::run(f.options(), "", {}, f.root);
+        _exit(code && *code == 7 ? 0 : 1);
+      } else {
+        auto code = mud::test(f.options(), {});
+        _exit(code && *code == 0 ? 0 : 1);
+      }
+    }
+    close(err_pipe[1]);
+
+    // Wait until the child prints the Waiting status line (it is now blocked on .mud/lock).
+    std::string child_err;
+    char buf[256];
+    while (!contains(child_err, "Waiting")) {
+      pollfd pfd = {err_pipe[0], POLLIN, 0};
+      REQUIRE(poll(&pfd, 1, 30000) == 1);
+      const ssize_t n = read(err_pipe[0], buf, sizeof buf);
+      REQUIRE(n > 0);
+      child_err.append(buf, static_cast<std::size_t>(n));
+    }
+
+    // Update mud.toml while still holding the lock, then release it.
+    f.manifest("[build]\ndefines = [\"STAGE=2\"]\n");
+    lock->release();
+
+    // Drain remaining stderr so the child never blocks on a full pipe.
+    while (read(err_pipe[0], buf, sizeof buf) > 0) {
+    }
+    close(err_pipe[0]);
+
+    int status = -1;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+    REQUIRE(WIFEXITED(status));
+    CHECK(WEXITSTATUS(status) == 0);
+    CHECK(contains(test::get(f.root / ".mud/gen/CMakeLists.txt"), "STAGE=2"));
+  };
+
+  SUBCASE("build") { check_waits("build"); }
+  SUBCASE("run") { check_waits("run"); }
+  SUBCASE("test") { check_waits("test"); }
 }

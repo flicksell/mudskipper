@@ -589,13 +589,13 @@ std::string exact_names(const std::set<std::string>& names) {
 } // namespace
 
 Result<BuildResult> build(const BuildOptions& options) {
-  auto package = load(options);
-  if (!package) {
-    return std::unexpected(package.error());
-  }
   auto lock = lock_project(options.project_root);
   if (!lock) {
     return std::unexpected(lock.error());
+  }
+  auto package = load(options);
+  if (!package) {
+    return std::unexpected(package.error());
   }
   auto tools = ensure_tools();
   if (!tools) {
@@ -606,6 +606,10 @@ Result<BuildResult> build(const BuildOptions& options) {
 
 Result<int> run(const BuildOptions& options, const std::string& bin,
                 const std::vector<std::string>& args, const std::filesystem::path& cwd) {
+  auto lock = lock_project(options.project_root);
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
   auto package = load(options);
   if (!package) {
     return std::unexpected(package.error());
@@ -630,10 +634,6 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
                 "its executables: " + names_of(executables), exit_usage);
   }
 
-  auto lock = lock_project(options.project_root);
-  if (!lock) {
-    return std::unexpected(lock.error());
-  }
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
@@ -655,6 +655,10 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
 }
 
 Result<int> test(const BuildOptions& options, const std::vector<std::string>& names) {
+  auto lock = lock_project(options.project_root);
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
   auto package = load(options);
   if (!package) {
     return std::unexpected(package.error());
@@ -670,10 +674,6 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     }
   }
 
-  auto lock = lock_project(options.project_root);
-  if (!lock) {
-    return std::unexpected(lock.error());
-  }
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
@@ -707,26 +707,55 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 }
 
 Result<void> clean(const std::filesystem::path& project_root) {
-  // Taken only when there is something to clean, so that cleaning creates nothing.
+  // Taken only when .mud/ exists, so that cleaning an unbuilt project creates nothing.
+  // The lock file itself is never deleted (store.md, "Locks"), so .mud/ and .mud/lock remain.
+  const fs::path mud_dir = project_root / names::project_dir;
   FileLock lock;
-  std::error_code exists_error;
-  if (fs::is_directory(project_root / names::project_dir, exists_error)) {
+  std::error_code status_error;
+  const fs::file_status mud_status = fs::symlink_status(mud_dir, status_error);
+  if (fs::is_directory(mud_status)) {
     auto locked = lock_project(project_root);
     if (!locked) {
       return std::unexpected(locked.error());
     }
     lock = std::move(*locked);
-  }
-  for (const std::string_view name : {names::project_dir, compile_commands}) {
-    const fs::path path = project_root / name;
-    std::error_code error;
-    if (!fs::exists(fs::symlink_status(path, error))) {
-      continue;
+
+    std::vector<fs::path> entries;
+    std::error_code iter_error;
+    for (fs::directory_iterator it(mud_dir, iter_error), end; !iter_error && it != end;
+         it.increment(iter_error)) {
+      if (it->path().filename() != names::project_lock) {
+        entries.push_back(it->path());
+      }
     }
-    status("Removing", name);
-    fs::remove_all(path, error);
-    if (error) {
-      return fail("cannot remove " + path.string() + ": " + error.message());
+    if (iter_error) {
+      return fail("cannot read " + mud_dir.string() + ": " + iter_error.message());
+    }
+    std::sort(entries.begin(), entries.end());
+    for (const fs::path& entry : entries) {
+      status("Removing", std::string(names::project_dir) + "/" + entry.filename().string());
+      std::error_code remove_error;
+      fs::remove_all(entry, remove_error);
+      if (remove_error) {
+        return fail("cannot remove " + entry.string() + ": " + remove_error.message());
+      }
+    }
+  } else if (fs::exists(mud_status)) {
+    status("Removing", names::project_dir);
+    std::error_code remove_error;
+    fs::remove_all(mud_dir, remove_error);
+    if (remove_error) {
+      return fail("cannot remove " + mud_dir.string() + ": " + remove_error.message());
+    }
+  }
+
+  const fs::path cc_path = project_root / compile_commands;
+  std::error_code cc_error;
+  if (fs::exists(fs::symlink_status(cc_path, cc_error))) {
+    status("Removing", compile_commands);
+    fs::remove_all(cc_path, cc_error);
+    if (cc_error) {
+      return fail("cannot remove " + cc_path.string() + ": " + cc_error.message());
     }
   }
   return {};
