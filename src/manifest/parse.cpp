@@ -62,12 +62,33 @@ bool is_reserved_option(std::string_view name) {
   return false;
 }
 
-bool valid_vendor_name(std::string_view name) {
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$
+bool valid_cmake_package_name(std::string_view name) {
   const auto allowed = [](char c) {
     return is_alnum(c) || c == '_' || c == '.' || c == '+' || c == '-';
   };
-  return !name.empty() && all_of(name, allowed);
+  return !name.empty() && (is_alnum(name[0]) || name[0] == '_') && all_of(name, allowed);
 }
+
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$
+bool valid_cmake_target_name(std::string_view name) {
+  if (name.empty()) {
+    return false;
+  }
+  for (;;) {
+    const std::size_t sep = name.find("::");
+    const std::string_view part = name.substr(0, sep);
+    if (!valid_cmake_package_name(part)) {
+      return false;
+    }
+    if (sep == std::string_view::npos) {
+      return true;
+    }
+    name.remove_prefix(sep + 2);
+  }
+}
+
+bool valid_vendor_name(std::string_view name) { return valid_cmake_package_name(name); }
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
@@ -750,6 +771,11 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                spec.name_of("targets") +
                    " contains `$<`, which CMake would read as a generator expression: " +
                    ticked(one_line(item)));
+    } else if (!valid_cmake_target_name(item)) {
+      ctx.fail(where,
+               spec.name_of("targets") + " has an invalid target name: " + ticked(one_line(item)),
+               "a target name starts with a letter, digit or `_` and continues with letters, "
+               "digits, `_`, `.`, `+`, `-` or `::`");
     }
   });
   if (targets) dep.settings.targets = *targets;
@@ -776,7 +802,15 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   }
 
   const auto find = spec.strings("find", [&](const Region& where, std::string& item) {
-    if (item.empty()) ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
+    if (item.empty()) {
+      ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
+    } else if (!valid_cmake_package_name(item)) {
+      ctx.fail(where,
+               spec.name_of("find") + " has an invalid CMake package name: " +
+                   ticked(one_line(item)),
+               "a CMake package name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
   });
   if (find) dep.settings.find = *find;
 
@@ -786,9 +820,24 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
           ctx.fail(where, spec.name_of("module-only") + " must not contain an empty name");
           return;
         }
-        const bool in_find = std::find(dep.settings.find.begin(), dep.settings.find.end(), item) !=
-                             dep.settings.find.end();
-        if (item != dep.name && !in_find) {
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where,
+                   spec.name_of("module-only") + " has an invalid CMake package name: " +
+                       ticked(one_line(item)),
+                   "a CMake package name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
+          return;
+        }
+        // An entry with no source of its own and no `find` overrides an index entry whose
+        // `find` list is merged later; membership is checked after that merge.
+        if (!has_git && !has_url && dep.settings.find.empty()) {
+          return;
+        }
+        const std::string lower = ascii_lower(item);
+        const bool in_find =
+            std::any_of(dep.settings.find.begin(), dep.settings.find.end(),
+                        [&](const std::string& f) { return ascii_lower(f) == lower; });
+        if (lower != ascii_lower(dep.name) && !in_find) {
           ctx.fail(where,
                    spec.name_of("module-only") + " names " + ticked(one_line(item)) +
                        ", which is not " + ticked(dep.name) + " or in `find`",
@@ -799,20 +848,49 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
 
   if (const auto aliases = spec.child("aliases")) {
     for (auto&& [alias_key, alias_val] : aliases->table) {
-      if (alias_key.str().empty()) {
+      const std::string_view alias = alias_key.str();
+      if (alias.empty()) {
         ctx.fail(alias_key.source(), "alias name must not be empty in " + aliases->header);
+        continue;
+      }
+      if (alias.find("$<") != std::string_view::npos) {
+        ctx.fail(alias_key.source(),
+                 aliases->name_of(one_line(alias)) +
+                     " contains `$<`, which CMake would read as a generator expression");
+        continue;
+      }
+      if (!valid_cmake_target_name(alias)) {
+        ctx.fail(alias_key.source(),
+                 "invalid alias name " + ticked(one_line(alias)) + " in " + aliases->header,
+                 "an alias name starts with a letter, digit or `_` and continues with letters, "
+                 "digits, `_`, `.`, `+`, `-` or `::`");
         continue;
       }
       const auto* target_str = alias_val.as_string();
       if (!target_str) {
-        aliases->wrong_type(alias_key.str(), alias_val, "a string");
+        aliases->wrong_type(alias, alias_val, "a string");
         continue;
       }
       if (target_str->get().empty()) {
-        ctx.fail(alias_val.source(), aliases->name_of(alias_key.str()) + " must not be empty");
+        ctx.fail(alias_val.source(), aliases->name_of(alias) + " must not be empty");
         continue;
       }
-      dep.settings.aliases.emplace(alias_key.str(), target_str->get());
+      if (target_str->get().find("$<") != std::string::npos) {
+        ctx.fail(alias_val.source(),
+                 aliases->name_of(alias) +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(target_str->get())));
+        continue;
+      }
+      if (!valid_cmake_target_name(target_str->get())) {
+        ctx.fail(alias_val.source(),
+                 aliases->name_of(alias) + " has an invalid target name: " +
+                     ticked(one_line(target_str->get())),
+                 "a target name starts with a letter, digit or `_` and continues with letters, "
+                 "digits, `_`, `.`, `+`, `-` or `::`");
+        continue;
+      }
+      dep.settings.aliases.emplace(alias, target_str->get());
     }
   }
 
