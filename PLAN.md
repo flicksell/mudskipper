@@ -263,16 +263,9 @@ There is no vcpkg fallback. vcpkg resolves its own dependencies, so mixing its p
 - The `mud` binary itself links statically: musl on Linux, the static runtime on Windows, system libraries only on macOS.
 - CI on Windows, macOS and Linux from milestone 2. Dependency builds take minutes each, so CI time is the main limit on speed, not code writing.
 
-### Prerequisites
-
-Development happens on a Mac, so two things have to exist before milestone 2 or the Windows work stalls:
-
-- **A Windows machine and an x86-64 Linux machine that agents can reach over SSH.** Debugging MSVC failures through CI alone costs ten minutes or more per attempt. With a live machine it costs seconds.
-- **A public repository, or paid CI minutes.** The recipe matrix needs many concurrent runners on all three OSes.
-
 ## Testing
 
-Agents merge without a human reading every diff, so the tests are what decides whether a change is correct. There are four layers:
+The tests are what decides whether a change is correct. There are four layers:
 
 1. **Unit tests** for the manifest, lockfile, resolver and build key, plus golden files for generated CMake.
 2. **Fixture projects**: small projects that each exercise one feature, built and run on the full matrix (GCC, Clang, AppleClang, MSVC, clang-cl).
@@ -280,27 +273,6 @@ Agents merge without a human reading every diff, so the tests are what decides w
 4. **Project corpus**: real open-source CMake projects at pinned commits, built in wrapped mode with no changes. The pass rate is the progress number for wrapped mode.
 
 A change merges only when layers 1 and 2 are green on all five compilers.
-
-## How the work is split
-
-Agents work in parallel on separate worktrees. That only works if the seams are fixed first.
-
-**Step 1, serial, about half a day.** One agent freezes the contracts in `docs/contracts/`. Each contract is frozen just before the milestone that builds on it, so that one milestone's results can shape the next: manifest, generated CMake, toolchain, CLI and testing for M0; store, lockfile and interception for M1; recipes for M3. No workstream starts until its contracts are frozen.
-
-**Step 2, parallel.** One workstream per part, each owning its own directory:
-
-- manifest and lockfile
-- toolchain detection and managed CMake and Ninja
-- project generator
-- build driver (`build`, `run`, `test`, reading targets back from CMake)
-- dependency engine and store
-- dependency interception
-- CLI and error messages
-- test harness, fixtures and CI
-
-**Step 3, parallel and wide.** One agent per recipe and one per corpus project. Each must get its own test green on the matrix before it merges. Failures that point at the core go back to the owning workstream.
-
-One integrator merges into a single integration branch behind the test gate. Contract changes go through the integrator, never through a workstream.
 
 ## Milestones
 
@@ -312,26 +284,6 @@ One integrator merges into a single integration branch behind the test gate. Con
 | M3 | Recipe format replacing the built-in index, a registry outside the binary, a resolver with version ranges, features, recipes for libraries without a CMake build. About 100 recipes, each verified in CI. | **Usable MVP.** A newcomer builds an SDL or networking project by name on all three OSes. |
 | M4 | Hard-library recipes, Meson and autotools drivers, 300 to 500 recipes, remote binary cache, cross-compilation (Emscripten, Android, iOS), generated install and export files so `mud` libraries work for plain CMake users, `fmt` / `lint` / `doc`. | The most-used 300 libraries are green on the matrix. |
 | M5 | Wrapped mode tested against 100+ real projects, error messages, docs, IDE integration, `eject`. | **Mature.** Most projects work without help. |
-
-## Timeline
-
-Assumes agents write all the code, as many run in parallel as the work allows, they test and merge on their own, and the prerequisites above are in place.
-
-| Stage | Milestones | Estimate from start |
-|---|---|---|
-| First version | M0 + M1 | 3 to 5 days |
-| Usable MVP | through M3 | 2 to 3 weeks |
-| M5 exit tests met | through M5 | 2 to 3 months |
-| Mature for strangers | M5 plus real use | 4 to 6 months |
-
-What sets the pace:
-
-- **First version:** mostly code, so parallel agents make it fast. The one part that may need a second design pass is dependency interception.
-- **MVP:** Windows, and proving 100 recipes on five compilers. Writing recipes parallelises fully. What does not is the core bugs they uncover, which land on one workstream at a time.
-- **M5 exit tests:** the hard libraries. A Qt or Boost build takes an hour or more per platform per attempt, so each attempt is slow however many agents there are.
-- **Mature for strangers:** bugs that only real users on real projects find. This is calendar time and more agents do not shorten it.
-
-Without the SSH-reachable Windows and Linux machines, add one to two weeks to the MVP.
 
 ## Still open
 
