@@ -55,10 +55,18 @@ struct DefaultTargets {
   DefaultRule rule = DefaultRule::none;
 };
 
-// The default-target rule. Pure. `name` is the mud package name, `find` its `find` names in
-// the order the settings list them.
+// The default-target rule (rules 2 to 4). Pure. `name` is the mud package name, `find` its `find`
+// names in the order the settings list them.
 DefaultTargets default_targets(std::string_view name, const std::vector<std::string>& find,
                                const std::vector<ExportedPackage>& packages);
+
+// All four rules of "Default targets": returns `configured` when non-empty (an error listing the
+// exported targets if any named target does not exist), otherwise falls back to `default_targets`.
+// Pure.
+Result<std::vector<std::string>> select_targets(std::string_view name,
+                                                const std::vector<std::string>& find,
+                                                const std::vector<ExportedPackage>& packages,
+                                                const std::vector<std::string>& configured);
 
 // ---------------------------------------------------------------------------- leaks
 
@@ -67,8 +75,8 @@ struct Roots {
   // mud's own folders and files (the store, the sources, this build, the toolchain file, the
   // hook) and the compiler's own folders. Anything under one of these is never reported.
   std::vector<std::filesystem::path> allowed;
-  // The platform: the SDK on macOS; /usr, /lib and /lib64 on Linux. Libraries and headers
-  // under one of these are noted, not refused.
+  // The platform: the SDK on macOS; /usr, /lib, /lib32 and /lib64 on Linux. Libraries and
+  // headers under one of these are noted, not refused.
   std::vector<std::filesystem::path> platform;
 };
 

@@ -155,3 +155,88 @@ TEST_CASE("default_targets clause 4 returns none when multiple libraries match n
   CHECK(result.rule == DefaultRule::none);
   CHECK(result.targets.empty());
 }
+
+TEST_CASE("select_targets applies rule 1 over default_targets") {
+  const std::vector<ExportedPackage> pkgs = {
+      pkg("abseil", {lib("absl::strings"), lib("absl::flat_hash_map"),
+                     alias_of("absl::absl", "absl::strings"), exe("absl::tool")}),
+  };
+
+  SUBCASE("returns configured targets in order when every name is exported") {
+    const auto chosen = mud::select_targets("abseil", {}, pkgs,
+                                            {"absl::flat_hash_map", "absl::strings"});
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == std::vector<std::string>{"absl::flat_hash_map", "absl::strings"});
+  }
+
+  SUBCASE("accepts an exported ALIAS target") {
+    const auto chosen = mud::select_targets("abseil", {}, pkgs, {"absl::absl"});
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == std::vector<std::string>{"absl::absl"});
+  }
+
+  SUBCASE("configured targets override rules 2 and 3") {
+    const std::vector<ExportedPackage> single = {pkg("foo", {lib("foo::foo"), lib("foo::alt")})};
+    const auto chosen = mud::select_targets("foo", {"Foo"}, single, {"foo::alt"});
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == std::vector<std::string>{"foo::alt"});
+  }
+
+  SUBCASE("empty configured list falls back to rules 2 to 4") {
+    const auto sole = mud::select_targets("curl", {"CURL"},
+                                          {pkg("CURL", {lib("CURL::libcurl_static")})}, {});
+    REQUIRE(sole.has_value());
+    CHECK(*sole == std::vector<std::string>{"CURL::libcurl_static"});
+
+    const auto named = mud::select_targets("abseil", {"absl"}, pkgs, {});
+    REQUIRE(named.has_value());
+    CHECK(*named == std::vector<std::string>{"absl::absl"});
+
+    const auto none = mud::select_targets("abseil", {}, pkgs, {});
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+  }
+
+  SUBCASE("unknown target fails, names package and target, and lists exported library targets") {
+    const auto err =
+        mud::select_targets("abseil", {}, pkgs, {"absl::strings", "absl::missing"});
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().exit_code == mud::exit_failure);
+    CHECK(err.error().message.find("`abseil`") != std::string::npos);
+    CHECK(err.error().message.find("`absl::missing`") != std::string::npos);
+    CHECK(err.error().message.find("absl::strings") != std::string::npos);
+    CHECK(err.error().message.find("absl::flat_hash_map") != std::string::npos);
+    CHECK(err.error().message.find("absl::tool") == std::string::npos);
+    CHECK(err.error().help.find("targets = [") != std::string::npos);
+  }
+
+  SUBCASE("matching is case-sensitive") {
+    const auto err = mud::select_targets("abseil", {}, pkgs, {"ABSL::STRINGS"});
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().message.find("`ABSL::STRINGS`") != std::string::npos);
+    CHECK(err.error().message.find("absl::strings") != std::string::npos);
+  }
+
+  SUBCASE("caps exported library target list at 20 and appends remaining count") {
+    std::vector<ExportedTarget> many;
+    for (int i = 0; i < 23; ++i) {
+      std::string suffix = (i < 10 ? "0" : "") + std::to_string(i);
+      many.push_back(lib("boost::lib" + suffix));
+    }
+    const auto err =
+        mud::select_targets("boost", {}, {pkg("Boost", std::move(many))}, {"boost::nope"});
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().message.find("boost::lib00") != std::string::npos);
+    CHECK(err.error().message.find("boost::lib19") != std::string::npos);
+    CHECK(err.error().message.find("boost::lib20") == std::string::npos);
+    CHECK(err.error().message.find("and 3 more") != std::string::npos);
+  }
+
+  SUBCASE("reports no library target when only executables or no targets are exported") {
+    const auto err = mud::select_targets("tool", {}, {pkg("Tool", {exe("Tool::cli")})},
+                                         {"Tool::missing"});
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().message.find("no library target") != std::string::npos);
+    CHECK(err.error().help.find("targets = [") != std::string::npos);
+  }
+}
