@@ -1,0 +1,318 @@
+#include "doctest/doctest.h"
+
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "deps/plan.hpp"
+
+using mud::Request;
+using mud::deps::Lookup;
+using mud::deps::PassInput;
+
+namespace {
+
+using Answer = Request::Answer;
+
+mud::NameMap name_map() {
+  mud::NameMap map;
+  map.by_find = {{"zlib", "zlib"}, {"png", "libpng"}, {"libpng", "libpng"}, {"curl", "curl"},
+                 {"fmt", "fmt"},   {"cpr", "cpr"}};
+  map.by_url = {{"github.com/madler/zlib", "zlib"}, {"github.com/curl/curl", "curl"}};
+  return map;
+}
+
+Lookup find(std::string name, bool required, Answer answer = Answer::not_found) {
+  Lookup lookup;
+  lookup.request.kind = Request::Kind::find_package;
+  lookup.request.name = std::move(name);
+  lookup.request.required = required;
+  lookup.request.answer = answer;
+  lookup.request.found = answer == Answer::store || answer == Answer::system;
+  lookup.package = mud::deps::package_for(lookup.request, "", name_map());
+  return lookup;
+}
+
+Lookup fetch(std::string name, std::string url_key) {
+  Lookup lookup;
+  lookup.request.kind = Request::Kind::fetch_content;
+  lookup.request.name = std::move(name);
+  lookup.request.url = url_key.empty() ? "" : "https://" + url_key;
+  lookup.request.required = true;
+  lookup.url_key = std::move(url_key);
+  lookup.package = mud::deps::package_for(lookup.request, lookup.url_key, name_map());
+  return lookup;
+}
+
+PassInput pass(std::string self, std::vector<Lookup> lookups, bool failed = false) {
+  PassInput input;
+  input.self = std::move(self);
+  input.lookups = std::move(lookups);
+  input.configure_failed = failed;
+  return input;
+}
+
+std::vector<std::string> added(const mud::deps::PassDecision& decision) {
+  std::vector<std::string> out;
+  for (const auto& addition : decision.added) {
+    out.push_back(addition.package);
+  }
+  return out;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------- mapping
+
+TEST_CASE("package_for: find_package by name, ignoring case") {
+  Request request;
+  request.name = "PNG";
+  CHECK(mud::deps::package_for(request, "", name_map()) == "libpng");
+  request.name = "Nothing";
+  CHECK_FALSE(mud::deps::package_for(request, "", name_map()));
+}
+
+TEST_CASE("package_for: FetchContent by its URL, by name only when it declares none") {
+  CHECK(fetch("whatever", "github.com/madler/zlib").package == "zlib");
+  // cpr declares zlib-ng under the name `zlib`: the URL decides, and it matches nothing.
+  CHECK_FALSE(fetch("zlib", "github.com/zlib-ng/zlib-ng").package);
+  CHECK(fetch("zlib", "").package == "zlib");
+}
+
+// ---------------------------------------------------------------------------- one pass
+
+TEST_CASE("pass: a required lookup that maps to a package adds it") {
+  const auto decision = mud::deps::decide_pass(pass("libpng", {find("ZLIB", true)}, true));
+  REQUIRE(decision);
+  CHECK(added(*decision) == std::vector<std::string>{"zlib"});
+  CHECK(decision->record[0].decision == "added");
+  CHECK_FALSE(decision->configure_error);
+}
+
+TEST_CASE("pass: an optional lookup is satisfied only by a root name") {
+  PassInput input = pass("cpr", {find("ZLIB", false), find("CURL", false)});
+  input.roots = {"curl"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(added(*decision) == std::vector<std::string>{"curl"});
+  CHECK(decision->optional_not_found == std::vector<std::string>{"ZLIB"});
+  CHECK(decision->record[0].decision == "refused");
+}
+
+TEST_CASE("pass: an optional lookup that maps to nothing is left not found and recorded") {
+  const auto decision = mud::deps::decide_pass(pass("libpng", {find("BZip2", false)}));
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->optional_not_found == std::vector<std::string>{"BZip2"});
+  CHECK_FALSE(decision->configure_error);
+}
+
+TEST_CASE("pass: lookups answered by the hook, of the package itself or of a dependency are "
+          "skipped") {
+  PassInput input = pass("libpng", {find("Threads", true, Answer::system), find("PNG", false),
+                                    find("ZLIB", true, Answer::store), find("zlib", false)});
+  input.deps = {"zlib"};
+  input.roots = {"libpng", "zlib"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->optional_not_found.empty());
+  CHECK(decision->record[0].decision == "answered");
+  CHECK(decision->record[1].decision == "skipped");
+  CHECK(decision->record[3].decision == "skipped");
+}
+
+TEST_CASE("pass: a required lookup that maps to nothing stops with an error") {
+  const auto decision = mud::deps::decide_pass(pass("app", {find("OpenSSL", true)}, true));
+  REQUIRE_FALSE(decision);
+  CHECK(decision.error().message ==
+        "`app` requires the CMake package `OpenSSL`, which is neither a dependency nor in the "
+        "index");
+  CHECK(decision.error().help.find("options") != std::string::npos);
+  CHECK(decision.error().exit_code == mud::exit_failure);
+}
+
+TEST_CASE("pass: an unmapped FetchContent request names its URL and offers vendor") {
+  const auto decision =
+      mud::deps::decide_pass(pass("cpr", {fetch("zlib", "github.com/zlib-ng/zlib-ng")}, true));
+  REQUIRE_FALSE(decision);
+  CHECK(decision.error().message.find("`zlib`") != std::string::npos);
+  CHECK(decision.error().message.find("https://github.com/zlib-ng/zlib-ng") != std::string::npos);
+  CHECK(decision.error().help.find("vendor") != std::string::npos);
+  CHECK(decision.error().exit_code == mud::exit_failure);
+}
+
+TEST_CASE("pass: a required lookup the store's copy rejects names the version asked for") {
+  Lookup lookup = find("PNG", true, Answer::store_rejected);
+  lookup.request.version = "1.7";
+  const auto decision = mud::deps::decide_pass(pass("app", {lookup}, true));
+  REQUIRE_FALSE(decision);
+  CHECK(decision.error().message ==
+        "`app` requires `PNG` version 1.7, which the built `libpng` does not satisfy");
+  CHECK(decision.error().exit_code == mud::exit_failure);
+}
+
+TEST_CASE("pass: an optional lookup the store's copy rejects is left not found") {
+  const auto decision =
+      mud::deps::decide_pass(pass("app", {find("PNG", false, Answer::store_rejected)}));
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->optional_not_found == std::vector<std::string>{"PNG"});
+}
+
+TEST_CASE("pass: after a failed configure the last refused optional lookup is promoted") {
+  PassInput input = pass("cpr", {find("ZLIB", false), find("BZip2", false), find("CURL", false),
+                                 find("Nothing", false)},
+                         true);
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  REQUIRE(decision->added.size() == 1);
+  CHECK(decision->added[0].package == "curl");
+  CHECK(decision->added[0].promoted);
+  CHECK(decision->record[2].decision == "promoted");
+  CHECK(decision->optional_not_found == std::vector<std::string>{"BZip2", "Nothing", "ZLIB"});
+  REQUIRE(decision->warnings.size() == 1);
+  CHECK(decision->warnings[0].find("guessing") != std::string::npos);
+  CHECK(decision->warnings[0].find("`curl`") != std::string::npos);
+}
+
+TEST_CASE("pass: nothing is promoted when the configure succeeded") {
+  const auto decision = mud::deps::decide_pass(pass("cpr", {find("CURL", false)}, false));
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK_FALSE(decision->configure_error);
+}
+
+TEST_CASE("pass: nothing is promoted when a required lookup explains the failure") {
+  Lookup threads = find("Threads", true, Answer::system);
+  threads.request.found = false;
+  const auto decision =
+      mud::deps::decide_pass(pass("cpr", {find("CURL", false), threads}, true));
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->configure_error);
+}
+
+TEST_CASE("pass: a failed configure with nothing to add or promote is the error") {
+  const auto decision = mud::deps::decide_pass(pass("lib", {find("Nothing", false)}, true));
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->configure_error);
+}
+
+TEST_CASE("pass: a package in the graph but not a root name is not offered, with a warning") {
+  PassInput input = pass("app", {find("ZLIB", false)});
+  input.in_graph = {"zlib"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  REQUIRE(decision->warnings.size() == 1);
+  CHECK(decision->warnings[0].find("add `zlib` to [dependencies]") != std::string::npos);
+}
+
+// ---------------------------------------------------------------------------- cycles
+
+TEST_CASE("cycle: a required lookup of a package being resolved names the cycle") {
+  PassInput input = pass("b", {find("cpr", true)}, true);
+  input.stack = {"app", "cpr"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE_FALSE(decision);
+  CHECK(decision.error().message == "dependency cycle: `cpr` -> `b` -> `cpr`");
+  CHECK(decision.error().exit_code == mud::exit_failure);
+}
+
+TEST_CASE("cycle: an optional lookup of a package being resolved is cut with a warning") {
+  PassInput input = pass("curl", {find("cpr", false)});
+  input.stack = {"cpr"};
+  input.roots = {"cpr"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->cut);
+  CHECK(decision->optional_not_found == std::vector<std::string>{"cpr"});
+  REQUIRE(decision->warnings.size() == 1);
+  CHECK(decision->warnings[0].find("`curl` is built without `cpr`") != std::string::npos);
+}
+
+TEST_CASE("cycle: a package being resolved is never promoted") {
+  PassInput input = pass("curl", {find("cpr", false)}, true);
+  input.stack = {"cpr"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->configure_error);
+}
+
+// ---------------------------------------------------------------------------- recorded resolutions
+
+namespace {
+
+mud::deps::Resolution recorded_png() {
+  PassInput input = pass("libpng", {find("ZLIB", true), find("BZip2", false), find("CURL", false),
+                                    find("Threads", false, Answer::system)},
+                         true);
+  input.roots = {"libpng"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  return mud::deps::Resolution{{"zlib"}, decision->record};
+}
+
+} // namespace
+
+TEST_CASE("resolution: valid under the same name map and root names") {
+  CHECK(mud::deps::resolution_valid(recorded_png(), name_map(), {"libpng"}));
+}
+
+TEST_CASE("resolution: invalid when a lookup maps to another package now") {
+  mud::NameMap map = name_map();
+  map.by_find["zlib"] = "zlib-ng";
+  CHECK_FALSE(mud::deps::resolution_valid(recorded_png(), map, {"libpng"}));
+  map = name_map();
+  map.by_find["bzip2"] = "bzip2"; // was unmapped
+  CHECK_FALSE(mud::deps::resolution_valid(recorded_png(), map, {"libpng"}));
+}
+
+TEST_CASE("resolution: invalid when a refused optional lookup would now be satisfied") {
+  CHECK_FALSE(mud::deps::resolution_valid(recorded_png(), name_map(), {"libpng", "curl"}));
+}
+
+TEST_CASE("resolution: invalid when an optional lookup was added for a root that is gone") {
+  PassInput input = pass("cpr", {find("CURL", false)});
+  input.roots = {"curl"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  const mud::deps::Resolution resolution{{"curl"}, decision->record};
+  CHECK(mud::deps::resolution_valid(resolution, name_map(), {"curl"}));
+  CHECK_FALSE(mud::deps::resolution_valid(resolution, name_map(), {}));
+}
+
+TEST_CASE("resolution: a promoted lookup stays valid without being a root") {
+  const auto decision = mud::deps::decide_pass(pass("cpr", {find("CURL", false)}, true));
+  REQUIRE(decision);
+  const mud::deps::Resolution resolution{{"curl"}, decision->record};
+  CHECK(mud::deps::resolution_valid(resolution, name_map(), {}));
+}
+
+TEST_CASE("resolution: the file round-trips, and one that does not parse is no record") {
+  std::vector<mud::deps::Resolution> records;
+  mud::deps::add_resolution(records, recorded_png());
+  const std::string text = mud::deps::resolutions_json(records);
+  CHECK(mud::deps::parse_resolutions(text) == records);
+  CHECK(mud::deps::parse_resolutions("not json").empty());
+  CHECK(mud::deps::parse_resolutions(R"([{"deps": 3}])").empty());
+}
+
+TEST_CASE("resolution: a record for the same set replaces the old one, duplicates go") {
+  std::vector<mud::deps::Resolution> records;
+  mud::deps::Resolution first = recorded_png();
+  first.lookups.push_back(first.lookups.front());
+  mud::deps::add_resolution(records, first);
+  CHECK(records[0].lookups.size() == 4);
+  mud::deps::add_resolution(records, mud::deps::Resolution{{"zlib"}, {}});
+  REQUIRE(records.size() == 1);
+  CHECK(records[0].lookups.empty());
+  mud::deps::add_resolution(records, mud::deps::Resolution{{"curl", "zlib"}, {}});
+  CHECK(records.size() == 2);
+}

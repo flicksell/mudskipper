@@ -1,0 +1,1025 @@
+// The dependency engine: fetches, configures through the hook, reads the request log, builds,
+// checks and installs each package into the store, keeps mud.lock up to date, and edits the
+// manifest for `add`, `remove` and `update`. Every decision is made by the functions of
+// plan.hpp; this file gathers their input and carries out their answers.
+#include "deps/deps.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "deps/manifest_view.hpp"
+#include "deps/plan.hpp"
+#include "index/index.hpp"
+#include "inspect/inspect.hpp"
+#include "intercept/intercept.hpp"
+#include "lockfile/lockfile.hpp"
+#include "source/source.hpp"
+#include "store/store.hpp"
+#include "util/filelock.hpp"
+#include "util/fs.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+using deps::ManifestDep;
+using deps::PackageSpec;
+
+std::string ticked(std::string_view name) { return "`" + std::string(name) + "`"; }
+
+Os current_os() {
+#if defined(__APPLE__)
+  return Os::macos;
+#elif defined(_WIN32)
+  return Os::windows;
+#else
+  return Os::linux_os;
+#endif
+}
+
+// Whether a python3 is chosen for configures: the first one on the build environment's PATH
+// (toolchain.md, "Build environment"), which is where ensure_tools looks.
+bool python_chosen() {
+  const auto env = build_environment();
+  const auto path = env.find("PATH");
+  if (path == env.end()) {
+    return false;
+  }
+  std::string_view rest = path->second;
+  while (!rest.empty()) {
+    const std::size_t colon = rest.find(':');
+    const std::string_view dir = rest.substr(0, colon);
+    std::error_code error;
+    if (!dir.empty() && fs::is_regular_file(fs::path(dir) / "python3", error)) {
+      return true;
+    }
+    rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
+  }
+  return false;
+}
+
+void remove_quietly(const fs::path& path) {
+  std::error_code ignored;
+  fs::remove_all(path, ignored);
+}
+
+void print_output(const Captured& captured) {
+  std::fwrite(captured.out.data(), 1, captured.out.size(), stderr);
+  std::fwrite(captured.err.data(), 1, captured.err.size(), stderr);
+  std::fflush(stderr);
+}
+
+// One step of a dependency build. Its output goes to the log; with -v it is shown as it
+// happens instead. The caller prints `out` when the step's failure is the error.
+Result<Captured> run_logged(Command command, const fs::path& log) {
+  detail(display(command));
+  std::error_code ignored;
+  fs::create_directories(log.parent_path(), ignored);
+  std::ofstream(log, std::ios::app) << "$ " << display(command) << '\n';
+  if (verbosity() == Verbosity::verbose) {
+    command.stdout_to_stderr = true;
+    auto code = run(command);
+    if (!code) {
+      return std::unexpected(code.error());
+    }
+    return Captured{*code, {}, {}};
+  }
+  auto captured = capture(command);
+  if (!captured) {
+    return std::unexpected(captured.error());
+  }
+  std::ofstream(log, std::ios::app) << captured->out << captured->err;
+  return captured;
+}
+
+Result<FileLock> lock_project(const fs::path& project_root) {
+  return lock_file(project_root / names::project_dir / names::project_lock, [] {
+    status("Waiting", "for another mud process to finish with this project");
+  });
+}
+
+// ---------------------------------------------------------------------------- one run
+
+class Engine {
+public:
+  Engine(std::vector<ManifestDep> entries, Index index, const Compiler& compiler,
+         const Tools& tools, const DepsRequest& request, int project_cpp)
+      : entries_(std::move(entries)), index_(std::move(index)), compiler_(compiler),
+        tools_(tools), request_(request), project_cpp_(project_cpp) {}
+
+  Result<Graph> run();
+
+private:
+  const ManifestDep* entry(std::string_view name) const {
+    const auto it = std::find_if(entries_.begin(), entries_.end(),
+                                 [&](const ManifestDep& dep) { return dep.name == name; });
+    return it == entries_.end() ? nullptr : &*it;
+  }
+  Result<PackageSpec> spec_for(const std::string& name) const {
+    return deps::combine(name, entry(name), index_.find(name));
+  }
+  Result<LockedPackage> pin(const PackageSpec& spec);
+  Result<const ResolvedPackage*> ensure(const std::string& name);
+  std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
+  HookState hook_state_for(const std::vector<const ResolvedPackage*>& closure) const;
+  Result<std::map<std::string, std::string>>
+  environment(const std::vector<const ResolvedPackage*>& closure) const;
+
+  struct Build {
+    std::string name;
+    std::string label;
+    PackageSpec spec;
+    Pin pin;
+    std::string version;
+    std::string key;
+    fs::path source_dir;
+    fs::path toolchain;
+    std::string build_type;
+    std::set<std::string> deps;
+    std::vector<std::string> optional_not_found;
+    std::vector<std::string> vendored;
+  };
+  Result<EntryMeta> build_entry(const Build& build);
+  Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
+
+  std::vector<ManifestDep> entries_;
+  Index index_;
+  const Compiler& compiler_;
+  const Tools& tools_;
+  const DepsRequest& request_;
+  int project_cpp_;
+
+  NameMap names_;
+  std::map<std::string, std::vector<std::string>> urls_of_; // package -> normalised URLs
+  std::set<std::string> roots_;
+  Lockfile lockfile_;
+  Layout layout_;
+  fs::path hook_file_;
+  std::map<std::string, ResolvedPackage> built_;
+  std::vector<std::string> stack_; // packages being resolved, outermost first
+};
+
+Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
+  deps::PinPlan plan = deps::plan_pin(spec, lockfile_.find(spec.name));
+  if (plan.action == deps::PinPlan::Action::resolve) {
+    const Pin& wanted = plan.package.source;
+    auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
+    if (!resolved) {
+      Error error = resolved.error();
+      error.message = ticked(spec.name) + ": " + error.message;
+      return std::unexpected(std::move(error));
+    }
+    plan.package.source.commit = resolved->commit;
+  }
+  if (plan.action != deps::PinPlan::Action::keep) {
+    lockfile_.set(plan.package);
+  }
+  return plan.package;
+}
+
+std::vector<const ResolvedPackage*> Engine::closure_of(const std::set<std::string>& deps) const {
+  std::map<std::string, std::vector<std::string>> edges;
+  for (const auto& [name, package] : built_) {
+    edges[name] = package.deps;
+  }
+  std::vector<const ResolvedPackage*> out;
+  for (const std::string& name : deps::build_order(edges, {deps.begin(), deps.end()})) {
+    out.push_back(&built_.at(name));
+  }
+  return out;
+}
+
+HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& closure) const {
+  HookState state;
+  for (const ResolvedPackage* package : closure) {
+    const auto urls = urls_of_.find(package->name);
+    state.known.push_back(deps::known_package(
+        *package, closure_of({package->deps.begin(), package->deps.end()}),
+        urls == urls_of_.end() ? std::vector<std::string>() : urls->second));
+  }
+  state.system_allowlist = system_allowlist(current_os());
+  state.tool_allowlist = tool_allowlist(!tools_.python.empty());
+  return state;
+}
+
+Result<std::map<std::string, std::string>>
+Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
+  std::map<std::string, std::string> env = build_environment();
+  std::vector<fs::path> pc_dirs;
+  for (const ResolvedPackage* package : closure) {
+    for (const std::string& dir : package->meta.pkgconfig_dirs) {
+      pc_dirs.push_back(package->prefix / dir);
+    }
+  }
+  auto hook_env = hook_environment(layout_.home, pc_dirs);
+  if (!hook_env) {
+    return std::unexpected(hook_env.error());
+  }
+  for (const auto& [key, value] : *hook_env) {
+    env[key] = value;
+  }
+  for (const auto& [key, value] : offline_environment()) {
+    env[key] = value;
+  }
+  // interception.md, "Environment": offline_environment() has no home to name.
+  env.try_emplace("GIT_CEILING_DIRECTORIES", layout_.home.string());
+  return env;
+}
+
+Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
+  if (const auto it = built_.find(name); it != built_.end()) {
+    return &it->second;
+  }
+  auto spec = spec_for(name);
+  if (!spec) {
+    return std::unexpected(spec.error());
+  }
+  auto locked = pin(*spec);
+  if (!locked) {
+    return std::unexpected(locked.error());
+  }
+  Build build;
+  build.name = name;
+  build.label = deps::label(*locked);
+  build.spec = *spec;
+  build.pin = locked->source;
+  build.version = locked->version;
+  const Settings& settings = spec->settings;
+
+  // The source and the vendored sources.
+  std::error_code error;
+  if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
+    status("Fetching", build.label);
+  }
+  auto source = ensure_source(layout_, name, build.pin, [&] {
+    status("Waiting", "for " + build.label + ", which another mud process is fetching");
+  });
+  if (!source) {
+    return std::unexpected(source.error());
+  }
+  build.source_dir = source->dir;
+  std::map<std::string, std::string> vendor_ids;
+  std::vector<std::pair<std::string, fs::path>> vendor_dirs;
+  for (const auto& [vendored, vendor_pin] : settings.vendor) {
+    if (!fs::exists(layout_.source_dir(vendored, vendor_pin), error)) {
+      status("Fetching", vendored + " (for " + name + ")");
+    }
+    auto vendor_source = ensure_source(layout_, vendored, vendor_pin);
+    if (!vendor_source) {
+      return std::unexpected(vendor_source.error());
+    }
+    vendor_ids[vendored] = source_identity(vendor_pin);
+    vendor_dirs.emplace_back(vendored, vendor_source->dir);
+    build.vendored.push_back(vendored);
+  }
+  const fs::path cmake_source =
+      settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
+  if (!fs::is_regular_file(cmake_source / "CMakeLists.txt", error)) {
+    return fail(ticked(name) + " has no CMakeLists.txt" +
+                    (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
+                "set `subdir` to the folder that holds it; a library without a CMake build "
+                "cannot be a dependency yet");
+  }
+
+  // Everything in the build key but the dependencies.
+  const Profile profile =
+      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(project_cpp_), true);
+  const std::string profile_id = profile_key(profile);
+  build.toolchain = layout_.toolchain_file(profile_id);
+  build.build_type = profile.build_type;
+  if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
+    return std::unexpected(written.error());
+  }
+  std::map<std::string, std::string> options = dependency_default_options(tools_.python);
+  for (const auto& [key, value] : settings.options) {
+    options[key] = value;
+  }
+  KeyInput input;
+  input.name = name;
+  input.source = source_identity(build.pin);
+  input.subdir = settings.subdir;
+  input.options = options;
+  input.find = settings.find;
+  input.module_only = settings.module_only;
+  input.find_variables = settings.find_variables;
+  input.vendor = vendor_ids;
+  input.profile = profile_id;
+  const auto key_for = [&](const std::set<std::string>& deps) {
+    input.deps.clear();
+    for (const std::string& dep : deps) {
+      input.deps[dep] = built_.at(dep).key;
+    }
+    return build_key(input);
+  };
+
+  stack_.push_back(name);
+  struct Pop {
+    std::vector<std::string>& stack;
+    ~Pop() { stack.pop_back(); }
+  } pop{stack_};
+
+  // Step 1: a valid recorded resolution.
+  const fs::path record_path =
+      layout_.resolved() / (name + "-" + short_key(resolution_id(input)) + ".json");
+  std::vector<deps::Resolution> records =
+      deps::parse_resolutions(read_file(record_path).value_or(""));
+  for (const deps::Resolution& record : records) {
+    if (!deps::resolution_valid(record, names_, roots_)) {
+      continue;
+    }
+    for (const std::string& dep : record.deps) {
+      if (auto ensured = ensure(dep); !ensured) {
+        return std::unexpected(ensured.error());
+      }
+      build.deps.insert(dep);
+    }
+    build.key = key_for(build.deps);
+    auto existing = read_entry(layout_, name, build.key);
+    if (!existing) {
+      return std::unexpected(existing.error());
+    }
+    if (*existing) {
+      return finish(build, std::move(**existing));
+    }
+    break; // the loop starts from the recorded set
+  }
+
+  // Steps 2 to 6.
+  std::vector<deps::RecordedLookup> seen;
+  std::set<std::string> optional_not_found;
+  bool cut = false;
+  bool announced = false;
+  while (true) {
+    build.key = key_for(build.deps);
+    const fs::path build_dir = layout_.build_dir(name, build.key);
+    const fs::path hook_dir = layout_.hook_dir(name, build.key);
+    const fs::path log = layout_.log_file(name, build.key);
+    auto lock = lock_entry(layout_, name, build.key, [&] {
+      status("Waiting", "for " + build.label + ", which another mud process is building");
+    });
+    if (!lock) {
+      return std::unexpected(lock.error());
+    }
+    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+      return std::unexpected(reset.error());
+    }
+    if (!announced) {
+      status("Resolving", build.label);
+      announced = true;
+    }
+    const auto closure = closure_of(build.deps);
+    if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
+      return std::unexpected(written.error());
+    }
+    auto env = environment(closure);
+    if (!env) {
+      return std::unexpected(env.error());
+    }
+    std::vector<fs::path> closure_prefixes;
+    for (const ResolvedPackage* package : closure) {
+      closure_prefixes.push_back(package->prefix);
+    }
+    Command configure;
+    configure.program = tools_.cmake;
+    configure.base_env = *env;
+    configure.args = {"-S", cmake_source.string(), "-B", build_dir.string(), "-G", "Ninja",
+                      "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.string(),
+                      "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.string(),
+                      "-DCMAKE_BUILD_TYPE=" + build.build_type,
+                      "-DCMAKE_INSTALL_PREFIX=" + layout_.entry_dir(name, build.key).string()};
+    for (std::string& argument : hook_arguments(hook_file_, hook_dir, closure_prefixes)) {
+      configure.args.push_back(std::move(argument));
+    }
+    for (const auto& [vendored, dir] : vendor_dirs) {
+      std::string upper = vendored;
+      std::transform(upper.begin(), upper.end(), upper.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.string());
+    }
+    configure.args.push_back("--no-warn-unused-cli");
+    for (const auto& [key, value] : options) {
+      configure.args.push_back("-D" + key + "=" + value);
+    }
+    auto configured = run_logged(configure, log);
+    if (!configured) {
+      return std::unexpected(configured.error());
+    }
+    auto requests = read_requests(hook_dir);
+    if (!requests) {
+      return std::unexpected(requests.error());
+    }
+
+    deps::PassInput pass;
+    pass.self = name;
+    for (Request& request : *requests) {
+      deps::Lookup lookup;
+      lookup.url_key = request.url.empty() ? std::string() : normalize_url(request.url);
+      lookup.package = deps::package_for(request, lookup.url_key, names_);
+      lookup.request = std::move(request);
+      pass.lookups.push_back(std::move(lookup));
+    }
+    pass.deps = build.deps;
+    pass.roots = roots_;
+    pass.stack.assign(stack_.begin(), stack_.end() - 1);
+    for (const auto& [built_name, package] : built_) {
+      pass.in_graph.insert(built_name);
+    }
+    pass.configure_failed = configured->exit_code != 0;
+    auto decision = deps::decide_pass(pass);
+    if (!decision) {
+      return std::unexpected(decision.error());
+    }
+    for (const std::string& message : decision->warnings) {
+      warning(message);
+    }
+    cut = cut || decision->cut;
+    seen.insert(seen.end(), decision->record.begin(), decision->record.end());
+    optional_not_found.insert(decision->optional_not_found.begin(),
+                              decision->optional_not_found.end());
+
+    if (!decision->added.empty()) {
+      // One entry lock at a time: this one goes before anything it needs is built.
+      lock->release();
+      remove_quietly(build_dir);
+      remove_quietly(hook_dir);
+      for (const deps::Addition& addition : decision->added) {
+        auto ensured = ensure(addition.package);
+        if (!ensured) {
+          Error error = ensured.error();
+          if (addition.fetch_content && error.message.find("installs no CMake package") !=
+                                            std::string::npos) {
+            error.help = ticked(name) + " fetches " + ticked(addition.lookup) +
+                         " and needs its option to use the installed copy; set it in `options`";
+          }
+          return std::unexpected(std::move(error));
+        }
+        build.deps.insert(addition.package);
+      }
+      continue;
+    }
+    if (decision->configure_error) {
+      print_output(*configured);
+      std::string help = "see " + log.string();
+      if (fs::exists(source->dir / ".gitmodules", error)) {
+        help += "; its source has submodules, which mud does not fetch: use a release archive "
+                "(`url`) that contains them";
+      }
+      return fail("configuring " + ticked(name) + " failed", help);
+    }
+
+    // Step 6: the dependency set is final.
+    if (!cut) {
+      deps::add_resolution(records, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
+      // A record that cannot be written costs a configure next time and changes nothing.
+      (void)write_file(record_path, deps::resolutions_json(records));
+    }
+    build.optional_not_found.assign(optional_not_found.begin(), optional_not_found.end());
+    auto existing = read_entry(layout_, name, build.key);
+    if (!existing) {
+      return std::unexpected(existing.error());
+    }
+    if (*existing) {
+      lock->release();
+      remove_quietly(build_dir);
+      remove_quietly(hook_dir);
+      remove_quietly(log);
+      return finish(build, std::move(**existing));
+    }
+    auto meta = build_entry(build);
+    lock->release();
+    if (!meta) {
+      return std::unexpected(meta.error());
+    }
+    return finish(build, std::move(*meta));
+  }
+}
+
+// store.md, "Building an entry", steps 4 to 11, after the final configure.
+Result<EntryMeta> Engine::build_entry(const Build& build) {
+  const std::string& name = build.name;
+  const fs::path build_dir = layout_.build_dir(name, build.key);
+  const fs::path hook_dir = layout_.hook_dir(name, build.key);
+  const fs::path log = layout_.log_file(name, build.key);
+  const fs::path prefix = layout_.entry_dir(name, build.key);
+  const std::string see_log = "see " + log.string();
+  status("Building", build.label);
+
+  const auto closure = closure_of(build.deps);
+  auto env = environment(closure);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+  Roots roots;
+  roots.allowed = {layout_.store(), layout_.src(), build_dir, hook_dir, build.toolchain,
+                   hook_file_, tools_.cmake, tools_.ninja};
+  for (fs::path& root : compiler_roots(compiler_)) {
+    roots.allowed.push_back(std::move(root));
+  }
+  roots.platform = platform_roots(compiler_);
+  const auto leak_error = [&](const std::vector<Leak>& leaks) {
+    const Leak& leak = leaks.front();
+    return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
+                     leak.where + ")",
+                 "declare the package it belongs to as a dependency, or switch the feature off "
+                 "with `options`",
+                 exit_failure};
+  };
+
+  // 4. Cache check.
+  auto cache = read_file(build_dir / "CMakeCache.txt");
+  if (!cache) {
+    return std::unexpected(cache.error());
+  }
+  CacheFindings findings = check_cache(*cache, roots);
+  if (!findings.leaks.empty()) {
+    return std::unexpected(leak_error(findings.leaks));
+  }
+
+  // 5. Build.
+  Command compile;
+  compile.program = tools_.cmake;
+  compile.base_env = *env;
+  compile.args = {"--build", build_dir.string()};
+  if (request_.jobs) {
+    compile.args.insert(compile.args.end(), {"-j", std::to_string(*request_.jobs)});
+  }
+  auto compiled = run_logged(compile, log);
+  if (!compiled) {
+    return std::unexpected(compiled.error());
+  }
+  if (compiled->exit_code != 0) {
+    print_output(*compiled);
+    return fail("building " + ticked(name) + " failed", see_log);
+  }
+
+  // 6. Header check.
+  Command headers;
+  headers.program = tools_.ninja;
+  headers.base_env = *env;
+  headers.args = {"-C", build_dir.string(), "-t", "deps"};
+  auto deps_text = capture(headers);
+  if (!deps_text) {
+    return std::unexpected(deps_text.error());
+  }
+  if (deps_text->exit_code != 0) {
+    return fail("could not read the dependency log of " + ticked(name), deps_text->err);
+  }
+  if (auto leaks = check_headers(deps_text->out, roots); !leaks.empty()) {
+    return std::unexpected(leak_error(leaks));
+  }
+
+  // 7 and 8. Install into a staging folder, then move it into place.
+  Command install;
+  install.program = tools_.cmake;
+  install.base_env = *env;
+  install.base_env->insert_or_assign("DESTDIR", stage_dir(layout_, name, build.key).string());
+  install.args = {"--install", build_dir.string()};
+  auto installed = run_logged(install, log);
+  if (!installed) {
+    return std::unexpected(installed.error());
+  }
+  if (installed->exit_code != 0) {
+    print_output(*installed);
+    remove_quietly(stage_dir(layout_, name, build.key));
+    return fail("installing " + ticked(name) + " failed", see_log);
+  }
+  if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
+    Error error = adopted.error();
+    error.message = ticked(name) + ": " + error.message;
+    return std::unexpected(std::move(error));
+  }
+
+  // From here a failure removes the entry folder.
+  const auto discard = [&](Error error) -> Result<EntryMeta> {
+    (void)discard_entry(layout_, name, build.key);
+    return std::unexpected(std::move(error));
+  };
+
+  // 9. Installed-files check, target discovery, shared-library check.
+  auto installed_leaks = check_installed_files(prefix, roots);
+  if (!installed_leaks) {
+    return discard(installed_leaks.error());
+  }
+  if (!installed_leaks->empty()) {
+    return discard(leak_error(*installed_leaks));
+  }
+  auto shared = find_shared_libraries(prefix);
+  if (!shared) {
+    return discard(shared.error());
+  }
+  if (!shared->empty()) {
+    return discard(Error{ticked(name) + " installs a shared library: " + shared->front(),
+                         "set the library's own option that switches its shared build off, in "
+                         "`options`; dependencies are static",
+                         exit_failure});
+  }
+  ProbeRequest probe;
+  probe.tools = tools_;
+  probe.toolchain_file = build.toolchain;
+  probe.build_type = build.build_type;
+  probe.environment = *env;
+  probe.hook_file = hook_file_;
+  probe.work_dir = layout_.build() / (name + "-" + short_key(build.key) + ".probe");
+  ResolvedPackage self;
+  self.name = name;
+  self.settings = build.spec.settings;
+  self.prefix = prefix;
+  self.source_dir = build.source_dir;
+  const auto urls = urls_of_.find(name);
+  probe.entry = deps::known_package(self, closure,
+                                    urls == urls_of_.end() ? std::vector<std::string>()
+                                                           : urls->second);
+  probe.visible = hook_state_for(closure);
+  auto discovery = discover_targets(probe);
+  remove_quietly(probe.work_dir);
+  if (!discovery) {
+    return discard(discovery.error());
+  }
+  if (discovery->packages.empty()) {
+    return discard(Error{ticked(name) + " installs no CMake package",
+                         "mud links a dependency through the CMake package it installs",
+                         exit_failure});
+  }
+  auto pc_dirs = find_pkgconfig_dirs(prefix);
+  if (!pc_dirs) {
+    return discard(pc_dirs.error());
+  }
+
+  // 10. The metadata file, last: from here on the entry exists.
+  EntryMeta meta;
+  meta.name = name;
+  meta.version = build.version;
+  meta.key = build.key;
+  meta.source = source_identity(build.pin);
+  for (const std::string& dep : build.deps) {
+    meta.deps[dep] = built_.at(dep).key;
+  }
+  meta.packages = discovery->packages;
+  meta.broken_configs = discovery->broken;
+  meta.default_targets =
+      default_targets(name, build.spec.settings.find, discovery->packages).targets;
+  meta.optional_not_found = build.optional_not_found;
+  meta.vendored = build.vendored;
+  meta.tools_used = findings.tools_used;
+  meta.system_paths = findings.system_paths;
+  meta.pkgconfig_dirs = *pc_dirs;
+  if (auto committed = commit_entry(layout_, meta); !committed) {
+    return discard(committed.error());
+  }
+
+  // 11. What only this build needed.
+  remove_quietly(build_dir);
+  remove_quietly(hook_dir);
+  remove_quietly(log);
+  return meta;
+}
+
+Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta) {
+  ResolvedPackage package;
+  package.name = build.name;
+  package.label = build.label;
+  package.pin = build.pin;
+  package.settings = build.spec.settings;
+  package.key = build.key;
+  package.prefix = layout_.entry_dir(build.name, build.key);
+  package.source_dir = build.source_dir;
+  package.deps.assign(build.deps.begin(), build.deps.end());
+  auto targets = deps::link_targets(build.name, package.settings, meta,
+                                    entry(build.name) != nullptr);
+  if (!targets) {
+    return std::unexpected(targets.error());
+  }
+  package.link_targets = std::move(*targets);
+  package.meta = std::move(meta);
+  return &built_.insert_or_assign(build.name, std::move(package)).first->second;
+}
+
+Result<Graph> Engine::run() {
+  // Everything that can be wrong with the manifest, found before anything is fetched.
+  std::vector<NameSource> sources;
+  for (const ManifestDep& dep : entries_) {
+    auto spec = spec_for(dep.name);
+    if (!spec) {
+      return std::unexpected(spec.error());
+    }
+    NameSource source{dep.name, spec->settings.find, {}};
+    if (dep.source) {
+      source.urls.push_back(dep.source->url);
+    }
+    sources.push_back(std::move(source));
+    if (!dep.dev) {
+      roots_.insert(dep.name);
+    }
+  }
+  auto names = make_name_map(index_, sources);
+  if (!names) {
+    return std::unexpected(names.error());
+  }
+  names_ = std::move(*names);
+  for (const auto& [url, package] : names_.by_url) {
+    urls_of_[package].push_back(url);
+  }
+  auto lockfile = load_lockfile(request_.project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  lockfile_ = std::move(*lockfile);
+
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  layout_.home = *home;
+  sweep_stale(layout_);
+  auto hook = install_hook(layout_.home);
+  if (!hook) {
+    return std::unexpected(hook.error());
+  }
+  hook_file_ = *hook;
+
+  // Bring mud.lock in line with mud.toml, then build. The lockfile is saved whatever
+  // happens: what was pinned stays pinned.
+  const auto work = [&]() -> Result<void> {
+    for (const ManifestDep& dep : entries_) {
+      auto spec = spec_for(dep.name);
+      if (!spec) {
+        return std::unexpected(spec.error());
+      }
+      if (auto pinned = pin(*spec); !pinned) {
+        return std::unexpected(pinned.error());
+      }
+    }
+    for (const ManifestDep& dep : entries_) { // name order
+      if (auto ensured = ensure(dep.name); !ensured) {
+        return std::unexpected(ensured.error());
+      }
+    }
+    return {};
+  };
+  const Result<void> worked = work();
+  auto saved = save_lockfile(request_.project_root, lockfile_);
+  if (!worked) {
+    return std::unexpected(worked.error());
+  }
+  if (!saved) {
+    return std::unexpected(saved.error());
+  }
+
+  Graph graph;
+  std::map<std::string, std::vector<std::string>> edges;
+  for (const auto& [name, package] : built_) {
+    edges[name] = package.deps;
+  }
+  std::vector<std::string> all;
+  for (const ManifestDep& dep : entries_) {
+    all.push_back(dep.name);
+    (dep.dev ? graph.dev_roots : graph.roots).push_back(dep.name);
+  }
+  for (const std::string& name : deps::build_order(edges, all)) {
+    graph.packages.push_back(built_.at(name));
+  }
+  return graph;
+}
+
+// The normalised URLs that mean a package, as the name map has them: its own source's and,
+// for a package the index knows, the index's.
+std::vector<std::string> urls_for(const ResolvedPackage& package, const Index* index) {
+  std::set<std::string> urls{normalize_url(package.pin.url)};
+  if (index != nullptr) {
+    if (const IndexEntry* entry = index->find(package.name)) {
+      urls.insert(normalize_url(entry->source.url));
+      for (const std::string& url : entry->repositories) {
+        urls.insert(normalize_url(url));
+      }
+    }
+  }
+  return {urls.begin(), urls.end()};
+}
+
+struct ProjectFiles {
+  fs::path manifest_path;
+  std::string text;
+  std::vector<ManifestDep> entries;
+};
+
+Result<ProjectFiles> read_project(const fs::path& project_root) {
+  ProjectFiles files;
+  files.manifest_path = project_root / names::manifest;
+  auto text = read_file(files.manifest_path);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  files.text = std::move(*text);
+  auto manifest = parse_manifest(files.text, names::manifest);
+  if (!manifest) {
+    return std::unexpected(manifest.error());
+  }
+  files.entries = deps::manifest_deps(*manifest);
+  return files;
+}
+
+// Pins a manifest entry afresh, as `add` and `update` do.
+Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
+                                 const Index& index) {
+  auto spec = deps::combine(name, dep, index.find(name));
+  if (!spec) {
+    return std::unexpected(spec.error());
+  }
+  deps::PinPlan plan = deps::plan_pin(*spec, nullptr);
+  if (plan.action == deps::PinPlan::Action::resolve) {
+    const Pin& wanted = plan.package.source;
+    auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
+    if (!resolved) {
+      return std::unexpected(resolved.error());
+    }
+    plan.package.source.commit = resolved->commit;
+  }
+  return plan.package;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------- public
+
+Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
+                                  const Compiler& compiler, const Tools& tools) {
+  std::vector<ManifestDep> entries = deps::manifest_deps(manifest);
+  if (entries.empty()) {
+    return Graph{};
+  }
+  auto index = load_index();
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp);
+  return engine.run();
+}
+
+HookState hook_state(const Graph& graph) {
+  const auto index = load_index();
+  const Index* known_index = index ? &*index : nullptr;
+  std::map<std::string, std::vector<std::string>> edges;
+  for (const ResolvedPackage& package : graph.packages) {
+    edges[package.name] = package.deps;
+  }
+  HookState state;
+  for (const ResolvedPackage& package : graph.packages) {
+    std::vector<const ResolvedPackage*> closure;
+    for (const std::string& name : deps::build_order(edges, package.deps)) {
+      closure.push_back(graph.find(name));
+    }
+    state.known.push_back(
+        deps::known_package(package, closure, urls_for(package, known_index)));
+  }
+  state.system_allowlist = system_allowlist(current_os());
+  state.tool_allowlist = tool_allowlist(python_chosen());
+  return state;
+}
+
+Result<Added> add_dependency(const AddRequest& request) {
+  auto project_lock = lock_project(request.project_root);
+  if (!project_lock) {
+    return std::unexpected(project_lock.error());
+  }
+  auto files = read_project(request.project_root);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  auto index = load_index();
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  std::optional<std::string> url_owner;
+  if (!request.git.empty() || !request.url.empty()) {
+    auto index_names = make_name_map(*index, {});
+    if (!index_names) {
+      return std::unexpected(index_names.error());
+    }
+    url_owner = index_names->package_for_url(request.git.empty() ? request.url : request.git);
+  }
+  auto dep = deps::plan_add(request, files->entries, *index, url_owner);
+  if (!dep) {
+    return std::unexpected(dep.error());
+  }
+  if (dep->source && dep->source->kind == Pin::Kind::url && dep->source->sha256.empty()) {
+    auto archive = pin_archive(dep->source->url);
+    if (!archive) {
+      return std::unexpected(archive.error());
+    }
+    dep->source->sha256 = archive->sha256;
+  }
+  auto locked = pin_afresh(&*dep, dep->name, *index);
+  if (!locked) {
+    return std::unexpected(locked.error());
+  }
+  auto text = deps::manifest_with(files->text, *dep);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  auto lockfile = load_lockfile(request.project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  lockfile->set(*locked);
+  if (auto written = write_file(files->manifest_path, *text); !written) {
+    return std::unexpected(written.error());
+  }
+  if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies"};
+}
+
+Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
+                                                 const std::vector<std::string>& names) {
+  auto project_lock = lock_project(project_root);
+  if (!project_lock) {
+    return std::unexpected(project_lock.error());
+  }
+  auto files = read_project(project_root);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  auto removed = deps::plan_remove(names, files->entries);
+  if (!removed) {
+    return std::unexpected(removed.error());
+  }
+  auto lockfile = load_lockfile(project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::string text = files->text;
+  for (const Removed& entry : *removed) {
+    auto edited = deps::manifest_without(std::string_view(text), entry.name);
+    if (!edited) {
+      return std::unexpected(edited.error());
+    }
+    text = std::move(*edited);
+    lockfile->erase(entry.name);
+  }
+  if (auto written = write_file(files->manifest_path, text); !written) {
+    return std::unexpected(written.error());
+  }
+  if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return removed;
+}
+
+Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& project_root,
+                                                 const std::vector<std::string>& names) {
+  auto project_lock = lock_project(project_root);
+  if (!project_lock) {
+    return std::unexpected(project_lock.error());
+  }
+  auto files = read_project(project_root);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  auto lockfile = load_lockfile(project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  auto plan = deps::plan_update(names, files->entries, *lockfile);
+  if (!plan) {
+    return std::unexpected(plan.error());
+  }
+  auto index = load_index();
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  const Lockfile before = *lockfile;
+  for (const std::string& name : plan->repin) {
+    const auto dep = std::find_if(files->entries.begin(), files->entries.end(),
+                                  [&](const ManifestDep& d) { return d.name == name; });
+    auto locked = pin_afresh(&*dep, name, *index);
+    if (!locked) {
+      return std::unexpected(locked.error());
+    }
+    lockfile->set(std::move(*locked));
+  }
+  for (const std::string& name : plan->drop) {
+    lockfile->erase(name);
+  }
+  if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return deps::lock_changes(before, *lockfile);
+}
+
+} // namespace mud

@@ -1,0 +1,285 @@
+// The dependency graph once it is built: its orders, what the project links, and what the
+// hook is told about each package (interception.md, "Default targets", "What the project
+// links"; generated-cmake.md, "mud-deps.cmake").
+#include "deps/plan.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace mud {
+
+const ResolvedPackage* Graph::find(std::string_view name) const {
+  const auto it = std::find_if(packages.begin(), packages.end(),
+                               [&](const ResolvedPackage& package) { return package.name == name; });
+  return it == packages.end() ? nullptr : &*it;
+}
+
+namespace deps {
+namespace {
+
+using Edges = std::map<std::string, std::vector<std::string>>;
+
+std::string lower(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return out;
+}
+
+std::set<std::string> closure(const Edges& deps_of, const std::vector<std::string>& start) {
+  std::set<std::string> seen;
+  std::vector<std::string> todo(start.begin(), start.end());
+  while (!todo.empty()) {
+    std::string name = std::move(todo.back());
+    todo.pop_back();
+    if (!seen.insert(name).second) {
+      continue;
+    }
+    if (const auto it = deps_of.find(name); it != deps_of.end()) {
+      todo.insert(todo.end(), it->second.begin(), it->second.end());
+    }
+  }
+  return seen;
+}
+
+// Kahn's algorithm over the closure, the smallest ready name first. `dependencies_first`
+// chooses which end of each edge has to come out first.
+std::vector<std::string> ordered(const Edges& deps_of, const std::vector<std::string>& start,
+                                 bool dependencies_first) {
+  const std::set<std::string> nodes = closure(deps_of, start);
+  std::map<std::string, std::vector<std::string>> before_me; // what must come out first
+  std::map<std::string, std::vector<std::string>> after_me;
+  for (const std::string& node : nodes) {
+    before_me[node];
+    after_me[node];
+  }
+  for (const std::string& node : nodes) {
+    const auto it = deps_of.find(node);
+    if (it == deps_of.end()) {
+      continue;
+    }
+    for (const std::string& dep : it->second) {
+      if (!nodes.contains(dep) || dep == node) {
+        continue;
+      }
+      const std::string& first = dependencies_first ? dep : node;
+      const std::string& second = dependencies_first ? node : dep;
+      before_me[second].push_back(first);
+      after_me[first].push_back(second);
+    }
+  }
+  std::map<std::string, std::size_t> waiting;
+  std::set<std::string> ready;
+  for (const auto& [node, firsts] : before_me) {
+    waiting[node] = firsts.size();
+    if (firsts.empty()) {
+      ready.insert(node);
+    }
+  }
+  std::vector<std::string> out;
+  while (!ready.empty()) {
+    const std::string node = *ready.begin();
+    ready.erase(ready.begin());
+    out.push_back(node);
+    for (const std::string& next : after_me[node]) {
+      if (--waiting[next] == 0) {
+        ready.insert(next);
+      }
+    }
+  }
+  // A cycle cannot reach here (the loop refuses one); keep every node all the same.
+  for (const std::string& node : nodes) {
+    if (std::find(out.begin(), out.end(), node) == out.end()) {
+      out.push_back(node);
+    }
+  }
+  return out;
+}
+
+bool is_library(const ExportedTarget& target) {
+  return target.type.ends_with("_LIBRARY");
+}
+
+} // namespace
+
+std::vector<std::string> build_order(const Edges& deps_of, const std::vector<std::string>& start) {
+  return ordered(deps_of, start, true);
+}
+
+std::vector<std::string> link_order(const Edges& deps_of, const std::vector<std::string>& start) {
+  return ordered(deps_of, start, false);
+}
+
+Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
+                                              const EntryMeta& meta, bool root) {
+  std::vector<std::string> exported;
+  std::vector<std::string> libraries;
+  for (const ExportedPackage& package : meta.packages) {
+    for (const ExportedTarget& target : package.targets) {
+      exported.push_back(target.name);
+      if (is_library(target) &&
+          std::find(libraries.begin(), libraries.end(), target.name) == libraries.end()) {
+        libraries.push_back(target.name);
+      }
+    }
+  }
+  std::string listed;
+  for (std::size_t i = 0; i < libraries.size() && i < 20; ++i) {
+    listed += (i == 0 ? "" : ", ") + libraries[i];
+  }
+  if (libraries.size() > 20) {
+    listed += " and " + std::to_string(libraries.size() - 20) + " more";
+  }
+  if (libraries.empty()) {
+    listed = "no library target";
+  }
+  const std::string example = libraries.empty() ? "<target>" : libraries.front();
+  const std::string help = "choose in mud.toml: " + std::string(name) + " = { ..., targets = [\"" +
+                           example + "\"] }";
+
+  if (!settings.targets.empty()) {
+    for (const std::string& target : settings.targets) {
+      if (std::find(exported.begin(), exported.end(), target) == exported.end()) {
+        return fail("`" + std::string(name) + "` does not export the target `" + target +
+                        "`; it exports " + listed,
+                    help);
+      }
+    }
+    return settings.targets;
+  }
+  if (!meta.default_targets.empty() || !root) {
+    return meta.default_targets;
+  }
+  return fail("`" + std::string(name) + "` has no default target to link; it exports " + listed,
+              help);
+}
+
+std::vector<KnownName> known_names(const ResolvedPackage& package) {
+  std::set<std::string> module_only;
+  for (const std::string& name : package.settings.module_only) {
+    module_only.insert(lower(name));
+  }
+  std::vector<KnownName> names;
+  std::set<std::string> seen;
+  for (const ExportedPackage& exported : package.meta.packages) {
+    if (!seen.insert(lower(exported.find)).second) {
+      continue;
+    }
+    KnownName name;
+    name.find = exported.find;
+    if (!exported.module_mode && !exported.config_dir.empty()) {
+      name.config_dir = package.prefix / exported.config_dir;
+    }
+    name.module_only = module_only.contains(lower(exported.find));
+    if (name.module_only) {
+      name.config_dir.clear();
+    }
+    names.push_back(std::move(name));
+  }
+  std::vector<std::string> own{package.name};
+  own.insert(own.end(), package.settings.find.begin(), package.settings.find.end());
+  for (const std::string& find : own) {
+    if (!seen.insert(lower(find)).second) {
+      continue;
+    }
+    KnownName name;
+    name.find = find;
+    name.module_only = module_only.contains(lower(find));
+    names.push_back(std::move(name));
+  }
+  return names;
+}
+
+KnownPackage known_package(const ResolvedPackage& package,
+                           const std::vector<const ResolvedPackage*>& closure,
+                           std::vector<std::string> urls) {
+  KnownPackage known;
+  known.name = package.name;
+  known.prefix = package.prefix;
+  known.source_dir = package.source_dir;
+  known.names = known_names(package);
+  for (const ResolvedPackage* dep : closure) {
+    for (const ExportedPackage& exported : dep->meta.packages) {
+      known.built_against.push_back(exported.find);
+    }
+  }
+  known.urls = std::move(urls);
+  known.aliases = package.settings.aliases;
+  known.find_variables = package.settings.find_variables;
+  return known;
+}
+
+} // namespace deps
+
+LinkPlan link_plan(const Graph& graph) {
+  std::map<std::string, std::vector<std::string>> deps_of;
+  for (const ResolvedPackage& package : graph.packages) {
+    deps_of[package.name] = package.deps;
+  }
+  LinkPlan plan;
+  std::set<std::string> linked;
+  for (const std::string& name : deps::link_order(deps_of, graph.roots)) {
+    if (const ResolvedPackage* package = graph.find(name)) {
+      for (const std::string& target : package->link_targets) {
+        if (linked.insert(target).second) {
+          plan.targets.push_back(target);
+        }
+      }
+    }
+  }
+  for (const std::string& name : deps::link_order(deps_of, graph.dev_roots)) {
+    if (const ResolvedPackage* package = graph.find(name)) {
+      for (const std::string& target : package->link_targets) {
+        if (linked.insert(target).second) {
+          plan.dev_targets.push_back(target);
+        }
+      }
+    }
+  }
+  std::set<std::string> found;
+  for (const ResolvedPackage& package : graph.packages) {
+    for (const std::string& target : package.link_targets) {
+      if (!linked.contains(target)) {
+        continue;
+      }
+      for (const ExportedPackage& exported : package.meta.packages) {
+        const bool owns =
+            std::any_of(exported.targets.begin(), exported.targets.end(),
+                        [&](const ExportedTarget& t) { return t.name == target; });
+        if (owns && found.insert(exported.find).second) {
+          plan.finds.push_back(LinkPlan::Find{exported.find, exported.module_mode});
+        }
+      }
+    }
+  }
+  return plan;
+}
+
+std::vector<std::filesystem::path> prefixes(const Graph& graph) {
+  std::vector<std::filesystem::path> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    out.push_back(package.prefix);
+  }
+  return out;
+}
+
+std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph) {
+  std::vector<std::filesystem::path> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    for (const std::string& dir : package.meta.pkgconfig_dirs) {
+      out.push_back(package.prefix / dir);
+    }
+  }
+  return out;
+}
+
+} // namespace mud
