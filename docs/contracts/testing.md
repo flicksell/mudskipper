@@ -1,6 +1,6 @@
 # Testing
 
-Status: Frozen for M1.
+Status: Implemented (M1).
 
 The tests decide whether a change is correct. A workstream is not done until its tests exist and pass.
 
@@ -72,10 +72,10 @@ Nothing in `ctest` fetches a real library. Dependency behaviour is tested with *
 | Helper | Does |
 |---|---|
 | `self.lib_repo(lib, tag="v1", branch="main")` | Copies `tests/fixtures/libs/<lib>/` into `<tmp>/libs/<lib>`, makes it a git repository with one commit, a tag and a branch, and returns its `file://` URL and the commit. In every text file of the copy, `@LIBS@` is replaced by the `file://` URL of `<tmp>/libs`, which is how one fixture names another's repository |
-| `self.lib_commit(lib, files)` | Adds a commit to that repository (to move a branch) and returns the new commit |
+| `self.lib_commit(lib, files)` | Takes a dictionary of relative path to text, writes those files into the repository `lib_repo` made, adds a commit (moving the branch while leaving the tag), and returns the new commit |
 | `self.lib_archive(lib)` | Packs the fixture into `<tmp>/archives/<lib>.tar.gz` and returns its `file://` URL and SHA-256 |
-| `self.registry(entries)` | Writes index files into `<tmp>/registry/` from a dictionary and makes `self.env()` set `MUD_REGISTRY` to it. This is how a test gives a fixture library an index entry |
-| `self.entries(name)` | The store entries of a package in this test's `MUD_HOME`, each with its parsed `.mud-meta.json` |
+| `self.registry(entries)` | Takes a dictionary mapping each package name to a dictionary of index keys ([index.md](index.md)), fills in `name`, writes `<tmp>/registry/<name>.toml`, and makes `self.env()` set `MUD_REGISTRY` to that folder (replacing any earlier call). Returns the folder |
+| `self.entries(name)` | Returns the store entries of `name` in this test's `MUD_HOME`, sorted by folder name, as objects with `.path` (the entry folder) and `.meta` (its parsed `.mud-meta.json`). Folders without `.mud-meta.json` are excluded |
 
 The repositories are created at test time because a commit is content: checked-in `.git` folders are not an option, and fixed commits are not needed.
 

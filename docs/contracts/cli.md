@@ -1,6 +1,6 @@
 # Command line
 
-Status: Frozen for M1.
+Status: Implemented (M1).
 
 ## Commands
 
@@ -78,7 +78,7 @@ Before the project is configured, `mud` makes every dependency exist in the stor
 2. For each dependency, and for each package that one turns out to need: fetch the source if it is not in the store, work out what it depends on, build it if that build is not in the store.
 3. It writes `mud.lock` if entries were added.
 
-When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry the last build used is still there, none of this runs.
+When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry the last build used still has its `.mud-meta.json`, none of this runs.
 
 - **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin, and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
 - **`-j`** applies to each dependency's build as well. Dependencies are built one after another.
@@ -109,25 +109,26 @@ Each form takes `--dev`.
 
 Usage errors (exit 2), with nothing changed:
 
+- no dependency name is given;
 - the name is already in either table. The help says to edit `mud.toml`;
 - the name is not a valid dependency name;
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise the `--git` form;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
-- `--git` together with `--url`; more than one of `--tag`, `--branch`, `--rev`; one of them without `--git`; `--sha256` without `--url`; a `--rev` that is not 40 hexadecimal characters.
+- `--git` together with `--url`; more than one ref flag among `--tag`, `--branch`, `--rev` (including repeating the same flag); one of them without `--git`; `--sha256` without `--url`; a `--rev` that is not 40 hexadecimal characters; a `--sha256` that is not 64 hexadecimal characters.
 
 ### `mud remove`
 
-- Removes each named dependency from whichever table holds it, and its entry from `mud.lock`.
+- Removes each named dependency from whichever table holds it, and its entry from `mud.lock`. Duplicate names are ignored.
 - Removes exactly the lines that define the entry: its `name = ...` line, or its `[dependencies.<name>]` table up to the next table header. Every other byte of `mud.toml` is left as it was. Any other form is an error whose help says to edit the file by hand.
-- A name that is not a dependency is a usage error (exit 2); nothing is changed, even when other names given were valid.
+- No name given, or a name that is not a dependency, is a usage error (exit 2); nothing is changed, even when other names given were valid.
 - Prints `Removing <name> from dependencies` (or `from dev-dependencies`) for each.
 - Deletes nothing from the store, and leaves the lockfile entries of packages that only the removed one needed. `mud update` clears those.
 
 ### `mud update`
 
-- Without names: every dependency. With names: those; a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2).
+- Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2).
 - What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md).
-- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When nothing changed: `Updating nothing: mud.lock is up to date`.
+- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
 ## Output
@@ -151,7 +152,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 
 - Verbs in use: `Creating`, `Downloading`, `Fetching`, `Resolving`, `Waiting`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else nothing (an archive).
-- `Fetching <label>`: once per source that is actually fetched. `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
+- `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
 - `-q` hides status lines, and hides build-tool output unless the build fails.
@@ -192,15 +193,17 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | `mud.lock` is invalid or too new | `mud.lock` | Delete it, or upgrade `mud` | 2 |
 | `git` is not installed | `git` | The platform's install command | 1 |
 | A tag or branch does not exist | The tag or branch | Up to ten that do | 1 |
-| A fetch failed, or an archive's hash is wrong | The URL | | 1 |
+| A fetch failed, or an archive's hash is wrong | The dependency name and the URL | | 1 |
 | No `CMakeLists.txt` | `no CMakeLists.txt` | `subdir`; or that the library has no CMake build | 1 |
 | A required lookup maps to nothing | The lookup's name, and its URL for `FetchContent` | Declare it with a `git` URL, switch the feature off with `options`, or (for `FetchContent`) `vendor` | 1 |
-| A required lookup the store's copy does not satisfy | The version or components asked for | | 1 |
+| A required lookup the store's copy does not satisfy | The version and required components asked for | | 1 |
 | A required cycle | The packages of the cycle | | 1 |
 | Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the source has submodules, when it has | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
-| It installs nothing, or no CMake package | `installs` | | 1 |
+| It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
+| It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |
+| It installs no CMake package | `installs no CMake package` | | 1 |
 | No default target, or an unknown name in `targets` | Its exported library targets | The `targets = [...]` line | 1 |
 
 ## Exit codes
@@ -235,6 +238,6 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
 
-A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that names the variable.
+A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
 
 No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").

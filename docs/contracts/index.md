@@ -1,6 +1,6 @@
 # The built-in library index
 
-Status: Frozen for M1.
+Status: Implemented (M1).
 
 A small table of libraries inside the `mud` binary. It does three things:
 
@@ -14,7 +14,7 @@ It is deliberately small. One version per library. No version ranges, no feature
 
 One TOML file per library in the `registry/` folder of this repository: `registry/<name>.toml`. The bootstrap build embeds every file of that folder into the binary ([README.md](README.md), "Code rules"). At run time the index is those embedded files.
 
-`MUD_REGISTRY`, when set, names a folder whose `*.toml` files are the index **instead of** the built-in ones. It is for tests and for trying out an entry without rebuilding `mud`.
+`MUD_REGISTRY`, when set, names a folder whose `*.toml` files are the index **instead of** the built-in ones. It is for tests and for trying out an entry without rebuilding `mud`. If `MUD_REGISTRY` does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
 
 A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests.
 
@@ -64,7 +64,7 @@ Each one exists because the spike met a library that does not work without it. T
 
 | Key | Type | Meaning | Needed by |
 |---|---|---|---|
-| `find` | array of strings | CMake package names that mean this library, besides its own name | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
+| `find` | array of strings | CMake package names that mean this library, besides its own name. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module and never by the library's config file. Each must be the library's name or in `find` | `ZLIB`: zlib built static-only installs a config file that stops with an error |
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |

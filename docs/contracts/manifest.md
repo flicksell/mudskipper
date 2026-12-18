@@ -1,6 +1,6 @@
 # Manifest: `mud.toml`
 
-Status: Frozen for M1. Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
+Status: Implemented (M1). Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
 
 The manifest lives at the project root. `mud` finds it by walking up from the current directory.
 
@@ -95,7 +95,7 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 | `targets` | array of strings | Which of its exported targets to link. Default: the rule in [interception.md](interception.md), "Default targets" |
 | `cpp` | integer | Build this dependency with another C++ standard than the project's |
 | `subdir` | string | The folder that holds its `CMakeLists.txt`, relative to the source root. A relative path with `/` and no `..` |
-| `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]` |
+| `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]`. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module, never by its config file. Each must be the dependency's name or in `find` |
 | `aliases` | table: string values | Further target names for libraries that take it through `FetchContent`: alias → exported target |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |

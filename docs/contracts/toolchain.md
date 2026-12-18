@@ -1,6 +1,6 @@
 # Toolchain and build profile
 
-Status: Frozen for M1 (macOS and Linux). The Windows parts are specified here and implemented in M2.
+Status: Implemented (M1, macOS and Linux). The Windows parts are specified here and implemented in M2.
 
 Milestone 1 added: the SDK root, the search restrictions, the build environment, the roots the leak checks use, and the hook on the configure command. The reasons are in [`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md), question 5.
 

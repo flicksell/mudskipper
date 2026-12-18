@@ -12,18 +12,18 @@ These files are the seams between workstreams. Work on the modules happens in pa
 
 | File | Covers | Status |
 |---|---|---|
-| [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Frozen for M1 |
-| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Frozen for M1 |
-| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Frozen for M1 |
-| [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Frozen for M1 |
-| [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Frozen for M1 |
-| [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Frozen for M1 |
-| [lockfile.md](lockfile.md) | `mud.lock` | Frozen for M1 |
-| [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Frozen for M1 |
-| [index.md](index.md) | The built-in library index and the name map | Frozen for M1 |
+| [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Implemented (M1) |
+| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in M2 |
+| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1, macOS and Linux); Windows in M2 |
+| [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Implemented (M1) |
+| [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Implemented (M1) |
+| [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1, macOS and Linux); Windows in M2 |
+| [lockfile.md](lockfile.md) | `mud.lock` | Implemented (M1) |
+| [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
+| [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |
 | recipe.md | Recipe and registry format. Replaces index.md | Written at start of M3 |
 
-The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule; a workstream that finds such a rule wrong reports it to the integrator like any other contract change. The split of milestone 1 into workstreams, and what each changes in the milestone 0 modules, is in [`docs/notes/m1-workstreams.md`](../notes/m1-workstreams.md).
+The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule.
 
 ## Names
 
@@ -45,7 +45,7 @@ Each module is one directory under `src/` with one public header named after it.
 | `source` | `source/source.hpp` | Resolve a tag or branch to a commit; fetch a pinned source |
 | `toolchain` | `toolchain/toolchain.hpp` | Find the compiler and SDK, compute the profile, write the toolchain file, the build environment, provide CMake and Ninja |
 | `intercept` | `intercept/intercept.hpp` | The hook (`mud-hook.cmake`), what it is told and what it reports, the allowlists |
-| `inspect` | `inspect/inspect.hpp` | Target discovery, the default-target rule, the leak checks |
+| `inspect` | `inspect/inspect.hpp` | Target discovery, target selection (`default_targets`, `select_targets`), the leak checks |
 | `gen` | `gen/gen.hpp` | `Package` + what its dependencies export → text of the generated CMake files. A pure function |
 | `deps` | `deps/deps.hpp` | The dependency engine: lockfile upkeep, the discovery loop, building entries; `add`, `remove`, `update` |
 | `driver` | `driver/driver.hpp` | Write generated files, run CMake configure and build, run binaries and tests |
