@@ -1,7 +1,35 @@
+# Build output of this repository
 /build/
 /build-*/
+/cmake-build-*/
+/out/
+/CMakeCache.txt
+/CMakeFiles/
+/Testing/
+
+# What cx generates, here and inside test fixtures
 .cx/
 compile_commands.json
+
+# Python test harness
 __pycache__/
 *.pyc
+
+# Editors and operating systems
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.vs/
+.cache/
+*.swp
+*~
+
+# Local settings and secrets
+.env
+.env.*
+.claude/settings.local.json
+
+# Agent worktrees
+/.worktrees/
+.claude/worktrees/
