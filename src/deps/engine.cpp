@@ -891,6 +891,13 @@ HookState hook_state(const Graph& graph) {
   return state;
 }
 
+namespace deps {
+Result<std::string> edit_with_dependency(std::string_view toml_text, const ManifestDep& entry);
+Result<std::string> edit_without_dependency(std::string_view toml_text, std::string_view name);
+Error qualify_dep_error(std::string_view name, Error error);
+std::vector<Updated> describe_lock_updates(const Lockfile& before, const Lockfile& after);
+} // namespace deps
+
 Result<Added> add_dependency(const AddRequest& request) {
   auto project_lock = lock_project(request.project_root);
   if (!project_lock) {
@@ -916,27 +923,38 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!dep) {
     return std::unexpected(dep.error());
   }
-  if (dep->source && dep->source->kind == Pin::Kind::url && dep->source->sha256.empty()) {
-    auto archive = pin_archive(dep->source->url);
-    if (!archive) {
-      return std::unexpected(archive.error());
-    }
-    dep->source->sha256 = archive->sha256;
-  }
-  auto locked = pin_afresh(&*dep, dep->name, *index);
-  if (!locked) {
-    return std::unexpected(locked.error());
-  }
-  auto text = deps::manifest_with(files->text, *dep);
-  if (!text) {
-    return std::unexpected(text.error());
-  }
   auto lockfile = load_lockfile(request.project_root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
   }
+  const bool needs_hash =
+      dep->source && dep->source->kind == Pin::Kind::url && dep->source->sha256.empty();
+  std::string text;
+  if (!needs_hash) {
+    auto edited = deps::edit_with_dependency(files->text, *dep);
+    if (!edited) {
+      return std::unexpected(edited.error());
+    }
+    text = std::move(*edited);
+  }
+  if (needs_hash) {
+    auto archive = pin_archive(dep->source->url);
+    if (!archive) {
+      return std::unexpected(deps::qualify_dep_error(dep->name, archive.error()));
+    }
+    dep->source->sha256 = archive->sha256;
+    auto edited = deps::edit_with_dependency(files->text, *dep);
+    if (!edited) {
+      return std::unexpected(edited.error());
+    }
+    text = std::move(*edited);
+  }
+  auto locked = pin_afresh(&*dep, dep->name, *index);
+  if (!locked) {
+    return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
+  }
   lockfile->set(*locked);
-  if (auto written = write_file(files->manifest_path, *text); !written) {
+  if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
   }
   if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
@@ -965,7 +983,7 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   }
   std::string text = files->text;
   for (const Removed& entry : *removed) {
-    auto edited = deps::manifest_without(std::string_view(text), entry.name);
+    auto edited = deps::edit_without_dependency(text, entry.name);
     if (!edited) {
       return std::unexpected(edited.error());
     }
@@ -1009,7 +1027,7 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
                                   [&](const ManifestDep& d) { return d.name == name; });
     auto locked = pin_afresh(&*dep, name, *index);
     if (!locked) {
-      return std::unexpected(locked.error());
+      return std::unexpected(deps::qualify_dep_error(name, locked.error()));
     }
     lockfile->set(std::move(*locked));
   }
@@ -1019,7 +1037,7 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());
   }
-  return deps::lock_changes(before, *lockfile);
+  return deps::describe_lock_updates(before, *lockfile);
 }
 
 } // namespace mud
