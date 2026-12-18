@@ -212,6 +212,73 @@ class InterceptFindPackage(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "301", msg=repr(run))
 
+    def test_find_package_lowercase_lookup_against_camelcase_config(self):
+        base_url, base_rev = self.lib_repo("ix-base")
+        cons_url, cons_rev = self.lib_repo("ix-req-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "case-config-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "case-config-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-req-consumer = {{ git = {_toml_str(cons_url)}, rev = {_toml_str(cons_rev)}, '
+                    'options = { IX_FIND_NAME = "ixbase" } }\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_req_consumer.hpp"\n'
+                    "int main() { std::cout << ix_req_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "301", msg=repr(run))
+
+    def test_find_package_lowercase_lookup_against_uppercase_module_only(self):
+        mod_url, mod_rev = self.lib_repo("ix-modonly")
+        cons_url, cons_rev = self.lib_repo("ix-modonly-consumer")
+        self.registry(
+            {
+                "ix-modonly": {
+                    "version": "1.3.99",
+                    "git": mod_url,
+                    "rev": mod_rev,
+                    "find": ["ZLIB"],
+                    "module-only": ["ZLIB"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "case-modonly-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "case-modonly-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-modonly-consumer = {{ git = {_toml_str(cons_url)}, rev = {_toml_str(cons_rev)}, '
+                    'options = { IX_ZLIB_NAME = "zlib" } }\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_modonly_consumer.hpp"\n'
+                    "int main() { std::cout << ix_modonly_consumer_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "4202", msg=repr(run))
+
     def test_required_lookup_maps_to_nothing_and_option_disables_it(self):
         url, rev = self.lib_repo("ix-unmapped-req")
         self.registry({})
@@ -273,28 +340,50 @@ class InterceptFindPackage(MudTestCase):
                 },
             }
         )
+        # Pass the decoy through the library's own find_package(... PATHS ...) so only the
+        # hook's store-rejected handling and stubs prevent fallback to the 9.0.0 decoy.
         proj = self.make_project(
             "store-reject-ver",
             {
                 "mud.toml": (
                     '[package]\nname = "store-reject-ver"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
-                    f'ix-store-reject = {{ git = {_toml_str(rej_url)}, rev = {_toml_str(rej_rev)} }}\n'
+                    f'ix-store-reject = {{ git = {_toml_str(rej_url)}, rev = {_toml_str(rej_rev)}, '
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)} }} }}\n"
                 ),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
         )
-        env = self.env()
-        env["CMAKE_PREFIX_PATH"] = str(decoy)
-        env["IxBase_ROOT"] = str(decoy)
-        env["IxBase_DIR"] = str(decoy / "lib" / "cmake" / "IxBase")
 
-        failed = self.mud("build", cwd=proj, env=env)
+        failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         err, _ = self.assertErrorFormat(failed)
         self.assertIn("`ix-store-reject`", err, msg=repr(failed))
         self.assertIn("9.0.0", err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-store-reject")), [])
+
+        # Optional lookup rejected by the store's 1.2.0 copy must write the not-found stub and
+        # stay not-found rather than falling back to the 9.0.0 decoy in PATHS.
+        opt_proj = self.make_project(
+            "store-reject-opt",
+            {
+                "mud.toml": (
+                    '[package]\nname = "store-reject-opt"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    'ix-base = "1.2.0"\n'
+                    f'ix-store-reject = {{ git = {_toml_str(rej_url)}, rev = {_toml_str(rej_rev)}, '
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)}, IX_ASK_OPTIONAL = true }} }}\n"
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_store_reject.hpp"\n'
+                    "int main() { std::cout << ix_store_reject_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+        run = self.mud("run", cwd=opt_proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "0", msg=repr(run))
 
     def test_store_rejected_missing_component(self):
         base_url, base_rev = self.lib_repo("ix-base")
@@ -333,13 +422,16 @@ class InterceptFindPackage(MudTestCase):
         url, rev = self.lib_repo("ix-names-lookup")
         decoy = self._build_decoy(version="1.2.0")
         self.registry({})
+        # Hand the decoy directly to find_package(... NAMES IxAltOne IxAltTwo PATHS ...) so only
+        # the hook's per-name stubs stop CMake from finding IxAltOneConfig.cmake in the decoy.
         proj = self.make_project(
             "names-proj",
             {
                 "mud.toml": (
                     '[package]\nname = "names-proj"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
-                    f'ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n'
+                    f'ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, '
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)} }} }}\n"
                 ),
                 "src/main.cpp": (
                     "#include <iostream>\n"
@@ -348,27 +440,24 @@ class InterceptFindPackage(MudTestCase):
                 ),
             },
         )
-        env = self.env()
-        env["CMAKE_PREFIX_PATH"] = str(decoy)
-        env["IxAltOne_ROOT"] = str(decoy)
-        env["IxAltOne_DIR"] = str(decoy / "lib" / "cmake" / "IxAltOne")
 
-        run = self.mud("run", cwd=proj, env=env)
+        run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "600", msg=repr(run))
 
-        # Required NAMES lookup must fail rather than pick up the decoy.
+        # Required NAMES lookup must fail as an unmapped dependency rather than pick up the decoy.
         (proj / "mud.toml").write_text(
             '[package]\nname = "names-proj"\nversion = "0.1.0"\n\n'
             "[dependencies]\n"
             f'ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, '
-            "options = { IX_NAMES_REQUIRED = true } }\n",
+            f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)}, IX_NAMES_REQUIRED = true }} }}\n",
             encoding="utf-8",
         )
-        failed = self.mud("build", cwd=proj, env=env)
+        failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         err, _ = self.assertErrorFormat(failed)
         self.assertIn("`ix-names-lookup`", err, msg=repr(failed))
+        self.assertIn("IxPrimary", err, msg=repr(failed))
 
     def test_required_cycle_is_rejected(self):
         a_url, a_rev = self.lib_repo("ix-cycle-a")

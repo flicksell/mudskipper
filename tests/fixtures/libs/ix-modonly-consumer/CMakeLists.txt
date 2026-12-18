@@ -5,12 +5,13 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(IX_FORCE_CONFIG "Pass CONFIG directly to find_package(ZLIB)" OFF)
+set(IX_ZLIB_NAME "ZLIB" CACHE STRING "Package name passed to find_package for zlib")
 
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
 if(IX_FORCE_CONFIG)
-    find_package(ZLIB CONFIG REQUIRED)
+    find_package(${IX_ZLIB_NAME} CONFIG REQUIRED)
 else()
-    find_package(ZLIB REQUIRED)
+    find_package(${IX_ZLIB_NAME} REQUIRED)
 endif()
 
 add_library(ix-modonly-consumer src/ix_modonly_consumer.cpp)
