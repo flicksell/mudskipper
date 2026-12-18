@@ -43,7 +43,7 @@ A project without dependencies has no lockfile: `mud` does not create an empty o
 | git | `git+<url>?tag=<tag>#<commit>`, `git+<url>?branch=<branch>#<commit>`, `git+<url>?rev=<commit>#<commit>`, or `git+<url>#<commit>` when the manifest names no ref |
 | url | `url+<url>#sha256=<hash>` |
 
-`<commit>` is the full 40-character SHA and `<hash>` 64 hexadecimal characters, both in lower case. The URL is written as the manifest or the index has it. The part before `#` is what was asked for; the part after it is what was pinned.
+`<commit>` is the full 40-character SHA and `<hash>` 64 hexadecimal characters, both in lower case. A git source string never names submodules: the commit pins them ([store.md](store.md), "Submodules"), and which ones are fetched is a setting. The URL is written as the manifest or the index has it. The part before `#` is what was asked for; the part after it is what was pinned.
 
 ## What is in it
 

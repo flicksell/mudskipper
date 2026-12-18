@@ -383,8 +383,8 @@ TEST_CASE("capture with tee_to_stderr streams output live before the child exits
     if (err_pipe[1] != STDERR_FILENO) {
       close(err_pipe[1]);
     }
-    mud::Command command = sh("printf 'live-out\\n'; cat '" + gate.string() +
-                              "'; printf 'after-err\\n' >&2");
+    mud::Command command = sh("printf 'live-out\\n'; head -c 1 '" + gate.string() +
+                              "' > /dev/null; printf 'after-err\\n' >&2");
     command.tee_to_stderr = true;
     auto captured = mud::capture(command);
     const bool ok = captured && captured->exit_code == 0 && captured->out == "live-out\n" &&
@@ -406,12 +406,15 @@ TEST_CASE("capture with tee_to_stderr streams output live before the child exits
     before.append(chunk, static_cast<std::size_t>(n));
   }
 
-  // Only release the grandchild after seeing its output live on stderr.
+  // Only release the grandchild after seeing its output live on stderr. The writing end stays
+  // open until the grandchild is done: a reader whose open() is woken by a writer that has
+  // already gone waits for the next one.
   const bool saw_live = before.find("live-out\n") != std::string::npos;
+  int writer = -1;
   if (saw_live) {
-    const int writer = open(gate.c_str(), O_WRONLY);
+    writer = open(gate.c_str(), O_WRONLY);
     if (writer >= 0) {
-      close(writer);
+      REQUIRE(write(writer, "x", 1) == 1);
     }
   }
 
@@ -427,6 +430,9 @@ TEST_CASE("capture with tee_to_stderr streams output live before the child exits
     after.append(chunk, static_cast<std::size_t>(n));
   }
   close(err_pipe[0]);
+  if (writer >= 0) {
+    close(writer);
+  }
 
   int status = -1;
   pid_t waited = -1;

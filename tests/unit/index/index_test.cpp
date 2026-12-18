@@ -714,3 +714,36 @@ TEST_CASE("index: make_name_map conflict rules return exit_usage") {
   CHECK(repo_conflict.error().message.find("`myzlib`") != std::string::npos);
   CHECK(repo_conflict.error().help.find("zlib") != std::string::npos);
 }
+
+TEST_CASE("index: submodules is true or a sorted list of paths, with a git source only") {
+  mud::IndexEntry entry = parse_ok(
+      git_toml("grpc", "https://github.com/grpc/grpc",
+               "submodules = [\"third_party/xds\", \"third_party/grpc-proto\", \"third_party/xds\"]\n"),
+      "grpc.toml");
+  CHECK_FALSE(entry.settings.submodules.all);
+  CHECK(entry.settings.submodules.paths ==
+        std::vector<std::string>{"third_party/grpc-proto", "third_party/xds"});
+
+  entry = parse_ok(git_toml("grpc", "https://github.com/grpc/grpc", "submodules = true\n"),
+                   "grpc.toml");
+  CHECK(entry.settings.submodules.all);
+  CHECK(entry.settings.submodules.paths.empty());
+
+  entry = parse_ok(git_toml("grpc"), "grpc.toml");
+  CHECK(entry.settings.submodules.empty());
+
+  check_err_names(parse_err(git_toml("grpc", "https://github.com/grpc/grpc", "submodules = false\n"),
+                            "grpc.toml"),
+                  "grpc.toml", "`submodules`");
+  check_err_names(parse_err(git_toml("grpc", "https://github.com/grpc/grpc", "submodules = \"a\"\n"),
+                            "grpc.toml"),
+                  "grpc.toml", "`submodules`");
+  check_err_names(
+      parse_err(git_toml("grpc", "https://github.com/grpc/grpc", "submodules = [\"../x\"]\n"),
+                "grpc.toml"),
+      "grpc.toml", "`submodules` path");
+  const std::string archive = "name = \"boost\"\nversion = \"1.0\"\n"
+                              "url = \"https://example.org/boost.tar.xz\"\nsha256 = \"" +
+                              hash_a + "\"\nsubmodules = true\n";
+  check_err_names(parse_err(archive, "boost.toml"), "boost.toml", "needs a `git` source");
+}

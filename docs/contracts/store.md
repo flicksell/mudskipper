@@ -46,7 +46,7 @@ The **source id** is the first 16 characters of the SHA-256 of the *source ident
 Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
-2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Submodules are not fetched. The `.git` folder is removed.
+2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
    **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry is checked against path traversal (and zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 
@@ -55,10 +55,28 @@ Rules that follow:
 - Fetch and resolve errors name the dependency in back-ticks and include the URL ([cli.md](cli.md), "Dependency errors").
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
-- **Submodules are not supported in milestone 1.** A library that needs them is added by a release archive (`url`) that already contains them. When a configure or build of a package fails and its source has a `.gitmodules` file, the error's help says so.
+- **Submodules are fetched only when asked for** (below). When a configure, build or install of a package fails, its source has a `.gitmodules` file and not every submodule was fetched, the error's help says to list the ones it needs in `submodules`.
 - Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
 - `file://` URLs work for both kinds. The tests use them.
 - Windows (M2): `git` is not part of the system there. The plan of record is to download MinGit into `tools/`, or to fetch a commit's archive from the host; M2 chooses. Nothing in this contract depends on how the bytes arrive.
+
+### Submodules
+
+The `submodules` setting of a manifest dependency or an index entry ([manifest.md](manifest.md), [index.md](index.md)) says which git submodules are fetched with the source:
+
+| Value | Fetched |
+|---|---|
+| not set (the default) | none |
+| `["third_party/grpc-proto", ...]` | the submodules at those paths of the pinned commit, each without its own submodules |
+| `true` | every submodule of the pinned commit, and theirs, recursively |
+
+- A path is relative, with `/`, without an empty, `.` or `..` part, and of letters, digits and `_ . + - @` only. Listing a path matters for libraries such as gRPC, whose many submodules are mostly libraries that the store already provides.
+- It needs a git source. With a `url` source, in the manifest, the index, or after combining them ([index.md](index.md)), it is an error (exit 2).
+- **Pinned by the commit.** Each submodule is checked out at the commit that the parent's tree records for it (its gitlink), and the checkout must be that commit, as for the parent. The parent's commit therefore pins every submodule's content, the lockfile's source string stays as it is, and a lockfile written for a dependency without submodules keeps verifying unchanged.
+- **Part of the source.** The source identity of a git pin with submodules is `git+<url>#<commit>&submodules=<path>,<path>` with the paths sorted, or `&submodules=*` for `true`; without submodules it is unchanged. So a different `submodules` setting is a different source folder and a different build key.
+- Each submodule is fetched like the parent: the commit alone at depth 1, falling back to a fetch of all branches and tags when the remote does not serve an unadvertised commit; into the same staging folder, under the same source lock. Its `.git` folder is removed.
+- Its URL is the one `.gitmodules` of the pinned commit gives. A relative URL (`./x`, `../x`) is resolved against the parent's URL as git does: each `../` drops one path part. A URL with a `::` transport is refused, and so is a local path or `file:` URL under a parent fetched from a host.
+- A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
 
 ## Locks
 
@@ -95,7 +113,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 ```
 
 - `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built. That invalidates every entry.
-- `source` is the source identity. `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
+- `source` is the source identity, which includes the fetched submodules ("Submodules" above). `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
 - `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
 - `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
 - `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.

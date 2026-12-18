@@ -13,7 +13,9 @@
 #include <utility>
 #include <vector>
 
+#ifdef __APPLE__
 #include <unistd.h>
+#endif
 
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
@@ -345,10 +347,11 @@ Result<Request> parse_request(const nlohmann::json& json) {
   return captured->out;
 }
 
+#ifdef __APPLE__
 // `<home>/pkgconfig/bin/pkg-config`, made a link to the running mud program, which acts as
 // pkg-config under that name. Replaced in one step when it leads elsewhere, so that a configure
 // running at the same time never finds it missing.
-[[maybe_unused]] Result<fs::path> pkg_config_link(const fs::path& home) {
+Result<fs::path> pkg_config_link(const fs::path& home) {
   auto program = current_executable();
   if (!program) {
     return std::unexpected(program.error());
@@ -379,6 +382,7 @@ Result<Request> parse_request(const nlohmann::json& json) {
   return link;
 }
 
+#endif
 } // namespace
 
 std::vector<std::string> system_allowlist(Os os) {

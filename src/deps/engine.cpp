@@ -108,13 +108,17 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
 }
 
 // The help of a failed configure, build or install of the package whose source is in
-// `source_dir`: the log, and that submodules are not fetched when the source has them.
-std::string failure_help(const fs::path& log, const fs::path& source_dir) {
+// `source_dir`: the log, and how to fetch submodules when the source has some that were not.
+std::string failure_help(const fs::path& log, const fs::path& source_dir,
+                         const Submodules& fetched) {
   std::string help = "see " + log.string();
   std::error_code error;
-  if (fs::exists(source_dir / ".gitmodules", error)) {
-    help += "; its source has submodules, which mud does not fetch: use a release archive "
-            "(`url`) that contains them";
+  if (!fetched.all && fs::exists(source_dir / ".gitmodules", error)) {
+    help += fetched.paths.empty()
+                ? "; its source has submodules, which were not fetched: list those it needs in "
+                  "`submodules`, or set `submodules = true`"
+                : "; its source has submodules that were not fetched: add those it needs to "
+                  "`submodules`";
   }
   return help;
 }
@@ -409,6 +413,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   build.pin = locked->source;
   build.version = locked->version;
   const Settings& settings = spec->settings;
+  // The commit pins them; which ones are fetched is a setting (store.md, "Submodules").
+  build.pin.submodules = settings.submodules;
 
   // The source and the vendored sources.
   std::error_code error;
@@ -718,7 +724,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     if (decision->configure_error) {
       print_output(*configured);
-      return fail("configuring " + ticked(name) + " failed", failure_help(log, source->dir));
+      return fail("configuring " + ticked(name) + " failed",
+                  failure_help(log, source->dir, build.pin.submodules));
     }
 
     // Step 6: the dependency set is final.
@@ -766,7 +773,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path hook_dir = layout_.hook_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir);
+  const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
@@ -868,7 +875,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const CommandsRecipe& recipe = *build.spec.settings.commands;
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir);
+  const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
   status("Building", build.label);
 
   std::error_code error;

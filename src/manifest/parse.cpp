@@ -443,6 +443,33 @@ struct Section {
   std::optional<std::vector<std::string>> strings(std::string_view key) const {
     return strings(key, [](const Region&, std::string&) {});
   }
+  // `submodules`: `true`, or an array of submodule paths (sorted, without duplicates).
+  Submodules submodules(std::string_view key) const {
+    Submodules out;
+    const toml::node* node = table.get(key);
+    if (node == nullptr) return out;
+    if (const auto* flag = node->as_boolean()) {
+      if (!flag->get()) {
+        ctx.fail(node->source(), name_of(key) + " must be `true` or an array of paths",
+                 "leave it out to fetch no submodules");
+      }
+      out.all = flag->get();
+      return out;
+    }
+    if (!node->is_array()) {
+      wrong_type(key, *node, "`true` or an array of strings");
+      return out;
+    }
+    out.paths = strings(key, [&](const Region& where, std::string& item) {
+                  if (const std::string problem = check_submodule_path(item); !problem.empty()) {
+                    ctx.fail(where,
+                             name_of(key) + " path " + problem + ": " + ticked(one_line(item)));
+                  }
+                }).value_or(std::vector<std::string>());
+    std::sort(out.paths.begin(), out.paths.end());
+    out.paths.erase(std::unique(out.paths.begin(), out.paths.end()), out.paths.end());
+    return out;
+  }
   std::optional<std::vector<std::string>> paths(std::string_view key) const {
     return strings(key,
                    [&](const Region& where, std::string& item) { check_path(key, where, item); });
@@ -753,7 +780,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   const Section& spec = *found;
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "aliases", "find-variables", "vendor",
-                   "build", "sources", "commands"},
+                   "build", "sources", "commands", "submodules"},
                   {"path", "features", "default-features"});
 
   const bool has_git = spec.has("git");
@@ -938,6 +965,10 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   dep.settings.find_variables =
       spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
   dep.settings.vendor = read_vendor(spec);
+  dep.settings.submodules = spec.submodules("submodules");
+  if (!dep.settings.submodules.empty() && has_url) {
+    ctx.fail(spec.at("submodules"), spec.name_of("submodules") + " needs a `git` source");
+  }
   if (auto problem = read_build_settings(spec.table, dep.settings)) {
     ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
   } else if (!dep.settings.build.empty()) {

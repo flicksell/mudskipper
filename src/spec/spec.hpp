@@ -13,6 +13,20 @@
 
 namespace mud {
 
+// The `submodules` setting: which git submodules of a source are fetched with it
+// (store.md, "Submodules"). Empty = none.
+struct Submodules {
+  bool all = false;               // `true`: every submodule, recursively
+  std::vector<std::string> paths; // listed paths, sorted, without duplicates; empty when `all`
+
+  bool empty() const { return !all && paths.empty(); }
+  bool operator==(const Submodules&) const = default;
+};
+
+// What is wrong with one listed submodule path, or an empty string: it must be relative, with
+// `/` separators, no empty, `.` or `..` segment, and only letters, digits and `_ . + - @`.
+std::string check_submodule_path(std::string_view path);
+
 // A source resolved to exact content: a git commit, or an archive with a known hash.
 struct Pin {
   enum class Kind { git, url };
@@ -28,6 +42,11 @@ struct Pin {
 
   std::string sha256; // url only: of the archive, lower-case hexadecimal
 
+  // git only: the submodules fetched with the commit, from the package's settings. Pinned by
+  // the commit (each is checked out at its gitlink), so not part of the lockfile's source
+  // string; part of the source identity, because it changes what the source folder holds.
+  Submodules submodules;
+
   bool operator==(const Pin&) const = default;
 };
 
@@ -38,7 +57,9 @@ std::string to_source_string(const Pin& pin);
 Result<Pin> parse_source_string(std::string_view text);
 
 // What the content is, without what was asked for: "git+<url>#<commit>" or
-// "url+<url>#sha256=<hash>". Two pins with the same identity are the same source.
+// "url+<url>#sha256=<hash>", and for a git pin with submodules "&submodules=*" (all) or
+// "&submodules=<path>,<path>" (sorted) after the commit. Two pins with the same identity are
+// the same source.
 std::string source_identity(const Pin& pin);
 
 // The first 16 hexadecimal characters of the SHA-256 of source_identity(pin). Names the
@@ -98,6 +119,8 @@ struct Settings {
   std::map<std::string, std::string> find_variables;
   // FetchContent names the library builds itself, from these sources: lower-case name -> pin.
   std::map<std::string, Pin> vendor;
+  // The git submodules fetched with the source. Needs a git source.
+  Submodules submodules;
   // The C++ standard to build it with. Manifest entries only.
   std::optional<int> cpp;
   // How it is built: "cmake", "sources" or "commands"; empty = "cmake". `sources` or

@@ -609,7 +609,7 @@ The built-in index currently contains 56 entries:
 
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change. Windows is in progress.
 - **No `path` dependencies:** depending on a local directory (`path = "..."`) is rejected as not supported yet.
-- **No git submodules:** `mud` fetches git repositories without submodules. If a library requires submodules, add a release archive with `url` and `sha256` that already includes them.
+- **Git submodules only when asked for:** `mud` fetches a git dependency without its submodules unless its `submodules` setting lists the paths it needs (`submodules = ["third_party/proto"]`) or is `true` (all of them, recursively). Each is checked out at the commit the dependency's own commit records for it.
 - **CMake builds only:** a dependency must have a `CMakeLists.txt` with install rules and install static libraries only. A library without a CMake package (or whose CMake package defines no targets) is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the CMake package itself). Libraries with no CMake build at all (Meson, Autotools, Make, or bare source repositories) are not supported yet.
 - **One version per package:** the built-in index has one version per library, and a build graph holds at most one copy of each package. Version ranges and library features (`features`, `default-features`) are not supported yet.
 
@@ -1595,7 +1595,7 @@ Set `targets = [...]` in `mud.toml` with the target names you need. Changing `ta
 
 - **Tests or examples built despite `BUILD_TESTING=OFF`:** some libraries added by `--git` or `--url` default their own test or example flags to `ON` when configured as a top-level project. Pass those flags as `false` in `options` (for example, `MYLIB_BUILD_TESTS = false`). For libraries in the built-in index (`fmt`, `nlohmann-json`, `spdlog`, `libpng`, and others), the index already sets these flags.
 - **Bundled copies of another dependency:** some CMake libraries bundle a private copy of another library by default unless told to use the installed package. The built-in index sets this where needed (such as `SPDLOG_FMT_EXTERNAL = true` for `spdlog`); for a library added outside the index, pass its "use external/installed" flag in `options`.
-- **Git submodules:** if configuring a git dependency fails because a submodule directory is empty, use a release archive (`url` + `sha256`) that already includes the submodules.
+- **Git submodules:** if configuring a git dependency fails because a submodule directory is empty, list the submodules it needs in `submodules` (for example `mylib = { git = "...", tag = "v1", submodules = ["third_party/proto"] }`), or set `submodules = true` for all of them. Listing only what the build needs avoids downloading submodules that are other libraries `mud` already provides.
 - **Inspecting a failed dependency build:** when configure, build, or install fails for a dependency, `mud` prints that step's output to stderr, keeps the scratch folder under `~/.mud/build/<name>-<key16>/`, and names `~/.mud/build/<name>-<key16>.log` in the help line. Pass `-v` to stream CMake and compiler output live (while still writing it to the log file).
 
 ### No `mud.toml` found, or nothing to build
