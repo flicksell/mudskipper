@@ -144,26 +144,26 @@ TEST_CASE("install help is the platform's one command") {
   const std::string apt = "sudo apt install build-essential";
   const std::string dnf = "sudo dnf install gcc-c++";
   const std::string pacman = "sudo pacman -S base-devel";
-  CHECK(install_help(Os::linux, "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n"
+  CHECK(install_help(Os::linux_os, "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n"
                                 "VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n") == apt);
-  CHECK(install_help(Os::linux, "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n"
+  CHECK(install_help(Os::linux_os, "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n"
                                 "NAME=\"Debian GNU/Linux\"\nID=debian\n") == apt);
-  CHECK(install_help(Os::linux, "NAME=\"Linux Mint\"\nID=linuxmint\n"
+  CHECK(install_help(Os::linux_os, "NAME=\"Linux Mint\"\nID=linuxmint\n"
                                 "ID_LIKE=\"ubuntu debian\"\n") == apt);
-  CHECK(install_help(Os::linux, "NAME=\"Fedora Linux\"\nVERSION_ID=41\nID=fedora\n") == dnf);
-  CHECK(install_help(Os::linux, "NAME=\"Rocky Linux\"\nID=\"rocky\"\n"
+  CHECK(install_help(Os::linux_os, "NAME=\"Fedora Linux\"\nVERSION_ID=41\nID=fedora\n") == dnf);
+  CHECK(install_help(Os::linux_os, "NAME=\"Rocky Linux\"\nID=\"rocky\"\n"
                                 "ID_LIKE=\"rhel centos fedora\"\n") == dnf);
-  CHECK(install_help(Os::linux, "NAME=\"Arch Linux\"\nID=arch\nBUILD_ID=rolling\n") == pacman);
-  CHECK(install_help(Os::linux, "NAME=\"Manjaro Linux\"\r\nID=manjaro\r\nID_LIKE=arch\r\n") ==
+  CHECK(install_help(Os::linux_os, "NAME=\"Arch Linux\"\nID=arch\nBUILD_ID=rolling\n") == pacman);
+  CHECK(install_help(Os::linux_os, "NAME=\"Manjaro Linux\"\r\nID=manjaro\r\nID_LIKE=arch\r\n") ==
         pacman);
 
   // Other variables that mention a distribution do not decide.
-  const std::string generic = install_help(Os::linux, "");
+  const std::string generic = install_help(Os::linux_os, "");
   CHECK(contains(generic, "C++ compiler"));
-  CHECK(install_help(Os::linux, "NAME=\"Alpine Linux\"\nID=alpine\n"
+  CHECK(install_help(Os::linux_os, "NAME=\"Alpine Linux\"\nID=alpine\n"
                                 "HOME_URL=\"https://debian.example/\"\nVERSION_ID=arch\n"
                                 "VARIANT_ID=fedora\n") == generic);
-  CHECK(install_help(Os::linux, "ID=archlinuxarm-ish\n") == generic);
+  CHECK(install_help(Os::linux_os, "ID=archlinuxarm-ish\n") == generic);
 }
 
 TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
@@ -321,6 +321,6 @@ TEST_CASE("detect_compiler with no compiler to be found gives the install comman
   if (mud::internal::host_os() == Os::macos) {
     CHECK(compiler.error().help == "xcode-select --install");
   } else {
-    CHECK(compiler.error().help == install_help(Os::linux, test::get("/etc/os-release")));
+    CHECK(compiler.error().help == install_help(Os::linux_os, test::get("/etc/os-release")));
   }
 }

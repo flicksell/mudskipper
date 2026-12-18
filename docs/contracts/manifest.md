@@ -11,7 +11,7 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths), except `path` dependencies. A `\` in a path is an error on every platform.
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
-- The sequence `$<` is an error in any define and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
+- The sequence `$<` is an error in any define, in any path written in the manifest, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
 - Manifest errors exit with code 2.
 
 ## Schema

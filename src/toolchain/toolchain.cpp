@@ -69,7 +69,7 @@ Os internal::host_os() {
 #if defined(__APPLE__)
   return Os::macos;
 #elif defined(__linux__)
-  return Os::linux;
+  return Os::linux_os;
 #elif defined(_WIN32)
   return Os::windows;
 #else
@@ -91,7 +91,7 @@ std::string_view to_string(Os os) {
   switch (os) {
   case Os::macos:
     return "macos";
-  case Os::linux:
+  case Os::linux_os:
     return "linux";
   case Os::windows:
     break;

@@ -236,9 +236,9 @@ TEST_CASE("model: a discovered name must be usable in a CMake target name") {
 
 TEST_CASE("model: `$<` in the path of a target's file is an error") {
   const std::vector<std::pair<std::string, Strings>> cases = {
+      // Files found on disk. A path written in the manifest is rejected earlier, by the
+      // manifest module.
       {"", {"src/main.cpp", "src/a$<1:b>.cpp"}}, // a library source
-      {"[[bin]]\nname = 'x'\nmain = 'tools$<1:a>/x.cpp'\n", {"tools$<1:a>/x.cpp"}},
-      {"[[test]]\nname = 't'\nmain = 'tests/$<t.cpp'\n", {"src/main.cpp", "tests/$<t.cpp"}},
       {"[[bin]]\nname = 'x'\nmain = 'src/x.cpp'\nsources = ['more/**']\n",
        {"src/x.cpp", "more/dir$</y.cpp"}},
   };

@@ -37,7 +37,7 @@ std::optional<fs::path> xcrun(std::vector<std::string> args) {
 
 std::string host_install_help() {
   std::string os_release;
-  if (internal::host_os() == Os::linux) {
+  if (internal::host_os() == Os::linux_os) {
     os_release = read_file("/etc/os-release").value_or("");
   }
   return internal::install_help(internal::host_os(), os_release);

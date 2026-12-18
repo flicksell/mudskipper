@@ -195,6 +195,14 @@ TEST_CASE("manifest: an empty `bin` or `test` array is an error") {
   CHECK(error.help == "write each test as a [[test]] table, or leave `test` out");
 }
 
+TEST_CASE("manifest: a path containing `$<` is an error") {
+  CHECK(message(package + "[lib]\ninclude = [\"inc$<1:x>\"]\n") ==
+        "mud.toml:5: `lib.include` contains `$<`, which CMake would read as a generator "
+        "expression: `inc$<1:x>`");
+  CHECK(message(package + "[cmake]\nscript = \"a$<b.cmake\"\n").find("contains `$<`") !=
+        std::string::npos);
+}
+
 TEST_CASE("manifest: [[bin]] and [[test]] need a name and a main") {
   CHECK(message(package + "[[bin]]\nmain = \"src/tool.cpp\"\n") ==
         "mud.toml:4: missing required key `bin.name`");

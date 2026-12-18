@@ -31,7 +31,7 @@ Profile macos_profile() {
 
 Profile linux_profile() {
   Profile profile;
-  profile.os = Os::linux;
+  profile.os = Os::linux_os;
   profile.arch = Arch::x86_64;
   profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++"};
   profile.cpp = 20;
@@ -61,7 +61,7 @@ bool contains(const std::string& text, const std::string& part) {
 
 TEST_CASE("names of platforms and profiles") {
   CHECK(mud::to_string(Os::macos) == "macos");
-  CHECK(mud::to_string(Os::linux) == "linux");
+  CHECK(mud::to_string(Os::linux_os) == "linux");
   CHECK(mud::to_string(Os::windows) == "windows");
   CHECK(mud::to_string(Arch::arm64) == "arm64");
   CHECK(mud::to_string(Arch::x86_64) == "x86_64");
@@ -168,7 +168,7 @@ TEST_CASE("profile_key is the SHA-256 of the JSON and is stable") {
 
 TEST_CASE("profile_key changes when any field of the profile changes") {
   const std::vector<std::function<void(Profile&)>> changes = {
-      [](Profile& p) { p.os = Os::linux; },
+      [](Profile& p) { p.os = Os::linux_os; },
       [](Profile& p) { p.arch = Arch::x86_64; },
       [](Profile& p) { p.compiler.id = "Clang"; },
       [](Profile& p) { p.compiler.version = "21.0.1"; },

@@ -284,6 +284,12 @@ struct Section {
 
   void check_path(std::string_view key, const Region& where, std::string& path_text) const {
     const std::string original = path_text;
+    if (original.find("$<") != std::string::npos) {
+      // CMake expands it even when the `$` is escaped, so no path may carry it.
+      ctx.fail(where, name_of(key) + " contains `$<`, which CMake would read as a generator " +
+                          "expression: " + ticked(original));
+      return;
+    }
     const std::string problem = normalize_path(path_text);
     if (problem.empty()) return;
     ctx.fail(where,

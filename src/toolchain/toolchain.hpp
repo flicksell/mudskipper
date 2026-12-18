@@ -11,7 +11,7 @@
 
 namespace mud {
 
-enum class Os { macos, linux, windows };
+enum class Os { macos, linux_os, windows };
 enum class Arch { arm64, x86_64 };
 enum class ProfileName { dev, release };
 
@@ -35,7 +35,7 @@ struct Tools {
 };
 
 struct Profile {
-  Os os = Os::linux;
+  Os os = Os::linux_os;
   Arch arch = Arch::x86_64;
   Compiler compiler;
   int cpp = 20;

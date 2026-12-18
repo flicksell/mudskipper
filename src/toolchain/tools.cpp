@@ -80,7 +80,7 @@ constexpr Release ninja_release = {
 
 const Asset& asset_for(const Release& release, Os os, Arch arch) {
   switch (os) {
-  case Os::linux:
+  case Os::linux_os:
     return arch == Arch::arm64 ? release.linux_arm64 : release.linux_x86_64;
   case Os::windows:
     return arch == Arch::arm64 ? release.windows_arm64 : release.windows_x86_64;

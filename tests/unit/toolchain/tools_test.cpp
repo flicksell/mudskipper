@@ -96,7 +96,7 @@ const std::string zeros(64, '0');
 
 TEST_CASE("the pinned archives cover every platform") {
   std::set<std::string> urls;
-  for (const Os os : {Os::macos, Os::linux, Os::windows}) {
+  for (const Os os : {Os::macos, Os::linux_os, Os::windows}) {
     for (const Arch arch : {Arch::arm64, Arch::x86_64}) {
       const ToolArchive cmake = mud::internal::cmake_archive(os, arch);
       const ToolArchive ninja = mud::internal::ninja_archive(os, arch);
@@ -119,8 +119,8 @@ TEST_CASE("the pinned archives cover every platform") {
         // Zip on Windows; CMake elsewhere is a tarball, which keeps its symbolic links.
         CHECK(archive.url.ends_with(".zip") == (os == Os::windows || archive.tool == "ninja"));
       }
-      CHECK(contains(cmake.url, os == Os::macos ? "macos" : os == Os::linux ? "linux" : "windows"));
-      CHECK(contains(ninja.url, os == Os::macos ? "mac" : os == Os::linux ? "linux" : "win"));
+      CHECK(contains(cmake.url, os == Os::macos ? "macos" : os == Os::linux_os ? "linux" : "windows"));
+      CHECK(contains(ninja.url, os == Os::macos ? "mac" : os == Os::linux_os ? "linux" : "win"));
       if (os != Os::macos) {
         const bool arm = arch == Arch::arm64;
         CHECK((contains(cmake.url, "aarch64") || contains(cmake.url, "arm64")) == arm);
