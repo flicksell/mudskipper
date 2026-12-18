@@ -264,7 +264,7 @@ class ExitCodeTest(MudTestCase):
     def test_manifest_with_dependencies_is_exit_2_until_milestone_1(self):
         tables = {
             "dependencies": '\n[dependencies]\nfmt = { git = "https://example.com/fmt.git", tag = "1.0.0" }\n',
-            "dev-dependencies": '\n[dev-dependencies]\nlocal = { path = "../local" }\n',
+            "dev-dependencies": '\n[dev-dependencies]\nlocal = { git = "https://example.com/local.git", tag = "v1" }\n',
         }
         for label, table in tables.items():
             proj = self.make_project(label, {"mud.toml": manifest(rest=table), "src/main.cpp": MAIN})

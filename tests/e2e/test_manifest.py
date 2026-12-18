@@ -241,7 +241,7 @@ class ManifestTest(MudTestCase):
             ),
             "bad-dep-opt": (
                 '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
-                '[dependencies]\nfmt = { path = "../fmt", options = { "BAD=OPT" = 1 } }\n'
+                '[dependencies]\nfmt = { git = "https://example.com/fmt.git", tag = "v1", options = { "BAD=OPT" = 1 } }\n'
             ),
         }
         for label, toml_text in cases.items():
