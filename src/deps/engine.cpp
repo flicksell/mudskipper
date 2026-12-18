@@ -42,6 +42,14 @@ using deps::PackageSpec;
 
 std::string ticked(std::string_view name) { return "`" + std::string(name) + "`"; }
 
+// An error about dependency `name`, which every such error names (cli.md, "Dependency errors").
+Error about(std::string_view name, Error error) {
+  if (error.message.find(ticked(name)) == std::string::npos) {
+    error.message = ticked(name) + ": " + error.message;
+  }
+  return error;
+}
+
 Os current_os() {
 #if defined(__APPLE__)
   return Os::macos;
@@ -260,9 +268,7 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
     if (!resolved) {
-      Error error = resolved.error();
-      error.message = ticked(spec.name) + ": " + error.message;
-      return std::unexpected(std::move(error));
+      return std::unexpected(about(spec.name, resolved.error()));
     }
     plan.package.source.commit = resolved->commit;
   }
@@ -343,7 +349,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     status("Waiting", "for " + build.label + ", which another mud process is fetching");
   });
   if (!source) {
-    return std::unexpected(source.error());
+    return std::unexpected(about(name, source.error()));
   }
   build.source_dir = source->dir;
   std::map<std::string, std::string> vendor_ids;
@@ -354,7 +360,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     auto vendor_source = ensure_source(layout_, vendored, vendor_pin);
     if (!vendor_source) {
-      return std::unexpected(vendor_source.error());
+      return std::unexpected(about(name, vendor_source.error()));
     }
     vendor_ids[vendored] = source_identity(vendor_pin);
     vendor_dirs.emplace_back(vendored, vendor_source->dir);
@@ -672,9 +678,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return fail("installing " + ticked(name) + " failed", see_log);
   }
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
-    Error error = adopted.error();
-    error.message = ticked(name) + ": " + error.message;
-    return std::unexpected(std::move(error));
+    return std::unexpected(adopted.error());
   }
 
   // From here a failure removes the entry folder.

@@ -400,14 +400,14 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     const fs::path inside = file.lexically_relative(installed);
     if (inside.empty() || *inside.begin() == "..") {
       const fs::path on_machine = fs::path("/") / file.lexically_relative(stage);
-      return failed("installing " + std::string(name) + " wrote " + on_machine.generic_string() +
+      return failed("`" + std::string(name) + "` installs " + on_machine.generic_string() +
                         ", outside its prefix " + entry.string(),
                     "an install rule of the library uses an absolute destination");
     }
   }
   std::error_code status_error;
   if (files.empty() || !fs::is_directory(fs::symlink_status(installed, status_error))) {
-    return failed("installing " + std::string(name) + " installed nothing",
+    return failed("`" + std::string(name) + "` installs nothing",
                   "the library has no install rules, or they are behind an option");
   }
 
