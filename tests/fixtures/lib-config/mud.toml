@@ -1,0 +1,10 @@
+[package]
+name = "lib_config"
+version = "0.1.0"
+cpp = 20
+
+[lib]
+type = "shared"
+sources = ["src/kept.cpp"]
+include = ["pub_inc"]
+defines = ["LIB_PUBLIC_VAL=77"]

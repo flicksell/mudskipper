@@ -1,0 +1,7 @@
+[package]
+name = "warn_err"
+version = "0.1.0"
+cpp = 20
+
+[build]
+warnings-as-errors = true

@@ -1,0 +1,4 @@
+[package]
+name = "cproj"
+version = "0.1.0"
+c = 17
