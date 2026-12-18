@@ -1,0 +1,2 @@
+@IX_FC_FIND_DEP@
+include("${CMAKE_CURRENT_LIST_DIR}/IxFcConsumerTargets.cmake")

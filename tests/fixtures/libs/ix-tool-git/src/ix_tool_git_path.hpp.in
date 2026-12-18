@@ -1,0 +1,2 @@
+#pragma once
+#define IX_TOOL_GIT_EXE "@GIT_EXECUTABLE@"

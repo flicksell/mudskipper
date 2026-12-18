@@ -1,0 +1,9 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: ix-leak-installed
+Description: Library with leaked external path in pkg-config file
+Version: 1.0.0
+Libs: -L${libdir} -L@IX_LEAK_EXPORT_PATH@ -lix-leak-installed
+Cflags: -I${includedir}

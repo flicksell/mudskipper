@@ -1,0 +1,330 @@
+"""End-to-end interception tests: FetchContent_MakeAvailable, aliases, unmapped URL, vendor."""
+
+import unittest
+
+from mudtest import MudTestCase
+
+
+def _toml_str(value):
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _entry_metas(entries):
+    if isinstance(entries, dict):
+        items = list(entries.values())
+    else:
+        items = list(entries)
+    metas = []
+    for item in items:
+        if isinstance(item, dict):
+            metas.append(item)
+        elif isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], dict):
+            metas.append(item[1])
+        elif hasattr(item, "meta") and isinstance(item.meta, dict):
+            metas.append(item.meta)
+        else:
+            raise AssertionError(f"unexpected entry shape from self.entries(): {item!r}")
+    return metas
+
+
+class InterceptFetchContent(MudTestCase):
+    def test_fetchcontent_by_git_url_from_store_single_copy_and_short_alias(self):
+        base_url, base_rev = self.lib_repo("ix-base")
+        fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-store-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-store-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-consumer = {{ git = {_toml_str(fc_url)}, rev = {_toml_str(fc_rev)} }}\n'
+                    'ix-base = "1.2.0"\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_base.hpp"\n'
+                    '#include "ix_fc_consumer.hpp"\n'
+                    "int main() {\n"
+                    "    bool single_copy = (ix_fc_base_addr() == ix_base_instance_addr());\n"
+                    '    std::cout << ix_fc_value() << " " << (single_copy ? "single" : "dup") << "\\n";\n'
+                    "    return 0;\n"
+                    "}\n"
+                ),
+            },
+        )
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "501 single", msg=repr(run))
+
+        base_metas = _entry_metas(self.entries("ix-base"))
+        fc_metas = _entry_metas(self.entries("ix-fc-consumer"))
+        self.assertEqual(len(base_metas), 1)
+        self.assertEqual(len(fc_metas), 1)
+        self.assertEqual(fc_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
+        self.assertEqual(fc_metas[0]["vendored"], [])
+
+    def test_fetchcontent_namespaced_target_and_url_normalisation(self):
+        base_url, base_rev = self.lib_repo("ix-base")
+        fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-norm-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-norm-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-consumer = {{ git = {_toml_str(fc_url)}, rev = {_toml_str(fc_rev)}, '
+                    f'options = {{ IX_FC_USE_SHORT_ALIAS = false, IX_FC_URL = {_toml_str(base_url + ".git")} }} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_fc_consumer.hpp"\n'
+                    "int main() { std::cout << ix_fc_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "501", msg=repr(run))
+
+        base_metas = _entry_metas(self.entries("ix-base"))
+        fc_metas = _entry_metas(self.entries("ix-fc-consumer"))
+        self.assertEqual(len(base_metas), 1)
+        self.assertEqual(len(fc_metas), 1)
+        self.assertEqual(fc_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
+
+    def test_fetchcontent_by_archive_url(self):
+        arch_url, arch_sha = self.lib_archive("ix-base")
+        fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "url": arch_url,
+                    "sha256": arch_sha,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-archive-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-archive-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-consumer = {{ git = {_toml_str(fc_url)}, rev = {_toml_str(fc_rev)}, '
+                    f'options = {{ IX_FC_BY_ARCHIVE_URL = true, IX_FC_URL = {_toml_str(arch_url)} }} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_fc_consumer.hpp"\n'
+                    "int main() { std::cout << ix_fc_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "501", msg=repr(run))
+
+        base_metas = _entry_metas(self.entries("ix-base"))
+        fc_metas = _entry_metas(self.entries("ix-fc-consumer"))
+        self.assertEqual(len(base_metas), 1)
+        self.assertEqual(len(fc_metas), 1)
+        self.assertEqual(fc_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
+
+    def test_fetchcontent_aliases_setting_required_and_not_in_build_key(self):
+        base_url, base_rev = self.lib_repo("ix-base")
+        fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-alias-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-alias-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-consumer = {{ git = {_toml_str(fc_url)}, rev = {_toml_str(fc_rev)}, '
+                    "options = { IX_FC_USE_CUSTOM_ALIAS = true } }\n"
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_fc_consumer.hpp"\n'
+                    "int main() { std::cout << ix_fc_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        # Without aliases, ixbase_legacy does not exist.
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertErrorFormat(failed)
+
+        # Adding aliases on ix-base makes ixbase_legacy resolve without rebuilding ix-base.
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                    "aliases": {"ixbase_legacy": "IxBase::ix-base"},
+                },
+            }
+        )
+        build = self.mud("build", cwd=proj)
+        self.assertOk(build)
+        self.assertNotIn("Building ix-base", build.err, msg=repr(build))
+        self.assertEqual(len(_entry_metas(self.entries("ix-base"))), 1)
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "501", msg=repr(run))
+
+    def test_fetchcontent_unmapped_url_fails_even_when_name_matches_known_package(self):
+        base_url, base_rev = self.lib_repo("ix-base")
+        unmapped_url, unmapped_rev = self.lib_repo("ix-fc-unmapped")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-unmapped-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-unmapped-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-unmapped = {{ git = {_toml_str(unmapped_url)}, rev = {_toml_str(unmapped_rev)} }}\n'
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-fc-unmapped`", err, msg=repr(failed))
+        self.assertIn("ix-base", err, msg=repr(failed))
+        self.assertIn("https://example.invalid/unrelated/not-ix-base.git", err, msg=repr(failed))
+        self.assertIn("vendor", help_line, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-fc-unmapped")), [])
+
+    def test_fetchcontent_vendor_git_source_and_metadata(self):
+        payload_url, payload_rev = self.lib_repo("ix-vendored-payload")
+        vendor_url, vendor_rev = self.lib_repo("ix-fc-vendor")
+        self.registry({})
+        proj = self.make_project(
+            "fc-vendor-git",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-vendor-git"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-fc-vendor = {{ git = {_toml_str(vendor_url)}, rev = {_toml_str(vendor_rev)} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_fc_vendor.hpp"\n'
+                    "int main() { std::cout << ix_fc_vendor_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        # Without vendor, the unmapped FetchContent request fails with help mentioning vendor.
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-fc-vendor`", err, msg=repr(failed))
+        self.assertIn("ix_vendored_payload", err, msg=repr(failed))
+        self.assertIn("vendor", help_line, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-fc-vendor")), [])
+
+        # With vendor pinned by git + rev, it builds from the pinned source.
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "fc-vendor-git"\nversion = "0.1.0"\n\n'
+            "[dependencies.ix-fc-vendor]\n"
+            f"git = {_toml_str(vendor_url)}\n"
+            f"rev = {_toml_str(vendor_rev)}\n\n"
+            "[dependencies.ix-fc-vendor.vendor]\n"
+            f'ix_vendored_payload = {{ git = {_toml_str(payload_url)}, rev = {_toml_str(payload_rev)} }}\n',
+            encoding="utf-8",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "889", msg=repr(run))
+
+        metas = _entry_metas(self.entries("ix-fc-vendor"))
+        self.assertEqual(len(metas), 1)
+        self.assertEqual(metas[0]["deps"], {})
+        self.assertTrue(metas[0]["vendored"], msg=f"expected non-empty vendored metadata: {metas[0]!r}")
+        self.assertIn("ix_vendored_payload", str(metas[0]["vendored"]))
+
+    def test_fetchcontent_vendor_archive_source(self):
+        payload_url, payload_sha = self.lib_archive("ix-vendored-payload")
+        vendor_url, vendor_rev = self.lib_repo("ix-fc-vendor")
+        self.registry({})
+        proj = self.make_project(
+            "fc-vendor-arch",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-vendor-arch"\nversion = "0.1.0"\n\n'
+                    "[dependencies.ix-fc-vendor]\n"
+                    f"git = {_toml_str(vendor_url)}\n"
+                    f"rev = {_toml_str(vendor_rev)}\n\n"
+                    "[dependencies.ix-fc-vendor.vendor]\n"
+                    f'ix_vendored_payload = {{ url = {_toml_str(payload_url)}, sha256 = {_toml_str(payload_sha)} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_fc_vendor.hpp"\n'
+                    "int main() { std::cout << ix_fc_vendor_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "889", msg=repr(run))
+
+        metas = _entry_metas(self.entries("ix-fc-vendor"))
+        self.assertEqual(len(metas), 1)
+        self.assertTrue(metas[0]["vendored"], msg=f"expected non-empty vendored metadata: {metas[0]!r}")
+
+
+if __name__ == "__main__":
+    unittest.main()

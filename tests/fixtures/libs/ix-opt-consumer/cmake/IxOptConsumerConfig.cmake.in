@@ -1,0 +1,2 @@
+@IX_OPT_CONFIG_FIND_DEP@
+include("${CMAKE_CURRENT_LIST_DIR}/IxOptConsumerTargets.cmake")

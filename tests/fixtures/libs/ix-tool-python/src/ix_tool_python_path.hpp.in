@@ -1,0 +1,2 @@
+#pragma once
+#define IX_TOOL_PYTHON_EXE "@Python3_EXECUTABLE@"
