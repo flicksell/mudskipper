@@ -887,8 +887,10 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   (*env)["LDFLAGS"] = flags.ldflags;
 
   const unsigned processors = std::max(1U, std::thread::hardware_concurrency());
+  const fs::path stage = stage_dir(layout_, name, build.key);
   std::map<std::string, std::string> values = {
       {"prefix", layout_.entry_dir(name, build.key).string()},
+      {"destdir", stage.string()},
       {"source", build.work_dir.string()},
       {"build", build_dir.string()},
       {"jobs", std::to_string(request_.jobs.value_or(static_cast<int>(processors)))},
@@ -902,7 +904,6 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
     values["deps." + dep] = built_.at(dep).prefix.string();
   }
 
-  const fs::path stage = stage_dir(layout_, name, build.key);
   for (const auto& [step, verb] :
        {std::pair{&recipe.configure, "configuring"}, std::pair{&recipe.build, "building"},
         std::pair{&recipe.install, "installing"}}) {
@@ -938,6 +939,14 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
     }
   }
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
+    // An install that ignored DESTDIR wrote straight into the entry's final place.
+    const fs::path prefix = layout_.entry_dir(name, build.key);
+    if (fs::exists(prefix, error) && !fs::is_empty(prefix, error)) {
+      (void)discard_entry(layout_, name, build.key);
+      return fail(ticked(name) + " installed into its prefix instead of the staging folder",
+                  "its install ignores the environment's DESTDIR: pass `DESTDIR={destdir}` in "
+                  "its `install` command");
+    }
     return std::unexpected(adopted.error());
   }
   CacheFindings findings;

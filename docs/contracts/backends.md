@@ -47,7 +47,7 @@ tools = ["perl", "make"]               # programs the commands need, by name
 deps = []                              # packages it is built against, by mud name
 configure = [["perl", "{source}/Configure", "--prefix={prefix}", "--libdir=lib", "no-shared"]]
 build = [["make", "-j{jobs}"]]
-install = [["make", "install_sw"]]
+install = [["make", "install_sw", "DESTDIR={destdir}"]]
 ```
 
 `configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script).
@@ -57,6 +57,7 @@ install = [["make", "install_sw"]]
 | Placeholder | Value |
 |---|---|
 | `{prefix}` | The entry's final install prefix, `store/<name>-<key16>` |
+| `{destdir}` | The staging folder the install goes to, for a build that sets `DESTDIR` in its own Makefile and so ignores the environment's (OpenSSL): `make install DESTDIR={destdir}` |
 | `{source}` | The source folder (with `subdir`) |
 | `{build}` | The empty build folder, `build/<name>-<key16>`. Every command runs in it |
 | `{jobs}` | `-j` when given, else the number of processors |
@@ -72,7 +73,7 @@ install = [["make", "install_sw"]]
 
 1. Each name in `tools` is looked for in the build environment's `PATH`, then in the user's `PATH`. A tool that is not found is an error (`` `openssl` needs `perl`, which is not installed ``) whose help is the platform's install command. Each tool is linked into `build/<name>-<key16>.tools/`, which is put first on `PATH`.
 2. Each package in `deps` is built first (`deps` is the dependency set: there is no discovery loop). The build key is taken with it.
-3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
+3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. An install that wrote into the final prefix instead of the staging folder is an error whose help names `{destdir}`; what it wrote is removed. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
 4. From the installed-files check on, as for any entry: the shared-library check, target discovery, and, when the install holds no CMake package with targets, the package `mud` writes from `.pc` files, headers and one static library ([interception.md](interception.md), "Target discovery").
 
 There is no cache check and no header check: no CMake cache and no Ninja log exist. The search restrictions do not apply. What the commands pick up from `/usr` (Linux) or the base system is not seen; on macOS the flags keep the compiler inside the SDK.

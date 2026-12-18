@@ -157,7 +157,7 @@ std::string check_sources(const SourcesRecipe& recipe) {
 }
 
 constexpr std::string_view command_placeholders[] = {
-    "prefix", "source", "build", "jobs", "cc", "cxx", "cflags", "cxxflags", "ldflags"};
+    "prefix", "destdir", "source", "build", "jobs", "cc", "cxx", "cflags", "cxxflags", "ldflags"};
 
 std::string check_commands(const CommandsRecipe& recipe) {
   for (const std::string& tool : recipe.tools) {

@@ -169,6 +169,28 @@ class DepsBackends(MudTestCase):
         self.assertIn(".log", help_line)
         self.assertEqual(self.entries("be-commands"), [])
 
+    def test_install_that_ignores_destdir(self):
+        # A Makefile that sets DESTDIR itself hides the environment's; `{destdir}` passes it.
+        ignoring = commands(install=[["make", "-f", "{source}/Makefile", "install", "DESTDIR="]])
+        self.registry({"be-commands": self.commands_entry(commands=ignoring)})
+        proj = self.project(
+            "destdir",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("installed into its prefix instead of the staging folder", err)
+        self.assertIn("DESTDIR={destdir}", help_line)
+        self.assertEqual(list((self.home / "store").glob("be-commands-*")), [])
+
+        passing = commands(install=[["make", "-f", "{source}/Makefile", "install", "DESTDIR={destdir}"]])
+        self.registry({"be-commands": self.commands_entry(commands=passing)})
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+
     def test_unknown_placeholder_is_an_index_error(self):
         recipe = commands(build=[["make", "{nope}"]])
         self.registry({"be-commands": self.commands_entry(commands=recipe)})

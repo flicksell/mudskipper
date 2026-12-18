@@ -22,6 +22,7 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | [lockfile.md](lockfile.md) | `mud.lock` | Implemented (M1) |
 | [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
 | [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |
+| [backends.md](backends.md) | Building libraries without a CMake build: `sources` and `commands` | Implemented (M2, macOS and Linux) |
 | recipe.md | Recipe and registry format. Replaces index.md | Written at start of M3 |
 
 The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule.

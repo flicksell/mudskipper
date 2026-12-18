@@ -38,7 +38,7 @@ CommandsRecipe commands() {
   recipe.deps = {"zlib"};
   recipe.configure = {{"perl", "{source}/Configure", "--prefix={prefix}", "--with-zlib={deps.zlib}"}};
   recipe.build = {{"make", "-j{jobs}"}};
-  recipe.install = {{"make", "install_sw"}};
+  recipe.install = {{"make", "install_sw", "DESTDIR={destdir}"}};
   return recipe;
 }
 
