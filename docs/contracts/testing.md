@@ -107,7 +107,8 @@ Each line is at least one end-to-end test. Together they are the offline form of
 | Two processes | Two `mud build` runs started together on two projects that share a dependency both exit 0, and exactly one of them printed `Building` for it. Two started together in one project both exit 0 |
 | Recovery | A store entry folder without `.mud-meta.json` is rebuilt. A deleted store entry is rebuilt by the next `mud build` although nothing in the project changed |
 | `add`, `remove`, `update` | Every byte of `mud.toml` outside the changed lines is unchanged, comments included; the usage errors of [cli.md](cli.md) |
-| A source with `.gitmodules` whose build fails | The help says that submodules are not fetched |
+| A source with `.gitmodules` whose build fails | The help says to list the submodules it needs in `submodules` |
+| `submodules`: a listed path, `true`, a path that is not a submodule | Only the listed one at its gitlink; all, recursively, as another source and entry; an error naming the path |
 
 Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`): downloading the managed tools; one smoke test that adds a real library from the built-in index by name, builds it and runs a program that uses it; one that resolves a tag on a real remote. Everything else that touches real libraries is the corpus runner.
 

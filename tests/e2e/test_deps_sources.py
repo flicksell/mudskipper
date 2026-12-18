@@ -478,3 +478,116 @@ class TransitiveAndLockfileTest(MudTestCase):
             (proj / "mud.lock").read_text(encoding="utf-8"),
             lockfile_text([{"name": "basic-leaf", "source": f"git+{leaf_url}?tag=v1#{leaf_rev}"}]),
         )
+
+
+SUBS_CMAKE = """cmake_minimum_required(VERSION 3.20)
+project(subs CXX)
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/gen/gen.hpp")
+  message(FATAL_ERROR "the submodule third_party/gen is missing")
+endif()
+add_library(subs STATIC subs.cpp)
+target_include_directories(subs PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}> $<INSTALL_INTERFACE:include>)
+install(TARGETS subs EXPORT subsTargets ARCHIVE DESTINATION lib)
+install(FILES subs.hpp DESTINATION include)
+install(EXPORT subsTargets NAMESPACE subs:: DESTINATION lib/cmake/subs)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/subsConfig.cmake"
+  "include(\\"\\${CMAKE_CURRENT_LIST_DIR}/subsTargets.cmake\\")\\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/subsConfig.cmake" DESTINATION lib/cmake/subs)
+"""
+
+
+class SubmodulesTest(MudTestCase):
+    """`submodules`: listed paths, `true`, a wrong path, and none (store.md, "Submodules")."""
+
+    def _repo(self, name, files, submodules=()):
+        """A repository <tmp>/libs/<name> with one commit of `files` and the submodules
+        (path, url) given. Returns its file:// URL and its commit."""
+        repo = self.make_project(Path("libs") / name, files)
+        self._git(repo, "init", "--quiet")
+        self._git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        self._git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+        for path, url in submodules:
+            self._git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet",
+                      url, path)
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", name)
+        return repo.as_uri(), self._git(repo, "rev-parse", "HEAD")
+
+    def _subs_lib(self):
+        deep_url, _ = self._repo("deep", {"deep.hpp": "#define DEEP 1\n"})
+        gen_url, _ = self._repo("gen", {"gen.hpp": "#define GEN_VALUE 7\n"},
+                                [("deep", deep_url)])
+        unused_url, _ = self._repo("unused", {"unused.hpp": "\n"})
+        files = {
+            "CMakeLists.txt": SUBS_CMAKE,
+            "subs.hpp": "int subs_value();\n",
+            "subs.cpp": '#include "third_party/gen/gen.hpp"\nint subs_value() { return GEN_VALUE; }\n',
+        }
+        url, rev = self._repo("subs", files,
+                              [("third_party/gen", gen_url), ("third_party/unused", unused_url)])
+        # A relative URL, resolved against the parent's.
+        repo = self.tmp / "libs" / "subs"
+        self._git(repo, "config", "-f", ".gitmodules", "submodule.third_party/gen.url", "../gen")
+        self._git(repo, "commit", "--quiet", "--all", "--message", "relative")
+        return url, self._git(repo, "rev-parse", "HEAD")
+
+    def _project(self, url, submodules):
+        setting = "" if submodules is None else f", submodules = {submodules}"
+        return self.make_project(
+            "app",
+            {
+                "mud.toml": manifest("app", f'\n[dependencies]\nsubs = {{ git = "{url}"{setting} }}\n'),
+                "src/main.cpp": '#include <cstdio>\n#include "subs.hpp"\n'
+                                'int main() { std::printf("value=%d\\n", subs_value()); }\n',
+            },
+        )
+
+    def _source_dirs(self):
+        return sorted(p for p in (self.home / "src").glob("subs-*") if ".tmp-" not in p.name)
+
+    def test_listed_all_wrong_and_none(self):
+        url, rev = self._subs_lib()
+
+        # None: the configure fails, and the help says how to fetch them.
+        proj = self._project(url, None)
+        res = self.mud("build", cwd=proj)
+        self.assertFailed(res)
+        self.assertIn("submodules", res.err)
+        self.assertIn("`submodules`", res.err)
+
+        # A listed path: only it, at the commit the parent records, without its submodules.
+        proj = self._project(url, '["third_party/gen"]')
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "value=7\n", msg=repr(res))
+        # The lockfile does not change form: the commit pins the submodules.
+        self.assertEqual(
+            (proj / "mud.lock").read_text(encoding="utf-8"),
+            lockfile_text([{"name": "subs", "source": f"git+{url}#{rev}"}]),
+        )
+        listed = [d for d in self._source_dirs() if (d / "third_party/gen/gen.hpp").is_file()]
+        self.assertEqual(len(listed), 1)
+        self.assertFalse((listed[0] / "third_party/gen/deep/deep.hpp").exists())
+        self.assertFalse((listed[0] / "third_party/unused/unused.hpp").exists())
+        self.assertFalse(any(p.name == ".git" for p in listed[0].rglob("*")))
+        self.assertEqual(len(self.entries("subs")), 1)
+
+        # `true`: every submodule, recursively; another source and another entry.
+        proj = self._project(url, "true")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "value=7\n", msg=repr(res))
+        everything = [d for d in self._source_dirs() if (d / "third_party/gen/deep/deep.hpp").is_file()]
+        self.assertEqual(len(everything), 1)
+        self.assertTrue((everything[0] / "third_party/unused/unused.hpp").is_file())
+        self.assertFalse(any(p.name == ".git" for p in everything[0].rglob("*")))
+        self.assertEqual(len(self.entries("subs")), 2)
+
+        # A path that is not a submodule of the pinned commit.
+        proj = self._project(url, '["third_party/nope"]')
+        res = self.mud("build", cwd=proj)
+        self.assertFailed(res)
+        self.assertErrorFormat(res)
+        self.assertIn("`third_party/nope` is not a submodule of", res.err)
+        self.assertIn("third_party/gen, third_party/unused", res.err)

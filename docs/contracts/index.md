@@ -44,6 +44,7 @@ subdir = ""
 aliases = { png = "PNG::PNG" }
 find-variables = {}
 vendor = {}
+submodules = []                 # or true; git sources only
 ```
 
 ### Identity and source
@@ -53,7 +54,7 @@ vendor = {}
 | `name` | The package name. Must equal the file name without `.toml` |
 | `version` | The upstream version as numbers: `1.6.59`, `20260817.0`, `2026.12.8` for a date tag. Compared number by number; a missing number counts as 0 |
 | `git`, `rev`, `tag` | A git source. `rev` is required and is the full 40-character commit, so the index never needs the network to pin anything. `tag` is for the reader and for the lockfile's source string |
-| `url`, `sha256` | An archive source. Used where a git checkout cannot be built, for example because the library needs submodules (Boost's CMake archive) |
+| `url`, `sha256` | An archive source. Used where a git checkout cannot be built, or where the archive is much smaller than the repository with its submodules (Boost's CMake archive) |
 | `repositories` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
 
 Exactly one of `git` and `url` is given.
@@ -73,6 +74,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
+| `submodules` | `true` or array of strings | The git submodules fetched with the source: these paths, or `true` for all, recursively ([store.md](store.md), "Submodules"). Needs a `git` source | gRPC (`third_party/grpc-proto`) |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 

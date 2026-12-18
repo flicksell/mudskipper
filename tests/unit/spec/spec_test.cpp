@@ -530,3 +530,52 @@ TEST_CASE("compare_versions orders a whole list, the same from either side") {
     }
   }
 }
+
+TEST_CASE("submodules are part of a git source's identity, sorted, and absent when none") {
+  mud::Pin pin = git_pin("https://github.com/grpc/grpc", "tag", "v1", png_commit);
+  const std::string plain = "git+https://github.com/grpc/grpc#" + png_commit;
+  CHECK(mud::source_identity(pin) == plain);
+
+  pin.submodules.paths = {"third_party/xds", "third_party/grpc-proto"};
+  CHECK(mud::source_identity(pin) ==
+        plain + "&submodules=third_party/grpc-proto,third_party/xds");
+  const std::string listed_id = mud::source_id(pin);
+
+  pin.submodules.paths = {"third_party/grpc-proto", "third_party/xds"};
+  CHECK(mud::source_id(pin) == listed_id); // the order written does not matter
+
+  pin.submodules.paths = {"third_party/grpc-proto"};
+  CHECK(mud::source_id(pin) != listed_id);
+
+  pin.submodules = mud::Submodules{true, {}};
+  CHECK(mud::source_identity(pin) == plain + "&submodules=*");
+
+  // The lockfile's source string never carries them: the commit pins them.
+  CHECK(mud::to_source_string(pin) == "git+https://github.com/grpc/grpc?tag=v1#" + png_commit);
+  auto parsed = mud::parse_source_string(mud::to_source_string(pin));
+  REQUIRE(parsed.has_value());
+  CHECK(parsed->submodules.empty());
+}
+
+TEST_CASE("check_submodule_path accepts relative paths and names what is wrong") {
+  for (const char* good : {"third_party/grpc-proto", "a", "deps/v1.2/x_y+z@w"}) {
+    CAPTURE(good);
+    CHECK(mud::check_submodule_path(good).empty());
+  }
+  for (const char* bad : {"", "/abs", "trailing/", "a//b", "./a", "a/../b", "..", "a b",
+                          "a\\b", "$<x>", "C:/x"}) {
+    CAPTURE(bad);
+    CHECK_FALSE(mud::check_submodule_path(bad).empty());
+  }
+}
+
+TEST_CASE("submodules set over another entry replace its whole; unset keeps it") {
+  mud::Settings base;
+  base.submodules.paths = {"a", "b"};
+  mud::Settings over;
+  CHECK(mud::merge_settings(base, over).submodules == base.submodules);
+  over.submodules.paths = {"c"};
+  CHECK(mud::merge_settings(base, over).submodules.paths == std::vector<std::string>{"c"});
+  over.submodules = mud::Submodules{true, {}};
+  CHECK(mud::merge_settings(base, over).submodules.all);
+}

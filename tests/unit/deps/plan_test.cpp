@@ -429,3 +429,28 @@ TEST_CASE("update: a name only the lockfile has is dropped; an unknown name is a
   CHECK(unknown.error().message == "`nosuch` is neither a dependency nor in mud.lock");
   CHECK(unknown.error().exit_code == mud::exit_usage);
 }
+
+TEST_CASE("combine: `submodules` needs a git source, the manifest's or the index's") {
+  mud::IndexEntry grpc = index_entry("grpc", "1.86.1");
+  grpc.settings.submodules.paths = {"third_party/grpc-proto"};
+  // A fork from git keeps the index's submodules.
+  const mud::deps::ManifestDep fork =
+      with_source("grpc", git("https://github.com/me/grpc", "branch", "fix"));
+  CHECK(spec_of(&fork, &grpc, "grpc").settings.submodules == grpc.settings.submodules);
+
+  // An archive cannot have them.
+  const mud::deps::ManifestDep arch =
+      with_source("grpc", archive("https://example.com/grpc.tar.gz", hash_a));
+  auto spec = mud::deps::combine("grpc", &arch, &grpc);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("`submodules`") != std::string::npos);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+
+  mud::IndexEntry boost = index_entry("boost", "1.87.0");
+  boost.source = archive("https://example.com/boost.tar.xz", hash_a);
+  mud::deps::ManifestDep wants = from_index("boost");
+  wants.settings.submodules.all = true;
+  spec = mud::deps::combine("boost", &wants, &boost);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+}

@@ -26,6 +26,12 @@ struct GitRequest {
 // reached; the tag or branch does not exist (the help lists up to ten that do).
 Result<Pin> resolve_git(const GitRequest& request);
 
+// The URL of a submodule whose `.gitmodules` URL is `url`, in a repository fetched from
+// `parent`. A relative URL (`./x`, `../x`) is resolved against `parent` as git does: each `../`
+// drops one path part of it. Any other URL is returned as it is. Fails when `../` goes above
+// the host or the root.
+Result<std::string> resolve_submodule_url(std::string_view parent, std::string_view url);
+
 // Downloads the archive once and returns a pin with its SHA-256. For `mud add --url` without
 // `--sha256`. Leaves nothing in the store.
 Result<Pin> pin_archive(const std::string& url);
@@ -39,8 +45,10 @@ struct Source {
 // appears complete or not at all, and is never changed afterwards. Two processes that want
 // the same source fetch it once: the second waits (`on_wait` as in lock_file) and reuses it.
 //
-// git: the tree of exactly `pin.commit`, without a `.git` folder, without submodules, with
-// end-of-line conversion off. An error when what was fetched is not that commit.
+// git: the tree of exactly `pin.commit`, without a `.git` folder, with end-of-line conversion
+// off, and with the submodules `pin.submodules` names, each checked out at the commit the
+// parent's tree records for it (with `all`, recursively). An error when what was fetched is
+// not that commit, or a listed path is not a submodule of it (the help lists those that are).
 // url: the archive is downloaded, an error when its SHA-256 is not `pin.sha256`, then
 // unpacked; when it holds a single top-level folder and nothing else, that folder's contents
 // become the source root.

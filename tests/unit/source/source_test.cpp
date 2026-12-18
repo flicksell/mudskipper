@@ -654,3 +654,106 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     }
   }
 }
+
+TEST_CASE("resolve_submodule_url resolves ./ and ../ against the parent's URL as git does") {
+  struct Row {
+    const char* parent;
+    const char* url;
+    const char* expected;
+  };
+  for (const Row& row : std::vector<Row>{
+           {"https://github.com/grpc/grpc", "../grpc-proto.git",
+            "https://github.com/grpc/grpc-proto.git"},
+           {"https://github.com/grpc/grpc.git/", "../../other/x", "https://github.com/other/x"},
+           {"https://github.com/grpc/grpc", "./sub", "https://github.com/grpc/grpc/sub"},
+           {"git@github.com:grpc/grpc.git", "../x.git", "git@github.com:grpc/x.git"},
+           {"git@github.com:grpc/grpc.git", "../../x.git", "git@github.com:x.git"},
+           {"file:///tmp/repos/parent", "../sub", "file:///tmp/repos/sub"},
+           {"/tmp/repos/parent", "../sub", "/tmp/repos/sub"},
+           {"https://github.com/grpc/grpc", "https://example.com/abs.git",
+            "https://example.com/abs.git"},
+       }) {
+    CAPTURE(row.parent);
+    CAPTURE(row.url);
+    auto resolved = mud::resolve_submodule_url(row.parent, row.url);
+    REQUIRE_MESSAGE(resolved.has_value(), error_of(resolved));
+    CHECK(*resolved == row.expected);
+  }
+  CHECK_FALSE(mud::resolve_submodule_url("https://github.com/grpc", "../../../x").has_value());
+}
+
+TEST_CASE("ensure_source fetches listed submodules at their gitlinks, all of them recursively, "
+          "and names a path that is not a submodule") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+
+  // leaf <- inner (third_party/leaf) ; outer has inner at third_party/inner and other at
+  // third_party/other, the latter through a relative URL.
+  const fs::path repos = temp.path / "repos";
+  const fs::path leaf = init_repo(repos / "leaf");
+  commit_file(leaf, "leaf.txt", "leaf\n", "leaf");
+  const fs::path inner = init_repo(repos / "inner");
+  commit_file(inner, "inner.txt", "inner\n", "inner");
+  run_git(inner, {"submodule", "add", "-q", file_url(leaf), "third_party/leaf"});
+  run_git(inner, {"commit", "-q", "-m", "add leaf"});
+  const fs::path other = init_repo(repos / "other");
+  commit_file(other, "other.txt", "old\n", "old");
+
+  const fs::path outer = init_repo(repos / "outer");
+  commit_file(outer, "outer.txt", "outer\n", "outer");
+  run_git(outer, {"submodule", "add", "-q", file_url(inner), "third_party/inner"});
+  run_git(outer, {"submodule", "add", "-q", file_url(other), "third_party/other"});
+  run_git(outer, {"config", "-f", ".gitmodules", "submodule.third_party/other.url", "../other"});
+  run_git(outer, {"add", ".gitmodules"});
+  run_git(outer, {"commit", "-q", "-m", "add submodules"});
+  const std::string outer_commit = run_git(outer, {"rev-parse", "HEAD"});
+  // The submodule moves on; the fetch must still give the commit the parent records.
+  commit_file(other, "other.txt", "new\n", "new");
+
+  mud::Pin pin = *mud::resolve_git({file_url(outer), "rev", outer_commit});
+  const auto no_git_folders = [](const fs::path& dir) {
+    for (auto it = fs::recursive_directory_iterator(dir); it != fs::recursive_directory_iterator();
+         ++it) {
+      if (it->path().filename() == ".git") {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // Listed: only that one, and not its own submodules.
+  pin.submodules.paths = {"third_party/other"};
+  auto listed = mud::ensure_source(layout, "outer", pin);
+  REQUIRE_MESSAGE(listed.has_value(), error_of(listed));
+  CHECK(test::get(listed->dir / "third_party/other/other.txt") == "old\n");
+  CHECK_FALSE(fs::exists(listed->dir / "third_party/inner/inner.txt"));
+  CHECK(no_git_folders(listed->dir));
+
+  // All, recursively: another source folder.
+  pin.submodules = mud::Submodules{true, {}};
+  auto all = mud::ensure_source(layout, "outer", pin);
+  REQUIRE_MESSAGE(all.has_value(), error_of(all));
+  CHECK(all->dir != listed->dir);
+  CHECK(test::get(all->dir / "third_party/other/other.txt") == "old\n");
+  CHECK(test::get(all->dir / "third_party/inner/inner.txt") == "inner\n");
+  CHECK(test::get(all->dir / "third_party/inner/third_party/leaf/leaf.txt") == "leaf\n");
+  CHECK(no_git_folders(all->dir));
+
+  // None: the folder of a pin without submodules, as before.
+  pin.submodules = {};
+  auto none = mud::ensure_source(layout, "outer", pin);
+  REQUIRE_MESSAGE(none.has_value(), error_of(none));
+  CHECK_FALSE(fs::exists(none->dir / "third_party/other/other.txt"));
+
+  // A path that is not a submodule of that commit.
+  pin.submodules.paths = {"third_party/nope"};
+  auto wrong = mud::ensure_source(layout, "outer", pin);
+  REQUIRE_FALSE(wrong.has_value());
+  CHECK(wrong.error().message.find("`third_party/nope` is not a submodule of") !=
+        std::string::npos);
+  CHECK(wrong.error().help.find("third_party/inner, third_party/other") != std::string::npos);
+  CHECK_FALSE(fs::exists(layout.source_dir("outer", pin)));
+  for (const std::string& entry : test::names_in(layout.src())) {
+    CHECK(entry.find(".tmp-") == std::string::npos);
+  }
+}

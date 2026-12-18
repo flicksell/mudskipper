@@ -322,6 +322,35 @@ struct Section {
     return found;
   }
 
+  // `submodules`: `true`, or an array of submodule paths (sorted, without duplicates).
+  Submodules submodules(std::string_view key) const {
+    Submodules out;
+    const toml::node* node = table.get(key);
+    if (node == nullptr) {
+      return out;
+    }
+    if (const auto* flag = node->as_boolean()) {
+      if (!flag->get()) {
+        ctx.fail(node->source(), name_of(key) + " must be `true` or an array of paths",
+                 "leave it out to fetch no submodules");
+      }
+      out.all = flag->get();
+      return out;
+    }
+    if (!node->is_array()) {
+      wrong_type(key, *node, "`true` or an array of strings");
+      return out;
+    }
+    out.paths = strings(key, [&](const Region& where, std::string& item) {
+      if (const std::string problem = check_submodule_path(item); !problem.empty()) {
+        ctx.fail(where, name_of(key) + " path " + problem + ": " + ticked(one_line(item)));
+      }
+    });
+    std::sort(out.paths.begin(), out.paths.end());
+    out.paths.erase(std::unique(out.paths.begin(), out.paths.end()), out.paths.end());
+    return out;
+  }
+
   template <class Each>
   std::vector<std::string> strings(std::string_view key, Each each) const {
     const toml::node* node = table.get(key);
@@ -553,7 +582,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   const Section top{ctx, root, ""};
   top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
                   "module-only", "options", "targets", "subdir", "aliases", "find-variables",
-                  "vendor", "build", "sources", "commands"},
+                  "vendor", "build", "sources", "commands", "submodules"},
                  /*top_level=*/true);
 
   IndexEntry entry;
@@ -665,6 +694,10 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   entry.settings.find_variables =
       top.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
   entry.settings.vendor = read_vendor(top);
+  entry.settings.submodules = top.submodules("submodules");
+  if (!entry.settings.submodules.empty() && entry.source.kind != Pin::Kind::git) {
+    ctx.fail(top.at("submodules"), "`submodules` needs a `git` source");
+  }
   if (auto problem = read_build_settings(root, entry.settings)) {
     ctx.fail(problem->where, problem->message, problem->help);
   } else if (const std::string wrong = check_build_settings(entry.settings); !wrong.empty()) {

@@ -605,3 +605,22 @@ fmt = "12"
         "mud.toml:9: dependency `fmt` is in both [dependencies] and [dev-dependencies]");
   CHECK(has(error.help, "[dependencies]"));
 }
+
+TEST_CASE("manifest: submodules is true or a sorted list of paths, never with a url source") {
+  mud::Dependency d =
+      dep(R"(grpc = { submodules = ["third_party/xds", "third_party/grpc-proto"] })");
+  CHECK(d.settings.submodules.paths ==
+        std::vector<std::string>{"third_party/grpc-proto", "third_party/xds"});
+  d = dep(R"(mylib = { git = "https://example.com/mylib.git", submodules = true })");
+  CHECK(d.settings.submodules.all);
+
+  CHECK(has(message(with_dep(R"(grpc = { submodules = false })")),
+            "`dependencies.grpc.submodules` must be `true` or an array of paths"));
+  CHECK(has(message(with_dep(R"(grpc = { submodules = 1 })")),
+            "`dependencies.grpc.submodules` must be `true` or an array of strings"));
+  CHECK(has(message(with_dep(R"(grpc = { submodules = ["/abs"] })")),
+            "`dependencies.grpc.submodules` path must be relative"));
+  CHECK(has(message(with_dep("arch = { url = \"https://example.com/a.tar.gz\", sha256 = \"" +
+                             valid_sha + "\", submodules = true }")),
+            "`dependencies.arch.submodules` needs a `git` source"));
+}

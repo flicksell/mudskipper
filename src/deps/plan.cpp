@@ -122,6 +122,15 @@ Result<void> check_build(std::string_view name, const Settings& settings) {
   return {};
 }
 
+// `submodules` needs a git source: one the manifest gives, or the index's.
+Result<void> check_submodules(std::string_view name, const PackageSpec& spec) {
+  if (!spec.settings.submodules.empty() && spec.source.kind != Pin::Kind::git) {
+    return fail("mud.toml: " + ticked(name) + " sets `submodules`, which needs a `git` source",
+                {}, exit_usage);
+  }
+  return {};
+}
+
 } // namespace
 
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
@@ -138,6 +147,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   }
   if (manifest != nullptr && manifest->source) {
     spec.source = *manifest->source;
+    if (auto checked = check_submodules(name, spec); !checked) {
+      return std::unexpected(checked.error());
+    }
     if (auto checked = check_build(name, spec.settings); !checked) {
       return std::unexpected(checked.error());
     }
@@ -162,6 +174,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
     return fail(ticked(name) + " asks for version " + spec.min_version +
                     " or higher, but the index has " + index->version,
                 {}, exit_usage);
+  }
+  if (auto checked = check_submodules(name, spec); !checked) {
+    return std::unexpected(checked.error());
   }
   if (auto checked = check_build(name, spec.settings); !checked) {
     return std::unexpected(checked.error());

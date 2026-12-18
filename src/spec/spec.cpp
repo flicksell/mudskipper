@@ -413,7 +413,47 @@ std::string source_identity(const Pin& pin) {
     return std::string(url_prefix).append(pin.url).append("#").append(sha256_prefix).append(
         pin.sha256);
   }
-  return std::string(git_prefix).append(pin.url).append("#").append(pin.commit);
+  std::string identity = std::string(git_prefix).append(pin.url).append("#").append(pin.commit);
+  if (pin.submodules.all) {
+    identity.append("&submodules=*");
+  } else if (!pin.submodules.paths.empty()) {
+    std::vector<std::string> paths = pin.submodules.paths;
+    std::sort(paths.begin(), paths.end());
+    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+    identity.append("&submodules=");
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+      identity.append(i == 0 ? "" : ",").append(paths[i]);
+    }
+  }
+  return identity;
+}
+
+std::string check_submodule_path(std::string_view path) {
+  if (path.empty()) {
+    return "must not be empty";
+  }
+  if (path.front() == '/' || path.back() == '/') {
+    return "must be relative, without a leading or trailing `/`";
+  }
+  for (const char c : path) {
+    const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c) ||
+                         c == '_' || c == '.' || c == '+' || c == '-' || c == '@' || c == '/';
+    if (!allowed) {
+      return "may hold only letters, digits, `/`, `_`, `.`, `+`, `-` and `@`";
+    }
+  }
+  std::size_t begin = 0;
+  for (;;) {
+    const std::size_t end = std::min(path.find('/', begin), path.size());
+    const std::string_view segment = path.substr(begin, end - begin);
+    if (segment.empty() || segment == "." || segment == "..") {
+      return "must not have an empty, `.` or `..` segment";
+    }
+    if (end == path.size()) {
+      return {};
+    }
+    begin = end + 1;
+  }
 }
 
 std::string source_id(const Pin& pin) { return sha256_hex(source_identity(pin)).substr(0, 16); }
@@ -435,6 +475,9 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   }
   if (!over.module_only.empty()) {
     merged.module_only = over.module_only;
+  }
+  if (!over.submodules.empty()) {
+    merged.submodules = over.submodules;
   }
   if (over.cpp) {
     merged.cpp = over.cpp;
