@@ -38,6 +38,7 @@
 #include "toolchain/toolchain.hpp"
 #include "util/filelock.hpp"
 #include "util/log.hpp"
+#include "util/process.hpp"
 
 namespace fs = std::filesystem;
 using test::ScopedEnv;
@@ -262,13 +263,13 @@ struct Fixture {
 
   Call configure_call(const std::string& profile, const std::string& build_type) const {
     Call call = {"-S",
-            (root / ".mud/gen").string(),
+            (root / ".mud" / "gen").string(),
             "-B",
             build_dir(profile).string(),
             "-G",
             "Ninja",
             "-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
-            "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud/toolchain" / (profile + ".cmake")).string(),
+            "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud" / "toolchain" / (profile + ".cmake")).string(),
             "-DCMAKE_BUILD_TYPE=" + build_type,
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             "-DMUD_PROFILE=" + profile,
@@ -668,7 +669,9 @@ TEST_CASE("build tools write to stderr, never to stdout") {
     CHECK(contains(err, "CONFIGURE-OUT"));
     CHECK(contains(err, "CONFIGURE-ERR"));
     CHECK(contains(err, "BUILD-OUT"));
-    CHECK(contains(err, f.cmake.string() + " -S "));
+    mud::Command cmake;
+    cmake.program = f.cmake;
+    CHECK(contains(err, mud::display(cmake) + " -S "));
     Call verbose_build = f.build_call();
     verbose_build.push_back("--verbose");
     CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), verbose_build});
