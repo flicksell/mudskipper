@@ -7,3 +7,6 @@ rev = "2065f4ded0558c6f89fee67c8e5228feb4eb960e"
 
 find = ["absl"]
 targets = ["absl::strings"]
+
+[options]
+ABSL_LOCAL_GOOGLETEST_DIR = ""
