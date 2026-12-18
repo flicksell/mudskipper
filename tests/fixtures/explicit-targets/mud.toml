@@ -1,0 +1,18 @@
+[package]
+name = "explicit_targets"
+version = "0.1.0"
+cpp = 20
+
+[[bin]]
+name = "tool"
+main = "apps/tool.cpp"
+sources = ["apps/helper.cpp"]
+
+[[bin]]
+name = "other"
+main = "apps/other.cpp"
+
+[[test]]
+name = "check"
+main = "checks/check.cpp"
+sources = ["checks/support.cpp"]

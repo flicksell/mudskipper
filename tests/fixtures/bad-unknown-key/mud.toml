@@ -1,0 +1,7 @@
+[package]
+name = "bad_unknown"
+version = "0.1.0"
+cpp = 20
+
+[build]
+warning = "default"
