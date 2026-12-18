@@ -52,7 +52,10 @@ inline constexpr bool on_windows =
 
 // Dependencies are not ported to Windows yet. A test of them that cannot pass there yet is
 // skipped there: TEST_CASE("..." * test::needs_dependencies_on_windows).
-inline const doctest::skip needs_dependencies_on_windows(on_windows);
+// MUD_TEST_WINDOWS_DEPS=1 runs them anyway (temporary, while they are ported).
+inline const doctest::skip needs_dependencies_on_windows(on_windows &&
+                                                         std::getenv("MUD_TEST_WINDOWS_DEPS") ==
+                                                             nullptr);
 
 // A fresh folder under the system temporary folder, deleted with everything in it at scope exit.
 struct TempDir {
