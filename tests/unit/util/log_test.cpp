@@ -1,0 +1,158 @@
+#include "doctest/doctest.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <optional>
+#include <string>
+
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+
+#include "test_support.hpp"
+#include "util/log.hpp"
+
+namespace {
+
+// Sets the verbosity for one test and puts the default back afterwards.
+struct ScopedVerbosity {
+  explicit ScopedVerbosity(mud::Verbosity verbosity) { mud::set_verbosity(verbosity); }
+  ~ScopedVerbosity() { mud::set_verbosity(mud::Verbosity::normal); }
+};
+
+template <class Body> std::string stderr_of(Body&& body) {
+  return test::capture_fd(STDERR_FILENO, body);
+}
+
+// Runs `body` with stderr connected to a terminal and returns what the terminal received, up to
+// `lines` lines. Returns nothing when the machine has no pseudo-terminals to give out.
+template <class Body> std::optional<std::string> terminal_stderr_of(int lines, Body&& body) {
+  const int master = posix_openpt(O_RDWR | O_NOCTTY);
+  if (master < 0) {
+    return std::nullopt;
+  }
+  const char* name = nullptr;
+  int terminal = -1;
+  if (grantpt(master) == 0 && unlockpt(master) == 0 && (name = ptsname(master)) != nullptr) {
+    terminal = open(name, O_RDWR | O_NOCTTY);
+  }
+  if (terminal < 0) {
+    close(master);
+    return std::nullopt;
+  }
+
+  std::fflush(nullptr);
+  const int saved = dup(STDERR_FILENO);
+  dup2(terminal, STDERR_FILENO);
+  body();
+  std::fflush(nullptr);
+  dup2(saved, STDERR_FILENO);
+  close(saved);
+
+  std::string received;
+  char buffer[4096];
+  pollfd waiting = {master, POLLIN, 0};
+  while (std::count(received.begin(), received.end(), '\n') < lines &&
+         poll(&waiting, 1, 5000) > 0) {
+    const ssize_t count = read(master, buffer, sizeof buffer);
+    if (count <= 0) {
+      break;
+    }
+    received.append(buffer, static_cast<std::size_t>(count));
+  }
+  close(terminal);
+  close(master);
+  return received;
+}
+
+} // namespace
+
+TEST_CASE("verbosity defaults to normal and can be changed") {
+  CHECK(mud::verbosity() == mud::Verbosity::normal);
+  {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    CHECK(mud::verbosity() == mud::Verbosity::quiet);
+  }
+  {
+    ScopedVerbosity verbose(mud::Verbosity::verbose);
+    CHECK(mud::verbosity() == mud::Verbosity::verbose);
+  }
+}
+
+TEST_CASE("status right-aligns the verb to 12 columns") {
+  CHECK(stderr_of([] { mud::status("Building", "game v0.1.0 (dev)"); }) ==
+        "    Building game v0.1.0 (dev)\n");
+  CHECK(stderr_of([] { mud::status("Downloading", "cmake 4.5.1"); }) ==
+        " Downloading cmake 4.5.1\n");
+  CHECK(stderr_of([] { mud::status("Finished", "dev in 1.24s"); }) ==
+        "    Finished dev in 1.24s\n");
+  CHECK(stderr_of([] { mud::status("Twelve chars", "text"); }) == "Twelve chars text\n");
+  CHECK(stderr_of([] { mud::status("Longer than twelve", "text"); }) ==
+        "Longer than twelve text\n");
+}
+
+TEST_CASE("status writes to stderr only") {
+  const std::string out = test::capture_fd(STDOUT_FILENO, [] {
+    const std::string err = stderr_of([] {
+      mud::status("Running", "something");
+      mud::print_error(mud::fail("something failed", "try again").error());
+    });
+    CHECK_FALSE(err.empty());
+  });
+  CHECK(out.empty());
+}
+
+TEST_CASE("status is hidden when quiet and detail is shown only when verbose") {
+  const auto both = [] {
+    mud::status("Building", "game");
+    mud::detail("cmake --build .mud/build/dev");
+  };
+  CHECK(stderr_of(both) == "    Building game\n");
+  {
+    ScopedVerbosity quiet(mud::Verbosity::quiet);
+    CHECK(stderr_of(both).empty());
+  }
+  {
+    ScopedVerbosity verbose(mud::Verbosity::verbose);
+    CHECK(stderr_of(both) == "    Building game\ncmake --build .mud/build/dev\n");
+  }
+}
+
+TEST_CASE("print_error prints the message and, when present, the help line") {
+  CHECK(stderr_of([] {
+          mud::print_error(mud::fail("no compiler found", "xcode-select --install").error());
+        }) == "error: no compiler found\n  help: xcode-select --install\n");
+  CHECK(stderr_of([] { mud::print_error(mud::fail("the build failed", "").error()); }) ==
+        "error: the build failed\n");
+
+  ScopedVerbosity quiet(mud::Verbosity::quiet); // errors are always shown
+  CHECK(stderr_of([] { mud::print_error(mud::fail("the build failed", "").error()); }) ==
+        "error: the build failed\n");
+}
+
+TEST_CASE("colour is used only on a terminal without NO_COLOR") {
+  const auto both = [] {
+    mud::status("Building", "game");
+    mud::print_error(mud::fail("it failed", "fix it").error());
+  };
+
+  std::optional<std::string> coloured;
+  {
+    test::ScopedEnv no_color("NO_COLOR", std::nullopt);
+    coloured = terminal_stderr_of(3, both);
+    // Not a terminal: plain, whatever the environment says.
+    CHECK(stderr_of(both) == "    Building game\nerror: it failed\n  help: fix it\n");
+  }
+  if (!coloured) {
+    MESSAGE("no pseudo-terminal available: colour on a terminal was not checked");
+    return;
+  }
+  // A terminal turns each "\n" into "\r\n".
+  CHECK(*coloured == "    \x1b[1;32mBuilding\x1b[0m game\r\n\x1b[1;31merror\x1b[0m: it failed\r\n  "
+                     "help: fix it\r\n");
+
+  test::ScopedEnv no_color("NO_COLOR", "1");
+  auto plain = terminal_stderr_of(3, both);
+  REQUIRE(plain.has_value());
+  CHECK(*plain == "    Building game\r\nerror: it failed\r\n  help: fix it\r\n");
+}

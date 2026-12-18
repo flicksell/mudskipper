@@ -1,0 +1,232 @@
+#include "doctest/doctest.h"
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "test_support.hpp"
+#include "util/fs.hpp"
+
+namespace fs = std::filesystem;
+
+using test::names_in;
+
+TEST_CASE("read_file returns the exact bytes") {
+  test::TempDir temp;
+  const std::string content =
+      std::string("line one\r\nline two\n\0binary\xff", 27) + std::string(200000, 'x');
+  test::put(temp.path / "file.bin", content);
+  auto read = mud::read_file(temp.path / "file.bin");
+  REQUIRE(read.has_value());
+  CHECK(*read == content);
+
+  test::put(temp.path / "empty", "");
+  auto empty = mud::read_file(temp.path / "empty");
+  REQUIRE(empty.has_value());
+  CHECK(empty->empty());
+}
+
+TEST_CASE("read_file fails for a missing file or a folder, naming the path") {
+  test::TempDir temp;
+  auto missing = mud::read_file(temp.path / "missing.txt");
+  REQUIRE_FALSE(missing.has_value());
+  CHECK(missing.error().message.find((temp.path / "missing.txt").string()) != std::string::npos);
+
+  auto folder = mud::read_file(temp.path);
+  REQUIRE_FALSE(folder.has_value());
+  CHECK(folder.error().message.find(temp.path.string()) != std::string::npos);
+}
+
+TEST_CASE("write_file writes the exact bytes, creating parent folders and replacing old content") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "a" / "b" / "file.txt";
+  const std::string content = std::string("one\r\ntwo\n\0three", 15);
+  REQUIRE(mud::write_file(file, content).has_value());
+  CHECK(test::get(file) == content);
+
+  REQUIRE(mud::write_file(file, "short").has_value());
+  CHECK(test::get(file) == "short");
+
+  REQUIRE(mud::write_file(file, "").has_value());
+  CHECK(test::get(file).empty());
+  CHECK(names_in(file.parent_path()) == std::vector<std::string>{"file.txt"});
+}
+
+TEST_CASE("write_file replaces the file by renaming, never by writing into it") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "file.txt";
+  const fs::path other_name = temp.path / "other-name.txt";
+  test::put(file, "old content");
+  fs::create_hard_link(file, other_name);
+
+  REQUIRE(mud::write_file(file, "new content").has_value());
+  CHECK(test::get(file) == "new content");
+  // The old file is still whole under its other name: a reader never sees a half-written file.
+  CHECK(test::get(other_name) == "old content");
+  CHECK(names_in(temp.path) == std::vector<std::string>{"file.txt", "other-name.txt"});
+}
+
+TEST_CASE("write_file fails cleanly when the file cannot be put in place") {
+  test::TempDir temp;
+  const fs::path occupied = temp.path / "occupied";
+  test::put(occupied / "inside.txt", "keep");
+
+  auto onto_folder = mud::write_file(occupied, "content"); // a non-empty folder is in the way
+  REQUIRE_FALSE(onto_folder.has_value());
+  CHECK(onto_folder.error().message.find(occupied.string()) != std::string::npos);
+  CHECK(names_in(temp.path) == std::vector<std::string>{"occupied"});
+  CHECK(test::get(occupied / "inside.txt") == "keep");
+
+  auto under_file =
+      mud::write_file(occupied / "inside.txt" / "below.txt", "content"); // parent is a file
+  CHECK_FALSE(under_file.has_value());
+  CHECK(names_in(occupied) == std::vector<std::string>{"inside.txt"});
+}
+
+TEST_CASE("write_file_if_changed leaves an unchanged file untouched") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "gen" / "CMakeLists.txt";
+
+  auto first = mud::write_file_if_changed(file, "content");
+  REQUIRE(first.has_value());
+  CHECK(*first == true);
+  CHECK(test::get(file) == "content");
+
+  // Give the file a recognisable old modification time, so no test depends on the clock.
+  fs::last_write_time(file, fs::last_write_time(file) - std::chrono::hours(24));
+  const auto old_time = fs::last_write_time(file); // read back: file systems round times
+
+  auto second = mud::write_file_if_changed(file, "content");
+  REQUIRE(second.has_value());
+  CHECK(*second == false);
+  CHECK(fs::last_write_time(file) == old_time);
+  CHECK(names_in(file.parent_path()) == std::vector<std::string>{"CMakeLists.txt"});
+
+  auto third = mud::write_file_if_changed(file, "other content");
+  REQUIRE(third.has_value());
+  CHECK(*third == true);
+  CHECK(test::get(file) == "other content");
+  CHECK(fs::last_write_time(file) != old_time);
+
+  // Same length, different bytes.
+  auto fourth = mud::write_file_if_changed(file, "other CONTENT");
+  REQUIRE(fourth.has_value());
+  CHECK(*fourth == true);
+  CHECK(test::get(file) == "other CONTENT");
+}
+
+TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
+  {
+    test::ScopedEnv mud_home("MUD_HOME", "/somewhere/custom");
+    test::ScopedEnv home("HOME", "/home/someone");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == fs::path("/somewhere/custom"));
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
+    test::ScopedEnv home("HOME", "/home/someone");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == fs::path("/home/someone/.mud"));
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", ""); // set but empty counts as not set
+    test::ScopedEnv home("HOME", "/home/someone");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    CHECK(*dir == fs::path("/home/someone/.mud"));
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
+    test::ScopedEnv home("HOME", std::nullopt);
+    auto dir = mud::home_dir();
+    REQUIRE_FALSE(dir.has_value());
+    CHECK(dir.error().help.find("MUD_HOME") != std::string::npos);
+  }
+}
+
+TEST_CASE("find_project_root walks up to the nearest folder with a manifest") {
+  test::TempDir temp;
+  const fs::path outer = temp.path / "outer";
+  const fs::path inner = outer / "vendor" / "inner";
+  test::put(outer / "mud.toml", "");
+  test::put(inner / "mud.toml", "");
+  fs::create_directories(outer / "src" / "deep" / "deeper");
+  fs::create_directories(inner / "src");
+  fs::create_directories(temp.path / "elsewhere" /
+                         "mud.toml"); // a folder with that name is no manifest
+
+  CHECK(mud::find_project_root(outer) == outer);
+  CHECK(mud::find_project_root(outer / "src" / "deep" / "deeper") == outer);
+  CHECK(mud::find_project_root(outer / "vendor") == outer);
+  CHECK(mud::find_project_root(inner / "src") == inner);
+  CHECK(mud::find_project_root(outer / "not" / "created" / "yet") == outer);
+  CHECK(mud::find_project_root(fs::path(outer.string() + "/src/")) == outer);
+  CHECK(mud::find_project_root(outer / "src" / "deep" / ".." / ".") == outer);
+
+  // Nothing between this folder and the file system root has a manifest.
+  CHECK(mud::find_project_root(temp.path / "elsewhere") == std::nullopt);
+  CHECK(mud::find_project_root(temp.path) == std::nullopt);
+}
+
+TEST_CASE("list_files lists regular files recursively, sorted, without hidden ones") {
+  test::TempDir temp;
+  const fs::path root = temp.path / "project";
+  for (const char* file :
+       {"src/main.cpp", "src/zeta.cpp", "src/alpha/deep/file.cpp", "src/alpha.cpp",
+        "include/game/world.hpp", "b.txt", "a.txt", "Zebra.txt", "name with space.txt", ".hidden",
+        ".git/config", ".mud/build/out.o", "src/.secret", "src/.cache/x"}) {
+    test::put(root / file, "x");
+  }
+  fs::create_directories(root / "empty-folder");
+  fs::create_symlink(root / "does-not-exist", root / "dangling-link");
+
+  // Sorted by byte value, so upper case comes first and "alpha.cpp" before "alpha/".
+  const std::vector<std::string> expected = {"Zebra.txt",
+                                             "a.txt",
+                                             "b.txt",
+                                             "include/game/world.hpp",
+                                             "name with space.txt",
+                                             "src/alpha.cpp",
+                                             "src/alpha/deep/file.cpp",
+                                             "src/main.cpp",
+                                             "src/zeta.cpp"};
+  CHECK(mud::list_files(root) == expected);
+  CHECK(mud::list_files(fs::path(root.string() + "/")) == expected);
+  CHECK(mud::list_files(root / "src" / "alpha") == std::vector<std::string>{"deep/file.cpp"});
+}
+
+TEST_CASE("list_files gives an empty list for a missing or empty root") {
+  test::TempDir temp;
+  CHECK(mud::list_files(temp.path / "missing").empty());
+  CHECK(mud::list_files(temp.path).empty());
+  test::put(temp.path / "file.txt", "x");
+  CHECK(mud::list_files(temp.path / "file.txt").empty()); // not a folder
+}
+
+TEST_CASE("generic_relative gives a path relative to the base with forward slashes") {
+  CHECK(mud::generic_relative("/a/b/c/file.txt", "/a/b") == "c/file.txt");
+  CHECK(mud::generic_relative("/a/b/file.txt", "/a/b/") == "file.txt");
+  CHECK(mud::generic_relative("/a/b", "/a/b") == ".");
+  CHECK(mud::generic_relative("/a/x/file.txt", "/a/b") == "../x/file.txt");
+  CHECK(mud::generic_relative("src/main.cpp", "src") == "main.cpp");
+  CHECK(mud::generic_relative(fs::path("project") / "src" / "main.cpp", "project") ==
+        "src/main.cpp");
+}
+
+TEST_CASE("get_env distinguishes unset from empty") {
+  {
+    test::ScopedEnv variable("MUD_TEST_VARIABLE", "some value");
+    CHECK(mud::get_env("MUD_TEST_VARIABLE") == "some value");
+  }
+  {
+    test::ScopedEnv variable("MUD_TEST_VARIABLE", "");
+    CHECK(mud::get_env("MUD_TEST_VARIABLE") == "");
+  }
+  {
+    test::ScopedEnv variable("MUD_TEST_VARIABLE", std::nullopt);
+    CHECK(mud::get_env("MUD_TEST_VARIABLE") == std::nullopt);
+  }
+}

@@ -1,0 +1,245 @@
+#include "doctest/doctest.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
+
+#include "test_support.hpp"
+#include "util/process.hpp"
+
+namespace {
+
+mud::Command sh(const std::string& script) {
+  mud::Command command;
+  command.program = "/bin/sh";
+  command.args = {"-c", script};
+  return command;
+}
+
+// True when `environment` (the output of `env`) has the line `line`.
+bool has_line(const std::string& environment, const std::string& line) {
+  return ("\n" + environment).find("\n" + line + "\n") != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("run returns the child's exit code") {
+  auto zero = mud::run(sh("exit 0"));
+  REQUIRE(zero.has_value());
+  CHECK(*zero == 0);
+
+  auto seven = mud::run(sh("exit 7"));
+  REQUIRE(seven.has_value());
+  CHECK(*seven == 7);
+}
+
+TEST_CASE("run shares the parent's stdout and stderr") {
+  mud::Result<int> ran = 0;
+  const std::string out =
+      test::capture_fd(STDOUT_FILENO, [&] { ran = mud::run(sh("echo to-out")); });
+  CHECK(ran.has_value());
+  CHECK(out == "to-out\n");
+  const std::string err =
+      test::capture_fd(STDERR_FILENO, [&] { ran = mud::run(sh("echo to-err >&2")); });
+  CHECK(ran.has_value());
+  CHECK(err == "to-err\n");
+}
+
+TEST_CASE("run and capture fail when the program cannot be started") {
+  mud::Command missing;
+  missing.program = "/nonexistent/mud-test-program";
+
+  auto ran = mud::run(missing);
+  REQUIRE_FALSE(ran.has_value());
+  CHECK(ran.error().message.find("/nonexistent/mud-test-program") != std::string::npos);
+
+  auto captured = mud::capture(missing);
+  REQUIRE_FALSE(captured.has_value());
+  CHECK(captured.error().message.find("/nonexistent/mud-test-program") != std::string::npos);
+
+  mud::Command bare;
+  bare.program = "mud-test-no-such-program";
+  auto not_on_path = mud::capture(bare);
+  REQUIRE_FALSE(not_on_path.has_value());
+  CHECK(not_on_path.error().message.find("mud-test-no-such-program") != std::string::npos);
+  CHECK(not_on_path.error().message.find("PATH") != std::string::npos);
+}
+
+TEST_CASE("capture separates stdout, stderr and the exit code") {
+  auto result = mud::capture(sh("printf out; printf err >&2; exit 3"));
+  REQUIRE(result.has_value());
+  CHECK(result->exit_code == 3);
+  CHECK(result->out == "out");
+  CHECK(result->err == "err");
+}
+
+TEST_CASE("capture gives the child an empty stdin") {
+  auto result = mud::capture(sh("cat; echo done"));
+  REQUIRE(result.has_value());
+  CHECK(result->exit_code == 0);
+  CHECK(result->out == "done\n");
+}
+
+TEST_CASE("arguments reach the child verbatim, without a shell") {
+  mud::Command command;
+  command.program = "/bin/sh";
+  command.args = {"-c",       R"(for a in "$@"; do printf '[%s]\n' "$a"; done)",
+                  "sh",       "two words",
+                  "$HOME",    "*",
+                  "",         "it's",
+                  "a\"b",     "back\\slash",
+                  "new\nline"};
+  auto result = mud::capture(command);
+  REQUIRE(result.has_value());
+  CHECK(result->out ==
+        "[two words]\n[$HOME]\n[*]\n[]\n[it's]\n[a\"b]\n[back\\slash]\n[new\nline]\n");
+
+  mud::Command echo;
+  echo.program = "/bin/echo";
+  echo.args = {"a  b", "$(exit 1)", ";", "|", ">"};
+  auto echoed = mud::capture(echo);
+  REQUIRE(echoed.has_value());
+  CHECK(echoed->out == "a  b $(exit 1) ; | >\n");
+}
+
+TEST_CASE("capture does not deadlock on large output to both streams") {
+  // Far more than a pipe holds, on each stream in turn, so reading either one to its end before
+  // the other would block for ever.
+  const std::string script = "head -c 400000 /dev/zero | tr '\\0' o;"
+                             "head -c 400000 /dev/zero | tr '\\0' e >&2;"
+                             "head -c 400000 /dev/zero | tr '\\0' o;"
+                             "head -c 400000 /dev/zero | tr '\\0' e >&2";
+  auto result = mud::capture(sh(script));
+  REQUIRE(result.has_value());
+  CHECK(result->exit_code == 0);
+  CHECK(result->out.size() == 800000);
+  CHECK(result->err.size() == 800000);
+  CHECK(std::all_of(result->out.begin(), result->out.end(), [](char c) { return c == 'o'; }));
+  CHECK(std::all_of(result->err.begin(), result->err.end(), [](char c) { return c == 'e'; }));
+}
+
+TEST_CASE("env is applied on top of the inherited environment") {
+  test::ScopedEnv inherited("MUD_TEST_INHERITED", "from-parent");
+  test::ScopedEnv removed("MUD_TEST_REMOVED", "from-parent");
+  test::ScopedEnv replaced("MUD_TEST_REPLACED", "from-parent");
+
+  mud::Command command;
+  command.program = "/usr/bin/env";
+  command.env = {
+      {"MUD_TEST_ADDED", "added"}, {"MUD_TEST_REMOVED", ""}, {"MUD_TEST_REPLACED", "new value"}};
+  auto result = mud::capture(command);
+  REQUIRE(result.has_value());
+  CHECK(has_line(result->out, "MUD_TEST_INHERITED=from-parent"));
+  CHECK(has_line(result->out, "MUD_TEST_ADDED=added"));
+  CHECK(has_line(result->out, "MUD_TEST_REPLACED=new value"));
+  CHECK(result->out.find("MUD_TEST_REMOVED") == std::string::npos); // an empty value unsets
+}
+
+TEST_CASE("base_env replaces the inherited environment") {
+  test::ScopedEnv inherited("MUD_TEST_INHERITED", "from-parent");
+
+  mud::Command command;
+  command.program = "/usr/bin/env";
+  command.base_env = std::map<std::string, std::string>{
+      {"MUD_TEST_BASE", "base"}, {"MUD_TEST_DROPPED", "base"}, {"MUD_TEST_CHANGED", "base"}};
+  auto base_only = mud::capture(command);
+  REQUIRE(base_only.has_value());
+  CHECK(base_only->out == "MUD_TEST_BASE=base\nMUD_TEST_CHANGED=base\nMUD_TEST_DROPPED=base\n");
+
+  command.env = {{"MUD_TEST_CHANGED", "top"}, {"MUD_TEST_DROPPED", ""}, {"MUD_TEST_EXTRA", "top"}};
+  auto with_env = mud::capture(command);
+  REQUIRE(with_env.has_value());
+  CHECK(with_env->out == "MUD_TEST_BASE=base\nMUD_TEST_CHANGED=top\nMUD_TEST_EXTRA=top\n");
+}
+
+TEST_CASE("a bare program name is looked up on PATH") {
+  mud::Command command;
+  command.program = "sh";
+  command.args = {"-c", "echo found"};
+  auto result = mud::capture(command);
+  REQUIRE(result.has_value());
+  CHECK(result->out == "found\n");
+
+  command.args = {"-c", "exit 4"};
+  auto ran = mud::run(command);
+  REQUIRE(ran.has_value());
+  CHECK(*ran == 4);
+}
+
+TEST_CASE("a bare program name is looked up on the PATH the child is given") {
+  test::TempDir temp;
+  const std::filesystem::path tool = temp.path / "bin" / "mud-test-tool";
+  test::put(tool, "#!/bin/sh\necho from-tool \"$1\"\n");
+  std::filesystem::permissions(tool, std::filesystem::perms::owner_all);
+  test::put(temp.path / "bin" / "mud-test-not-executable", "#!/bin/sh\n");
+
+  mud::Command command;
+  command.program = "mud-test-tool";
+  command.args = {"arg"};
+  CHECK_FALSE(mud::capture(command).has_value()); // not on the inherited PATH
+
+  command.env = {
+      {"PATH", "/nonexistent-folder::" + (temp.path / "bin").string() + ":/bin:/usr/bin"}};
+  auto result = mud::capture(command);
+  REQUIRE(result.has_value());
+  CHECK(result->out == "from-tool arg\n");
+
+  command.program = "mud-test-not-executable";
+  CHECK_FALSE(mud::capture(command).has_value());
+}
+
+TEST_CASE("cwd sets the child's working directory") {
+  test::TempDir temp;
+  mud::Command command = sh("pwd -P");
+  command.cwd = temp.path;
+  auto result = mud::capture(command);
+  REQUIRE(result.has_value());
+  CHECK(result->out == temp.path.string() + "\n");
+
+  command.cwd = temp.path / "missing";
+  CHECK_FALSE(mud::capture(command).has_value());
+  CHECK_FALSE(mud::run(command).has_value());
+}
+
+TEST_CASE("exit by signal is reported as 128 plus the signal number") {
+  auto killed = mud::capture(sh("kill -KILL $$"));
+  REQUIRE(killed.has_value());
+  CHECK(killed->exit_code == 128 + 9);
+
+  auto terminated = mud::run(sh("kill -TERM $$"));
+  REQUIRE(terminated.has_value());
+  CHECK(*terminated == 128 + 15);
+}
+
+TEST_CASE("find_program returns an absolute path to an executable on PATH") {
+  auto found = mud::find_program("sh");
+  REQUIRE(found.has_value());
+  CHECK(found->is_absolute());
+  CHECK(found->filename() == "sh");
+  CHECK(std::filesystem::is_regular_file(*found));
+
+  CHECK_FALSE(mud::find_program("mud-test-no-such-program").has_value());
+
+  test::TempDir temp;
+  const std::filesystem::path tool = temp.path / "mud-test-tool";
+  test::put(tool, "#!/bin/sh\n");
+  CHECK_FALSE(mud::find_program("mud-test-tool").has_value());
+  {
+    test::ScopedEnv path("PATH", temp.path.string());
+    CHECK_FALSE(mud::find_program("mud-test-tool").has_value()); // present but not executable
+    std::filesystem::permissions(tool, std::filesystem::perms::owner_all);
+    CHECK(mud::find_program("mud-test-tool") == tool);
+  }
+}
+
+TEST_CASE("display quotes only what needs quoting") {
+  mud::Command command;
+  command.program = "/usr/bin/cmake";
+  command.args = {"-S", ".mud/gen", "-DX=Debug", "two words", "", "it's", "$HOME", "a*b"};
+  CHECK(mud::display(command) ==
+        R"(/usr/bin/cmake -S .mud/gen -DX=Debug 'two words' '' 'it'\''s' '$HOME' 'a*b')");
+
+  mud::Command bare;
+  bare.program = "ninja";
+  CHECK(mud::display(bare) == "ninja");
+}
