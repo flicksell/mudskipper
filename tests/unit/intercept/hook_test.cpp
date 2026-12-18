@@ -556,3 +556,108 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(run.requests[2].answer == Answer::not_found);
   CHECK(run.requests[3].answer == Answer::not_found);
 }
+
+TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Both", "1.0", "set(Both_WHERE decoy)\n");
+  config_package(decoy, "Outside", "1.0", "set(Outside_WHERE decoy)\n");
+  config_package(decoy, "Ghost", "1.0", "set(Ghost_WHERE decoy)\n");
+  config_package(decoy, "OutDir", "1.0", "set(OutDir_WHERE decoy)\n");
+  config_package(decoy, "OwnOld", "2.0", "set(OwnOld_WHERE decoy)\n");
+  config_package(decoy, "OwnMissing", "1.0", "set(OwnMissing_WHERE decoy)\n");
+  mud::HookState state;
+  state.system_allowlist = {"Threads"};
+
+  const itest::Run run = configure(temp.path, "library_config", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "OwnBuild_FOUND=1"));
+  CHECK(printed(run, "OwnPaths_FOUND=1"));
+  CHECK(printed(run, "OwnGen_FOUND=1 generated"));
+  CHECK(printed(run, "Both_FOUND=1 tree"));
+  for (const char* name : {"Outside", "Ghost", "OutDir", "OwnOld", "OwnMissing"}) {
+    CHECK(printed(run, std::string(name) + "_FOUND=0"));
+  }
+  CHECK_FALSE(contains(run.output, "decoy"));
+
+  // Logged as the library's; to the rest of mud, the machine's answer or a refusal.
+  const std::string log = test::get(temp.path / "hook" / "requests.json");
+  CHECK(contains(log, R"("answer":"library","found":true,"targets":["OwnBuild::OwnBuild"])"));
+  REQUIRE(run.requests.size() == 9);
+  const std::vector<std::string> names = {"OwnBuild", "OwnPaths", "OwnGen", "Both", "Outside",
+                                          "Ghost", "OutDir", "OwnOld", "OwnMissing"};
+  for (std::size_t i = 0; i < run.requests.size(); ++i) {
+    CHECK(run.requests[i].name == names[i]);
+    const bool own = i < 4;
+    CHECK(run.requests[i].answer == (own ? Answer::system : Answer::not_found));
+    CHECK(run.requests[i].found == own);
+  }
+  CHECK(contains(log, R"("name":"OwnOld","required":false,"quiet":true,"mode":"config","version":"2.0")"));
+  CHECK(contains(log, R"("answer":"library","found":false)"));
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"OwnBuild::OwnBuild"});
+}
+
+TEST_CASE("Threads is looked up before a store package whose targets link it") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "harf";
+  mud::KnownPackage harf =
+      known("harf", prefix, "Harf",
+            config_package(prefix, "Harf", "1.0",
+                           defines("Harf::harf") +
+                               "set_property(TARGET Harf::harf PROPERTY INTERFACE_LINK_LIBRARIES "
+                               "Threads::Threads)\n"));
+  harf.urls = {"github.com/example/harf"};
+  mud::HookState state;
+  state.known.push_back(harf);
+  state.system_allowlist = {"Threads"};
+
+  for (const char* mode : {"find", "fetch"}) {
+    CAPTURE(mode);
+    const itest::Run run = configure(temp.path / mode, "store_threads", state,
+                                     {std::string("-DMUD_CASE=") + mode});
+    INFO(run.output);
+    CHECK(run.exit_code == 0);
+    REQUIRE(run.requests.size() == 2);
+    CHECK(run.requests[0].name == (std::string(mode) == "find" ? "Harf" : "harf"));
+    CHECK(run.requests[0].answer == Answer::store);
+    CHECK(targets(run.requests[0]) == std::vector<std::string>{"Harf::harf"});
+    CHECK(run.requests[1].name == "Threads");
+    CHECK(run.requests[1].answer == Answer::system);
+    CHECK(run.requests[1].quiet);
+    CHECK(contains(run.requests[1].from, "mud-hook-"));
+    CHECK(targets(run.requests[1]) == std::vector<std::string>{"Threads::Threads"});
+  }
+}
+
+TEST_CASE("Threads is not looked up when no language is enabled or it is not allowlisted") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  state.system_allowlist = {"Threads"};
+  const itest::Run run = configure(temp.path, "store_config", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].name == "alpha");
+}
+
+TEST_CASE("PythonInterp passed to a tool is the deprecated module, without a policy warning") {
+  const auto python = mud::find_program("python3");
+  if (!python) {
+    MESSAGE("no python3 on PATH");
+    return;
+  }
+  test::TempDir temp;
+  mud::HookState state;
+  state.tool_allowlist = mud::tool_allowlist(true);
+  const itest::Run run = configure(temp.path, "tool_pythoninterp", state,
+                                   {"-DPYTHON_EXECUTABLE=" + python->generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "PYTHONINTERP_FOUND=TRUE"));
+  CHECK_FALSE(contains(run.output, "CMP0148"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::tool);
+  CHECK(run.requests[0].found);
+}
