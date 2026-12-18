@@ -47,7 +47,7 @@ constexpr std::string_view kRuntimeLibraries[] = {
     "ld-linux*", "gcc",       "gcc_s",   "gcc_eh",    "stdc++",  "stdc++fs", "stdc++exp",
     "supc++",  "atomic",      "quadmath", "gomp",     "itm",     "ssp",     "ssp_nonshared",
     "asan",    "ubsan",       "tsan",    "lsan",      "hwasan",  "c++",     "c++abi",
-    "unwind",  "omp",         "clang_rt.*", "gfortran", "nsl",
+    "unwind",  "omp",         "clang_rt.*", "gfortran", "nsl",     "backtrace",
 };
 
 // The headers of glibc, of the kernel's interface (linux-libc-dev) and of libstdc++, by the
@@ -1104,6 +1104,47 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
   return leaks;
 }
 
+namespace {
+
+// Whether a library called `name` exists in the platform's library folders. A name that is not
+// there cannot have been picked up from the machine: a target's link line often carries
+// libraries of other platforms (`-ladvapi32` behind a Windows-only condition).
+bool platform_has_library(std::string_view given, const Roots& roots) {
+  std::string name(given);
+  if (name.starts_with(':')) {
+    name = library_name(name.substr(1)); // -l:libfoo.a names the file
+  }
+  const auto holds = [&](const fs::path& folder) {
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+      const std::string filename = it->path().filename().string();
+      if (filename.starts_with("lib") && is_library_path(it->path()) &&
+          library_name(filename) == name) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const fs::path& root : roots.platform) {
+    for (const char* sub : {"lib", "lib64", "lib32"}) {
+      const fs::path folder = root.filename() == sub ? root : root / sub;
+      if (holds(folder)) {
+        return true;
+      }
+      std::error_code error;
+      for (fs::directory_iterator it(folder, error), end; !error && it != end;
+           it.increment(error)) {
+        if (it->is_directory(error) && holds(it->path())) {
+          return true; // a multi-architecture folder such as lib/x86_64-linux-gnu
+        }
+      }
+    }
+  }
+  return false;
+}
+
+} // namespace
+
 std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& roots,
                               const std::vector<fs::path>& library_prefixes) {
   std::vector<Leak> leaks;
@@ -1120,7 +1161,8 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
     }
     bool refused = false;
     if (item->starts_with("-l")) {
-      refused = !linkable(item->substr(2), {}, library_prefixes, judge);
+      refused = !linkable(item->substr(2), {}, library_prefixes, judge) &&
+                platform_has_library(std::string_view(*item).substr(2), roots);
     } else if (item->starts_with('-') || item->find("::") != std::string::npos ||
                item->starts_with("LINKER:") || item->starts_with("SHELL:")) {
       continue; // a flag, or a target the probe could not resolve, reported elsewhere
@@ -1135,7 +1177,7 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
                 !judge.library_allowed(path);
     } else {
       const std::string name = is_library_path(fs::path(*item)) ? library_name(*item) : *item;
-      refused = !linkable(name, {}, library_prefixes, judge);
+      refused = !linkable(name, {}, library_prefixes, judge) && platform_has_library(name, roots);
     }
     if (refused && seen.emplace(link.target, *item).second) {
       leaks.push_back(Leak{link.target, fs::path(*item)});

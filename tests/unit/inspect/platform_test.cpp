@@ -43,7 +43,8 @@ struct FakeUsr {
     lib = usr / "lib" / "x86_64-linux-gnu";
     include = usr / "include";
     for (const char* name : {"libm.so.6", "libX11.so.6.4.0", "libbrotlidec.so.1.1.0",
-                             "libXft.so.2", "librt.a", "libstdc++.so.6"}) {
+                             "libXft.so.2", "librt.a", "libstdc++.so.6", "libbrotlienc.so",
+                             "libbrotlidec.a", "libzstd.so"}) {
       test::put(lib / name, "elf");
     }
     fs::create_symlink("libX11.so.6.4.0", lib / "libX11.so");
@@ -219,6 +220,8 @@ TEST_CASE("the link check refuses what a target would link from the machine") {
       {"Foo::foo", (usr.lib / "libGL.so").string()},
       {"Foo::foo", "-lm"},
       {"Foo::foo", "-lbrotlidec"},
+      {"Foo::foo", "-ladvapi32"}, // not on this platform at all: cannot have been picked up
+      {"Foo::foo", "backtrace"},  // the compiler's own
       {"Foo::foo", "pthread"},
       {"Foo::foo", "$<LINK_ONLY:brotlienc>"},
       {"Foo::foo", "$<$<CONFIG:Debug>:zstd>"},
