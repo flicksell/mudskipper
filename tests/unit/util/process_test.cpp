@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "test_support.hpp"
 #include "util/process.hpp"
@@ -254,4 +259,82 @@ TEST_CASE("display quotes only what needs quoting") {
   mud::Command bare;
   bare.program = "ninja";
   CHECK(mud::display(bare) == "ninja");
+}
+
+namespace {
+
+// Runs `body` in a forked child that has closed the descriptors in `closed` first, as a parent
+// started with some standard streams closed would be. True when `body` returned true there.
+template <class Body> bool in_child_with_closed(const std::vector<int>& closed, Body body) {
+  const pid_t child = fork();
+  if (child == 0) {
+    // What the child's children write to the test's stderr would only be noise.
+    const int null_fd = open("/dev/null", O_WRONLY);
+    dup2(null_fd, STDERR_FILENO);
+    close(null_fd);
+    for (const int fd : closed) {
+      close(fd);
+    }
+    _exit(body() ? 0 : 1); // without running the test runner's own exit handlers
+  }
+  int status = -1;
+  return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+         WEXITSTATUS(status) == 0;
+}
+
+} // namespace
+
+TEST_CASE("capture works when the parent's standard streams are closed") {
+  for (const std::vector<int>& closed :
+       std::vector<std::vector<int>>{{0}, {1}, {2}, {0, 1}, {0, 1, 2}}) {
+    CAPTURE(closed.size());
+    CAPTURE(closed.front());
+    CHECK(in_child_with_closed(closed, [] {
+      auto result = mud::capture(sh("printf out; printf err >&2; exit 3"));
+      return result && result->exit_code == 3 && result->out == "out" && result->err == "err";
+    }));
+  }
+}
+
+TEST_CASE("run reports a failure to start when the parent's standard streams are closed") {
+  for (const std::vector<int>& closed : std::vector<std::vector<int>>{{0}, {1}, {0, 1}}) {
+    CAPTURE(closed.size());
+    CAPTURE(closed.front());
+    CHECK(in_child_with_closed(closed, [] {
+      mud::Command missing;
+      missing.program = "/nonexistent/mud-test-program";
+      missing.stdout_to_stderr = true;
+      auto ran = mud::run(missing);
+      return !ran && ran.error().message.find("mud-test-program") != std::string::npos;
+    }));
+    CHECK(in_child_with_closed(closed, [] {
+      mud::Command command = sh("exit 5");
+      command.stdout_to_stderr = true;
+      auto ran = mud::run(command);
+      return ran && *ran == 5;
+    }));
+  }
+}
+
+TEST_CASE("a relative program path is resolved against the parent's directory, not cwd") {
+  test::TempDir temp;
+  test::put(temp.path / "tool", "#!/bin/sh\necho parent-tool\n");
+  std::filesystem::permissions(temp.path / "tool", std::filesystem::perms::owner_all);
+  test::put(temp.path / "other" / "tool", "#!/bin/sh\necho other-tool\n");
+  std::filesystem::permissions(temp.path / "other" / "tool", std::filesystem::perms::owner_all);
+
+  const std::filesystem::path before = std::filesystem::current_path();
+  std::filesystem::current_path(temp.path);
+  mud::Command command;
+  command.program = "./tool";
+  command.cwd = temp.path / "other";
+  auto captured = mud::capture(command);
+  mud::Result<int> ran = 0;
+  const std::string out = test::capture_fd(STDOUT_FILENO, [&] { ran = mud::run(command); });
+  std::filesystem::current_path(before);
+
+  REQUIRE(captured.has_value());
+  CHECK(captured->out == "parent-tool\n");
+  REQUIRE(ran.has_value());
+  CHECK(out == "parent-tool\n");
 }
