@@ -56,9 +56,10 @@ struct Request {
   enum class Answer {
     store,          // answered from a store entry
     store_rejected, // a store entry has that name, but the lookup did not accept it
-    system,         // on the system allowlist: passed to CMake's own search
+    system,         // on the system allowlist, or found by the library's own Find module (logged
+                    // as "library"): passed to CMake's own search
     tool,           // on the tool allowlist: the same
-    not_found,      // refused
+    not_found,      // refused, or not found by the library's own Find module
   };
 
   Kind kind = Kind::find_package;
@@ -73,6 +74,7 @@ struct Request {
   bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
   std::vector<std::string> targets; // imported targets this lookup created, nested lookups excluded
   std::string from;     // the file that asked
+  std::string reason;   // why the hook refused or rejected it, when it says; else empty
 };
 
 // Writes the embedded hook to `<home>/hook/mud-hook-<id>.cmake`, where <id> is the first 16
@@ -99,8 +101,10 @@ std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
                                         const std::vector<std::filesystem::path>& prefixes);
 
 // PKG_CONFIG_LIBDIR for a configure that sees `pkgconfig_dirs` (absolute folders of the
-// visible entries that hold .pc files). With none it names an empty folder under `home`,
-// created here, so that pkg-config finds nothing on the machine.
+// visible entries that hold .pc files). On Linux they are followed by `<home>/pkgconfig/system`,
+// refreshed here: links to the machine's .pc files of the system allowlist and of what those
+// require. With no folder at all it names an empty folder under `home`, created here, so that
+// pkg-config finds nothing on the machine.
 Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
                  const std::vector<std::filesystem::path>& pkgconfig_dirs);

@@ -13,10 +13,12 @@
 #include <utility>
 #include <vector>
 
+#include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 
@@ -108,6 +110,14 @@ Result<std::string> state_text(const HookState& state) {
   std::vector<std::string> url_packages;
   std::size_t name_count = 0;
 
+  // Which package answers each CMake package name, compared without regard to case.
+  std::map<std::string, std::size_t> package_of;
+  for (std::size_t p = 0; p < state.known.size(); ++p) {
+    for (const KnownName& name : state.known[p].names) {
+      package_of.emplace(lower(name.find), p);
+    }
+  }
+
   for (std::size_t p = 0; p < state.known.size(); ++p) {
     const KnownPackage& package = state.known[p];
     const std::string prefix = "MUD_PKG_" + std::to_string(p) + "_";
@@ -123,6 +133,7 @@ Result<std::string> state_text(const HookState& state) {
                     "' to the dependency hook twice (package " + package.name + ")");
       }
       const std::string name_prefix = "MUD_NAME_" + std::to_string(name_count) + "_";
+      out.set(name_prefix + "FIND", name.find);
       out.set(name_prefix + "DIR", name.config_dir.empty() ? "" : path_text(name.config_dir));
       out.set(name_prefix + "MODULE_ONLY", name.module_only ? "TRUE" : "FALSE");
       spelled.push_back(name.find);
@@ -136,6 +147,22 @@ Result<std::string> state_text(const HookState& state) {
     if (auto ok = out.set_list(prefix + "BUILT_AGAINST", package.built_against,
                                "CMake package name");
         !ok) {
+      return std::unexpected(ok.error());
+    }
+    // The only folders a lookup answered from this entry may search: its prefix and those of
+    // what it was built against.
+    std::vector<std::string> roots = {path_text(package.prefix)};
+    for (const std::string& dependency : package.built_against) {
+      const auto it = package_of.find(lower(dependency));
+      if (it == package_of.end()) {
+        continue;
+      }
+      const std::string root = path_text(state.known[it->second].prefix);
+      if (std::ranges::find(roots, root) == roots.end()) {
+        roots.push_back(root);
+      }
+    }
+    if (auto ok = out.set_list(prefix + "ROOTS", roots, "install prefix"); !ok) {
       return std::unexpected(ok.error());
     }
     for (const std::string& url : package.urls) {
@@ -240,7 +267,14 @@ Result<Request> parse_request(const nlohmann::json& json) {
   } else {
     return fail("unknown kind '" + *kind + "'");
   }
-  auto answer = parse_answer(*answer_text);
+  // A lookup passed to the library's own Find module is, to everything outside the hook, answered
+  // by the machine when it was found and refused when it was not.
+  Result<Request::Answer> answer = Request::Answer::not_found;
+  if (*answer_text == "library") {
+    answer = *found ? Request::Answer::system : Request::Answer::not_found;
+  } else {
+    answer = parse_answer(*answer_text);
+  }
   if (!answer) {
     return std::unexpected(answer.error());
   }
@@ -271,6 +305,13 @@ Result<Request> parse_request(const nlohmann::json& json) {
       request.components.push_back(component.get<std::string>());
     }
   }
+  // Absent from a log written by an older hook.
+  if (const auto reason = json.find("reason"); reason != json.end()) {
+    if (!reason->is_string()) {
+      return fail("field 'reason' is not a string");
+    }
+    request.reason = reason->get<std::string>();
+  }
   request.url = *url;
   request.from = *from;
   request.answer = *answer;
@@ -278,10 +319,28 @@ Result<Request> parse_request(const nlohmann::json& json) {
   return request;
 }
 
+// pkg-config's own search path, when pkg-config is on PATH and answers.
+[[maybe_unused]] std::optional<std::string> pkg_config_path() {
+  const std::optional<fs::path> program = find_program("pkg-config");
+  if (!program) {
+    return std::nullopt;
+  }
+  Command command;
+  command.program = *program;
+  command.args = {"--variable", "pc_path", "pkg-config"};
+  const auto captured = capture(command);
+  if (!captured || captured->exit_code != 0) {
+    return std::nullopt;
+  }
+  return captured->out;
+}
+
 } // namespace
 
 std::vector<std::string> system_allowlist(Os os) {
-  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP"};
+  // Iconv, Intl and Backtrace are answered by CMake's own modules from the C library first
+  // (glibc has all three; the macOS SDK has iconv).
+  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"};
   if (os == Os::linux_os) {
     names.insert(names.end(), {"X11", "Wayland", "ALSA", "PulseAudio", "PipeWire", "EGL", "GLX",
                                "udev", "DBus1", "xkbcommon"});
@@ -390,6 +449,15 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   for (const fs::path& dir : pkgconfig_dirs) {
     dirs.push_back(dir.string());
   }
+#ifdef __linux__
+  // The machine's .pc files of the system allowlist, and nothing else of the machine's.
+  const fs::path system = home / "pkgconfig" / "system";
+  if (auto linked = link_pc_files(system, system_pc_files(system_pc_folders(pkg_config_path())));
+      !linked) {
+    return std::unexpected(linked.error());
+  }
+  dirs.push_back(system.string());
+#endif
   if (dirs.empty()) {
     const fs::path empty = home / "pkgconfig" / "empty";
     std::error_code error;

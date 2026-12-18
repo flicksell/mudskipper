@@ -214,6 +214,7 @@ TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
 TEST_CASE("an unknown name is not found in every mode, with a copy within reach") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "cmake" / "FindGhostMod.cmake", "set(GhostMod_FOUND TRUE)\n");
   for (const char* name : {"Ghost", "Ghost2", "Ghost3", "GhostA", "GhostB"}) {
     config_package(decoy, name, "1.0", defines(std::string(name) + "::lib"));
   }
@@ -243,6 +244,7 @@ TEST_CASE("an unknown name is not found in every mode, with a copy within reach"
 
 TEST_CASE("an unknown REQUIRED name stops the configure with mud's message") {
   test::TempDir temp;
+  test::put(temp.path / "decoy" / "cmake" / "FindGhostMod.cmake", "set(GhostMod_FOUND TRUE)\n");
   const itest::Run run =
       configure(temp.path, "not_found", mud::HookState{}, {"-DMUD_CASE_REQUIRED=ON"});
   INFO(run.output);
@@ -373,4 +375,184 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
   for (const mud::Request& request : run.requests) {
     CHECK(request.answer == Answer::store);
   }
+}
+
+TEST_CASE("a name spelled otherwise than the store's files finds the files as they are spelled") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  // Only MUConfig.cmake: a search for muConfig.cmake or mu-config.cmake finds nothing on a file
+  // system that compares case.
+  const fs::path mu_dir = store / "mu" / "lib" / "cmake" / "MU";
+  test::put(mu_dir / "MUConfig.cmake", defines("MU::mu"));
+  test::put(mu_dir / "MUConfigVersion.cmake", "set(PACKAGE_VERSION 8.0)\n"
+                                              "set(PACKAGE_VERSION_COMPATIBLE TRUE)\n");
+  test::put(store / "kappa" / "include" / "kappa.h", "");
+  mud::KnownPackage kappa = known("kappa", store / "kappa", "Kappa");
+  kappa.names[0].module_only = true;
+  mud::HookState state;
+  state.known = {known("mu", store / "mu", "MU", mu_dir), kappa};
+
+  // A file system that ignores case finds the file under any spelling; CMake's debug log of the
+  // file it found (indented by four spaces) names the spelling it asked for.
+  const itest::Run run =
+      configure(temp.path, "store_spelling", state, {"--debug-find-pkg=mu,Mu,MU"});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  const std::string found_at = "\n    " + mu_dir.generic_string() + "/";
+  CHECK(contains(run.output, found_at + "MUConfig.cmake\n"));
+  CHECK_FALSE(contains(run.output, found_at + "muConfig.cmake\n"));
+  CHECK_FALSE(contains(run.output, found_at + "mu-config.cmake\n"));
+  CHECK_FALSE(contains(run.output, found_at + "MuConfig.cmake\n"));
+  // Looked up as Kappa, through FindKappa.cmake, and reported under the caller's spelling.
+  CHECK(printed(run, "kappa_FOUND=TRUE"));
+  CHECK(printed(run, "kappa_MODULE=" +
+                         (itest::case_dir("store_spelling") / "cmake" / "FindKappa.cmake")
+                             .generic_string()));
+  CHECK(printed(run, "kappa_INCLUDE_DIR=" + (store / "kappa" / "include").generic_string()));
+  CHECK(printed(run, "KAPPA_FOUND=TRUE"));
+  REQUIRE(run.requests.size() == 4);
+  for (const mud::Request& request : run.requests) {
+    CHECK(request.answer == Answer::store);
+    CHECK(request.found);
+  }
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"MU::mu"});
+}
+
+TEST_CASE("a lookup answered from the store searches the entry and its dependencies only") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  const fs::path decoy = temp.path / "decoy";
+  // What the machine has: every library and header the Find modules look for.
+  for (const char* name : {"bzz", "escape", "omega", "alpha"}) {
+    test::put(decoy / "include" / (std::string(name) + ".h"), "");
+    test::put(decoy / "lib" / ("lib" + std::string(name) + ".a"), "");
+  }
+  config_package(decoy, "Sys", "1.0", "");
+  // What the store has: a Bzz and an Escape that provide nothing, an Omega that needs Alpha.
+  test::put(store / "bzz" / "share" / "doc" / "bzz.txt", "");
+  test::put(store / "omega" / "include" / "omega.h", "");
+  mud::KnownPackage a = alpha(store);
+  test::put(store / "alpha" / "include" / "alpha.h", "");
+  mud::KnownPackage omega = known("omega", store / "omega", "Omega");
+  omega.built_against = {"Alpha"};
+  mud::HookState state;
+  state.known = {a, known("bzz", store / "bzz", "Bzz"), known("escape", store / "escape", "Escape"),
+                 omega};
+  state.system_allowlist = {"Sys"};
+
+  const itest::Run run = configure(temp.path, "store_confined", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Bzz_FOUND=0"));
+  CHECK(printed(run, "Bzz_LIBRARY=Bzz_LIBRARY-NOTFOUND"));
+  CHECK(printed(run, "Escape_FOUND=0"));
+  CHECK(printed(run, "Omega_FOUND=TRUE"));
+  CHECK(printed(run, "Sys_DIR=" + (decoy / "lib" / "cmake" / "Sys").generic_string()));
+  CHECK(printed(run, "CMAKE_FIND_ROOT_PATH="));
+
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].name == "Bzz");
+  CHECK(run.requests[0].answer == Answer::store_rejected);
+  CHECK_FALSE(run.requests[0].found);
+  CHECK(run.requests[0].reason == "the store's copy of bzz does not satisfy find_package(Bzz)");
+  CHECK(run.requests[1].name == "Escape");
+  CHECK(run.requests[1].answer == Answer::store_rejected);
+  CHECK_FALSE(run.requests[1].found);
+  CHECK(run.requests[1].reason ==
+        "the store's copy of escape does not provide Escape: Escape::Escape uses " +
+            (decoy / "lib" / "libescape.a").generic_string() + ", which is outside the store");
+  CHECK(run.requests[2].name == "Omega");
+  CHECK(run.requests[2].answer == Answer::store);
+  CHECK(run.requests[2].found);
+  CHECK(run.requests[3].name == "Alpha");
+  CHECK(run.requests[4].name == "Sys");
+  CHECK(run.requests[4].answer == Answer::system);
+  CHECK(run.requests[4].found);
+
+  // Asked again, with the rejected target still defined: refused without a search.
+  fs::remove_all(run.build);
+  const itest::Run required =
+      configure(temp.path, "store_confined", state, {"-DMUD_CASE_REQUIRED=ON"});
+  INFO(required.output);
+  CHECK(required.exit_code != 0);
+  CHECK(contains(required.output, "mud: the store's copy of escape does not provide Escape"));
+  CHECK_FALSE(contains(required.output, "R not reached"));
+  REQUIRE(required.requests.size() == 6);
+  CHECK(required.requests[5].answer == Answer::store_rejected);
+  CHECK(required.requests[5].required);
+  CHECK(required.requests[5].reason == run.requests[1].reason);
+}
+
+TEST_CASE("a name that could reach a file name or a command is refused") {
+  test::TempDir temp;
+  {
+    const itest::Run run = configure(temp.path / "a", "unsafe_names", mud::HookState{},
+                                     {"-DMUD_CASE=names"});
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "refusing find_package(Ghost) name \"../escaped\""));
+    CHECK_FALSE(fs::exists(run.build / "CMakeFiles" / "escapedConfig.cmake"));
+    CHECK_FALSE(contains(run.output, "R reached"));
+  }
+  {
+    // A name from the manifest that would close a command in a generated file and start another.
+    const fs::path pwned = temp.path / "pwned";
+    mud::HookState state;
+    state.known.push_back(alpha(temp.path / "store"));
+    state.known[0].built_against = {"x)\nfile(WRITE \"" + pwned.generic_string() +
+                                    "\" \"\")\nset(y"};
+    const itest::Run run =
+        configure(temp.path / "b", "unsafe_names", state, {"-DMUD_CASE=store"});
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "refusing CMake package name"));
+    CHECK_FALSE(fs::exists(pwned));
+  }
+  {
+    mud::HookState state;
+    state.known.push_back(alpha(temp.path / "store"));
+    state.known[0].urls = {"github.com/example/alpha"};
+    state.known[0].aliases = {{"alpha static", "Alpha::alpha"}};
+    const itest::Run run =
+        configure(temp.path / "c", "unsafe_names", state, {"-DMUD_CASE=fetch"});
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "refusing alias \"alpha static\""));
+  }
+  {
+    mud::HookState state;
+    state.known.push_back(known("alpha", temp.path / "store" / "alpha", "Al pha"));
+    const itest::Run run =
+        configure(temp.path / "d", "unsafe_names", state, {"-DMUD_CASE=store"});
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "refusing CMake package name \"Al pha\""));
+  }
+}
+
+TEST_CASE("an unknown name the library ships its own Find module for goes to that module") {
+  test::TempDir temp;
+  test::put(temp.path / "decoy" / "cmake" / "FindOutside.cmake", "set(Outside_FOUND TRUE)\n");
+
+  const itest::Run run = configure(temp.path, "library_module", mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "CMathX_FOUND=TRUE"));
+  CHECK(printed(run, "OwnMissing_FOUND=FALSE"));
+  CHECK(printed(run, "Outside_FOUND=0"));
+  CHECK(printed(run, "cmathx_FOUND=0"));
+
+  // Logged as the library's; to the rest of mud, the machine's answer or a refusal.
+  const std::string log = test::get(temp.path / "hook" / "requests.json");
+  CHECK(contains(log, R"("name":"CMathX","required":true)"));
+  CHECK(contains(log, R"("answer":"library","found":true,"targets":["CMathX::CMathX"])"));
+  CHECK(contains(log, R"("answer":"library","found":false)"));
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].answer == Answer::system);
+  CHECK(run.requests[0].found);
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"CMathX::CMathX"});
+  CHECK(run.requests[1].answer == Answer::not_found);
+  CHECK_FALSE(run.requests[1].found);
+  CHECK(run.requests[2].answer == Answer::not_found);
+  CHECK(run.requests[3].answer == Answer::not_found);
 }
