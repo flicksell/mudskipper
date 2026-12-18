@@ -1,11 +1,13 @@
 #include "doctest/doctest.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -337,4 +339,173 @@ TEST_CASE("a relative program path is resolved against the parent's directory, n
   CHECK(captured->out == "parent-tool\n");
   REQUIRE(ran.has_value());
   CHECK(out == "parent-tool\n");
+}
+
+TEST_CASE("capture with tee_to_stderr copies both streams to stderr and still captures them") {
+  mud::Command command = sh("printf out; printf err >&2; exit 3");
+  command.tee_to_stderr = true;
+
+  mud::Result<mud::Captured> result = mud::Captured{};
+  const std::string err = test::capture_fd(STDERR_FILENO, [&] {
+    const std::string out = test::capture_fd(STDOUT_FILENO, [&] { result = mud::capture(command); });
+    CHECK(out.empty());
+  });
+  REQUIRE(result.has_value());
+  CHECK(result->exit_code == 3);
+  CHECK(result->out == "out");
+  CHECK(result->err == "err");
+  CHECK((err == "outerr" || err == "errout"));
+
+  // Default behaviour writes nothing to the parent's stderr.
+  mud::Command quiet = sh("printf out; printf err >&2");
+  const std::string silent =
+      test::capture_fd(STDERR_FILENO, [&] { result = mud::capture(quiet); });
+  REQUIRE(result.has_value());
+  CHECK(silent.empty());
+}
+
+TEST_CASE("capture with tee_to_stderr streams output live before the child exits") {
+  test::TempDir temp;
+  const std::filesystem::path gate = temp.path / "gate";
+  REQUIRE(mkfifo(gate.c_str(), 0600) == 0);
+
+  int err_pipe[2];
+  REQUIRE(pipe(err_pipe) == 0);
+
+  const pid_t runner = fork();
+  REQUIRE(runner >= 0);
+  if (runner == 0) {
+    close(err_pipe[0]);
+    dup2(err_pipe[1], STDERR_FILENO);
+    if (err_pipe[1] != STDERR_FILENO) {
+      close(err_pipe[1]);
+    }
+    mud::Command command = sh("printf 'live-out\\n'; cat '" + gate.string() +
+                              "'; printf 'after-err\\n' >&2");
+    command.tee_to_stderr = true;
+    auto captured = mud::capture(command);
+    const bool ok = captured && captured->exit_code == 0 && captured->out == "live-out\n" &&
+                    captured->err == "after-err\n";
+    _exit(ok ? 0 : 1);
+  }
+
+  close(err_pipe[1]);
+  std::string before;
+  char chunk[256];
+  while (before.find("live-out\n") == std::string::npos) {
+    const ssize_t n = read(err_pipe[0], chunk, sizeof chunk);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    before.append(chunk, static_cast<std::size_t>(n));
+  }
+
+  // Only release the grandchild after seeing its output live on stderr.
+  const bool saw_live = before.find("live-out\n") != std::string::npos;
+  if (saw_live) {
+    const int writer = open(gate.c_str(), O_WRONLY);
+    if (writer >= 0) {
+      close(writer);
+    }
+  }
+
+  std::string after;
+  for (;;) {
+    const ssize_t n = read(err_pipe[0], chunk, sizeof chunk);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    after.append(chunk, static_cast<std::size_t>(n));
+  }
+  close(err_pipe[0]);
+
+  int status = -1;
+  pid_t waited = -1;
+  while ((waited = waitpid(runner, &status, 0)) < 0 && errno == EINTR) {
+  }
+  REQUIRE(waited == runner);
+  CHECK(saw_live);
+  CHECK(before == "live-out\n");
+  CHECK(after == "after-err\n");
+  CHECK(WIFEXITED(status));
+  CHECK(WEXITSTATUS(status) == 0);
+}
+
+TEST_CASE("capture with tee_to_stderr does not deadlock when both streams are busy") {
+  // Both streams write far more than a pipe buffer simultaneously while stderr is also a pipe.
+  const std::string script = "(head -c 400000 /dev/zero | tr '\\0' o) &"
+                             "(head -c 400000 /dev/zero | tr '\\0' e >&2) &"
+                             "wait";
+  int err_pipe[2];
+  REQUIRE(pipe(err_pipe) == 0);
+
+  const pid_t runner = fork();
+  REQUIRE(runner >= 0);
+  if (runner == 0) {
+    close(err_pipe[0]);
+    dup2(err_pipe[1], STDERR_FILENO);
+    if (err_pipe[1] != STDERR_FILENO) {
+      close(err_pipe[1]);
+    }
+    mud::Command command = sh(script);
+    command.tee_to_stderr = true;
+    auto captured = mud::capture(command);
+    const bool ok =
+        captured && captured->exit_code == 0 && captured->out.size() == 400000 &&
+        captured->err.size() == 400000 &&
+        std::all_of(captured->out.begin(), captured->out.end(), [](char c) { return c == 'o'; }) &&
+        std::all_of(captured->err.begin(), captured->err.end(), [](char c) { return c == 'e'; });
+    _exit(ok ? 0 : 1);
+  }
+
+  close(err_pipe[1]);
+  std::size_t o_count = 0;
+  std::size_t e_count = 0;
+  std::size_t other_count = 0;
+  char chunk[8192];
+  for (;;) {
+    const ssize_t n = read(err_pipe[0], chunk, sizeof chunk);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    for (ssize_t i = 0; i < n; ++i) {
+      if (chunk[i] == 'o') {
+        ++o_count;
+      } else if (chunk[i] == 'e') {
+        ++e_count;
+      } else {
+        ++other_count;
+      }
+    }
+  }
+  close(err_pipe[0]);
+
+  int status = -1;
+  pid_t waited = -1;
+  while ((waited = waitpid(runner, &status, 0)) < 0 && errno == EINTR) {
+  }
+  REQUIRE(waited == runner);
+  CHECK(WIFEXITED(status));
+  CHECK(WEXITSTATUS(status) == 0);
+  CHECK(o_count == 400000);
+  CHECK(e_count == 400000);
+  CHECK(other_count == 0);
+}
+
+TEST_CASE("capture with tee_to_stderr works when the parent's stderr is closed") {
+  CHECK(in_child_with_closed({STDERR_FILENO}, [] {
+    mud::Command command = sh("printf out; printf err >&2; exit 3");
+    command.tee_to_stderr = true;
+    auto result = mud::capture(command);
+    return result && result->exit_code == 3 && result->out == "out" && result->err == "err";
+  }));
 }
