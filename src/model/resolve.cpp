@@ -1,0 +1,308 @@
+// Applies the layout conventions: manifest + file list -> targets.
+// Rules: docs/contracts/manifest.md, "Layout conventions" and "Target model".
+#include "model/package.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <set>
+#include <string_view>
+#include <utility>
+
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+std::vector<std::string_view> segments(std::string_view path) {
+  std::vector<std::string_view> parts;
+  while (true) {
+    const std::size_t end = path.find('/');
+    parts.push_back(path.substr(0, end));
+    if (end == std::string_view::npos) return parts;
+    path.remove_prefix(end + 1);
+  }
+}
+
+// "src/bin" for "src/bin/tool.cpp"; empty for a file at the project root.
+std::string_view directory(std::string_view path) {
+  const std::size_t slash = path.rfind('/');
+  return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
+}
+
+std::string_view file_name(std::string_view path) {
+  const std::size_t slash = path.rfind('/');
+  return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+// "tool" for "src/bin/tool.cpp".
+std::string_view stem(std::string_view path) {
+  const std::string_view name = file_name(path);
+  return name.substr(0, name.rfind('.'));
+}
+
+bool is_source(std::string_view path) {
+  const std::string_view name = file_name(path);
+  const std::size_t dot = name.rfind('.');
+  if (dot == std::string_view::npos) return false;
+  const std::string_view extension = name.substr(dot + 1);
+  for (std::string_view known : {"cpp", "cc", "cxx", "c++", "c"}) {
+    if (extension == known) return true;
+  }
+  return false;
+}
+
+bool is_hidden(std::string_view path) {
+  const auto parts = segments(path);
+  return std::any_of(parts.begin(), parts.end(),
+                     [](std::string_view part) { return part.starts_with('.'); });
+}
+
+// `*` is any run of characters and `?` is any one character, within one path segment.
+bool segment_matches(std::string_view pattern, std::string_view text) {
+  constexpr std::size_t none = std::string_view::npos;
+  std::size_t p = 0, t = 0, star = none, star_text = 0;
+  while (t < text.size()) {
+    if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      star_text = t;
+    } else if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+      ++p;
+      ++t;
+    } else if (star != none) {
+      // Let the last `*` take one more character and try again from there.
+      p = star + 1;
+      t = ++star_text;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.size() && pattern[p] == '*') ++p;
+  return p == pattern.size();
+}
+
+// A `**` segment stands for any number of segments, none included.
+bool glob_matches(const std::vector<std::string_view>& pattern, std::size_t p,
+                  const std::vector<std::string_view>& path, std::size_t s) {
+  if (p == pattern.size()) return s == path.size();
+  if (pattern[p] == "**") {
+    for (std::size_t next = s; next <= path.size(); ++next) {
+      if (glob_matches(pattern, p + 1, path, next)) return true;
+    }
+    return false;
+  }
+  return s < path.size() && segment_matches(pattern[p], path[s]) &&
+         glob_matches(pattern, p + 1, path, s + 1);
+}
+
+// The source files that match at least one of the globs.
+std::vector<std::string> matching(const std::vector<std::string>& globs,
+                                  const std::vector<std::string>& files) {
+  std::vector<std::string> found;
+  for (const std::string& file : files) {
+    if (!is_source(file)) continue;
+    const auto path = segments(file);
+    const bool matched = std::any_of(globs.begin(), globs.end(), [&](const std::string& glob) {
+      return glob_matches(segments(glob), 0, path, 0);
+    });
+    if (matched) found.push_back(file);
+  }
+  return found;
+}
+
+// Where an executable's main() lives by convention: src/main.<ext> or src/bin/<name>.<ext>.
+bool is_executable_main(std::string_view file) {
+  const std::string_view dir = directory(file);
+  return (dir == "src" && stem(file) == "main") || dir == "src/bin";
+}
+
+// What differs between executables and tests.
+struct Kind {
+  TargetKind kind;
+  std::string_view noun;
+  std::string_view table;
+  std::string_view prefix;
+};
+constexpr Kind executable_kind{TargetKind::executable, "executable", "[[bin]]", "bin_"};
+constexpr Kind test_kind{TargetKind::test, "test", "[[test]]", "test_"};
+
+// The executables or tests found on disk, as if each had been written as a table.
+std::vector<ExeSpec> discover(const Kind& kind, const Manifest& manifest,
+                              const std::vector<std::string>& files) {
+  std::vector<ExeSpec> found;
+  for (const std::string& file : files) {
+    if (!is_source(file)) continue;
+    const std::string_view dir = directory(file);
+    if (kind.kind == TargetKind::test) {
+      if (dir == "tests") found.push_back({std::string(stem(file)), file, {}});
+    } else if (is_executable_main(file)) {
+      found.push_back({dir == "src" ? manifest.name : std::string(stem(file)), file, {}});
+    }
+  }
+  return found;
+}
+
+// Names become part of CMake target names, which allow only these characters.
+bool valid_target_name(std::string_view name) {
+  const auto allowed = [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+           c == '.' || c == '+' || c == '-';
+  };
+  return !name.empty() && std::all_of(name.begin(), name.end(), allowed);
+}
+
+// `files` is sorted. The result is sorted by name.
+Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpec> specs,
+                                            const std::vector<std::string>& files) {
+  const std::string noun(kind.noun);
+  const std::string table(kind.table);
+  std::stable_sort(specs.begin(), specs.end(),
+                   [](const ExeSpec& a, const ExeSpec& b) { return a.name < b.name; });
+
+  std::vector<Target> targets;
+  for (std::size_t i = 0; i < specs.size(); ++i) {
+    const ExeSpec& spec = specs[i];
+    if (i > 0 && specs[i - 1].name == spec.name) {
+      return fail("two " + noun + "s are named `" + spec.name + "`",
+                  "`" + specs[i - 1].main + "` and `" + spec.main + "` need different names",
+                  exit_usage);
+    }
+    if (!valid_target_name(spec.name)) {
+      return fail("`" + spec.name + "` from `" + spec.main + "` is not a valid " + noun + " name",
+                  "use only letters, digits, `_`, `.`, `+` and `-`: rename the file, or give the " +
+                      noun + " a name in a " + table + " table",
+                  exit_usage);
+    }
+    if (!std::binary_search(files.begin(), files.end(), spec.main)) {
+      return fail("`main` of " + noun + " `" + spec.name + "` does not exist: `" + spec.main + "`",
+                  "check the " + table + " table in " + std::string(names::manifest), exit_usage);
+    }
+    if (!is_source(spec.main)) {
+      return fail("`main` of " + noun + " `" + spec.name + "` is not a C or C++ source file: `" +
+                      spec.main + "`",
+                  "source files end in .cpp, .cc, .cxx, .c++ or .c", exit_usage);
+    }
+
+    Target target;
+    target.kind = kind.kind;
+    target.name = spec.name;
+    target.cmake_name = std::string(kind.prefix) + spec.name;
+    target.sources = matching(spec.sources, files);
+    target.sources.push_back(spec.main);
+    std::sort(target.sources.begin(), target.sources.end());
+    target.sources.erase(std::unique(target.sources.begin(), target.sources.end()),
+                         target.sources.end());
+    target.private_includes = {"src"};
+    if (kind.kind == TargetKind::test) target.private_includes.push_back("tests");
+    targets.push_back(std::move(target));
+  }
+  return targets;
+}
+
+// `claimed` holds the sources of the executables and tests: a file that belongs to one of
+// them is never also compiled into the library.
+Result<std::optional<Target>> resolve_library(const Manifest& manifest,
+                                              const std::vector<std::string>& files,
+                                              const std::set<std::string>& claimed) {
+  const LibSpec spec = manifest.lib.value_or(LibSpec{});
+
+  Target library;
+  library.kind = TargetKind::library;
+  library.name = manifest.name;
+  library.cmake_name = manifest.name;
+  library.public_defines = spec.defines;
+
+  // By convention: every source file under src/ that is not in an executable's place.
+  const std::vector<std::string> globs = spec.sources.value_or(std::vector<std::string>{"src/**"});
+  for (const std::string& file : matching(globs, files)) {
+    const bool excluded = claimed.contains(file) || (!spec.sources && is_executable_main(file));
+    if (!excluded) library.sources.push_back(file);
+  }
+
+  const bool include_dir_exists =
+      std::any_of(files.begin(), files.end(),
+                  [](const std::string& file) { return file.starts_with("include/"); });
+  if (spec.include) {
+    library.public_includes = *spec.include;
+    std::sort(library.public_includes.begin(), library.public_includes.end());
+    library.public_includes.erase(
+        std::unique(library.public_includes.begin(), library.public_includes.end()),
+        library.public_includes.end());
+  } else if (include_dir_exists) {
+    library.public_includes = {"include"};
+  }
+
+  if (!manifest.lib && library.sources.empty() && !include_dir_exists) return std::nullopt;
+
+  const bool header_only = library.sources.empty();
+  library.lib_type = spec.type.value_or(header_only ? LibType::header_only : LibType::static_lib);
+  if (header_only && library.lib_type != LibType::header_only) {
+    return fail("library `" + library.name + "` has no source files",
+                "add sources under src/, or set type = \"header-only\" in [lib]", exit_usage);
+  }
+  if (!header_only && library.lib_type == LibType::header_only) {
+    return fail("library `" + library.name + "` is header-only but has source files, such as `" +
+                    library.sources.front() + "`",
+                "set sources = [] in [lib], or remove type = \"header-only\"", exit_usage);
+  }
+  // A header-only library compiles nothing, so it has nothing private.
+  if (!header_only) library.private_includes = {"src"};
+  return library;
+}
+
+} // namespace
+
+Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
+  std::vector<std::string> visible;
+  for (const std::string& file : files) {
+    if (!is_hidden(file)) visible.push_back(file);
+  }
+  std::sort(visible.begin(), visible.end());
+  visible.erase(std::unique(visible.begin(), visible.end()), visible.end());
+
+  Package package;
+  package.manifest = manifest;
+
+  // Explicit tables switch off discovery for their kind only.
+  auto executables = resolve_targets(
+      executable_kind,
+      manifest.bins.empty() ? discover(executable_kind, manifest, visible) : manifest.bins,
+      visible);
+  if (!executables) return std::unexpected(executables.error());
+  package.executables = std::move(*executables);
+
+  auto tests = resolve_targets(
+      test_kind, manifest.tests.empty() ? discover(test_kind, manifest, visible) : manifest.tests,
+      visible);
+  if (!tests) return std::unexpected(tests.error());
+  package.tests = std::move(*tests);
+
+  std::set<std::string> claimed;
+  for (const std::vector<Target>* targets : {&package.executables, &package.tests}) {
+    for (const Target& target : *targets) {
+      claimed.insert(target.sources.begin(), target.sources.end());
+    }
+  }
+  auto library = resolve_library(manifest, visible, claimed);
+  if (!library) return std::unexpected(library.error());
+  package.library = std::move(*library);
+
+  if (!package.library && package.executables.empty() && package.tests.empty()) {
+    return fail("package `" + manifest.name + "` has nothing to build",
+                "add src/main.cpp for an executable, other files under src/ or an include/ folder "
+                "for a library, or tests/<name>.cpp for a test",
+                exit_usage);
+  }
+
+  if (manifest.script) {
+    if (!std::binary_search(visible.begin(), visible.end(), *manifest.script)) {
+      return fail("the script named by `cmake.script` does not exist: `" + *manifest.script + "`",
+                  {}, exit_usage);
+    }
+    package.script = manifest.script;
+  } else if (std::binary_search(visible.begin(), visible.end(), names::default_script)) {
+    package.script = std::string(names::default_script);
+  }
+  return package;
+}
+
+} // namespace mud
