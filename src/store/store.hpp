@@ -110,7 +110,10 @@ struct ExportedPackage {
 
 struct BrokenConfig {
   std::string find;
-  std::string error; // the first lines of what CMake said
+  std::string error; // the first lines of what CMake said, or why a target it defines is unusable
+  // The targets it defines, when it loads but one of them is unusable; empty when it stops with
+  // an error.
+  std::vector<ExportedTarget> targets = {};
 
   bool operator==(const BrokenConfig&) const = default;
 };
@@ -121,6 +124,15 @@ struct PathNote {
   std::string path;
 
   bool operator==(const PathNote&) const = default;
+};
+
+// A CMake package that mud wrote into an entry whose own install defines no target.
+struct GeneratedPackage {
+  std::string find;               // its CMake package name
+  std::string from;               // "pkg-config", "headers" or "library"
+  std::vector<std::string> files; // what it was made from, relative to the prefix
+
+  bool operator==(const GeneratedPackage&) const = default;
 };
 
 // `.mud-meta.json` at the root of an entry. The file's presence is what makes the entry exist.
@@ -138,6 +150,7 @@ struct EntryMeta {
   std::vector<PathNote> tools_used;         // programs its configure located on the machine
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
+  std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
 
   bool operator==(const EntryMeta&) const = default;
 };

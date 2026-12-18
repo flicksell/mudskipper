@@ -1,0 +1,63 @@
+#include "doctest/doctest.h"
+
+#include <string>
+#include <vector>
+
+#include "inspect/inspect.hpp"
+
+using Strings = std::vector<std::string>;
+
+TEST_CASE("parse_pkgconfig expands variables in order, with predefined ones") {
+  const auto pc = mud::parse_pkgconfig("# a comment\n"
+                                       "prefix=/opt/x\n"
+                                       "exec_prefix=${prefix}\n"
+                                       "libdir=${exec_prefix}/lib # trailing comment\n"
+                                       "includedir=${pcfiledir}/../../include\n"
+                                       "\n"
+                                       "Name: x\n"
+                                       "Version: 1.2.3\n"
+                                       "Libs: -L${libdir} -lx\n"
+                                       "Cflags: -I${includedir} -DPRICE=$$5\n",
+                                       {{"pcfiledir", "/opt/x/lib/pkgconfig"}});
+  REQUIRE(pc);
+  CHECK(pc->variables.at("libdir") == "/opt/x/lib");
+  CHECK(pc->name == "x");
+  CHECK(pc->version == "1.2.3");
+  CHECK(pc->libs == Strings{"-L/opt/x/lib", "-lx"});
+  CHECK(pc->cflags == Strings{"-I/opt/x/lib/pkgconfig/../../include", "-DPRICE=$5"});
+}
+
+TEST_CASE("parse_pkgconfig fails on a variable that is not defined") {
+  const auto pc = mud::parse_pkgconfig("Libs: -L${libdir}\n");
+  REQUIRE_FALSE(pc);
+  CHECK(pc.error().message.find("libdir") != std::string::npos);
+}
+
+TEST_CASE("parse_pkgconfig splits arguments as a shell does") {
+  const auto pc = mud::parse_pkgconfig("dir=\"/a b/include\"\n"
+                                       "Cflags: -I${dir} '-DNAME=\"x y\"' -DA\\ B \"-DQ=\\\"q\\\"\"\n"
+                                       "Libs: -L/lib \\\n"
+                                       "  -lz\n");
+  REQUIRE(pc);
+  CHECK(pc->cflags == Strings{"-I/a b/include", "-DNAME=\"x y\"", "-DA B", "-DQ=\"q\""});
+  CHECK(pc->libs == Strings{"-L/lib", "-lz"});
+
+  CHECK_FALSE(mud::parse_pkgconfig("Cflags: -I'/unclosed\n"));
+}
+
+TEST_CASE("parse_pkgconfig reads Requires without their version constraints") {
+  const auto pc = mud::parse_pkgconfig("Requires: zlib >= 1.2, libpng16,glib-2.0>2.0 foo = 3\n"
+                                       "Requires.private: libbrotlicommon >= 1.1.0 bar!=2\n");
+  REQUIRE(pc);
+  CHECK(pc->requires_public == Strings{"zlib", "libpng16", "glib-2.0", "foo"});
+  CHECK(pc->requires_private == Strings{"libbrotlicommon", "bar"});
+}
+
+TEST_CASE("parse_pkgconfig keeps Libs.private apart from Libs") {
+  const auto pc = mud::parse_pkgconfig("Libs: -lfoo\n"
+                                       "Libs.private: -lm -pthread -framework CoreFoundation\n"
+                                       "Description: Libs: not a field here\n");
+  REQUIRE(pc);
+  CHECK(pc->libs == Strings{"-lfoo"});
+  CHECK(pc->libs_private == Strings{"-lm", "-pthread", "-framework", "CoreFoundation"});
+}

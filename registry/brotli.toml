@@ -6,3 +6,6 @@ tag = "v1.2.1"
 rev = "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
 
 find = ["BrotliDec", "unofficial-brotli"]
+
+# brotli installs no CMake package: mud makes one from its .pc files, a target per file.
+targets = ["brotli::libbrotlidec", "brotli::libbrotlienc"]

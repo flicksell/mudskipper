@@ -146,6 +146,31 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
   const std::string help = "choose in mud.toml: " + std::string(name) + " = { ..., targets = [\"" +
                            example + "\"] }";
 
+  // A chosen target that the probe found unusable: the reason, and what would address it.
+  const std::vector<std::string>& chosen =
+      settings.targets.empty() ? meta.default_targets : settings.targets;
+  for (const std::string& target : chosen) {
+    for (const BrokenConfig& broken : meta.broken_configs) {
+      if (std::none_of(broken.targets.begin(), broken.targets.end(),
+                       [&](const ExportedTarget& t) { return t.name == target; })) {
+        continue;
+      }
+      std::string fix;
+      if (!libraries.empty()) {
+        fix = help;
+      } else if (broken.error.find("a platform package") != std::string::npos) {
+        fix = "install that package on this machine";
+      } else if (broken.error.find("which does not exist") != std::string::npos) {
+        fix = "set the library's own option that leaves that part out, in `options`";
+      } else {
+        fix = "add the package that defines it to [dependencies]";
+      }
+      return fail("`" + std::string(name) + "` cannot link " + target + ": its CMake package " +
+                      broken.find + " is broken: " + broken.error,
+                  fix);
+    }
+  }
+
   if (!settings.targets.empty()) {
     for (const std::string& target : settings.targets) {
       if (std::find(exported.begin(), exported.end(), target) == exported.end()) {

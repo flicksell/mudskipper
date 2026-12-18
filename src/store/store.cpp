@@ -250,27 +250,39 @@ std::string resolution_id(const KeyInput& input) {
 
 // ---------------------------------------------------------------------------- metadata
 
+namespace {
+
+Json targets_json(const std::vector<ExportedTarget>& targets) {
+  Json list = Json::array();
+  for (const ExportedTarget& target : targets) {
+    Json item{{"name", target.name}, {"type", target.type}};
+    if (!target.alias_of.empty()) {
+      item["alias_of"] = target.alias_of;
+    }
+    list.push_back(std::move(item));
+  }
+  return list;
+}
+
+} // namespace
+
 std::string meta_json(const EntryMeta& meta) {
   Json packages = Json::array();
   for (const ExportedPackage& package : meta.packages) {
-    Json targets = Json::array();
-    for (const ExportedTarget& target : package.targets) {
-      Json item{{"name", target.name}, {"type", target.type}};
-      if (!target.alias_of.empty()) {
-        item["alias_of"] = target.alias_of;
-      }
-      targets.push_back(std::move(item));
-    }
     packages.push_back(Json{{"find", package.find},
                             {"mode", package.module_mode ? "module" : "config"},
                             {"config_dir", package.config_dir},
-                            {"targets", std::move(targets)}});
+                            {"targets", targets_json(package.targets)}});
   }
   Json broken = Json::array();
   for (const BrokenConfig& config : meta.broken_configs) {
-    broken.push_back(Json{{"find", config.find}, {"error", config.error}});
+    Json item{{"find", config.find}, {"error", config.error}};
+    if (!config.targets.empty()) {
+      item["targets"] = targets_json(config.targets);
+    }
+    broken.push_back(std::move(item));
   }
-  const Json json{
+  Json json{
       {"name", meta.name},
       {"version", meta.version},
       {"key", meta.key},
@@ -285,6 +297,11 @@ std::string meta_json(const EntryMeta& meta) {
       {"system_paths", path_notes_json(meta.system_paths)},
       {"pkgconfig_dirs", meta.pkgconfig_dirs},
   };
+  if (meta.generated) {
+    json["generated"] = Json{{"find", meta.generated->find},
+                             {"from", meta.generated->from},
+                             {"files", meta.generated->files}};
+  }
   return json.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
 }
 
@@ -300,6 +317,10 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   meta.key = read.string(json, "key");
   meta.source = read.string(json, "source");
   meta.deps = read.string_map(json, "deps");
+  const auto read_target = [&](const Json& target) {
+    return ExportedTarget{read.string(target, "name"), read.string(target, "type"),
+                          read.string(target, "alias_of", false)};
+  };
   meta.packages = read.objects<ExportedPackage>(json, "packages", [&](const Json& item) {
     ExportedPackage package;
     package.find = read.string(item, "find");
@@ -309,14 +330,15 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
     }
     package.module_mode = mode == "module";
     package.config_dir = read.string(item, "config_dir");
-    package.targets = read.objects<ExportedTarget>(item, "targets", [&](const Json& target) {
-      return ExportedTarget{read.string(target, "name"), read.string(target, "type"),
-                            read.string(target, "alias_of", false)};
-    });
+    package.targets = read.objects<ExportedTarget>(item, "targets", read_target);
     return package;
   });
   meta.broken_configs = read.objects<BrokenConfig>(json, "broken_configs", [&](const Json& item) {
-    return BrokenConfig{read.string(item, "find"), read.string(item, "error")};
+    BrokenConfig config{read.string(item, "find"), read.string(item, "error"), {}};
+    if (item.contains("targets")) {
+      config.targets = read.objects<ExportedTarget>(item, "targets", read_target);
+    }
+    return config;
   });
   meta.default_targets = read.strings(json, "default_targets");
   meta.optional_not_found = read.strings(json, "optional_not_found");
@@ -327,6 +349,11 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   meta.tools_used = read.objects<PathNote>(json, "tools_used", path_note);
   meta.system_paths = read.objects<PathNote>(json, "system_paths", path_note);
   meta.pkgconfig_dirs = read.strings(json, "pkgconfig_dirs");
+  if (const Json* generated = read.field(json, "generated", Json::value_t::object, false)) {
+    meta.generated = GeneratedPackage{read.string(*generated, "find"),
+                                      read.string(*generated, "from"),
+                                      read.strings(*generated, "files")};
+  }
   if (!read.problem.empty()) {
     return fail("invalid entry metadata: " + read.problem);
   }

@@ -295,7 +295,8 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         self.assertIn("`basic-no-cmake`", err_line, msg=repr(res_nc))
         self.assertIn("no CMakeLists.txt", err_line, msg=repr(res_nc))
 
-        for fixture in ("basic-no-install", "basic-no-package"):
+        # basic-no-package now gets a package written by mud: test_deps_generated.py.
+        for fixture in ("basic-no-install",):
             with self.subTest(fixture=fixture):
                 url, _ = self.lib_repo(fixture, tag="v1", branch="main")
                 proj = self.make_project(

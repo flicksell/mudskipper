@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: gen-pc-b
+Description: The part that needs gen-pc-a
+Version: @PROJECT_VERSION@
+Requires.private: gen-pc-a >= 1.0
+Libs: -L${libdir} -lgen_pc_b
+Libs.private: -lm
+Cflags: -I${includedir}

@@ -37,7 +37,9 @@ struct ProbeRequest {
 
 struct Discovery {
   std::vector<ExportedPackage> packages; // sorted by `find`, config packages first
-  std::vector<BrokenConfig> broken;      // config files that stop with an error
+  // Config files that stop with an error, and packages with a target that cannot be used: an
+  // include folder or library file that does not exist, or a linked `A::B` that nothing defines.
+  std::vector<BrokenConfig> broken;
 };
 
 // Runs the probe. An entry that exports no package at all is a Discovery with no packages,
@@ -67,6 +69,45 @@ Result<std::vector<std::string>> select_targets(std::string_view name,
                                                 const std::vector<std::string>& find,
                                                 const std::vector<ExportedPackage>& packages,
                                                 const std::vector<std::string>& configured);
+
+// ---------------------------------------------------------------------------- generated packages
+
+// One `.pc` file as pkg-config reads it, its variables expanded.
+struct PkgConfigFile {
+  std::map<std::string, std::string> variables;
+  std::string name;    // `Name:`
+  std::string version; // `Version:`
+  // The fields below are split into arguments as a shell would split them, quotes removed.
+  std::vector<std::string> cflags;
+  std::vector<std::string> libs;
+  std::vector<std::string> libs_private;
+  // Module names, in order, version constraints left out.
+  std::vector<std::string> requires_public;
+  std::vector<std::string> requires_private;
+};
+
+// Parses the text of a `.pc` file. `predefined` holds the variables set before the file is read
+// (pkg-config's `pcfiledir`). Fails on a variable that is never defined or an unclosed quote.
+Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
+                                      const std::map<std::string, std::string>& predefined = {});
+
+// A package an entry was built against, as generating a package for the entry sees it.
+struct BuiltAgainst {
+  std::string name; // the mud package name
+  std::filesystem::path prefix;
+  EntryMeta meta;
+};
+
+// Writes a CMake package into the entry at `prefix`, under `lib/cmake/mud-generated/`, for an
+// entry whose own packages (`found`) define no target. Its targets are `<name>::<pc name>`, one
+// per `.pc` file, when the entry has any; else `<name>::<name>`, an INTERFACE target for headers
+// alone or an imported library for headers and exactly one static library. Its name is `name`,
+// or `<name>-mud` when one of `found` already has that name. Returns what it wrote, for the
+// metadata; fails, saying what the entry holds, when no rule applies.
+Result<GeneratedPackage> generate_package(std::string_view name,
+                                          const std::filesystem::path& prefix,
+                                          const std::vector<ExportedPackage>& found,
+                                          const std::vector<BuiltAgainst>& built_against);
 
 // ---------------------------------------------------------------------------- leaks
 
