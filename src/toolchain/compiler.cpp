@@ -1,7 +1,14 @@
 // Compiler detection. See docs/contracts/toolchain.md, "Compiler detection".
 #include <algorithm>
+#include <cstddef>
+#include <filesystem>
 #include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 #include "toolchain/internal.hpp"
 #include "util/fs.hpp"
@@ -21,18 +28,25 @@ std::string first_line(std::string_view text) {
   return std::string(text.substr(begin, text.find_first_of("\r\n", begin) - begin));
 }
 
-// What `xcrun <args>` prints, which is one path. Nothing when xcrun is missing or fails, as it
-// does on a Mac without the developer tools.
-std::optional<fs::path> xcrun(std::vector<std::string> args) {
+// What `xcrun <args>` prints on its first line. Nothing when xcrun is missing or fails, as it
+// does on a Mac without the developer tools. Clears SDKROOT so a variable in the user's
+// environment cannot redirect SDK lookups.
+std::optional<std::string> xcrun(std::vector<std::string> args) {
   Command command;
   command.program = "xcrun";
   command.args = std::move(args);
+  command.env["SDKROOT"] = "";
   auto printed = capture(command);
   if (!printed || printed->exit_code != 0) {
     return std::nullopt;
   }
-  std::string path = first_line(printed->out);
-  return path.empty() ? std::nullopt : std::optional<fs::path>(std::move(path));
+  std::string line = first_line(printed->out);
+  return line.empty() ? std::nullopt : std::optional<std::string>(std::move(line));
+}
+
+std::optional<fs::path> xcrun_path(std::vector<std::string> args) {
+  auto line = xcrun(std::move(args));
+  return line ? std::optional<fs::path>(std::move(*line)) : std::nullopt;
 }
 
 std::string host_install_help() {
@@ -62,7 +76,7 @@ Result<fs::path> locate(const Language& language) {
                     " compiler, or unset it to use the system's");
   }
   const auto found = internal::host_os() == Os::macos
-                         ? xcrun({"--find", std::string(language.xcode_tool)})
+                         ? xcrun_path({"--find", std::string(language.xcode_tool)})
                          : find_program(language.program);
   if (!found) {
     return fail("no " + std::string(language.name) + " compiler found", host_install_help());
@@ -70,8 +84,29 @@ Result<fs::path> locate(const Language& language) {
   return *found;
 }
 
+struct MacosSdk {
+  fs::path sysroot;
+  std::string version;
+};
+
+// The macOS SDK path (symbolic links resolved) and version. A compiler without an SDK is
+// reported as "no compiler found".
+Result<MacosSdk> detect_macos_sdk() {
+  auto raw_path = xcrun({"--show-sdk-path"});
+  auto version = xcrun({"--show-sdk-version"});
+  if (!raw_path || !version) {
+    return fail("no compiler found: macOS SDK not found", host_install_help());
+  }
+  std::error_code error;
+  fs::path resolved = fs::canonical(*raw_path, error);
+  if (error || !fs::is_directory(resolved, error) || error) {
+    return fail("no compiler found: macOS SDK not found", host_install_help());
+  }
+  return MacosSdk{std::move(resolved), std::move(*version)};
+}
+
 // Runs the compiler to learn what it is.
-Result<Compiler> identify(const fs::path& cxx) {
+Result<Compiler> identify(const fs::path& cxx, const fs::path& sysroot) {
   Command probe;
   probe.program = cxx;
   // Every predefined macro, plus those of a standard library header: the library says which
@@ -80,13 +115,10 @@ Result<Compiler> identify(const fs::path& cxx) {
   // -include looks in the working directory first. The compiler's own folder is the one place
   // where a file of that name is no less trusted than the compiler.
   probe.cwd = cxx.parent_path();
-  const auto sdkroot = get_env("SDKROOT");
-  if (internal::host_os() == Os::macos && (!sdkroot || sdkroot->empty())) {
+  if (!sysroot.empty()) {
     // Apple's compilers find the standard library only inside an SDK. CMake passes them one
     // when it builds; a compiler run directly has to be told.
-    if (auto sdk = xcrun({"--show-sdk-path"})) {
-      probe.env["SDKROOT"] = sdk->string();
-    }
+    probe.env["SDKROOT"] = sysroot.string();
   }
   auto printed = capture(probe);
   if (!printed) {
@@ -219,12 +251,24 @@ Result<Compiler> detect_compiler() {
   if (!cc) {
     return std::unexpected(cc.error());
   }
-  auto compiler = identify(*cxx);
+  fs::path sysroot;
+  std::string sdk_version;
+  if (internal::host_os() == Os::macos) {
+    auto sdk = detect_macos_sdk();
+    if (!sdk) {
+      return std::unexpected(sdk.error());
+    }
+    sysroot = std::move(sdk->sysroot);
+    sdk_version = std::move(sdk->version);
+  }
+  auto compiler = identify(*cxx, sysroot);
   if (!compiler) {
     return std::unexpected(compiler.error());
   }
   compiler->cxx = *cxx;
   compiler->cc = *cc;
+  compiler->sysroot = std::move(sysroot);
+  compiler->sdk_version = std::move(sdk_version);
   return compiler;
 }
 
