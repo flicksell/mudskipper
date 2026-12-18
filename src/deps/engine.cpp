@@ -273,6 +273,7 @@ private:
     fs::path source_dir;
     fs::path toolchain;
     std::string build_type;
+    Profile profile; // the dependency profile it is built with
     std::set<std::string> deps;
     std::vector<std::string> optional_not_found;
     std::vector<std::string> vendored;
@@ -459,6 +460,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const std::string profile_id = profile_key(profile);
   build.toolchain = layout_.toolchain_file(profile_id);
   build.build_type = profile.build_type;
+  build.profile = profile;
   if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
@@ -876,9 +878,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   if (!env) {
     return std::unexpected(env.error());
   }
-  const Profile profile = make_profile(compiler_, tools_, request_.profile,
-                                       build.spec.settings.cpp.value_or(project_cpp_), true);
-  const deps::CompilerFlags flags = deps::profile_flags(profile);
+  const deps::CompilerFlags flags = deps::profile_flags(build.profile);
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
   (*env)["CC"] = compiler_.cc.string();
   (*env)["CXX"] = compiler_.cxx.string();
