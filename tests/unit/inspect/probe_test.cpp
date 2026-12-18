@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <utility>
@@ -472,6 +473,10 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
   test::put(machine_inc / "hostlib.h", "// host\n");
 
   const fs::path modules_dir = temp.path / "modules";
+  // The Find modules of these cases are reached through the toolchain file: a package's own
+  // settings may not set the module path.
+  std::ofstream(env.toolchain_file, std::ios::app)
+      << "list(APPEND CMAKE_MODULE_PATH \"" << modules_dir.generic_string() << "\")\n";
 
   SUBCASE("Module-mode target with library location outside the prefix is recorded as broken") {
     const fs::path prefix = temp.path / "store" / "empty-mod";
@@ -491,7 +496,6 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
     entry.name = "hostlib";
     entry.prefix = prefix;
     entry.names = {mud::KnownName{"HostLib", {}, true}};
-    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
 
     const auto result =
         mud::discover_targets(make_request(env, temp.path / "work-mod-lib", std::move(entry)));
@@ -523,7 +527,6 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
     entry.name = "hostinc";
     entry.prefix = prefix;
     entry.names = {mud::KnownName{"HostInc", {}, true}};
-    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
 
     const auto result =
         mud::discover_targets(make_request(env, temp.path / "work-mod-inc", std::move(entry)));
@@ -575,7 +578,6 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
     entry.prefix = prefix;
     entry.names = {mud::KnownName{"GoodMod", {}, true}};
     entry.built_against = {"Dep"};
-    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
 
     const auto result = mud::discover_targets(
         make_request(env, temp.path / "work-mod-ok", std::move(entry), std::move(visible)));
