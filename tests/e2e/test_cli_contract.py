@@ -397,6 +397,41 @@ class NewInitDetailsTest(MudTestCase):
                 file.write('\n[build]\nwarnings = "all"\nwarnings-as-errors = true\n')
             self.assertOk(self.mud("test", cwd=proj))
 
+    def test_lib_rejects_cpp_keyword_names_while_app_allows_them(self):
+        for name in ("class", "new", "int", "namespace", "static-cast"):
+            with self.subTest(new_lib=name):
+                res = self.mud("new", name, "--lib")
+                self.assertExit(res, 2)
+                _, help_line = self.assertErrorFormat(res, require_help=True)
+                self.assertIn("choose another name", help_line, msg=repr(res))
+                self.assertFalse((self.tmp / name).exists())
+
+        kw_dir = self.tmp / "init-kw" / "namespace"
+        kw_dir.mkdir(parents=True)
+        res = self.mud("init", "--lib", cwd=kw_dir)
+        self.assertExit(res, 2)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("choose another name", help_line, msg=repr(res))
+        self.assertIn("--name", help_line, msg=repr(res))
+        self.assertEqual(list(kw_dir.iterdir()), [])
+
+        res = self.mud("init", "--lib", "--name", "int", cwd=kw_dir)
+        self.assertExit(res, 2)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("choose another name", help_line, msg=repr(res))
+        self.assertEqual(list(kw_dir.iterdir()), [])
+
+        # Without --lib, a keyword name still builds and runs cleanly.
+        self.assertOk(self.mud("new", "class"))
+        ran = self.mud("run", cwd=self.tmp / "class")
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "Hello from class!\n", msg=repr(ran))
+
+        self.assertOk(self.mud("init", cwd=kw_dir))
+        ran_init = self.mud("run", cwd=kw_dir)
+        self.assertOk(ran_init)
+        self.assertEqual(ran_init.out, "Hello from namespace!\n", msg=repr(ran_init))
+
 
 class OutputTest(MudTestCase):
     """cli.md, "Output": build tools write to stderr, never to stdout."""

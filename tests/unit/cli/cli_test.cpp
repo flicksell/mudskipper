@@ -433,3 +433,63 @@ TEST_CASE("cli: init creates the project in the current folder") {
     CHECK(fs::is_regular_file(folder / "tests/add.cpp"));
   }
 }
+
+TEST_CASE("cli: new --lib and init --lib reject C++ keywords, while applications allow them") {
+  test::TempDir temp;
+
+  for (const std::string name : {"class", "new", "int", "namespace", "template", "co_await",
+                                 "and", "not_eq", "xor", "static-cast", "co-await", "not-eq",
+                                 "char8-t", "thread-local"}) {
+    CAPTURE(name);
+    const std::string err = usage_error(temp.path, {"new", name, "--lib"});
+    CHECK(contains(err, "`" + name + "`"));
+    CHECK(contains(err, "keyword"));
+    CHECK(contains(err, "choose another name"));
+    CHECK_FALSE(fs::exists(temp.path / name));
+  }
+
+  for (const std::string name : {"class", "static-cast"}) {
+    const fs::path folder = temp.path / ("kw-" + name) / name;
+    fs::create_directories(folder);
+    const std::string err = usage_error(folder, {"init", "--lib"});
+    CHECK(contains(err, "`" + name + "`"));
+    CHECK(contains(err, "keyword"));
+    CHECK(contains(err, "choose another name"));
+    CHECK(contains(err, "--name"));
+    CHECK(test::names_in(folder).empty());
+
+    // Giving a non-keyword --name works inside a keyword-named folder.
+    CHECK(mud_in(folder, {"init", "--lib", "--name", "safe"}).code == 0);
+    CHECK(fs::is_regular_file(folder / "include/safe/safe.hpp"));
+  }
+
+  const fs::path plain = temp.path / "plain";
+  fs::create_directories(plain);
+  for (const std::string name : {"int", "namespace", "static-cast"}) {
+    const std::string err = usage_error(plain, {"init", "--lib", "--name", name});
+    CHECK(contains(err, "`" + name + "`"));
+    CHECK(contains(err, "keyword"));
+    CHECK(contains(err, "choose another name"));
+    CHECK(contains(err, "--name"));
+    CHECK(test::names_in(plain).empty());
+  }
+
+  // Without --lib, C++ keywords stay valid package names.
+  CHECK(mud_in(temp.path, {"new", "class"}).code == 0);
+  CHECK(fs::is_regular_file(temp.path / "class/src/main.cpp"));
+  CHECK(mud_in(temp.path, {"new", "static-cast"}).code == 0);
+  CHECK(fs::is_regular_file(temp.path / "static-cast/src/main.cpp"));
+
+  const fs::path ns_dir = temp.path / "app" / "namespace";
+  fs::create_directories(ns_dir);
+  CHECK(mud_in(ns_dir, {"init"}).code == 0);
+  CHECK(fs::is_regular_file(ns_dir / "src/main.cpp"));
+  CHECK(mud_in(plain, {"init", "--name", "new"}).code == 0);
+  CHECK(fs::is_regular_file(plain / "src/main.cpp"));
+
+  // Contextual identifiers are not C++ keywords and stay allowed with --lib.
+  for (const std::string name : {"final", "override", "module", "import"}) {
+    CHECK(mud_in(temp.path, {"new", name, "--lib"}).code == 0);
+    CHECK(fs::is_regular_file(temp.path / name / "include" / name / (name + ".hpp")));
+  }
+}

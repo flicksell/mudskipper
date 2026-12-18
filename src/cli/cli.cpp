@@ -271,6 +271,45 @@ bool valid_package_name(std::string_view name) {
          });
 }
 
+std::string namespace_of(std::string_view name) {
+  std::string ns(name);
+  std::replace(ns.begin(), ns.end(), '-', '_');
+  return ns;
+}
+
+bool is_cpp_keyword(std::string_view word) {
+  // C++ keywords and alternative operator tokens ([lex.key]), sorted in ASCII order.
+  static constexpr std::string_view keywords[] = {
+      "alignas",  "alignof",          "and",           "and_eq",       "asm",         "auto",
+      "bitand",   "bitor",            "bool",          "break",        "case",        "catch",
+      "char",     "char16_t",         "char32_t",      "char8_t",      "class",       "co_await",
+      "co_return", "co_yield",        "compl",         "concept",      "const",       "const_cast",
+      "consteval", "constexpr",       "constinit",     "continue",     "decltype",    "default",
+      "delete",   "do",               "double",        "dynamic_cast", "else",        "enum",
+      "explicit", "export",           "extern",        "false",        "float",       "for",
+      "friend",   "goto",             "if",            "inline",       "int",         "long",
+      "mutable",  "namespace",        "new",           "noexcept",     "not",         "not_eq",
+      "nullptr",  "operator",         "or",            "or_eq",        "private",     "protected",
+      "public",   "register",         "reinterpret_cast", "requires",  "return",      "short",
+      "signed",   "sizeof",           "static",        "static_assert", "static_cast", "struct",
+      "switch",   "template",         "this",          "thread_local", "throw",       "true",
+      "try",      "typedef",          "typeid",        "typename",     "union",       "unsigned",
+      "using",    "virtual",          "void",          "volatile",     "wchar_t",     "while",
+      "xor",      "xor_eq",
+  };
+  static_assert(std::is_sorted(std::begin(keywords), std::end(keywords)));
+  return std::binary_search(std::begin(keywords), std::end(keywords), word);
+}
+
+std::unexpected<Error> keyword_library_error(std::string_view name, std::string_view ns,
+                                             bool for_init) {
+  const std::string reason =
+      ns == name ? "it is a C++ keyword" : "namespace " + ticked(ns) + " is a C++ keyword";
+  return usage_error("cannot use " + ticked(name) + " for a library: " + reason,
+                     for_init ? "choose another name with `--name <name>`"
+                              : "choose another name");
+}
+
 bool present(const fs::path& path) {
   std::error_code ignored;
   return fs::exists(fs::symlink_status(path, ignored)); // a dangling link exists too
@@ -278,8 +317,7 @@ bool present(const fs::path& path) {
 
 // Writes the starter project into `folder`. A file that is already there is left alone.
 Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
-  std::string ns = name;
-  std::replace(ns.begin(), ns.end(), '-', '_');
+  const std::string ns = namespace_of(name);
   const std::string header = name + "/" + name + ".hpp";
 
   std::vector<std::pair<std::string, std::string>> files;
@@ -372,6 +410,11 @@ Result<int> execute(const Args& args) {
     if (!valid_package_name(name)) {
       return usage_error("invalid package name " + ticked(name), name_rule);
     }
+    if (args.lib) {
+      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
+        return keyword_library_error(name, ns, false);
+      }
+    }
     if (present(cwd / name)) {
       return usage_error("cannot create " + ticked(name) + ": it already exists",
                          "choose another name, or run " + ticked(tool + " init") + " inside it");
@@ -383,6 +426,11 @@ Result<int> execute(const Args& args) {
     if (!valid_package_name(name)) {
       return usage_error("invalid package name " + ticked(name),
                          "choose one with `--name <name>`: " + name_rule);
+    }
+    if (args.lib) {
+      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
+        return keyword_library_error(name, ns, true);
+      }
     }
     return create(cwd, name, args.lib);
   }
