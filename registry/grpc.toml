@@ -1,11 +1,16 @@
-# Its configure needs the .proto files of its git submodules (third_party/grpc-proto, envoy-api,
-# googleapis, xds and others), which mud does not fetch, and gRPC publishes no archive that holds them.
+# Without tests, the configure needs only the .proto files of the third_party/grpc-proto submodule.
+# gRPC 1.86 does not compile against OpenSSL 4 (X509_get_subject_name returns a const pointer), so
+# it builds its own BoringSSL from the third_party/boringssl-with-bazel submodule and installs it
+# as gRPC::ssl and gRPC::crypto. Its other submodules are packages of the store (abseil, c-ares,
+# protobuf, re2, zlib) or serve tests only, and are not fetched.
 name = "grpc"
 version = "1.86.1"
 
 git = "https://github.com/grpc/grpc"
 tag = "v1.86.1"
 rev = "a06dd0e97b42bebc077fb49c369bffe8308c578e"
+submodules = ["third_party/boringssl-with-bazel", "third_party/grpc-proto"]
+targets = ["gRPC::grpc++"]
 
 [options]
 gRPC_ABSL_PROVIDER = "package"
@@ -16,7 +21,8 @@ gRPC_BUILD_GRPC_PHP_PLUGIN = false
 gRPC_BUILD_GRPC_PYTHON_PLUGIN = false
 gRPC_BUILD_GRPC_RUBY_PLUGIN = false
 gRPC_CARES_PROVIDER = "package"
+gRPC_DOWNLOAD_ARCHIVES = false
 gRPC_PROTOBUF_PROVIDER = "package"
 gRPC_RE2_PROVIDER = "package"
-gRPC_SSL_PROVIDER = "package"
+gRPC_SSL_PROVIDER = "module"
 gRPC_ZLIB_PROVIDER = "package"
