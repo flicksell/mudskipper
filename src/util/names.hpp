@@ -17,5 +17,13 @@ inline constexpr std::string_view default_script = "build.cmake";
 inline constexpr std::string_view env_home = "MUD_HOME";
 inline constexpr std::string_view env_cmake = "MUD_CMAKE";
 inline constexpr std::string_view env_ninja = "MUD_NINJA";
+inline constexpr std::string_view env_registry = "MUD_REGISTRY";
+
+// Dependencies.
+inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen
+inline constexpr std::string_view project_lock = "lock";              // in .mud
+inline constexpr std::string_view entry_meta = ".mud-meta.json";      // in a store entry
+inline constexpr std::string_view hook_file_stem = "mud-hook";        // <home>/hook/mud-hook-<id>.cmake
+inline constexpr std::string_view hook_dir_variable = "MUD_HOOK_DIR"; // -D on every configure
 
 } // namespace mud::names
