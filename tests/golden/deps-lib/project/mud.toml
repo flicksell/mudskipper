@@ -1,0 +1,10 @@
+[package]
+name = "viewer"
+version = "0.1.0"
+
+[dependencies]
+fmt = { git = "https://github.com/fmtlib/fmt", tag = "11.0.2" }
+libpng = { git = "https://github.com/pnggroup/libpng", tag = "v1.6.44" }
+
+[dev-dependencies]
+catch2 = { git = "https://github.com/catchorg/Catch2", tag = "v3.7.1" }
