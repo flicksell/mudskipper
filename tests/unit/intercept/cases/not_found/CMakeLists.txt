@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.28)
 project(not_found LANGUAGES NONE)
 # Every name below has a copy that CMake's own search would find.
 list(PREPEND CMAKE_PREFIX_PATH "${DECOY}")
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+# A Find module outside the library's tree is not the library's own.
+list(APPEND CMAKE_MODULE_PATH "${DECOY}/cmake")
 if(MUD_CASE_REQUIRED)
   find_package(GhostMod MODULE REQUIRED)
   message(STATUS "R not reached")

@@ -2,13 +2,16 @@
 // arguments and environment of interception.md.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../util/test_support.hpp"
 #include "intercept/intercept.hpp"
+#include "intercept/system_pkgconfig.hpp"
 #include "util/embedded.hpp"
 #include "util/hash.hpp"
 
@@ -51,6 +54,26 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
   CHECK((*one)[0].kind == mud::Request::Kind::fetch_content);
   CHECK((*one)[0].url == "https://github.com/fmtlib/fmt");
   CHECK((*one)[0].targets == std::vector<std::string>{"fmt::fmt"});
+
+  // A lookup the library's own Find module answered: the machine's answer when it was found,
+  // a refusal when it was not. A reason is read when there is one.
+  test::put(dir / "requests.json",
+            R"([{"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
+            R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
+            R"("found":true,"targets":[],"reason":""},)"
+            R"({"kind":"find_package","name":"Own","required":false,"quiet":false,)"
+            R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
+            R"("found":false,"targets":[]},)"
+            R"({"kind":"find_package","name":"PNG","required":true,"quiet":false,)"
+            R"("mode":"default","version":"","url":"","from":"","answer":"store-rejected",)"
+            R"("found":false,"targets":[],"reason":"PNG::PNG uses /usr/lib/libpng.a"}])");
+  const auto three = mud::read_requests(dir);
+  REQUIRE(three.has_value());
+  REQUIRE(three->size() == 3);
+  CHECK((*three)[0].answer == mud::Request::Answer::system);
+  CHECK((*three)[1].answer == mud::Request::Answer::not_found);
+  CHECK((*three)[2].answer == mud::Request::Answer::store_rejected);
+  CHECK((*three)[2].reason == "PNG::PNG uses /usr/lib/libpng.a");
 
   test::put(dir / "requests.json", "[{\"kind\":\"find_package\"");
   CHECK_FALSE(mud::read_requests(dir).has_value());
@@ -130,10 +153,63 @@ TEST_CASE("offline_environment points every proxy at a closed port and git at lo
 
 TEST_CASE("the allowlists") {
   CHECK(mud::system_allowlist(Os::macos) ==
-        std::vector<std::string>{"Threads", "OpenGL", "OpenMP"});
-  CHECK(mud::system_allowlist(Os::linux_os).size() == 13);
+        std::vector<std::string>{"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"});
+  CHECK(mud::system_allowlist(Os::linux_os).size() == 16);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
   CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl"});
   CHECK(mud::tool_allowlist(true) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "Python3",
                                                               "Python", "PythonInterp"});
+}
+
+TEST_CASE("the system .pc folder: the allowlist's .pc files and what they require") {
+  test::TempDir temp;
+  const fs::path first = temp.path / "usr" / "lib" / "pkgconfig";
+  const fs::path second = temp.path / "usr" / "share" / "pkgconfig";
+  test::put(first / "x11.pc", "Name: X11\n"
+                              "Requires: xproto kbproto\n"
+                              "Requires.private: xcb >= 1.11.1\n");
+  test::put(first / "xcb.pc", "Requires.private: xau>=0.99.2, xdmcp\n");
+  test::put(first / "xcb-randr.pc", "Requires: xcb\n");
+  test::put(first / "xau.pc", "");
+  test::put(first / "alsa.pc", "  Requires: \n");
+  test::put(first / "zlib.pc", "");      // not the platform's: never linked
+  test::put(first / "freetype2.pc", ""); // nor this, though it is there
+  test::put(second / "xproto.pc", "");
+  test::put(second / "kbproto.pc", "");
+  test::put(second / "x11.pc", "Requires: zlib\n"); // shadowed by the first folder's
+  test::put(second / "xdmcp.pc", "Requires: ${missing}\n");
+
+  const auto files = mud::system_pc_files({first, second, temp.path / "absent"});
+  std::vector<std::string> names;
+  for (const auto& [name, path] : files) {
+    names.push_back(name);
+  }
+  CHECK(names == std::vector<std::string>{"alsa", "kbproto", "x11", "xau", "xcb", "xcb-randr",
+                                          "xdmcp", "xproto"});
+  CHECK(files.at("x11") == first / "x11.pc");
+  CHECK(files.at("xproto") == second / "xproto.pc");
+
+  // Linking twice gives the same folder; what does not belong is removed.
+  const fs::path folder = temp.path / "home" / "pkgconfig" / "system";
+  test::put(folder / "zlib.pc", "");
+  REQUIRE(mud::link_pc_files(folder, files).has_value());
+  REQUIRE(mud::link_pc_files(folder, files).has_value());
+  CHECK(test::names_in(folder) == std::vector<std::string>{"alsa.pc", "kbproto.pc", "x11.pc",
+                                                           "xau.pc", "xcb-randr.pc", "xcb.pc",
+                                                           "xdmcp.pc", "xproto.pc"});
+  CHECK(fs::read_symlink(folder / "x11.pc") == first / "x11.pc");
+  CHECK(test::get(folder / "xcb.pc") == "Requires.private: xau>=0.99.2, xdmcp\n");
+}
+
+TEST_CASE("the system .pc folders are pkg-config's own, kept to the platform") {
+  CHECK(mud::system_pc_folders(std::string("/usr/local/lib/x86_64-linux-gnu/pkgconfig:"
+                                           "/usr/local/share/pkgconfig:"
+                                           "/usr/lib/x86_64-linux-gnu/pkgconfig:"
+                                           "/usr/share/pkgconfig:/opt/x/pkgconfig:relative:"
+                                           "/lib64/pkgconfig:/usr/share/pkgconfig\n")) ==
+        std::vector<fs::path>{"/usr/lib/x86_64-linux-gnu/pkgconfig", "/usr/share/pkgconfig",
+                              "/lib64/pkgconfig"});
+  const std::vector<fs::path> standard = mud::system_pc_folders(std::nullopt);
+  CHECK(std::ranges::find(standard, fs::path("/usr/share/pkgconfig")) != standard.end());
+  CHECK(mud::system_pc_folders(std::string("")) == standard);
 }
