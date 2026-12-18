@@ -3,11 +3,20 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <initializer_list>
+#include <map>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
+#include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
+#include "util/names.hpp"
 
 namespace mud {
 namespace {
@@ -21,10 +30,43 @@ constexpr int c_standards[] = {99, 11, 17, 23};
 bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
 bool is_alnum(char c) { return is_lower(c) || is_digit(c) || (c >= 'A' && c <= 'Z'); }
+bool is_hex_digit(char c) {
+  return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
 
 template <class Allowed>
 bool all_of(std::string_view text, Allowed allowed) {
   return std::all_of(text.begin(), text.end(), allowed);
+}
+
+bool is_hex(std::string_view text, std::size_t length) {
+  return text.size() == length && all_of(text, is_hex_digit);
+}
+
+std::string ascii_lower(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return out;
+}
+
+bool is_reserved_option(std::string_view name) {
+  if (name.starts_with("FETCHCONTENT_SOURCE_DIR_")) return true;
+  if (name == names::hook_dir_variable) return true;
+  for (const std::string_view reserved :
+       {"CMAKE_INSTALL_PREFIX", "CMAKE_TOOLCHAIN_FILE", "CMAKE_BUILD_TYPE", "CMAKE_PREFIX_PATH",
+        "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_MAKE_PROGRAM"}) {
+    if (name == reserved) return true;
+  }
+  return false;
+}
+
+bool valid_vendor_name(std::string_view name) {
+  const auto allowed = [](char c) {
+    return is_alnum(c) || c == '_' || c == '.' || c == '+' || c == '-';
+  };
+  return !name.empty() && all_of(name, allowed);
 }
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
@@ -58,14 +100,6 @@ std::vector<std::string_view> split(std::string_view text, char separator) {
 bool valid_name(std::string_view name) {
   return !name.empty() && name.size() <= 64 && is_lower(name[0]) &&
          all_of(name, [](char c) { return is_lower(c) || is_digit(c) || c == '_' || c == '-'; });
-}
-
-// ^[a-z0-9][a-z0-9_.+-]*$
-bool valid_dependency_name(std::string_view name) {
-  const auto allowed = [](char c) {
-    return is_lower(c) || is_digit(c) || c == '_' || c == '.' || c == '+' || c == '-';
-  };
-  return !name.empty() && (is_lower(name[0]) || is_digit(name[0])) && all_of(name, allowed);
 }
 
 // ^[A-Za-z_][A-Za-z0-9_.-]*$
@@ -121,6 +155,23 @@ std::string normalize_path(std::string& path) {
   }
   std::string normal;
   for (std::string_view segment : kept) {
+    if (!normal.empty()) normal += '/';
+    normal += segment;
+  }
+  path = normal.empty() ? "." : normal;
+  return {};
+}
+
+// Checks a dependency's `subdir`: relative to the source root, `/` separator, no `..` segments.
+std::string normalize_subdir(std::string& path) {
+  if (path.find('\\') != std::string::npos) return "must use `/` as the separator";
+  const bool drive = path.size() >= 2 && path[1] == ':';
+  if (path[0] == '/' || drive) return "must be relative to the source root";
+
+  std::string normal;
+  for (std::string_view segment : split(path, '/')) {
+    if (segment.empty() || segment == ".") continue;
+    if (segment == "..") return "must not contain `..`";
     if (!normal.empty()) normal += '/';
     normal += segment;
   }
@@ -396,6 +447,45 @@ struct Section {
     return out;
   }
 
+  // `options` or `find-variables` of a dependency: CMake values stored as text.
+  std::map<std::string, std::string> text_options(std::string_view key, bool reject_reserved,
+                                                  std::string_view noun) const {
+    std::map<std::string, std::string> out;
+    const auto entries = child(key);
+    if (!entries) return out;
+    for (auto&& [name, value] : entries->table) {
+      if (!valid_option_name(name.str())) {
+        const std::string article = noun == "option" ? "an option" : "a variable";
+        ctx.fail(name.source(),
+                 "invalid " + std::string(noun) + " name " + ticked(one_line(name.str())) +
+                     " in " + entries->header,
+                 article + " name starts with a letter or `_` and continues with letters, digits, "
+                           "`_`, `.` or `-`");
+        continue;
+      }
+      if (reject_reserved && is_reserved_option(name.str())) {
+        const bool is_fetch = name.str().starts_with("FETCHCONTENT_SOURCE_DIR_");
+        ctx.fail(name.source(),
+                 entries->name_of(name.str()) + " is reserved by " + std::string(names::tool) +
+                     " and cannot be set",
+                 is_fetch ? "use `vendor` to supply a FetchContent source"
+                          : std::string(names::tool) +
+                                " sets this variable itself when configuring dependencies");
+        continue;
+      }
+      if (const auto* text_value = value.as_string()) {
+        out.emplace(name.str(), text_value->get());
+      } else if (const auto* flag = value.as_boolean()) {
+        out.emplace(name.str(), flag->get() ? "ON" : "OFF");
+      } else if (const auto* number = value.as_integer()) {
+        out.emplace(name.str(), std::to_string(number->get()));
+      } else {
+        entries->wrong_type(name.str(), value, "a string, a boolean or an integer");
+      }
+    }
+    return out;
+  }
+
   // The table at `key`.
   std::optional<Section> child(std::string_view key) const {
     const toml::node* node = table.get(key);
@@ -490,76 +580,245 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
   return specs;
 }
 
+void check_dependency_version(Context& ctx, const Region& where, const std::string& key_name,
+                              std::string_view text, std::string& out) {
+  if (text == "*") {
+    out.clear();
+  } else if (is_version(text)) {
+    out = std::string(text);
+  } else {
+    ctx.fail(where, key_name + " is not a valid version: " + ticked(one_line(text)),
+             "write one to four numbers separated by dots (such as \"12\" or \"1.3.2\"), or "
+             "\"*\" for any");
+  }
+}
+
+std::string check_hex(const Section& spec, std::string_view key, std::size_t length) {
+  const auto value = spec.text(key);
+  if (!value) return {};
+  if (!is_hex(*value, length)) {
+    spec.ctx.fail(spec.at(key),
+                  spec.name_of(key) + " must be " + std::to_string(length) +
+                      " hexadecimal characters: " + ticked(one_line(*value)));
+    return {};
+  }
+  return ascii_lower(*value);
+}
+
+std::map<std::string, Pin> read_vendor(const Section& spec) {
+  std::map<std::string, Pin> out;
+  const auto vendor = spec.child("vendor");
+  if (!vendor) return out;
+  Context& ctx = spec.ctx;
+  for (auto&& [key, value] : vendor->table) {
+    const std::string_view raw_name = key.str();
+    if (!valid_vendor_name(raw_name)) {
+      ctx.fail(key.source(),
+               "invalid vendor name " + ticked(one_line(raw_name)) + " in " + vendor->header);
+      continue;
+    }
+    const std::string lower_name = ascii_lower(raw_name);
+    if (out.contains(lower_name)) {
+      ctx.fail(key.source(),
+               "duplicate vendor name " + ticked(one_line(raw_name)) + " in " + vendor->header);
+      continue;
+    }
+    const auto found = vendor->child(raw_name);
+    if (!found) continue;
+    const Section& vspec = *found;
+    vspec.check_keys({"git", "rev", "url", "sha256"});
+
+    const bool has_git = vspec.has("git");
+    const bool has_url = vspec.has("url");
+    if (has_git + has_url != 1) {
+      ctx.fail(value.source(),
+               vendor->name_of(raw_name) + " needs exactly one of `git` or `url`");
+      continue;
+    }
+    Pin pin;
+    if (has_git) {
+      if (vspec.has("sha256")) {
+        ctx.fail(vspec.at("sha256"), vspec.name_of("sha256") + " needs a `url` source");
+      }
+      const auto git = vspec.text("git");
+      if (!vspec.has("rev")) {
+        ctx.fail(value.source(),
+                 vendor->name_of(raw_name) + " has a `git` source, which requires `rev`");
+      }
+      const std::string rev = check_hex(vspec, "rev", 40);
+      pin.kind = Pin::Kind::git;
+      pin.url = git.value_or("");
+      pin.ref_kind = "rev";
+      pin.ref = rev;
+      pin.commit = rev;
+    } else {
+      if (vspec.has("rev")) {
+        ctx.fail(vspec.at("rev"), vspec.name_of("rev") + " needs a `git` source");
+      }
+      const auto url = vspec.text("url");
+      if (!vspec.has("sha256")) {
+        ctx.fail(value.source(),
+                 vendor->name_of(raw_name) + " has a `url` source, which requires `sha256`");
+      }
+      pin.kind = Pin::Kind::url;
+      pin.url = url.value_or("");
+      pin.sha256 = check_hex(vspec, "sha256", 64);
+    }
+    out.emplace(lower_name, std::move(pin));
+  }
+  return out;
+}
+
 Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
   Context& ctx = parent.ctx;
   Dependency dep;
   dep.name = key.str();
-  if (!valid_dependency_name(dep.name)) {
+  if (!is_package_name(dep.name)) {
     ctx.fail(key.source(), "invalid dependency name " + ticked(dep.name) + " in " + parent.header,
              "a dependency name starts with a lower-case letter or a digit and continues with "
              "lower-case letters, digits, `_`, `.`, `+` or `-`");
     return dep;
   }
-  if (value.is_string()) {
-    ctx.fail(value.source(),
-             "registry dependencies are not supported yet: " + parent.name_of(dep.name),
-             "give a source: { git = \"...\" }, { url = \"...\", sha256 = \"...\" } or "
-             "{ path = \"...\" }");
+  if (const auto* version = value.as_string()) {
+    check_dependency_version(ctx, value.source(), parent.name_of(dep.name), version->get(),
+                             dep.version);
+    return dep;
+  }
+  if (!value.is_table()) {
+    parent.wrong_type(dep.name, value, "a string or a table");
     return dep;
   }
   const auto found = parent.child(dep.name);
   if (!found) return dep;
   const Section& spec = *found;
-  spec.check_keys(
-      {"git", "tag", "rev", "branch", "url", "sha256", "path", "options", "targets", "cpp"},
-      {"features", "default-features"});
+  spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
+                   "cpp", "subdir", "find", "module-only", "aliases", "find-variables", "vendor"},
+                  {"path", "features", "default-features"});
 
-  const auto git = spec.text("git");
-  const auto url = spec.text("url");
-  const auto path = spec.text("path");
-  if (spec.has("git") + spec.has("url") + spec.has("path") != 1) {
-    ctx.fail(value.source(),
-             parent.name_of(dep.name) + " needs exactly one of `git`, `url` or `path`");
+  const bool has_git = spec.has("git");
+  const bool has_url = spec.has("url");
+  if (has_git && has_url) {
+    ctx.fail(value.source(), parent.name_of(dep.name) + " cannot have both `git` and `url`");
     return dep;
   }
 
+  if (spec.has("version")) {
+    if (has_git || has_url) {
+      ctx.fail(spec.at("version"),
+               spec.name_of("version") + " cannot be used with `" +
+                   std::string(has_git ? "git" : "url") + "`");
+    } else if (const auto version = spec.string("version")) {
+      check_dependency_version(ctx, spec.at("version"), spec.name_of("version"), *version,
+                               dep.version);
+    }
+  }
+
   const Keys refs = {"tag", "rev", "branch"};
-  if (git) {
+  if (has_git) {
+    const auto git = spec.text("git");
     if (spec.has("tag") + spec.has("rev") + spec.has("branch") > 1) {
       ctx.fail(value.source(),
                parent.name_of(dep.name) + " takes at most one of `tag`, `rev` or `branch`");
     }
-    dep.source = GitSource{*git, spec.text("tag").value_or(""), spec.text("rev").value_or(""),
-                           spec.text("branch").value_or("")};
+    const auto tag = spec.text("tag");
+    const std::string rev = check_hex(spec, "rev", 40);
+    const auto branch = spec.text("branch");
+    if (git) dep.source = GitSource{*git, tag.value_or(""), rev, branch.value_or("")};
   } else {
     for (std::string_view ref : refs) {
       if (spec.has(ref)) ctx.fail(spec.at(ref), spec.name_of(ref) + " needs a `git` source");
     }
   }
-  if (url) {
+  if (has_url) {
+    const auto url = spec.text("url");
     if (!spec.has("sha256")) {
       ctx.fail(value.source(),
                parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");
     }
-    dep.source = UrlSource{*url, spec.text("sha256").value_or("")};
+    const std::string sha256 = check_hex(spec, "sha256", 64);
+    if (url) dep.source = UrlSource{*url, sha256};
   } else if (spec.has("sha256")) {
     ctx.fail(spec.at("sha256"), spec.name_of("sha256") + " needs a `url` source");
   }
-  if (path) {
-    // A path dependency may be absolute or outside the project, but still uses '/'.
-    if (path->find('\\') != std::string::npos) {
-      ctx.fail(spec.at("path"),
-               spec.name_of("path") + " must use `/` as the separator: " + ticked(*path));
+
+  dep.settings.options = spec.text_options("options", /*reject_reserved=*/true, "option");
+  const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
+    } else if (item.find("$<") != std::string::npos) {
+      ctx.fail(where,
+               spec.name_of("targets") +
+                   " contains `$<`, which CMake would read as a generator expression: " +
+                   ticked(one_line(item)));
     }
-    dep.source = PathSource{*path};
+  });
+  if (targets) dep.settings.targets = *targets;
+  dep.settings.cpp = spec.standard("cpp", cpp_standards);
+
+  if (auto subdir = spec.string("subdir")) {
+    if (!subdir->empty()) {
+      const std::string original = *subdir;
+      if (original.find("$<") != std::string::npos) {
+        ctx.fail(spec.at("subdir"),
+                 spec.name_of("subdir") +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(original)));
+      } else {
+        const std::string problem = normalize_subdir(*subdir);
+        if (!problem.empty()) {
+          ctx.fail(spec.at("subdir"),
+                   spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(original)));
+        } else {
+          dep.settings.subdir = std::move(*subdir);
+        }
+      }
+    }
   }
 
-  dep.options = spec.options("options");
-  const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
-    if (item.empty()) ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
+  const auto find = spec.strings("find", [&](const Region& where, std::string& item) {
+    if (item.empty()) ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
   });
-  if (targets) dep.targets = *targets;
-  dep.cpp = spec.standard("cpp", cpp_standards);
+  if (find) dep.settings.find = *find;
+
+  const auto module_only =
+      spec.strings("module-only", [&](const Region& where, std::string& item) {
+        if (item.empty()) {
+          ctx.fail(where, spec.name_of("module-only") + " must not contain an empty name");
+          return;
+        }
+        const bool in_find = std::find(dep.settings.find.begin(), dep.settings.find.end(), item) !=
+                             dep.settings.find.end();
+        if (item != dep.name && !in_find) {
+          ctx.fail(where,
+                   spec.name_of("module-only") + " names " + ticked(one_line(item)) +
+                       ", which is not " + ticked(dep.name) + " or in `find`",
+                   "add " + ticked(one_line(item)) + " to `find`, or remove it from `module-only`");
+        }
+      });
+  if (module_only) dep.settings.module_only = *module_only;
+
+  if (const auto aliases = spec.child("aliases")) {
+    for (auto&& [alias_key, alias_val] : aliases->table) {
+      if (alias_key.str().empty()) {
+        ctx.fail(alias_key.source(), "alias name must not be empty in " + aliases->header);
+        continue;
+      }
+      const auto* target_str = alias_val.as_string();
+      if (!target_str) {
+        aliases->wrong_type(alias_key.str(), alias_val, "a string");
+        continue;
+      }
+      if (target_str->get().empty()) {
+        ctx.fail(alias_val.source(), aliases->name_of(alias_key.str()) + " must not be empty");
+        continue;
+      }
+      dep.settings.aliases.emplace(alias_key.str(), target_str->get());
+    }
+  }
+
+  dep.settings.find_variables =
+      spec.text_options("find-variables", /*reject_reserved=*/false, "variable");
+  dep.settings.vendor = read_vendor(spec);
   return dep;
 }
 
@@ -600,6 +859,44 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
           "dependency " + ticked(dep.name) + " is in both [dependencies] and [dev-dependencies]",
           "keep it in [dependencies] only: tests link those too");
     }
+  }
+
+  // Two dependencies must not claim the same CMake package name (case-insensitive).
+  if (!ctx.error) {
+    std::map<std::string, std::string> claimed;
+    const auto claim = [&](const std::string& dep_name, std::string_view cmake_name,
+                           const Region& where) {
+      const auto [it, inserted] = claimed.emplace(ascii_lower(cmake_name), dep_name);
+      if (!inserted && it->second != dep_name) {
+        ctx.fail(where,
+                 "dependencies " + ticked(it->second) + " and " + ticked(dep_name) +
+                     " both claim CMake package name " + ticked(one_line(cmake_name)));
+      }
+    };
+    const auto check_claims = [&](std::string_view table_key,
+                                  const std::vector<Dependency>& deps) {
+      const toml::node* table_node = top.table.get(table_key);
+      if (!table_node || !table_node->is_table()) return;
+      const toml::table& tbl = *table_node->as_table();
+      for (const Dependency& dep : deps) {
+        const toml::node* dep_node = tbl.get(dep.name);
+        if (!dep_node) continue;
+        claim(dep.name, dep.name, dep_node->source());
+        if (const toml::table* dep_table = dep_node->as_table()) {
+          if (const toml::node* find_node = dep_table->get("find")) {
+            if (const toml::array* find_arr = find_node->as_array()) {
+              for (const toml::node& elem : *find_arr) {
+                if (const auto* s = elem.as_string()) {
+                  if (!s->get().empty()) claim(dep.name, s->get(), elem.source());
+                }
+              }
+            }
+          }
+        }
+      }
+    };
+    check_claims("dependencies", manifest.dependencies);
+    check_claims("dev-dependencies", manifest.dev_dependencies);
   }
 
   if (const auto cmake = top.child("cmake")) {

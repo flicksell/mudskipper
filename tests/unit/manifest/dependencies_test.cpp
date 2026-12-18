@@ -1,6 +1,7 @@
 // [dependencies] and [dev-dependencies].
 #include "doctest/doctest.h"
 
+#include <map>
 #include <string>
 #include <variant>
 #include <vector>
@@ -10,6 +11,10 @@
 using namespace manifest_test;
 
 namespace {
+
+const std::string valid_rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90";
+const std::string valid_sha =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 // A manifest with one entry on line 5 of [dependencies].
 std::string with_dep(const std::string& entry) {
@@ -24,96 +29,147 @@ mud::Dependency dep(const std::string& entry) {
 
 } // namespace
 
+TEST_CASE("manifest: index dependency string form and table form") {
+  mud::Dependency d = dep(R"(fmt = "12")");
+  CHECK(d.name == "fmt");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version == "12");
+  CHECK(d.settings == mud::Settings{});
+
+  d = dep(R"(zlib = "*")");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version.empty());
+
+  d = dep(R"(boost = "1.87.0.1")");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version == "1.87.0.1");
+
+  d = dep(R"(curl = { version = "8.20", options = { CURL_ENABLE_SSL = true } })");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version == "8.20");
+  CHECK(d.settings.options == std::map<std::string, std::string>{{"CURL_ENABLE_SSL", "ON"}});
+
+  d = dep(R"(empty = {})");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version.empty());
+
+  d = dep(R"(any = { version = "*" })");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version.empty());
+
+  d = dep(R"(only_settings = { cpp = 17 })");
+  CHECK_FALSE(d.source.has_value());
+  CHECK(d.version.empty());
+  CHECK(d.settings.cpp == 17);
+}
+
+TEST_CASE("manifest: invalid index versions are rejected") {
+  for (const char* bad : {"", "v1.0", "1.2.3.4.5", "1.2-beta", ">=1.0", "1..2"}) {
+    CAPTURE(bad);
+    const mud::Error str_err = parse_error(with_dep(std::string("fmt = \"") + bad + "\""));
+    CHECK(str_err.message ==
+          std::string("mud.toml:5: `dependencies.fmt` is not a valid version: `") + bad + "`");
+    CHECK(has(str_err.help, "\"*\""));
+
+    const mud::Error tbl_err =
+        parse_error(with_dep(std::string("fmt = { version = \"") + bad + "\" }"));
+    CHECK(tbl_err.message ==
+          std::string("mud.toml:5: `dependencies.fmt.version` is not a valid version: `") + bad +
+              "`");
+  }
+  CHECK(message(with_dep("fmt = { version = 12 }")) ==
+        "mud.toml:5: `dependencies.fmt.version` must be a string, found an integer");
+}
+
 TEST_CASE("manifest: a git dependency with a tag, a rev, a branch or none") {
   mud::Dependency d = dep(R"(fmt = { git = "https://github.com/fmtlib/fmt", tag = "11.2.0" })");
   CHECK(d.name == "fmt");
-  REQUIRE(std::holds_alternative<mud::GitSource>(d.source));
-  CHECK(std::get<mud::GitSource>(d.source).url == "https://github.com/fmtlib/fmt");
-  CHECK(std::get<mud::GitSource>(d.source).tag == "11.2.0");
-  CHECK(std::get<mud::GitSource>(d.source).rev.empty());
-  CHECK(std::get<mud::GitSource>(d.source).branch.empty());
-  CHECK(d.options.empty());
-  CHECK(d.targets.empty());
-  CHECK_FALSE(d.cpp.has_value());
+  REQUIRE(d.source.has_value());
+  REQUIRE(std::holds_alternative<mud::GitSource>(*d.source));
+  CHECK(std::get<mud::GitSource>(*d.source).url == "https://github.com/fmtlib/fmt");
+  CHECK(std::get<mud::GitSource>(*d.source).tag == "11.2.0");
+  CHECK(std::get<mud::GitSource>(*d.source).rev.empty());
+  CHECK(std::get<mud::GitSource>(*d.source).branch.empty());
+  CHECK(d.version.empty());
+  CHECK(d.settings == mud::Settings{});
 
-  d = dep(R"(mylib = { git = "https://example.com/mylib.git", rev = "4f1c2ab" })");
-  CHECK(std::get<mud::GitSource>(d.source).tag.empty());
-  CHECK(std::get<mud::GitSource>(d.source).rev == "4f1c2ab");
-  CHECK(std::get<mud::GitSource>(d.source).branch.empty());
+  // Upper-case hex in rev is accepted and normalised to lower case.
+  d = dep(R"(mylib = { git = "https://example.com/mylib.git", rev = "4F1C2AB3D05E6F7A8B9C0D1E2F3A4B5C6D7E8F90" })");
+  REQUIRE(d.source.has_value());
+  CHECK(std::get<mud::GitSource>(*d.source).tag.empty());
+  CHECK(std::get<mud::GitSource>(*d.source).rev == valid_rev);
+  CHECK(std::get<mud::GitSource>(*d.source).branch.empty());
 
   d = dep(R"(other = { git = "git@example.com:team/other.git", branch = "main" })");
-  CHECK(std::get<mud::GitSource>(d.source).url == "git@example.com:team/other.git");
-  CHECK(std::get<mud::GitSource>(d.source).branch == "main");
+  REQUIRE(d.source.has_value());
+  CHECK(std::get<mud::GitSource>(*d.source).url == "git@example.com:team/other.git");
+  CHECK(std::get<mud::GitSource>(*d.source).branch == "main");
 
   // No tag, rev or branch means the default branch.
   d = dep(R"(plain = { git = "https://example.com/plain.git" })");
-  CHECK(std::get<mud::GitSource>(d.source).tag.empty());
-  CHECK(std::get<mud::GitSource>(d.source).rev.empty());
-  CHECK(std::get<mud::GitSource>(d.source).branch.empty());
+  REQUIRE(d.source.has_value());
+  CHECK(std::get<mud::GitSource>(*d.source).tag.empty());
+  CHECK(std::get<mud::GitSource>(*d.source).rev.empty());
+  CHECK(std::get<mud::GitSource>(*d.source).branch.empty());
 }
 
 TEST_CASE("manifest: a git dependency takes at most one of tag, rev, branch") {
   const std::string expected =
       "mud.toml:5: `dependencies.fmt` takes at most one of `tag`, `rev` or `branch`";
-  CHECK(message(with_dep(R"(fmt = { git = "u", tag = "1", rev = "abc" })")) == expected);
-  CHECK(message(with_dep(R"(fmt = { git = "u", tag = "1", branch = "main" })")) == expected);
-  CHECK(message(with_dep(R"(fmt = { git = "u", rev = "abc", branch = "main" })")) == expected);
-  CHECK(message(with_dep(R"(fmt = { git = "u", tag = "1", rev = "abc", branch = "main" })")) ==
+  CHECK(message(with_dep("fmt = { git = \"u\", tag = \"1\", rev = \"" + valid_rev + "\" }")) ==
         expected);
+  CHECK(message(with_dep(R"(fmt = { git = "u", tag = "1", branch = "main" })")) == expected);
+  CHECK(message(with_dep("fmt = { git = \"u\", rev = \"" + valid_rev + "\", branch = \"main\" }")) ==
+        expected);
+  CHECK(message(with_dep("fmt = { git = \"u\", tag = \"1\", rev = \"" + valid_rev +
+                         "\", branch = \"main\" }")) == expected);
 }
 
-TEST_CASE("manifest: a url dependency requires sha256") {
-  const mud::Dependency d =
-      dep(R"(zlib = { url = "https://zlib.net/zlib-1.3.1.tar.gz", sha256 = "9a93b2b7" })");
-  REQUIRE(std::holds_alternative<mud::UrlSource>(d.source));
-  CHECK(std::get<mud::UrlSource>(d.source).url == "https://zlib.net/zlib-1.3.1.tar.gz");
-  CHECK(std::get<mud::UrlSource>(d.source).sha256 == "9a93b2b7");
+TEST_CASE("manifest: rev must be 40 hexadecimal characters") {
+  CHECK(message(with_dep(R"(a = { git = "u", rev = "4f1c2ab" })")) ==
+        "mud.toml:5: `dependencies.a.rev` must be 40 hexadecimal characters: `4f1c2ab`");
+  CHECK(message(with_dep("a = { git = \"u\", rev = \"" + valid_rev + "0\" }")) ==
+        "mud.toml:5: `dependencies.a.rev` must be 40 hexadecimal characters: `" + valid_rev + "0`");
+  CHECK(message(with_dep("a = { git = \"u\", rev = \"g" + valid_rev.substr(1) + "\" }")) ==
+        "mud.toml:5: `dependencies.a.rev` must be 40 hexadecimal characters: `g" +
+            valid_rev.substr(1) + "`");
+}
+
+TEST_CASE("manifest: a url dependency requires a 64-hex sha256") {
+  const mud::Dependency d = dep(
+      R"(zlib = { url = "https://zlib.net/zlib-1.3.1.tar.gz", sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef" })");
+  REQUIRE(d.source.has_value());
+  REQUIRE(std::holds_alternative<mud::UrlSource>(*d.source));
+  CHECK(std::get<mud::UrlSource>(*d.source).url == "https://zlib.net/zlib-1.3.1.tar.gz");
+  CHECK(std::get<mud::UrlSource>(*d.source).sha256 == valid_sha);
 
   CHECK(message(with_dep(R"(zlib = { url = "https://zlib.net/zlib-1.3.1.tar.gz" })")) ==
         "mud.toml:5: `dependencies.zlib` has a `url` source, which requires `sha256`");
+  CHECK(message(with_dep(R"(zlib = { url = "u", sha256 = "9a93b2b7" })")) ==
+        "mud.toml:5: `dependencies.zlib.sha256` must be 64 hexadecimal characters: `9a93b2b7`");
+  CHECK(message(with_dep("zlib = { url = \"u\", sha256 = \"z" + valid_sha.substr(1) + "\" }")) ==
+        "mud.toml:5: `dependencies.zlib.sha256` must be 64 hexadecimal characters: `z" +
+            valid_sha.substr(1) + "`");
 }
 
-TEST_CASE("manifest: a path dependency may leave the project") {
-  mud::Dependency d = dep(R"(local = { path = "../local" })");
-  REQUIRE(std::holds_alternative<mud::PathSource>(d.source));
-  CHECK(std::get<mud::PathSource>(d.source).path == "../local");
-
-  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "/opt/libs/a" })").source).path ==
-        "/opt/libs/a");
-  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "C:/libs/a" })").source).path == "C:/libs/a");
-  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "vendor/a" })").source).path == "vendor/a");
-  // Stored as written.
-  CHECK(std::get<mud::PathSource>(dep(R"(a = { path = "./x/../a/" })").source).path == "./x/../a/");
-
-  CHECK(message(with_dep(R"(a = { path = '..\a' })")) ==
-        "mud.toml:5: `dependencies.a.path` must use `/` as the separator: `..\\a`");
-}
-
-TEST_CASE("manifest: a dependency needs exactly one source") {
-  CHECK(message(with_dep("fmt = {}")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-  CHECK(message(with_dep(R"(fmt = { cpp = 17 })")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-  CHECK(message(with_dep(R"(fmt = { tag = "11.2.0" })")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-  CHECK(message(with_dep(R"(fmt = { git = "u", path = "../fmt" })")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-  CHECK(message(with_dep(R"(fmt = { git = "u", url = "v", sha256 = "s" })")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-  CHECK(message(with_dep(R"(fmt = { url = "v", sha256 = "s", path = "p" })")) ==
-        "mud.toml:5: `dependencies.fmt` needs exactly one of `git`, `url` or `path`");
-}
-
-TEST_CASE("manifest: tag, rev, branch and sha256 need the matching source") {
-  CHECK(message(with_dep(R"(a = { path = "../a", tag = "1" })")) ==
+TEST_CASE("manifest: source combinations and mismatched source keys are rejected") {
+  CHECK(message(with_dep("fmt = { git = \"u\", url = \"v\", sha256 = \"" + valid_sha + "\" }")) ==
+        "mud.toml:5: `dependencies.fmt` cannot have both `git` and `url`");
+  CHECK(message(with_dep(R"(fmt = { git = "u", version = "12" })")) ==
+        "mud.toml:5: `dependencies.fmt.version` cannot be used with `git`");
+  CHECK(message(with_dep("fmt = { url = \"u\", sha256 = \"" + valid_sha +
+                         "\", version = \"12\" }")) ==
+        "mud.toml:5: `dependencies.fmt.version` cannot be used with `url`");
+  CHECK(message(with_dep(R"(a = { tag = "1" })")) ==
         "mud.toml:5: `dependencies.a.tag` needs a `git` source");
-  CHECK(message(with_dep(R"(a = { path = "../a", rev = "abc" })")) ==
+  CHECK(message(with_dep("a = { rev = \"" + valid_rev + "\" }")) ==
         "mud.toml:5: `dependencies.a.rev` needs a `git` source");
-  CHECK(message(with_dep(R"(a = { url = "u", sha256 = "s", branch = "main" })")) ==
+  CHECK(message(with_dep("a = { url = \"u\", sha256 = \"" + valid_sha +
+                         "\", branch = \"main\" }")) ==
         "mud.toml:5: `dependencies.a.branch` needs a `git` source");
-  CHECK(message(with_dep(R"(a = { git = "u", sha256 = "s" })")) ==
+  CHECK(message(with_dep("a = { git = \"u\", sha256 = \"" + valid_sha + "\" }")) ==
         "mud.toml:5: `dependencies.a.sha256` needs a `url` source");
-  CHECK(message(with_dep(R"(a = { path = "p", sha256 = "s" })")) ==
+  CHECK(message(with_dep("a = { version = \"1\", sha256 = \"" + valid_sha + "\" }")) ==
         "mud.toml:5: `dependencies.a.sha256` needs a `url` source");
 }
 
@@ -126,85 +182,235 @@ TEST_CASE("manifest: source values must not be empty") {
         "mud.toml:5: `dependencies.a.rev` must not be empty");
   CHECK(message(with_dep(R"(a = { git = "u", branch = "" })")) ==
         "mud.toml:5: `dependencies.a.branch` must not be empty");
-  CHECK(message(with_dep(R"(a = { url = "" , sha256 = "s" })")) ==
+  CHECK(message(with_dep("a = { url = \"\", sha256 = \"" + valid_sha + "\" }")) ==
         "mud.toml:5: `dependencies.a.url` must not be empty");
   CHECK(message(with_dep(R"(a = { url = "u", sha256 = "" })")) ==
         "mud.toml:5: `dependencies.a.sha256` must not be empty");
-  CHECK(message(with_dep(R"(a = { path = "" })")) ==
-        "mud.toml:5: `dependencies.a.path` must not be empty");
 }
 
 TEST_CASE("manifest: options, targets and cpp are valid with any source") {
-  for (const char* source :
-       {R"(git = "u", tag = "1")", R"(url = "u", sha256 = "s")", R"(path = "../p")"}) {
+  const std::vector<std::string> forms = {
+      R"(version = "12")",
+      R"(git = "u", tag = "1")",
+      "url = \"u\", sha256 = \"" + valid_sha + "\"",
+  };
+  for (const std::string& source : forms) {
     CAPTURE(source);
     const mud::Dependency d =
-        dep(std::string("fmt = { ") + source +
-            R"(, options = { FMT_DOC = false, FMT_MODE = "fast", FMT_LEVEL = 3 })"
+        dep("fmt = { " + source +
+            R"(, options = { FMT_DOC = false, FMT_TEST = true, FMT_MODE = "fast", FMT_LEVEL = 3 })"
             R"(, targets = ["fmt::fmt", "fmt::fmt-header-only"], cpp = 17 })");
-    REQUIRE(d.options.size() == 3);
-    CHECK(d.options.at("FMT_DOC") == mud::OptionValue(false));
-    CHECK(d.options.at("FMT_MODE") == mud::OptionValue(std::string("fast")));
-    CHECK(d.options.at("FMT_LEVEL") == mud::OptionValue(std::int64_t{3}));
-    CHECK(d.targets == std::vector<std::string>{"fmt::fmt", "fmt::fmt-header-only"});
-    CHECK(d.cpp == 17);
+    CHECK(d.settings.options ==
+          std::map<std::string, std::string>{{"FMT_DOC", "OFF"},
+                                             {"FMT_LEVEL", "3"},
+                                             {"FMT_MODE", "fast"},
+                                             {"FMT_TEST", "ON"}});
+    CHECK(d.settings.targets == std::vector<std::string>{"fmt::fmt", "fmt::fmt-header-only"});
+    CHECK(d.settings.cpp == 17);
   }
 }
 
 TEST_CASE("manifest: options, targets and cpp errors") {
   CHECK(
-      message(with_dep(R"(a = { path = "p", options = { RATIO = 0.5 } })")) ==
+      message(with_dep(R"(a = { options = { RATIO = 0.5 } })")) ==
       "mud.toml:5: `dependencies.a.options.RATIO` must be a string, a boolean or an integer, found "
       "a float");
-  CHECK(message(with_dep(R"(a = { path = "p", options = ["X=1"] })")) ==
+  CHECK(message(with_dep(R"(a = { options = ["X=1"] })")) ==
         "mud.toml:5: `dependencies.a.options` must be a table, found an array");
-  CHECK(message(with_dep(R"(a = { path = "p", targets = "a::a" })")) ==
+  CHECK(message(with_dep(R"(a = { targets = "a::a" })")) ==
         "mud.toml:5: `dependencies.a.targets` must be an array of strings, found a string");
-  CHECK(message(with_dep(R"(a = { path = "p", targets = [1] })")) ==
+  CHECK(message(with_dep(R"(a = { targets = [1] })")) ==
         "mud.toml:5: `dependencies.a.targets` must be an array of strings, found an integer");
-  CHECK(message(with_dep(R"(a = { path = "p", targets = [""] })")) ==
+  CHECK(message(with_dep(R"(a = { targets = [""] })")) ==
         "mud.toml:5: `dependencies.a.targets` must not contain an empty name");
-  CHECK(message(with_dep(R"(a = { path = "p", cpp = 18 })")) ==
+  CHECK(message(with_dep(R"(a = { targets = ["a::$<1:x>"] })")) ==
+        "mud.toml:5: `dependencies.a.targets` contains `$<`, which CMake would read as a "
+        "generator expression: `a::$<1:x>`");
+  // `$` alone and `<` alone are fine in targets.
+  CHECK(dep(R"(a = { targets = ["$x", "<y>"] })").settings.targets ==
+        std::vector<std::string>{"$x", "<y>"});
+  CHECK(message(with_dep(R"(a = { cpp = 18 })")) ==
         "mud.toml:5: `dependencies.a.cpp` must be one of 11, 14, 17, 20, 23, 26, found 18");
-  CHECK(message(with_dep(R"(a = { path = "p", cpp = "17" })")) ==
+  CHECK(message(with_dep(R"(a = { cpp = "17" })")) ==
         "mud.toml:5: `dependencies.a.cpp` must be an integer, found a string");
+}
+
+TEST_CASE("manifest: reserved dependency option names are rejected") {
+  for (const char* name :
+       {"CMAKE_INSTALL_PREFIX", "CMAKE_TOOLCHAIN_FILE", "CMAKE_BUILD_TYPE", "CMAKE_PREFIX_PATH",
+        "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_MAKE_PROGRAM", "MUD_HOOK_DIR",
+        "FETCHCONTENT_SOURCE_DIR_IMGUI"}) {
+    CAPTURE(name);
+    const mud::Error error =
+        parse_error(with_dep(std::string("a = { options = { ") + name + " = \"x\" } }"));
+    CHECK(has(error.message, std::string("mud.toml:5: `dependencies.a.options.") + name +
+                                 "` is reserved"));
+    CHECK_FALSE(error.help.empty());
+  }
+  // Default options that mud passes (such as BUILD_SHARED_LIBS) may still be overridden.
+  CHECK(dep(R"(a = { options = { BUILD_SHARED_LIBS = false, BUILD_TESTING = true } })")
+            .settings.options.at("BUILD_SHARED_LIBS") == "OFF");
 }
 
 TEST_CASE("manifest: dependency option name pattern") {
   for (const char* name : {"A", "_", "FMT_DOC", "fmt-opt", "fmt.opt", "A1_b.c-2"}) {
     CAPTURE(name);
     const mud::Dependency d =
-        dep(std::string("a = { path = \"p\", options = { \"") + name + "\" = true } }");
-    CHECK(d.options.at(name) == mud::OptionValue(true));
+        dep(std::string("a = { options = { \"") + name + "\" = true } }");
+    CHECK(d.settings.options.at(name) == "ON");
   }
   for (const char* name : {"", "1A", ".A", "-A", "A=B", "A B", "A:B", "A*B"}) {
     CAPTURE(name);
-    const mud::Error error = parse_error(
-        with_dep(std::string("a = { path = \"p\", options = { \"") + name + "\" = 1 } }"));
+    const mud::Error error =
+        parse_error(with_dep(std::string("a = { options = { \"") + name + "\" = 1 } }"));
     CHECK(error.message == std::string("mud.toml:5: invalid option name `") + name +
                                "` in [dependencies.a.options]");
     CHECK(has(error.help, "letter or `_`"));
   }
-  CHECK(message(package + "[dev-dependencies.doctest]\npath = \"p\"\n\n"
+  CHECK(message(package + "[dev-dependencies.doctest]\n\n"
                           "[dev-dependencies.doctest.options]\n\"BAD KEY\" = true\n") ==
-        "mud.toml:8: invalid option name `BAD KEY` in [dev-dependencies.doctest.options]");
+        "mud.toml:7: invalid option name `BAD KEY` in [dev-dependencies.doctest.options]");
+}
+
+TEST_CASE("manifest: subdir, find, module-only, aliases, find-variables and vendor settings") {
+  const mud::Manifest m = parse_ok(package + R"(
+[dependencies.libpng]
+subdir = "./build/cmake/"
+find = ["PNG"]
+module-only = ["PNG", "libpng"]
+aliases = { png = "PNG::PNG", "PNG::png_static" = "PNG::PNG" }
+find-variables = { PNG_USE_STATIC = true, PNG_LEVEL = 2, PNG_FLAVOUR = "std" }
+
+[dependencies.libpng.vendor.ImGui]
+git = "https://github.com/ocornut/imgui"
+rev = "4F1C2AB3D05E6F7A8B9C0D1E2F3A4B5C6D7E8F90"
+
+[dependencies.libpng.vendor.stb]
+url = "https://example.com/stb.tar.gz"
+sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
+)");
+  REQUIRE(m.dependencies.size() == 1);
+  const mud::Settings& s = m.dependencies[0].settings;
+  CHECK(s.subdir == "build/cmake");
+  CHECK(s.find == std::vector<std::string>{"PNG"});
+  CHECK(s.module_only == std::vector<std::string>{"PNG", "libpng"});
+  CHECK(s.aliases == std::map<std::string, std::string>{{"PNG::png_static", "PNG::PNG"},
+                                                        {"png", "PNG::PNG"}});
+  CHECK(s.find_variables == std::map<std::string, std::string>{{"PNG_FLAVOUR", "std"},
+                                                               {"PNG_LEVEL", "2"},
+                                                               {"PNG_USE_STATIC", "ON"}});
+  REQUIRE(s.vendor.size() == 2);
+  const mud::Pin& imgui = s.vendor.at("imgui");
+  CHECK(imgui.kind == mud::Pin::Kind::git);
+  CHECK(imgui.url == "https://github.com/ocornut/imgui");
+  CHECK(imgui.ref_kind == "rev");
+  CHECK(imgui.ref == valid_rev);
+  CHECK(imgui.commit == valid_rev);
+  const mud::Pin& stb = s.vendor.at("stb");
+  CHECK(stb.kind == mud::Pin::Kind::url);
+  CHECK(stb.url == "https://example.com/stb.tar.gz");
+  CHECK(stb.sha256 == valid_sha);
+
+  // Empty subdir sets nothing; "." stays ".".
+  CHECK(dep(R"(a = { subdir = "" })").settings.subdir.empty());
+  CHECK(dep(R"(a = { subdir = "." })").settings.subdir == ".");
+}
+
+TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables errors") {
+  CHECK(message(with_dep(R"(a = { subdir = "../cmake" })")) ==
+        "mud.toml:5: `dependencies.a.subdir` must not contain `..`: `../cmake`");
+  CHECK(message(with_dep(R"(a = { subdir = "build/../cmake" })")) ==
+        "mud.toml:5: `dependencies.a.subdir` must not contain `..`: `build/../cmake`");
+  CHECK(message(with_dep(R"(a = { subdir = "/abs/cmake" })")) ==
+        "mud.toml:5: `dependencies.a.subdir` must be relative to the source root: `/abs/cmake`");
+  CHECK(message(with_dep(R"(a = { subdir = 'build\cmake' })")) ==
+        "mud.toml:5: `dependencies.a.subdir` must use `/` as the separator: `build\\cmake`");
+  CHECK(message(with_dep(R"(a = { subdir = "a$<1:x>" })")) ==
+        "mud.toml:5: `dependencies.a.subdir` contains `$<`, which CMake would read as a generator "
+        "expression: `a$<1:x>`");
+  CHECK(message(with_dep("a = { subdir = 1 }")) ==
+        "mud.toml:5: `dependencies.a.subdir` must be a string, found an integer");
+
+  CHECK(message(with_dep(R"(a = { find = [""] })")) ==
+        "mud.toml:5: `dependencies.a.find` must not contain an empty name");
+  CHECK(message(with_dep(R"(a = { find = "Foo" })")) ==
+        "mud.toml:5: `dependencies.a.find` must be an array of strings, found a string");
+
+  const mud::Error mod_err =
+      parse_error(with_dep(R"(zlib = { find = ["ZLIB"], module-only = ["PNG"] })"));
+  CHECK(mod_err.message ==
+        "mud.toml:5: `dependencies.zlib.module-only` names `PNG`, which is not `zlib` or in `find`");
+  CHECK(has(mod_err.help, "find"));
+  CHECK(message(with_dep(R"(a = { module-only = [""] })")) ==
+        "mud.toml:5: `dependencies.a.module-only` must not contain an empty name");
+
+  CHECK(message(with_dep(R"(a = { aliases = { "" = "a::a" } })")) ==
+        "mud.toml:5: alias name must not be empty in [dependencies.a.aliases]");
+  CHECK(message(with_dep(R"(a = { aliases = { foo = "" } })")) ==
+        "mud.toml:5: `dependencies.a.aliases.foo` must not be empty");
+  CHECK(message(with_dep(R"(a = { aliases = { foo = 1 } })")) ==
+        "mud.toml:5: `dependencies.a.aliases.foo` must be a string, found an integer");
+
+  CHECK(message(with_dep(R"(a = { find-variables = { "BAD KEY" = true } })")) ==
+        "mud.toml:5: invalid variable name `BAD KEY` in [dependencies.a.find-variables]");
+  CHECK(message(with_dep(R"(a = { find-variables = { X = 1.5 } })")) ==
+        "mud.toml:5: `dependencies.a.find-variables.X` must be a string, a boolean or an integer, "
+        "found a float");
+}
+
+TEST_CASE("manifest: vendor errors") {
+  CHECK(message(with_dep(R"(a = { vendor = { imgui = { git = "u" } } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.imgui` has a `git` source, which requires `rev`");
+  CHECK(message(with_dep(R"(a = { vendor = { imgui = { git = "u", rev = "short" } } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.imgui.rev` must be 40 hexadecimal characters: `short`");
+  CHECK(message(with_dep(R"(a = { vendor = { stb = { url = "u" } } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.stb` has a `url` source, which requires `sha256`");
+  CHECK(message(with_dep(R"(a = { vendor = { stb = { url = "u", sha256 = "short" } } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.stb.sha256` must be 64 hexadecimal characters: "
+        "`short`");
+  CHECK(message(with_dep("a = { vendor = { x = { git = \"u\", rev = \"" + valid_rev +
+                         "\", url = \"v\", sha256 = \"" + valid_sha + "\" } } }")) ==
+        "mud.toml:5: `dependencies.a.vendor.x` needs exactly one of `git` or `url`");
+  CHECK(message(with_dep(R"(a = { vendor = { x = {} } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.x` needs exactly one of `git` or `url`");
+  CHECK(message(with_dep(R"(a = { vendor = { x = { git = "u", tag = "v1" } } })")) ==
+        "mud.toml:5: unknown key `tag` in [dependencies.a.vendor.x]");
+  CHECK(message(with_dep("a = { vendor = { ImGui = { git = \"u\", rev = \"" + valid_rev +
+                         "\" }, imgui = { git = \"u\", rev = \"" + valid_rev + "\" } } }")) ==
+        "mud.toml:5: duplicate vendor name `imgui` in [dependencies.a.vendor]");
+  CHECK(message(with_dep("a = { vendor = { \"bad key\" = { git = \"u\", rev = \"" + valid_rev +
+                         "\" } } }")) ==
+        "mud.toml:5: invalid vendor name `bad key` in [dependencies.a.vendor]");
+  CHECK(message(with_dep(R"(a = { vendor = { x = "u" } })")) ==
+        "mud.toml:5: `dependencies.a.vendor.x` must be a table, found a string");
+}
+
+TEST_CASE("manifest: two dependencies cannot claim the same CMake package name") {
+  CHECK(message(package + "[dependencies]\na = { find = [\"Foo\"] }\nb = { find = [\"foo\"] }\n") ==
+        "mud.toml:6: dependencies `a` and `b` both claim CMake package name `foo`");
+  CHECK(message(package + "[dependencies]\nfoo = \"1\"\nbar = { find = [\"FOO\"] }\n") ==
+        "mud.toml:5: dependencies `bar` and `foo` both claim CMake package name `foo`");
+  CHECK(message(package + "[dependencies]\na = { find = [\"Foo\"] }\n[dev-dependencies]\n"
+                          "b = { find = [\"FOO\"] }\n") ==
+        "mud.toml:7: dependencies `a` and `b` both claim CMake package name `FOO`");
+  // One dependency repeating its own name in `find` with another case is not a collision.
+  const mud::Manifest m = parse_ok(package + "[dependencies]\nfmt = { find = [\"FMT\"] }\n");
+  CHECK(m.dependencies.size() == 1);
 }
 
 TEST_CASE("manifest: dependency type errors") {
   CHECK(message(with_dep("fmt = 11")) ==
-        "mud.toml:5: `dependencies.fmt` must be a table, found an integer");
+        "mud.toml:5: `dependencies.fmt` must be a string or a table, found an integer");
   CHECK(message(with_dep("fmt = true")) ==
-        "mud.toml:5: `dependencies.fmt` must be a table, found a boolean");
+        "mud.toml:5: `dependencies.fmt` must be a string or a table, found a boolean");
   CHECK(message(with_dep(R"(fmt = ["https://example.com/fmt"])")) ==
-        "mud.toml:5: `dependencies.fmt` must be a table, found an array");
+        "mud.toml:5: `dependencies.fmt` must be a string or a table, found an array");
   CHECK(message(with_dep("fmt = { git = 1 }")) ==
         "mud.toml:5: `dependencies.fmt.git` must be a string, found an integer");
   CHECK(message(with_dep(R"(fmt = { git = "u", tag = 11 })")) ==
         "mud.toml:5: `dependencies.fmt.tag` must be a string, found an integer");
   CHECK(message(with_dep(R"(fmt = { url = "u", sha256 = 0 })")) ==
         "mud.toml:5: `dependencies.fmt.sha256` must be a string, found an integer");
-  CHECK(message(with_dep("fmt = { path = false }")) ==
-        "mud.toml:5: `dependencies.fmt.path` must be a string, found a boolean");
   CHECK(message("dependencies = \"fmt\"\n" + package) ==
         "mud.toml:1: `dependencies` must be a table, found a string");
   CHECK(message(package + "[[dev-dependencies]]\n") ==
@@ -214,17 +420,16 @@ TEST_CASE("manifest: dependency type errors") {
 TEST_CASE("manifest: dependency name pattern") {
   for (const char* name : {"fmt", "7zip", "a", "0", "a.b+c-d_e", "lib++", "nlohmann_json"}) {
     CAPTURE(name);
-    CHECK(dep(std::string("\"") + name + "\" = { path = \"p\" }").name == name);
+    CHECK(dep(std::string("\"") + name + "\" = \"1\"").name == name);
   }
   for (const char* name : {"", "Fmt", "fMT", "_x", ".x", "-x", "+x", "a b", "a/b", "a:b"}) {
     CAPTURE(name);
-    const mud::Error error =
-        parse_error(with_dep(std::string("\"") + name + "\" = { path = \"p\" }"));
+    const mud::Error error = parse_error(with_dep(std::string("\"") + name + "\" = \"1\""));
     CHECK(error.message ==
           std::string("mud.toml:5: invalid dependency name `") + name + "` in [dependencies]");
     CHECK(has(error.help, "lower-case letter or a digit"));
   }
-  CHECK(message(package + "[dev-dependencies]\nCatch2 = { path = \"p\" }\n") ==
+  CHECK(message(package + "[dev-dependencies]\nCatch2 = \"3\"\n") ==
         "mud.toml:5: invalid dependency name `Catch2` in [dev-dependencies]");
 }
 
@@ -233,8 +438,8 @@ TEST_CASE("manifest: unknown dependency keys are errors, with a suggestion when 
   CHECK(error.message == "mud.toml:5: unknown key `tga` in [dependencies.fmt]");
   CHECK(error.help == "did you mean `tag`?");
 
-  error = parse_error(with_dep(R"(fmt = { git = "u", version = "11" })"));
-  CHECK(error.message == "mud.toml:5: unknown key `version` in [dependencies.fmt]");
+  error = parse_error(with_dep(R"(fmt = { git = "u", extra = "11" })"));
+  CHECK(error.message == "mud.toml:5: unknown key `extra` in [dependencies.fmt]");
   CHECK(error.help.empty());
 
   error = parse_error(with_dep(R"(zlib = { url = "u", sha265 = "s" })"));
@@ -242,14 +447,9 @@ TEST_CASE("manifest: unknown dependency keys are errors, with a suggestion when 
   CHECK(error.help == "did you mean `sha256`?");
 }
 
-TEST_CASE("manifest: reserved dependency forms are rejected as not supported yet") {
-  mud::Error error = parse_error(with_dep(R"(sdl3 = "3.2")"));
-  CHECK(error.message ==
-        "mud.toml:5: registry dependencies are not supported yet: `dependencies.sdl3`");
-  CHECK(has(error.help, "git"));
-
-  CHECK(message(package + "[dev-dependencies]\ncatch2 = \"3\"\n") ==
-        "mud.toml:5: registry dependencies are not supported yet: `dev-dependencies.catch2`");
+TEST_CASE("manifest: reserved dependency keys are rejected as not supported yet") {
+  CHECK(message(with_dep(R"(local = { path = "../local" })")) ==
+        "mud.toml:5: `dependencies.local.path` is not supported yet");
   CHECK(message(with_dep(R"(fmt = { git = "u", features = ["std"] })")) ==
         "mud.toml:5: `dependencies.fmt.features` is not supported yet");
   CHECK(message(with_dep(R"(fmt = { git = "u", default-features = false })")) ==
@@ -259,14 +459,14 @@ TEST_CASE("manifest: reserved dependency forms are rejected as not supported yet
 TEST_CASE("manifest: dependencies are sorted by name") {
   const mud::Manifest m = parse_ok(package + R"(
 [dependencies]
-zlib = { path = "../zlib" }
-fmt = { path = "../fmt" }
-"7zip" = { path = "../7zip" }
-mylib = { path = "../mylib" }
+zlib = "1.3"
+fmt = "12"
+"7zip" = "*"
+mylib = { git = "https://example.com/mylib.git" }
 
 [dev-dependencies]
-doctest = { path = "../doctest" }
-catch2 = { path = "../catch2" }
+doctest = "2.4"
+catch2 = "3"
 )");
   REQUIRE(m.dependencies.size() == 4);
   CHECK(m.dependencies[0].name == "7zip");
@@ -289,13 +489,15 @@ FMT_INSTALL = true
 
 [dev-dependencies.doctest]
 url = "https://example.com/doctest.tar.gz"
-sha256 = "abc123"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 )");
   REQUIRE(m.dependencies.size() == 1);
-  CHECK(std::get<mud::GitSource>(m.dependencies[0].source).tag == "11.2.0");
-  CHECK(m.dependencies[0].options.at("FMT_INSTALL") == mud::OptionValue(true));
+  REQUIRE(m.dependencies[0].source.has_value());
+  CHECK(std::get<mud::GitSource>(*m.dependencies[0].source).tag == "11.2.0");
+  CHECK(m.dependencies[0].settings.options.at("FMT_INSTALL") == "ON");
   REQUIRE(m.dev_dependencies.size() == 1);
-  CHECK(std::get<mud::UrlSource>(m.dev_dependencies[0].source).sha256 == "abc123");
+  REQUIRE(m.dev_dependencies[0].source.has_value());
+  CHECK(std::get<mud::UrlSource>(*m.dev_dependencies[0].source).sha256 == valid_sha);
 
   // Errors inside it carry their own line.
   CHECK(message(package + "[dependencies.fmt]\ngit = \"u\"\n\nrev = 7\n") ==
@@ -311,10 +513,10 @@ TEST_CASE("manifest: empty dependency tables are fine") {
 TEST_CASE("manifest: a name cannot be in both dependency tables") {
   const mud::Error error = parse_error(package + R"(
 [dependencies]
-fmt = { path = "../fmt" }
+fmt = "12"
 [dev-dependencies]
-doctest = { path = "../doctest" }
-fmt = { path = "../fmt" }
+doctest = "2"
+fmt = "12"
 )");
   CHECK(error.message ==
         "mud.toml:9: dependency `fmt` is in both [dependencies] and [dev-dependencies]");
