@@ -1,6 +1,6 @@
 # Testing
 
-Status: frozen for M0.
+Status: Frozen for M1.
 
 The tests decide whether a change is correct. A workstream is not done until its tests exist and pass.
 
@@ -10,8 +10,8 @@ The tests decide whether a change is correct. A workstream is not done until its
 |---|---|---|---|
 | Unit | `tests/unit/<module>/*.cpp` | C++ with doctest | One module through its public header |
 | Golden | `tests/golden/<case>/` | Data files, run by a unit test | `gen` output, byte for byte |
-| End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects |
-| Library corpus | M3 | | Every registry recipe |
+| End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
+| Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
 | Project corpus | M2 | | Real CMake projects in wrapped mode |
 
 ## Running
@@ -23,6 +23,20 @@ ctest --test-dir build --output-on-failure
 ```
 
 CTest runs two tests: `unit` (the `mud_unit` binary) and `e2e` (`python3 tests/e2e/run.py --mud <path to mud>`).
+
+Both need `git` on the machine from milestone 1 on, as `mud` itself does for a git dependency.
+
+## Unit tests that run CMake
+
+The hook is CMake code, and target discovery is a CMake project, so their tests have to run CMake. They are unit tests of `intercept` and `inspect`:
+
+- The bootstrap build passes the `cmake` and `ninja` it was configured with to the unit binary, as the definitions `MUD_TEST_CMAKE` and `MUD_TEST_NINJA`. These tests use those and nothing from `PATH`.
+- A hook case is a folder `tests/unit/intercept/cases/<case>/` holding a small `CMakeLists.txt`. The test writes the hook's input with `write_hook_state`, configures the case with the hook, and checks `read_requests` and what the project printed. Cases declare `LANGUAGES NONE` wherever they can, so that a case costs a fraction of a second.
+- Stand-in packages for these cases are config files written by the test into a temporary prefix. Nothing is built or downloaded.
+- One case per row of "Answering `find_package`" and per step of "Answering `FetchContent_MakeAvailable`" in [interception.md](interception.md), one per line of the URL normalisation table in [index.md](index.md), and the proofs that contract lists for the hook: a lookup with `NAMES`, a version the store's copy does not satisfy, a Module-only name under `CMAKE_FIND_PACKAGE_PREFER_CONFIG`, a nested lookup from a config file, a declared URL that matches nothing while the name matches a known package.
+- One case proves the thing the first draft got wrong: with a decoy package reachable by CMake's own search, an optional lookup of a name that is not known must end with `<Name>_FOUND` false.
+
+Checked on the pinned CMake as well: at least one CI job configures the bootstrap build with the CMake version `mud` pins (4.5.1), so that these tests run on it and not only on the machine's.
 
 ## Golden tests
 
@@ -49,10 +63,81 @@ A case whose `project/` must be rejected has `expected/error.txt` containing a s
 
 Fixtures are small, each exercising one thing, and each checks behaviour by running what was built, not by inspecting generated files.
 
+## Testing dependencies without the network
+
+Nothing in `ctest` fetches a real library. Dependency behaviour is tested with **fixture libraries**: tiny CMake projects under `tests/fixtures/libs/<lib>/`, each written to show one behaviour (a config package, a `find_package` of another fixture, a `FetchContent` of another fixture, a shared build that ignores `BUILD_SHARED_LIBS`, no install rules, and so on). Each one's function returns a known value, so a test proves which copy was linked by running the program.
+
+`MudTestCase` gains:
+
+| Helper | Does |
+|---|---|
+| `self.lib_repo(lib, tag="v1", branch="main")` | Copies `tests/fixtures/libs/<lib>/` into `<tmp>/libs/<lib>`, makes it a git repository with one commit, a tag and a branch, and returns its `file://` URL and the commit. In every text file of the copy, `@LIBS@` is replaced by the `file://` URL of `<tmp>/libs`, which is how one fixture names another's repository |
+| `self.lib_commit(lib, files)` | Adds a commit to that repository (to move a branch) and returns the new commit |
+| `self.lib_archive(lib)` | Packs the fixture into `<tmp>/archives/<lib>.tar.gz` and returns its `file://` URL and SHA-256 |
+| `self.registry(entries)` | Writes index files into `<tmp>/registry/` from a dictionary and makes `self.env()` set `MUD_REGISTRY` to it. This is how a test gives a fixture library an index entry |
+| `self.entries(name)` | The store entries of a package in this test's `MUD_HOME`, each with its parsed `.mud-meta.json` |
+
+The repositories are created at test time because a commit is content: checked-in `.git` folders are not an option, and fixed commits are not needed.
+
+### What must be covered
+
+Each line is at least one end-to-end test. Together they are the offline form of the milestone's exit test.
+
+| Behaviour | The test shows |
+|---|---|
+| A git dependency by tag, by branch, by `rev`, and with no ref | It builds, links and runs; `mud.lock` holds the commit. Moving the branch changes nothing until `mud update` |
+| An archive dependency | It builds; a wrong `sha256` is an error and leaves nothing in the store |
+| An index dependency by name | `mud add <name>` writes the manifest line and the lockfile entry without the network; the build uses the index's settings |
+| A required `find_package` of another library | The other library is found through the index, built, added to `mud.lock`, and linked although the manifest does not name it |
+| An optional `find_package` | Not satisfied when the root manifest does not name the package; satisfied, with a different store entry, when it does. The warning for "in the graph but not named" |
+| A `FetchContent` of another library | Answered from the store by URL: the program proves the store's copy was linked. A URL that matches nothing is an error even when the name matches a known package |
+| A required lookup that maps to nothing | Exit 1; the message names the dependency and the lookup |
+| An optional lookup followed by the library's own fatal error | Promoted, with a warning; the build succeeds |
+| `vendor` | A `FetchContent` of something that is no package builds from the pinned source |
+| A library that builds a shared library whatever `BUILD_SHARED_LIBS` says | Rejected; accepted with its option set |
+| `subdir`, `find`, `module-only`, `targets`, `aliases`, `find-variables` | One fixture each that fails without the setting and works with it |
+| No install rules; no CMake package; no default target | The errors of [cli.md](cli.md) |
+| A leak | A fixture that finds a decoy library outside the allowed roots by a bare `find_library` fails, and the message names the path. The same for a decoy header and for a path exported in a config file |
+| The build environment | With `CPATH`, `LIBRARY_PATH`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `<Name>_ROOT` and `<Name>_DIR` all pointing at a decoy copy that returns another value, the program still prints the store copy's value |
+| No downloads inside a dependency build | A fixture that calls `file(DOWNLOAD)` and `FetchContent_Populate` against an HTTP server the test runs on `127.0.0.1` fails, and the server received no request |
+| `[dev-dependencies]` | Linked into tests and into nothing else |
+| Reuse | A second project with the same dependency prints no `Building` line for it |
+| Two processes | Two `mud build` runs started together on two projects that share a dependency both exit 0, and exactly one of them printed `Building` for it. Two started together in one project both exit 0 |
+| Recovery | A store entry folder without `.mud-meta.json` is rebuilt. A deleted store entry is rebuilt by the next `mud build` although nothing in the project changed |
+| `add`, `remove`, `update` | Every byte of `mud.toml` outside the changed lines is unchanged, comments included; the usage errors of [cli.md](cli.md) |
+| A source with `.gitmodules` whose build fails | The help says that submodules are not fetched |
+
+Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`): downloading the managed tools; one smoke test that adds a real library from the built-in index by name, builds it and runs a program that uses it; one that resolves a tag on a real remote. Everything else that touches real libraries is the corpus runner.
+
+## Library corpus runner
+
+`tests/corpus/run.py` measures the promise the plan rests on: how many of the most-used libraries work. **Its count for ranks 1 to 50 of `corpus/libraries.toml` is milestone 1's exit measurement.** It is not part of `ctest` and does not gate a merge.
+
+```
+python3 tests/corpus/run.py --mud build/mud [--top 50] [--only zlib,fmt] [--bare] [--out <folder>]
+```
+
+For each library, in rank order:
+
+1. Make a project in a temporary folder with that one dependency and the consumer program `tests/corpus/consumers/<name>.c` or `.cpp`: a few lines that include a header and call a function, exiting 0.
+2. The dependency is written by name when the index has the library; otherwise as `{ git = <repository>, rev = <commit> }` from the corpus.
+3. Run `mud build`, then `mud run`. **The library works when both exit 0.**
+4. Record, from the project's `mud.lock` and the store: the other packages it pulled in, the `tools_used` and `system_paths` of every entry built, and any shared library the program is linked to outside the platform (`otool -L`, `ldd`).
+
+- One `MUD_HOME` per run, in a temporary folder, shared by all libraries of the run so that common dependencies build once. Never the user's.
+- `--bare` measures the no-recipe case as the spike did: `MUD_REGISTRY` points at a copy of `registry/` in which every entry keeps only `name`, `version`, its source, `find` and `repositories`, and the library under test is written as a git dependency with no settings.
+- A library with no CMake build, or with no consumer program yet, is not attempted and is reported as such; it counts as not working.
+- Output: `results.json` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
+- Exit code 0 when the run finished, whatever the count. 1 when the runner itself could not run.
+
+Before milestone 1 is called done the runner is run with and without `--bare`, on macOS and on Linux, and the tables go into `docs/notes/m1-corpus.md`. On Linux it is run twice more for the leak question of [interception.md](interception.md): on a minimal machine and on one with the development packages of the corpus libraries installed. The two `results.json` files must agree on what worked and on every `system_paths` list; each difference is a leak the checks did not catch.
+
+The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
+
 ## Rules
 
 - No test depends on another test or on run order.
-- No test needs the network unless marked.
+- No test needs the network unless marked. `file://` URLs and servers on `127.0.0.1` are not the network.
 - No test writes outside its temporary folder.
 - Tests assert on exit codes and on stable substrings of messages, never on timing.
 - A bug fix comes with a test that fails without it.

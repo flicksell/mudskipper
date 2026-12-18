@@ -12,19 +12,22 @@ These files are the seams between workstreams. Work on the modules happens in pa
 
 | File | Covers | Status |
 |---|---|---|
-| [manifest.md](manifest.md) | `mud.toml` schema, layout conventions, the target model | Frozen for M0 |
-| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/` | Frozen for M0 |
-| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, managed tools | Frozen for M0 |
-| [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Frozen for M0 |
-| [testing.md](testing.md) | Test layers, harness, merge gate | Frozen for M0 |
-| [store.md](store.md) | `~/.mud` layout, sources, build key, locking | Draft, frozen at start of M1 |
-| [lockfile.md](lockfile.md) | `mud.lock` | Draft, frozen at start of M1 |
-| [interception.md](interception.md) | The CMake dependency hook and the discovery loop | Draft, frozen at start of M1 |
-| recipe.md | Recipe and registry format | Written at start of M3 |
+| [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Frozen for M1 |
+| [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Frozen for M1 |
+| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Frozen for M1 |
+| [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Frozen for M1 |
+| [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Frozen for M1 |
+| [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Frozen for M1 |
+| [lockfile.md](lockfile.md) | `mud.lock` | Frozen for M1 |
+| [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Frozen for M1 |
+| [index.md](index.md) | The built-in library index and the name map | Frozen for M1 |
+| recipe.md | Recipe and registry format. Replaces index.md | Written at start of M3 |
+
+The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule; a workstream that finds such a rule wrong reports it to the integrator like any other contract change. The split of milestone 1 into workstreams, and what each changes in the milestone 0 modules, is in [`docs/notes/m1-workstreams.md`](../notes/m1-workstreams.md).
 
 ## Names
 
-The project is called mudskipper and its command is `mud`. Every name derived from that (binary, manifest, lockfile, project folder, home folder, environment prefix) is defined once in `src/util/names.hpp`. Code never spells these as string literals anywhere else, so a rename is one file plus docs and tests.
+The project is called mudskipper and its command is `mud`. Every name derived from that (binary, manifest, lockfile, project folder, home folder, environment prefix, the hook's file and variable names, the metadata file of a store entry) is defined once in `src/util/names.hpp`. Code never spells these as string literals anywhere else, so a rename is one file plus docs and tests.
 
 ## Modules and ownership
 
@@ -32,22 +35,47 @@ Each module is one directory under `src/` with one public header named after it.
 
 | Module | Public header | Responsibility |
 |---|---|---|
-| `util` | `util/*.hpp` | Errors, process spawning, files, hashing, status output, names |
-| `manifest` | `manifest/manifest.hpp` | Parse and validate `mud.toml` into `Manifest` |
+| `util` | `util/*.hpp` | Errors, process spawning, files, hashing, status output, names, file locks, embedded files |
+| `spec` | `spec/spec.hpp` | The shared words for a dependency: a pinned source, per-package settings, versions |
+| `manifest` | `manifest/manifest.hpp` | Parse and validate `mud.toml` into `Manifest`; add and remove a dependency line in its text |
 | `model` | `model/package.hpp` | Apply layout conventions: `Manifest` + files on disk → `Package` (the list of targets) |
-| `toolchain` | `toolchain/toolchain.hpp` | Find the compiler, compute the profile, write the toolchain file, provide CMake and Ninja |
-| `gen` | `gen/gen.hpp` | `Package` → text of the generated CMake files. A pure function |
+| `index` | `index/index.hpp` | The built-in index, the name map, URL normalisation |
+| `lockfile` | `lockfile/lockfile.hpp` | Read and write `mud.lock` |
+| `store` | `store/store.hpp` | Layout of the per-user folder, the build key, entry metadata, the steps that make an entry exist whole or not at all |
+| `source` | `source/source.hpp` | Resolve a tag or branch to a commit; fetch a pinned source |
+| `toolchain` | `toolchain/toolchain.hpp` | Find the compiler and SDK, compute the profile, write the toolchain file, the build environment, provide CMake and Ninja |
+| `intercept` | `intercept/intercept.hpp` | The hook (`mud-hook.cmake`), what it is told and what it reports, the allowlists |
+| `inspect` | `inspect/inspect.hpp` | Target discovery, the default-target rule, the leak checks |
+| `gen` | `gen/gen.hpp` | `Package` + what its dependencies export → text of the generated CMake files. A pure function |
+| `deps` | `deps/deps.hpp` | The dependency engine: lockfile upkeep, the discovery loop, building entries; `add`, `remove`, `update` |
 | `driver` | `driver/driver.hpp` | Write generated files, run CMake configure and build, run binaries and tests |
 | `cli` | `cli/cli.hpp` | Argument parsing, command dispatch, all user-facing text |
 
-Allowed dependencies between modules (an arrow means "may include"):
+Allowed dependencies between modules. A module may include the public headers of the modules in its row, and of everything those may include:
+
+| Module | May include |
+|---|---|
+| `util` | nothing |
+| `spec`, `toolchain` | `util` |
+| `manifest`, `index`, `lockfile`, `store` | `spec` |
+| `model` | `manifest` |
+| `source` | `store` |
+| `intercept` | `toolchain` |
+| `inspect` | `intercept`, `store` |
+| `gen` | `model`, and the types of `toolchain` |
+| `deps` | `manifest`, `index`, `lockfile`, `source`, `inspect` |
+| `driver` | `deps`, `gen` |
+| `cli` | `driver` |
 
 ```
-cli → driver → gen → model → manifest → util
-              driver → toolchain → util
+cli → driver → deps → inspect → intercept → toolchain → util
+                      inspect → store → spec → util
+               deps → source → store
+               deps → index, lockfile, manifest → spec
+      driver → gen → model → manifest
 ```
 
-Nothing includes `cli`. `gen` may use the types in `toolchain/toolchain.hpp` but calls none of its functions.
+Nothing includes `cli`. `gen` may use the types in `toolchain/toolchain.hpp` but calls none of its functions. `store` starts no process; `index`, `lockfile` and `spec` touch no file except through `load_*` and `save_*`. Only `deps` and `driver` start CMake builds; `inspect` starts CMake for its probe and `source` starts `git`.
 
 ## Code rules
 
@@ -55,5 +83,8 @@ Nothing includes `cli`. `gen` may use the types in `toolchain/toolchain.hpp` but
 - Functions that can fail return `mud::Result<T>` (`util/result.hpp`). No exceptions cross a module boundary; a module that uses a throwing library catches at its edge.
 - No global mutable state. Paths are `std::filesystem::path`. Every child process goes through `util/process.hpp`.
 - An `Error` carries a one-line `message` and an optional `help` line saying what the user should do. Modules write the text; only `cli` prints it.
-- Vendored libraries live in `third_party/`, one folder each with its licence. Adding one is a contract change.
+- Vendored libraries live in `third_party/`, one folder each with its licence. Adding one is a contract change. Milestone 1 adds none: TOML is read with toml++ and JSON with nlohmann/json, both already there.
 - The bootstrap build globs `src/**/*.cpp` and `tests/unit/**/*.cpp`, so adding a file never touches a shared build file.
+- **Embedded files.** The bootstrap build compiles every file under `registry/` and every `*.cmake` file under `src/` into the binary, byte for byte, each under its path relative to the repository root with `/` separators. Code reads them through `util/embedded.hpp`. Both sets are globbed, so adding an index file or a CMake file touches no shared build file either.
+- The bootstrap build gives the unit binary the `cmake` and `ninja` it was configured with, as `MUD_TEST_CMAKE` and `MUD_TEST_NINJA` ([testing.md](testing.md)).
+- Canonical JSON, wherever a hash is taken of it (profile key, build key): object keys sorted, no whitespace, UTF-8.
