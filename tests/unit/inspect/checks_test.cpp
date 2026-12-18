@@ -1,0 +1,460 @@
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../util/test_support.hpp"
+#include "inspect/inspect.hpp"
+#include "store/store.hpp"
+
+namespace fs = std::filesystem;
+using mud::CacheFindings;
+using mud::Leak;
+using mud::PathNote;
+using mud::Roots;
+
+namespace {
+
+fs::path make_executable(const fs::path& file, const std::string& content = "#!/bin/sh\n") {
+  test::put(file, content);
+  fs::permissions(file, fs::perms::owner_all);
+  return file;
+}
+
+} // namespace
+
+TEST_CASE("check_cache classifies paths by the four-row rule and skips false positives") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  const fs::path toolchain_file = temp.path / "toolchain.cmake";
+  const fs::path platform = temp.path / "sdk";
+  const fs::path outside = temp.path / "outside";
+  fs::create_directories(store);
+  fs::create_directories(platform / "usr/lib");
+  fs::create_directories(platform / "usr/include");
+  fs::create_directories(outside / "lib");
+  fs::create_directories(outside / "include");
+  fs::create_directories(outside / "bin");
+  fs::create_directories(outside / "Frameworks/Bad.framework");
+
+  test::put(toolchain_file, "# tc\n");
+  const fs::path store_lib = store / "zlib/lib/libz.a";
+  test::put(store_lib, "archive");
+  const fs::path linked_to_store = outside / "link_to_store.a";
+  fs::create_symlink(store_lib, linked_to_store);
+
+  const fs::path tool_prog = make_executable(outside / "bin/my-awk");
+  const fs::path platform_tool = make_executable(platform / "usr/bin/awk");
+  const fs::path platform_lib = platform / "usr/lib/libz.tbd";
+  test::put(platform_lib, "tbd");
+  const fs::path platform_so_exec = make_executable(platform / "usr/lib/libm.so.6", "elf");
+
+  const fs::path leaked_a = outside / "lib/libpng.a";
+  test::put(leaked_a, "archive");
+  const fs::path leaked_a_exec = make_executable(outside / "lib/libexec.a", "archive");
+  const fs::path leaked_tbd_exec = make_executable(outside / "lib/libexec.tbd", "tbd");
+  const fs::path leaked_lib_exec = make_executable(outside / "lib/exec.lib", "lib");
+  const fs::path leaked_so_exec = make_executable(outside / "lib/libfoo.so.1.2.3", "elf");
+  const fs::path leaked_dylib_exec = make_executable(outside / "lib/libbar.16.dylib", "macho");
+  const fs::path leaked_dll_exec = make_executable(outside / "lib/baz.dll", "pe");
+  const fs::path leaked_inc_dir = outside / "include";
+  const fs::path leaked_fw_dir = outside / "Frameworks/Bad.framework";
+  const fs::path missing_path = outside / "lib/does-not-exist.a";
+
+  Roots roots;
+  roots.allowed = {store, toolchain_file};
+  roots.platform = {platform};
+
+  std::string cache;
+  cache += "# CMakeCache comment\n";
+  cache += "// Description comment\n";
+  cache += "CMAKE_TOOLCHAIN_FILE:FILEPATH=" + toolchain_file.string() + "\n";
+  cache += "ZLIB_LIBRARY:FILEPATH=" + store_lib.string() + "\n";
+  cache += "SYMLINK_ALLOWED:FILEPATH=" + linked_to_store.string() + "\n";
+  cache += "AWK_EXECUTABLE:FILEPATH=" + tool_prog.string() + "\n";
+  cache += "PLATFORM_AWK:FILEPATH=" + platform_tool.string() + "\n";
+  cache += "SYS_ZLIB:FILEPATH=" + platform_lib.string() + "\n";
+  cache += "SYS_LIBM:FILEPATH=" + platform_so_exec.string() + "\n";
+  cache += "MULTI:FILEPATH=" + store_lib.string() + ";" + leaked_a.string() + ";" +
+           missing_path.string() + ";relative/path.a;FOO-NOTFOUND\n";
+  cache += "EXEC_A:FILEPATH=" + leaked_a_exec.string() + "\n";
+  cache += "EXEC_TBD:FILEPATH=" + leaked_tbd_exec.string() + "\n";
+  cache += "EXEC_LIB:FILEPATH=" + leaked_lib_exec.string() + "\n";
+  cache += "EXEC_SO:FILEPATH=" + leaked_so_exec.string() + "\n";
+  cache += "EXEC_DYLIB:FILEPATH=" + leaked_dylib_exec.string() + "\n";
+  cache += "EXEC_DLL:FILEPATH=" + leaked_dll_exec.string() + "\n";
+  cache += "LEAK_INC:PATH=" + leaked_inc_dir.string() + "\r\n";
+  cache += "LEAK_FW:PATH=" + leaked_fw_dir.string() + "\n";
+  // Non-FILEPATH/PATH entries must be ignored even when pointing outside the roots.
+  cache += "IGNORED_INTERNAL:INTERNAL=" + leaked_a.string() + "\n";
+  cache += "IGNORED_STRING:STRING=" + leaked_a.string() + "\n";
+  cache += "IGNORED_STATIC:STATIC=" + leaked_a.string() + "\n";
+  cache += "IGNORED_UNINITIALIZED:UNINITIALIZED=" + leaked_a.string() + "\n";
+  cache += "IGNORED_UNTYPED=" + leaked_a.string() + "\n";
+
+  const CacheFindings findings = mud::check_cache(cache, roots);
+
+  REQUIRE(findings.tools_used.size() == 2);
+  CHECK(findings.tools_used[0] == PathNote{"AWK_EXECUTABLE", tool_prog.string()});
+  CHECK(findings.tools_used[1] == PathNote{"PLATFORM_AWK", platform_tool.string()});
+
+  REQUIRE(findings.system_paths.size() == 2);
+  CHECK(findings.system_paths[0] == PathNote{"SYS_ZLIB", platform_lib.string()});
+  CHECK(findings.system_paths[1] == PathNote{"SYS_LIBM", platform_so_exec.string()});
+
+  REQUIRE(findings.leaks.size() == 9);
+  CHECK(findings.leaks[0].where == "MULTI");
+  CHECK(findings.leaks[0].path == leaked_a);
+  CHECK(findings.leaks[1].where == "EXEC_A");
+  CHECK(findings.leaks[1].path == leaked_a_exec);
+  CHECK(findings.leaks[2].where == "EXEC_TBD");
+  CHECK(findings.leaks[2].path == leaked_tbd_exec);
+  CHECK(findings.leaks[3].where == "EXEC_LIB");
+  CHECK(findings.leaks[3].path == leaked_lib_exec);
+  CHECK(findings.leaks[4].where == "EXEC_SO");
+  CHECK(findings.leaks[4].path == leaked_so_exec);
+  CHECK(findings.leaks[5].where == "EXEC_DYLIB");
+  CHECK(findings.leaks[5].path == leaked_dylib_exec);
+  CHECK(findings.leaks[6].where == "EXEC_DLL");
+  CHECK(findings.leaks[6].path == leaked_dll_exec);
+  CHECK(findings.leaks[7].where == "LEAK_INC");
+  CHECK(findings.leaks[7].path == leaked_inc_dir);
+  CHECK(findings.leaks[8].where == "LEAK_FW");
+  CHECK(findings.leaks[8].path == leaked_fw_dir);
+}
+
+TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored prefixes") {
+  Roots roots;
+  roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+
+  SUBCASE("real program in /usr/bin is recorded as a tool, not a leak or system path") {
+    const fs::path env_prog = "/usr/bin/env";
+    REQUIRE(fs::exists(env_prog));
+    const CacheFindings findings =
+        mud::check_cache("ENV_PROG:FILEPATH=" + env_prog.string() + "\n", roots);
+    CHECK(findings.leaks.empty());
+    CHECK(findings.system_paths.empty());
+    REQUIRE(findings.tools_used.size() == 1);
+    CHECK(findings.tools_used[0] == PathNote{"ENV_PROG", env_prog.string()});
+  }
+
+  SUBCASE("/usr/local is subtracted from /usr platform root") {
+    if (fs::exists("/usr/local")) {
+      const CacheFindings findings =
+          mud::check_cache("BAD_DIR:PATH=/usr/local\n", roots);
+      CHECK(findings.system_paths.empty());
+      CHECK(findings.tools_used.empty());
+      REQUIRE(findings.leaks.size() == 1);
+      CHECK(findings.leaks[0].where == "BAD_DIR");
+      CHECK(findings.leaks[0].path == "/usr/local");
+
+      // If /usr/local is explicitly in allowed roots, it is still allowed.
+      Roots with_allowed = roots;
+      with_allowed.allowed = {"/usr/local"};
+      const CacheFindings allowed_findings =
+          mud::check_cache("OK_DIR:PATH=/usr/local\n", with_allowed);
+      CHECK(allowed_findings.leaks.empty());
+      CHECK(allowed_findings.system_paths.empty());
+      CHECK(allowed_findings.tools_used.empty());
+      // A symlink inside a platform root that resolves to /usr/local is still rejected.
+      test::TempDir temp;
+      const fs::path fake_plat = temp.path / "plat";
+      fs::create_directories(fake_plat);
+      const fs::path bad_link = fake_plat / "escape";
+      fs::create_directory_symlink("/usr/local", bad_link);
+      Roots sym_roots;
+      sym_roots.platform = {fake_plat};
+      const CacheFindings sym_findings =
+          mud::check_cache("ESCAPE:PATH=" + bad_link.string() + "\n", sym_roots);
+      CHECK(sym_findings.system_paths.empty());
+      REQUIRE(sym_findings.leaks.size() == 1);
+      CHECK(sym_findings.leaks[0].where == "ESCAPE");
+      CHECK(sym_findings.leaks[0].path == bad_link);
+    }
+  }
+
+  SUBCASE("sibling prefix boundary is respected") {
+    test::TempDir temp;
+    const fs::path root = temp.path / "usr";
+    const fs::path sibling = temp.path / "usr2";
+    test::put(root / "ok.a", "ok");
+    test::put(sibling / "bad.a", "bad");
+
+    Roots local_roots;
+    local_roots.allowed = {root};
+    const CacheFindings findings = mud::check_cache(
+        "OK:FILEPATH=" + (root / "ok.a").string() + "\n"
+        "BAD:FILEPATH=" + (sibling / "bad.a").string() + "\n",
+        local_roots);
+    REQUIRE(findings.leaks.size() == 1);
+    CHECK(findings.leaks[0].where == "BAD");
+    CHECK(findings.leaks[0].path == sibling / "bad.a");
+  }
+}
+
+TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes") {
+  test::TempDir temp;
+  const fs::path allowed = temp.path / "store";
+  const fs::path outside = temp.path / "outside";
+  test::put(allowed / "inc/ok.h", "");
+  fs::create_directories(outside);
+  const fs::path link_to_allowed = outside / "sym.h";
+  fs::create_symlink(allowed / "inc/ok.h", link_to_allowed);
+
+  Roots roots;
+  roots.allowed = {allowed};
+  roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+
+  const std::string deps =
+      "CMakeFiles/mylib.dir/src/a.cpp.o: #deps 12, deps mtime 1700000000 (VALID)\n"
+      "    ../src/a.cpp\n"
+      "    " + (allowed / "inc/ok.h").string() + "\n"
+      "    " + link_to_allowed.string() + "\n"
+      "    /usr/include/stdio.h\n"
+      "    /lib/x86_64-linux-gnu/foo.h\n"
+      "    /lib32/bar.h\n"
+      "    /lib64/baz.h\n"
+      "    /usr/local/include/leaked_local.h\n"
+      "    /usr/include/../local/include/traversal.h\n"
+      "    /opt/homebrew/include/png.h\n"
+      "    /opt/local/include/macports.h\n"
+      "    /home/linuxbrew/.linuxbrew/include/brew.h\n"
+      "\n"
+      "CMakeFiles/mylib.dir/src/b.cpp.o: #deps 3, deps mtime 1700000001 (VALID)\r\n"
+      "    /opt/homebrew/include/png.h\r\n"
+      "    /usr2/include/not_usr.h\r\n"
+      "\n"
+      "CMakeFiles/mylib.dir/src/c.cpp.o: deps not found\n";
+
+  const std::vector<Leak> leaks = mud::check_headers(deps, roots);
+
+  REQUIRE(leaks.size() == 6);
+  CHECK(leaks[0].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[0].path == "/usr/local/include/leaked_local.h");
+  CHECK(leaks[1].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[1].path == "/usr/include/../local/include/traversal.h");
+  // Deduplicated across a.cpp.o and b.cpp.o, reporting the first object file.
+  CHECK(leaks[2].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[2].path == "/opt/homebrew/include/png.h");
+  CHECK(leaks[3].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[3].path == "/opt/local/include/macports.h");
+  CHECK(leaks[4].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
+  CHECK(leaks[4].path == "/home/linuxbrew/.linuxbrew/include/brew.h");
+  CHECK(leaks[5].where == "CMakeFiles/mylib.dir/src/b.cpp.o");
+  CHECK(leaks[5].path == "/usr2/include/not_usr.h");
+}
+
+TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store/pkg";
+  const fs::path platform = temp.path / "sdk";
+  const fs::path decoy = temp.path / "decoy";
+  const fs::path spaced_decoy = temp.path / "my decoy/libfoo.a";
+
+  test::put(prefix / "lib/libpkg.a", "a");
+  test::put(platform / "usr/lib/libz.tbd", "tbd");
+  test::put(decoy / "lib/libbad.a", "bad");
+  test::put(decoy / "include/bad.h", "bad");
+  test::put(spaced_decoy, "bad");
+
+  // .cmake with allowed, platform, non-existent, variable-prefixed, bare "/", comment, and leaked paths
+  test::put(prefix / "lib/cmake/Pkg/PkgTargets.cmake",
+            "# Comment mentioning " + (decoy / "lib/libbad.a").string() + "\n"
+            "set(SEP \"/\")\n"
+            "set(URL \"https://example.com/bin/foo\")\n"
+            "set(_IMPORT_PREFIX \"" + prefix.string() + "\")\n"
+            "set(PKG_BIN \"${_IMPORT_PREFIX}/bin\")\n"
+            "set(PKG_MISSING \"/definitely/does/not/exist/libfoo.a\")\n"
+            "set_target_properties(Pkg::Pkg PROPERTIES\n"
+            "  INTERFACE_LINK_LIBRARIES \"" + (prefix / "lib/libpkg.a").string() + ";" +
+            (platform / "usr/lib/libz.tbd").string() + ";$<LINK_ONLY:" +
+            (decoy / "lib/libbad.a").string() + ">;" + spaced_decoy.string() + ";" +
+            (decoy / "lib/libbad.a").string() + "\"\n"
+            ")\n");
+
+  // .pc with variable expansion, comment, flags and leaked paths
+  test::put(prefix / "lib/pkgconfig/pkg.pc",
+            "# prefix=" + decoy.string() + "\n"
+            "prefix=" + prefix.string() + "\n"
+            "bindir=${prefix}/bin\n"
+            "Libs: -L" + (decoy / "lib").string() + " -Wl,-rpath," + (decoy / "lib").string() +
+            " -lpkg\n"
+            "Cflags: -I" + (decoy / "include").string() + "\n");
+
+  // .cps JSON file
+  test::put(prefix / "lib/cps/pkg.cps",
+            "{\n"
+            "  \"name\": \"pkg\",\n"
+            "  \"components\": {\n"
+            "    \"pkg\": {\n"
+            "      \"location\": \"" + (prefix / "lib/libpkg.a").string() + "\",\n"
+            "      \"includes\": [\"" + (decoy / "include").string() + "\"],\n"
+            "      \"link_flags\": [\"-L" + (decoy / "lib").string() + "\"]\n"
+            "    }\n"
+            "  }\n"
+            "}\n");
+
+  // Unrelated files (documentation, headers) must not be scanned.
+  test::put(prefix / "share/doc/README.md",
+            "Installed against " + (decoy / "lib/libbad.a").string() + "\n");
+  test::put(prefix / "include/pkg.h",
+            "// " + (decoy / "lib/libbad.a").string() + "\n");
+
+  Roots roots;
+  roots.allowed = {prefix};
+  roots.platform = {platform};
+
+  const auto leaks = mud::check_installed_files(prefix, roots);
+  REQUIRE(leaks.has_value());
+  REQUIRE(leaks->size() == 6);
+
+  // Sorted by relative file path: lib/cmake/Pkg/PkgTargets.cmake, lib/cps/pkg.cps, lib/pkgconfig/pkg.pc
+  CHECK((*leaks)[0].where == "lib/cmake/Pkg/PkgTargets.cmake");
+  CHECK((*leaks)[0].path == decoy / "lib/libbad.a");
+  CHECK((*leaks)[1].where == "lib/cmake/Pkg/PkgTargets.cmake");
+  CHECK((*leaks)[1].path == spaced_decoy);
+
+  CHECK((*leaks)[2].where == "lib/cps/pkg.cps");
+  CHECK((*leaks)[2].path == decoy / "include");
+  CHECK((*leaks)[3].where == "lib/cps/pkg.cps");
+  CHECK((*leaks)[3].path == decoy / "lib");
+
+  CHECK((*leaks)[4].where == "lib/pkgconfig/pkg.pc");
+  CHECK((*leaks)[4].path == decoy / "lib");
+  CHECK((*leaks)[5].where == "lib/pkgconfig/pkg.pc");
+  CHECK((*leaks)[5].path == decoy / "include");
+
+  SUBCASE("ignored prefix under platform root is reported as a leak") {
+    if (fs::exists("/usr/local")) {
+      const fs::path linux_prefix = temp.path / "linux-pkg";
+      test::put(linux_prefix / "lib/pkgconfig/linux.pc", "Libs: -L/usr/local -lfoo\n");
+      Roots linux_roots;
+      linux_roots.allowed = {linux_prefix};
+      linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+      const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
+      REQUIRE(linux_leaks.has_value());
+      REQUIRE(linux_leaks->size() == 1);
+      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
+      CHECK((*linux_leaks)[0].path == "/usr/local");
+    }
+  }
+
+  SUBCASE("missing prefix returns an error") {
+    const auto err = mud::check_installed_files(temp.path / "missing", roots);
+    CHECK_FALSE(err.has_value());
+  }
+}
+
+TEST_CASE("find_shared_libraries lists shared files and frameworks, skips symlinks and static libs") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "prefix";
+
+  // Static libraries and non-shared files: must not be listed.
+  test::put(prefix / "lib/libstatic.a", "a");
+  test::put(prefix / "lib/static.lib", "lib");
+  test::put(prefix / "lib/libsys.tbd", "tbd");
+  test::put(prefix / "lib/not_a_dir.framework", "plain file");
+  fs::create_directories(prefix / "lib/dir_named.so");
+
+  // Real shared libraries and frameworks: must be listed, sorted.
+  test::put(prefix / "lib/libfoo.dylib", "dylib");
+  test::put(prefix / "lib/libbar.so", "so");
+  test::put(prefix / "lib/libbaz.so.1.2.3", "so.ver");
+  test::put(prefix / "bin/qux.dll", "dll");
+  test::put(prefix / "lib/Png.framework/Versions/A/Png", "fw");
+  test::put(prefix / "lib/Png.framework/Versions/A/inner.dylib", "inside framework");
+
+  // Symbolic links to shared libraries and frameworks: must not be listed.
+  fs::create_symlink(prefix / "lib/libfoo.dylib", prefix / "lib/libfoo.1.dylib");
+  fs::create_symlink(prefix / "lib/libbaz.so.1.2.3", prefix / "lib/libbaz.so.1");
+  fs::create_symlink(prefix / "lib/libbaz.so.1.2.3", prefix / "lib/libbaz.so");
+  fs::create_directory_symlink(prefix / "lib/Png.framework", prefix / "lib/PngLink.framework");
+
+  const auto found = mud::find_shared_libraries(prefix);
+  REQUIRE(found.has_value());
+  CHECK(*found == std::vector<std::string>{
+                      "bin/qux.dll",
+                      "lib/Png.framework",
+                      "lib/libbar.so",
+                      "lib/libbaz.so.1.2.3",
+                      "lib/libfoo.dylib",
+                  });
+
+  SUBCASE("static-only prefix gives empty list") {
+    const fs::path clean = temp.path / "clean";
+    test::put(clean / "lib/libonly.a", "a");
+    const auto none = mud::find_shared_libraries(clean);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+  }
+
+  SUBCASE("ignored prefix under platform root is reported as a leak") {
+    if (fs::exists("/usr/local")) {
+      const fs::path linux_prefix = temp.path / "linux-pkg";
+      test::put(linux_prefix / "lib/pkgconfig/linux.pc", "Libs: -L/usr/local -lfoo\n");
+      Roots linux_roots;
+      linux_roots.allowed = {linux_prefix};
+      linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+      const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
+      REQUIRE(linux_leaks.has_value());
+      REQUIRE(linux_leaks->size() == 1);
+      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
+      CHECK((*linux_leaks)[0].path == "/usr/local");
+    }
+  }
+
+  SUBCASE("missing prefix returns an error") {
+    CHECK_FALSE(mud::find_shared_libraries(temp.path / "missing").has_value());
+  }
+}
+
+TEST_CASE("find_pkgconfig_dirs returns sorted unique folders holding .pc files") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "prefix";
+
+  test::put(prefix / "lib/pkgconfig/a.pc", "Name: a\n");
+  test::put(prefix / "lib/pkgconfig/b.pc", "Name: b\n");
+  test::put(prefix / "share/pkgconfig/c.pc", "Name: c\n");
+  fs::create_directories(prefix / "opt/pkgconfig");
+  test::put(prefix / "opt/pkgconfig/README.txt", "not a pc file\n");
+
+  const auto dirs = mud::find_pkgconfig_dirs(prefix);
+  REQUIRE(dirs.has_value());
+  CHECK(*dirs == std::vector<std::string>{"lib/pkgconfig", "share/pkgconfig"});
+
+  SUBCASE("prefix with no .pc files returns empty list") {
+    const fs::path empty = temp.path / "empty";
+    fs::create_directories(empty / "lib/pkgconfig");
+    const auto none = mud::find_pkgconfig_dirs(empty);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+  }
+
+  SUBCASE("root-level .pc file reports '.'") {
+    const fs::path flat = temp.path / "flat";
+    test::put(flat / "root.pc", "Name: root\n");
+    const auto root_dirs = mud::find_pkgconfig_dirs(flat);
+    REQUIRE(root_dirs.has_value());
+    CHECK(*root_dirs == std::vector<std::string>{"."});
+  }
+
+  SUBCASE("ignored prefix under platform root is reported as a leak") {
+    if (fs::exists("/usr/local")) {
+      const fs::path linux_prefix = temp.path / "linux-pkg";
+      test::put(linux_prefix / "lib/pkgconfig/linux.pc", "Libs: -L/usr/local -lfoo\n");
+      Roots linux_roots;
+      linux_roots.allowed = {linux_prefix};
+      linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+      const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
+      REQUIRE(linux_leaks.has_value());
+      REQUIRE(linux_leaks->size() == 1);
+      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
+      CHECK((*linux_leaks)[0].path == "/usr/local");
+    }
+  }
+
+  SUBCASE("missing prefix returns an error") {
+    CHECK_FALSE(mud::find_pkgconfig_dirs(temp.path / "missing").has_value());
+  }
+}
