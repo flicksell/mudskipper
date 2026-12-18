@@ -199,8 +199,9 @@ std::set<std::string> option_names(const std::map<std::string, OptionValue>& opt
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
 // directories, so that a new include/ folder is noticed like a new source file, CC and CXX
-// are in it, because they choose the compiler the toolchain file names, and the project root
-// is in it, so that moving or renaming the folder triggers a fresh configure.
+// are in it, because they choose the compiler the toolchain file names, the project root
+// is in it, so that moving or renaming the folder triggers a fresh configure, and so is mud's
+// home folder, which holds the store the dependencies come from.
 std::string input_hash(const BuildOptions& options, const Package& package) {
   std::string input;
   const auto add = [&](std::string_view field) {
@@ -229,6 +230,8 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
   add(get_env(names::env_registry).value_or(""));
+  // The store the dependencies come from.
+  add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
   return sha256_hex(input);
 }

@@ -221,6 +221,14 @@ private:
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
   HookState hook_state_for(const std::vector<const ResolvedPackage*>& closure) const;
+  // Keeps the lookups of `name`'s final pass, less those of packages it was given anyway.
+  void keep_lookups(const std::string& name, std::vector<deps::RecordedLookup> lookups,
+                    const std::set<std::string>& deps) {
+    std::erase_if(lookups, [&](const deps::RecordedLookup& lookup) {
+      return lookup.package && deps.contains(*lookup.package);
+    });
+    lookups_[name] = std::move(lookups);
+  }
   std::vector<std::string> urls_of(const std::string& name) const {
     const auto it = urls_of_.find(name);
     return it == urls_of_.end() ? std::vector<std::string>() : it->second;
@@ -260,6 +268,7 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
 };
 
 Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
@@ -433,6 +442,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(existing.error());
     }
     if (*existing) {
+      keep_lookups(name, record.lookups, build.deps);
       return finish(build, std::move(**existing));
     }
     break; // the loop starts from the recorded set
@@ -515,9 +525,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     pass.deps = build.deps;
     pass.roots = roots_;
     pass.stack.assign(stack_.begin(), stack_.end() - 1);
-    for (const auto& [built_name, package] : built_) {
-      pass.in_graph.insert(built_name);
-    }
     pass.configure_failed = configured->exit_code != 0;
     auto decision = deps::decide_pass(pass);
     if (!decision) {
@@ -562,6 +569,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
 
     // Step 6: the dependency set is final.
+    keep_lookups(name, seen, build.deps);
     if (!cut) {
       deps::add_resolution(records, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
       // A record that cannot be written costs a configure next time and changes nothing.
@@ -844,6 +852,13 @@ Result<Graph> Engine::run() {
       if (auto ensured = ensure(dep.name); !ensured) {
         return std::unexpected(ensured.error());
       }
+    }
+    std::set<std::string> graph;
+    for (const auto& [name, package] : built_) {
+      graph.insert(name);
+    }
+    for (const std::string& message : deps::not_offered_warnings(lookups_, graph, roots_)) {
+      warning(message);
     }
     return {};
   };

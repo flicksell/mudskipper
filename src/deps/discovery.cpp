@@ -116,7 +116,6 @@ Result<PassDecision> decide_pass(const PassInput& input) {
   PassDecision decision;
   std::set<std::string> added;
   std::set<std::string> not_found;
-  std::vector<std::pair<std::string, std::string>> not_offered; // package, lookup
   bool required_failed = false;
   const auto in_stack = [&](const std::string& package) {
     return std::find(input.stack.begin(), input.stack.end(), package) != input.stack.end();
@@ -171,9 +170,6 @@ Result<PassDecision> decide_pass(const PassInput& input) {
       }
     } else if (!package || !input.roots.contains(*package)) {
       not_found.insert(request.name);
-      if (package && input.in_graph.contains(*package)) {
-        not_offered.emplace_back(*package, request.name);
-      }
       decision.record.push_back(std::move(record));
       continue;
     } else if (in_stack(*package)) {
@@ -192,7 +188,6 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     decision.record.push_back(std::move(record));
   }
 
-  std::optional<std::string> promoted;
   if (input.configure_failed && decision.added.empty()) {
     if (!required_failed) {
       for (std::size_t i = input.lookups.size(); i-- > 0;) {
@@ -203,7 +198,6 @@ Result<PassDecision> decide_pass(const PassInput& input) {
             input.deps.contains(*lookup.package) || in_stack(*lookup.package)) {
           continue;
         }
-        promoted = *lookup.package;
         decision.added.push_back(Addition{*lookup.package, request.name,
                                           request.kind == Request::Kind::fetch_content, true});
         decision.record[i].decision = "promoted";
@@ -216,17 +210,6 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     decision.configure_error = decision.added.empty();
   }
 
-  std::set<std::string> warned;
-  for (const auto& [package, lookup] : not_offered) {
-    if (package == promoted || !warned.insert(package).second) {
-      continue;
-    }
-    decision.warnings.push_back(ticked(input.self) + " looked for " + ticked(lookup) +
-                                " and was not given " + ticked(package) +
-                                ", which is built only because another package requires it; "
-                                "add " + ticked(package) + " to [dependencies] to build " +
-                                ticked(input.self) + " with it");
-  }
   for (const Addition& addition : decision.added) {
     if (addition.promoted) {
       not_found.erase(addition.lookup);
@@ -234,6 +217,29 @@ Result<PassDecision> decide_pass(const PassInput& input) {
   }
   decision.optional_not_found.assign(not_found.begin(), not_found.end());
   return decision;
+}
+
+std::vector<std::string>
+not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& lookups,
+                     const std::set<std::string>& graph, const std::set<std::string>& roots) {
+  std::vector<std::string> warnings;
+  for (const auto& [self, records] : lookups) {
+    std::set<std::string> warned;
+    for (const RecordedLookup& record : records) {
+      if (record.required || record.decision != "refused" || !record.package ||
+          *record.package == self || roots.contains(*record.package) ||
+          !graph.contains(*record.package) || !warned.insert(*record.package).second) {
+        continue;
+      }
+      const std::string& package = *record.package;
+      warnings.push_back(ticked(self) + " looked for " + ticked(record.name) +
+                         " and was not given " + ticked(package) +
+                         ", which is built only because another package requires it; add " +
+                         ticked(package) + " to [dependencies] to build " + ticked(self) +
+                         " with it");
+    }
+  }
+  return warnings;
 }
 
 bool resolution_valid(const Resolution& resolution, const NameMap& map,

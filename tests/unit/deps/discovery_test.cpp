@@ -212,13 +212,18 @@ TEST_CASE("pass: a failed configure with nothing to add or promote is the error"
 }
 
 TEST_CASE("pass: a package in the graph but not a root name is not offered, with a warning") {
-  PassInput input = pass("app", {find("ZLIB", false)});
-  input.in_graph = {"zlib"};
-  const auto decision = mud::deps::decide_pass(input);
+  const auto decision = mud::deps::decide_pass(pass("app", {find("ZLIB", false)}));
   REQUIRE(decision);
   CHECK(decision->added.empty());
-  REQUIRE(decision->warnings.size() == 1);
-  CHECK(decision->warnings[0].find("add `zlib` to [dependencies]") != std::string::npos);
+  CHECK(decision->warnings.empty());
+  const std::map<std::string, std::vector<mud::deps::RecordedLookup>> lookups = {
+      {"app", decision->record}};
+  CHECK(mud::deps::not_offered_warnings(lookups, {"app"}, {"app"}).empty());
+  const auto warnings = mud::deps::not_offered_warnings(lookups, {"app", "zlib"}, {"app"});
+  REQUIRE(warnings.size() == 1);
+  CHECK(warnings[0].find("`app` looked for `ZLIB`") != std::string::npos);
+  CHECK(warnings[0].find("add `zlib` to [dependencies]") != std::string::npos);
+  CHECK(mud::deps::not_offered_warnings(lookups, {"app", "zlib"}, {"app", "zlib"}).empty());
 }
 
 // ---------------------------------------------------------------------------- cycles
