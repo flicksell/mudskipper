@@ -127,6 +127,7 @@ TEST_CASE("dependency_default_options are the contract's, with Python only when 
   const std::map<std::string, std::string> base = {
       {"BUILD_SHARED_LIBS", "OFF"},
       {"BUILD_TESTING", "OFF"},
+      {"CMAKE_INSTALL_INCLUDEDIR", "include"},
       {"CMAKE_INSTALL_LIBDIR", "lib"},
       {"CMAKE_POLICY_VERSION_MINIMUM", "3.5"},
       {"CPM_USE_LOCAL_PACKAGES", "ON"},
