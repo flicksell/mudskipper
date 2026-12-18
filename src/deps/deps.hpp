@@ -1,0 +1,127 @@
+// The dependency engine: brings the lockfile in line with the manifest, runs the discovery
+// loop, builds what is missing into the store, and tells the driver what to link.
+// Rules: docs/contracts/interception.md ("The discovery loop"), store.md ("Building an
+// entry"), lockfile.md ("Behaviour") and cli.md (`add`, `remove`, `update`).
+#pragma once
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "intercept/intercept.hpp"
+#include "manifest/manifest.hpp"
+#include "spec/spec.hpp"
+#include "store/store.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/result.hpp"
+
+namespace mud {
+
+struct DepsRequest {
+  std::filesystem::path project_root;
+  ProfileName profile = ProfileName::dev;
+  std::optional<int> jobs; // passed to each dependency's build
+};
+
+// One package of the graph: fetched, built and in the store.
+struct ResolvedPackage {
+  std::string name;
+  std::string label;    // what status lines call it: "fmt 12.2.1", "mylib 4f1c2ab3d0"
+  Pin pin;
+  Settings settings;    // the manifest entry laid over the index entry
+  std::string key;      // the full build key
+  std::filesystem::path prefix;     // its store entry
+  std::filesystem::path source_dir; // its source checkout
+  EntryMeta meta;
+  std::vector<std::string> deps;         // direct dependencies, sorted
+  std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
+};
+
+struct Graph {
+  std::vector<ResolvedPackage> packages; // dependencies before dependents, ties by name
+  std::vector<std::string> roots;        // the names in [dependencies], sorted
+  std::vector<std::string> dev_roots;    // the names in [dev-dependencies], sorted
+
+  const ResolvedPackage* find(std::string_view name) const; // null when absent
+};
+
+// Makes every dependency of the manifest, and everything those turn out to need, exist in
+// the store for the dependency profile that goes with `request.profile`, and writes the
+// lockfile when it gained or changed an entry.
+//
+// A manifest without dependencies gives an empty graph and touches neither the disk nor the
+// network. Otherwise this may use the network (to resolve a tag or branch the lockfile does
+// not pin, and to fetch a source that is not in the store) and may take minutes.
+//
+// Prints its own status lines and warnings. Errors detected before anything is fetched or
+// built carry exit_usage; all others exit_failure.
+Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
+                                  const Compiler& compiler, const Tools& tools);
+
+// What the generated project needs: the fields of gen's DependencyLinks.
+struct LinkPlan {
+  struct Find {
+    std::string name;         // the CMake package name
+    bool module_mode = false; // MODULE instead of CONFIG
+  };
+  std::vector<Find> finds;              // dependencies first
+  std::vector<std::string> targets;     // the closure of [dependencies], dependents first
+  std::vector<std::string> dev_targets; // what [dev-dependencies] adds to that
+};
+LinkPlan link_plan(const Graph& graph);
+
+// What the hook is told for the project's own configure: every package of the graph.
+HookState hook_state(const Graph& graph);
+
+// The install prefixes of the graph's packages, in graph order.
+std::vector<std::filesystem::path> prefixes(const Graph& graph);
+
+// Folders of the graph's packages that hold .pc files, absolute, in graph order.
+std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
+
+// ---------------------------------------------------------------------------- add, remove, update
+
+struct AddRequest {
+  std::filesystem::path project_root;
+  std::string name;
+  bool dev = false;
+  // At most one of `git` and `url` is set. With neither, the package comes from the index.
+  std::string git;
+  std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`
+  std::string ref;
+  std::string url;
+  std::string sha256;   // only with `url`; empty = download the archive and compute it
+};
+
+struct Added {
+  std::string label; // "fmt 12.2.1"
+  std::string table; // "dependencies" | "dev-dependencies"
+};
+
+// Adds one entry to the manifest and pins it in the lockfile. Fetches and builds nothing.
+// Uses the network only to resolve a tag or branch, or to hash an archive.
+Result<Added> add_dependency(const AddRequest& request);
+
+struct Removed {
+  std::string name;
+  std::string table;
+};
+
+// Removes the named entries from the manifest and the lockfile. Nothing is changed when any
+// of the names is not a dependency.
+Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
+                                                 const std::vector<std::string>& names);
+
+struct Updated {
+  std::string name;
+  std::string before; // label before; empty when the lockfile had no such entry
+  std::string after;  // label now; empty when the entry was dropped from the lockfile
+};
+
+// Resolves the named dependencies again (all of them when `names` is empty) and rewrites the
+// lockfile. Returns only the entries that changed. Fetches and builds nothing.
+Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& project_root,
+                                                 const std::vector<std::string>& names);
+
+} // namespace mud

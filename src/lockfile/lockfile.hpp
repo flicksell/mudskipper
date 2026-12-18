@@ -1,0 +1,52 @@
+// mud.lock read and written. Rules: docs/contracts/lockfile.md.
+#pragma once
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "spec/spec.hpp"
+#include "util/result.hpp"
+
+namespace mud {
+
+struct LockedPackage {
+  std::string name;
+  std::string version; // set exactly when the package was resolved from the index
+  Pin source;
+
+  bool operator==(const LockedPackage&) const = default;
+};
+
+struct Lockfile {
+  int version = 1;
+  std::vector<LockedPackage> packages; // sorted by name, names unique
+
+  const LockedPackage* find(std::string_view name) const; // null when absent
+  // Adds the package, or replaces the one of the same name. Keeps the order.
+  void set(LockedPackage package);
+  // True when a package of that name was there.
+  bool erase(std::string_view name);
+
+  bool operator==(const Lockfile&) const = default;
+};
+
+inline constexpr int lockfile_version = 1; // the newest this mud reads and the one it writes
+
+// Errors carry exit_usage: a `version` newer than lockfile_version, an unknown key, a
+// duplicate name, a name or source string that does not parse. `file_name` is for messages.
+Result<Lockfile> parse_lockfile(std::string_view toml_text, std::string_view file_name);
+
+// The exact bytes of the file. The same Lockfile always gives the same bytes, and
+// parse_lockfile(serialize_lockfile(x)) gives x back.
+std::string serialize_lockfile(const Lockfile& lockfile);
+
+// Reads `<project_root>/mud.lock`. A missing file is an empty lockfile, not an error.
+Result<Lockfile> load_lockfile(const std::filesystem::path& project_root);
+
+// Writes `<project_root>/mud.lock` atomically, unless it already holds these bytes. A
+// lockfile without packages is no file: none is written, and one that exists is deleted.
+// Returns true when the file changed.
+Result<bool> save_lockfile(const std::filesystem::path& project_root, const Lockfile& lockfile);
+
+} // namespace mud

@@ -1,0 +1,184 @@
+// The per-user folder: where things live in it, the build key, an entry's metadata, and the
+// steps that make an entry appear whole or not at all. Rules: docs/contracts/store.md.
+//
+// This module starts no CMake process. The engine (deps) configures, builds and installs;
+// the functions here are what it calls before and after.
+#pragma once
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "spec/spec.hpp"
+#include "util/filelock.hpp"
+#include "util/result.hpp"
+
+namespace mud {
+
+// The first 16 characters of a build key, profile key or other SHA-256: what folder names use.
+inline std::string short_key(std::string_view key) { return std::string(key.substr(0, 16)); }
+
+// Where everything is, under one home folder. Callers pass home_dir(); tests pass a
+// temporary folder.
+struct Layout {
+  std::filesystem::path home;
+
+  std::filesystem::path src() const { return home / "src"; }
+  std::filesystem::path build() const { return home / "build"; }
+  std::filesystem::path store() const { return home / "store"; }
+  std::filesystem::path locks() const { return home / "locks"; }
+  std::filesystem::path resolved() const { return home / "resolved"; }
+  std::filesystem::path toolchains() const { return home / "toolchain"; }
+  std::filesystem::path hooks() const { return home / "hook"; }
+
+  // src/<name>-<source id>
+  std::filesystem::path source_dir(std::string_view name, const Pin& pin) const {
+    return src() / (std::string(name) + "-" + source_id(pin));
+  }
+  // store/<name>-<key16>: the install prefix of one built dependency.
+  std::filesystem::path entry_dir(std::string_view name, std::string_view key) const {
+    return store() / (std::string(name) + "-" + short_key(key));
+  }
+  // build/<name>-<key16>: the scratch build folder of that entry.
+  std::filesystem::path build_dir(std::string_view name, std::string_view key) const {
+    return build() / (std::string(name) + "-" + short_key(key));
+  }
+  // build/<name>-<key16>.hook: what the hook reads and writes for that entry's configure.
+  std::filesystem::path hook_dir(std::string_view name, std::string_view key) const {
+    return build() / (std::string(name) + "-" + short_key(key) + ".hook");
+  }
+  // build/<name>-<key16>.log: everything CMake and the build printed for that entry.
+  std::filesystem::path log_file(std::string_view name, std::string_view key) const {
+    return build() / (std::string(name) + "-" + short_key(key) + ".log");
+  }
+  // toolchain/<profile key16>.cmake: the toolchain file for dependencies built with a profile.
+  std::filesystem::path toolchain_file(std::string_view profile_key) const {
+    return toolchains() / (short_key(profile_key) + ".cmake");
+  }
+};
+
+// ---------------------------------------------------------------------------- build key
+
+// Bumped whenever a change to mud alters how dependencies are built. Part of every key.
+inline constexpr int mud_abi = 1;
+
+// Everything that can change what one build of one dependency produces.
+struct KeyInput {
+  std::string name;
+  std::string source;                                // source_identity(pin)
+  std::string subdir;
+  std::map<std::string, std::string> options;        // every option passed: defaults and settings
+  std::vector<std::string> find;                     // any order; sorted for the key
+  std::vector<std::string> module_only;              // the same
+  std::map<std::string, std::string> find_variables;
+  std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
+  std::string profile;                               // the full profile key
+  std::map<std::string, std::string> deps;           // package -> its full build key
+};
+
+// The key object as canonical JSON (sorted keys, no whitespace), and its SHA-256 in
+// lower-case hexadecimal. The exact object is in store.md, "Build key".
+std::string build_key_json(const KeyInput& input);
+std::string build_key(const KeyInput& input);
+
+// The same hash with `deps` left out: names what is known about a dependency before its own
+// dependencies are. The engine files a recorded resolution under it.
+std::string resolution_id(const KeyInput& input);
+
+// ---------------------------------------------------------------------------- metadata
+
+struct ExportedTarget {
+  std::string name;     // "PNG::PNG"
+  std::string type;     // CMake's TYPE property; for an alias, that of the target it names
+  std::string alias_of; // empty unless the target is an ALIAS
+
+  bool operator==(const ExportedTarget&) const = default;
+};
+
+// One CMake package an entry answers to.
+struct ExportedPackage {
+  std::string find;         // the name given to find_package
+  bool module_mode = false; // answered by a Find module that ships with CMake, not a config
+  std::string config_dir;   // folder of the config file, relative to the prefix; empty in module mode
+  std::vector<ExportedTarget> targets; // sorted by name
+
+  bool operator==(const ExportedPackage&) const = default;
+};
+
+struct BrokenConfig {
+  std::string find;
+  std::string error; // the first lines of what CMake said
+
+  bool operator==(const BrokenConfig&) const = default;
+};
+
+// A path outside mud's own folders that a build used and that is not a leak.
+struct PathNote {
+  std::string entry; // the cache entry that holds it
+  std::string path;
+
+  bool operator==(const PathNote&) const = default;
+};
+
+// `.mud-meta.json` at the root of an entry. The file's presence is what makes the entry exist.
+struct EntryMeta {
+  std::string name;
+  std::string version; // from the index; empty when unknown
+  std::string key;     // the full build key
+  std::string source;  // source_identity of what was built
+  std::map<std::string, std::string> deps; // direct dependencies: package -> full build key
+  std::vector<ExportedPackage> packages;   // sorted by `find`, config packages first
+  std::vector<BrokenConfig> broken_configs;
+  std::vector<std::string> default_targets; // by the rule alone; may be empty
+  std::vector<std::string> optional_not_found; // CMake package names it looked for and did not get
+  std::vector<std::string> vendored;        // FetchContent names it built from pinned sources
+  std::vector<PathNote> tools_used;         // programs its configure located on the machine
+  std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
+  std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
+
+  bool operator==(const EntryMeta&) const = default;
+};
+
+std::string meta_json(const EntryMeta& meta);
+Result<EntryMeta> parse_meta(std::string_view json_text);
+
+// ---------------------------------------------------------------------------- entries
+
+// The entry's metadata, or nullopt when the entry is not there or has no metadata file yet.
+// Takes no lock: a metadata file is written once, atomically, and never changed.
+Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_view name,
+                                            std::string_view key);
+
+// Takes the entry's lock, `locks/<name>-<key16>.lock`. `on_wait` as in lock_file.
+Result<FileLock> lock_entry(const Layout& layout, std::string_view name, std::string_view key,
+                            const std::function<void()>& on_wait = {});
+
+// Everything below is called with the entry's lock held.
+
+// Removes whatever earlier attempts left: an entry folder without metadata, the staging
+// folder, the build folder, the hook folder and the log. Leaves a complete entry alone.
+Result<void> reset_entry(const Layout& layout, std::string_view name, std::string_view key);
+
+// `store/<name>-<key16>.tmp-<pid>`: what DESTDIR is set to for the install step.
+std::filesystem::path stage_dir(const Layout& layout, std::string_view name,
+                                std::string_view key);
+
+// After the install step: moves `<stage>/<absolute path of the entry>` to the entry's place
+// and removes the staging folder. An error, with everything removed, when the install step
+// installed nothing, or installed a file outside the entry's prefix (the message names the
+// first such file as it would have been on the machine).
+Result<void> adopt_stage(const Layout& layout, std::string_view name, std::string_view key);
+
+// Writes the metadata file, atomically and last. From here on the entry exists.
+Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);
+
+// Removes the entry folder of a build that failed after adopt_stage.
+Result<void> discard_entry(const Layout& layout, std::string_view name, std::string_view key);
+
+// Removes staging folders left by processes that no longer run. Needs no lock.
+void sweep_stale(const Layout& layout);
+
+} // namespace mud
