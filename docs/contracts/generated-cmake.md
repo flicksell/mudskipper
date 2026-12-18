@@ -1,6 +1,6 @@
 # Generated CMake
 
-Status: Frozen for M1 (native mode). Wrapped mode is specified at the start of M2.
+Status: Implemented (M1, native mode). Wrapped mode is specified at the start of M2.
 
 `gen` turns a `Package`, and a description of what its dependencies export, into the text of these files. It is a pure function: same input, same bytes. It reads no files and runs no processes.
 
@@ -185,9 +185,9 @@ The golden tests, not this example, are the byte-exact reference. If the two dis
 
 ## Regeneration
 
-`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, and the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`). It is stored in `.mud/state.json`, together with the store prefixes the build used.
+`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`), and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used.
 
-- Hash unchanged, the build directory exists, and every one of those store prefixes still exists: skip dependencies and generation and go straight to the build.
+- Hash unchanged, the build directory exists, and every one of those store entries still has its `.mud-meta.json`: skip dependencies and generation and go straight to the build.
 - Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.
 
 The whole of this runs under the project lock.

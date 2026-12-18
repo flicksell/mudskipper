@@ -1,6 +1,6 @@
 # Dependency interception
 
-Status: Frozen for M1.
+Status: Implemented (M1).
 
 Designed from the spike in [`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md), which ran an earlier draft of this contract against 35 real libraries on one macOS machine. A rule the spike ran is stated as fact. A rule it did not run says **to be proven in milestone 1**, and the last section collects those.
 
@@ -29,16 +29,16 @@ A CMake file, `src/intercept/mud-hook.cmake`, embedded in `mud`. `mud` writes it
 
 Before each configure `mud` writes, into the folder named by `-DMUD_HOOK_DIR=<folder>`:
 
-- every package this configure may be answered from, dependencies first. For each: its CMake package names; for each name the folder of its config file, if it has a usable one, and whether the name is Module-only; the install prefix; `mud`'s source folder for it; the CMake package names of its closure, dependencies first; the normalised URLs that mean it; its `aliases`; its `find-variables`;
+- every package this configure may be answered from, dependencies first. For each: its CMake package names (when a `find` name differs from the package name only in case, the `find` spelling takes precedence, because CMake file names are case-sensitive on Linux); for each name the folder of its config file, if it has a usable one, and whether the name is Module-only; the install prefix; `mud`'s source folder for it; the CMake package names of its closure, dependencies first; the normalised URLs that mean it; its `aliases`; its `find-variables`;
 - the system allowlist and the tool allowlist.
 
 The hook is not told the root names. Which optional lookups to satisfy is decided by `mud` between configures.
 
-The files are written and read by the `intercept` module only. Their format is that module's decision; the types in `src/intercept/intercept.hpp` are the interface.
+The hook state file is rewritten only when its content changes, so CMake does not re-run an unchanged configure because of its timestamp; any request log left by an earlier configure in that folder is removed. The files are written and read by the `intercept` module only. Their format is that module's decision; the types in `src/intercept/intercept.hpp` are the interface.
 
 ### What the hook reports
 
-A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the declared URL (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; and the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup.
+A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the required components (those after `COMPONENTS` or `REQUIRED`); the declared URL (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; and the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup.
 
 ## Answering `find_package(<Name> ...)`
 
@@ -56,11 +56,11 @@ The first row that applies:
 1. loads the packages of the entry's closure, dependencies first, once per directory. Installed config files of static libraries often name targets of their dependencies without looking them up (`SDL3_image` names `SDL3::Headers`; freetype names `ZLIB::ZLIB`);
 2. sets the entry's `find-variables`;
 3. sets `<Name>_ROOT` to the entry's prefix and, when the entry has a usable config file for that name, `<Name>_DIR` to its folder. `<Name>_DIR` alone is not enough: a Find module that ships with CMake ignores it;
-4. repeats the lookup with the original arguments and `BYPASS_PROVIDER`. When the name is Module-only, `CONFIG` and `NO_MODULE` are removed from the arguments and `MODULE` is added.
+4. repeats the lookup with the original arguments (with `HINTS` and `PATHS` removed, and with `NO_CMAKE_ENVIRONMENT_PATH`, `NO_SYSTEM_ENVIRONMENT_PATH`, `NO_CMAKE_PACKAGE_REGISTRY`, `NO_CMAKE_SYSTEM_PATH` and `NO_CMAKE_SYSTEM_PACKAGE_REGISTRY` added on config-only searches) and `BYPASS_PROVIDER`. When the name is Module-only, `CONFIG` and `NO_MODULE` are removed from the arguments and `MODULE` is added.
 
-When that lookup does not find the package (a version or a component the store's copy does not satisfy), the hook answers "not found" as below. It never lets the built-in search go on to the machine. *To be proven in milestone 1: this path never fired in the spike.*
+When that lookup does not find the package (a version or a component the store's copy does not satisfy), the hook answers "not found" as below, setting `<Name>_NOT_FOUND_MESSAGE` to ``mud: the store's copy of <pkg> does not satisfy find_package(<Name> <args>)``, and logs `store-rejected`. It never lets the built-in search go on to the machine.
 
-**Not found.** The hook writes `<Name>Config.cmake` and `<Name>ConfigVersion.cmake` into `CMAKE_FIND_PACKAGE_REDIRECTS_DIR` and returns. The config file sets `<Name>_FOUND` to `FALSE` and `<Name>_NOT_FOUND_MESSAGE` to ``mud: package <Name> is not a dependency of this build``; the version file accepts any version. CMake looks in that folder first in every mode and stops there, so a `REQUIRED` lookup fails with that message and an optional one goes on without the package. When the call has `NAMES a b`, one pair of files is written per name (*to be proven in milestone 1: no library in the spike used `NAMES`*).
+**Not found.** The hook writes `<Name>Config.cmake` and `<Name>ConfigVersion.cmake` into `CMAKE_FIND_PACKAGE_REDIRECTS_DIR` and returns. The config file sets `<Name>_FOUND` to `FALSE` and `<Name>_NOT_FOUND_MESSAGE` to ``mud: package <Name> is not a dependency of this build`` (or the `store-rejected` message above); the version file accepts any version. CMake looks in that folder first in every mode and stops there, so a `REQUIRED` lookup fails with that message and an optional one goes on without the package. When the call has `NAMES a b`, one pair of files is written per name; when it has `CONFIGS`, files are written for those config file names.
 
 `CMAKE_DISABLE_FIND_PACKAGE_<Name>` must not be used. Set inside a provider it has no effect on the lookup in progress, which then finds the machine's copy.
 
@@ -173,7 +173,7 @@ Run by `mud`, outside CMake, for each package `D` it needs. `D`'s **dependency s
    | Optional, maps to a package that is a root name | Add it, so that `D` is built against it |
    | Optional, anything else | Leave it not found. Record the name in the entry's metadata |
    | Required, maps to nothing | Stop with an error that names the lookup and shows how to declare it or switch it off |
-4. If the configure failed, step 3 added nothing, and no required lookup either maps to nothing or was rejected by the store's copy: **promote** the last optional lookup that was refused and maps to a package. Add that package and print a warning that says this is a guess. (cpr looks curl up without `REQUIRED` and then stops with its own error.) If there is none to promote, the configure failure is the error.
+4. If the configure failed, step 3 added nothing, and no required lookup failed (`!found`): **promote** the last optional lookup that was refused, maps to a package, and does not form a cycle. Add that package and print a warning that says this is a guess. (cpr looks curl up without `REQUIRED` and then stops with its own error.) If there is none to promote, the configure failure is the error.
 5. If anything was added: make sure each added package is built (this loop, recursively), then go back to step 2.
 6. Otherwise the configure succeeded and the dependency set is final. Record the resolution. If the entry for the final key exists, use it; otherwise build, check and install `D` ([store.md](store.md), "Building an entry").
 
@@ -183,9 +183,9 @@ Each pass adds at least one package or ends, and there are finitely many package
 
 - **One pass per missing required dependency.** A required lookup stops the configure, so the next one is not seen until the first is built. In the spike: 29 configurations took 1 pass, 8 took 2, 2 took 3, 1 took 5.
 - **A pass is usually under a second, but not always.** Libraries with many feature checks take 10 to 40 seconds a pass (SDL3, curl, libsndfile). Every pass uses a fresh build folder, because the key changes with the dependency set and because a configure that reuses the cache of a failed one is not the configure a clean machine would run.
-- **Why optional lookups see only root names.** The root manifest is known before anything is built, so the result does not depend on the order in which packages build, and a library does not quietly pull in every optional extra it knows how to use. The cost: a package that is in the graph only because another package requires it is not offered to optional lookups. `mud` prints a warning that names the package to add to `[dependencies]` when that happens.
+- **Why optional lookups see only root names.** The root manifest is known before anything is built, so the result does not depend on the order in which packages build, and a library does not quietly pull in every optional extra it knows how to use. The cost: a package that is in the graph only because another package requires it is not offered to optional lookups. `mud` prints a warning that names both dependencies and the package to add to `[dependencies]` when that happens; this warning is decided once the whole graph is resolved, so it does not depend on resolution order.
 - **A package a transitive lookup maps to** takes its source and settings from the root manifest when the manifest names it, otherwise from the index.
-- **A required lookup the store's copy did not satisfy** (`store-rejected`) is an error that names the version or components asked for. `mud` holds one version of each package.
+- **A required lookup the store's copy did not satisfy** (`store-rejected`) is an error that names the version and required components asked for. `mud` holds one version of each package.
 - **After a substituted `FetchContent` request**, when target discovery finds no package or only broken ones, the error says that the library needs its "use the installed copy" option. cpr and cpp-lazy install differently when their dependency is not bundled.
 
 ### Recorded resolutions
@@ -209,7 +209,7 @@ When resolving `A` leads to `B` and `B` looks `A` up:
 
 Three checks on every dependency build. A leak fails the build of `D`; the message names what was picked up and where, and its help says to declare the package as a dependency or to switch the feature off with an option.
 
-**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders. *Platform*: the SDK on macOS; `/usr`, `/lib` and `/lib64` on Linux, without the ignored prefixes. Both lists come from [toolchain.md](toolchain.md).
+**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders. *Platform*: the SDK on macOS; `/usr`, `/lib`, `/lib32` and `/lib64` on Linux, without the ignored prefixes. Both lists come from [toolchain.md](toolchain.md).
 
 1. **Cache check**, after the final configure. For every entry of `CMakeCache.txt` of type `FILEPATH` or `PATH`, and every `;`-separated value of it that is an absolute path that exists:
 
@@ -238,7 +238,7 @@ After `D` is installed in its final place:
 2. Run one **probe**: a generated project, configured with the hook, that calls `find_package(<name> CONFIG QUIET)` for each. The hook reports the imported targets each lookup created, nested lookups taken out. For each target the probe records CMake's `TYPE`.
 3. ALIAS targets are not in `IMPORTED_TARGETS` and cannot be listed (`SDL3::SDL3` is one). The probe therefore tests, with `if(TARGET)`, the names `<X>::<X>` and `<X>` for every `<X>` among `D`'s package name, its `find` names and the names from step 1, each as written, in lower case and in upper case. An alias belongs to the package that owns the target it names.
 4. If the probe fails, each package is probed alone and the ones that stop with an error are recorded as broken. One broken config file does not hide the others (zlib built static-only installs one).
-5. `find` names of `D` that no config file answered are probed in Module mode (`find_package(<name> MODULE QUIET)`): those are served by a Find module that ships with CMake (`ZLIB`, `JPEG`).
+5. `D`'s own name and its `find` names that no config file answered are probed in Module mode (`find_package(<name> MODULE QUIET)`): those are served by a Find module that ships with CMake (`ZLIB`, `JPEG`). When a `find` name differs from the package name only in case, the `find` spelling takes precedence, because Find-module file names (`FindZLIB.cmake`) are case-sensitive on Linux.
 6. If any shared library is found under the prefix, `D` is rejected: dependencies are static. Shared libraries are files named `*.dylib`, `*.so`, `*.so.*` or `*.dll`, and folders named `*.framework`. The help says to set the library's own option that switches its shared build off. Five of 35 libraries in the spike ignore `BUILD_SHARED_LIBS`, and for four the conventional target then is the shared one. *To be proven in milestone 1: the spike listed these and did not refuse them.*
 7. If no package was found at all, `D` is rejected: it installs no CMake package. Generating targets from `.pc` files is not in milestone 1 (no library in the spike needed it; in the top 50 it affects brotli).
 8. The result goes into the entry's metadata.
@@ -254,7 +254,7 @@ Which of a package's exported targets are linked, in order:
 3. A target named `<X>::<X>`, else `<X>`, compared without regard to case, where `<X>` is the package name, else each of its `find` names in order. Not "any CMake package in the prefix": a prefix can hold several (protobuf installs `utf8_range`, Boost an umbrella), and the spike's two silently wrong picks came from that.
 4. Otherwise none.
 
-Rules 2 to 4 give the entry's *default targets*, stored in its metadata. Rule 1 is applied when the package is used, so changing `targets` rebuilds nothing.
+Rules 2 to 4 give the entry's *default targets* (`default_targets` in `inspect`), stored in its metadata. `inspect` also provides `select_targets` for rule 1 (returning the explicitly named targets after checking them against what the entry exports, or falling back to `default_targets` when `targets` is empty); rule 1 is applied when the package is used, so changing `targets` rebuilds nothing.
 
 A **root or dev dependency** that ends with no target is an error that lists its exported library targets (up to 20, then a count) and shows the `targets = [...]` line to add. Any other package with no target is linked through whatever depends on it.
 

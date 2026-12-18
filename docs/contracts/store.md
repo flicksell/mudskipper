@@ -1,6 +1,6 @@
 # Store: the per-user folder
 
-Status: Frozen for M1 (macOS and Linux). The Windows parts are noted here and settled in M2.
+Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and settled in M2.
 
 ## Location
 
@@ -52,6 +52,7 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
 Rules that follow:
 
+- Fetch and resolve errors name the dependency in back-ticks and include the URL ([cli.md](cli.md), "Dependency errors").
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
 - **Submodules are not supported in milestone 1.** A library that needs them is added by a release archive (`url`) that already contains them. When a configure or build of a package fails and its source has a `.gitmodules` file, the error's help says so.
@@ -65,7 +66,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 
 | Lock | Held |
 |---|---|
-| `<project>/.mud/lock` | For the whole of `build`, `test`, `clean`, `add`, `remove` and `update`, and for the build half of `run` (released before the program starts) |
+| `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
@@ -116,12 +117,12 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 5. Build (`cmake --build`).
 6. Header check.
 7. Install into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>` and `cmake --install <build folder>`, with no `--prefix`. The files land in `<staging folder>/<absolute final path>`, and every install script sees the final prefix.
-8. Move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. It is an error when nothing was installed (the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (the message names it).
-9. Installed-files check, target discovery, shared-library check ([interception.md](interception.md)).
+8. Move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``).
+9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
 10. Write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
 11. Release the lock. Delete the build folder, the hook folder and the log.
 
-When any step fails: the entry folder, if step 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released; the error names the log file.
+When any step fails: the entry folder, if step 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
 
 Why it is done this way:
 

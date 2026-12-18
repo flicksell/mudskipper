@@ -1,6 +1,6 @@
 # Lockfile: `mud.lock`
 
-Status: Frozen for M1.
+Status: Implemented (M1).
 
 The lockfile records exactly which source each package was resolved to. It is committed. It holds nothing that depends on the compiler, the options or the operating system, so one lockfile serves every machine.
 
