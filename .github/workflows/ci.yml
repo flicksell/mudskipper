@@ -56,11 +56,13 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 
-      - name: Build
+      - id: build
+        name: Build
         run: cmake --build build
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure -R '^unit$'
 
       - name: End-to-end tests
+        if: (success() || failure()) && steps.build.outcome == 'success'
         run: python3 tests/e2e/run.py --mud build/mud --jobs 0

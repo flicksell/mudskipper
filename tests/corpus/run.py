@@ -108,6 +108,28 @@ ERROR_HINT_PATTERNS = (
     re.compile(r":\d+:\d+:\s*error:", re.IGNORECASE),
 )
 
+TRANSIENT_NETWORK_PATTERNS = (
+    re.compile(r"Failed to connect to", re.IGNORECASE),
+    re.compile(r"Couldn't connect to server", re.IGNORECASE),
+    re.compile(r"Connection reset by peer", re.IGNORECASE),
+    re.compile(r"Connection timed out", re.IGNORECASE),
+    re.compile(r"Operation timed out", re.IGNORECASE),
+    re.compile(r"Could not resolve host", re.IGNORECASE),
+    re.compile(r"Recv failure", re.IGNORECASE),
+    re.compile(r"TLS connect error", re.IGNORECASE),
+    re.compile(r"Empty reply from server", re.IGNORECASE),
+    re.compile(r"HTTP/2 stream", re.IGNORECASE),
+    re.compile(r"curl:\s*\((?:6|7|28|35|52|56)\)", re.IGNORECASE),
+    re.compile(r"The requested URL returned error:\s*50[0234]", re.IGNORECASE),
+)
+
+NETWORK_RETRY_DELAYS = (2.0, 5.0, 10.0)
+
+
+def is_transient_network_error(stderr: str, stdout: str) -> bool:
+    combined = strip_ansi(stderr) + "\n" + strip_ansi(stdout)
+    return any(pat.search(combined) for pat in TRANSIENT_NETWORK_PATTERNS)
+
 
 class RunnerError(Exception):
     """Fatal runner configuration or setup failure (exit code 1)."""
@@ -1195,10 +1217,31 @@ def main(argv: list[str] | None = None) -> int:
                 ("build", build_cmd),
                 ("run", run_cmd),
             ):
-                rc, out, err, elapsed, _timed_out = run_step(
-                    cmd, proj_dir, mud_env, args.timeout
-                )
-                stage_seconds[stage_name] = round(elapsed, 3)
+                stage_elapsed = 0.0
+                attempt = 0
+                while True:
+                    rc, out, err, elapsed, timed_out = run_step(
+                        cmd, proj_dir, mud_env, args.timeout
+                    )
+                    stage_elapsed += elapsed
+                    if (
+                        rc != 0
+                        and not timed_out
+                        and stage_name in ("add", "build")
+                        and attempt < len(NETWORK_RETRY_DELAYS)
+                        and is_transient_network_error(err, out)
+                    ):
+                        delay = NETWORK_RETRY_DELAYS[attempt]
+                        attempt += 1
+                        sys.stderr.write(
+                            f"[{rank:02d}] {name} ({stage_name}): transient network error, "
+                            f"retrying in {delay:.0f}s ({attempt}/{len(NETWORK_RETRY_DELAYS)})...\n"
+                        )
+                        time.sleep(delay)
+                        continue
+                    break
+
+                stage_seconds[stage_name] = round(stage_elapsed, 3)
                 if err:
                     all_stderr.append(err)
                 if stage_name == "run":
