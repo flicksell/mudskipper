@@ -1,0 +1,467 @@
+#include "doctest/doctest.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <poll.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "../util/test_support.hpp"
+#include "store/store.hpp"
+#include "util/hash.hpp"
+
+namespace fs = std::filesystem;
+using mud::EntryMeta;
+using mud::KeyInput;
+using mud::Layout;
+
+namespace {
+
+const std::string zlib_key(64, 'a');
+
+KeyInput libpng_input() {
+  KeyInput input;
+  input.name = "libpng";
+  input.source = "git+https://github.com/pnggroup/libpng#<commit>";
+  input.options = {{"BUILD_SHARED_LIBS", "OFF"}, {"BUILD_TESTING", "OFF"}, {"PNG_SHARED", "OFF"}};
+  input.find = {"PNG"};
+  input.profile = "<profile key>";
+  input.deps = {{"zlib", "<zlib's build key>"}};
+  return input;
+}
+
+EntryMeta libpng_meta(const std::string& key) {
+  EntryMeta meta;
+  meta.name = "libpng";
+  meta.version = "1.6.59";
+  meta.key = key;
+  meta.source = "git+https://github.com/pnggroup/libpng#0123";
+  meta.deps = {{"zlib", zlib_key}};
+  meta.packages = {{"PNG",
+                    false,
+                    "lib/cmake/PNG",
+                    {{"PNG::PNG", "STATIC_LIBRARY", ""},
+                     {"PNG::png_static", "STATIC_LIBRARY", ""}}},
+                   {"ZLIB", true, "", {{"ZLIB::ZLIB", "STATIC_LIBRARY", "PNG::png_static"}}}};
+  meta.broken_configs = {{"Broken", "CMake Error at x.cmake:1"}};
+  meta.default_targets = {"PNG::PNG"};
+  meta.optional_not_found = {"BZip2"};
+  meta.vendored = {"fmt"};
+  meta.tools_used = {{"AWK", "/usr/bin/awk"}};
+  meta.system_paths = {{"ZLIB_LIBRARY", "/usr/lib/libz.so"}};
+  meta.pkgconfig_dirs = {"lib/pkgconfig"};
+  return meta;
+}
+
+// Runs the install step as CMake would with DESTDIR: puts `relative` under the final prefix
+// inside the staging folder.
+void install(const Layout& layout, const std::string& name, const std::string& key,
+             const std::string& relative, const std::string& content = "x") {
+  const fs::path stage = mud::stage_dir(layout, name, key);
+  test::put(stage / layout.entry_dir(name, key).relative_path() / relative, content);
+}
+
+// A test that waits for a lock hangs when locking is broken; this ends the binary instead.
+struct Watchdog {
+  Watchdog() { alarm(120); }
+  ~Watchdog() { alarm(0); }
+  Watchdog(const Watchdog&) = delete;
+  Watchdog& operator=(const Watchdog&) = delete;
+};
+
+struct Pipe {
+  int ends[2] = {-1, -1};
+  Pipe() { REQUIRE(pipe(ends) == 0); }
+  ~Pipe() {
+    close(ends[0]);
+    close(ends[1]);
+  }
+  Pipe(const Pipe&) = delete;
+  Pipe& operator=(const Pipe&) = delete;
+
+  void send(char byte) const { (void)!write(ends[1], &byte, 1); }
+  char receive() const {
+    pollfd waiting = {ends[0], POLLIN, 0};
+    char byte = 0;
+    if (poll(&waiting, 1, 60000) != 1 || read(ends[0], &byte, 1) != 1) {
+      return 0;
+    }
+    return byte;
+  }
+};
+
+// Forks; the child runs `body` and leaves with _exit, never returning into the test framework.
+pid_t spawn(const std::function<void()>& body) {
+  std::fflush(nullptr);
+  const pid_t pid = fork();
+  if (pid == 0) {
+    body();
+    _exit(0);
+  }
+  return pid;
+}
+
+bool reap(pid_t pid) {
+  int status = -1;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------- layout
+
+TEST_CASE("layout paths") {
+  const Layout layout{"/h"};
+  const std::string key = "0123456789abcdef" + std::string(48, 'f');
+  CHECK(mud::short_key(key) == "0123456789abcdef");
+  CHECK(layout.entry_dir("zlib", key) == fs::path("/h/store/zlib-0123456789abcdef"));
+  CHECK(layout.build_dir("zlib", key) == fs::path("/h/build/zlib-0123456789abcdef"));
+  CHECK(layout.hook_dir("zlib", key) == fs::path("/h/build/zlib-0123456789abcdef.hook"));
+  CHECK(layout.log_file("zlib", key) == fs::path("/h/build/zlib-0123456789abcdef.log"));
+  CHECK(layout.toolchain_file(key) == fs::path("/h/toolchain/0123456789abcdef.cmake"));
+  CHECK(mud::stage_dir(layout, "zlib", key) ==
+        fs::path("/h/store/zlib-0123456789abcdef.tmp-" + std::to_string(getpid())));
+}
+
+// ---------------------------------------------------------------------------- build key
+
+TEST_CASE("the build key of the contract's example") {
+  const KeyInput input = libpng_input();
+  CHECK(mud::build_key_json(input) ==
+        R"({"deps":{"zlib":"<zlib's build key>"},"find":["PNG"],"find_variables":{},)"
+        R"("module_only":[],"mud_abi":1,"name":"libpng","options":{"BUILD_SHARED_LIBS":"OFF",)"
+        R"("BUILD_TESTING":"OFF","PNG_SHARED":"OFF"},"profile":"<profile key>",)"
+        R"("source":"git+https://github.com/pnggroup/libpng#<commit>","subdir":"","vendor":{}})");
+  CHECK(mud::build_key(input) == mud::sha256_hex(mud::build_key_json(input)));
+  CHECK(mud::build_key(input).size() == 64);
+}
+
+TEST_CASE("the build key is stable and ignores the order of find and module_only") {
+  KeyInput a = libpng_input();
+  a.find = {"PNG", "libpng"};
+  a.module_only = {"PNG", "ZLIB"};
+  KeyInput b = a;
+  b.find = {"libpng", "PNG"};
+  b.module_only = {"ZLIB", "PNG"};
+  CHECK(mud::build_key(a) == mud::build_key(b));
+  CHECK(mud::build_key(a) == mud::build_key(a));
+  CHECK(mud::resolution_id(a) == mud::resolution_id(b));
+}
+
+TEST_CASE("every input changes the build key; only deps leave the resolution id alone") {
+  const KeyInput base = libpng_input();
+  const std::string key = mud::build_key(base);
+  const std::string id = mud::resolution_id(base);
+  CHECK(id != key);
+
+  const std::map<std::string, std::function<void(KeyInput&)>> changes = {
+      {"name", [](KeyInput& in) { in.name = "png"; }},
+      {"source", [](KeyInput& in) { in.source += "1"; }},
+      {"subdir", [](KeyInput& in) { in.subdir = "cmake"; }},
+      {"option value", [](KeyInput& in) { in.options["PNG_SHARED"] = "ON"; }},
+      {"option added", [](KeyInput& in) { in.options["PNG_TESTS"] = "OFF"; }},
+      {"find", [](KeyInput& in) { in.find.push_back("libpng"); }},
+      {"module_only", [](KeyInput& in) { in.module_only.push_back("PNG"); }},
+      {"find_variables", [](KeyInput& in) { in.find_variables["ZLIB_ROOT"] = "/x"; }},
+      {"vendor", [](KeyInput& in) { in.vendor["fmt"] = "git+u#c"; }},
+      {"profile", [](KeyInput& in) { in.profile = "other"; }},
+  };
+  for (const auto& [what, change] : changes) {
+    CAPTURE(what);
+    KeyInput changed = base;
+    change(changed);
+    CHECK(mud::build_key(changed) != key);
+    CHECK(mud::resolution_id(changed) != id);
+  }
+
+  KeyInput deps = base;
+  deps.deps["zlib"] = "another key";
+  CHECK(mud::build_key(deps) != key);
+  CHECK(mud::resolution_id(deps) == id);
+  deps.deps.clear();
+  CHECK(mud::resolution_id(deps) == id);
+}
+
+// ---------------------------------------------------------------------------- metadata
+
+TEST_CASE("metadata round trip") {
+  const EntryMeta meta = libpng_meta(std::string(64, 'b'));
+  const std::string text = mud::meta_json(meta);
+  CHECK(text.find(R"("mode": "module")") != std::string::npos);
+  CHECK(text.find(R"("alias_of": "PNG::png_static")") != std::string::npos);
+  CHECK(text.find("alias_of") == text.rfind("alias_of")); // only where set
+  const auto parsed = mud::parse_meta(text);
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+
+  const EntryMeta empty;
+  const auto parsed_empty = mud::parse_meta(mud::meta_json(empty));
+  REQUIRE(parsed_empty.has_value());
+  CHECK(*parsed_empty == empty);
+}
+
+TEST_CASE("the contract's metadata example parses") {
+  const auto meta = mud::parse_meta(R"({
+    "name": "libpng", "version": "1.6.59", "key": "k", "source": "s",
+    "deps": { "zlib": "z" },
+    "packages": [ { "find": "PNG", "mode": "config", "config_dir": "lib/cmake/PNG",
+      "targets": [ { "name": "PNG::PNG", "type": "STATIC_LIBRARY" } ] } ],
+    "broken_configs": [], "default_targets": ["PNG::PNG"], "optional_not_found": ["BZip2"],
+    "vendored": [], "tools_used": [{ "entry": "AWK", "path": "/usr/bin/awk" }],
+    "system_paths": [], "pkgconfig_dirs": ["lib/pkgconfig"] })");
+  REQUIRE(meta.has_value());
+  CHECK(meta->deps.at("zlib") == "z");
+  REQUIRE(meta->packages.size() == 1);
+  CHECK_FALSE(meta->packages[0].module_mode);
+  CHECK(meta->packages[0].targets[0].alias_of.empty());
+  CHECK(meta->tools_used[0].path == "/usr/bin/awk");
+}
+
+TEST_CASE("invalid metadata is an error") {
+  std::string valid = mud::meta_json(libpng_meta("k"));
+  const auto replaced = [&](const std::string& from, const std::string& to) {
+    std::string text = valid;
+    text.replace(text.find(from), from.size(), to);
+    return text;
+  };
+  for (const std::string& text :
+       {std::string("not json"), std::string("[]"), replaced(R"("name": "libpng",)", ""),
+        replaced(R"("mode": "config")", R"("mode": "other")"),
+        replaced(R"("vendored": [)", R"("vendored": [1,)"),
+        replaced(R"("deps": {)", R"("deps": 3, "x": {)")}) {
+    CAPTURE(text);
+    const auto meta = mud::parse_meta(text);
+    REQUIRE_FALSE(meta.has_value());
+    CHECK(meta.error().message.starts_with("invalid entry metadata: "));
+  }
+}
+
+// ---------------------------------------------------------------------------- entries
+
+TEST_CASE("an entry appears only when committed, then is read back") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const std::string key = mud::build_key(libpng_input());
+  const fs::path entry = layout.entry_dir("libpng", key);
+
+  auto lock = mud::lock_entry(layout, "libpng", key);
+  REQUIRE(lock.has_value());
+  CHECK(fs::exists(layout.locks() / ("libpng-" + mud::short_key(key) + ".lock")));
+  REQUIRE(mud::reset_entry(layout, "libpng", key).has_value());
+
+  install(layout, "libpng", key, "include/png.h", "header");
+  install(layout, "libpng", key, "lib/libpng.a");
+  REQUIRE(mud::adopt_stage(layout, "libpng", key).has_value());
+  CHECK(test::get(entry / "include/png.h") == "header");
+  CHECK_FALSE(fs::exists(mud::stage_dir(layout, "libpng", key)));
+  CHECK(test::names_in(layout.store()) == std::vector<std::string>{entry.filename().string()});
+
+  // Installed but not committed: not an entry yet.
+  auto before = mud::read_entry(layout, "libpng", key);
+  REQUIRE(before.has_value());
+  CHECK_FALSE(before->has_value());
+
+  const EntryMeta meta = libpng_meta(key);
+  REQUIRE(mud::commit_entry(layout, meta).has_value());
+  auto after = mud::read_entry(layout, "libpng", key);
+  REQUIRE(after.has_value());
+  REQUIRE(after->has_value());
+  CHECK(**after == meta);
+  CHECK(test::names_in(entry) == std::vector<std::string>{".mud-meta.json", "include", "lib"});
+
+  // Written once: a second commit is refused, and reset and discard leave it alone.
+  CHECK_FALSE(mud::commit_entry(layout, meta).has_value());
+  REQUIRE(mud::reset_entry(layout, "libpng", key).has_value());
+  REQUIRE(mud::discard_entry(layout, "libpng", key).has_value());
+  CHECK(fs::exists(entry / "lib/libpng.a"));
+  CHECK(mud::read_entry(layout, "libpng", key)->has_value());
+}
+
+TEST_CASE("an entry that is not there, and errors reading one") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, 'c');
+  auto missing = mud::read_entry(layout, "zlib", key);
+  REQUIRE(missing.has_value());
+  CHECK_FALSE(missing->has_value());
+
+  const fs::path meta_file = layout.entry_dir("zlib", key) / ".mud-meta.json";
+  test::put(meta_file, "{");
+  auto corrupt = mud::read_entry(layout, "zlib", key);
+  REQUIRE_FALSE(corrupt.has_value());
+  CHECK(corrupt.error().message.find(meta_file.string()) != std::string::npos);
+
+  // Same 16 characters, different key.
+  EntryMeta other;
+  other.name = "zlib";
+  other.key = std::string(16, 'c') + std::string(48, 'd');
+  test::put(meta_file, mud::meta_json(other));
+  CHECK_FALSE(mud::read_entry(layout, "zlib", key).has_value());
+}
+
+TEST_CASE("committing without an entry folder is an error") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  CHECK_FALSE(mud::commit_entry(layout, libpng_meta(std::string(64, 'e'))).has_value());
+}
+
+TEST_CASE("adopt_stage refuses an empty install and files outside the prefix") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const std::string key(64, '1');
+  const fs::path stage = mud::stage_dir(layout, "zlib", key);
+
+  SUBCASE("no staging folder") {
+    const auto adopted = mud::adopt_stage(layout, "zlib", key);
+    REQUIRE_FALSE(adopted.has_value());
+    CHECK(adopted.error().message == "installing zlib installed nothing");
+  }
+  SUBCASE("only empty folders") {
+    fs::create_directories(stage / layout.entry_dir("zlib", key).relative_path() / "lib");
+    const auto adopted = mud::adopt_stage(layout, "zlib", key);
+    REQUIRE_FALSE(adopted.has_value());
+    CHECK(adopted.error().message == "installing zlib installed nothing");
+  }
+  SUBCASE("a file outside the prefix") {
+    install(layout, "zlib", key, "lib/libz.a");
+    test::put(stage / "etc/zlib.conf", "");
+    const auto adopted = mud::adopt_stage(layout, "zlib", key);
+    REQUIRE_FALSE(adopted.has_value());
+    CHECK(adopted.error().message.find("wrote /etc/zlib.conf, outside its prefix") !=
+          std::string::npos);
+  }
+  CHECK_FALSE(fs::exists(stage));
+  CHECK_FALSE(fs::exists(layout.entry_dir("zlib", key)));
+}
+
+TEST_CASE("reset_entry removes what an earlier attempt left") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, '2');
+  const std::string other_key(64, '3');
+  test::put(layout.entry_dir("zlib", key) / "lib/libz.a", "half");
+  test::put(layout.store() / ("zlib-" + mud::short_key(key) + ".tmp-999999") / "f", "");
+  test::put(mud::stage_dir(layout, "zlib", key) / "f", "");
+  test::put(layout.build_dir("zlib", key) / "CMakeCache.txt", "");
+  test::put(layout.hook_dir("zlib", key) / "input.cmake", "");
+  test::put(layout.log_file("zlib", key), "log");
+  test::put(layout.entry_dir("zlib", other_key) / "lib/libz.a", "other build");
+  test::put(layout.build_dir("zlib", other_key) / "CMakeCache.txt", "");
+
+  REQUIRE(mud::reset_entry(layout, "zlib", key).has_value());
+  CHECK(test::names_in(layout.store()) ==
+        std::vector<std::string>{layout.entry_dir("zlib", other_key).filename().string()});
+  CHECK(test::names_in(layout.build()) ==
+        std::vector<std::string>{layout.build_dir("zlib", other_key).filename().string()});
+
+  // On an empty home it does nothing.
+  test::TempDir empty;
+  CHECK(mud::reset_entry(Layout{empty.path}, "zlib", key).has_value());
+}
+
+TEST_CASE("discard_entry removes an unfinished entry") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, '4');
+  test::put(layout.entry_dir("zlib", key) / "lib/libz.a", "");
+  REQUIRE(mud::discard_entry(layout, "zlib", key).has_value());
+  CHECK_FALSE(fs::exists(layout.entry_dir("zlib", key)));
+  CHECK(mud::discard_entry(layout, "zlib", key).has_value()); // nothing there: no error
+}
+
+TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, '5');
+
+  // A process that staged an install and a source fetch, then crashed.
+  const pid_t crashed = spawn([&] {
+    install(layout, "zlib", key, "lib/libz.a");
+    test::put(layout.src() / ("zlib-0123456789abcdef.tmp-" + std::to_string(getpid())) / "f", "");
+    _exit(9);
+  });
+  CHECK_FALSE(reap(crashed));
+  const std::string dead = std::to_string(crashed);
+
+  install(layout, "zlib", key, "lib/libz.a"); // this process: running
+  const std::string running_parent = "zlib-" + mud::short_key(key) + ".tmp-" +
+                                     std::to_string(getppid()); // another running process
+  fs::create_directories(layout.store() / running_parent);
+  fs::create_directories(layout.store() / "zlib-0123456789abcdef.tmp-notapid");
+  test::put(layout.entry_dir("zlib", key) / "lib/libz.a", "");
+
+  mud::sweep_stale(layout);
+  std::vector<std::string> kept = {layout.entry_dir("zlib", key).filename().string(),
+                                   "zlib-0123456789abcdef.tmp-notapid",
+                                   mud::stage_dir(layout, "zlib", key).filename().string(),
+                                   running_parent};
+  std::sort(kept.begin(), kept.end());
+  CHECK(test::names_in(layout.store()) == kept);
+  CHECK(test::names_in(layout.src()).empty());
+
+  mud::sweep_stale(Layout{temp.path / "missing"}); // nothing to sweep: no effect
+}
+
+TEST_CASE("two processes that need one entry build it once") {
+  Watchdog watchdog;
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key = mud::build_key(libpng_input());
+  const fs::path builds = temp.path / "builds";
+  Pipe to_test;
+  Pipe to_first;
+
+  // What the engine does for one entry: lock, use it if it is there, else build and commit.
+  const auto obtain = [&](const std::function<void()>& on_wait,
+                          const std::function<void()>& before_build) -> char {
+    auto lock = mud::lock_entry(layout, "libpng", key, on_wait);
+    if (!lock) {
+      return '!';
+    }
+    if (auto found = mud::read_entry(layout, "libpng", key); found && found->has_value()) {
+      return 'f';
+    }
+    before_build();
+    test::put(builds / std::to_string(getpid()), "");
+    const bool built = mud::reset_entry(layout, "libpng", key) &&
+                       (install(layout, "libpng", key, "lib/libpng.a"), true) &&
+                       mud::adopt_stage(layout, "libpng", key) &&
+                       mud::commit_entry(layout, libpng_meta(key));
+    return built ? 'b' : '!';
+  };
+
+  const pid_t first = spawn([&] {
+    to_test.send(obtain({}, [&] {
+      to_test.send('l'); // holds the lock and is about to build
+      to_first.receive();
+    }));
+  });
+  REQUIRE(to_test.receive() == 'l');
+
+  const pid_t second = spawn([&] {
+    to_test.send(obtain([&] { to_test.send('w'); }, [] {}));
+  });
+  CHECK(to_test.receive() == 'w'); // the second waits for the first
+
+  to_first.send('g');
+  CHECK(to_test.receive() == 'b'); // the first built it
+  CHECK(to_test.receive() == 'f'); // the second found it
+  CHECK(reap(first));
+  CHECK(reap(second));
+  CHECK(test::names_in(builds).size() == 1);
+  auto entry = mud::read_entry(layout, "libpng", key);
+  REQUIRE(entry.has_value());
+  CHECK(entry->has_value());
+}
