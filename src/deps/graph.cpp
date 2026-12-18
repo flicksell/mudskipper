@@ -220,6 +220,38 @@ KnownPackage known_package(const ResolvedPackage& package,
   return known;
 }
 
+std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage*>& packages,
+                                         const std::map<std::string, const ResolvedPackage*>& all) {
+  std::map<std::string, std::vector<std::string>> edges;
+  for (const auto& [name, package] : all) {
+    edges[name] = package->deps;
+  }
+  // Who owns each name: the package it is the name of, or in whose `find` it is. The name map
+  // admits no two owners.
+  std::map<std::string, std::string> owner;
+  for (const ResolvedPackage* package : packages) {
+    owner.emplace(lower(package->name), package->name);
+    for (const std::string& find : package->settings.find) {
+      owner.emplace(lower(find), package->name);
+    }
+  }
+  std::vector<KnownPackage> known;
+  for (const ResolvedPackage* package : packages) {
+    std::vector<const ResolvedPackage*> closure;
+    for (const std::string& name : build_order(edges, package->deps)) {
+      closure.push_back(all.at(name));
+    }
+    KnownPackage entry = known_package(*package, closure, package->urls);
+    // A second config file a package installs does not take the name from its owner.
+    std::erase_if(entry.names, [&](const KnownName& name) {
+      const auto it = owner.find(lower(name.find));
+      return it != owner.end() && it->second != package->name;
+    });
+    known.push_back(std::move(entry));
+  }
+  return known;
+}
+
 } // namespace deps
 
 LinkPlan link_plan(const Graph& graph) {

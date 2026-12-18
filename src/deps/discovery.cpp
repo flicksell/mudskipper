@@ -133,6 +133,10 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     if (request.required && !request.found) {
       required_failed = true;
     }
+    if (request.answer == Request::Answer::system && request.required && !request.found &&
+        !decision.missing_system) {
+      decision.missing_system = request.name;
+    }
     if (answered(request.answer)) {
       record.decision = "answered";
       decision.record.push_back(std::move(record));
@@ -244,6 +248,22 @@ not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& l
 
 bool resolution_valid(const Resolution& resolution, const NameMap& map,
                       const std::set<std::string>& roots) {
+  // Packages of the set that a required lookup or a promotion accounts for: those are in it
+  // whatever the root names are.
+  std::set<std::string> needed;
+  for (const RecordedLookup& lookup : resolution.lookups) {
+    if (lookup.package && (lookup.required || lookup.decision == "promoted")) {
+      needed.insert(*lookup.package);
+    }
+  }
+  for (const RecordedLookup& lookup : resolution.lookups) {
+    if (!lookup.required && lookup.answer == Request::Answer::store && lookup.package &&
+        !roots.contains(*lookup.package) && !needed.contains(*lookup.package) &&
+        std::find(resolution.deps.begin(), resolution.deps.end(), *lookup.package) !=
+            resolution.deps.end()) {
+      return false; // offered to an optional lookup only because it was a root name then
+    }
+  }
   for (const RecordedLookup& lookup : resolution.lookups) {
     if (lookup.answer == Request::Answer::system || lookup.answer == Request::Answer::tool) {
       continue;
@@ -264,6 +284,85 @@ bool resolution_valid(const Resolution& resolution, const NameMap& map,
     }
   }
   return true;
+}
+
+namespace {
+
+// Linux distribution families, as /etc/os-release names them in ID or ID_LIKE.
+enum class Family { other, debian, fedora, arch };
+
+Family linux_family(std::string_view os_release) {
+  while (!os_release.empty()) {
+    std::string_view line = os_release.substr(0, os_release.find('\n'));
+    os_release.remove_prefix(std::min(line.size() + 1, os_release.size()));
+    if (!line.starts_with("ID=") && !line.starts_with("ID_LIKE=")) {
+      continue;
+    }
+    line.remove_prefix(line.find('=') + 1);
+    while (!line.empty()) {
+      const std::size_t begin = line.find_first_not_of(" \"'\r");
+      if (begin == std::string_view::npos) {
+        break;
+      }
+      line.remove_prefix(begin);
+      const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
+      line.remove_prefix(word.size());
+      if (word == "debian" || word == "ubuntu") {
+        return Family::debian;
+      }
+      if (word == "fedora" || word == "rhel") {
+        return Family::fedora;
+      }
+      if (word == "arch") {
+        return Family::arch;
+      }
+    }
+  }
+  return Family::other;
+}
+
+struct SystemPackage {
+  std::string_view cmake_name;
+  std::string_view debian; // apt
+  std::string_view fedora; // dnf
+  std::string_view arch;   // pacman
+};
+
+// The development package that provides each Linux system-allowlist name.
+constexpr SystemPackage system_packages[] = {
+    {"X11", "libx11-dev", "libX11-devel", "libx11"},
+    {"Wayland", "libwayland-dev", "wayland-devel", "wayland"},
+    {"ALSA", "libasound2-dev", "alsa-lib-devel", "alsa-lib"},
+    {"PulseAudio", "libpulse-dev", "pulseaudio-libs-devel", "libpulse"},
+    {"PipeWire", "libpipewire-0.3-dev", "pipewire-devel", "libpipewire"},
+    {"EGL", "libegl-dev", "libglvnd-devel", "libglvnd"},
+    {"GLX", "libglx-dev", "libglvnd-devel", "libglvnd"},
+    {"udev", "libudev-dev", "systemd-devel", "systemd-libs"},
+    {"DBus1", "libdbus-1-dev", "dbus-devel", "dbus"},
+    {"xkbcommon", "libxkbcommon-dev", "libxkbcommon-devel", "libxkbcommon"},
+    {"OpenGL", "libgl-dev", "mesa-libGL-devel", "mesa"},
+};
+
+} // namespace
+
+std::string system_install_help(std::string_view cmake_name, std::string_view os_release) {
+  const Family family = linux_family(os_release);
+  for (const SystemPackage& package : system_packages) {
+    if (package.cmake_name != cmake_name) {
+      continue;
+    }
+    switch (family) {
+    case Family::debian: return "sudo apt install " + std::string(package.debian);
+    case Family::fedora: return "sudo dnf install " + std::string(package.fedora);
+    case Family::arch: return "sudo pacman -S " + std::string(package.arch);
+    case Family::other: break;
+    }
+    return "install " + std::string(package.debian) + " (Debian, Ubuntu), " +
+           std::string(package.fedora) + " (Fedora) or " + std::string(package.arch) +
+           " (Arch) with your distribution's package manager";
+  }
+  return "install the development package that provides " + ticked(cmake_name) +
+         " with your system's package manager, or switch the feature off with `options`";
 }
 
 std::string resolutions_json(const std::vector<Resolution>& resolutions) {

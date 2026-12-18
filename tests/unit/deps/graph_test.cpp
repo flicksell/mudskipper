@@ -172,3 +172,33 @@ TEST_CASE("hook: a find name that differs from the package name only in case is 
   CHECK(names[0].find == "ZLIB"); // CMake's FindZLIB.cmake: the spelling matters on Linux
   CHECK(names[0].module_only);
 }
+
+TEST_CASE("hook: a second config file does not take a name from the package that owns it") {
+  mud::ResolvedPackage pkga =
+      resolved("pkga", {}, {exported("PkgA", {"PkgA::a"}), exported("Secondary", {"S::s"})},
+               {"PkgA::a"});
+  pkga.settings.find = {"PkgA"};
+  mud::ResolvedPackage secondary =
+      resolved("secondary", {}, {exported("Secondary", {"Secondary::Secondary"})},
+               {"Secondary::Secondary"});
+  secondary.settings.find = {"Secondary"};
+  const std::map<std::string, const mud::ResolvedPackage*> all{{"pkga", &pkga},
+                                                               {"secondary", &secondary}};
+  const auto names = [](const mud::KnownPackage& known) {
+    std::vector<std::string> out;
+    for (const auto& name : known.names) {
+      out.push_back(name.find);
+    }
+    return out;
+  };
+
+  const auto both = mud::deps::known_packages({&pkga, &secondary}, all);
+  REQUIRE(both.size() == 2);
+  CHECK(names(both[0]) == std::vector<std::string>{"PkgA"});
+  CHECK(names(both[1]) == std::vector<std::string>{"Secondary"});
+
+  // Without the owner in the same hook state the name stays with the package that has it.
+  const auto alone = mud::deps::known_packages({&pkga}, all);
+  REQUIRE(alone.size() == 1);
+  CHECK(names(alone[0]) == std::vector<std::string>{"PkgA", "Secondary"});
+}

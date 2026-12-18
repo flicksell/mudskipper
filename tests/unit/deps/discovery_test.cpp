@@ -263,6 +263,15 @@ TEST_CASE("cycle: a package being resolved is never promoted") {
 
 namespace {
 
+mud::deps::RecordedLookup find_record(std::string name, bool required, std::string decision) {
+  mud::deps::RecordedLookup record;
+  record.package = mud::deps::package_for(find(name, required).request, "", name_map());
+  record.name = std::move(name);
+  record.required = required;
+  record.decision = std::move(decision);
+  return record;
+}
+
 mud::deps::Resolution recorded_png() {
   PassInput input = pass("libpng", {find("ZLIB", true), find("BZip2", false), find("CURL", false),
                                     find("Threads", false, Answer::system)},
@@ -309,6 +318,30 @@ TEST_CASE("resolution: a promoted lookup stays valid without being a root") {
   CHECK(mud::deps::resolution_valid(resolution, name_map(), {}));
 }
 
+TEST_CASE("resolution: a set that only an optional lookup answered from the store accounts for "
+          "needs that package to be a root name") {
+  // What a pass that starts from a recorded set sees: the lookup is answered from the store.
+  PassInput input = pass("cpr", {find("CURL", false, Answer::store)});
+  input.deps = {"curl"};
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  const mud::deps::Resolution resolution{{"curl"}, decision->record};
+  CHECK(mud::deps::resolution_valid(resolution, name_map(), {"curl"}));
+  CHECK_FALSE(mud::deps::resolution_valid(resolution, name_map(), {"cpr"}));
+
+  // A required lookup or a promotion keeps it in the set whatever the roots are.
+  mud::deps::Resolution required = resolution;
+  required.lookups.push_back(find_record("CURL", true, "added"));
+  CHECK(mud::deps::resolution_valid(required, name_map(), {}));
+  mud::deps::Resolution promoted = resolution;
+  promoted.lookups.push_back(find_record("CURL", false, "promoted"));
+  CHECK(mud::deps::resolution_valid(promoted, name_map(), {}));
+
+  // A package outside the set (in its closure) is left to the build key.
+  const mud::deps::Resolution transitive{{"zlib"}, decision->record};
+  CHECK(mud::deps::resolution_valid(transitive, name_map(), {}));
+}
+
 TEST_CASE("resolution: the file round-trips, and one that does not parse is no record") {
   std::vector<mud::deps::Resolution> records;
   mud::deps::add_resolution(records, recorded_png());
@@ -329,4 +362,43 @@ TEST_CASE("resolution: a record for the same set replaces the old one, duplicate
   CHECK(records[0].lookups.empty());
   mud::deps::add_resolution(records, mud::deps::Resolution{{"curl", "zlib"}, {}});
   CHECK(records.size() == 2);
+}
+
+// ---------------------------------------------------------------------------- system packages
+
+TEST_CASE("system: a required system package the machine lacks is named, not a generic failure") {
+  Lookup x11 = find("X11", true, Answer::system);
+  x11.request.found = false;
+  const auto decision = mud::deps::decide_pass(pass("sdl3", {x11}, true));
+  REQUIRE(decision);
+  REQUIRE(decision->missing_system);
+  CHECK(*decision->missing_system == "X11");
+
+  Lookup optional = find("X11", false, Answer::system);
+  optional.request.found = false;
+  const auto quiet = mud::deps::decide_pass(pass("sdl3", {optional}));
+  REQUIRE(quiet);
+  CHECK_FALSE(quiet->missing_system);
+  CHECK_FALSE(mud::deps::decide_pass(pass("sdl3", {find("X11", true, Answer::system)}))
+                  ->missing_system);
+}
+
+TEST_CASE("system: the install command follows the distribution in /etc/os-release") {
+  CHECK(mud::deps::system_install_help("X11", "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n") ==
+        "sudo apt install libx11-dev");
+  CHECK(mud::deps::system_install_help("ALSA", "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n") ==
+        "sudo apt install libasound2-dev");
+  CHECK(mud::deps::system_install_help("Wayland", "ID=fedora\n") ==
+        "sudo dnf install wayland-devel");
+  CHECK(mud::deps::system_install_help("PulseAudio", "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n") ==
+        "sudo dnf install pulseaudio-libs-devel");
+  CHECK(mud::deps::system_install_help("xkbcommon", "ID=arch\n") ==
+        "sudo pacman -S libxkbcommon");
+  CHECK(mud::deps::system_install_help("udev", "ID=endeavouros\nID_LIKE=arch\n") ==
+        "sudo pacman -S systemd-libs");
+  const std::string unknown = mud::deps::system_install_help("DBus1", "ID=gentoo\n");
+  CHECK(unknown.find("libdbus-1-dev") != std::string::npos);
+  CHECK(unknown.find("dbus-devel") != std::string::npos);
+  CHECK(mud::deps::system_install_help("OpenMP", "ID=debian\n").find("`OpenMP`") !=
+        std::string::npos);
 }

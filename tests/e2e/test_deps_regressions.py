@@ -1,0 +1,216 @@
+"""End-to-end regressions of the dependency engine: recorded resolutions shared by projects in one
+MUD_HOME, what a build leaves under <home>/build, and its error messages."""
+
+import json
+import shutil
+
+from mudtest import MudTestCase
+
+
+def _toml_str(value):
+    return json.dumps(str(value))
+
+
+def _manifest(name, dependencies, dev_dependencies=""):
+    text = f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n{dependencies}'
+    if dev_dependencies:
+        text += f"\n[dev-dependencies]\n{dev_dependencies}"
+    return text
+
+
+MAIN = "int main() { return 0; }\n"
+
+
+class DepsRegressionTests(MudTestCase):
+    def _cycle_registry(self):
+        a_url, a_rev = self.lib_repo("ix-cycle-a")
+        b_url, b_rev = self.lib_repo("ix-cycle-b")
+        self.registry(
+            {
+                "ix-cycle-a": {"version": "1.0.0", "git": a_url, "rev": a_rev, "find": ["IxCycleA"]},
+                "ix-cycle-b": {
+                    "version": "1.0.0",
+                    "git": b_url,
+                    "rev": b_rev,
+                    "find": ["IxCycleB"],
+                    "options": {"IX_CYCLE_OPT": True},
+                },
+            }
+        )
+
+    def test_a_recorded_resolution_does_not_reenter_a_package_being_resolved(self):
+        self._cycle_registry()
+        # Records ix-cycle-b -> [ix-cycle-a]: ix-cycle-a looks ix-cycle-b up optionally and is
+        # not offered it (a dev dependency is no root name), then ix-cycle-b gets ix-cycle-a.
+        other = self.make_project(
+            "records-b",
+            {
+                "mud.toml": _manifest(
+                    "records_b",
+                    'ix-cycle-a = { version = "1.0.0", options = { IX_CYCLE_OPT = true } }\n',
+                    'ix-cycle-b = "1.0.0"\n',
+                ),
+                "src/main.cpp": MAIN,
+            },
+        )
+        self.assertOk(self.mud("build", cwd=other))
+        self.assertTrue(list((self.home / "resolved").glob("ix-cycle-b-*.json")))
+
+        # The optional cycle that builds in a clean home builds here too.
+        proj = self.make_project(
+            "opt-cycle",
+            {"mud.toml": _manifest("opt_cycle", 'ix-cycle-a = "1.0.0"\n'), "src/main.cpp": MAIN},
+        )
+        build = self.mud("build", cwd=proj)
+        self.assertOk(build)
+        self.assertNotIn("dependency cycle", build.err, msg=repr(build))
+
+        # Records that name each other, with nothing in the store, end too.
+        shutil.rmtree(self.home / "store")
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+
+    def _optional_registry(self):
+        consumer_url, consumer_rev = self.lib_repo("ix-opt-consumer")
+        dep_url, dep_rev = self.lib_repo("ix-opt-dep")
+        self.registry(
+            {
+                "ix-opt-consumer": {
+                    "version": "1.0.0",
+                    "git": consumer_url,
+                    "rev": consumer_rev,
+                    "find": ["IxOptConsumer"],
+                },
+                "ix-opt-dep": {"version": "1.0.0", "git": dep_url, "rev": dep_rev, "find": ["IxOptDep"]},
+            }
+        )
+
+    def test_a_recorded_resolution_does_not_give_an_optional_dependency_to_another_project(self):
+        self._optional_registry()
+        first = self.make_project(
+            "names-both",
+            {
+                "mud.toml": _manifest(
+                    "names_both", 'ix-opt-consumer = "1.0.0"\nix-opt-dep = "1.0.0"\n'
+                ),
+                "src/main.cpp": MAIN,
+            },
+        )
+        self.assertOk(self.mud("build", cwd=first))
+        # A pass that added a package leaves no log behind.
+        self.assertEqual(sorted((self.home / "build").glob("*.log")), [])
+
+        # A changed option rebuilds ix-opt-dep, and ix-opt-consumer from its recorded set.
+        (first / "mud.toml").write_text(
+            _manifest(
+                "names_both",
+                'ix-opt-consumer = "1.0.0"\n'
+                'ix-opt-dep = { version = "1.0.0", options = { IX_UNUSED_OPTION = "1" } }\n',
+            ),
+            encoding="utf-8",
+        )
+        self.assertOk(self.mud("build", cwd=first))
+
+        second = self.make_project(
+            "names-consumer",
+            {"mud.toml": _manifest("names_consumer", 'ix-opt-consumer = "1.0.0"\n'), "src/main.cpp": MAIN},
+        )
+        build = self.mud("build", cwd=second)
+        self.assertOk(build)
+        self.assertNotIn("ix-opt-dep", (second / "mud.lock").read_text(encoding="utf-8"))
+        consumers = [entry.meta for entry in self.entries("ix-opt-consumer")]
+        self.assertIn({}, [meta["deps"] for meta in consumers], msg=repr(consumers))
+
+    def test_a_failed_build_with_submodules_says_so_and_verbose_output_is_logged(self):
+        url, _ = self.lib_repo("basic-fail-build")
+        rev = self.lib_commit(
+            "basic-fail-build",
+            {".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.invalid/x\n'},
+        )
+        proj = self.make_project(
+            "fail-build",
+            {
+                "mud.toml": _manifest(
+                    "fail_build", f"basic-fail-build = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n"
+                ),
+                "src/main.cpp": MAIN,
+            },
+        )
+        failed = self.mud("-v", "build", cwd=proj)
+        self.assertExit(failed, 1)
+        err_line, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("building `basic-fail-build`", err_line, msg=repr(failed))
+        self.assertIn("submodules", help_line, msg=repr(failed))
+        self.assertIn("BASIC_BUILD_FAIL_MARKER", failed.err, msg=repr(failed))
+        logs = list((self.home / "build").glob("basic-fail-build-*.log"))
+        self.assertEqual(len(logs), 1, msg=repr(logs))
+        self.assertIn(str(logs[0]), help_line)
+        self.assertIn("BASIC_BUILD_FAIL_MARKER", logs[0].read_text(encoding="utf-8"))
+
+    def test_an_invalid_registry_is_reported_without_dependencies(self):
+        proj = self.make_project("no-deps", {"mud.toml": _manifest("no_deps", ""), "src/main.cpp": MAIN})
+        env = self.env()
+        env["MUD_REGISTRY"] = str(self.tmp / "no-such-registry")
+        failed = self.mud("build", cwd=proj, env=env)
+        self.assertExit(failed, 1)
+        err_line, _ = self.assertErrorFormat(failed)
+        self.assertIn("MUD_REGISTRY", err_line, msg=repr(failed))
+
+    def test_a_find_that_drops_an_inherited_module_only_name_is_a_manifest_error(self):
+        url, rev = self.lib_repo("ix-modonly")
+        self.registry(
+            {
+                "ix-modonly": {
+                    "version": "1.0.0",
+                    "git": url,
+                    "rev": rev,
+                    "find": ["IxModOnly", "IxModOnlyLegacy"],
+                    "module-only": ["IxModOnlyLegacy"],
+                }
+            }
+        )
+        proj = self.make_project(
+            "modonly",
+            {
+                "mud.toml": _manifest(
+                    "modonly", 'ix-modonly = { version = "1.0.0", find = ["IxModOnly"] }\n'
+                ),
+                "src/main.cpp": MAIN,
+            },
+        )
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 2)
+        err_line, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("mud.toml", err_line, msg=repr(failed))
+        self.assertIn("IxModOnlyLegacy", err_line, msg=repr(failed))
+
+    def test_a_second_config_file_leaves_the_name_to_the_package_that_owns_it(self):
+        multi_url, multi_rev = self.lib_repo("ix-multi-pkg")
+        dep_url, dep_rev = self.lib_repo("ix-opt-dep")
+        self.registry({})
+        proj = self.make_project(
+            "second-config",
+            {
+                "mud.toml": _manifest(
+                    "second_config",
+                    f"ix-multi-pkg = {{ git = {_toml_str(multi_url)}, rev = {_toml_str(multi_rev)}, "
+                    'find = ["IxMultiCore"] }\n'
+                    f"ix-opt-dep = {{ git = {_toml_str(dep_url)}, rev = {_toml_str(dep_rev)}, "
+                    'find = ["IxOptDep", "IxMultiExtra"] }\n',
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_multi_pkg.hpp"\n'
+                    "int main() { std::cout << ix_multi_core_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+        build = self.mud("build", cwd=proj)
+        self.assertOk(build)
+        self.assertNotIn("twice", build.err, msg=repr(build))
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

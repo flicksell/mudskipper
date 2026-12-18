@@ -95,6 +95,29 @@ TEST_CASE("combine: asking for a higher version than the index has is a usage er
   CHECK(spec.error().exit_code == mud::exit_usage);
 }
 
+TEST_CASE("combine: a `module-only` from the index must name a `find` the manifest keeps") {
+  mud::IndexEntry png = index_entry("libpng", "1.6.59", {"PNG", "libpng16"});
+  png.settings.module_only = {"libpng16"};
+  mud::deps::ManifestDep dep = from_index("libpng");
+  dep.settings.find = {"PNG"}; // replaces the index's list
+  const auto spec = mud::deps::combine("libpng", &dep, &png);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("mud.toml") != std::string::npos);
+  CHECK(spec.error().message.find("`libpng16`") != std::string::npos);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+
+  mud::deps::ManifestDep sourced =
+      with_source("libpng", git("https://github.com/me/libpng", "branch", "fix"));
+  sourced.settings.find = {"PNG"};
+  CHECK_FALSE(mud::deps::combine("libpng", &sourced, &png));
+
+  dep.settings.find = {"PNG", "LIBPNG16"}; // compared without regard to case
+  CHECK(mud::deps::combine("libpng", &dep, &png));
+  png.settings.module_only = {"LibPNG"}; // the package's own name
+  dep.settings.find = {"PNG"};
+  CHECK(mud::deps::combine("libpng", &dep, &png));
+}
+
 // ---------------------------------------------------------------------------- pinning
 
 TEST_CASE("pin: an index entry is kept when the lockfile's version is not lower") {
