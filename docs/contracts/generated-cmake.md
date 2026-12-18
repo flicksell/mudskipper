@@ -1,6 +1,6 @@
 # Generated CMake
 
-Status: Implemented (M1, native mode). Wrapped mode is specified at the start of M2.
+Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CMakeLists.txt` is the root and `mud` generates `.mud/gen/mud-targets.cmake` instead of `.mud/gen/CMakeLists.txt`, is specified in [wrapped.md](wrapped.md).
 
 `gen` turns a `Package`, and a description of what its dependencies export, into the text of these files. It is a pure function: same input, same bytes. It reads no files and runs no processes.
 
@@ -8,7 +8,8 @@ Status: Implemented (M1, native mode). Wrapped mode is specified at the start of
 
 ```
 .mud/
-  gen/CMakeLists.txt        the root CMake file, generated
+  gen/CMakeLists.txt        the root CMake file, generated (native mode)
+  gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
   hook/<profile>/           what the dependency hook reads and writes (see interception.md)

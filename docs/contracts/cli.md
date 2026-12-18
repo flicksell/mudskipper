@@ -1,6 +1,6 @@
 # Command line
 
-Status: Implemented (M1).
+Status: Implemented (M1). What changes in wrapped mode, a project with its own `CMakeLists.txt`, is in [wrapped.md](wrapped.md), "Commands".
 
 ## Commands
 
@@ -68,7 +68,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. It deletes nothing in the per-user folder: built dependencies stay.
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. It deletes nothing in the per-user folder: built dependencies stay.
 
 ### Dependencies in `build`, `run` and `test`
 
@@ -218,7 +218,8 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 Exit code 2 covers everything the user fixes by changing the command or the project's description:
 
 - an unknown command or flag, a missing or malformed argument, `-q` with `-v`, `-j 0`, `mud help <unknown>`;
-- no `mud.toml` found, or `-C` naming a folder that does not exist;
+- no `mud.toml` found (for `build`, `run`, `test` and `clean`: nor a `CMakeLists.txt` in the starting folder), or `-C` naming a folder that does not exist;
+- the wrapped-mode errors of [wrapped.md](wrapped.md) marked exit 2;
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
 - `mud run` with several executables and no `--bin` (the help lists them), an unknown `--bin`, or no executable at all;
 - `mud test` with an unknown test name;
