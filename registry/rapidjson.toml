@@ -1,0 +1,13 @@
+name = "rapidjson"
+version = "1.1.0"
+
+git = "https://github.com/Tencent/rapidjson"
+tag = "v1.1.0"
+rev = "f54b0e47a08782a6131cc3d60f94d038fa6e0a51"
+
+repositories = ["https://github.com/miloyip/rapidjson"]
+
+[options]
+RAPIDJSON_BUILD_DOC = false
+RAPIDJSON_BUILD_EXAMPLES = false
+RAPIDJSON_BUILD_TESTS = false

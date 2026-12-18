@@ -1,0 +1,11 @@
+name = "zstd"
+version = "1.6.0"
+
+git = "https://github.com/facebook/zstd"
+tag = "v1.6.0"
+rev = "916e8e70b33317d469a41ee837e47317807815c8"
+
+repositories = ["https://github.com/meta/zstd"]
+
+targets = ["zstd::libzstd_static"]
+options = { ZSTD_BUILD_SHARED = false }

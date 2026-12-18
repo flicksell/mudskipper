@@ -1,0 +1,11 @@
+# Spike proved these settings on tag v1.3.2; corpus pins v1.4, so settings must be re-proven.
+name = "zlib"
+version = "1.4"
+
+git = "https://github.com/madler/zlib"
+tag = "v1.4"
+rev = "99623ef7097352da7993ba614161fd6a311e046e"
+
+module-only = ["ZLIB"]
+options = { ZLIB_BUILD_SHARED = false }
+aliases = { zlib = "ZLIB::ZLIB", zlibstatic = "ZLIB::ZLIB" }

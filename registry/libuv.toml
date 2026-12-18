@@ -1,0 +1,8 @@
+name = "libuv"
+version = "1.53.0"
+
+git = "https://github.com/libuv/libuv"
+tag = "v1.53.0"
+rev = "840404ce8ba7cc0204be52389a6cfff9f2c90fb6"
+
+options = { LIBUV_BUILD_SHARED = false }

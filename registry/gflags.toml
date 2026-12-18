@@ -1,0 +1,7 @@
+# Spike built tag v2.2.2; corpus pins v2.3.1, so settings must be re-proven.
+name = "gflags"
+version = "2.3.1"
+
+git = "https://github.com/gflags/gflags"
+tag = "v2.3.1"
+rev = "8f30ebfb2b206a8bd3a97ffe3b59009a952343e6"
