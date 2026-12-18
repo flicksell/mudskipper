@@ -1,0 +1,2 @@
+@IX_CYCLE_A_FIND_B@
+include("${CMAKE_CURRENT_LIST_DIR}/IxCycleATargets.cmake")

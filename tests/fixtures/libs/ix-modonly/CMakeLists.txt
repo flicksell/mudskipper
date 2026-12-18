@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.16)
+project(ix_modonly VERSION 1.3.99 LANGUAGES C)
+
+include(GNUInstallDirs)
+
+add_library(z STATIC src/ix_z.c)
+target_include_directories(z PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+install(TARGETS z
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ZLIBConfig.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ZLIB
+)

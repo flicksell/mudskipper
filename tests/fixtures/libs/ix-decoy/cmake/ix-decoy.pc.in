@@ -1,0 +1,9 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: ix-decoy
+Description: Decoy pkg-config file that must never be visible
+Version: @IX_DECOY_VERSION@
+Libs: -L${libdir} -lix_decoy
+Cflags: -I${includedir}

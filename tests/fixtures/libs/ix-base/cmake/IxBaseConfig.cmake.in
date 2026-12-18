@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/IxBaseTargets.cmake")
+set(IxBase_core_FOUND TRUE)
+check_required_components(IxBase)
