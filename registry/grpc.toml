@@ -1,0 +1,15 @@
+# gRPC_SSL_PROVIDER = "package" requires OpenSSL, which has no CMake entry in M1.
+name = "grpc"
+version = "1.86.1"
+
+git = "https://github.com/grpc/grpc"
+tag = "v1.86.1"
+rev = "a06dd0e97b42bebc077fb49c369bffe8308c578e"
+
+[options]
+gRPC_ABSL_PROVIDER = "package"
+gRPC_CARES_PROVIDER = "package"
+gRPC_PROTOBUF_PROVIDER = "package"
+gRPC_RE2_PROVIDER = "package"
+gRPC_SSL_PROVIDER = "package"
+gRPC_ZLIB_PROVIDER = "package"

@@ -1,0 +1,10 @@
+name = "libwebp"
+version = "1.6.0"
+
+git = "https://chromium.googlesource.com/webm/libwebp"
+tag = "v1.6.0"
+rev = "4fa21912338357f89e4fd51cf2368325b59e9bd9"
+
+repositories = ["https://github.com/webmproject/libwebp"]
+
+find = ["WebP"]

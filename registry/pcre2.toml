@@ -1,0 +1,10 @@
+name = "pcre2"
+version = "10.50"
+
+git = "https://github.com/PCRE2Project/pcre2"
+tag = "pcre2-10.50"
+rev = "0553d50c83f3862d5100518110f83ff7f7fe3e49"
+
+repositories = ["https://github.com/PhilipHazel/pcre2"]
+
+targets = ["PCRE2::8BIT"]

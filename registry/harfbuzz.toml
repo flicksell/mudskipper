@@ -1,0 +1,8 @@
+name = "harfbuzz"
+version = "15.2.0"
+
+git = "https://github.com/harfbuzz/harfbuzz"
+tag = "15.2.0"
+rev = "ed51d202cfd0c29372d3ee056eb0dc715688a410"
+
+repositories = ["https://github.com/behdad/harfbuzz"]

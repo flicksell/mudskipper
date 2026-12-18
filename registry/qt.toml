@@ -1,0 +1,11 @@
+name = "qt"
+version = "6.12.1"
+
+git = "https://github.com/qt/qtbase"
+tag = "v6.12.1"
+rev = "5af1a37e31a869cd6eb8a73d82e2c71a450e6634"
+
+repositories = ["https://code.qt.io/qt/qtbase.git"]
+
+find = ["Qt6"]
+targets = ["Qt6::Core"]

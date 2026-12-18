@@ -1,0 +1,6 @@
+name = "flatbuffers"
+version = "26.12.11"
+
+git = "https://github.com/google/flatbuffers"
+tag = "v26.12.11"
+rev = "2dd7856f43061de02fae4f41470149fe108dd1b8"

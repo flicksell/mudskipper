@@ -1,0 +1,9 @@
+name = "libevent"
+version = "2.1.13"
+
+git = "https://github.com/libevent/libevent"
+tag = "release-2.1.13-stable"
+rev = "79ddfb460847999b807cba76d04e73891f29c6ee"
+
+targets = ["libevent::core"]
+options = { EVENT__DISABLE_OPENSSL = true, EVENT__LIBRARY_TYPE = "STATIC" }
