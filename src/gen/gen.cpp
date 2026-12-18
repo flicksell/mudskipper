@@ -306,7 +306,11 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "# The project must not have replaced mud's toolchain file.\n";
   out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + std::string(names::project_dir) +
          "/toolchain/${MUD_PROFILE}.cmake\" _mud_expected)\n";
-  out += "file(REAL_PATH \"${CMAKE_TOOLCHAIN_FILE}\" _mud_actual)\n";
+  out += "if(CMAKE_TOOLCHAIN_FILE)\n";
+  out += "  file(REAL_PATH \"${CMAKE_TOOLCHAIN_FILE}\" _mud_actual)\n";
+  out += "else()\n";
+  out += "  set(_mud_actual \"\")\n";
+  out += "endif()\n";
   out += "if(NOT _mud_actual STREQUAL _mud_expected)\n";
   out += "  file(WRITE \"${CMAKE_BINARY_DIR}/" + std::string(wrapped_error_file) + "\"\n";
   out += "    \"the project replaced mud's toolchain file with `${CMAKE_TOOLCHAIN_FILE}`\\n\"\n";
@@ -318,6 +322,23 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "endif()\n";
   out += "unset(_mud_expected)\n";
   out += "unset(_mud_actual)\n";
+  out += '\n';
+  out += "# The dependency hook must have run.\n";
+  out += "get_property(_mud_hook_loaded GLOBAL PROPERTY MUD_HOOK_LOADED)\n";
+  out += "if(NOT _mud_hook_loaded AND DEFINED MUD_HOOK_LOADED AND MUD_HOOK_LOADED)\n";
+  out += "  set(_mud_hook_loaded TRUE)\n";
+  out += "endif()\n";
+  out += "if(NOT _mud_hook_loaded)\n";
+  out += "  get_property(_mud_hook_loaded GLOBAL PROPERTY _MUD_LOG)\n";
+  out += "endif()\n";
+  out += "if(NOT _mud_hook_loaded)\n";
+  out += "  file(WRITE \"${CMAKE_BINARY_DIR}/" + std::string(wrapped_error_file) + "\"\n";
+  out += "    \"the project disabled or replaced mud's dependency hook\\n\"\n";
+  out += "    \"remove any line that changes CMAKE_PROJECT_TOP_LEVEL_INCLUDES before project(): "
+         "mud uses it to supply dependencies\\n\")\n";
+  out += "  message(FATAL_ERROR \"mud: the project disabled or replaced mud's dependency hook\")\n";
+  out += "endif()\n";
+  out += "unset(_mud_hook_loaded)\n";
   out += '\n';
   out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
   out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";

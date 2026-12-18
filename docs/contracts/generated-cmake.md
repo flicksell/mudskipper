@@ -189,15 +189,21 @@ The golden tests, not this example, are the byte-exact reference. If the two dis
 
 ## Regeneration
 
-`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`), and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used.
+`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`), the CMake executable's path and version, the Ninja executable's path, and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used.
 
 - Hash unchanged, the build directory has `build.ninja` (and a File API reply in wrapped mode), and every one of those store entries still has its `.mud-meta.json`: skip dependencies and generation and go straight to the build.
 - Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.
-- Before configuring, `driver` removes `CMakeCache.txt` from the build directory (leaving compiled object files intact) whenever the set of store entries behind the dependencies changes or the last configure did not finish (leaving a cache with no recorded store prefixes while the build has dependencies), so CMake does not reuse cached paths from old store entries. A toolchain change, a moved project folder, or a removed `[cmake].options` entry that cannot be unset with `-U` resets the whole build directory instead.
+- Before configuring, `driver` forgets both the profile's completed-configure stamp and its recorded store prefixes, and removes `CMakeCache.txt` from the build directory (leaving compiled object files intact) whenever the set of store entries behind the dependencies changes or there is no completed configure on record (whether or not the project has dependencies now), so CMake does not reuse cached paths from old store entries or an interrupted configure. A toolchain change, a moved project folder, or a removed `[cmake].options` entry that cannot be unset with `-U` resets the whole build directory instead.
 
 The whole of this runs under the project lock.
 
 Because `mud` discovers source files itself, adding or removing a source file changes the hash and needs no manual step from the user.
+
+## Project configure isolation
+
+Every project configure (both native and wrapped mode, including `build.cmake`) runs with the dependency hook, the toolchain search restrictions, the clean build environment, `-DCPM_USE_LOCAL_PACKAGES=ON`, `-DFETCHCONTENT_FULLY_DISCONNECTED=ON`, and the offline environment of [interception.md](interception.md) (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and lower-case equivalents set to `http://127.0.0.1:9`, `GIT_ALLOW_PROTOCOL=file`, `GIT_CEILING_DIRECTORIES=<home>`). `[cmake].options` are validated against `mud`'s reserved variables and passed before `mud`'s own `-D` arguments. A required `find_package` or `FetchContent_MakeAvailable` lookup that is not provided fails with the `mud add` diagnostic.
+
+What a project's own configure is **not** protected from: the three dependency leak checks of [interception.md](interception.md) (cache check, header check, and installed-files check) do not run on the project itself and stay out of scope; the offline environment is not a network sandbox (a script or tool that opens a connection directly without using proxy or git settings is not stopped); and Linux bare `find_library` / `-l` platform-root limits are those of [interception.md](interception.md).
 
 ## Known issue, to solve in M2
 

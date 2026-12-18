@@ -336,3 +336,17 @@ TEST_CASE("manifest: [cmake] root and conventions (wrapped.md)") {
   CHECK(message(package + "[cmake]\nroot = \"CMakeLists.txt\"\nconventions = \"yes\"\n") ==
         "mud.toml:6: `cmake.conventions` must be a boolean, found a string");
 }
+
+TEST_CASE("manifest: reserved [cmake].options names are rejected") {
+  for (const char* name :
+       {"CMAKE_INSTALL_PREFIX", "CMAKE_TOOLCHAIN_FILE", "CMAKE_BUILD_TYPE", "CMAKE_PREFIX_PATH",
+        "CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_MAKE_PROGRAM", "MUD_HOOK_DIR",
+        "FETCHCONTENT_SOURCE_DIR_IMGUI", "CMAKE_PROJECT_INCLUDE", "CMAKE_PROJECT_INCLUDE_BEFORE",
+        "MUD_PROFILE"}) {
+    CAPTURE(name);
+    const mud::Error error =
+        parse_error(package + "[cmake]\noptions = { " + std::string(name) + " = \"x\" }\n");
+    CHECK(has(error.message, std::string("mud.toml:5: `cmake.options.") + name + "` is reserved"));
+    CHECK_FALSE(error.help.empty());
+  }
+}

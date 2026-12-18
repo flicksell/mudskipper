@@ -225,6 +225,56 @@ class DepsRegressionTests(MudTestCase):
         env["CXX"] = "c++"
         self.assertOk(self.mud("build", cwd=proj, env=env))
 
+    def test_stale_cmake_cache_is_dropped_after_failed_configure(self):
+        url, _ = self.lib_repo("alpha")
+        rev1 = self.lib_commit("alpha", {"include/alpha/tag.h": "#define ALPHA_TAG 1\n"})
+        rev2 = self.lib_commit("alpha", {"include/alpha/tag.h": "#define ALPHA_TAG 2\n"})
+
+        cmakelists = (
+            "cmake_minimum_required(VERSION 3.20)\n"
+            "project(stale_cache CXX)\n"
+            "find_package(alpha CONFIG REQUIRED)\n"
+            "find_path(ALPHA_TAG_DIR alpha/tag.h REQUIRED)\n"
+            'if(FAIL_CONFIGURE)\n'
+            '  message(FATAL_ERROR "fail after find_path")\n'
+            "endif()\n"
+            "add_executable(stale_cache main.cpp)\n"
+            'target_include_directories(stale_cache PRIVATE "${ALPHA_TAG_DIR}")\n'
+            "target_link_libraries(stale_cache PRIVATE alpha::alpha)\n"
+        )
+        main_cpp = (
+            "#include <cstdio>\n"
+            '#include "alpha/tag.h"\n'
+            'int main() { std::printf("tag=%d\\n", ALPHA_TAG); }\n'
+        )
+        def toml_for(rev, fail=False):
+            opts = "\noptions = { FAIL_CONFIGURE = true }\n" if fail else "\n"
+            return (
+                '[package]\nname = "stale_cache"\nversion = "0.1.0"\n\n'
+                f'[cmake]\nroot = "CMakeLists.txt"{opts}\n'
+                "[dependencies]\n"
+                f"alpha = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n"
+            )
+
+        proj = self.make_project(
+            "stale-cache",
+            {"CMakeLists.txt": cmakelists, "main.cpp": main_cpp, "mud.toml": toml_for(rev1)},
+        )
+        r1 = self.mud("run", cwd=proj)
+        self.assertOk(r1)
+        self.assertEqual(r1.out, "tag=1\n", msg=repr(r1))
+
+        # Switch to v2 whose configure writes v2's prefix into CMakeCache.txt and then fails.
+        (proj / "mud.toml").write_text(toml_for(rev2, fail=True), encoding="utf-8")
+        r2 = self.mud("build", cwd=proj)
+        self.assertExit(r2, 1)
+
+        # Switch back to v1: the stale cache from v2 must be dropped so v1's header is used.
+        (proj / "mud.toml").write_text(toml_for(rev1), encoding="utf-8")
+        r3 = self.mud("run", cwd=proj)
+        self.assertOk(r3)
+        self.assertEqual(r3.out, "tag=1\n", msg=repr(r3))
+
 
 if __name__ == "__main__":
     import unittest

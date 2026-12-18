@@ -53,7 +53,40 @@ TEST_CASE("wrapped scan: what is inside a block or a definition does not count")
   CHECK_FALSE(found.min_version);
   CHECK(found.set_before_project.empty());
 
-  CHECK(scan("if(A)\n  project(a)\nelse()\n  project(b)\nendif()\n").has_project);
+  CHECK_FALSE(scan("if(A)\n  project(a)\nelse()\n  project(b)\nendif()\n").has_project);
+}
+
+TEST_CASE("wrapped scan: block() is not a condition and only top-level project() counts") {
+  const Scan in_block = scan("block()\n"
+                             "  set(CMAKE_TOOLCHAIN_FILE vcpkg.cmake)\n"
+                             "endblock()\n"
+                             "project(real)\n");
+  CHECK(in_block.has_project);
+  CHECK(in_block.project_name == "real");
+  CHECK(in_block.set_before_project == Strings{"CMAKE_TOOLCHAIN_FILE"});
+
+  const Scan after_fake_project = scan("if(FALSE)\n"
+                                       "  project(fake)\n"
+                                       "endif()\n"
+                                       "set(CMAKE_CXX_COMPILER g++)\n"
+                                       "project(real)\n");
+  CHECK(after_fake_project.has_project);
+  CHECK(after_fake_project.project_name == "real");
+  CHECK(after_fake_project.set_before_project == Strings{"CMAKE_CXX_COMPILER"});
+}
+
+TEST_CASE("wrapped: newer compares huge version numbers without overflow") {
+  CHECK(newer("999999999999999999999999999999.0", "4.1.2"));
+  CHECK(newer("18446744073709551616.0", "4.1.2"));
+  CHECK(newer("9223372036854775808.0", "4.1.2"));
+  CHECK(newer("4.999999999999999999999999999999", "4.1.2"));
+  CHECK_FALSE(newer("4.1.2", "999999999999999999999999999999.0"));
+  CHECK_FALSE(newer("000000000000000000000000000004.1", "4.1.0"));
+  const auto huge = check("cmake_minimum_required(VERSION 999999999999999999999999999999.0)\n"
+                          "project(x)\n",
+                          "CMakeLists.txt", "4.1.2");
+  REQUIRE_FALSE(huge.has_value());
+  CHECK(huge.error().exit_code == mud::exit_failure);
 }
 
 TEST_CASE("wrapped: versions compare by number") {
@@ -77,19 +110,71 @@ TEST_CASE("wrapped check: the errors of wrapped.md") {
   CHECK(none.exit_code == mud::exit_usage);
 
   const mud::Error toolchain = error("set(CMAKE_TOOLCHAIN_FILE t.cmake)\nproject(x)\n");
-  CHECK(toolchain.message == "`CMakeLists.txt` sets CMAKE_TOOLCHAIN_FILE before project(), which "
-                             "would replace mud's toolchain file");
+  CHECK(toolchain.message == "`CMakeLists.txt:1` sets CMAKE_TOOLCHAIN_FILE before project(), "
+                             "which would replace mud's toolchain file");
   CHECK(toolchain.help.find("if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)") != std::string::npos);
   CHECK(toolchain.exit_code == mud::exit_usage);
 
-  const mud::Error compiler = error("set(CMAKE_C_COMPILER gcc)\nproject(x)\n");
+  const mud::Error compiler = error("cmake_minimum_required(VERSION 3.20)\nset(CMAKE_C_COMPILER gcc)\nproject(x)\n");
   CHECK(compiler.message ==
-        "`CMakeLists.txt` sets CMAKE_C_COMPILER before project(), which would replace mud's compiler");
+        "`CMakeLists.txt:2` sets CMAKE_C_COMPILER before project(), which would replace mud's compiler");
 
   const mud::Error version = error("cmake_minimum_required(VERSION 4.9)\nproject(x)\n");
   CHECK(version.message == "`CMakeLists.txt` requires CMake 4.9 or newer, and mud's CMake is 4.1.2");
   CHECK(version.help == "set MUD_CMAKE to a newer cmake");
   CHECK(version.exit_code == mud::exit_failure);
+}
+
+TEST_CASE("wrapped check: rejects escapes before top-level project() with file and line") {
+  const auto must_reject = [](const std::string& body, const std::string& expected_loc,
+                              const std::string& expected_part) {
+    CAPTURE(body);
+    const auto result = check(body, "CMakeLists.txt", "4.1.2");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().exit_code == mud::exit_usage);
+    CHECK(result.error().message.find(expected_loc) != std::string::npos);
+    CHECK(result.error().message.find(expected_part) != std::string::npos);
+    CHECK_FALSE(result.error().help.empty());
+  };
+
+  for (const char* cmd : {"find_package(ZLIB)", "find_library(Z z)", "find_path(I zlib.h)",
+                          "find_file(F zlib.h)", "find_program(P gcc)"}) {
+    must_reject("cmake_minimum_required(VERSION 3.20)\n" + std::string(cmd) + "\nproject(x)\n",
+                "`CMakeLists.txt:2`", std::string(cmd).substr(0, std::string(cmd).find('(')));
+  }
+
+  must_reject("cmake_minimum_required(VERSION 3.20)\n"
+              "include(FetchContent)\n"
+              "FetchContent_MakeAvailable(foo)\n"
+              "project(x)\n",
+              "`CMakeLists.txt:3`", "FetchContent_MakeAvailable");
+  must_reject("cmake_minimum_required(VERSION 3.20)\n"
+              "include(FetchContent)\n"
+              "FetchContent_Populate(foo)\n"
+              "project(x)\n",
+              "`CMakeLists.txt:3`", "FetchContent_Populate");
+  // include(FetchContent) before project() with the fetch after project() is fine.
+  CHECK(check("cmake_minimum_required(VERSION 3.20)\n"
+              "include(FetchContent)\n"
+              "project(x)\n"
+              "FetchContent_MakeAvailable(foo)\n",
+              "CMakeLists.txt", "4.1.2"));
+
+  for (const char* var :
+       {"CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_PROJECT_INCLUDE",
+        "CMAKE_PROJECT_INCLUDE_BEFORE", "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER",
+        "CMAKE_CXX_COMPILER", "CMAKE_IGNORE_PREFIX_PATH", "CMAKE_IGNORE_PATH",
+        "CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH", "CMAKE_FIND_ROOT_PATH", "CMAKE_PREFIX_PATH"}) {
+    must_reject("cmake_minimum_required(VERSION 3.20)\n\nset(" + std::string(var) +
+                    " \"\")\nproject(x)\n",
+                "`CMakeLists.txt:3`", var);
+  }
+
+  // block() does not hide a toolchain or search escape; if(FALSE) project() does not end scan.
+  must_reject("block()\n  set(CMAKE_TOOLCHAIN_FILE x.cmake)\nendblock()\nproject(x)\n",
+              "`CMakeLists.txt:2`", "CMAKE_TOOLCHAIN_FILE");
+  must_reject("if(FALSE)\n  project(fake)\nendif()\nfind_package(ZLIB)\nproject(real)\n",
+              "`CMakeLists.txt:4`", "find_package");
 }
 
 TEST_CASE("wrapped: the executables of a captured File API reply") {

@@ -32,6 +32,7 @@ bool is_name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) |
 struct Command {
   std::string name; // lower case
   std::vector<std::string> args;
+  std::size_t line = 1;
 };
 
 // Reads CMake's language just far enough to list its commands and their arguments.
@@ -44,27 +45,38 @@ public:
     while (pos_ < text_.size()) {
       const char c = text_[pos_];
       if (is_space(c)) {
-        ++pos_;
+        advance();
       } else if (c == '#') {
         skip_comment();
       } else if (is_name_start(c)) {
         const std::size_t start = pos_;
-        while (pos_ < text_.size() && is_name_char(text_[pos_])) ++pos_;
-        Command command{lower(text_.substr(start, pos_ - start)), {}};
-        while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t')) ++pos_;
+        const std::size_t cmd_line = line_;
+        while (pos_ < text_.size() && is_name_char(text_[pos_])) advance();
+        Command command{lower(text_.substr(start, pos_ - start)), {}, cmd_line};
+        while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t')) advance();
         if (pos_ < text_.size() && text_[pos_] == '(') {
-          ++pos_;
+          advance();
           read_arguments(command.args);
           return command;
         }
       } else {
-        ++pos_;
+        advance();
       }
     }
     return std::nullopt;
   }
 
 private:
+  char advance() {
+    const char c = text_[pos_++];
+    if (c == '\n') ++line_;
+    return c;
+  }
+
+  void advance_to(std::size_t target) {
+    while (pos_ < target) advance();
+  }
+
   // At `[`: the length of a bracket opening `[==[`, or 0 when it is none.
   std::size_t bracket_open(std::size_t at, std::size_t& equals) const {
     std::size_t i = at + 1;
@@ -82,20 +94,20 @@ private:
     const std::size_t start = pos_ + open_length;
     const std::size_t end = text_.find(close, start);
     const std::size_t stop = end == std::string_view::npos ? text_.size() : end;
-    pos_ = end == std::string_view::npos ? text_.size() : end + close.size();
+    advance_to(end == std::string_view::npos ? text_.size() : end + close.size());
     return std::string(text_.substr(start, stop - start));
   }
 
   void skip_comment() {
     std::size_t equals = 0;
     if (pos_ + 1 < text_.size() && text_[pos_ + 1] == '[') {
-      ++pos_;
+      advance();
       if (const std::size_t open = bracket_open(pos_, equals)) {
         read_bracket(open, equals);
         return;
       }
     }
-    while (pos_ < text_.size() && text_[pos_] != '\n') ++pos_;
+    while (pos_ < text_.size() && text_[pos_] != '\n') advance();
   }
 
   void read_arguments(std::vector<std::string>& args) {
@@ -104,23 +116,23 @@ private:
       const char c = text_[pos_];
       std::size_t equals = 0;
       if (is_space(c)) {
-        ++pos_;
+        advance();
       } else if (c == '#') {
         skip_comment();
       } else if (c == '(') {
         ++depth;
-        ++pos_;
+        advance();
       } else if (c == ')') {
-        ++pos_;
+        advance();
         if (depth-- == 0) return;
       } else if (c == '"') {
         std::string value;
-        ++pos_;
+        advance();
         while (pos_ < text_.size() && text_[pos_] != '"') {
-          if (text_[pos_] == '\\' && pos_ + 1 < text_.size()) ++pos_;
-          value += text_[pos_++];
+          if (text_[pos_] == '\\' && pos_ + 1 < text_.size()) advance();
+          value += advance();
         }
-        ++pos_;
+        if (pos_ < text_.size()) advance();
         args.push_back(std::move(value));
       } else if (c == '[' && bracket_open(pos_, equals)) {
         args.push_back(read_bracket(bracket_open(pos_, equals), equals));
@@ -128,8 +140,8 @@ private:
         std::string value;
         while (pos_ < text_.size() && !is_space(text_[pos_]) && text_[pos_] != '(' &&
                text_[pos_] != ')' && text_[pos_] != '"' && text_[pos_] != '#') {
-          if (text_[pos_] == '\\' && pos_ + 1 < text_.size()) value += text_[pos_++];
-          value += text_[pos_++];
+          if (text_[pos_] == '\\' && pos_ + 1 < text_.size()) value += advance();
+          value += advance();
         }
         args.push_back(std::move(value));
       }
@@ -138,26 +150,70 @@ private:
 
   std::string_view text_;
   std::size_t pos_ = 0;
+  std::size_t line_ = 1;
 };
 
-std::vector<long> numbers(std::string_view version) {
-  std::vector<long> parts;
-  long value = 0;
-  bool digits = false;
-  for (const char c : version) {
-    if (c >= '0' && c <= '9') {
-      value = value * 10 + (c - '0');
-      digits = true;
-    } else if (c == '.' && digits) {
-      parts.push_back(value);
-      value = 0;
-      digits = false;
+std::vector<std::string_view> version_parts(std::string_view version) {
+  std::vector<std::string_view> parts;
+  std::size_t i = 0;
+  while (i < version.size()) {
+    const std::size_t start = i;
+    while (i < version.size() && version[i] >= '0' && version[i] <= '9') {
+      ++i;
+    }
+    if (i == start) {
+      break;
+    }
+    parts.push_back(version.substr(start, i - start));
+    if (i < version.size() && version[i] == '.') {
+      ++i;
     } else {
       break;
     }
   }
-  if (digits) parts.push_back(value);
   return parts;
+}
+
+// Compares two runs of decimal digits without converting to a fixed-width integer.
+int compare_digits(std::string_view a, std::string_view b) {
+  a.remove_prefix(std::min(a.find_first_not_of('0'), a.size()));
+  b.remove_prefix(std::min(b.find_first_not_of('0'), b.size()));
+  if (a.size() != b.size()) {
+    return a.size() < b.size() ? -1 : 1;
+  }
+  const int order = a.compare(b);
+  return (order > 0) - (order < 0);
+}
+
+bool is_compiler_variable(std::string_view var) {
+  return var == "CMAKE_C_COMPILER" || var == "CMAKE_CXX_COMPILER" ||
+         var == "CMAKE_OBJC_COMPILER" || var == "CMAKE_OBJCXX_COMPILER";
+}
+
+bool is_hook_variable(std::string_view var) {
+  return var == "CMAKE_PROJECT_TOP_LEVEL_INCLUDES" || var == "CMAKE_PROJECT_INCLUDE" ||
+         var == "CMAKE_PROJECT_INCLUDE_BEFORE";
+}
+
+bool is_search_restriction_variable(std::string_view var) {
+  return var == "CMAKE_PREFIX_PATH" || var == "CMAKE_FIND_FRAMEWORK" ||
+         var == "CMAKE_FIND_ROOT_PATH" || var.starts_with("CMAKE_FIND_ROOT_PATH_MODE_") ||
+         var.starts_with("CMAKE_FIND_USE_") || var.starts_with("CMAKE_IGNORE_") ||
+         var.starts_with("CMAKE_SYSTEM_IGNORE_");
+}
+
+std::optional<std::string_view> find_command_name(std::string_view lower_name) {
+  for (const std::string_view cmd :
+       {"find_package", "find_library", "find_path", "find_file", "find_program"}) {
+    if (lower_name == cmd) return cmd;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string_view> fetch_command_name(std::string_view lower_name) {
+  if (lower_name == "fetchcontent_makeavailable") return "FetchContent_MakeAvailable";
+  if (lower_name == "fetchcontent_populate") return "FetchContent_Populate";
+  return std::nullopt;
 }
 
 } // namespace
@@ -165,7 +221,7 @@ std::vector<long> numbers(std::string_view version) {
 Scan scan(std::string_view cmakelists) {
   Scan result;
   Reader reader(cmakelists);
-  int depth = 0;      // if, foreach and while blocks
+  int depth = 0;      // if, foreach and while blocks (block() is unconditional)
   int definition = 0; // function and macro bodies, which run only when called
   while (const auto command = reader.next()) {
     const std::string& name = command->name;
@@ -178,30 +234,61 @@ Scan scan(std::string_view cmakelists) {
       continue;
     }
     if (definition > 0) continue;
-    if (name == "if" || name == "foreach" || name == "while" || name == "block") {
+    if (name == "if" || name == "foreach" || name == "while") {
       ++depth;
-    } else if (name == "endif" || name == "endforeach" || name == "endwhile" ||
-               name == "endblock") {
+      continue;
+    }
+    if (name == "endif" || name == "endforeach" || name == "endwhile") {
       depth = std::max(0, depth - 1);
-    } else if (name == "project") {
+      continue;
+    }
+    if (depth == 0 && name == "project") {
       if (!result.has_project && !command->args.empty()) {
         result.project_name = command->args.front();
       }
       result.has_project = true;
-    } else if (depth > 0) {
       continue;
-    } else if (name == "cmake_minimum_required" && !result.min_version) {
+    }
+    if (depth == 0 && name == "cmake_minimum_required" && !result.min_version) {
       const auto& args = command->args;
       const auto version = std::find(args.begin(), args.end(), "VERSION");
       if (version != args.end() && version + 1 != args.end()) {
         const std::string range = *(version + 1);
         result.min_version = range.substr(0, range.find("..."));
       }
-    } else if (name == "set" && !result.has_project && !command->args.empty()) {
+      continue;
+    }
+    if (result.has_project) continue;
+
+    if (const auto cmd = find_command_name(name)) {
+      result.before_project.push_back(
+          {BeforeProject::Kind::find_command, std::string(*cmd), command->line, false});
+    } else if (const auto cmd = fetch_command_name(name)) {
+      result.before_project.push_back(
+          {BeforeProject::Kind::fetch_content, std::string(*cmd), command->line, false});
+    } else if ((name == "set" || name == "unset") && !command->args.empty()) {
       const std::string& variable = command->args.front();
-      if (variable == "CMAKE_TOOLCHAIN_FILE" || variable == "CMAKE_C_COMPILER" ||
-          variable == "CMAKE_CXX_COMPILER") {
-        result.set_before_project.push_back(variable);
+      const bool is_unset = name == "unset";
+      if (variable == "CMAKE_TOOLCHAIN_FILE") {
+        if (depth == 0 || is_unset) {
+          result.before_project.push_back(
+              {BeforeProject::Kind::toolchain, variable, command->line, is_unset});
+          if (!is_unset) result.set_before_project.push_back(variable);
+        }
+      } else if (is_compiler_variable(variable)) {
+        if (depth == 0 || is_unset) {
+          result.before_project.push_back(
+              {BeforeProject::Kind::compiler, variable, command->line, is_unset});
+          if (!is_unset && (variable == "CMAKE_C_COMPILER" || variable == "CMAKE_CXX_COMPILER")) {
+            result.set_before_project.push_back(variable);
+          }
+        }
+      } else if (is_hook_variable(variable)) {
+        result.before_project.push_back(
+            {BeforeProject::Kind::hook_variable, variable, command->line, is_unset});
+      } else if (is_search_restriction_variable(variable)) {
+        result.before_project.push_back(
+            {BeforeProject::Kind::search_restriction, variable, command->line, is_unset});
       }
     }
   }
@@ -209,12 +296,17 @@ Scan scan(std::string_view cmakelists) {
 }
 
 bool newer(std::string_view a, std::string_view b) {
-  std::vector<long> left = numbers(a);
-  std::vector<long> right = numbers(b);
+  const std::vector<std::string_view> left = version_parts(a);
+  const std::vector<std::string_view> right = version_parts(b);
   const std::size_t size = std::max(left.size(), right.size());
-  left.resize(size, 0);
-  right.resize(size, 0);
-  return left > right;
+  for (std::size_t i = 0; i < size; ++i) {
+    const int order =
+        compare_digits(i < left.size() ? left[i] : "0", i < right.size() ? right[i] : "0");
+    if (order != 0) {
+      return order > 0;
+    }
+  }
+  return false;
 }
 
 Result<void> check(std::string_view cmakelists, std::string_view file,
@@ -227,20 +319,45 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                 "CMakeLists.txt: call project() there",
                 exit_usage);
   }
-  if (!found.set_before_project.empty()) {
-    const std::string& variable = found.set_before_project.front();
-    if (variable == "CMAKE_TOOLCHAIN_FILE") {
-      return fail(name + " sets CMAKE_TOOLCHAIN_FILE before project(), which would replace "
-                         "mud's toolchain file",
+  if (!found.before_project.empty()) {
+    const BeforeProject& item = found.before_project.front();
+    const std::string where = "`" + std::string(file) + ":" + std::to_string(item.line) + "`";
+    const std::string verb = item.is_unset ? "unsets " : "sets ";
+    switch (item.kind) {
+    case BeforeProject::Kind::toolchain:
+      return fail(where + " " + verb + "CMAKE_TOOLCHAIN_FILE before project(), which would replace "
+                          "mud's toolchain file",
                   "remove the line that sets CMAKE_TOOLCHAIN_FILE, or guard it with "
                   "`if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`: mud's toolchain file chooses the "
                   "compiler and where packages are found",
                   exit_usage);
+    case BeforeProject::Kind::compiler:
+      return fail(where + " " + verb + item.name +
+                      " before project(), which would replace mud's compiler",
+                  "remove the line: mud chooses the compiler, and the CC and CXX environment "
+                  "variables choose another",
+                  exit_usage);
+    case BeforeProject::Kind::hook_variable:
+      return fail(where + " " + verb + item.name +
+                      " before project(), which would disable mud's hook or target integration",
+                  "remove the line: mud uses " + item.name + " to supply dependencies and targets",
+                  exit_usage);
+    case BeforeProject::Kind::search_restriction:
+      return fail(where + " " + verb + item.name +
+                      " before project(), which would override mud's search restrictions",
+                  "remove the line, or move it after project(): mud sets search restrictions in "
+                  "its toolchain file",
+                  exit_usage);
+    case BeforeProject::Kind::find_command:
+      return fail(where + " calls " + item.name +
+                      "() before project(), before mud's toolchain and hook are loaded",
+                  "move the " + item.name + "() call after the first project() call", exit_usage);
+    case BeforeProject::Kind::fetch_content:
+      break;
     }
-    return fail(name + " sets " + variable + " before project(), which would replace mud's compiler",
-                "remove the line: mud chooses the compiler, and the CC and CXX environment "
-                "variables choose another",
-                exit_usage);
+    return fail(where + " calls " + item.name +
+                    "() before project(), before mud's dependency hook is loaded",
+                "move the " + item.name + "() call after the first project() call", exit_usage);
   }
   if (found.min_version && newer(*found.min_version, cmake_version)) {
     return fail(name + " requires CMake " + *found.min_version + " or newer, and mud's CMake is " +

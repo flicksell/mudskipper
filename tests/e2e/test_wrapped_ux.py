@@ -1,9 +1,31 @@
 """Wrapped mode first-run UX: init, add without manifest, missing find_package and
 FetchContent diagnostics, and root discovery."""
 
+import http.server
 import json
+import threading
 
 from mudtest import MudTestCase
+
+
+def _start_recording_http_server():
+    requests_seen = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests_seen.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, format, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, requests_seen
 
 
 class WrappedUxTest(MudTestCase):
@@ -256,3 +278,101 @@ class WrappedUxTest(MudTestCase):
         self.assertIn("no mud.toml found", none.err, msg=repr(none))
         self.assertIn("mud new", help_line, msg=repr(none))
         self.assertIn("CMakeLists.txt", help_line, msg=repr(none))
+
+    def test_project_configure_is_offline_in_native_and_wrapped_mode(self):
+        server, requests_seen = _start_recording_http_server()
+        try:
+            port = server.server_address[1]
+            dl_url = f"http://127.0.0.1:{port}/payload.tar.gz"
+
+            # Wrapped mode: FetchContent_Populate is stopped by FETCHCONTENT_FULLY_DISCONNECTED=ON
+            # and file(DOWNLOAD) is stopped by the offline proxy, with zero requests reaching the server.
+            wrapped_pop = self.make_project(
+                "wrapped-populate",
+                {
+                    "CMakeLists.txt": (
+                        "cmake_minimum_required(VERSION 3.20)\n"
+                        "project(wrapped_pop LANGUAGES CXX)\n"
+                        "include(FetchContent)\n"
+                        "if(POLICY CMP0169)\n  cmake_policy(SET CMP0169 OLD)\nendif()\n"
+                        f"FetchContent_Declare(some_dep URL {dl_url} DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n"
+                        "FetchContent_Populate(some_dep)\n"
+                        'add_subdirectory("${some_dep_SOURCE_DIR}" "${some_dep_BINARY_DIR}")\n'
+                    ),
+                },
+            )
+            pop = self.mud("build", cwd=wrapped_pop)
+            self.assertExit(pop, 1)
+            self.assertErrorFormat(pop)
+
+            wrapped_dl = self.make_project(
+                "wrapped-download",
+                {
+                    "CMakeLists.txt": (
+                        "cmake_minimum_required(VERSION 3.20)\n"
+                        "project(wrapped_dl LANGUAGES CXX)\n"
+                        f'file(DOWNLOAD "{dl_url}" "${{CMAKE_BINARY_DIR}}/out" STATUS st TIMEOUT 5)\n'
+                        "list(GET st 0 code)\n"
+                        'if(NOT code EQUAL 0)\n  message(FATAL_ERROR "download blocked: ${st}")\nendif()\n'
+                    ),
+                },
+            )
+            dl = self.mud("build", cwd=wrapped_dl)
+            self.assertExit(dl, 1)
+            self.assertErrorFormat(dl)
+            self.assertIn("download blocked", dl.err, msg=repr(dl))
+
+            # Native mode: build.cmake FetchContent_MakeAvailable gets the `mud add` diagnostic,
+            # and FetchContent_Populate / file(DOWNLOAD) are blocked offline with zero requests.
+            base_url, base_rev = self.lib_repo("ix-base", tag="v1")
+            remote_url = "https://example.invalid/org/ix-base.git"
+            self.registry(
+                {
+                    "ix-base": {
+                        "version": "1.2.0",
+                        "git": base_url,
+                        "tag": "v1",
+                        "rev": base_rev,
+                        "find": ["IxBase"],
+                        "repositories": [remote_url],
+                    }
+                }
+            )
+            native_fc = self.make_project(
+                "native-fc",
+                {
+                    "mud.toml": '[package]\nname = "native-fc"\nversion = "0.1.0"\n',
+                    "src/main.cpp": "int main() { return 0; }\n",
+                    "build.cmake": (
+                        "include(FetchContent)\n"
+                        f"FetchContent_Declare(my_base GIT_REPOSITORY {remote_url} GIT_TAG v1.2.0)\n"
+                        "FetchContent_MakeAvailable(my_base)\n"
+                    ),
+                },
+            )
+            fc_res = self.mud("build", cwd=native_fc)
+            self.assertExit(fc_res, 1)
+            message, help_line = self.assertErrorFormat(fc_res, require_help=True)
+            self.assertIn("`ix-base`", message, msg=repr(fc_res))
+            self.assertIn("mud add ix-base", help_line, msg=repr(fc_res))
+
+            native_dl = self.make_project(
+                "native-download",
+                {
+                    "mud.toml": '[package]\nname = "native-dl"\nversion = "0.1.0"\n',
+                    "src/main.cpp": "int main() { return 0; }\n",
+                    "build.cmake": (
+                        f'file(DOWNLOAD "{dl_url}" "${{CMAKE_BINARY_DIR}}/out" STATUS st TIMEOUT 5)\n'
+                        "list(GET st 0 code)\n"
+                        'if(NOT code EQUAL 0)\n  message(FATAL_ERROR "download blocked: ${st}")\nendif()\n'
+                    ),
+                },
+            )
+            native_dl_res = self.mud("build", cwd=native_dl)
+            self.assertExit(native_dl_res, 1)
+            self.assertErrorFormat(native_dl_res)
+            self.assertIn("download blocked", native_dl_res.err, msg=repr(native_dl_res))
+            self.assertEqual(requests_seen, [], msg=f"unexpected HTTP requests: {requests_seen!r}")
+        finally:
+            server.shutdown()
+            server.server_close()
