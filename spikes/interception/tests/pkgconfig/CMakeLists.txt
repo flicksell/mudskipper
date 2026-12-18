@@ -1,0 +1,11 @@
+# The pkg-config route: the dependency provider never sees these lookups.
+cmake_minimum_required(VERSION 3.24)
+project(pc LANGUAGES C)
+find_package(PkgConfig)
+message(STATUS "RESULT tool: ${PKG_CONFIG_EXECUTABLE}")
+if(PKG_CONFIG_FOUND)
+  foreach(m libpng zlib freetype2 vulkan libbrotlidec)
+    pkg_check_modules(PC_${m} QUIET IMPORTED_TARGET ${m})
+    message(STATUS "RESULT ${m}: found=[${PC_${m}_FOUND}] libdirs=[${PC_${m}_LIBRARY_DIRS}] link=[${PC_${m}_LINK_LIBRARIES}]")
+  endforeach()
+endif()
