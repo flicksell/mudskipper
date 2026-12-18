@@ -1,0 +1,20 @@
+name = "drogon"
+version = "1.9.14"
+
+git = "https://github.com/drogonframework/drogon"
+tag = "v1.9.14"
+rev = "3aae769cc405cf5abb9d477675c6430924f02c7c"
+
+find = ["Drogon"]
+
+[options]
+BUILD_CTL = false
+BUILD_DOC = false
+BUILD_EXAMPLES = false
+BUILD_MYSQL = false
+BUILD_ORM = false
+BUILD_POSTGRESQL = false
+BUILD_REDIS = false
+BUILD_SQLITE = false
+USE_STATIC_LIBS_ONLY = true
+USE_SUBMODULE = false
