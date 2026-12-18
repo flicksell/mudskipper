@@ -1,0 +1,344 @@
+// The engine's decisions about manifest entries, the index and the lockfile: combining an
+// entry with the index, pinning, and the edits behind `add`, `remove` and `update`.
+#include "deps/plan.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <iterator>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace mud::deps {
+namespace {
+
+std::string ticked(std::string_view name) { return "`" + std::string(name) + "`"; }
+
+std::string lower(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return out;
+}
+
+bool is_hex(std::string_view text, std::size_t length) {
+  return text.size() == length && std::all_of(text.begin(), text.end(), [](char c) {
+           return std::isxdigit(static_cast<unsigned char>(c)) != 0;
+         });
+}
+
+std::string table_of(bool dev) { return dev ? "dev-dependencies" : "dependencies"; }
+
+const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::string_view name) {
+  const auto it = std::find_if(manifest.begin(), manifest.end(),
+                               [&](const ManifestDep& dep) { return dep.name == name; });
+  return it == manifest.end() ? nullptr : &*it;
+}
+
+const IndexEntry* find_entry(const Index& index, std::string_view name) {
+  const auto it = std::find_if(index.entries.begin(), index.entries.end(),
+                               [&](const IndexEntry& entry) { return entry.name == name; });
+  return it == index.entries.end() ? nullptr : &*it;
+}
+
+std::size_t edit_distance(std::string_view a, std::string_view b) {
+  std::vector<std::size_t> row(b.size() + 1);
+  for (std::size_t j = 0; j <= b.size(); ++j) {
+    row[j] = j;
+  }
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    std::size_t diagonal = row[0];
+    row[0] = i;
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t above = row[j];
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
+      diagonal = above;
+    }
+  }
+  return row[b.size()];
+}
+
+// The help for `mud add <name>` with no source when the index has no such package.
+std::string not_in_index_help(std::string_view name, const Index& index) {
+  const std::string wanted = lower(name);
+  for (const IndexEntry& entry : index.entries) {
+    for (const std::string& find : entry.settings.find) {
+      if (lower(find) == wanted) {
+        return "the package is called " + ticked(entry.name) + ": mud add " + entry.name;
+      }
+    }
+  }
+  const IndexEntry* closest = nullptr;
+  std::size_t best = 3;
+  for (const IndexEntry& entry : index.entries) {
+    const std::size_t distance = edit_distance(name, entry.name);
+    if (distance < best) {
+      best = distance;
+      closest = &entry;
+    }
+  }
+  if (closest != nullptr) {
+    return "did you mean " + ticked(closest->name) + "?";
+  }
+  return "give its source: mud add " + std::string(name) + " --git <url>";
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------- manifest and index
+
+Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
+                            const IndexEntry* index) {
+  PackageSpec spec;
+  spec.name = std::string(name);
+  if (manifest != nullptr && manifest->source) {
+    spec.source = *manifest->source;
+    spec.settings = index != nullptr ? merge_settings(index->settings, manifest->settings)
+                                     : manifest->settings;
+    return spec;
+  }
+  if (index == nullptr) {
+    return fail(ticked(name) + " is not in the index",
+                "give its source in mud.toml: " + std::string(name) + " = { git = \"<url>\" }",
+                exit_usage);
+  }
+  spec.from_index = true;
+  spec.source = index->source;
+  spec.index_version = index->version;
+  spec.settings = manifest != nullptr ? merge_settings(index->settings, manifest->settings)
+                                      : index->settings;
+  if (manifest != nullptr && manifest->version != "*") {
+    spec.min_version = manifest->version;
+  }
+  if (!spec.min_version.empty() && is_version(spec.min_version) && is_version(index->version) &&
+      compare_versions(index->version, spec.min_version) < 0) {
+    return fail(ticked(name) + " asks for version " + spec.min_version +
+                    " or higher, but the index has " + index->version,
+                {}, exit_usage);
+  }
+  return spec;
+}
+
+// ---------------------------------------------------------------------------- the lockfile
+
+PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
+  PinPlan plan;
+  if (spec.from_index) {
+    if (locked != nullptr && is_version(locked->version) &&
+        (spec.min_version.empty() || !is_version(spec.min_version) ||
+         compare_versions(locked->version, spec.min_version) >= 0)) {
+      plan.package = *locked;
+      return plan;
+    }
+    plan.action = PinPlan::Action::set;
+    plan.package = LockedPackage{spec.name, spec.index_version, spec.source};
+    return plan;
+  }
+  const Pin& wanted = spec.source;
+  if (locked != nullptr && locked->version.empty() && locked->source.kind == wanted.kind &&
+      locked->source.url == wanted.url) {
+    const bool same = wanted.kind == Pin::Kind::git
+                          ? locked->source.ref_kind == wanted.ref_kind &&
+                                locked->source.ref == wanted.ref
+                          : locked->source.sha256 == wanted.sha256;
+    if (same) {
+      plan.package = *locked;
+      return plan;
+    }
+  }
+  plan.package = LockedPackage{spec.name, {}, wanted};
+  if (wanted.kind == Pin::Kind::git && wanted.ref_kind == "rev") {
+    // A rev is already the commit: nothing to ask the remote.
+    plan.package.source.commit = lower(wanted.ref);
+    plan.action = PinPlan::Action::set;
+  } else if (wanted.kind == Pin::Kind::git) {
+    plan.package.source.commit.clear();
+    plan.action = PinPlan::Action::resolve;
+  } else {
+    plan.action = PinPlan::Action::set;
+  }
+  return plan;
+}
+
+const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name) {
+  const auto it = std::find_if(lockfile.packages.begin(), lockfile.packages.end(),
+                               [&](const LockedPackage& package) { return package.name == name; });
+  return it == lockfile.packages.end() ? nullptr : &*it;
+}
+
+void put_locked(Lockfile& lockfile, LockedPackage package) {
+  auto it = std::lower_bound(
+      lockfile.packages.begin(), lockfile.packages.end(), package.name,
+      [](const LockedPackage& entry, const std::string& name) { return entry.name < name; });
+  if (it != lockfile.packages.end() && it->name == package.name) {
+    *it = std::move(package);
+  } else {
+    lockfile.packages.insert(it, std::move(package));
+  }
+}
+
+bool erase_locked(Lockfile& lockfile, std::string_view name) {
+  const auto it = std::find_if(lockfile.packages.begin(), lockfile.packages.end(),
+                               [&](const LockedPackage& package) { return package.name == name; });
+  if (it == lockfile.packages.end()) {
+    return false;
+  }
+  lockfile.packages.erase(it);
+  return true;
+}
+
+std::string label(const LockedPackage& package) {
+  if (!package.version.empty()) {
+    return package.name + " " + package.version;
+  }
+  if (package.source.kind == Pin::Kind::git) {
+    if (package.source.ref_kind == "tag") {
+      return package.name + " " + package.source.ref;
+    }
+    if (!package.source.commit.empty()) {
+      return package.name + " " + package.source.commit.substr(0, 10);
+    }
+  }
+  return package.name;
+}
+
+std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after) {
+  std::set<std::string> names;
+  for (const LockedPackage& package : before.packages) {
+    names.insert(package.name);
+  }
+  for (const LockedPackage& package : after.packages) {
+    names.insert(package.name);
+  }
+  std::vector<Updated> changes;
+  for (const std::string& name : names) {
+    const LockedPackage* old = find_locked(before, name);
+    const LockedPackage* now = find_locked(after, name);
+    if (old != nullptr && now != nullptr && *old == *now) {
+      continue;
+    }
+    changes.push_back(Updated{name, old != nullptr ? label(*old) : std::string(),
+                              now != nullptr ? label(*now) : std::string()});
+  }
+  return changes;
+}
+
+// ---------------------------------------------------------------------------- add, remove, update
+
+Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
+                             const Index& index, const std::optional<std::string>& url_owner) {
+  const std::string& name = request.name;
+  if (!is_package_name(name)) {
+    return fail(ticked(name) + " is not a valid dependency name",
+                "a name is lower-case letters, digits and `_ . + -`, starting with a letter or "
+                "digit",
+                exit_usage);
+  }
+  if (!request.git.empty() && !request.url.empty()) {
+    return fail("`--git` and `--url` cannot be used together", {}, exit_usage);
+  }
+  if (!request.ref_kind.empty() && request.ref_kind != "tag" && request.ref_kind != "branch" &&
+      request.ref_kind != "rev") {
+    return fail("unknown git reference kind " + ticked(request.ref_kind), {}, exit_usage);
+  }
+  if (request.ref_kind.empty() != request.ref.empty()) {
+    return fail("a git reference needs both its kind and its value", {}, exit_usage);
+  }
+  if (!request.ref_kind.empty() && request.git.empty()) {
+    return fail("`--" + request.ref_kind + "` needs `--git`", {}, exit_usage);
+  }
+  if (!request.sha256.empty() && request.url.empty()) {
+    return fail("`--sha256` needs `--url`", {}, exit_usage);
+  }
+  if (request.ref_kind == "rev" && !is_hex(request.ref, 40)) {
+    return fail("`--rev` must be a full commit of 40 hexadecimal characters", {}, exit_usage);
+  }
+  if (!request.sha256.empty() && !is_hex(request.sha256, 64)) {
+    return fail("`--sha256` must be 64 hexadecimal characters", {}, exit_usage);
+  }
+  if (const ManifestDep* existing = find_dep(manifest, name)) {
+    return fail(ticked(name) + " is already in [" + table_of(existing->dev) + "]",
+                "edit its entry in mud.toml", exit_usage);
+  }
+
+  ManifestDep dep;
+  dep.name = name;
+  dep.dev = request.dev;
+  if (request.git.empty() && request.url.empty()) {
+    const IndexEntry* entry = find_entry(index, name);
+    if (entry == nullptr) {
+      return fail(ticked(name) + " is not in the index", not_in_index_help(name, index),
+                  exit_usage);
+    }
+    dep.version = entry->version;
+    return dep;
+  }
+  if (url_owner && *url_owner != name) {
+    return fail("the URL given for " + ticked(name) + " belongs to the index package " +
+                    ticked(*url_owner),
+                "add it under that name: mud add " + *url_owner, exit_usage);
+  }
+  Pin source;
+  if (!request.git.empty()) {
+    source.kind = Pin::Kind::git;
+    source.url = request.git;
+    source.ref_kind = request.ref_kind;
+    source.ref = request.ref_kind == "rev" ? lower(request.ref) : request.ref;
+  } else {
+    source.kind = Pin::Kind::url;
+    source.url = request.url;
+    source.sha256 = lower(request.sha256);
+  }
+  dep.source = std::move(source);
+  return dep;
+}
+
+Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,
+                                         const std::vector<ManifestDep>& manifest) {
+  std::vector<Removed> removed;
+  std::set<std::string> seen;
+  for (const std::string& name : names) {
+    const ManifestDep* dep = find_dep(manifest, name);
+    if (dep == nullptr) {
+      return fail(ticked(name) + " is not a dependency", {}, exit_usage);
+    }
+    if (seen.insert(name).second) {
+      removed.push_back(Removed{name, table_of(dep->dev)});
+    }
+  }
+  return removed;
+}
+
+Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
+                               const std::vector<ManifestDep>& manifest,
+                               const Lockfile& lockfile) {
+  std::set<std::string> repin;
+  std::set<std::string> drop;
+  if (names.empty()) {
+    for (const ManifestDep& dep : manifest) {
+      repin.insert(dep.name);
+    }
+    for (const LockedPackage& package : lockfile.packages) {
+      if (find_dep(manifest, package.name) == nullptr) {
+        drop.insert(package.name);
+      }
+    }
+  }
+  for (const std::string& name : names) {
+    if (find_dep(manifest, name) != nullptr) {
+      repin.insert(name);
+    } else if (find_locked(lockfile, name) != nullptr) {
+      drop.insert(name);
+    } else {
+      return fail(ticked(name) + " is neither a dependency nor in mud.lock", {}, exit_usage);
+    }
+  }
+  return UpdatePlan{{repin.begin(), repin.end()}, {drop.begin(), drop.end()}};
+}
+
+} // namespace mud::deps

@@ -1,0 +1,408 @@
+#include "doctest/doctest.h"
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "deps/plan.hpp"
+#include "helpers.hpp"
+
+using namespace deps_test;
+using mud::deps::PinPlan;
+
+namespace {
+
+mud::Index index_of(std::vector<mud::IndexEntry> entries) {
+  return mud::Index{std::move(entries)};
+}
+
+mud::deps::PackageSpec spec_of(const mud::deps::ManifestDep* dep, const mud::IndexEntry* entry,
+                               const std::string& name) {
+  auto spec = mud::deps::combine(name, dep, entry);
+  REQUIRE(spec);
+  return *spec;
+}
+
+mud::AddRequest add_request(std::string name) {
+  mud::AddRequest request;
+  request.name = std::move(name);
+  return request;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------- combine
+
+TEST_CASE("combine: an index entry in the manifest takes the index's source and version") {
+  const mud::IndexEntry zlib = index_entry("zlib", "1.3.2", {"ZLIB"});
+  const mud::deps::ManifestDep dep = from_index("zlib", "1.3");
+  const auto spec = spec_of(&dep, &zlib, "zlib");
+  CHECK(spec.from_index);
+  CHECK(spec.source == zlib.source);
+  CHECK(spec.index_version == "1.3.2");
+  CHECK(spec.min_version == "1.3");
+  CHECK(spec.settings.find == std::vector<std::string>{"ZLIB"});
+}
+
+TEST_CASE("combine: the manifest's settings are laid over the index's, key by key") {
+  mud::IndexEntry curl = index_entry("curl", "8.20");
+  curl.settings.options = {{"CURL_ENABLE_SSL", "OFF"}, {"BUILD_CURL_EXE", "OFF"}};
+  mud::deps::ManifestDep dep = from_index("curl");
+  dep.settings.options = {{"CURL_ENABLE_SSL", "ON"}};
+  const auto spec = spec_of(&dep, &curl, "curl");
+  CHECK(spec.settings.options.at("CURL_ENABLE_SSL") == "ON");
+  CHECK(spec.settings.options.at("BUILD_CURL_EXE") == "OFF");
+  CHECK(spec.min_version.empty()); // "*" is any version
+}
+
+TEST_CASE("combine: a manifest source replaces the index's and keeps the index's settings") {
+  const mud::IndexEntry zlib = index_entry("zlib", "1.3.2", {"ZLIB"});
+  const mud::deps::ManifestDep dep =
+      with_source("zlib", git("https://github.com/me/zlib", "branch", "fix"));
+  const auto spec = spec_of(&dep, &zlib, "zlib");
+  CHECK_FALSE(spec.from_index);
+  CHECK(spec.source.url == "https://github.com/me/zlib");
+  CHECK(spec.index_version.empty());
+  CHECK(spec.settings.find == std::vector<std::string>{"ZLIB"});
+}
+
+TEST_CASE("combine: a package only the loop reaches is the index entry unchanged") {
+  const mud::IndexEntry png = index_entry("libpng", "1.6.59", {"PNG"});
+  const auto spec = spec_of(nullptr, &png, "libpng");
+  CHECK(spec.from_index);
+  CHECK(spec.settings == png.settings);
+  CHECK(spec.min_version.empty());
+}
+
+TEST_CASE("combine: a name with no source that the index lacks is a usage error") {
+  const mud::deps::ManifestDep dep = from_index("nosuch");
+  const auto spec = mud::deps::combine("nosuch", &dep, nullptr);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message == "`nosuch` is not in the index");
+  CHECK(spec.error().help.find("git = ") != std::string::npos);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+}
+
+TEST_CASE("combine: asking for a higher version than the index has is a usage error") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const mud::deps::ManifestDep dep = from_index("fmt", "13");
+  const auto spec = mud::deps::combine("fmt", &dep, &fmt);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("`fmt`") != std::string::npos);
+  CHECK(spec.error().message.find("13") != std::string::npos);
+  CHECK(spec.error().message.find("12.2.1") != std::string::npos);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+}
+
+// ---------------------------------------------------------------------------- pinning
+
+TEST_CASE("pin: an index entry is kept when the lockfile's version is not lower") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const mud::deps::ManifestDep dep = from_index("fmt", "12");
+  const auto spec = spec_of(&dep, &fmt, "fmt");
+  const mud::LockedPackage old = locked("fmt", "12.0.0", git("https://old/fmt", "", "", commit_b));
+  const PinPlan plan = mud::deps::plan_pin(spec, &old);
+  CHECK(plan.action == PinPlan::Action::keep);
+  CHECK(plan.package == old);
+}
+
+TEST_CASE("pin: an index entry is replaced when the lockfile's version is lower") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const mud::deps::ManifestDep dep = from_index("fmt", "12.1");
+  const auto spec = spec_of(&dep, &fmt, "fmt");
+  const mud::LockedPackage old = locked("fmt", "12.0.0", git("https://old/fmt", "", "", commit_b));
+  const PinPlan plan = mud::deps::plan_pin(spec, &old);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package == locked("fmt", "12.2.1", fmt.source));
+}
+
+TEST_CASE("pin: an index entry replaces a lockfile entry without a version") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const auto spec = spec_of(nullptr, &fmt, "fmt");
+  const mud::LockedPackage old = locked("fmt", "", git("https://me/fmt", "branch", "x", commit_b));
+  CHECK(mud::deps::plan_pin(spec, &old).action == PinPlan::Action::set);
+}
+
+TEST_CASE("pin: a package the loop needs keeps its lockfile entry and is pinned when absent") {
+  const mud::IndexEntry zlib = index_entry("zlib", "1.3.2");
+  const auto spec = spec_of(nullptr, &zlib, "zlib");
+  const mud::LockedPackage old = locked("zlib", "1.3.1", archive("https://z/z.tgz", hash_a));
+  CHECK(mud::deps::plan_pin(spec, &old).action == PinPlan::Action::keep);
+  const PinPlan fresh = mud::deps::plan_pin(spec, nullptr);
+  CHECK(fresh.action == PinPlan::Action::set);
+  CHECK(fresh.package.version == "1.3.2");
+}
+
+TEST_CASE("pin: a git entry is kept for the same URL and ref, else resolved again") {
+  const mud::deps::ManifestDep dep =
+      with_source("mylib", git("https://example.com/mylib.git", "tag", "v1.2"));
+  const auto spec = spec_of(&dep, nullptr, "mylib");
+  const mud::LockedPackage same =
+      locked("mylib", "", git("https://example.com/mylib.git", "tag", "v1.2", commit_a));
+  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+
+  const mud::LockedPackage other_ref =
+      locked("mylib", "", git("https://example.com/mylib.git", "tag", "v1.1", commit_a));
+  const PinPlan plan = mud::deps::plan_pin(spec, &other_ref);
+  CHECK(plan.action == PinPlan::Action::resolve);
+  CHECK(plan.package.source.ref == "v1.2");
+  CHECK(plan.package.source.commit.empty());
+  CHECK(plan.package.version.empty());
+
+  const mud::LockedPackage other_url =
+      locked("mylib", "", git("https://example.com/fork.git", "tag", "v1.2", commit_a));
+  CHECK(mud::deps::plan_pin(spec, &other_url).action == PinPlan::Action::resolve);
+}
+
+TEST_CASE("pin: a rev is pinned without asking the remote") {
+  const mud::deps::ManifestDep dep =
+      with_source("exact", git("https://example.com/exact.git", "rev", commit_b));
+  const PinPlan plan = mud::deps::plan_pin(spec_of(&dep, nullptr, "exact"), nullptr);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package.source.commit == commit_b);
+}
+
+TEST_CASE("pin: a url entry is kept for the same URL and hash, else replaced") {
+  const mud::deps::ManifestDep dep =
+      with_source("arch", archive("https://example.com/arch-1.0.tar.gz", hash_a));
+  const auto spec = spec_of(&dep, nullptr, "arch");
+  const mud::LockedPackage same = locked("arch", "", dep.source.value());
+  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  const mud::LockedPackage other =
+      locked("arch", "", archive("https://example.com/arch-1.0.tar.gz", hash_b));
+  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package.source.sha256 == hash_a);
+}
+
+TEST_CASE("lockfile: a build never removes an entry it did not need") {
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("zlib", "1.3.2", archive("https://z/z.tgz", hash_a)));
+  mud::deps::put_locked(lockfile, locked("winonly", "2.0", archive("https://w/w.tgz", hash_a)));
+  // A build that needs fmt only.
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const PinPlan plan = mud::deps::plan_pin(spec_of(nullptr, &fmt, "fmt"),
+                                           mud::deps::find_locked(lockfile, "fmt"));
+  mud::deps::put_locked(lockfile, plan.package);
+  REQUIRE(lockfile.packages.size() == 3);
+  CHECK(lockfile.packages[0].name == "fmt");
+  CHECK(lockfile.packages[1].name == "winonly");
+  CHECK(lockfile.packages[2].name == "zlib");
+}
+
+TEST_CASE("lockfile: a changed manifest entry is resolved again and the others are kept") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("fmt", "12.2.1", fmt.source));
+  mud::deps::put_locked(lockfile, locked("mylib", "", git("https://e/mylib", "tag", "v1",
+                                                         commit_a)));
+  const mud::deps::ManifestDep fmt_dep = from_index("fmt", "12");
+  const mud::deps::ManifestDep mylib_dep = with_source("mylib", git("https://e/mylib", "tag", "v2"));
+  CHECK(mud::deps::plan_pin(spec_of(&fmt_dep, &fmt, "fmt"),
+                            mud::deps::find_locked(lockfile, "fmt"))
+            .action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec_of(&mylib_dep, nullptr, "mylib"),
+                            mud::deps::find_locked(lockfile, "mylib"))
+            .action == PinPlan::Action::resolve);
+}
+
+TEST_CASE("lockfile: put replaces by name and erase reports what it removed") {
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("b", "1", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile, locked("a", "1", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile, locked("b", "2", archive("u", hash_a)));
+  REQUIRE(lockfile.packages.size() == 2);
+  CHECK(lockfile.packages[1].version == "2");
+  CHECK(mud::deps::erase_locked(lockfile, "a"));
+  CHECK_FALSE(mud::deps::erase_locked(lockfile, "a"));
+}
+
+TEST_CASE("label: version, else tag, else ten characters of the commit, else the name") {
+  CHECK(mud::deps::label(locked("fmt", "12.2.1", git("u", "tag", "12.2.1", commit_a))) ==
+        "fmt 12.2.1");
+  CHECK(mud::deps::label(locked("mylib", "", git("u", "tag", "v1.2", commit_a))) == "mylib v1.2");
+  CHECK(mud::deps::label(locked("other", "", git("u", "branch", "main", commit_b))) ==
+        "other 4f1c2ab3d0");
+  CHECK(mud::deps::label(locked("arch", "", archive("u", hash_a))) == "arch");
+}
+
+TEST_CASE("lock_changes: lists changed, added and dropped entries by name") {
+  mud::Lockfile before;
+  mud::deps::put_locked(before, locked("a", "1", archive("u", hash_a)));
+  mud::deps::put_locked(before, locked("b", "1", archive("u", hash_a)));
+  mud::deps::put_locked(before, locked("c", "1", archive("u", hash_a)));
+  mud::Lockfile after = before;
+  mud::deps::put_locked(after, locked("a", "2", archive("u", hash_b)));
+  mud::deps::erase_locked(after, "b");
+  mud::deps::put_locked(after, locked("d", "1", archive("u", hash_a)));
+  const auto changes = mud::deps::lock_changes(before, after);
+  REQUIRE(changes.size() == 3);
+  CHECK(changes[0].name == "a");
+  CHECK(changes[0].before == "a 1");
+  CHECK(changes[0].after == "a 2");
+  CHECK(changes[1].name == "b");
+  CHECK(changes[1].after.empty());
+  CHECK(changes[2].name == "d");
+  CHECK(changes[2].before.empty());
+}
+
+// ---------------------------------------------------------------------------- add
+
+TEST_CASE("add: an index package gets the index's version and no source") {
+  const auto index = index_of({index_entry("fmt", "12.2.1")});
+  mud::AddRequest request = add_request("fmt");
+  request.dev = true;
+  const auto dep = mud::deps::plan_add(request, {}, index, std::nullopt);
+  REQUIRE(dep);
+  CHECK(dep->version == "12.2.1");
+  CHECK_FALSE(dep->source);
+  CHECK(dep->dev);
+}
+
+TEST_CASE("add: a git source keeps the ref it was asked for") {
+  mud::AddRequest request = add_request("mylib");
+  request.git = "https://example.com/mylib.git";
+  request.ref_kind = "tag";
+  request.ref = "v1.2";
+  const auto dep = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  REQUIRE(dep);
+  REQUIRE(dep->source);
+  CHECK(*dep->source == git("https://example.com/mylib.git", "tag", "v1.2"));
+}
+
+TEST_CASE("add: usage errors change nothing and exit 2") {
+  const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
+                                                                          {"PNG"})});
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("zlib")};
+  const auto error = [&](mud::AddRequest request,
+                         std::optional<std::string> owner = std::nullopt) {
+    const auto dep = mud::deps::plan_add(request, manifest, index, owner);
+    REQUIRE_FALSE(dep);
+    CHECK(dep.error().exit_code == mud::exit_usage);
+    return dep.error();
+  };
+
+  CHECK(error(add_request("Bad Name")).message.find("not a valid dependency name") !=
+        std::string::npos);
+
+  mud::AddRequest both = add_request("x");
+  both.git = "https://a";
+  both.url = "https://b";
+  CHECK(error(both).message == "`--git` and `--url` cannot be used together");
+
+  mud::AddRequest tag_alone = add_request("x");
+  tag_alone.ref_kind = "tag";
+  tag_alone.ref = "v1";
+  CHECK(error(tag_alone).message == "`--tag` needs `--git`");
+
+  mud::AddRequest hash_alone = add_request("x");
+  hash_alone.sha256 = hash_a;
+  CHECK(error(hash_alone).message == "`--sha256` needs `--url`");
+
+  mud::AddRequest short_rev = add_request("x");
+  short_rev.git = "https://a";
+  short_rev.ref_kind = "rev";
+  short_rev.ref = "4f1c2ab";
+  CHECK(error(short_rev).message.find("40") != std::string::npos);
+
+  const mud::Error twice = error(add_request("zlib"));
+  CHECK(twice.message == "`zlib` is already in [dependencies]");
+  CHECK(twice.help.find("mud.toml") != std::string::npos);
+
+  mud::AddRequest stolen = add_request("myfmt");
+  stolen.git = "https://github.com/fmtlib/fmt";
+  const mud::Error owned = error(stolen, std::string("fmt"));
+  CHECK(owned.message.find("`fmt`") != std::string::npos);
+}
+
+TEST_CASE("add: a name the index lacks gets the best help there is") {
+  const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
+                                                                          {"PNG"})});
+  const auto help = [&](const std::string& name) {
+    const auto dep = mud::deps::plan_add(add_request(name), {}, index, std::nullopt);
+    REQUIRE_FALSE(dep);
+    CHECK(dep.error().message == "`" + name + "` is not in the index");
+    CHECK(dep.error().exit_code == mud::exit_usage);
+    return dep.error().help;
+  };
+  CHECK(help("png") == "the package is called `libpng`: mud add libpng");
+  CHECK(help("zlb") == "did you mean `zlib`?");
+  CHECK(help("somethingelse") == "give its source: mud add somethingelse --git <url>");
+}
+
+// ---------------------------------------------------------------------------- remove, update
+
+TEST_CASE("remove: each name is removed from the table that holds it") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("catch2", "*", true),
+                                                     from_index("fmt")};
+  const auto removed = mud::deps::plan_remove({"fmt", "catch2"}, manifest);
+  REQUIRE(removed);
+  REQUIRE(removed->size() == 2);
+  CHECK((*removed)[0].name == "fmt");
+  CHECK((*removed)[0].table == "dependencies");
+  CHECK((*removed)[1].table == "dev-dependencies");
+}
+
+TEST_CASE("remove: a name that is not a dependency fails the whole command") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt")};
+  const auto removed = mud::deps::plan_remove({"fmt", "nosuch"}, manifest);
+  REQUIRE_FALSE(removed);
+  CHECK(removed.error().message == "`nosuch` is not a dependency");
+  CHECK(removed.error().exit_code == mud::exit_usage);
+}
+
+TEST_CASE("update: without names every dependency is pinned again and the rest dropped") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt"), from_index("zlib")};
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("fmt", "12.0", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile, locked("libpng", "1.6", archive("u", hash_a)));
+  const auto plan = mud::deps::plan_update({}, manifest, lockfile);
+  REQUIRE(plan);
+  CHECK(plan->repin == std::vector<std::string>{"fmt", "zlib"});
+  CHECK(plan->drop == std::vector<std::string>{"libpng"});
+}
+
+TEST_CASE("update: one name touches that entry only") {
+  const std::vector<mud::deps::ManifestDep> manifest{
+      from_index("fmt"), with_source("mylib", git("https://e/mylib", "branch", "main"))};
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("fmt", "12.0", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile, locked("libpng", "1.6", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile, locked("mylib", "", git("https://e/mylib", "branch", "main",
+                                                         commit_a)));
+
+  const auto plan = mud::deps::plan_update({"fmt"}, manifest, lockfile);
+  REQUIRE(plan);
+  CHECK(plan->repin == std::vector<std::string>{"fmt"});
+  CHECK(plan->drop.empty());
+
+  // Pinning afresh takes the index's version; nothing else in the file moves.
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  mud::Lockfile after = lockfile;
+  mud::deps::put_locked(after,
+                        mud::deps::plan_pin(spec_of(&manifest[0], &fmt, "fmt"), nullptr).package);
+  const auto changes = mud::deps::lock_changes(lockfile, after);
+  REQUIRE(changes.size() == 1);
+  CHECK(changes[0].before == "fmt 12.0");
+  CHECK(changes[0].after == "fmt 12.2.1");
+
+  // A git dependency named for update is asked for again even though its ref is unchanged.
+  const auto mylib = spec_of(&manifest[1], nullptr, "mylib");
+  CHECK(mud::deps::plan_pin(mylib, nullptr).action == PinPlan::Action::resolve);
+}
+
+TEST_CASE("update: a name only the lockfile has is dropped; an unknown name is an error") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt")};
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("zlib", "1.3", archive("u", hash_a)));
+  const auto plan = mud::deps::plan_update({"zlib"}, manifest, lockfile);
+  REQUIRE(plan);
+  CHECK(plan->repin.empty());
+  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+
+  const auto unknown = mud::deps::plan_update({"nosuch"}, manifest, lockfile);
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message == "`nosuch` is neither a dependency nor in mud.lock");
+  CHECK(unknown.error().exit_code == mud::exit_usage);
+}

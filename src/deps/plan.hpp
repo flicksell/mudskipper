@@ -1,0 +1,206 @@
+// Internal to deps: every decision of the dependency engine, as plain data in and plain data
+// out. Nothing here starts a process, touches the disk or calls a module whose work needs one;
+// the engine (engine.cpp) gathers the data, calls these, and acts on the answers.
+// Rules: docs/contracts/interception.md, index.md, lockfile.md and cli.md.
+#pragma once
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "deps/deps.hpp"
+#include "index/index.hpp"
+#include "intercept/intercept.hpp"
+#include "lockfile/lockfile.hpp"
+#include "spec/spec.hpp"
+#include "store/store.hpp"
+#include "util/result.hpp"
+
+namespace mud::deps {
+
+// ---------------------------------------------------------------------------- manifest and index
+
+// One entry of [dependencies] or [dev-dependencies], independent of how manifest spells it.
+struct ManifestDep {
+  std::string name;
+  bool dev = false;
+  // The manifest's own source, as asked for: git without a commit, url with its hash (which
+  // `mud add --url` without --sha256 leaves empty until the archive is hashed). Unset: the index.
+  std::optional<Pin> source;
+  std::string version; // index entries only: the lowest version accepted; empty or "*" = any
+  Settings settings;
+};
+
+// What one package is built from: a manifest entry laid over an index entry (index.md, "How a
+// manifest entry and an index entry combine").
+struct PackageSpec {
+  std::string name;
+  bool from_index = false;   // the source is the index entry's
+  Pin source;                // from_index: the index's complete pin; else as the manifest asks
+  std::string index_version; // from_index only
+  std::string min_version;   // from_index only: what the manifest asks for; empty = any
+  Settings settings;
+};
+
+// Errors carry exit_usage: a name with no source that the index lacks, a version higher than
+// the index has.
+Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
+                            const IndexEntry* index);
+
+// ---------------------------------------------------------------------------- the lockfile
+
+// What a build does with one package's lockfile entry (lockfile.md, "Behaviour").
+struct PinPlan {
+  enum class Action {
+    keep,    // the lockfile's entry stands
+    set,     // `package` replaces it; no network
+    resolve, // `package.source` is a git request to resolve with git ls-remote
+  };
+  Action action = Action::keep;
+  LockedPackage package;
+};
+
+// `locked` is the lockfile's entry of that name, or null. With null the package is pinned
+// afresh, which is also what `mud update` does to a name.
+PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
+
+// The lockfile operations, here so that the decisions are testable on their own.
+const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name);
+void put_locked(Lockfile& lockfile, LockedPackage package); // add or replace, sorted by name
+bool erase_locked(Lockfile& lockfile, std::string_view name);
+
+// "fmt 12.2.1", "mylib v1.2", "other 4f1c2ab3d0", "arch" (cli.md, "Output").
+std::string label(const LockedPackage& package);
+
+// The entries that differ between two lockfiles, by name.
+std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after);
+
+// ---------------------------------------------------------------------------- add, remove, update
+
+// Checks a `mud add` request and returns the entry to write. An index entry comes back with
+// the index's version and no source. `url_owner` is the index package the request's URL
+// belongs to, when it belongs to one. Errors carry exit_usage.
+Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
+                             const Index& index, const std::optional<std::string>& url_owner);
+
+// The table each name is removed from. An error (exit_usage) when any name is not a dependency.
+Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,
+                                         const std::vector<ManifestDep>& manifest);
+
+struct UpdatePlan {
+  std::vector<std::string> repin; // manifest dependencies to pin afresh, sorted
+  std::vector<std::string> drop;  // lockfile entries to delete, sorted
+};
+// Errors (exit_usage): a name that is neither a dependency nor in the lockfile.
+Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
+                               const std::vector<ManifestDep>& manifest,
+                               const Lockfile& lockfile);
+
+// ---------------------------------------------------------------------------- the discovery loop
+
+// The package a lookup means: a FetchContent request with a declared URL by that URL only
+// (`url_key` is its normalised form), anything else by its name, ignoring case.
+std::optional<std::string> package_for(const Request& request, std::string_view url_key,
+                                       const NameMap& map);
+
+// One lookup of a request log with the package it maps to.
+struct Lookup {
+  Request request;
+  std::string url_key; // normalize_url(request.url), or empty
+  std::optional<std::string> package;
+};
+
+// How a lookup was decided, as a recorded resolution keeps it.
+struct RecordedLookup {
+  bool fetch_content = false;
+  std::string name;
+  std::string url_key;
+  bool required = false;
+  Request::Answer answer = Request::Answer::not_found;
+  std::optional<std::string> package;
+  // "added" (to the dependency set), "promoted", "refused" (left not found), "skipped" (maps to
+  // the package itself or to one already in the set), "answered" (by the hook).
+  std::string decision;
+
+  bool operator==(const RecordedLookup&) const = default;
+};
+
+struct PassInput {
+  std::string self;
+  std::vector<Lookup> lookups;    // in the order the hook saw them
+  std::set<std::string> deps;     // the current dependency set
+  std::set<std::string> roots;    // the names in [dependencies]
+  std::vector<std::string> stack; // the packages whose resolution led here, outermost first
+  std::set<std::string> in_graph; // packages already resolved in this run
+  bool configure_failed = false;
+};
+
+struct Addition {
+  std::string package;
+  std::string lookup; // the name as the library wrote it
+  bool fetch_content = false;
+  bool promoted = false;
+};
+
+struct PassDecision {
+  std::vector<Addition> added;                 // in log order, each package once
+  std::vector<std::string> optional_not_found; // CMake names, sorted, each once
+  std::vector<std::string> warnings;
+  bool cut = false;             // an optional cycle was cut: the resolution is not recorded
+  bool configure_error = false; // the configure failed and nothing here explains it
+  std::vector<RecordedLookup> record;
+};
+
+// What one pass of the loop does with the request log (interception.md, "The discovery
+// loop", steps 3 and 4, and "Cycles"). Errors: a required lookup that maps to nothing, one
+// the store's copy rejected, a required cycle. All exit_failure.
+Result<PassDecision> decide_pass(const PassInput& input);
+
+// A recorded resolution: the dependency set a loop ended with and every lookup it saw.
+struct Resolution {
+  std::vector<std::string> deps; // sorted
+  std::vector<RecordedLookup> lookups;
+
+  bool operator==(const Resolution&) const = default;
+};
+
+// Valid when, under `map` and `roots`, every lookup maps to the same package and every
+// optional lookup would be decided the same way.
+bool resolution_valid(const Resolution& resolution, const NameMap& map,
+                      const std::set<std::string>& roots);
+
+// The file under <home>/resolved/: every resolution recorded under one resolution id. A file
+// that does not parse is no record at all: deleting resolved/ changes no result.
+std::string resolutions_json(const std::vector<Resolution>& resolutions);
+std::vector<Resolution> parse_resolutions(std::string_view json_text);
+// Adds `resolution`, replacing one with the same dependency set.
+void add_resolution(std::vector<Resolution>& resolutions, Resolution resolution);
+
+// ---------------------------------------------------------------------------- the graph
+
+// `deps_of`: package -> its direct dependencies. The closure of `start`, in build order:
+// dependencies before dependents, ties by name.
+std::vector<std::string> build_order(const std::map<std::string, std::vector<std::string>>& deps_of,
+                                     const std::vector<std::string>& start);
+// The same closure in link order: dependents before dependencies, ties by name.
+std::vector<std::string> link_order(const std::map<std::string, std::vector<std::string>>& deps_of,
+                                    const std::vector<std::string>& start);
+
+// The targets a package links: its `targets` setting, checked against what it exports, else
+// its default targets. A root or dev dependency with neither is an error.
+Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
+                                              const EntryMeta& meta, bool root);
+
+// The CMake package names an entry answers to: its exported packages, then its own name and
+// `find` names that none of those spells.
+std::vector<KnownName> known_names(const ResolvedPackage& package);
+
+// What the hook is told about one package. `closure` holds everything it was built against,
+// dependencies first; `urls` the normalised URLs that mean it.
+KnownPackage known_package(const ResolvedPackage& package,
+                           const std::vector<const ResolvedPackage*>& closure,
+                           std::vector<std::string> urls);
+
+} // namespace mud::deps

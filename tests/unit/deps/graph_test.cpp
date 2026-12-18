@@ -1,0 +1,163 @@
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "deps/deps.hpp"
+#include "deps/plan.hpp"
+
+namespace {
+
+mud::ExportedPackage exported(std::string find, std::vector<std::string> targets,
+                              bool module_mode = false) {
+  mud::ExportedPackage package;
+  package.find = std::move(find);
+  package.module_mode = module_mode;
+  package.config_dir = module_mode ? "" : "lib/cmake/" + package.find;
+  for (std::string& name : targets) {
+    package.targets.push_back(mud::ExportedTarget{std::move(name), "STATIC_LIBRARY", ""});
+  }
+  return package;
+}
+
+mud::ResolvedPackage resolved(std::string name, std::vector<std::string> deps,
+                              std::vector<mud::ExportedPackage> packages,
+                              std::vector<std::string> link) {
+  mud::ResolvedPackage package;
+  package.name = name;
+  package.prefix = "/home/store/" + name;
+  package.deps = std::move(deps);
+  package.meta.packages = std::move(packages);
+  package.meta.default_targets = link;
+  package.link_targets = std::move(link);
+  return package;
+}
+
+// app depends on fmt, libpng and sdl3-image; sdl3-image on libpng and sdl3; libpng on zlib;
+// catch2 is a dev dependency.
+mud::Graph sample() {
+  mud::Graph graph;
+  graph.packages = {
+      resolved("catch2", {}, {exported("Catch2", {"Catch2::Catch2"})}, {"Catch2::Catch2"}),
+      resolved("fmt", {}, {exported("fmt", {"fmt::fmt"})}, {"fmt::fmt"}),
+      resolved("sdl3", {}, {exported("SDL3", {"SDL3::SDL3"})}, {"SDL3::SDL3"}),
+      resolved("zlib", {}, {exported("ZLIB", {"ZLIB::ZLIB"}, true)}, {"ZLIB::ZLIB"}),
+      resolved("libpng", {"zlib"}, {exported("PNG", {"PNG::PNG"})}, {"PNG::PNG"}),
+      resolved("sdl3-image", {"libpng", "sdl3"},
+               {exported("SDL3_image", {"SDL3_image::SDL3_image"})},
+               {"SDL3_image::SDL3_image"}),
+  };
+  graph.packages[4].meta.pkgconfig_dirs = {"lib/pkgconfig"};
+  graph.roots = {"fmt", "sdl3-image"};
+  graph.dev_roots = {"catch2", "libpng"};
+  return graph;
+}
+
+std::map<std::string, std::vector<std::string>> edges(const mud::Graph& graph) {
+  std::map<std::string, std::vector<std::string>> out;
+  for (const auto& package : graph.packages) {
+    out[package.name] = package.deps;
+  }
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("order: build order puts dependencies first, ties by name") {
+  const auto order = mud::deps::build_order(edges(sample()), {"sdl3-image", "fmt"});
+  CHECK(order == std::vector<std::string>{"fmt", "sdl3", "zlib", "libpng", "sdl3-image"});
+}
+
+TEST_CASE("order: link order puts dependents first, ties by name") {
+  const auto order = mud::deps::link_order(edges(sample()), {"sdl3-image", "fmt"});
+  CHECK(order == std::vector<std::string>{"fmt", "sdl3-image", "libpng", "sdl3", "zlib"});
+}
+
+TEST_CASE("link plan: the whole closure of [dependencies] is linked, dependents first") {
+  const mud::LinkPlan plan = mud::link_plan(sample());
+  CHECK(plan.targets == std::vector<std::string>{"fmt::fmt", "SDL3_image::SDL3_image",
+                                                 "PNG::PNG", "SDL3::SDL3", "ZLIB::ZLIB"});
+  // libpng is in both tables; what [dependencies] already links is not repeated.
+  CHECK(plan.dev_targets == std::vector<std::string>{"Catch2::Catch2"});
+  REQUIRE(plan.finds.size() == 6);
+  // Dependencies first, in the mode the entry's metadata says.
+  CHECK(plan.finds[0].name == "Catch2");
+  CHECK(plan.finds[3].name == "ZLIB");
+  CHECK(plan.finds[3].module_mode);
+  CHECK(plan.finds[4].name == "PNG");
+  CHECK(plan.finds[5].name == "SDL3_image");
+}
+
+TEST_CASE("link plan: prefixes and .pc folders follow the graph order") {
+  const mud::Graph graph = sample();
+  const auto prefixes = mud::prefixes(graph);
+  REQUIRE(prefixes.size() == 6);
+  CHECK(prefixes[0] == std::filesystem::path("/home/store/catch2"));
+  CHECK(mud::pkgconfig_dirs(graph) ==
+        std::vector<std::filesystem::path>{"/home/store/libpng/lib/pkgconfig"});
+  CHECK(graph.find("zlib") == &graph.packages[3]);
+  CHECK(graph.find("nosuch") == nullptr);
+}
+
+TEST_CASE("targets: the `targets` setting wins and must name exported targets") {
+  mud::EntryMeta meta;
+  meta.packages = {exported("absl", {"absl::base", "absl::strings"})};
+  mud::Settings settings;
+  settings.targets = {"absl::strings"};
+  const auto chosen = mud::deps::link_targets("abseil", settings, meta, true);
+  REQUIRE(chosen);
+  CHECK(*chosen == std::vector<std::string>{"absl::strings"});
+
+  settings.targets = {"absl::nope"};
+  const auto unknown = mud::deps::link_targets("abseil", settings, meta, false);
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message ==
+        "`abseil` does not export the target `absl::nope`; it exports absl::base, absl::strings");
+  CHECK(unknown.error().exit_code == mud::exit_failure);
+}
+
+TEST_CASE("targets: a root without a default target is an error that shows the line to add") {
+  mud::EntryMeta meta;
+  std::vector<std::string> names;
+  for (int i = 0; i < 25; ++i) {
+    names.push_back("boost::lib" + std::to_string(100 + i));
+  }
+  meta.packages = {exported("Boost", names)};
+  const auto none = mud::deps::link_targets("boost", {}, meta, true);
+  REQUIRE_FALSE(none);
+  CHECK(none.error().message.find("has no default target") != std::string::npos);
+  CHECK(none.error().message.find("boost::lib119") != std::string::npos);
+  CHECK(none.error().message.find("boost::lib120") == std::string::npos);
+  CHECK(none.error().message.find("and 5 more") != std::string::npos);
+  CHECK(none.error().help.find("targets = [\"boost::lib100\"]") != std::string::npos);
+
+  // Any other package with no target is linked through whatever depends on it.
+  const auto transitive = mud::deps::link_targets("boost", {}, meta, false);
+  REQUIRE(transitive);
+  CHECK(transitive->empty());
+}
+
+TEST_CASE("hook: a package's names, config folders and what it was built against") {
+  const mud::Graph graph = sample();
+  mud::ResolvedPackage png = graph.packages[4];
+  png.settings.find = {"PNG", "libpng16"};
+  png.settings.module_only = {"libpng16"};
+  png.settings.aliases = {{"png", "PNG::PNG"}};
+  const mud::KnownPackage known =
+      mud::deps::known_package(png, {&graph.packages[3]}, {"github.com/pnggroup/libpng"});
+  CHECK(known.name == "libpng");
+  CHECK(known.prefix == std::filesystem::path("/home/store/libpng"));
+  REQUIRE(known.names.size() == 3);
+  CHECK(known.names[0].find == "PNG");
+  CHECK(known.names[0].config_dir == std::filesystem::path("/home/store/libpng/lib/cmake/PNG"));
+  CHECK(known.names[1].find == "libpng");
+  CHECK(known.names[1].config_dir.empty());
+  CHECK(known.names[2].find == "libpng16");
+  CHECK(known.names[2].module_only);
+  CHECK(known.built_against == std::vector<std::string>{"ZLIB"});
+  CHECK(known.urls == std::vector<std::string>{"github.com/pnggroup/libpng"});
+  CHECK(known.aliases.at("png") == "PNG::PNG");
+}
