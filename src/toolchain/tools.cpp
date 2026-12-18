@@ -174,7 +174,7 @@ Result<fs::path> provide(std::string_view variable, const internal::ToolArchive&
     if (auto found = find_program(*value)) {
       return *found;
     }
-    return fail(std::string(variable) + " is set to " + *value +
+    return fail("environment variable " + std::string(variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "point " + std::string(variable) + " at a " + archive.tool +
                     " executable, or unset it to let " + std::string(names::tool) +

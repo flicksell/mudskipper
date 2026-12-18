@@ -257,7 +257,9 @@ TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
       ScopedEnv set_cxx("CXX", bad.string());
       const auto compiler = mud::detect_compiler();
       REQUIRE_FALSE(compiler.has_value());
-      CHECK(contains(compiler.error().message, "CXX is set to " + bad.string()));
+      // cli.md: a message starts lower-case, so the variable's name cannot come first.
+      CHECK(compiler.error().message.starts_with("environment variable CXX is set to " +
+                                                 bad.string()));
       CHECK(contains(compiler.error().help, "CXX"));
     }
   }
@@ -265,7 +267,8 @@ TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
     ScopedEnv set_cc("CC", "no-such-compiler-anywhere");
     const auto compiler = mud::detect_compiler();
     REQUIRE_FALSE(compiler.has_value());
-    CHECK(contains(compiler.error().message, "CC is set to no-such-compiler-anywhere"));
+    CHECK(compiler.error().message.starts_with(
+        "environment variable CC is set to no-such-compiler-anywhere"));
   }
   SUBCASE("CXX runs but fails") {
     const fs::path bad = script(temp.path / "g++", "echo 'this is not a compiler' >&2\nexit 3");
