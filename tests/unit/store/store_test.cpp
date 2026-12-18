@@ -346,6 +346,60 @@ TEST_CASE("adopt_stage refuses an empty install and files outside the prefix") {
   CHECK_FALSE(fs::exists(layout.entry_dir("zlib", key)));
 }
 
+TEST_CASE("adopt_stage handles non-normalised home paths") {
+  test::TempDir temp;
+  const std::string key(64, '6');
+  const fs::path clean_home = temp.path / "home";
+  const fs::path clean_entry = Layout{clean_home}.entry_dir("zlib", key);
+
+  SUBCASE("dot-dot segment in home path") {
+    fs::create_directories(temp.path / "sub");
+    const Layout layout{temp.path / "sub" / ".." / "home"};
+    const fs::path stage = mud::stage_dir(layout, "zlib", key);
+    // CMake normalises CMAKE_INSTALL_PREFIX before prepending DESTDIR.
+    test::put(stage / clean_entry.relative_path() / "lib/libz.a", "archive");
+    REQUIRE(mud::adopt_stage(layout, "zlib", key).has_value());
+    CHECK(test::get(clean_entry / "lib/libz.a") == "archive");
+    CHECK_FALSE(fs::exists(stage));
+  }
+  SUBCASE("trailing dot segment in home path") {
+    const Layout layout{clean_home / "."};
+    const fs::path stage = mud::stage_dir(layout, "zlib", key);
+    test::put(stage / clean_entry.relative_path() / "lib/libz.a", "archive");
+    REQUIRE(mud::adopt_stage(layout, "zlib", key).has_value());
+    CHECK(test::get(clean_entry / "lib/libz.a") == "archive");
+    CHECK_FALSE(fs::exists(stage));
+  }
+  SUBCASE("relative home path with ./ and .") {
+    struct ScopedCwd {
+      fs::path saved = fs::current_path();
+      explicit ScopedCwd(const fs::path& to) { fs::current_path(to); }
+      ~ScopedCwd() { fs::current_path(saved); }
+    };
+    const fs::path work = fs::canonical(temp.path);
+    const fs::path rel_home = work / "myhome";
+    const fs::path rel_entry = Layout{rel_home}.entry_dir("zlib", key);
+    ScopedCwd in_work(work);
+
+    const Layout layout{"./myhome"};
+    const fs::path stage = mud::stage_dir(layout, "zlib", key);
+    test::put(stage / rel_entry.relative_path() / "include/zlib.h", "hdr");
+    REQUIRE(mud::adopt_stage(layout, "zlib", key).has_value());
+    CHECK(test::get(rel_entry / "include/zlib.h") == "hdr");
+    CHECK_FALSE(fs::exists(stage));
+
+    // A file genuinely outside the normalised prefix is still rejected.
+    const std::string key2(64, '7');
+    const fs::path rel_entry2 = Layout{rel_home}.entry_dir("zlib", key2);
+    const fs::path stage2 = mud::stage_dir(layout, "zlib", key2);
+    test::put(stage2 / rel_entry2.relative_path() / "lib/libz.a", "ok");
+    test::put(stage2 / "etc/zlib.conf", "bad");
+    const auto bad = mud::adopt_stage(layout, "zlib", key2);
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error().message.find("outside its prefix") != std::string::npos);
+  }
+}
+
 TEST_CASE("reset_entry removes what an earlier attempt left") {
   test::TempDir temp;
   const Layout layout{temp.path};

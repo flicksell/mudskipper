@@ -93,6 +93,17 @@ std::optional<long> stage_pid(const std::string& name) {
   return pid > 0 ? std::optional<long>(pid) : std::nullopt;
 }
 
+fs::path normalize_absolute(const fs::path& path) {
+  std::error_code error;
+  const fs::path absolute = fs::absolute(path, error);
+  fs::path normal = (error ? path : absolute).lexically_normal();
+  while (normal.has_relative_path() && !normal.parent_path().empty() &&
+         (normal.filename().empty() || normal.filename() == ".")) {
+    normal = normal.parent_path();
+  }
+  return normal;
+}
+
 // Every file, link or other non-folder under `root`, sorted.
 std::vector<fs::path> files_under(const fs::path& root) {
   std::vector<fs::path> files;
@@ -385,10 +396,10 @@ fs::path stage_dir(const Layout& layout, std::string_view name, std::string_view
 }
 
 Result<void> adopt_stage(const Layout& layout, std::string_view name, std::string_view key) {
-  const fs::path stage = stage_dir(layout, name, key);
-  const fs::path entry = fs::absolute(layout.entry_dir(name, key));
+  const fs::path stage = normalize_absolute(stage_dir(layout, name, key));
+  const fs::path entry = normalize_absolute(layout.entry_dir(name, key));
   // DESTDIR is put in front of the absolute install path, root name and all left out.
-  const fs::path installed = stage / entry.relative_path();
+  const fs::path installed = normalize_absolute(stage / entry.relative_path());
 
   const auto failed = [&](std::string message, std::string help = {}) -> Result<void> {
     (void)remove_tree(stage);
@@ -397,9 +408,10 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
 
   const std::vector<fs::path> files = files_under(stage);
   for (const fs::path& file : files) {
-    const fs::path inside = file.lexically_relative(installed);
+    const fs::path clean_file = normalize_absolute(file);
+    const fs::path inside = clean_file.lexically_relative(installed);
     if (inside.empty() || *inside.begin() == "..") {
-      const fs::path on_machine = fs::path("/") / file.lexically_relative(stage);
+      const fs::path on_machine = fs::path("/") / clean_file.lexically_relative(stage);
       return failed("`" + std::string(name) + "` installs " + on_machine.generic_string() +
                         ", outside its prefix " + entry.string(),
                     "an install rule of the library uses an absolute destination");

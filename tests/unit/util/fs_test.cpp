@@ -147,6 +147,55 @@ TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
   }
 }
 
+TEST_CASE("home_dir returns a clean normalised absolute path") {
+  const auto check_clean = [](const fs::path& dir, const fs::path& expected) {
+    CHECK(dir == expected);
+    CHECK(dir.string() == expected.string());
+    for (const fs::path& part : dir) {
+      CHECK(part != ".");
+      CHECK(part != "..");
+    }
+  };
+  const fs::path cwd = fs::current_path();
+  {
+    test::ScopedEnv mud_home("MUD_HOME", ".");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, cwd);
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", "./myhome");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, cwd / "myhome");
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", "./a/../myhome/");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, cwd / "myhome");
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", "/a/b/../c/./d/");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, fs::path("/a/c/d"));
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", "/");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, fs::path("/"));
+  }
+  {
+    test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
+    test::ScopedEnv home("HOME", "/home/someone/sub/..");
+    auto dir = mud::home_dir();
+    REQUIRE(dir.has_value());
+    check_clean(*dir, fs::path("/home/someone/.mud"));
+  }
+}
+
 TEST_CASE("find_project_root walks up to the nearest folder with a manifest") {
   test::TempDir temp;
   const fs::path outer = temp.path / "outer";
