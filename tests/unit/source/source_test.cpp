@@ -1,0 +1,656 @@
+#include "doctest/doctest.h"
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <poll.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "../util/test_support.hpp"
+#include "source/source.hpp"
+#include "spec/spec.hpp"
+#include "store/store.hpp"
+#include "util/filelock.hpp"
+#include "util/hash.hpp"
+#include "util/process.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Guards tests that wait on a lock or child process against hanging forever.
+struct Watchdog {
+  Watchdog() { alarm(120); }
+  ~Watchdog() { alarm(0); }
+  Watchdog(const Watchdog&) = delete;
+  Watchdog& operator=(const Watchdog&) = delete;
+};
+
+struct Pipe {
+  int read_end = -1;
+  int write_end = -1;
+
+  Pipe() {
+    int ends[2] = {-1, -1};
+    if (pipe(ends) == 0) {
+      read_end = ends[0];
+      write_end = ends[1];
+    }
+  }
+  ~Pipe() {
+    if (read_end >= 0) close(read_end);
+    if (write_end >= 0) close(write_end);
+  }
+  Pipe(const Pipe&) = delete;
+  Pipe& operator=(const Pipe&) = delete;
+
+  void send(char byte) const { (void)!write(write_end, &byte, 1); }
+
+  bool silent_for(int milliseconds) const {
+    pollfd waiting = {read_end, POLLIN, 0};
+    return poll(&waiting, 1, milliseconds) == 0;
+  }
+
+  char receive() const {
+    char byte = 0;
+    if (silent_for(60000) || read(read_end, &byte, 1) != 1) {
+      return 0;
+    }
+    return byte;
+  }
+};
+
+class Child {
+public:
+  template <class Body> explicit Child(Body&& body) {
+    std::fflush(nullptr);
+    pid_ = fork();
+    if (pid_ == 0) {
+      body();
+      _exit(0);
+    }
+  }
+  ~Child() {
+    if (pid_ > 0) {
+      ::kill(pid_, SIGKILL);
+      wait();
+    }
+  }
+  Child(const Child&) = delete;
+  Child& operator=(const Child&) = delete;
+
+  bool wait() {
+    if (pid_ < 0) {
+      return false;
+    }
+    int status = -1;
+    while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {
+    }
+    pid_ = -1;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  }
+
+private:
+  pid_t pid_ = -1;
+};
+
+std::string file_url(const fs::path& path) { return "file://" + path.string(); }
+
+std::string trim_newline(std::string text) {
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+    text.pop_back();
+  }
+  return text;
+}
+
+template <class T> std::string error_of(const mud::Result<T>& res) {
+  return res.has_value() ? std::string() : res.error().message;
+}
+
+// Runs git in a test fixture repository without touching user/system git config or GPG signing.
+std::string run_git(const fs::path& repo, std::vector<std::string> args) {
+  mud::Command cmd;
+  cmd.program = "git";
+  cmd.args = {"-c", "user.name=Test",       "-c", "user.email=test@example.com",
+              "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+              "-c", "core.autocrlf=false",  "-c", "init.templateDir=",
+              "-c", "protocol.file.allow=always"};
+  cmd.args.insert(cmd.args.end(), args.begin(), args.end());
+  cmd.cwd = repo;
+  cmd.env["GIT_CONFIG_NOSYSTEM"] = "1";
+  cmd.env["GIT_CONFIG_GLOBAL"] = "/dev/null";
+  cmd.env["GIT_TERMINAL_PROMPT"] = "0";
+  for (const char* var : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR"}) {
+    cmd.env[var] = "";
+  }
+  auto res = mud::capture(cmd);
+  REQUIRE_MESSAGE(res.has_value(), error_of(res));
+  REQUIRE_MESSAGE(res->exit_code == 0, (res->err + res->out));
+  return trim_newline(res->out);
+}
+
+// Creates a fresh git repository with the given default branch name.
+fs::path init_repo(const fs::path& dir, const std::string& default_branch = "main") {
+  fs::create_directories(dir);
+  run_git(dir, {"init", "-q"});
+  run_git(dir, {"symbolic-ref", "HEAD", "refs/heads/" + default_branch});
+  return dir;
+}
+
+std::string commit_file(const fs::path& repo, const std::string& rel_path,
+                        const std::string& content, const std::string& message) {
+  test::put(repo / rel_path, content);
+  run_git(repo, {"add", rel_path});
+  run_git(repo, {"commit", "-q", "-m", message});
+  return run_git(repo, {"rev-parse", "HEAD"});
+}
+
+void make_tar_gz(const fs::path& archive, const fs::path& cwd,
+                 const std::vector<std::string>& entries) {
+  mud::Command cmd;
+  cmd.program = "tar";
+  cmd.args = {"-czf", archive.string()};
+  cmd.args.insert(cmd.args.end(), entries.begin(), entries.end());
+  cmd.cwd = cwd;
+  auto res = mud::capture(cmd);
+  REQUIRE_MESSAGE(res.has_value(), error_of(res));
+  REQUIRE_MESSAGE(res->exit_code == 0, res->err);
+}
+
+void check_single_line_error(const mud::Error& err, std::string_view url) {
+  CHECK(err.exit_code == mud::exit_failure);
+  CHECK(err.message.find(url) != std::string::npos);
+  CHECK(err.message.find('\n') == std::string::npos);
+  CHECK(err.message.find('\r') == std::string::npos);
+  CHECK_FALSE(err.message.ends_with("."));
+}
+
+} // namespace
+
+TEST_CASE("resolve_git resolves tag, annotated tag, branch, default branch, and rev") {
+  test::TempDir temp;
+  const fs::path repo = init_repo(temp.path / "repo", "trunk");
+  const std::string c1 = commit_file(repo, "version.txt", "1\n", "first");
+  const std::string c2 = commit_file(repo, "version.txt", "2\n", "second");
+  run_git(repo, {"tag", "v1.0", c1});
+  run_git(repo, {"tag", "-a", "v2.0", "-m", "release 2", c2});
+  const std::string tag_obj = run_git(repo, {"rev-parse", "v2.0"});
+  REQUIRE(tag_obj != c2);
+
+  run_git(repo, {"checkout", "-q", "-b", "feature/alpha", c1});
+  const std::string c3 = commit_file(repo, "alpha.txt", "alpha\n", "alpha");
+  run_git(repo, {"checkout", "-q", "trunk"});
+
+  const std::string url = file_url(repo);
+
+  // Lightweight tag.
+  auto tag = mud::resolve_git({url, "tag", "v1.0"});
+  REQUIRE_MESSAGE(tag.has_value(), error_of(tag));
+  CHECK(tag->kind == mud::Pin::Kind::git);
+  CHECK(tag->url == url);
+  CHECK(tag->ref_kind == "tag");
+  CHECK(tag->ref == "v1.0");
+  CHECK(tag->commit == c1);
+
+  // Annotated tag must peel to the commit, not the tag object SHA.
+  auto annotated = mud::resolve_git({url, "tag", "v2.0"});
+  REQUIRE_MESSAGE(annotated.has_value(), error_of(annotated));
+  CHECK(annotated->commit == c2);
+  CHECK(annotated->commit != tag_obj);
+
+  // Branch.
+  auto branch = mud::resolve_git({url, "branch", "feature/alpha"});
+  REQUIRE_MESSAGE(branch.has_value(), error_of(branch));
+  CHECK(branch->ref_kind == "branch");
+  CHECK(branch->ref == "feature/alpha");
+  CHECK(branch->commit == c3);
+
+  // Default branch (non-standard name `trunk`).
+  auto def = mud::resolve_git({url, "", ""});
+  REQUIRE_MESSAGE(def.has_value(), error_of(def));
+  CHECK(def->ref_kind.empty());
+  CHECK(def->ref.empty());
+  CHECK(def->commit == c2);
+
+  // Rev: returned as-is without calling git or touching the URL (upper-case rev -> lower commit).
+  const std::string upper_rev = "4F1C2AB3D05E6F7A8B9C0D1E2F3A4B5C6D7E8F90";
+  const std::string lower_rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90";
+  test::ScopedEnv no_path("PATH", "");
+  auto rev = mud::resolve_git({"file:///does/not/exist", "rev", upper_rev});
+  REQUIRE_MESSAGE(rev.has_value(), error_of(rev));
+  CHECK(rev->ref_kind == "rev");
+  CHECK(rev->ref == upper_rev);
+  CHECK(rev->commit == lower_rev);
+}
+
+TEST_CASE("resolve_git reports missing tags and branches with up to ten existing refs") {
+  test::TempDir temp;
+  const fs::path repo = init_repo(temp.path / "repo", "main");
+  const std::string c1 = commit_file(repo, "a.txt", "a\n", "init");
+
+  // Create 12 tags so the cap of 10 is exercised.
+  for (int i = 1; i <= 12; ++i) {
+    const std::string name = std::string("t") + (i < 10 ? "0" : "") + std::to_string(i);
+    run_git(repo, {"tag", name, c1});
+  }
+  run_git(repo, {"branch", "dev", c1});
+  run_git(repo, {"branch", "release", c1});
+
+  const std::string url = file_url(repo);
+
+  auto missing_tag = mud::resolve_git({url, "tag", "v99"});
+  REQUIRE_FALSE(missing_tag.has_value());
+  check_single_line_error(missing_tag.error(), url);
+  CHECK(missing_tag.error().message.find("v99") != std::string::npos);
+  CHECK(missing_tag.error().help.find("t01") != std::string::npos);
+  CHECK(missing_tag.error().help.find("t10") != std::string::npos);
+  CHECK(missing_tag.error().help.find("t11") == std::string::npos);
+  CHECK(missing_tag.error().help.find("t12") == std::string::npos);
+
+  auto missing_branch = mud::resolve_git({url, "branch", "nonexistent"});
+  REQUIRE_FALSE(missing_branch.has_value());
+  check_single_line_error(missing_branch.error(), url);
+  CHECK(missing_branch.error().message.find("nonexistent") != std::string::npos);
+  CHECK(missing_branch.error().help.find("dev") != std::string::npos);
+  CHECK(missing_branch.error().help.find("main") != std::string::npos);
+  CHECK(missing_branch.error().help.find("release") != std::string::npos);
+}
+
+TEST_CASE("resolve_git reports unreachable URL, empty repo HEAD, and missing git") {
+  test::TempDir temp;
+  const std::string bad_url = file_url(temp.path / "no-such-repo");
+
+  auto unreachable = mud::resolve_git({bad_url, "tag", "v1"});
+  REQUIRE_FALSE(unreachable.has_value());
+  check_single_line_error(unreachable.error(), bad_url);
+
+  const fs::path empty_repo = init_repo(temp.path / "empty", "main");
+  const std::string empty_url = file_url(empty_repo);
+  auto no_head = mud::resolve_git({empty_url, "", ""});
+  REQUIRE_FALSE(no_head.has_value());
+  check_single_line_error(no_head.error(), empty_url);
+
+  // Missing git on PATH: error names git and URL, help gives the platform install command.
+  test::ScopedEnv no_path("PATH", "");
+  auto no_git = mud::resolve_git({bad_url, "branch", "main"});
+  REQUIRE_FALSE(no_git.has_value());
+  check_single_line_error(no_git.error(), bad_url);
+  CHECK(no_git.error().message.find("git") != std::string::npos);
+  CHECK_FALSE(no_git.error().help.empty());
+#if defined(__APPLE__)
+  CHECK(no_git.error().help.find("xcode-select") != std::string::npos);
+#else
+  CHECK(no_git.error().help.find("git") != std::string::npos);
+#endif
+}
+
+TEST_CASE("pin_archive hashes a file:// archive and reports unreachable URLs") {
+  test::TempDir temp;
+  const fs::path archive = temp.path / "pkg-1.0.zip";
+  test::put(archive, test::make_zip({{"pkg-1.0/hello.txt", "hello\n"}}));
+  const auto expected_hash = mud::sha256_file(archive);
+  REQUIRE(expected_hash.has_value());
+
+  const std::string url = file_url(archive);
+  auto pinned = mud::pin_archive(url);
+  REQUIRE_MESSAGE(pinned.has_value(), error_of(pinned));
+  CHECK(pinned->kind == mud::Pin::Kind::url);
+  CHECK(pinned->url == url);
+  CHECK(pinned->sha256 == *expected_hash);
+  CHECK(pinned->ref_kind.empty());
+  CHECK(pinned->commit.empty());
+
+  const std::string missing_url = file_url(temp.path / "missing.tar.gz");
+  auto failed = mud::pin_archive(missing_url);
+  REQUIRE_FALSE(failed.has_value());
+  check_single_line_error(failed.error(), missing_url);
+}
+
+TEST_CASE("ensure_source fetches git commits, non-tip commits, strips .git, skips submodules, and preserves EOL") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+
+  // Small submodule repo to verify submodules are not fetched.
+  const fs::path sub_repo = init_repo(temp.path / "sub", "main");
+  commit_file(sub_repo, "sub.txt", "submodule content\n", "sub init");
+
+  const fs::path repo = init_repo(temp.path / "repo", "main");
+  const std::string c1 = commit_file(repo, "data.txt", "line1\r\nline2\r\n", "first with crlf");
+  commit_file(repo, "lf.txt", "a\nb\n", "second");
+  run_git(repo, {"submodule", "add", "-q", file_url(sub_repo), "third_party/sub"});
+  run_git(repo, {"commit", "-q", "-m", "add submodule"});
+  const std::string c_mid = run_git(repo, {"rev-parse", "HEAD"});
+  const std::string c_tip = commit_file(repo, "data.txt", "tip\n", "tip");
+  run_git(repo, {"tag", "-a", "v1", "-m", "annotated", c_tip});
+
+  const std::string url = file_url(repo);
+
+  // 1. Fetch a commit that is not a branch tip (c1), with core.autocrlf=true in the user env
+  //    to prove end-of-line conversion is forced off.
+  {
+    test::ScopedEnv crlf_env("GIT_CONFIG_PARAMETERS", "'core.autocrlf=true'");
+    auto rev_pin = mud::resolve_git({url, "rev", c1});
+    REQUIRE(rev_pin.has_value());
+    auto src = mud::ensure_source(layout, "mylib", *rev_pin);
+    REQUIRE_MESSAGE(src.has_value(), error_of(src));
+    CHECK(src->fetched);
+    CHECK(src->dir == layout.source_dir("mylib", *rev_pin));
+    CHECK(test::get(src->dir / "data.txt") == "line1\r\nline2\r\n");
+    CHECK_FALSE(fs::exists(fs::symlink_status(src->dir / ".git")));
+    CHECK_FALSE(fs::exists(src->dir / "lf.txt"));
+  }
+
+  // 2. Fetch an untagged non-tip commit (c_mid) under protocol.version=0 so the remote rejects
+  //    direct unadvertised SHA wants and the full-fetch fallback is exercised, and check
+  //    submodules are not fetched.
+  {
+    test::ScopedEnv proto0("GIT_CONFIG_PARAMETERS", "'protocol.version=0'");
+    auto mid_pin = mud::resolve_git({url, "rev", c_mid});
+    REQUIRE(mid_pin.has_value());
+    auto src = mud::ensure_source(layout, "mylib", *mid_pin);
+    REQUIRE_MESSAGE(src.has_value(), error_of(src));
+    CHECK(src->fetched);
+    CHECK(fs::is_regular_file(src->dir / ".gitmodules"));
+    CHECK_FALSE(fs::exists(src->dir / "third_party" / "sub" / "sub.txt"));
+    CHECK(test::get(src->dir / "lf.txt") == "a\nb\n");
+    CHECK_FALSE(fs::exists(fs::symlink_status(src->dir / ".git")));
+  }
+
+  // 3. Fetch via annotated tag.
+  {
+    auto tag_pin = mud::resolve_git({url, "tag", "v1"});
+    REQUIRE(tag_pin.has_value());
+    auto src = mud::ensure_source(layout, "mylib", *tag_pin);
+    REQUIRE_MESSAGE(src.has_value(), error_of(src));
+    CHECK(src->fetched);
+    CHECK(test::get(src->dir / "data.txt") == "tip\n");
+    CHECK_FALSE(fs::exists(fs::symlink_status(src->dir / ".git")));
+  }
+
+  // 4. Fetch via branch.
+  {
+    run_git(repo, {"checkout", "-q", "-b", "alt", c1});
+    const std::string c_alt = commit_file(repo, "alt.txt", "alt\n", "alt branch");
+    auto branch_pin = mud::resolve_git({url, "branch", "alt"});
+    REQUIRE(branch_pin.has_value());
+    CHECK(branch_pin->commit == c_alt);
+    auto src = mud::ensure_source(layout, "mylib", *branch_pin);
+    REQUIRE_MESSAGE(src.has_value(), error_of(src));
+    CHECK(src->fetched);
+    CHECK(test::get(src->dir / "alt.txt") == "alt\n");
+    CHECK_FALSE(fs::exists(fs::symlink_status(src->dir / ".git")));
+  }
+
+  // No staging folders left behind in src/.
+  for (const std::string& entry : test::names_in(layout.src())) {
+    CHECK(entry.find(".tmp-") == std::string::npos);
+  }
+}
+
+TEST_CASE("ensure_source rejects missing or non-commit git SHAs and unreachable git URLs") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  const fs::path repo = init_repo(temp.path / "repo", "main");
+  const std::string c1 = commit_file(repo, "a.txt", "a\n", "init");
+  run_git(repo, {"tag", "-a", "v1", "-m", "annotated", c1});
+  const std::string tag_obj = run_git(repo, {"rev-parse", "v1"});
+  const std::string url = file_url(repo);
+
+  // Missing commit SHA.
+  mud::Pin missing_commit;
+  missing_commit.kind = mud::Pin::Kind::git;
+  missing_commit.url = url;
+  missing_commit.ref_kind = "rev";
+  missing_commit.ref = "0123456789abcdef0123456789abcdef01234567";
+  missing_commit.commit = missing_commit.ref;
+  auto res_missing = mud::ensure_source(layout, "bad", missing_commit);
+  REQUIRE_FALSE(res_missing.has_value());
+  check_single_line_error(res_missing.error(), url);
+  CHECK_FALSE(fs::exists(layout.source_dir("bad", missing_commit)));
+
+  // Annotated tag object SHA passed as commit (not a commit).
+  mud::Pin tag_as_commit;
+  tag_as_commit.kind = mud::Pin::Kind::git;
+  tag_as_commit.url = url;
+  tag_as_commit.ref_kind = "rev";
+  tag_as_commit.ref = tag_obj;
+  tag_as_commit.commit = tag_obj;
+  auto res_tag = mud::ensure_source(layout, "badtag", tag_as_commit);
+  REQUIRE_FALSE(res_tag.has_value());
+  check_single_line_error(res_tag.error(), url);
+  CHECK_FALSE(fs::exists(layout.source_dir("badtag", tag_as_commit)));
+
+  // Unreachable URL.
+  const std::string bad_url = file_url(temp.path / "gone");
+  mud::Pin unreachable;
+  unreachable.kind = mud::Pin::Kind::git;
+  unreachable.url = bad_url;
+  unreachable.commit = c1;
+  auto res_unreachable = mud::ensure_source(layout, "gone", unreachable);
+  REQUIRE_FALSE(res_unreachable.has_value());
+  check_single_line_error(res_unreachable.error(), bad_url);
+
+  // Missing git when source is not cached yet.
+  {
+    test::ScopedEnv no_path("PATH", "");
+    mud::Pin uncached;
+    uncached.kind = mud::Pin::Kind::git;
+    uncached.url = url;
+    uncached.commit = c1;
+    auto res_no_git = mud::ensure_source(layout, "nogit", uncached);
+    REQUIRE_FALSE(res_no_git.has_value());
+    check_single_line_error(res_no_git.error(), url);
+    CHECK(res_no_git.error().message.find("git") != std::string::npos);
+    CHECK_FALSE(res_no_git.error().help.empty());
+  }
+
+  if (fs::exists(layout.src())) {
+    CHECK(test::names_in(layout.src()).empty());
+  }
+}
+
+TEST_CASE("ensure_source fetches archives, strips single top-level folder, and checks sha256") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+
+  // 1. .tar.gz with a single top-level folder -> stripped so contents are at the source root.
+  const fs::path tar_src = temp.path / "tar-src";
+  test::put(tar_src / "libfoo-1.2" / "CMakeLists.txt", "project(foo)\n");
+  test::put(tar_src / "libfoo-1.2" / "src" / "foo.cpp", "int foo() { return 1; }\n");
+  const fs::path tar_file = temp.path / "libfoo-1.2.tar.gz";
+  make_tar_gz(tar_file, tar_src, {"libfoo-1.2"});
+
+  auto tar_pin = mud::pin_archive(file_url(tar_file));
+  REQUIRE(tar_pin.has_value());
+  auto unpacked_tar = mud::ensure_source(layout, "foo", *tar_pin);
+  REQUIRE_MESSAGE(unpacked_tar.has_value(), error_of(unpacked_tar));
+  CHECK(unpacked_tar->fetched);
+  CHECK(unpacked_tar->dir == layout.source_dir("foo", *tar_pin));
+  CHECK(test::names_in(unpacked_tar->dir) == std::vector<std::string>{"CMakeLists.txt", "src"});
+  CHECK(test::get(unpacked_tar->dir / "src" / "foo.cpp") == "int foo() { return 1; }\n");
+
+  // 2. .zip with multiple top-level entries -> kept as-is, no stripping.
+  const fs::path zip_file = temp.path / "flat.zip";
+  test::put(zip_file, test::make_zip({
+                          {"CMakeLists.txt", "project(flat)\n"},
+                          {"include/flat.hpp", "#pragma once\n"},
+                      }));
+  auto zip_pin = mud::pin_archive(file_url(zip_file));
+  REQUIRE(zip_pin.has_value());
+  auto unpacked_zip = mud::ensure_source(layout, "flat", *zip_pin);
+  REQUIRE_MESSAGE(unpacked_zip.has_value(), error_of(unpacked_zip));
+  CHECK(unpacked_zip->fetched);
+  CHECK(test::names_in(unpacked_zip->dir) == std::vector<std::string>{"CMakeLists.txt", "include"});
+
+  // 2b. .zip with a single top-level file (not a folder) -> kept as-is.
+  const fs::path single_file_zip = temp.path / "onefile.zip";
+  test::put(single_file_zip, test::make_zip({{"only.hpp", "#pragma once\n"}}));
+  auto single_pin = mud::pin_archive(file_url(single_file_zip));
+  REQUIRE(single_pin.has_value());
+  auto unpacked_single = mud::ensure_source(layout, "onefile", *single_pin);
+  REQUIRE_MESSAGE(unpacked_single.has_value(), error_of(unpacked_single));
+  CHECK(test::names_in(unpacked_single->dir) == std::vector<std::string>{"only.hpp"});
+
+  // 3. Wrong SHA-256 -> error naming the URL, download deleted, nothing left in src/.
+  mud::Pin wrong_hash = *tar_pin;
+  wrong_hash.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+  auto bad_hash = mud::ensure_source(layout, "wrong", wrong_hash);
+  REQUIRE_FALSE(bad_hash.has_value());
+  check_single_line_error(bad_hash.error(), wrong_hash.url);
+  CHECK_FALSE(fs::exists(layout.source_dir("wrong", wrong_hash)));
+
+  // 4. Unreachable archive URL.
+  mud::Pin missing_url;
+  missing_url.kind = mud::Pin::Kind::url;
+  missing_url.url = file_url(temp.path / "absent.tar.gz");
+  missing_url.sha256 = tar_pin->sha256;
+  auto bad_url = mud::ensure_source(layout, "absent", missing_url);
+  REQUIRE_FALSE(bad_url.has_value());
+  check_single_line_error(bad_url.error(), missing_url.url);
+
+  // 5. Corrupt archive whose SHA-256 matches -> unpack error names the URL, leaves nothing behind.
+  const fs::path corrupt_file = temp.path / "corrupt.zip";
+  test::put(corrupt_file, "not a zip archive");
+  auto corrupt_pin = mud::pin_archive(file_url(corrupt_file));
+  REQUIRE(corrupt_pin.has_value());
+  auto bad_unpack = mud::ensure_source(layout, "corrupt", *corrupt_pin);
+  REQUIRE_FALSE(bad_unpack.has_value());
+  check_single_line_error(bad_unpack.error(), corrupt_pin->url);
+  CHECK_FALSE(fs::exists(layout.source_dir("corrupt", *corrupt_pin)));
+
+  // Only the three successful source folders exist in src/.
+  CHECK(test::names_in(layout.src()).size() == 3);
+}
+
+TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor git") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  const fs::path repo = init_repo(temp.path / "repo", "main");
+  const std::string c1 = commit_file(repo, "hello.txt", "world\n", "init");
+  run_git(repo, {"tag", "v1", c1});
+
+  auto pin_tag = mud::resolve_git({file_url(repo), "tag", "v1"});
+  REQUIRE(pin_tag.has_value());
+
+  auto first = mud::ensure_source(layout, "hello", *pin_tag);
+  REQUIRE_MESSAGE(first.has_value(), error_of(first));
+  CHECK(first->fetched);
+  CHECK(test::get(first->dir / "hello.txt") == "world\n");
+
+  // Delete the remote repository and clear PATH: the second call must still succeed as a no-op.
+  fs::remove_all(repo);
+  test::ScopedEnv no_path("PATH", "");
+
+  auto second = mud::ensure_source(layout, "hello", *pin_tag);
+  REQUIRE_MESSAGE(second.has_value(), error_of(second));
+  CHECK_FALSE(second->fetched);
+  CHECK(second->dir == first->dir);
+  CHECK(test::get(second->dir / "hello.txt") == "world\n");
+
+  // A different ref_kind pointing to the same (url, commit) has the same source_id and reuses it.
+  mud::Pin pin_rev = *pin_tag;
+  pin_rev.ref_kind = "rev";
+  pin_rev.ref = c1;
+  auto third = mud::ensure_source(layout, "hello", pin_rev);
+  REQUIRE_MESSAGE(third.has_value(), error_of(third));
+  CHECK_FALSE(third->fetched);
+  CHECK(third->dir == first->dir);
+}
+
+TEST_CASE("two processes fetching the same source at once both succeed and fetch once") {
+  Watchdog watchdog;
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+
+  // Part 1: verify on_wait fires when the source lock is held, and the waiter reuses the folder.
+  {
+    const fs::path archive = temp.path / "wait.zip";
+    test::put(archive, test::make_zip({{"wait-1/file.txt", "from-holder\n"}}));
+    auto pin = mud::pin_archive(file_url(archive));
+    REQUIRE(pin.has_value());
+
+    const std::string folder_name = "waitpkg-" + mud::source_id(*pin);
+    const fs::path lock_path = layout.locks() / ("src-" + folder_name + ".lock");
+    auto held = mud::lock_file(lock_path);
+    REQUIRE(held.has_value());
+
+    Pipe to_parent;
+    Child child([&] {
+      int waits = 0;
+      auto res = mud::ensure_source(layout, "waitpkg", *pin, [&] {
+        ++waits;
+        to_parent.send('w');
+      });
+      const bool ok = res.has_value() && !res->fetched && waits == 1 &&
+                      test::get(res->dir / "file.txt") == "from-holder\n";
+      to_parent.send(ok ? 'o' : '!');
+    });
+
+    CHECK(to_parent.receive() == 'w');
+    CHECK(to_parent.silent_for(150));
+
+    // Populate the source directory atomically while holding the lock, then release.
+    const fs::path stage = layout.src() / (folder_name + ".holder-tmp");
+    test::put(stage / "file.txt", "from-holder\n");
+    fs::rename(stage, layout.source_dir("waitpkg", *pin));
+    held->release();
+
+    CHECK(to_parent.receive() == 'o');
+    CHECK(child.wait());
+  }
+
+  // Part 2: two real processes race on ensure_source for the same git repository.
+  {
+    const fs::path repo = init_repo(temp.path / "race-repo", "main");
+    const std::string c1 = commit_file(repo, "lib.hpp", "#pragma once\n", "init");
+    auto pin = mud::resolve_git({file_url(repo), "", ""});
+    REQUIRE(pin.has_value());
+    REQUIRE(pin->commit == c1);
+
+    Pipe ready;
+    Pipe go;
+    Pipe result;
+    Child child([&] {
+      ready.send('r');
+      if (go.receive() != 'g') {
+        _exit(1);
+      }
+      auto src = mud::ensure_source(layout, "race", *pin);
+      if (!src || test::get(src->dir / "lib.hpp") != "#pragma once\n" ||
+          fs::exists(fs::symlink_status(src->dir / ".git"))) {
+        result.send('!');
+        _exit(1);
+      }
+      result.send(src->fetched ? 'F' : 'R');
+    });
+
+    REQUIRE(ready.receive() == 'r');
+    go.send('g');
+    auto parent_src = mud::ensure_source(layout, "race", *pin);
+    REQUIRE_MESSAGE(parent_src.has_value(), error_of(parent_src));
+    CHECK(test::get(parent_src->dir / "lib.hpp") == "#pragma once\n");
+    CHECK_FALSE(fs::exists(fs::symlink_status(parent_src->dir / ".git")));
+
+    const char child_outcome = result.receive();
+    CHECK(child.wait());
+    REQUIRE((child_outcome == 'F' || child_outcome == 'R'));
+    const bool child_fetched = child_outcome == 'F';
+    // Exactly one process performed the fetch; the other waited and reused it.
+    CHECK(parent_src->fetched != child_fetched);
+
+    // No leftover .tmp-* staging directories.
+    for (const std::string& entry : test::names_in(layout.src())) {
+      CHECK(entry.find(".tmp-") == std::string::npos);
+    }
+  }
+}

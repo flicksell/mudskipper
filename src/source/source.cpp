@@ -1,0 +1,807 @@
+// Resolving git refs and fetching pinned git and archive sources into the store.
+// Rules: docs/contracts/store.md ("Sources") and docs/contracts/cli.md ("Dependency errors").
+#include "source/source.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "util/fetch.hpp"
+#include "util/filelock.hpp"
+#include "util/fs.hpp"
+#include "util/hash.hpp"
+#include "util/process.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::size_t commit_length = 40;
+constexpr std::size_t sha256_length = 64;
+constexpr std::size_t max_listed_refs = 10;
+
+int process_id() {
+#ifdef _WIN32
+  return _getpid();
+#else
+  return getpid();
+#endif
+}
+
+std::string ascii_lower(std::string_view text) {
+  std::string lower(text);
+  for (char& c : lower) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return lower;
+}
+
+bool is_hex(std::string_view text, std::size_t length) {
+  return text.size() == length && std::all_of(text.begin(), text.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+         });
+}
+
+std::string_view trim_line(std::string_view text) {
+  while (!text.empty() &&
+         (text.back() == '\n' || text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) {
+    text.remove_suffix(1);
+  }
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+    text.remove_prefix(1);
+  }
+  return text;
+}
+
+std::string git_install_help() {
+#if defined(__APPLE__)
+  return "xcode-select --install";
+#elif defined(_WIN32)
+  return "winget install Git.Git";
+#else
+  std::string os_release = read_file("/etc/os-release").value_or("");
+  std::string_view rest = os_release;
+  while (!rest.empty()) {
+    std::string_view line = rest.substr(0, rest.find('\n'));
+    rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+    if (!line.starts_with("ID=") && !line.starts_with("ID_LIKE=")) {
+      continue;
+    }
+    line.remove_prefix(line.find('=') + 1);
+    while (!line.empty()) {
+      const std::size_t begin = line.find_first_not_of(" \"'\r");
+      if (begin == std::string_view::npos) {
+        break;
+      }
+      line.remove_prefix(begin);
+      const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
+      line.remove_prefix(word.size());
+      if (word == "debian" || word == "ubuntu") {
+        return "sudo apt install git";
+      }
+      if (word == "fedora") {
+        return "sudo dnf install git";
+      }
+      if (word == "arch") {
+        return "sudo pacman -S git";
+      }
+    }
+  }
+  return "install git with your distribution's package manager";
+#endif
+}
+
+std::string clean_stderr_line(std::string_view line) {
+  // Progress lines use carriage returns to overwrite themselves; keep only the final segment.
+  const std::size_t cr = line.rfind('\r');
+  if (cr != std::string_view::npos) {
+    line.remove_prefix(cr + 1);
+  }
+  while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+    line.remove_prefix(1);
+  }
+  while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '.')) {
+    line.remove_suffix(1);
+  }
+  return std::string(line);
+}
+
+// Extracts the most informative single-line reason from git's stderr: prefers the first
+// `fatal:` or `error:` line over progress or remote banner lines.
+std::string git_error_reason(std::string_view stderr_text, int exit_code) {
+  std::string first_non_empty;
+  while (!stderr_text.empty()) {
+    const std::size_t nl = stderr_text.find('\n');
+    const std::string_view raw = stderr_text.substr(0, nl);
+    stderr_text.remove_prefix(nl == std::string_view::npos ? stderr_text.size() : nl + 1);
+    const std::string cleaned = clean_stderr_line(raw);
+    if (cleaned.empty()) {
+      continue;
+    }
+    if (first_non_empty.empty()) {
+      first_non_empty = cleaned;
+    }
+    for (const std::string_view prefix : {"fatal: ", "error: "}) {
+      if (cleaned.starts_with(prefix)) {
+        const std::string detail = clean_stderr_line(std::string_view(cleaned).substr(prefix.size()));
+        if (!detail.empty()) {
+          return detail;
+        }
+      }
+    }
+  }
+  if (!first_non_empty.empty()) {
+    return first_non_empty;
+  }
+  return "git exited with code " + std::to_string(exit_code);
+}
+
+Command make_git_command(const fs::path& git, std::vector<std::string> args,
+                         const fs::path& cwd = {}) {
+  Command command;
+  command.program = git;
+  command.args = std::move(args);
+  command.cwd = cwd;
+  // Never block on interactive prompts, and isolate from any enclosing git repository.
+  command.env["GIT_TERMINAL_PROMPT"] = "0";
+  for (const char* var : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR"}) {
+    command.env[var] = "";
+  }
+  return command;
+}
+
+Result<fs::path> find_git(std::string_view url, std::string_view verb) {
+  if (auto git = find_program("git")) {
+    return *git;
+  }
+  return fail("cannot " + std::string(verb) + " " + std::string(url) + ": git is not installed",
+              git_install_help());
+}
+
+// Removes `path` recursively, relaxing read-only directory permissions if needed (e.g. git packs
+// or archive folders marked read-only).
+std::error_code remove_tree(const fs::path& path) {
+  std::error_code error;
+  fs::remove_all(path, error);
+  if (!error) {
+    return {};
+  }
+  std::error_code ignored;
+  fs::permissions(path, fs::perms::owner_all, fs::perm_options::add, ignored);
+  ignored.clear();
+  for (auto it = fs::recursive_directory_iterator(path, ignored);
+       !ignored && it != fs::recursive_directory_iterator(); it.increment(ignored)) {
+    std::error_code stat_err;
+    const fs::file_status st = fs::symlink_status(it->path(), stat_err);
+    if (!stat_err && st.type() == fs::file_type::directory) {
+      std::error_code perm_err;
+      fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_err);
+    }
+  }
+  error.clear();
+  fs::remove_all(path, error);
+  return error;
+}
+
+class CleanupDir {
+public:
+  explicit CleanupDir(fs::path path) : path_(std::move(path)) {}
+  ~CleanupDir() {
+    if (!path_.empty()) {
+      remove_tree(path_);
+    }
+  }
+  CleanupDir(const CleanupDir&) = delete;
+  CleanupDir& operator=(const CleanupDir&) = delete;
+
+  void dismiss() { path_.clear(); }
+
+private:
+  fs::path path_;
+};
+
+std::string format_available(std::string_view noun_plural, const std::vector<std::string>& names) {
+  if (names.empty()) {
+    return "the repository has no " + std::string(noun_plural);
+  }
+  std::string help = "available " + std::string(noun_plural) + ": ";
+  const std::size_t shown = std::min(names.size(), max_listed_refs);
+  for (std::size_t i = 0; i < shown; ++i) {
+    if (i > 0) {
+      help += ", ";
+    }
+    help += names[i];
+  }
+  if (names.size() > max_listed_refs) {
+    help += " (and " + std::to_string(names.size() - max_listed_refs) + " more)";
+  }
+  return help;
+}
+
+struct LsRemoteEntry {
+  std::string sha;
+  std::string ref;
+};
+
+std::vector<LsRemoteEntry> parse_ls_remote(std::string_view output) {
+  std::vector<LsRemoteEntry> entries;
+  while (!output.empty()) {
+    const std::size_t nl = output.find('\n');
+    std::string_view line = output.substr(0, nl);
+    output.remove_prefix(nl == std::string_view::npos ? output.size() : nl + 1);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    const std::size_t tab = line.find('\t');
+    if (tab == std::string_view::npos) {
+      continue;
+    }
+    const std::string_view sha = line.substr(0, tab);
+    const std::string_view ref = line.substr(tab + 1);
+    if (!is_hex(sha, commit_length) || ref.empty()) {
+      continue;
+    }
+    entries.push_back({ascii_lower(sha), std::string(ref)});
+  }
+  return entries;
+}
+
+// Config flags passed to every git fetch/checkout so user or system config never enables EOL
+// conversion, submodule recursion, or hooks.
+void append_git_config_args(std::vector<std::string>& args) {
+#ifdef _WIN32
+  constexpr const char* null_device = "NUL";
+#else
+  constexpr const char* null_device = "/dev/null";
+#endif
+  args.insert(args.end(), {"-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c",
+                           std::string("core.attributesFile=") + null_device, "-c",
+                           "submodule.recurse=false", "-c", "advice.detachedHead=false", "-c",
+                           std::string("core.hooksPath=") + null_device});
+}
+
+// True when a git fetch error clearly indicates the remote cannot be reached or opened, so
+// retrying with a broader refspec would only repeat the same failure.
+bool is_unreachable_git_error(std::string_view stderr_text) {
+  for (const std::string_view marker :
+       {"does not appear to be a git repository", "Could not resolve host", "Failed to connect",
+        "Repository not found", "Authentication failed", "Permission denied"}) {
+    if (stderr_text.find(marker) != std::string_view::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+Result<void> init_git_repo(const fs::path& git, const fs::path& dir, std::string_view url) {
+  if (const std::error_code rm_err = remove_tree(dir); rm_err) {
+    return fail("cannot fetch " + std::string(url) + ": cannot reset staging folder " +
+                dir.string() + ": " + rm_err.message());
+  }
+  std::error_code error;
+  fs::create_directory(dir, error);
+  if (error) {
+    return fail("cannot fetch " + std::string(url) + ": cannot create " + dir.string() + ": " +
+                error.message());
+  }
+  auto initialized =
+      capture(make_git_command(git, {"-c", "init.templateDir=", "init", "-q", dir.string()}));
+  if (!initialized) {
+    return fail("cannot fetch " + std::string(url) + ": " + initialized.error().message);
+  }
+  if (initialized->exit_code != 0) {
+    return fail("cannot fetch " + std::string(url) + ": " +
+                git_error_reason(initialized->err, initialized->exit_code));
+  }
+  return {};
+}
+
+bool git_has_commit(const fs::path& git, const fs::path& dir, std::string_view commit) {
+  auto verified = capture(
+      make_git_command(git, {"rev-parse", "--verify", "--quiet", std::string(commit) + "^{commit}"},
+                       dir));
+  return verified && verified->exit_code == 0 && ascii_lower(trim_line(verified->out)) == commit;
+}
+
+std::string git_object_type(const fs::path& git, const fs::path& dir, std::string_view sha) {
+  auto type = capture(make_git_command(git, {"cat-file", "-t", std::string(sha)}, dir));
+  if (!type || type->exit_code != 0) {
+    return {};
+  }
+  return std::string(trim_line(type->out));
+}
+
+Result<void> fetch_git_source(const fs::path& staging, const Pin& pin, std::string_view commit) {
+  auto git = find_git(pin.url, "fetch");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+  if (auto init = init_git_repo(*git, staging, pin.url); !init) {
+    return std::unexpected(init.error());
+  }
+
+  const auto run_fetch = [&](std::vector<std::string> fetch_args) -> Result<Captured> {
+    std::vector<std::string> args;
+    append_git_config_args(args);
+    args.push_back("fetch");
+    args.insert(args.end(), fetch_args.begin(), fetch_args.end());
+    return capture(make_git_command(*git, std::move(args), staging));
+  };
+
+  // Attempt 1: fetch exactly the pinned commit at depth 1, without history.
+  bool have_commit = false;
+  auto direct = run_fetch({"-q", "--depth=1", "--no-tags", "--", pin.url, std::string(commit)});
+  if (!direct) {
+    return fail("cannot fetch " + pin.url + ": " + direct.error().message);
+  }
+  if (direct->exit_code == 0) {
+    have_commit = git_has_commit(*git, staging, commit);
+  } else if (is_unreachable_git_error(direct->err)) {
+    return fail("cannot fetch " + pin.url + ": " +
+                git_error_reason(direct->err, direct->exit_code));
+  }
+
+  // Attempt 2: when the remote disallows fetching unadvertised SHAs directly, try a depth-1
+  // fetch of the requested tag, branch, or HEAD.
+  if (!have_commit &&
+      (pin.ref_kind == "tag" || pin.ref_kind == "branch" || pin.ref_kind.empty())) {
+    std::string refspec;
+    if (pin.ref_kind == "tag" && !pin.ref.empty()) {
+      refspec = "refs/tags/" + pin.ref;
+    } else if (pin.ref_kind == "branch" && !pin.ref.empty()) {
+      refspec = "refs/heads/" + pin.ref;
+    } else if (pin.ref_kind.empty()) {
+      refspec = "HEAD";
+    }
+    if (!refspec.empty()) {
+      auto by_ref = run_fetch({"-q", "--depth=1", "--no-tags", "--", pin.url, refspec});
+      if (!by_ref) {
+        return fail("cannot fetch " + pin.url + ": " + by_ref.error().message);
+      }
+      if (by_ref->exit_code == 0) {
+        have_commit = git_has_commit(*git, staging, commit);
+      } else if (is_unreachable_git_error(by_ref->err)) {
+        return fail("cannot fetch " + pin.url + ": " +
+                    git_error_reason(by_ref->err, by_ref->exit_code));
+      }
+    }
+  }
+
+  // Attempt 3: full fetch fallback for remotes that forbid unadvertised SHA wants when the
+  // pinned commit is not a current branch/tag tip. Start from a clean repo to avoid shallow
+  // graft artefacts from earlier attempts.
+  if (!have_commit) {
+    if (auto init = init_git_repo(*git, staging, pin.url); !init) {
+      return std::unexpected(init.error());
+    }
+    auto full = run_fetch({"-q", "--no-tags", "--", pin.url,
+                           "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*"});
+    if (!full) {
+      return fail("cannot fetch " + pin.url + ": " + full.error().message);
+    }
+    if (full->exit_code != 0) {
+      return fail("cannot fetch " + pin.url + ": " +
+                  git_error_reason(full->err, full->exit_code));
+    }
+    have_commit = git_has_commit(*git, staging, commit);
+    if (!have_commit) {
+      // Also cover a commit reachable only from a detached remote HEAD.
+      auto head_fetch = run_fetch({"-q", "--no-tags", "--", pin.url, "HEAD"});
+      if (head_fetch && head_fetch->exit_code == 0) {
+        have_commit = git_has_commit(*git, staging, commit);
+      }
+    }
+  }
+
+  if (!have_commit) {
+    const std::string obj_type = git_object_type(*git, staging, commit);
+    if (!obj_type.empty() && obj_type != "commit") {
+      return fail("cannot fetch " + pin.url + ": " + std::string(commit) + " is a " + obj_type +
+                  ", not a commit");
+    }
+    return fail("cannot fetch " + pin.url + ": commit " + std::string(commit) + " not found");
+  }
+
+  // Check out the pinned commit with EOL conversion and submodule recursion switched off.
+  std::vector<std::string> checkout_args;
+  append_git_config_args(checkout_args);
+  checkout_args.insert(checkout_args.end(),
+                       {"checkout", "-q", "--force", "--detach", std::string(commit)});
+  auto checked_out = capture(make_git_command(*git, std::move(checkout_args), staging));
+  if (!checked_out) {
+    return fail("cannot fetch " + pin.url + ": " + checked_out.error().message);
+  }
+  if (checked_out->exit_code != 0) {
+    return fail("cannot fetch " + pin.url + ": " +
+                git_error_reason(checked_out->err, checked_out->exit_code));
+  }
+
+  // Verify the checked-out commit matches the pinned SHA exactly.
+  auto head = capture(make_git_command(*git, {"rev-parse", "--verify", "--quiet", "HEAD"}, staging));
+  if (!head) {
+    return fail("cannot fetch " + pin.url + ": " + head.error().message);
+  }
+  const std::string actual_commit =
+      head->exit_code == 0 ? ascii_lower(trim_line(head->out)) : std::string();
+  if (actual_commit != commit) {
+    return fail("cannot fetch " + pin.url + ": expected commit " + std::string(commit) + ", got " +
+                (actual_commit.empty() ? "none" : actual_commit));
+  }
+
+  // Remove .git so the unpacked source holds only the working tree.
+  const fs::path git_dir = staging / ".git";
+  if (const std::error_code rm_err = remove_tree(git_dir); rm_err) {
+    return fail("cannot fetch " + pin.url + ": cannot remove .git: " + rm_err.message());
+  }
+  std::error_code stat_err;
+  if (fs::exists(fs::symlink_status(git_dir, stat_err))) {
+    return fail("cannot fetch " + pin.url + ": .git could not be removed");
+  }
+  return {};
+}
+
+// Local filename for a downloaded archive so util/fetch's extract() sees its extension.
+std::string archive_filename(std::string_view url) {
+  const std::size_t cut = url.find_first_of("?#");
+  if (cut != std::string_view::npos) {
+    url = url.substr(0, cut);
+  }
+  const std::size_t slash = url.rfind('/');
+  const std::string_view segment = slash == std::string_view::npos ? url : url.substr(slash + 1);
+  const std::string lower = ascii_lower(segment);
+  for (const std::string_view suffix :
+       {".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar", ".zip"}) {
+    if (lower.ends_with(suffix)) {
+      return std::string("archive").append(suffix);
+    }
+  }
+  return "archive";
+}
+
+std::string strip_unpack_prefix(std::string_view message, const fs::path& archive) {
+  const std::string prefix = "cannot unpack " + archive.string() + ": ";
+  if (message.starts_with(prefix)) {
+    return std::string(message.substr(prefix.size()));
+  }
+  return std::string(message);
+}
+
+Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
+                                  std::string_view expected_sha) {
+  const fs::path archive_path = staging / archive_filename(pin.url);
+  if (auto downloaded = download(pin.url, archive_path); !downloaded) {
+    return std::unexpected(downloaded.error());
+  }
+
+  auto actual_sha = sha256_file(archive_path);
+  if (!actual_sha) {
+    std::error_code ignored;
+    fs::remove(archive_path, ignored);
+    return fail("cannot hash " + pin.url + ": " + actual_sha.error().message);
+  }
+  if (*actual_sha != expected_sha) {
+    std::error_code ignored;
+    fs::remove(archive_path, ignored);
+    return fail("checksum mismatch for " + pin.url + ": expected " + std::string(expected_sha) +
+                ", got " + *actual_sha);
+  }
+
+  const fs::path unpacked = staging / "unpacked";
+  auto extracted = extract(archive_path, unpacked);
+  std::error_code ignored;
+  fs::remove(archive_path, ignored);
+  if (!extracted) {
+    return fail("cannot unpack " + pin.url + ": " +
+                    strip_unpack_prefix(extracted.error().message, archive_path),
+                extracted.error().help);
+  }
+
+  // When the archive holds a single top-level folder and nothing else, that folder's contents
+  // become the source root.
+  std::error_code iter_err;
+  fs::path single_dir;
+  std::size_t entry_count = 0;
+  for (auto it = fs::directory_iterator(unpacked, iter_err);
+       !iter_err && it != fs::directory_iterator(); it.increment(iter_err)) {
+    ++entry_count;
+    if (entry_count == 1) {
+      std::error_code stat_err;
+      if (fs::symlink_status(it->path(), stat_err).type() == fs::file_type::directory &&
+          !stat_err) {
+        single_dir = it->path();
+      }
+    } else {
+      single_dir.clear();
+      break;
+    }
+  }
+  if (iter_err) {
+    return fail("cannot inspect unpacked " + pin.url + ": " + iter_err.message());
+  }
+  return single_dir.empty() ? unpacked : single_dir;
+}
+
+Result<fs::path> make_temp_dir(std::string_view url) {
+  std::error_code error;
+  const fs::path base = fs::temp_directory_path(error);
+  if (error) {
+    return fail("cannot download " + std::string(url) + ": cannot find temporary folder: " +
+                error.message());
+  }
+  std::random_device random;
+  fs::path dir;
+  do {
+    dir = base / ("mud-pin-" + std::to_string(process_id()) + "-" + std::to_string(random()));
+  } while (!fs::create_directory(dir, error) && !error);
+  if (error) {
+    return fail("cannot download " + std::string(url) + ": cannot create " + dir.string() + ": " +
+                error.message());
+  }
+  return dir;
+}
+
+} // namespace
+
+Result<Pin> resolve_git(const GitRequest& request) {
+  if (request.url.empty()) {
+    return fail("cannot resolve git source: URL is empty");
+  }
+  if (request.ref_kind.empty()) {
+    if (!request.ref.empty()) {
+      return fail("cannot resolve " + request.url + ": ref must be empty for the default branch");
+    }
+  } else if (request.ref_kind == "rev") {
+    if (!is_hex(request.ref, commit_length)) {
+      return fail("cannot resolve " + request.url + ": rev `" + request.ref +
+                  "` must be a 40-character hexadecimal commit SHA");
+    }
+    Pin pin;
+    pin.kind = Pin::Kind::git;
+    pin.url = request.url;
+    pin.ref_kind = "rev";
+    pin.ref = request.ref;
+    pin.commit = ascii_lower(request.ref);
+    return pin;
+  } else if (request.ref_kind == "tag" || request.ref_kind == "branch") {
+    if (request.ref.empty()) {
+      return fail("cannot resolve " + request.url + ": " + request.ref_kind +
+                  " must not be empty");
+    }
+  } else {
+    return fail("cannot resolve " + request.url + ": unknown ref kind `" + request.ref_kind + "`");
+  }
+
+  auto git = find_git(request.url, "resolve");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+
+  std::vector<std::string> args = {"ls-remote"};
+  if (request.ref_kind == "tag") {
+    args.insert(args.end(), {"--tags", "--", request.url});
+  } else if (request.ref_kind == "branch") {
+    args.insert(args.end(), {"--heads", "--", request.url});
+  } else {
+    args.insert(args.end(), {"--", request.url, "HEAD"});
+  }
+
+  auto listed = capture(make_git_command(*git, std::move(args)));
+  if (!listed) {
+    return fail("cannot resolve " + request.url + ": " + listed.error().message);
+  }
+  if (listed->exit_code != 0) {
+    return fail("cannot resolve " + request.url + ": " +
+                git_error_reason(listed->err, listed->exit_code));
+  }
+
+  const std::vector<LsRemoteEntry> entries = parse_ls_remote(listed->out);
+  Pin pin;
+  pin.kind = Pin::Kind::git;
+  pin.url = request.url;
+  pin.ref_kind = request.ref_kind;
+  pin.ref = request.ref;
+
+  if (request.ref_kind.empty()) {
+    for (const LsRemoteEntry& entry : entries) {
+      if (entry.ref == "HEAD") {
+        pin.commit = entry.sha;
+        return pin;
+      }
+    }
+    return fail("cannot resolve " + request.url + ": remote has no default branch");
+  }
+
+  if (request.ref_kind == "branch") {
+    constexpr std::string_view prefix = "refs/heads/";
+    std::map<std::string, std::string> branches;
+    for (const LsRemoteEntry& entry : entries) {
+      if (entry.ref.starts_with(prefix)) {
+        branches[entry.ref.substr(prefix.size())] = entry.sha;
+      }
+    }
+    if (const auto it = branches.find(request.ref); it != branches.end()) {
+      pin.commit = it->second;
+      return pin;
+    }
+    std::vector<std::string> names;
+    names.reserve(branches.size());
+    for (const auto& [branch_name, sha] : branches) {
+      names.push_back(branch_name);
+    }
+    return fail("branch `" + request.ref + "` not found in " + request.url,
+                format_available("branches", names));
+  }
+
+  // request.ref_kind == "tag": annotated tags carry a peeled `^{}` line pointing to the commit.
+  constexpr std::string_view prefix = "refs/tags/";
+  constexpr std::string_view peeled_suffix = "^{}";
+  struct TagRef {
+    std::string commit;
+    bool peeled = false;
+  };
+  std::map<std::string, TagRef> tags;
+  for (const LsRemoteEntry& entry : entries) {
+    if (!entry.ref.starts_with(prefix)) {
+      continue;
+    }
+    std::string_view rest = std::string_view(entry.ref).substr(prefix.size());
+    if (rest.ends_with(peeled_suffix)) {
+      rest.remove_suffix(peeled_suffix.size());
+      if (!rest.empty()) {
+        tags[std::string(rest)] = TagRef{entry.sha, true};
+      }
+    } else if (!rest.empty()) {
+      TagRef& slot = tags[std::string(rest)];
+      if (!slot.peeled) {
+        slot.commit = entry.sha;
+      }
+    }
+  }
+  if (const auto it = tags.find(request.ref); it != tags.end()) {
+    pin.commit = it->second.commit;
+    return pin;
+  }
+  std::vector<std::string> names;
+  names.reserve(tags.size());
+  for (const auto& [tag_name, ref] : tags) {
+    names.push_back(tag_name);
+  }
+  return fail("tag `" + request.ref + "` not found in " + request.url,
+              format_available("tags", names));
+}
+
+Result<Pin> pin_archive(const std::string& url) {
+  if (url.empty()) {
+    return fail("cannot download archive: URL is empty");
+  }
+  auto temp_dir = make_temp_dir(url);
+  if (!temp_dir) {
+    return std::unexpected(temp_dir.error());
+  }
+  CleanupDir cleanup(*temp_dir);
+
+  const fs::path archive_path = *temp_dir / archive_filename(url);
+  if (auto downloaded = download(url, archive_path); !downloaded) {
+    return std::unexpected(downloaded.error());
+  }
+  auto hash = sha256_file(archive_path);
+  if (!hash) {
+    return fail("cannot hash " + url + ": " + hash.error().message);
+  }
+  Pin pin;
+  pin.kind = Pin::Kind::url;
+  pin.url = url;
+  pin.sha256 = std::move(*hash);
+  return pin;
+}
+
+Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
+                             const std::function<void()>& on_wait) {
+  if (pin.url.empty()) {
+    return fail("cannot fetch source: URL is empty");
+  }
+  if (name.empty()) {
+    return fail("cannot fetch " + pin.url + ": package name is empty");
+  }
+
+  std::string expected_id_hex;
+  if (pin.kind == Pin::Kind::git) {
+    if (!is_hex(pin.commit, commit_length)) {
+      return fail("cannot fetch " + pin.url + ": invalid commit `" + pin.commit + "`");
+    }
+    expected_id_hex = ascii_lower(pin.commit);
+  } else {
+    if (!is_hex(pin.sha256, sha256_length)) {
+      return fail("cannot fetch " + pin.url + ": invalid sha256 `" + pin.sha256 + "`");
+    }
+    expected_id_hex = ascii_lower(pin.sha256);
+  }
+
+  const fs::path dest = layout.source_dir(name, pin);
+  std::error_code stat_err;
+  if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err) {
+    return Source{dest, false};
+  }
+
+  const std::string folder_name = std::string(name) + "-" + source_id(pin);
+  const fs::path lock_path = layout.locks() / ("src-" + folder_name + ".lock");
+  auto lock = lock_file(lock_path, on_wait);
+  if (!lock) {
+    return fail("cannot fetch " + pin.url + ": " + lock.error().message, lock.error().help);
+  }
+
+  // Re-check under the lock: another process may have completed the fetch while we waited.
+  stat_err.clear();
+  const fs::file_status dest_status = fs::symlink_status(dest, stat_err);
+  if (!stat_err && dest_status.type() == fs::file_type::directory) {
+    return Source{dest, false};
+  }
+  if (!stat_err && fs::exists(dest_status)) {
+    return fail("cannot fetch " + pin.url + ": " + dest.string() + " exists and is not a folder");
+  }
+
+  std::error_code error;
+  fs::create_directories(layout.src(), error);
+  if (error) {
+    return fail("cannot fetch " + pin.url + ": cannot create " + layout.src().string() + ": " +
+                error.message());
+  }
+
+  // Constructed after `lock` so CleanupDir always runs before the lock is released.
+  const fs::path staging = layout.src() / (folder_name + ".tmp-" + std::to_string(process_id()));
+  if (const std::error_code rm_err = remove_tree(staging); rm_err) {
+    return fail("cannot fetch " + pin.url + ": cannot clean staging folder " + staging.string() +
+                ": " + rm_err.message());
+  }
+  fs::create_directory(staging, error);
+  if (error) {
+    return fail("cannot fetch " + pin.url + ": cannot create " + staging.string() + ": " +
+                error.message());
+  }
+  CleanupDir cleanup(staging);
+
+  fs::path ready_root;
+  if (pin.kind == Pin::Kind::git) {
+    if (auto fetched = fetch_git_source(staging, pin, expected_id_hex); !fetched) {
+      return std::unexpected(fetched.error());
+    }
+    ready_root = staging;
+  } else {
+    auto fetched = fetch_url_source(staging, pin, expected_id_hex);
+    if (!fetched) {
+      return std::unexpected(fetched.error());
+    }
+    ready_root = std::move(*fetched);
+  }
+
+  fs::rename(ready_root, dest, error);
+  if (error) {
+    return fail("cannot fetch " + pin.url + ": cannot move source into " + dest.string() + ": " +
+                error.message());
+  }
+  if (ready_root == staging) {
+    cleanup.dismiss();
+  }
+  return Source{dest, true};
+}
+
+} // namespace mud
