@@ -4,12 +4,18 @@ project(ix_old_cmake CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
 find_package(IxBase REQUIRED)
+find_package(IxOldMod MODULE REQUIRED)
 
 add_library(ix-old-cmake src/ix_old_cmake.cpp)
-target_include_directories(ix-old-cmake PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+target_include_directories(ix-old-cmake
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        "${IxOldMod_INCLUDE_DIR}"
 )
 target_link_libraries(ix-old-cmake PUBLIC IxBase::ix-base)
 

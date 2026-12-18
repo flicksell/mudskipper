@@ -279,6 +279,7 @@ class InterceptEnvAndAllowlists(MudTestCase):
 
     def test_very_old_cmake_minimum_required(self):
         base_url, base_rev = self.lib_repo("ix-base")
+        leaf_url, leaf_rev = self.lib_repo("basic-leaf")
         old_url, old_rev = self.lib_repo("ix-old-cmake")
         self.registry(
             {
@@ -287,6 +288,12 @@ class InterceptEnvAndAllowlists(MudTestCase):
                     "git": base_url,
                     "rev": base_rev,
                     "find": ["IxBase"],
+                },
+                "basic-leaf": {
+                    "version": "1.0.0",
+                    "git": leaf_url,
+                    "rev": leaf_rev,
+                    "find": ["IxOldMod"],
                 },
             }
         )
@@ -308,13 +315,18 @@ class InterceptEnvAndAllowlists(MudTestCase):
 
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
-        self.assertEqual(run.out.strip(), "701", msg=repr(run))
+        self.assertEqual(run.out.strip(), "743", msg=repr(run))
 
         base_metas = _entry_metas(self.entries("ix-base"))
+        leaf_metas = _entry_metas(self.entries("basic-leaf"))
         old_metas = _entry_metas(self.entries("ix-old-cmake"))
         self.assertEqual(len(base_metas), 1)
+        self.assertEqual(len(leaf_metas), 1)
         self.assertEqual(len(old_metas), 1)
-        self.assertEqual(old_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
+        self.assertEqual(
+            old_metas[0]["deps"],
+            {"ix-base": base_metas[0]["key"], "basic-leaf": leaf_metas[0]["key"]},
+        )
 
     def test_file_download_during_configure_is_blocked_with_zero_requests(self):
         url, rev = self.lib_repo("ix-dl-file")
