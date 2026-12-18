@@ -102,7 +102,8 @@ Not in the toolchain file: the build type, the generator, and the Ninja path. Th
         -DCMAKE_BUILD_TYPE=<build type>
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
         -DMUD_PROFILE=<profile>
+        --no-warn-unused-cli
         -D<each [cmake].options entry>
 ```
 
-Paths on the real command line are absolute.
+Paths on the real command line are absolute. `--no-warn-unused-cli` is there because a project that never reads `MUD_PROFILE` or one of its own `[cmake].options` would otherwise get a CMake warning the user cannot act on.
