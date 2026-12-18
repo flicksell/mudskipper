@@ -67,12 +67,280 @@ std::string cmake_quoted(std::string_view text) {
 }
 
 fs::path normalize_path(const fs::path& path) {
+  if (path.empty()) {
+    return {};
+  }
   fs::path out = path.lexically_normal();
   while (out.has_relative_path() && !out.parent_path().empty() &&
          (out.filename().empty() || out.filename() == ".")) {
     out = out.parent_path();
   }
   return out;
+}
+
+fs::path resolve_path(const fs::path& path) {
+  if (path.empty()) {
+    return {};
+  }
+  std::error_code error;
+  fs::path resolved = fs::canonical(path, error);
+  if (error) {
+    error.clear();
+    resolved = fs::weakly_canonical(path, error);
+    if (error) {
+      resolved = path.lexically_normal();
+    }
+  }
+  return normalize_path(resolved);
+}
+
+bool is_within(const fs::path& path, const fs::path& root) {
+  if (path.empty() || root.empty()) {
+    return false;
+  }
+  auto pit = path.begin();
+  auto rit = root.begin();
+  for (; rit != root.end(); ++rit, ++pit) {
+    if (pit == path.end() || *pit != *rit) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool is_valid_target_candidate(std::string_view name) {
+  if (name.empty() || name.find('$') != std::string_view::npos) {
+    return false;
+  }
+  for (const char ch : name) {
+    const auto c = static_cast<unsigned char>(ch);
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '+' ||
+                    c == ':';
+    if (!ok) {
+      return false;
+    }
+  }
+  return name.front() != ':' && name.back() != ':';
+}
+
+bool is_cmake_ident_start(char ch) {
+  const auto c = static_cast<unsigned char>(ch);
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+bool is_cmake_ident_char(char ch) {
+  const auto c = static_cast<unsigned char>(ch);
+  return is_cmake_ident_start(ch) || (c >= '0' && c <= '9');
+}
+
+// If `text[pos]` begins a CMake bracket sequence `[=*[`, returns the index right after the
+// matching closing `]=*]` (or `text.size()` if unterminated). Otherwise returns `npos`.
+std::size_t consume_cmake_bracket(std::string_view text, std::size_t pos) {
+  if (pos >= text.size() || text[pos] != '[') {
+    return std::string_view::npos;
+  }
+  std::size_t eq = pos + 1;
+  while (eq < text.size() && text[eq] == '=') {
+    ++eq;
+  }
+  if (eq >= text.size() || text[eq] != '[') {
+    return std::string_view::npos;
+  }
+  const std::size_t eq_count = eq - (pos + 1);
+  std::string closing = "]";
+  closing.append(eq_count, '=');
+  closing.push_back(']');
+  const std::size_t end = text.find(closing, eq + 1);
+  if (end == std::string_view::npos) {
+    return text.size();
+  }
+  return end + closing.size();
+}
+
+std::size_t skip_cmake_comment(std::string_view text, std::size_t pos) {
+  if (pos + 1 < text.size() && text[pos + 1] == '[') {
+    if (const std::size_t end = consume_cmake_bracket(text, pos + 1);
+        end != std::string_view::npos) {
+      return end;
+    }
+  }
+  const std::size_t nl = text.find('\n', pos);
+  return nl == std::string_view::npos ? text.size() : nl + 1;
+}
+
+void collect_namespaced_candidates(std::string_view arg, std::set<std::string>& out) {
+  std::size_t begin = 0;
+  while (begin <= arg.size()) {
+    const std::size_t semi = arg.find(';', begin);
+    const std::size_t end = semi == std::string_view::npos ? arg.size() : semi;
+    const std::string_view part = arg.substr(begin, end - begin);
+    if (part.find("::") != std::string_view::npos && is_valid_target_candidate(part)) {
+      out.emplace(part);
+    }
+    if (semi == std::string_view::npos) {
+      break;
+    }
+    begin = semi + 1;
+  }
+}
+
+// Scans a CMake script for target names defined via `add_library(<name> ALIAS ...)`,
+// `add_executable(<name> ALIAS ...)`, `INTERFACE IMPORTED`, or namespaced `ns::target` tokens.
+void scan_cmake_for_target_candidates(std::string_view text, std::set<std::string>& out) {
+  std::size_t i = 0;
+  while (i < text.size()) {
+    const char ch = text[i];
+    if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+      ++i;
+      continue;
+    }
+    if (ch == '#') {
+      i = skip_cmake_comment(text, i);
+      continue;
+    }
+    if (ch == '"') {
+      ++i;
+      while (i < text.size() && text[i] != '"') {
+        if (text[i] == '\\' && i + 1 < text.size()) {
+          i += 2;
+        } else {
+          ++i;
+        }
+      }
+      if (i < text.size()) {
+        ++i;
+      }
+      continue;
+    }
+    if (ch == '[') {
+      if (const std::size_t end = consume_cmake_bracket(text, i);
+          end != std::string_view::npos) {
+        i = end;
+        continue;
+      }
+    }
+    if (!is_cmake_ident_start(ch)) {
+      ++i;
+      continue;
+    }
+    const std::size_t cmd_start = i;
+    while (i < text.size() && is_cmake_ident_char(text[i])) {
+      ++i;
+    }
+    const std::string_view cmd = text.substr(cmd_start, i - cmd_start);
+    std::size_t j = i;
+    while (j < text.size() && (text[j] == ' ' || text[j] == '\t')) {
+      ++j;
+    }
+    if (j >= text.size() || text[j] != '(') {
+      continue;
+    }
+    i = j + 1;
+
+    std::vector<std::string> args;
+    int depth = 1;
+    while (i < text.size() && depth > 0) {
+      const char c = text[i];
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        ++i;
+        continue;
+      }
+      if (c == '#') {
+        i = skip_cmake_comment(text, i);
+        continue;
+      }
+      if (c == '(') {
+        ++depth;
+        ++i;
+        continue;
+      }
+      if (c == ')') {
+        --depth;
+        ++i;
+        continue;
+      }
+      if (c == '"') {
+        ++i;
+        std::string val;
+        while (i < text.size() && text[i] != '"') {
+          if (text[i] == '\\' && i + 1 < text.size()) {
+            val.push_back(text[i + 1]);
+            i += 2;
+          } else {
+            val.push_back(text[i]);
+            ++i;
+          }
+        }
+        if (i < text.size()) {
+          ++i;
+        }
+        if (depth == 1) {
+          args.push_back(std::move(val));
+        } else {
+          collect_namespaced_candidates(val, out);
+        }
+        continue;
+      }
+      if (c == '[') {
+        if (const std::size_t end = consume_cmake_bracket(text, i);
+            end != std::string_view::npos) {
+          i = end;
+          continue;
+        }
+      }
+      std::string val;
+      while (i < text.size()) {
+        const char u = text[i];
+        if (u == ' ' || u == '\t' || u == '\r' || u == '\n' || u == '(' || u == ')' ||
+            u == '#' || u == '"') {
+          break;
+        }
+        if (u == '\\' && i + 1 < text.size()) {
+          val.push_back(text[i + 1]);
+          i += 2;
+        } else {
+          val.push_back(u);
+          ++i;
+        }
+      }
+      if (!val.empty()) {
+        if (depth == 1) {
+          args.push_back(std::move(val));
+        } else {
+          collect_namespaced_candidates(val, out);
+        }
+      }
+    }
+
+    const std::string cmd_lower = ascii_lower(cmd);
+    if ((cmd_lower == "add_library" || cmd_lower == "add_executable") && args.size() >= 2) {
+      if (is_valid_target_candidate(args[0])) {
+        out.insert(args[0]);
+      }
+    }
+    for (const std::string& arg : args) {
+      collect_namespaced_candidates(arg, out);
+    }
+  }
+}
+
+void scan_installed_cmake_candidates(const fs::path& abs_prefix, std::set<std::string>& out) {
+  std::error_code error;
+  fs::recursive_directory_iterator it(abs_prefix, error);
+  const fs::recursive_directory_iterator end;
+  for (; !error && it != end; it.increment(error)) {
+    std::error_code ignored;
+    if (!it->is_regular_file(ignored) || ignored) {
+      continue;
+    }
+    if (ascii_lower(it->path().extension().string()) != ".cmake") {
+      continue;
+    }
+    if (auto content = read_file(it->path())) {
+      scan_cmake_for_target_candidates(*content, out);
+    }
+  }
 }
 
 std::string_view strip_cr(std::string_view line) {
@@ -179,6 +447,7 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
 }
 
 std::vector<std::string> build_alias_candidates(const KnownPackage& entry,
+                                                const fs::path& abs_prefix,
                                                 const std::vector<DiscoveredConfig>& configs) {
   std::set<std::string> candidates;
   const auto add_name = [&](std::string_view x) {
@@ -199,6 +468,7 @@ std::vector<std::string> build_alias_candidates(const KnownPackage& entry,
   for (const DiscoveredConfig& cfg : configs) {
     add_name(cfg.find);
   }
+  scan_installed_cmake_candidates(abs_prefix, candidates);
   return std::vector<std::string>(candidates.begin(), candidates.end());
 }
 
@@ -207,35 +477,81 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
   std::string text;
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(mudprobe LANGUAGES C CXX)\n";
+  // Record ALIAS targets created dynamically (e.g. inside foreach loops) as well as statically.
+  text += "macro(add_library)\n";
+  text += "  if(\"x${ARGV1}\" STREQUAL \"xALIAS\")\n";
+  text += "    set_property(GLOBAL APPEND PROPERTY _MUD_PROBE_ALIASES \"${ARGV0}\")\n";
+  text += "  endif()\n";
+  text += "  _add_library(${ARGN})\n";
+  text += "endmacro()\n";
+  text += "macro(add_executable)\n";
+  text += "  if(\"x${ARGV1}\" STREQUAL \"xALIAS\")\n";
+  text += "    set_property(GLOBAL APPEND PROPERTY _MUD_PROBE_ALIASES \"${ARGV0}\")\n";
+  text += "  endif()\n";
+  text += "  _add_executable(${ARGN})\n";
+  text += "endmacro()\n";
   for (const ProbeLookup& lk : lookups) {
     text += "find_package(" + cmake_quoted(lk.find) +
             (lk.module_mode ? " MODULE QUIET)\n" : " CONFIG QUIET)\n");
   }
   text += "get_directory_property(_mud_imported IMPORTED_TARGETS)\n";
   text += "set(_mud_targets_out \"\")\n";
+  text += "set(_mud_paths_out \"\")\n";
   text += "foreach(_mud_t IN LISTS _mud_imported)\n";
   text += "  get_target_property(_mud_type \"${_mud_t}\" TYPE)\n";
   text += "  string(APPEND _mud_targets_out \"${_mud_t}\\t${_mud_type}\\n\")\n";
+  text += "  set(_mud_loc_props IMPORTED_LOCATION IMPORTED_IMPLIB)\n";
+  text += "  get_target_property(_mud_cfgs \"${_mud_t}\" IMPORTED_CONFIGURATIONS)\n";
+  text += "  if(_mud_cfgs)\n";
+  text += "    foreach(_mud_c IN LISTS _mud_cfgs)\n";
+  text += "      string(TOUPPER \"${_mud_c}\" _mud_cu)\n";
+  text += "      list(APPEND _mud_loc_props \"IMPORTED_LOCATION_${_mud_cu}\" "
+          "\"IMPORTED_IMPLIB_${_mud_cu}\")\n";
+  text += "    endforeach()\n";
+  text += "  endif()\n";
+  text += "  list(APPEND _mud_loc_props IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_DEBUG "
+          "IMPORTED_LOCATION_RELWITHDEBINFO IMPORTED_LOCATION_MINSIZEREL "
+          "IMPORTED_LOCATION_NOCONFIG IMPORTED_IMPLIB_RELEASE IMPORTED_IMPLIB_DEBUG "
+          "IMPORTED_IMPLIB_RELWITHDEBINFO IMPORTED_IMPLIB_MINSIZEREL IMPORTED_IMPLIB_NOCONFIG)\n";
+  text += "  list(REMOVE_DUPLICATES _mud_loc_props)\n";
+  text += "  foreach(_mud_p IN LISTS _mud_loc_props ITEMS INTERFACE_INCLUDE_DIRECTORIES "
+          "INTERFACE_SYSTEM_INCLUDE_DIRECTORIES)\n";
+  text += "    get_target_property(_mud_val \"${_mud_t}\" \"${_mud_p}\")\n";
+  text += "    if(_mud_val)\n";
+  text += "      foreach(_mud_item IN LISTS _mud_val)\n";
+  text += "        if(_mud_item)\n";
+  text += "          string(APPEND _mud_paths_out \"${_mud_t}\\t${_mud_p}\\t${_mud_item}\\n\")\n";
+  text += "        endif()\n";
+  text += "      endforeach()\n";
+  text += "    endif()\n";
+  text += "  endforeach()\n";
   text += "endforeach()\n";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/targets.tsv\" \"${_mud_targets_out}\")\n";
-  text += "set(_mud_aliases_out \"\")\n";
-  if (!alias_candidates.empty()) {
-    text += "foreach(_mud_t IN ITEMS";
-    for (const std::string& candidate : alias_candidates) {
-      text += ' ';
-      text += cmake_quoted(candidate);
-    }
-    text += ")\n";
-    text += "  if(TARGET \"${_mud_t}\")\n";
-    text += "    get_target_property(_mud_aliased \"${_mud_t}\" ALIASED_TARGET)\n";
-    text += "    if(NOT \"${_mud_aliased}\" STREQUAL \"_mud_aliased-NOTFOUND\" AND NOT "
-            "\"${_mud_aliased}\" STREQUAL \"\")\n";
-    text += "      get_target_property(_mud_type \"${_mud_t}\" TYPE)\n";
-    text += "      string(APPEND _mud_aliases_out \"${_mud_t}\\t${_mud_aliased}\\t${_mud_type}\\n\")\n";
-    text += "    endif()\n";
-    text += "  endif()\n";
-    text += "endforeach()\n";
+  text += "file(WRITE \"${CMAKE_BINARY_DIR}/target_paths.tsv\" \"${_mud_paths_out}\")\n";
+  text += "set(_mud_alias_candidates";
+  for (const std::string& candidate : alias_candidates) {
+    text += ' ';
+    text += cmake_quoted(candidate);
   }
+  text += ")\n";
+  text += "get_property(_mud_captured_aliases GLOBAL PROPERTY _MUD_PROBE_ALIASES)\n";
+  text += "if(_mud_captured_aliases)\n";
+  text += "  list(APPEND _mud_alias_candidates ${_mud_captured_aliases})\n";
+  text += "endif()\n";
+  text += "set(_mud_aliases_out \"\")\n";
+  text += "if(_mud_alias_candidates)\n";
+  text += "  list(REMOVE_DUPLICATES _mud_alias_candidates)\n";
+  text += "  foreach(_mud_t IN LISTS _mud_alias_candidates)\n";
+  text += "    if(TARGET \"${_mud_t}\")\n";
+  text += "      get_target_property(_mud_aliased \"${_mud_t}\" ALIASED_TARGET)\n";
+  text += "      if(NOT \"${_mud_aliased}\" STREQUAL \"_mud_aliased-NOTFOUND\" AND NOT "
+          "\"${_mud_aliased}\" STREQUAL \"\")\n";
+  text += "        get_target_property(_mud_type \"${_mud_t}\" TYPE)\n";
+  text += "        string(APPEND _mud_aliases_out \"${_mud_t}\\t${_mud_aliased}\\t${_mud_type}\\n\")\n";
+  text += "      endif()\n";
+  text += "    endif()\n";
+  text += "  endforeach()\n";
+  text += "endif()\n";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/aliases.tsv\" \"${_mud_aliases_out}\")\n";
   return text;
 }
@@ -244,6 +560,63 @@ struct AliasInfo {
   std::string aliased_target;
   std::string type;
 };
+
+struct TargetPathProp {
+  std::string property;
+  std::string value;
+};
+
+std::map<std::string, std::vector<TargetPathProp>> parse_target_paths_tsv(std::string_view text) {
+  std::map<std::string, std::vector<TargetPathProp>> out;
+  while (!text.empty()) {
+    const std::size_t nl = text.find('\n');
+    const std::string_view line = strip_cr(nl == std::string_view::npos ? text : text.substr(0, nl));
+    text.remove_prefix(nl == std::string_view::npos ? text.size() : nl + 1);
+    const std::size_t tab1 = line.find('\t');
+    if (tab1 == std::string_view::npos || tab1 == 0) {
+      continue;
+    }
+    const std::size_t tab2 = line.find('\t', tab1 + 1);
+    if (tab2 == std::string_view::npos) {
+      continue;
+    }
+    out[std::string(line.substr(0, tab1))].push_back(
+        TargetPathProp{std::string(line.substr(tab1 + 1, tab2 - tab1 - 1)),
+                       std::string(line.substr(tab2 + 1))});
+  }
+  return out;
+}
+
+std::optional<fs::path> extract_target_path(std::string_view raw) {
+  while (raw.starts_with("$<") && raw.ends_with('>')) {
+    if (raw.starts_with("$<BUILD_INTERFACE:")) {
+      return std::nullopt;
+    }
+    if (raw.starts_with("$<INSTALL_INTERFACE:")) {
+      raw.remove_prefix(std::string_view("$<INSTALL_INTERFACE:").size());
+      raw.remove_suffix(1);
+      continue;
+    }
+    break;
+  }
+  if (raw.empty() || raw.find("$<") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  const fs::path path(raw);
+  if (!path.is_absolute()) {
+    return std::nullopt;
+  }
+  return path;
+}
+
+bool is_within_any(const fs::path& path, const std::vector<fs::path>& prefixes) {
+  for (const fs::path& prefix : prefixes) {
+    if (is_within(path, prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 std::map<std::string, std::string> parse_targets_tsv(std::string_view text) {
   std::map<std::string, std::string> types;
@@ -334,6 +707,7 @@ struct PassResult {
   int exit_code = 0;
   std::string error_excerpt;
   std::vector<ExportedPackage> packages;
+  std::vector<BrokenConfig> broken;
 };
 
 // Deduplicates `names` case-insensitively, preferring explicit `find` casings over `pkg_name`
@@ -394,11 +768,20 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   }
 
   // Build HookState: what the entry was built against, plus the entry itself.
+  // Skip any CMake package name already owned by a dependency so shadowed configs cannot abort
+  // the probe or override the dependency.
   HookState state = request.visible;
   KnownPackage self_pkg = request.entry;
   self_pkg.prefix = abs_prefix;
   self_pkg.names.clear();
   std::unordered_set<std::string> added_names;
+  for (const KnownPackage& dep : state.known) {
+    for (const KnownName& kn : dep.names) {
+      if (!kn.find.empty()) {
+        added_names.insert(ascii_lower(kn.find));
+      }
+    }
+  }
 
   if (!module_pass) {
     // Include every non-module-only discovered config so intra-prefix find_dependency calls resolve.
@@ -505,9 +888,28 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto tsv = read_file(build_dir / "targets.tsv")) {
     target_types = parse_targets_tsv(*tsv);
   }
+  std::map<std::string, std::vector<TargetPathProp>> target_paths;
+  if (auto ptsv = read_file(build_dir / "target_paths.tsv")) {
+    target_paths = parse_target_paths_tsv(*ptsv);
+  }
   std::map<std::string, AliasInfo> aliases;
   if (auto atsv = read_file(build_dir / "aliases.tsv")) {
     aliases = parse_aliases_tsv(*atsv);
+  }
+
+  // Prefixes an imported target's library and include paths may point into: the entry itself
+  // and its dependencies.
+  std::vector<fs::path> allowed_prefixes;
+  allowed_prefixes.push_back(resolve_path(abs_prefix));
+  for (const KnownPackage& dep : request.visible.known) {
+    if (!dep.prefix.empty()) {
+      const fs::path resolved = resolve_path(dep.prefix);
+      if (!resolved.empty() &&
+          std::find(allowed_prefixes.begin(), allowed_prefixes.end(), resolved) ==
+              allowed_prefixes.end()) {
+        allowed_prefixes.push_back(resolved);
+      }
+    }
   }
 
   auto requests = read_requests(hook_dir);
@@ -539,6 +941,32 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     }
 
     if (!found) {
+      continue;
+    }
+
+    std::string bad_location;
+    for (const std::string& target : owned_targets) {
+      const auto it = target_paths.find(target);
+      if (it == target_paths.end()) {
+        continue;
+      }
+      for (const TargetPathProp& prop : it->second) {
+        const auto extracted = extract_target_path(prop.value);
+        if (!extracted) {
+          continue;
+        }
+        if (!is_within_any(resolve_path(*extracted), allowed_prefixes)) {
+          bad_location = "target " + target + " has " + prop.property +
+                         " outside the store prefix: " + prop.value;
+          break;
+        }
+      }
+      if (!bad_location.empty()) {
+        break;
+      }
+    }
+    if (!bad_location.empty()) {
+      result.broken.push_back(BrokenConfig{lk.find, std::move(bad_location)});
       continue;
     }
 
@@ -593,6 +1021,15 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     return std::unexpected(configs.error());
   }
 
+  std::unordered_set<std::string> dep_names_lower;
+  for (const KnownPackage& dep : request.visible.known) {
+    for (const KnownName& kn : dep.names) {
+      if (!kn.find.empty()) {
+        dep_names_lower.insert(ascii_lower(kn.find));
+      }
+    }
+  }
+
   std::unordered_set<std::string> module_only_lower;
   for (const KnownName& kn : request.entry.names) {
     if (kn.module_only && !kn.find.empty()) {
@@ -605,7 +1042,8 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
 
   std::vector<ProbeLookup> config_lookups;
   for (const DiscoveredConfig& cfg : *configs) {
-    if (module_only_lower.contains(ascii_lower(cfg.find))) {
+    const std::string lower = ascii_lower(cfg.find);
+    if (module_only_lower.contains(lower) || dep_names_lower.contains(lower)) {
       continue;
     }
     config_lookups.push_back(
@@ -613,9 +1051,18 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   }
 
   const std::vector<std::string> alias_candidates =
-      build_alias_candidates(request.entry, *configs);
+      build_alias_candidates(request.entry, abs_prefix, *configs);
 
   Discovery discovery;
+  const auto add_broken = [&](BrokenConfig item) {
+    const std::string lower = ascii_lower(item.find);
+    for (const BrokenConfig& existing : discovery.broken) {
+      if (ascii_lower(existing.find) == lower) {
+        return;
+      }
+    }
+    discovery.broken.push_back(std::move(item));
+  };
 
   // Steps 2-4: probe config packages together; on failure, retry one package at a time.
   if (!config_lookups.empty()) {
@@ -627,9 +1074,11 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
     if (batch->exit_code == 0) {
       discovery.packages = std::move(batch->packages);
+      for (BrokenConfig& brk : batch->broken) {
+        add_broken(std::move(brk));
+      }
     } else if (config_lookups.size() == 1) {
-      discovery.broken.push_back(
-          BrokenConfig{config_lookups[0].find, std::move(batch->error_excerpt)});
+      add_broken(BrokenConfig{config_lookups[0].find, std::move(batch->error_excerpt)});
     } else {
       for (std::size_t i = 0; i < config_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {config_lookups[i]};
@@ -641,11 +1090,13 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
           return std::unexpected(one.error());
         }
         if (one->exit_code != 0) {
-          discovery.broken.push_back(
-              BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt)});
+          add_broken(BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt)});
         } else {
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
+          }
+          for (BrokenConfig& brk : one->broken) {
+            add_broken(std::move(brk));
           }
         }
       }
@@ -660,7 +1111,8 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
 
   std::vector<ProbeLookup> module_lookups;
   for (const KnownName& kn : entry_names) {
-    if (answered_lower.contains(ascii_lower(kn.find))) {
+    const std::string lower = ascii_lower(kn.find);
+    if (answered_lower.contains(lower) || dep_names_lower.contains(lower)) {
       continue;
     }
     module_lookups.push_back(ProbeLookup{kn.find, /*module_mode=*/true, std::string{}, {}});
@@ -677,6 +1129,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       for (ExportedPackage& pkg : mod_batch->packages) {
         discovery.packages.push_back(std::move(pkg));
       }
+      for (BrokenConfig& brk : mod_batch->broken) {
+        add_broken(std::move(brk));
+      }
     } else if (module_lookups.size() > 1) {
       for (std::size_t i = 0; i < module_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {module_lookups[i]};
@@ -690,6 +1145,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         if (one->exit_code == 0) {
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
+          }
+          for (BrokenConfig& brk : one->broken) {
+            add_broken(std::move(brk));
           }
         }
       }

@@ -459,3 +459,257 @@ TEST_CASE("probe passes find_variables, ignores system targets, and handles empt
     CHECK_FALSE(result.has_value());
   }
 }
+
+TEST_CASE("probe rejects targets whose library or include locations are outside allowed prefixes") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path machine_dir = temp.path / "machine";
+  const fs::path machine_lib = machine_dir / "lib" / "libhostlib.a";
+  const fs::path machine_inc = machine_dir / "include";
+  test::put(machine_lib, "!<arch>\n");
+  test::put(machine_inc / "hostlib.h", "// host\n");
+
+  const fs::path modules_dir = temp.path / "modules";
+
+  SUBCASE("Module-mode target with library location outside the prefix is recorded as broken") {
+    const fs::path prefix = temp.path / "store" / "empty-mod";
+    fs::create_directories(prefix / "include");
+    test::put(modules_dir / "FindHostLib.cmake",
+              "add_library(HostLib::HostLib UNKNOWN IMPORTED)\n"
+              "set_target_properties(HostLib::HostLib PROPERTIES\n"
+              "  IMPORTED_LOCATION \"" +
+                  machine_lib.generic_string() +
+                  "\"\n"
+                  "  INTERFACE_INCLUDE_DIRECTORIES \"" +
+                  (prefix / "include").generic_string() +
+                  "\")\n"
+                  "set(HostLib_FOUND TRUE)\n");
+
+    mud::KnownPackage entry;
+    entry.name = "hostlib";
+    entry.prefix = prefix;
+    entry.names = {mud::KnownName{"HostLib", {}, true}};
+    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
+
+    const auto result =
+        mud::discover_targets(make_request(env, temp.path / "work-mod-lib", std::move(entry)));
+    REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+    CHECK(result->packages.empty());
+    REQUIRE(result->broken.size() == 1);
+    CHECK(result->broken[0].find == "HostLib");
+    CHECK(contains(result->broken[0].error, "HostLib::HostLib"));
+    CHECK(contains(result->broken[0].error, "outside"));
+  }
+
+  SUBCASE("Module-mode target with include dir outside the prefix is recorded as broken") {
+    const fs::path prefix = temp.path / "store" / "inc-leak-mod";
+    const fs::path prefix_lib = prefix / "lib" / "libhostinc.a";
+    test::put(prefix_lib, "!<arch>\n");
+    test::put(modules_dir / "FindHostInc.cmake",
+              "add_library(HostInc::HostInc UNKNOWN IMPORTED)\n"
+              "set_target_properties(HostInc::HostInc PROPERTIES\n"
+              "  IMPORTED_CONFIGURATIONS RELEASE\n"
+              "  IMPORTED_LOCATION_RELEASE \"" +
+                  prefix_lib.generic_string() +
+                  "\"\n"
+                  "  INTERFACE_INCLUDE_DIRECTORIES \"" +
+                  machine_inc.generic_string() +
+                  "\")\n"
+                  "set(HostInc_FOUND TRUE)\n");
+
+    mud::KnownPackage entry;
+    entry.name = "hostinc";
+    entry.prefix = prefix;
+    entry.names = {mud::KnownName{"HostInc", {}, true}};
+    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
+
+    const auto result =
+        mud::discover_targets(make_request(env, temp.path / "work-mod-inc", std::move(entry)));
+    REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+    CHECK(result->packages.empty());
+    REQUIRE(result->broken.size() == 1);
+    CHECK(result->broken[0].find == "HostInc");
+    CHECK(contains(result->broken[0].error, "INTERFACE_INCLUDE_DIRECTORIES"));
+  }
+
+  SUBCASE("Module-mode target pointing into prefix and dependency prefix is accepted") {
+    const fs::path dep_prefix = temp.path / "store" / "dep-mod";
+    const fs::path dep_inc = dep_prefix / "include";
+    test::put(dep_inc / "dep.h", "// dep\n");
+
+    const fs::path prefix = temp.path / "store" / "good-mod";
+    const fs::path prefix_lib = prefix / "lib" / "libgoodmod.a";
+    const fs::path prefix_inc = prefix / "include";
+    test::put(prefix_lib, "!<arch>\n");
+    test::put(prefix_inc / "good.h", "// good\n");
+
+    test::put(modules_dir / "FindGoodMod.cmake",
+              "add_library(GoodMod::GoodMod UNKNOWN IMPORTED)\n"
+              "set_target_properties(GoodMod::GoodMod PROPERTIES\n"
+              "  IMPORTED_LOCATION \"" +
+                  prefix_lib.generic_string() +
+                  "\"\n"
+                  "  INTERFACE_INCLUDE_DIRECTORIES \"" +
+                  prefix_inc.generic_string() + ";" + dep_inc.generic_string() +
+                  "\")\n"
+                  "set(GoodMod_FOUND TRUE)\n");
+
+    mud::KnownPackage dep;
+    dep.name = "dep";
+    dep.prefix = dep_prefix;
+
+    mud::HookState visible;
+    visible.known = {dep};
+
+    mud::KnownPackage entry;
+    entry.name = "goodmod";
+    entry.prefix = prefix;
+    entry.names = {mud::KnownName{"GoodMod", {}, true}};
+    entry.find_variables = {{"CMAKE_MODULE_PATH", modules_dir.generic_string()}};
+
+    const auto result = mud::discover_targets(
+        make_request(env, temp.path / "work-mod-ok", std::move(entry), std::move(visible)));
+    REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+    CHECK(result->broken.empty());
+    REQUIRE(result->packages.size() == 1);
+    CHECK(result->packages[0].find == "GoodMod");
+    CHECK(result->packages[0].module_mode);
+    CHECK(result->packages[0].targets ==
+          std::vector<mud::ExportedTarget>{
+              mud::ExportedTarget{"GoodMod::GoodMod", "UNKNOWN_LIBRARY", ""}});
+  }
+
+  SUBCASE("Config-mode target with location outside the prefix is recorded as broken") {
+    const fs::path prefix = temp.path / "store" / "bad-cfg";
+    write_config_package(prefix, "BadCfg", "1.0.0",
+                         define_imported("BadCfg::bad", "STATIC") +
+                             "set_target_properties(BadCfg::bad PROPERTIES IMPORTED_LOCATION \"" +
+                             machine_lib.generic_string() + "\")\n");
+
+    mud::KnownPackage entry;
+    entry.name = "bad-cfg";
+    entry.prefix = prefix;
+
+    const auto result =
+        mud::discover_targets(make_request(env, temp.path / "work-cfg-bad", std::move(entry)));
+    REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+    CHECK(result->packages.empty());
+    REQUIRE(result->broken.size() == 1);
+    CHECK(result->broken[0].find == "BadCfg");
+    CHECK(contains(result->broken[0].error, "BadCfg::bad"));
+  }
+}
+
+TEST_CASE("probe discovers arbitrary ALIAS targets defined in installed config files") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "aliased";
+  const std::string curl_body =
+      define_imported("CURL::libcurl_static", "STATIC", /*global=*/true) +
+      "if(NOT TARGET CURL::libcurl)\n"
+      "  add_library(CURL::libcurl ALIAS CURL::libcurl_static)\n"
+      "endif()\n"
+      "if(NOT TARGET libcurl)\n"
+      "  add_library(libcurl ALIAS CURL::libcurl_static)\n"
+      "endif()\n";
+  write_config_package(prefix, "CURL", "8.24.0", curl_body);
+
+  const std::string pcre_body =
+      define_imported("PCRE2::pcre2-8-static", "STATIC", /*global=*/true) +
+      define_imported("PCRE2::pcre2-16-static", "STATIC", /*global=*/true) +
+      define_imported("PCRE2::pcre2grep", "EXECUTABLE", /*global=*/true) +
+      "add_library(PCRE2::8BIT ALIAS PCRE2::pcre2-8-static)\n"
+      "foreach(_comp 16BIT)\n"
+      "  add_library(PCRE2::${_comp} ALIAS PCRE2::pcre2-16-static)\n"
+      "endforeach()\n"
+      "add_executable(PCRE2::grep ALIAS PCRE2::pcre2grep)\n";
+  write_lower_config_package(prefix, "pcre2", "pcre2", "10.50.0", pcre_body);
+
+  mud::KnownPackage entry;
+  entry.name = "aliased";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"aliased", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work-aliases", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK(result->broken.empty());
+  REQUIRE(result->packages.size() == 2);
+
+  CHECK(result->packages[0].find == "CURL");
+  CHECK(result->packages[0].targets ==
+        std::vector<mud::ExportedTarget>{
+            mud::ExportedTarget{"CURL::libcurl", "STATIC_LIBRARY", "CURL::libcurl_static"},
+            mud::ExportedTarget{"CURL::libcurl_static", "STATIC_LIBRARY", ""},
+            mud::ExportedTarget{"libcurl", "STATIC_LIBRARY", "CURL::libcurl_static"},
+        });
+
+  CHECK(result->packages[1].find == "pcre2");
+  CHECK(result->packages[1].targets ==
+        std::vector<mud::ExportedTarget>{
+            mud::ExportedTarget{"PCRE2::16BIT", "STATIC_LIBRARY", "PCRE2::pcre2-16-static"},
+            mud::ExportedTarget{"PCRE2::8BIT", "STATIC_LIBRARY", "PCRE2::pcre2-8-static"},
+            mud::ExportedTarget{"PCRE2::grep", "EXECUTABLE", "PCRE2::pcre2grep"},
+            mud::ExportedTarget{"PCRE2::pcre2-16-static", "STATIC_LIBRARY", ""},
+            mud::ExportedTarget{"PCRE2::pcre2-8-static", "STATIC_LIBRARY", ""},
+            mud::ExportedTarget{"PCRE2::pcre2grep", "EXECUTABLE", ""},
+        });
+
+  const auto selected_curl =
+      mud::select_targets("curl", {"CURL"}, result->packages, {"CURL::libcurl"});
+  REQUIRE(selected_curl.has_value());
+  CHECK(*selected_curl == std::vector<std::string>{"CURL::libcurl"});
+
+  const auto selected_pcre =
+      mud::select_targets("pcre2", {"PCRE2"}, result->packages, {"PCRE2::8BIT", "PCRE2::16BIT"});
+  REQUIRE(selected_pcre.has_value());
+  CHECK(*selected_pcre == std::vector<std::string>{"PCRE2::8BIT", "PCRE2::16BIT"});
+}
+
+TEST_CASE("probe skips a config file whose name is already owned by a dependency") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path dep_prefix = temp.path / "store" / "base";
+  const fs::path dep_dir = write_config_package(
+      dep_prefix, "Base", "1.0.0", define_imported("Base::from_dep", "STATIC"));
+
+  const fs::path consumer_prefix = temp.path / "store" / "consumer";
+  // Shadowing config file in consumer's prefix with the same name (different casing) as Base.
+  write_lower_config_package(
+      consumer_prefix, "base", "base", "0.1.0",
+      "message(FATAL_ERROR \"shadowed Base config must not be loaded\")\n");
+  write_config_package(consumer_prefix, "Consumer", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\n"
+                       "find_dependency(Base)\n"
+                       "if(NOT TARGET Base::from_dep)\n"
+                       "  message(FATAL_ERROR \"dependency Base was not loaded\")\n"
+                       "endif()\n" +
+                           define_imported("Consumer::consumer", "STATIC"));
+
+  mud::KnownPackage dep;
+  dep.name = "base";
+  dep.prefix = dep_prefix;
+  dep.names = {mud::KnownName{"Base", dep_dir, false}};
+
+  mud::HookState visible;
+  visible.known = {dep};
+
+  mud::KnownPackage entry;
+  entry.name = "consumer";
+  entry.prefix = consumer_prefix;
+  entry.names = {mud::KnownName{"consumer", {}, false}, mud::KnownName{"Consumer", {}, false}};
+  entry.built_against = {"Base"};
+
+  const auto result = mud::discover_targets(
+      make_request(env, temp.path / "work-shadow", std::move(entry), std::move(visible)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK(result->broken.empty());
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].find == "Consumer");
+  CHECK(result->packages[0].targets ==
+        std::vector<mud::ExportedTarget>{
+            mud::ExportedTarget{"Consumer::consumer", "STATIC_LIBRARY", ""}});
+}
