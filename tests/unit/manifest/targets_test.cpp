@@ -284,6 +284,30 @@ TEST_CASE("manifest: [cmake] errors") {
         "mud.toml:5: `cmake.script` must not be empty");
 }
 
+TEST_CASE("manifest: [cmake].options key pattern") {
+  for (const char* name : {"A", "a", "_", "_private", "MY_OPT", "my-opt", "my.opt", "A0_b.c-9"}) {
+    CAPTURE(name);
+    const mud::Manifest m =
+        parse_ok(package + "[cmake]\noptions = { \"" + name + "\" = true }\n");
+    CHECK(m.cmake_options.at(name) == mud::OptionValue(true));
+  }
+  for (const char* name :
+       {"", "1A", ".A", "-A", "A=B", "A B", "A+B", "A:B", "A$B", "A*B", "A?B", "A[0]", "A/B",
+        "A;B"}) {
+    CAPTURE(name);
+    const mud::Error error =
+        parse_error(package + "[cmake]\noptions = { \"" + name + "\" = 1 }\n");
+    CHECK(error.message ==
+          std::string("mud.toml:5: invalid option name `") + name + "` in [cmake.options]");
+    CHECK(has(error.help, "letter or `_`"));
+  }
+  // Exact line in a [cmake.options] table, and newlines inside a quoted key stay single-line.
+  CHECK(message(package + "[cmake.options]\nOK = 1\n\"BAD=KEY\" = 2\n") ==
+        "mud.toml:6: invalid option name `BAD=KEY` in [cmake.options]");
+  CHECK(has(parse_error(package + "[cmake.options]\n\"A\\nB\" = 1\n").message,
+            "mud.toml:5: invalid option name "));
+}
+
 TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet") {
   CHECK(message(package + "[cmake]\nroot = \"CMakeLists.txt\"\n") ==
         "mud.toml:5: `cmake.root` is not supported yet");

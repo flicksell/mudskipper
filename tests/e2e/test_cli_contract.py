@@ -397,6 +397,41 @@ class NewInitDetailsTest(MudTestCase):
                 file.write('\n[build]\nwarnings = "all"\nwarnings-as-errors = true\n')
             self.assertOk(self.mud("test", cwd=proj))
 
+    def test_lib_rejects_cpp_keyword_names_while_app_allows_them(self):
+        for name in ("class", "new", "int", "namespace", "static-cast"):
+            with self.subTest(new_lib=name):
+                res = self.mud("new", name, "--lib")
+                self.assertExit(res, 2)
+                _, help_line = self.assertErrorFormat(res, require_help=True)
+                self.assertIn("choose another name", help_line, msg=repr(res))
+                self.assertFalse((self.tmp / name).exists())
+
+        kw_dir = self.tmp / "init-kw" / "namespace"
+        kw_dir.mkdir(parents=True)
+        res = self.mud("init", "--lib", cwd=kw_dir)
+        self.assertExit(res, 2)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("choose another name", help_line, msg=repr(res))
+        self.assertIn("--name", help_line, msg=repr(res))
+        self.assertEqual(list(kw_dir.iterdir()), [])
+
+        res = self.mud("init", "--lib", "--name", "int", cwd=kw_dir)
+        self.assertExit(res, 2)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("choose another name", help_line, msg=repr(res))
+        self.assertEqual(list(kw_dir.iterdir()), [])
+
+        # Without --lib, a keyword name still builds and runs cleanly.
+        self.assertOk(self.mud("new", "class"))
+        ran = self.mud("run", cwd=self.tmp / "class")
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "Hello from class!\n", msg=repr(ran))
+
+        self.assertOk(self.mud("init", cwd=kw_dir))
+        ran_init = self.mud("run", cwd=kw_dir)
+        self.assertOk(ran_init)
+        self.assertEqual(ran_init.out, "Hello from namespace!\n", msg=repr(ran_init))
+
 
 class OutputTest(MudTestCase):
     """cli.md, "Output": build tools write to stderr, never to stdout."""
@@ -649,6 +684,64 @@ class RegenerationTest(MudTestCase):
         self.assertOk(res)
         self.assertEqual(res.out, "level=5\n", msg=repr(res))
 
+    def test_removed_cmake_option_stops_applying_in_both_profiles(self):
+        build_cmake = (
+            'option(APP_FLAG "enable flag" OFF)\n'
+            'set(APP_MODE "default" CACHE STRING "")\n'
+            "if(APP_FLAG)\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_FLAG_VAL=1)\n"
+            "else()\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_FLAG_VAL=0)\n"
+            "endif()\n"
+            "if(APP_PLAIN)\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_PLAIN_VAL=1)\n"
+            "else()\n"
+            "  target_compile_definitions(bin_opts PRIVATE APP_PLAIN_VAL=0)\n"
+            "endif()\n"
+            'target_compile_definitions(bin_opts PRIVATE APP_MODE_VAL="${APP_MODE}")\n'
+        )
+        main_cpp = (
+            "#include <cstdio>\n"
+            "int main() {\n"
+            '  std::printf("flag=%d plain=%d mode=%s\\n", APP_FLAG_VAL, APP_PLAIN_VAL, APP_MODE_VAL);\n'
+            "  return 0;\n"
+            "}\n"
+        )
+        proj = self.make_project(
+            "rm-opt",
+            {
+                "mud.toml": manifest(
+                    "opts",
+                    '\n[cmake]\noptions = { APP_FLAG = true, APP_PLAIN = true, APP_MODE = "custom" }\n',
+                ),
+                "build.cmake": build_cmake,
+                "src/main.cpp": main_cpp,
+            },
+        )
+        for flags in ((), ("--release",)):
+            res = self.mud("run", *flags, cwd=proj)
+            self.assertOk(res)
+            self.assertEqual(res.out, "flag=1 plain=1 mode=custom\n", msg=repr(res))
+
+        # Remove all three options from mud.toml.
+        (proj / "mud.toml").write_text(manifest("opts"), encoding="utf-8")
+
+        for flags in ((), ("--release",)):
+            with self.subTest(flags=flags):
+                built = self.mud("build", "-v", *flags, cwd=proj)
+                self.assertOk(built)
+                self.assertIn("Configuring done", built.err, msg=repr(built))
+                self.assertNotIn("The CXX compiler identification", built.err, msg=repr(built))
+
+                ran = self.mud("run", *flags, cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "flag=0 plain=0 mode=default\n", msg=repr(ran))
+
+        # No spurious reconfigure afterwards.
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn(self.CONFIGURING, again.err, msg=repr(again))
+
     def test_changed_cxx_takes_effect_on_a_project_already_built(self):
         proj = self.project("exe-only")
         self.assertOk(self.mud("build", cwd=proj))
@@ -676,6 +769,44 @@ class RegenerationTest(MudTestCase):
         self.assertOk(res)
         self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
         self.assertFalse(log.exists(), msg=repr(res))
+
+    def test_moved_project_folder_reconfigures_and_builds_automatically(self):
+        proj = self.project("app-lib-test")
+        for flags in (("--release",), ()):
+            self.assertOk(self.mud("test", *flags, cwd=proj))
+
+        moved = self.tmp / "renamed-project"
+        shutil.move(str(proj), str(moved))
+
+        dev_build = self.mud("build", cwd=moved)
+        self.assertOk(dev_build)
+        self.assertIn(self.CONFIGURING, dev_build.err, msg=repr(dev_build))
+        cc = (moved / "compile_commands.json").read_text(encoding="utf-8")
+        self.assertIn("renamed-project", cc)
+        self.assertNotIn("app-lib-test", cc)
+
+        dev_run = self.mud("run", cwd=moved)
+        self.assertOk(dev_run)
+        self.assertIn("Hello from game!", dev_run.out, msg=repr(dev_run))
+        self.assertNotIn(self.CONFIGURING, dev_run.err, msg=repr(dev_run))
+        self.assertOk(self.mud("test", cwd=moved))
+
+        rel_build = self.mud("build", "--release", cwd=moved)
+        self.assertOk(rel_build)
+        self.assertIn(self.CONFIGURING, rel_build.err, msg=repr(rel_build))
+        rel_run = self.mud("run", "--release", cwd=moved)
+        self.assertOk(rel_run)
+        self.assertIn("Hello from game!", rel_run.out, msg=repr(rel_run))
+        self.assertOk(self.mud("test", "--release", cwd=moved))
+
+        # Moving again and dropping state.json still recovers from the stale CMakeCache.txt.
+        moved_again = self.tmp / "renamed-again"
+        shutil.move(str(moved), str(moved_again))
+        (moved_again / ".mud" / "state.json").unlink()
+        again = self.mud("run", cwd=moved_again)
+        self.assertOk(again)
+        self.assertIn("Hello from game!", again.out, msg=repr(again))
+        self.assertIn(self.CONFIGURING, again.err, msg=repr(again))
 
     def test_header_only_library_alone_builds_and_compiles_nothing(self):
         proj = self.make_project(

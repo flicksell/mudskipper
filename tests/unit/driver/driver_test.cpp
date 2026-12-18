@@ -271,6 +271,60 @@ TEST_CASE("an unchanged project is neither regenerated nor configured again") {
   }
 }
 
+TEST_CASE("removing a [cmake] option unsets it for both profiles without wiping the build dir") {
+  Fixture f;
+  f.manifest("[cmake]\noptions = { KEEP = true, DROP = \"yes\", ALSO_DROP = 2 }\n");
+  REQUIRE(mud::build(f.options()).has_value());
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  f.calls();
+
+  // Left in the build directories to prove neither is deleted on option removal.
+  test::put(f.build_dir() / "kept", "");
+  test::put(f.build_dir("release") / "kept", "");
+
+  const auto with_unsets = [&](const std::string& profile, const std::string& build_type,
+                               const Call& unsets, const Call& defines) {
+    Call call = f.configure_call(profile, build_type);
+    call.insert(call.begin() + 6, unsets.begin(), unsets.end());
+    call.insert(call.end(), defines.begin(), defines.end());
+    return call;
+  };
+
+  f.manifest("[cmake]\noptions = { KEEP = true }\n");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{
+                         with_unsets("dev", "Debug", {"-UALSO_DROP", "-UDROP"}, {"-DKEEP=ON"}),
+                         f.build_call()});
+  CHECK(fs::exists(f.build_dir() / "kept"));
+
+  // A later harmless manifest edit must not trigger another reconfigure.
+  f.manifest("# comment\n[cmake]\noptions = { KEEP = true }\n");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.build_call()});
+
+  // The release profile still has the removed options cached until it is built too.
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{
+            with_unsets("release", "Release", {"-UALSO_DROP", "-UDROP"}, {"-DKEEP=ON"}),
+            f.build_call("release")});
+  CHECK(fs::exists(f.build_dir("release") / "kept"));
+
+  // If configure fails while changing options, neither removed nor added options are forgotten.
+  f.manifest("[cmake]\noptions = { ADDED = 1 }\n");
+  test::put(f.temp.path / "fail-configure", "");
+  REQUIRE_FALSE(mud::build(f.options()).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{with_unsets("dev", "Debug", {"-UKEEP"}, {"-DADDED=1"})});
+
+  fs::remove(f.temp.path / "fail-configure");
+  f.manifest("");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{with_unsets("dev", "Debug", {"-UADDED", "-UKEEP"}, {}), f.build_call()});
+  CHECK(fs::exists(f.build_dir() / "kept"));
+}
+
 TEST_CASE("each profile has its own build directory and toolchain file") {
   Fixture f;
   REQUIRE(mud::build(f.options()).has_value());
@@ -338,6 +392,46 @@ TEST_CASE("a build directory made with another compiler is started afresh") {
   REQUIRE(mud::build(f.options()).has_value());
   CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
   CHECK(test::get(f.root / ".mud/toolchain/dev.cmake") == system_toolchain);
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+}
+
+TEST_CASE("a moved project folder starts each build directory afresh") {
+  Fixture f;
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  REQUIRE(mud::build(f.options()).has_value());
+  f.calls();
+
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir("release") / "left-over", "");
+
+  const fs::path moved = f.temp.path / "moved-project";
+  fs::rename(f.root, moved);
+  f.root = moved;
+
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+  CHECK(contains(test::get(f.root / "compile_commands.json"), "moved-project"));
+  // The other profile is untouched until built.
+  CHECK(fs::exists(f.build_dir("release") / "left-over"));
+
+  // A second build at the new path does not reconfigure.
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.build_call()});
+
+  // Building release detects the move for its build directory too.
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+  CHECK_FALSE(fs::exists(f.build_dir("release") / "left-over"));
+
+  // Even without state.json, a stale CMakeCache.txt triggers a fresh reconfigure.
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir() / "CMakeCache.txt",
+            "CMAKE_HOME_DIRECTORY:INTERNAL=/somewhere/else/.mud/gen\n");
+  fs::remove(f.root / ".mud/state.json");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
   CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
 }
 

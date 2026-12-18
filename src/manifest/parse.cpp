@@ -29,6 +29,21 @@ bool all_of(std::string_view text, Allowed allowed) {
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
+std::string one_line(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 std::vector<std::string_view> split(std::string_view text, char separator) {
   std::vector<std::string_view> parts;
   while (true) {
@@ -51,6 +66,13 @@ bool valid_dependency_name(std::string_view name) {
     return is_lower(c) || is_digit(c) || c == '_' || c == '.' || c == '+' || c == '-';
   };
   return !name.empty() && (is_lower(name[0]) || is_digit(name[0])) && all_of(name, allowed);
+}
+
+// ^[A-Za-z_][A-Za-z0-9_.-]*$
+bool valid_option_name(std::string_view name) {
+  const auto allowed = [](char c) { return is_alnum(c) || c == '_' || c == '.' || c == '-'; };
+  return !name.empty() && ((is_alnum(name[0]) && !is_digit(name[0])) || name[0] == '_') &&
+         all_of(name, allowed);
 }
 
 // MAJOR.MINOR.PATCH with an optional -prerelease, as in semantic versioning: numbers have no
@@ -354,6 +376,13 @@ struct Section {
     const auto entries = child(key);
     if (!entries) return out;
     for (auto&& [name, value] : entries->table) {
+      if (!valid_option_name(name.str())) {
+        ctx.fail(name.source(),
+                 "invalid option name " + ticked(one_line(name.str())) + " in " + entries->header,
+                 "an option name starts with a letter or `_` and continues with letters, digits, "
+                 "`_`, `.` or `-`");
+        continue;
+      }
       if (const auto* text_value = value.as_string()) {
         out.emplace(name.str(), text_value->get());
       } else if (const auto* flag = value.as_boolean()) {

@@ -224,3 +224,37 @@ class ManifestTest(MudTestCase):
         res_test = self.mud("build", cwd=proj_test)
         self.assertFailed(res_test)
         self.assertErrorFormat(res_test)
+
+    def test_invalid_option_names_exit_2(self):
+        cases = {
+            "empty-cmake-opt": (
+                '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+                '[cmake]\noptions = { "" = true }\n'
+            ),
+            "equals-cmake-opt": (
+                '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+                '[cmake]\noptions = { "FOO=BAR" = true }\n'
+            ),
+            "space-cmake-opt": (
+                '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+                '[cmake.options]\n"FOO BAR" = 1\n'
+            ),
+            "bad-dep-opt": (
+                '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
+                '[dependencies]\nfmt = { path = "../fmt", options = { "BAD=OPT" = 1 } }\n'
+            ),
+        }
+        for label, toml_text in cases.items():
+            with self.subTest(case=label):
+                proj = self.make_project(
+                    label,
+                    {
+                        "mud.toml": toml_text,
+                        "src/main.cpp": "int main() { return 0; }\n",
+                    },
+                )
+                res = self.mud("build", cwd=proj)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res, require_help=True)
+                self.assertIn("6", res.err, msg=repr(res))
+                self.assertFalse((proj / ".mud").exists())
