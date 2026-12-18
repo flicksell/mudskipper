@@ -351,6 +351,11 @@ std::vector<std::string> system_allowlist(Os os) {
   // Iconv, Intl and Backtrace are answered by CMake's own modules from the C library first
   // (glibc has all three; the macOS SDK has iconv).
   std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"};
+  // UUID is in the C library on macOS and is util-linux's libuuid on Linux, which every
+  // distribution ships and which has no CMake build for mud to make.
+  if (os != Os::windows) {
+    names.push_back("UUID");
+  }
   if (os == Os::linux_os) {
     names.insert(names.end(), {"X11", "Wayland", "ALSA", "PulseAudio", "PipeWire", "EGL", "GLX",
                                "udev", "DBus1", "xkbcommon"});

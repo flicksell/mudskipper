@@ -121,6 +121,7 @@ const std::vector<SystemPackage>& system_packages() {
       {"udev", {"libudev"}, {"libudev.h"}},
       {"DBus1", {"dbus-1"}, {"dbus-1.0"}},
       {"xkbcommon", {"xkbcommon", "xkbcommon-x11"}, {"xkbcommon"}},
+      {"UUID", {"uuid"}, {"uuid"}},
   };
   return table;
 }
