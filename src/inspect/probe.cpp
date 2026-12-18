@@ -562,6 +562,54 @@ foreach(_mud_t IN LISTS _mud_imported)
   endforeach()
 endforeach()
 file(WRITE "${CMAKE_BINARY_DIR}/links.tsv" "${_mud_links_out}")
+# What each imported target gives to what links it: the library files and the link-interface
+# items of every target it reaches, `root<TAB>item` per line.
+function(_mud_walk_links root target)
+  get_property(seen GLOBAL PROPERTY _MUD_WALK_SEEN)
+  if("${target}" IN_LIST seen)
+    return()
+  endif()
+  set_property(GLOBAL APPEND PROPERTY _MUD_WALK_SEEN "${target}")
+  get_target_property(aliased "${target}" ALIASED_TARGET)
+  if(aliased)
+    set(target "${aliased}")
+  endif()
+  set(props INTERFACE_LINK_LIBRARIES INTERFACE_LINK_OPTIONS IMPORTED_LINK_INTERFACE_LIBRARIES
+    IMPORTED_LINK_DEPENDENT_LIBRARIES IMPORTED_LOCATION IMPORTED_IMPLIB)
+  get_target_property(configs "${target}" IMPORTED_CONFIGURATIONS)
+  if(configs)
+    foreach(config IN LISTS configs)
+      string(TOUPPER "${config}" config)
+      list(APPEND props IMPORTED_LINK_INTERFACE_LIBRARIES_${config}
+        IMPORTED_LINK_DEPENDENT_LIBRARIES_${config} IMPORTED_LOCATION_${config}
+        IMPORTED_IMPLIB_${config})
+    endforeach()
+  endif()
+  foreach(prop IN LISTS props)
+    get_target_property(values "${target}" ${prop})
+    if(NOT values)
+      continue()
+    endif()
+    foreach(item IN LISTS values)
+      set(bare "${item}")
+      if(bare MATCHES "^[$]<LINK_ONLY:(.+)>$")
+        set(bare "${CMAKE_MATCH_1}")
+      endif()
+      if(TARGET "${bare}")
+        _mud_walk_links("${root}" "${bare}")
+      elseif(NOT item STREQUAL "")
+        set_property(GLOBAL APPEND_STRING PROPERTY _MUD_WALK_OUT "${root}\t${item}\n")
+      endif()
+    endforeach()
+  endforeach()
+endfunction()
+set_property(GLOBAL PROPERTY _MUD_WALK_OUT "")
+foreach(_mud_t IN LISTS _mud_imported)
+  set_property(GLOBAL PROPERTY _MUD_WALK_SEEN "")
+  _mud_walk_links("${_mud_t}" "${_mud_t}")
+endforeach()
+get_property(_mud_walk_out GLOBAL PROPERTY _MUD_WALK_OUT)
+file(WRITE "${CMAKE_BINARY_DIR}/link_items.tsv" "${_mud_walk_out}")
 )";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/target_paths.tsv\" \"${_mud_paths_out}\")\n";
   text += "set(_mud_alias_candidates";
@@ -782,7 +830,24 @@ struct PassResult {
   std::string error_excerpt;
   std::vector<ExportedPackage> packages;
   std::vector<BrokenConfig> broken;
+  std::vector<LinkItem> links; // of the targets of `packages` and `broken`
 };
+
+// link_items.tsv: `root<TAB>item` per line.
+std::map<std::string, std::vector<std::string>> parse_link_items_tsv(std::string_view text) {
+  std::map<std::string, std::vector<std::string>> out;
+  while (!text.empty()) {
+    const std::size_t nl = text.find('\n');
+    const std::string_view line = strip_cr(nl == std::string_view::npos ? text : text.substr(0, nl));
+    text.remove_prefix(nl == std::string_view::npos ? text.size() : nl + 1);
+    const std::size_t tab = line.find('\t');
+    if (tab == std::string_view::npos || tab == 0) {
+      continue;
+    }
+    out[std::string(line.substr(0, tab))].emplace_back(line.substr(tab + 1));
+  }
+  return out;
+}
 
 // Deduplicates `names` case-insensitively, preferring explicit `find` casings over `pkg_name`
 // and module-only spellings on ties so Find<Name>.cmake matches on case-sensitive filesystems.
@@ -975,6 +1040,19 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto ltsv = read_file(build_dir / "links.tsv")) {
     undefined_links = parse_target_paths_tsv(*ltsv);
   }
+  std::map<std::string, std::vector<std::string>> link_items;
+  if (auto itsv = read_file(build_dir / "link_items.tsv")) {
+    link_items = parse_link_items_tsv(*itsv);
+  }
+  const auto add_links = [&](const std::set<std::string>& targets) {
+    for (const std::string& target : targets) {
+      if (const auto it = link_items.find(target); it != link_items.end()) {
+        for (const std::string& item : it->second) {
+          result.links.push_back(LinkItem{target, item});
+        }
+      }
+    }
+  };
 
   // Prefixes an imported target's library and include paths may point into: the entry itself
   // and its dependencies.
@@ -1027,6 +1105,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       }
     }
 
+    add_links(owned_targets);
     if (!found) {
       if (!rejected_reason.empty()) {
         result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason), {}});
@@ -1089,6 +1168,14 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   }
 
   return result;
+}
+
+void append_links(Discovery& discovery, const PassResult& pass) {
+  for (const LinkItem& link : pass.links) {
+    if (std::find(discovery.links.begin(), discovery.links.end(), link) == discovery.links.end()) {
+      discovery.links.push_back(link);
+    }
+  }
 }
 
 } // namespace
@@ -1170,6 +1257,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
     if (batch->exit_code == 0) {
       discovery.packages = std::move(batch->packages);
+      append_links(discovery, *batch);
       for (BrokenConfig& brk : batch->broken) {
         add_broken(std::move(brk));
       }
@@ -1188,6 +1276,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         if (one->exit_code != 0) {
           add_broken(BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt), {}});
         } else {
+          append_links(discovery, *one);
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
           }
@@ -1222,6 +1311,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       return std::unexpected(mod_batch.error());
     }
     if (mod_batch->exit_code == 0) {
+      append_links(discovery, *mod_batch);
       for (ExportedPackage& pkg : mod_batch->packages) {
         discovery.packages.push_back(std::move(pkg));
       }
@@ -1239,6 +1329,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
           return std::unexpected(one.error());
         }
         if (one->exit_code == 0) {
+          append_links(discovery, *one);
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
           }

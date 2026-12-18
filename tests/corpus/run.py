@@ -68,21 +68,75 @@ DARWIN_PLATFORM_PREFIXES = (
     "/usr/lib/system/",
 )
 
-LINUX_PLATFORM_BASENAME_PREFIXES = (
-    "linux-vdso.so",
-    "linux-gate.so",
-    "ld-linux",
-    "ld-musl",
-    "libc.so",
-    "libm.so",
-    "libmvec.so",
-    "libpthread.so",
-    "libdl.so",
-    "librt.so",
-    "libstdc++.so",
-    "libgcc_s.so",
-    "libatomic.so",
+# The dynamic loader and the kernel's virtual library: never a dependency's doing.
+LINUX_LOADER_PREFIXES = ("linux-vdso.so", "linux-gate.so", "ld-linux", "ld-musl")
+
+# The C and C++ runtime and toolchain libraries mud counts as the platform's on Linux, as in
+# kRuntimeLibraries of src/inspect/checks.cpp. A name that ends in '*' is a prefix. The
+# libraries of the system allowlist come from mud's own system .pc folder
+# (platform_libraries_of).
+LINUX_RUNTIME_LIBRARIES = (
+    "c", "c_nonshared", "m", "mvec", "dl", "pthread", "rt", "resolv", "util", "anl", "crypt",
+    "BrokenLocale", "thread_db", "ld-linux*", "gcc", "gcc_s", "gcc_eh", "stdc++", "stdc++fs",
+    "stdc++exp", "supc++", "atomic", "quadmath", "gomp", "itm", "ssp", "ssp_nonshared", "asan",
+    "ubsan", "tsan", "lsan", "hwasan", "c++", "c++abi", "unwind", "omp", "clang_rt.*",
+    "gfortran", "nsl",
 )
+
+PC_LIB_FLAG_RE = re.compile(r"(?:^|\s)-l(\S+)")
+
+
+def library_name(filename: str) -> str:
+    """The name -l takes for a library file name (library_name in src/inspect/checks.cpp)."""
+    name = filename
+    so = name.find(".so")
+    if so != -1 and (so + 3 == len(name) or name[so + 3] == "."):
+        name = name[:so]
+    else:
+        while "." in name and name.rsplit(".", 1)[1].isdigit():
+            name = name.rsplit(".", 1)[0]
+        for suffix in (".a", ".so", ".dylib", ".tbd", ".lib", ".dll"):
+            if name.endswith(suffix):
+                name = name[: -len(suffix)]
+                break
+    if name.startswith("lib") and len(name) > 3:
+        name = name[3:]
+    return name
+
+
+def name_matches(name: str, patterns: Any) -> bool:
+    for pattern in patterns:
+        if pattern.endswith("*") and name.startswith(pattern[:-1]):
+            return True
+        if name == pattern:
+            return True
+    return False
+
+
+def platform_libraries_of(mud_home: Path) -> list[str]:
+    """The libraries the .pc files of mud's system .pc folder link: the system allowlist's."""
+    names: set[str] = set()
+    folder = mud_home / "pkgconfig" / "system"
+    if not folder.is_dir():
+        return []
+    for pc in sorted(folder.glob("*.pc")):
+        try:
+            text = pc.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Libs:") or stripped.startswith("Libs.private:"):
+                for flag in PC_LIB_FLAG_RE.findall(stripped.split(":", 1)[1]):
+                    if "$" not in flag:
+                        names.add(flag)
+    return sorted(names)
+
+
+def is_platform_library(path: str, platform_libraries: Any) -> bool:
+    name = library_name(os.path.basename(path))
+    return name_matches(name, LINUX_RUNTIME_LIBRARIES) or name_matches(name, platform_libraries)
+
 
 LOOKUP_ERROR_PATTERNS = (
     re.compile(r"find_package", re.IGNORECASE),
@@ -588,9 +642,13 @@ def collect_store_facts(
         raw_sys_paths = meta.get("system_paths")
         if isinstance(raw_sys_paths, list):
             for sp in raw_sys_paths:
-                sp_str = str(sp)
+                if isinstance(sp, dict):
+                    sp_str = f"{sp.get('entry', '')}={sp.get('path', '')}"
+                    system_paths_set.add(str(sp.get("path", "")))
+                else:
+                    sp_str = str(sp)
+                    system_paths_set.add(sp_str)
                 entry_sys_paths.append(sp_str)
-                system_paths_set.add(sp_str)
 
         entry_opt_not_found: list[str] = []
         raw_opt = meta.get("optional_not_found")
@@ -655,12 +713,8 @@ def is_darwin_platform_lib(lib_path: str) -> bool:
     return any(lib_path.startswith(prefix) for prefix in DARWIN_PLATFORM_PREFIXES)
 
 
-def is_linux_platform_lib(lib_entry: str) -> bool:
-    base = os.path.basename(lib_entry)
-    return any(base.startswith(prefix) for prefix in LINUX_PLATFORM_BASENAME_PREFIXES)
-
-
 def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
+    """Every shared library the program loads, but the loader's own: full paths from ldd."""
     if binary_path is None or not binary_path.is_file():
         return []
 
@@ -714,7 +768,7 @@ def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
                 lib_entry = stripped.split(" (", 1)[0].strip()
             if not lib_entry:
                 continue
-            if not is_linux_platform_lib(lib_entry):
+            if not os.path.basename(lib_entry).startswith(LINUX_LOADER_PREFIXES):
                 non_platform.append(lib_entry)
 
     return sorted(set(non_platform))
@@ -1273,10 +1327,20 @@ def main(argv: list[str] | None = None) -> int:
                 stderr_refusals + hook_refusals + opt_refusals
             )
 
+            platform_libraries = platform_libraries_of(mud_home)
+            linked_libs: list[str] = []
             non_platform_shared: list[str] = []
             if failed_stage in (None, "run"):
                 exe_path = find_built_executable(proj_dir, name, run_stderr)
-                non_platform_shared = inspect_shared_libraries(exe_path)
+                linked_libs = inspect_shared_libraries(exe_path)
+                if sys.platform == "darwin":
+                    non_platform_shared = linked_libs
+                else:
+                    non_platform_shared = [
+                        lib
+                        for lib in linked_libs
+                        if not is_platform_library(lib, platform_libraries)
+                    ]
 
             works = failed_stage is None
             base_record.update(
@@ -1293,7 +1357,9 @@ def main(argv: list[str] | None = None) -> int:
                     "pulled_packages": pulled_packages,
                     "tools_used": tools_used,
                     "system_paths": system_paths,
+                    "linked_libs": linked_libs,
                     "non_platform_shared_libs": non_platform_shared,
+                    "platform_libraries": platform_libraries,
                     "entries": entry_records,
                 }
             )

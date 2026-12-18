@@ -249,6 +249,8 @@ private:
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
+  // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
+  std::optional<PlatformContents> platform_;
 };
 
 Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
@@ -284,7 +286,16 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
   for (const auto& [name, package] : built_) {
     all[name] = &package;
   }
-  return make_hook_state(closure, all, !tools_.python.empty());
+  HookState state = make_hook_state(closure, all, !tools_.python.empty());
+  for (const auto& [find, package] : names_.by_find) {
+    state.package_names.push_back(find);
+  }
+  if (platform_) {
+    state.platform_roots = platform_roots(compiler_);
+    state.platform_libraries = platform_->libraries;
+    state.platform_headers = platform_->headers;
+  }
+  return state;
 }
 
 Result<std::map<std::string, std::string>>
@@ -628,6 +639,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     roots.allowed.push_back(std::move(root));
   }
   roots.platform = platform_roots(compiler_);
+  roots.platform_contents = platform_;
+  std::vector<fs::path> built_against;
+  for (const ResolvedPackage* package : closure) {
+    built_against.push_back(package->prefix);
+  }
   const auto leak_error = [&](const std::vector<Leak>& leaks) {
     const Leak& leak = leaks.front();
     return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
@@ -706,7 +722,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   };
 
   // 9. Installed-files check, target discovery, shared-library check.
-  auto installed_leaks = check_installed_files(prefix, roots);
+  auto installed_leaks = check_installed_files(prefix, roots, built_against);
   if (!installed_leaks) {
     return discard(installed_leaks.error());
   }
@@ -760,6 +776,12 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   remove_quietly(probe.work_dir);
   if (!discovery) {
     return discard(discovery.error());
+  }
+  // What a program that links the entry is linked to.
+  std::vector<fs::path> library_prefixes = {prefix};
+  library_prefixes.insert(library_prefixes.end(), built_against.begin(), built_against.end());
+  if (auto leaks = check_links(discovery->links, roots, library_prefixes); !leaks.empty()) {
+    return discard(leak_error(leaks));
   }
   // Targets of packages that load but have an unusable target still take part in the default
   // rule, so that it never quietly picks another; using one is an error that says why.
@@ -879,6 +901,13 @@ Result<Graph> Engine::run() {
     return std::unexpected(hook.error());
   }
   hook_file_ = *hook;
+  if (current_os() == Os::linux_os) {
+    // The system .pc folder, refreshed here, holds what the platform's packages are.
+    if (auto refreshed = hook_environment(layout_.home, {}); !refreshed) {
+      return std::unexpected(refreshed.error());
+    }
+    platform_ = linux_platform_contents(system_pc_dir(layout_.home));
+  }
 
   // Bring mud.lock in line with mud.toml, then build. The lockfile is saved whatever
   // happens: what was pinned stays pinned.

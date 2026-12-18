@@ -41,6 +41,16 @@ struct HookState {
   std::vector<KnownPackage> known;          // dependencies before dependents
   std::vector<std::string> system_allowlist; // CMake package names passed to the machine
   std::vector<std::string> tool_allowlist;   // the same, for build tools
+  // Lower-cased CMake package names that mean a mud package. A lookup of one is answered from
+  // the store or refused, even when the library ships its own Find module for it.
+  std::vector<std::string> package_names;
+  // Set on Linux, where /usr holds more than the platform: the platform roots, and the library
+  // names (`-l`) and header names (first component below an include folder) under them that
+  // are the platform's; '*' at the end of a name stands for any ending. A find_library,
+  // find_path or find_file that finds anything else under a platform root gets "not found".
+  std::vector<std::filesystem::path> platform_roots;
+  std::vector<std::string> platform_libraries;
+  std::vector<std::string> platform_headers;
 };
 
 // Platform packages that are never built by mud, for `os`.
@@ -108,6 +118,14 @@ std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
 Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
                  const std::vector<std::filesystem::path>& pkgconfig_dirs);
+
+// The system .pc folder under `home` that hook_environment keeps on Linux.
+std::filesystem::path system_pc_dir(const std::filesystem::path& home);
+
+// The headers of the packages of the Linux system allowlist: the first component of each of
+// their paths below an include folder ("X11", "libudev.h"). A name that ends in '*' stands for
+// every name that begins with what comes before it.
+std::vector<std::string> system_header_names();
 
 // The options every dependency configure gets before its own (interception.md, "Configure
 // command for a dependency"), as `-D` key and value. `python` is the chosen interpreter, or
