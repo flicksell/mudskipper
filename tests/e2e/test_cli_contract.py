@@ -1,0 +1,667 @@
+"""End-to-end tests for the parts of docs/contracts/cli.md the other files leave out:
+flag positions and spellings, exact exit codes, where output goes, and when mud configures."""
+
+import os
+
+from mudtest import MudTestCase
+
+MAIN = "int main() { return 0; }\n"
+
+
+def manifest(name="demo", rest=""):
+    return f'[package]\nname = "{name}"\nversion = "0.1.0"\ncpp = 20\n{rest}'
+
+
+class FlagTest(MudTestCase):
+    def test_global_flags_before_and_after_the_command(self):
+        proj = self.project("exe-only")
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+
+        # -q, in either position, silences a cold build.
+        for args in (("-q", "build"), ("build", "-q"), ("--quiet", "build"), ("build", "--quiet")):
+            with self.subTest(args=args):
+                self.assertOk(self.mud("clean", "-q", cwd=proj))
+                res = self.mud(*args, cwd=proj)
+                self.assertOk(res)
+                self.assertEqual(res.out + res.err, "", msg=repr(res))
+
+        # -v, in either position, shows CMake's configure output.
+        for args in (("-v", "build"), ("build", "-v"), ("--verbose", "build")):
+            with self.subTest(args=args):
+                self.assertOk(self.mud("clean", cwd=proj))
+                res = self.mud(*args, cwd=proj)
+                self.assertOk(res)
+                self.assertIn("Configuring done", res.err, msg=repr(res))
+
+        # -C, in either position, and together with the others.
+        for args in (
+            ("-C", proj, "run"),
+            ("run", "-C", proj),
+            ("-q", "-C", proj, "run"),
+            ("run", "-q", "-C", proj),
+        ):
+            with self.subTest(args=args):
+                res = self.mud(*args, cwd=elsewhere)
+                self.assertOk(res)
+                self.assertEqual(res.out, "hello from exe-only\n", msg=repr(res))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_dash_c_runs_the_program_in_that_folder(self):
+        proj = self.project("run-behavior")
+        sub = proj / "sub"
+        sub.mkdir()
+        res = self.mud("-C", sub, "run", "--", "--cwd", cwd=self.tmp)
+        self.assertOk(res)
+        self.assertEqual(os.path.realpath(res.out.strip()), os.path.realpath(sub), msg=repr(res))
+
+    def test_long_flags_take_their_value_after_a_space_or_an_equals_sign(self):
+        proj = self.project("multi-bin")
+        for args in (
+            ("run", "--bin", "alpha", "--jobs", "2"),
+            ("run", "--bin=alpha", "--jobs=2"),
+            ("run", "--jobs=1", "--release", "--bin=alpha"),
+        ):
+            with self.subTest(args=args):
+                res = self.mud(*args, "--", "x", cwd=proj)
+                self.assertOk(res)
+                self.assertEqual(res.out, "bin=alpha x\n", msg=repr(res))
+
+        # After `--` the same words belong to the program.
+        res = self.mud("run", "--bin=beta", "--", "--bin=alpha", "-j4", "--", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "bin=beta --bin=alpha -j4 --\n", msg=repr(res))
+
+    def test_short_jobs_flag_takes_its_value_attached_or_apart(self):
+        proj = self.project("app-lib-test")
+        self.assertOk(self.mud("build", "-j4", cwd=proj))
+        self.assertOk(self.mud("build", "-j", "4", cwd=proj))
+        self.assertOk(self.mud("test", "-j1", cwd=proj))
+        res = self.mud("run", "-j2", "--release", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("Hello from game!", res.out, msg=repr(res))
+
+    def test_jobs_must_be_one_or_more(self):
+        proj = self.project("exe-only")
+        for jobs in (("-j", "0"), ("-j0",), ("--jobs", "0"), ("--jobs=0",), ("-j", "-1"), ("-j1x",)):
+            for command in ("build", "run", "test"):
+                with self.subTest(command=command, jobs=jobs):
+                    res = self.mud(command, *jobs, cwd=proj)
+                    self.assertExit(res, 2)
+                    self.assertErrorFormat(res)
+        self.assertFalse((proj / ".mud").exists(), msg="a usage error must not start a build")
+
+    def test_quiet_with_verbose_is_a_usage_error(self):
+        proj = self.project("exe-only")
+        for args in (("-q", "-v", "build"), ("build", "-v", "-q"), ("--quiet", "run", "--verbose")):
+            with self.subTest(args=args):
+                res = self.mud(*args, cwd=proj)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res)
+                self.assertEqual(res.out, "", msg=repr(res))
+        self.assertFalse((proj / ".mud").exists())
+
+    def test_command_flags_come_after_the_command(self):
+        proj = self.project("exe-only")
+        for args in (("--release", "build"), ("-j", "2", "build"), ("--bin", "exe_only", "run")):
+            with self.subTest(args=args):
+                res = self.mud(*args, cwd=proj)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res)
+
+    def test_help_and_version_details(self):
+        res = self.mud()
+        self.assertOk(res)
+        self.assertIn("Usage", res.out, msg=repr(res))
+        self.assertEqual(res.err, "", msg=repr(res))
+
+        res = self.mud("help", "frobnicate")
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertIn("frobnicate", res.err, msg=repr(res))
+
+        # Help is what the user asked for: it goes to stdout.
+        res = self.mud("help", "run")
+        self.assertOk(res)
+        self.assertIn("--bin", res.out, msg=repr(res))
+        self.assertEqual(res.err, "", msg=repr(res))
+
+        res = self.mud("--version")
+        self.assertEqual(res.err, "", msg=repr(res))
+
+
+class ExitCodeTest(MudTestCase):
+    """cli.md, "Exit codes": everything the user fixes in the command or the project is 2."""
+
+    def test_no_project_is_exit_2(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        for command in ("build", "run", "test", "clean"):
+            with self.subTest(command=command):
+                res = self.mud(command, cwd=empty)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res, require_help=True)
+                self.assertIn("mud.toml", res.err, msg=repr(res))
+
+        res = self.mud("-C", self.tmp / "does-not-exist", "build")
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertIn("does-not-exist", res.err, msg=repr(res))
+
+    def test_clean_outside_a_project_deletes_nothing(self):
+        unrelated = self.tmp / "unrelated"
+        (unrelated / ".mud").mkdir(parents=True)
+        (unrelated / ".mud" / "keep.txt").write_text("keep\n", encoding="utf-8")
+        (unrelated / "compile_commands.json").write_text("[]\n", encoding="utf-8")
+
+        res = self.mud("clean", cwd=unrelated)
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertTrue((unrelated / ".mud" / "keep.txt").is_file())
+        self.assertTrue((unrelated / "compile_commands.json").is_file())
+
+    def test_clean_with_nothing_to_delete_succeeds(self):
+        proj = self.project("exe-only")
+        before = self.project_entries(proj, ignore_mud=False)
+        self.assertOk(self.mud("clean", cwd=proj))
+        self.assertOk(self.mud("clean", cwd=proj / "src"))
+        self.assertEqual(self.project_entries(proj, ignore_mud=False), before)
+
+    def test_run_selection_errors_are_exit_2_and_build_nothing(self):
+        multi = self.project("multi-bin")
+        res = self.mud("run", cwd=multi)
+        self.assertExit(res, 2)
+        res = self.mud("run", "--bin", "no_such_bin", cwd=multi)
+        self.assertExit(res, 2)
+        self.assertIn("no_such_bin", res.err, msg=repr(res))
+        self.assertFalse((multi / ".mud").exists())
+
+        lib = self.project("lib-only")
+        res = self.mud("run", cwd=lib)
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertFalse((lib / ".mud").exists())
+
+    def test_unknown_test_name_is_exit_2_and_help_lists_the_tests(self):
+        proj = self.project("failing-test")
+        (proj / "tests" / "ok_one.cpp").write_text(MAIN, encoding="utf-8")
+
+        for names in (("no_such_test",), ("ok_one", "no_such_test"), ("ok",), ("ok_one_more",)):
+            with self.subTest(names=names):
+                res = self.mud("test", *names, cwd=proj)
+                self.assertExit(res, 2)
+                _, help_line = self.assertErrorFormat(res, require_help=True)
+                self.assertIn("ok_one", help_line, msg=repr(res))
+                self.assertIn("fail", help_line, msg=repr(res))
+                self.assertEqual(res.out, "", msg=repr(res))
+
+        # A package with no tests has no test of any name.
+        res = self.mud("test", "anything", cwd=self.project("exe-only"))
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+
+    def test_test_names_are_matched_exactly(self):
+        proj = self.make_project(
+            "exact",
+            {
+                "mud.toml": manifest("exact"),
+                "tests/ok.cpp": MAIN,
+                "tests/v1.0.cpp": MAIN,
+                # Each of these fails, and would run if names were prefixes or patterns.
+                "tests/ok_not.cpp": "int main() { return 1; }\n",
+                "tests/not_ok.cpp": "int main() { return 1; }\n",
+                "tests/v1x0.cpp": "int main() { return 1; }\n",
+            },
+        )
+        self.assertExit(self.mud("test", cwd=proj), 1)
+        self.assertOk(self.mud("test", "ok", cwd=proj))
+        self.assertOk(self.mud("test", "v1.0", cwd=proj))
+        self.assertOk(self.mud("test", "v1.0", "ok", cwd=proj))
+        self.assertExit(self.mud("test", "ok", "v1x0", cwd=proj), 1)
+
+    def test_new_and_init_name_errors_are_exit_2(self):
+        (self.tmp / "taken").mkdir()
+        res = self.mud("new", "taken")
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertEqual(list((self.tmp / "taken").iterdir()), [])
+
+        for name in ("Game", "9lives", "has space", "a/b", "dotted.name", "x" * 65):
+            with self.subTest(name=name):
+                res = self.mud("new", name)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res, require_help=True)
+        self.assertFalse((self.tmp / "a").exists())
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["mud-home", "taken"])
+
+    def test_layout_problems_are_exit_2(self):
+        cases = {
+            "nothing-to-build": {"mud.toml": manifest()},
+            "missing-main": {
+                "mud.toml": manifest(rest='\n[[bin]]\nname = "app"\nmain = "src/gone.cpp"\n')
+            },
+            "duplicate-bins": {
+                "mud.toml": manifest(
+                    rest='\n[[bin]]\nname = "dup"\nmain = "a.cpp"\n\n[[bin]]\nname = "dup"\nmain = "b.cpp"\n'
+                ),
+                "a.cpp": MAIN,
+                "b.cpp": MAIN,
+            },
+            "missing-script": {
+                "mud.toml": manifest(rest='\n[cmake]\nscript = "gone.cmake"\n'),
+                "src/main.cpp": MAIN,
+            },
+        }
+        for label, files in cases.items():
+            with self.subTest(case=label):
+                proj = self.make_project(label, files)
+                res = self.mud("build", cwd=proj)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res)
+                self.assertFalse((proj / ".mud").exists())
+
+    def test_manifest_with_dependencies_is_exit_2_until_milestone_1(self):
+        tables = {
+            "dependencies": '\n[dependencies]\nfmt = { git = "https://example.com/fmt.git", tag = "1.0.0" }\n',
+            "dev-dependencies": '\n[dev-dependencies]\nlocal = { path = "../local" }\n',
+        }
+        for label, table in tables.items():
+            proj = self.make_project(label, {"mud.toml": manifest(rest=table), "src/main.cpp": MAIN})
+            for command in ("build", "run", "test"):
+                with self.subTest(table=label, command=command):
+                    res = self.mud(command, cwd=proj)
+                    self.assertExit(res, 2)
+                    self.assertErrorFormat(res)
+                    self.assertIn("dependencies", res.err, msg=repr(res))
+                    self.assertIn("milestone 1", res.err, msg=repr(res))
+            self.assertFalse((proj / ".mud").exists())
+
+            # An empty table is not a dependency.
+            (proj / "mud.toml").write_text(manifest(rest=f"\n[{label}]\n"), encoding="utf-8")
+            self.assertOk(self.mud("build", cwd=proj))
+
+    def test_work_that_fails_is_exit_1(self):
+        proj = self.make_project(
+            "broken",
+            {"mud.toml": manifest("broken"), "src/main.cpp": "int main() { return COMPILE_ERROR_MARKER; }\n"},
+        )
+        for command in ("build", "run", "test"):
+            with self.subTest(command=command):
+                res = self.mud(command, cwd=proj)
+                self.assertExit(res, 1)
+                self.assertErrorFormat(res)
+                self.assertIn("COMPILE_ERROR_MARKER", res.err, msg=repr(res))
+                self.assertEqual(res.out, "", msg=repr(res))
+
+    def test_compiler_variables_empty_counts_as_unset_and_bad_is_exit_1(self):
+        proj = self.project("exe-only")
+
+        env = self.env()
+        env["CC"] = ""
+        env["CXX"] = ""
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        self.assertOk(self.mud("clean", cwd=proj))
+
+        for variable in ("CC", "CXX"):
+            with self.subTest(variable=variable):
+                env = self.env()
+                env[variable] = str(self.tmp / "no-such-compiler")
+                res = self.mud("build", cwd=proj, env=env)
+                self.assertExit(res, 1)
+                self.assertErrorFormat(res)
+                self.assertIn(variable, res.err, msg=repr(res))
+
+        for variable in ("MUD_CMAKE", "MUD_NINJA"):
+            with self.subTest(variable=variable):
+                env = self.env()
+                env[variable] = str(self.tmp / "no-such-tool")
+                res = self.mud("build", cwd=proj, env=env)
+                self.assertExit(res, 1)
+                self.assertErrorFormat(res)
+                self.assertIn(variable, res.err, msg=repr(res))
+
+
+class NewInitDetailsTest(MudTestCase):
+    def test_init_name_flag(self):
+        odd = self.tmp / "My Project"
+        odd.mkdir()
+
+        # The folder's name is no package name: the help points at --name.
+        res = self.mud("init", cwd=odd)
+        self.assertExit(res, 2)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("--name", help_line, msg=repr(res))
+        self.assertEqual(list(odd.iterdir()), [])
+
+        res = self.mud("init", "--name", "Also Bad", cwd=odd)
+        self.assertExit(res, 2)
+        self.assertEqual(list(odd.iterdir()), [])
+
+        res = self.mud("init", "--name", "custom", cwd=odd)
+        self.assertOk(res)
+        self.assertStatusLine(res, "Creating")
+        self.assertIn('name = "custom"', (odd / "mud.toml").read_text(encoding="utf-8"))
+        run = self.mud("run", cwd=odd)
+        self.assertOk(run)
+        self.assertEqual(run.out, "Hello from custom!\n", msg=repr(run))
+
+        # --name=value, with --lib, in a folder whose own name would have done.
+        lib = self.tmp / "plain"
+        lib.mkdir()
+        self.assertOk(self.mud("init", "--lib", "--name=other-name", cwd=lib))
+        self.assertTrue((lib / "include" / "other-name" / "other-name.hpp").is_file())
+        self.assertTrue((lib / "src" / "other-name.cpp").is_file())
+        self.assertOk(self.mud("test", cwd=lib))
+
+    def test_new_lib_with_a_dash_uses_an_underscore_namespace(self):
+        self.assertOk(self.mud("new", "my-lib", "--lib"))
+        proj = self.tmp / "my-lib"
+        (proj / "tests" / "ns.cpp").write_text(
+            '#include "my-lib/my-lib.hpp"\n'
+            "int main() {\n"
+            "  int (*fn)(int, int) = &my_lib::add;\n"
+            "  return fn(40, 2) == 42 ? 0 : 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        res = self.mud("test", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("100% tests passed", res.out, msg=repr(res))
+
+    def test_new_writes_nothing_but_the_starter_files(self):
+        self.assertOk(self.mud("new", "app"))
+        self.assertEqual(
+            self.project_entries(self.tmp / "app", ignore_mud=False),
+            {".gitignore", "mud.toml", "src", "src/main.cpp"},
+        )
+        self.assertOk(self.mud("new", "lib", "--lib"))
+        self.assertEqual(
+            self.project_entries(self.tmp / "lib", ignore_mud=False),
+            {
+                ".gitignore",
+                "mud.toml",
+                "include",
+                "include/lib",
+                "include/lib/lib.hpp",
+                "src",
+                "src/lib.cpp",
+                "tests",
+                "tests/add.cpp",
+            },
+        )
+        # The starter code is clean under the strictest settings mud offers.
+        for name in ("app", "lib"):
+            proj = self.tmp / name
+            with open(proj / "mud.toml", "a", encoding="utf-8") as file:
+                file.write('\n[build]\nwarnings = "all"\nwarnings-as-errors = true\n')
+            self.assertOk(self.mud("test", cwd=proj))
+
+
+class OutputTest(MudTestCase):
+    """cli.md, "Output": build tools write to stderr, never to stdout."""
+
+    def test_build_tool_output_never_reaches_stdout(self):
+        proj = self.project("app-lib-test")
+
+        cold = self.mud("build", cwd=proj)
+        self.assertOk(cold)
+        self.assertEqual(cold.out, "", msg=repr(cold))
+        # Ninja's progress is on stderr, between the status lines.
+        self.assertIn("main.cpp", cold.err, msg=repr(cold))
+
+        self.assertOk(self.mud("clean", cwd=proj))
+        verbose = self.mud("build", "-v", cwd=proj)
+        self.assertOk(verbose)
+        self.assertEqual(verbose.out, "", msg=repr(verbose))
+        self.assertIn("Configuring done", verbose.err, msg=repr(verbose))
+
+        self.assertOk(self.mud("clean", cwd=proj))
+        release = self.mud("build", "--release", "-j", "2", cwd=proj)
+        self.assertOk(release)
+        self.assertEqual(release.out, "", msg=repr(release))
+
+        # A cold `mud test`: stdout has the test results and nothing of the build.
+        self.assertOk(self.mud("clean", cwd=proj))
+        tested = self.mud("test", cwd=proj)
+        self.assertOk(tested)
+        self.assertIn("100% tests passed", tested.out, msg=repr(tested))
+        self.assertNotIn("Building", tested.out, msg=repr(tested))
+        self.assertNotIn("Linking", tested.out, msg=repr(tested))
+        self.assertNotIn(".cpp", tested.out, msg=repr(tested))
+        self.assertStatusLine(tested, "Testing")
+
+    def test_failed_configure_shows_cmake_output_on_stderr_and_exits_1(self):
+        proj = self.project("exe-only")
+        script = proj / "build.cmake"
+        script.write_text('message(FATAL_ERROR "CONFIGURE_FAILURE_MARKER")\n', encoding="utf-8")
+
+        for args in (("build",), ("build", "-q"), ("run",)):
+            with self.subTest(args=args):
+                res = self.mud(*args, cwd=proj)
+                self.assertExit(res, 1)
+                self.assertErrorFormat(res)
+                self.assertIn("CONFIGURE_FAILURE_MARKER", res.err, msg=repr(res))
+                self.assertEqual(res.out, "", msg=repr(res))
+
+        # Once the script is repaired the project builds: the failure was not remembered.
+        script.write_text("# nothing\n", encoding="utf-8")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "hello from exe-only\n", msg=repr(res))
+
+    def test_quiet_shows_build_output_only_when_the_build_fails(self):
+        proj = self.project("exe-only")
+        res = self.mud("run", "-q", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "hello from exe-only\n", msg=repr(res))
+        self.assertEqual(res.err, "", msg=repr(res))
+
+        (proj / "src" / "main.cpp").write_text("int main() { return QUIET_ERROR_MARKER; }\n", encoding="utf-8")
+        res = self.mud("build", "-q", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertErrorFormat(res)
+        self.assertEqual(res.out, "", msg=repr(res))
+        self.assertIn("QUIET_ERROR_MARKER", res.err, msg=repr(res))
+        self.assertNotIn(f"{'Building':>12} ", res.err, msg=repr(res))
+
+    def test_quiet_test_prints_results_only_when_a_test_fails(self):
+        passing = self.project("app-lib-test")
+        res = self.mud("test", "-q", cwd=passing)
+        self.assertOk(res)
+        self.assertEqual(res.out + res.err, "", msg=repr(res))
+
+        failing = self.project("failing-test")
+        res = self.mud("test", "-q", cwd=failing)
+        self.assertExit(res, 1)
+        self.assertIn("EXPECTED_TEST_FAILURE_MARKER", res.out + res.err, msg=repr(res))
+
+    def test_status_line_texts(self):
+        proj = self.project("exe-only")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        lines = res.err.splitlines()
+        self.assertIn(" Configuring exe_only v0.1.0 (dev)", lines, msg=repr(res))
+        self.assertIn("    Building exe_only v0.1.0 (dev)", lines, msg=repr(res))
+        self.assertIn("     Running .mud/build/dev/bin/exe_only", lines, msg=repr(res))
+        self.assertTrue(any(line.startswith("    Finished dev in ") for line in lines), msg=repr(res))
+
+        res = self.mud("test", "--release", cwd=proj)
+        self.assertOk(res)
+        lines = res.err.splitlines()
+        self.assertIn(" Configuring exe_only v0.1.0 (release)", lines, msg=repr(res))
+        self.assertIn("     Testing no tests", lines, msg=repr(res))
+        self.assertTrue(any(line.startswith("    Finished release in ") for line in lines), msg=repr(res))
+
+    def test_tests_run_in_the_project_root(self):
+        proj = self.make_project(
+            "test-cwd",
+            {
+                "mud.toml": manifest("test_cwd"),
+                "data/input.txt": "42\n",
+                "tests/reads.cpp": (
+                    "#include <fstream>\n"
+                    'int main() { int n = 0; std::ifstream("data/input.txt") >> n; return n == 42 ? 0 : 1; }\n'
+                ),
+            },
+        )
+        sub = proj / "tests"
+        self.assertOk(self.mud("test", cwd=sub))
+        self.assertOk(self.mud("-C", sub, "test", "reads", cwd=self.tmp))
+
+
+class RegenerationTest(MudTestCase):
+    """generated-cmake.md, "Regeneration": an unchanged project is not configured again."""
+
+    CONFIGURING = f"{'Configuring':>12} "
+
+    def stamps(self, proj, profile="dev"):
+        watched = [
+            proj / ".mud" / "gen" / "CMakeLists.txt",
+            proj / ".mud" / "toolchain" / f"{profile}.cmake",
+            proj / ".mud" / "build" / profile / "CMakeCache.txt",
+            proj / ".mud" / "build" / profile / "build.ninja",
+            proj / ".mud" / "build" / profile / "bin" / "game",
+        ]
+        return {path.name: path.stat().st_mtime_ns for path in watched}
+
+    def test_second_build_does_not_regenerate_reconfigure_or_relink(self):
+        proj = self.project("app-lib-test")
+        first = self.mud("build", cwd=proj)
+        self.assertOk(first)
+        self.assertIn(self.CONFIGURING, first.err, msg=repr(first))
+        before = self.stamps(proj)
+
+        for command in (("build",), ("run",), ("test",), ("build", "-v")):
+            with self.subTest(command=command):
+                res = self.mud(*command, cwd=proj)
+                self.assertOk(res)
+                self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
+                self.assertNotIn("Configuring done", res.err, msg=repr(res))
+                self.assertEqual(self.stamps(proj), before)
+
+    def test_manifest_change_that_leaves_the_build_alone_does_not_reconfigure(self):
+        proj = self.project("app-lib-test")
+        self.assertOk(self.mud("build", cwd=proj))
+        before = self.stamps(proj)
+
+        with open(proj / "mud.toml", "a", encoding="utf-8") as file:
+            file.write("# a comment changes the manifest, not the generated files\n")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
+        self.assertEqual(self.stamps(proj), before)
+
+    def test_switching_profiles_does_not_reconfigure(self):
+        proj = self.project("app-lib-test")
+        self.assertOk(self.mud("build", cwd=proj))
+        release = self.mud("build", "--release", cwd=proj)
+        self.assertOk(release)
+        self.assertIn(self.CONFIGURING, release.err, msg=repr(release))
+        dev_before = self.stamps(proj)
+        release_before = self.stamps(proj, "release")
+
+        for flags in ((), ("--release",), (), ("--release",)):
+            res = self.mud("build", *flags, cwd=proj)
+            self.assertOk(res)
+            self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
+        self.assertEqual(self.stamps(proj), dev_before)
+        self.assertEqual(self.stamps(proj, "release"), release_before)
+
+        # A source file added while on one profile reaches the other.
+        (proj / "src" / "audio.cpp").write_text(
+            '#include "game/world.hpp"\n'
+            "namespace {\n"
+            'struct Audio { Audio() { game::register_system("audio"); } } audio;\n'
+            "} // namespace\n",
+            encoding="utf-8",
+        )
+        res = self.mud("run", "--release", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("systems = 2", res.out, msg=repr(res))
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("systems = 2", res.out, msg=repr(res))
+        self.assertIn(self.CONFIGURING, res.err, msg=repr(res))
+
+    def test_compile_commands_follows_the_profile_built_last(self):
+        proj = self.project("exe-only")
+        root_copy = proj / "compile_commands.json"
+
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertIn(".mud/build/dev", root_copy.read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", "--release", cwd=proj))
+        self.assertIn(".mud/build/release", root_copy.read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertIn(".mud/build/dev", root_copy.read_text(encoding="utf-8"))
+
+    def test_new_include_folder_and_new_script_are_picked_up(self):
+        proj = self.project("exe-only")
+        self.assertOk(self.mud("build", cwd=proj))
+
+        # include/ did not exist: the header is only found once it is an include directory.
+        (proj / "include" / "extra").mkdir(parents=True)
+        (proj / "include" / "extra" / "extra.hpp").write_text("#define EXTRA_VALUE 7\n", encoding="utf-8")
+        (proj / "src" / "main.cpp").write_text(
+            '#include <cstdio>\n#include "extra/extra.hpp"\n'
+            "#ifndef FROM_SCRIPT\n#define FROM_SCRIPT 0\n#endif\n"
+            'int main() { std::printf("extra=%d script=%d\\n", EXTRA_VALUE, FROM_SCRIPT); return 0; }\n',
+            encoding="utf-8",
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "extra=7 script=0\n", msg=repr(res))
+
+        # build.cmake did not exist either.
+        (proj / "build.cmake").write_text(
+            "target_compile_definitions(bin_exe_only PRIVATE FROM_SCRIPT=1)\n", encoding="utf-8"
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "extra=7 script=1\n", msg=repr(res))
+
+    def test_cmake_options_of_every_type_and_a_changed_value(self):
+        files = {
+            "mud.toml": manifest(
+                "opts", '\n[cmake]\noptions = { APP_ON = true, APP_OFF = false, APP_LEVEL = 3, APP_LABEL = "two words" }\n'
+            ),
+            "build.cmake": (
+                'if(NOT APP_ON OR APP_OFF OR NOT APP_LEVEL EQUAL 3 OR NOT APP_LABEL STREQUAL "two words")\n'
+                '  message(FATAL_ERROR "OPTIONS_NOT_PASSED")\n'
+                "endif()\n"
+                "target_compile_definitions(bin_opts PRIVATE APP_LEVEL=${APP_LEVEL})\n"
+            ),
+            "src/main.cpp": '#include <cstdio>\nint main() { std::printf("level=%d\\n", APP_LEVEL); return 0; }\n',
+        }
+        proj = self.make_project("opts", files)
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "level=3\n", msg=repr(res))
+
+        # A new value reaches CMake with no manual step. The script no longer insists on 3.
+        (proj / "build.cmake").write_text(
+            "target_compile_definitions(bin_opts PRIVATE APP_LEVEL=${APP_LEVEL})\n", encoding="utf-8"
+        )
+        (proj / "mud.toml").write_text(
+            manifest("opts", "\n[cmake]\noptions = { APP_LEVEL = 5 }\n"), encoding="utf-8"
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "level=5\n", msg=repr(res))
+
+    def test_header_only_library_alone_builds_and_compiles_nothing(self):
+        proj = self.make_project(
+            "headers",
+            {"mud.toml": manifest("headers"), "include/headers/h.hpp": "#pragma once\n"},
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertOk(self.mud("build", cwd=proj))
+        res = self.mud("test", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("     Testing no tests", res.err.splitlines(), msg=repr(res))
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertOk(self.mud("clean", cwd=proj))
+        self.assertEqual(
+            self.project_entries(proj, ignore_mud=False),
+            {"mud.toml", "include", "include/headers", "include/headers/h.hpp"},
+        )
