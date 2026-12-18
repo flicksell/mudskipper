@@ -1,0 +1,657 @@
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "../util/test_support.hpp"
+#include "index/index.hpp"
+#include "util/names.hpp"
+
+namespace {
+
+const std::string rev_a = "cd952f49f95bb27154ae77dbb103032d95f6e580";
+const std::string rev_b = "208219daff58f2a7438f6931cc2ddc358acf33ef";
+const std::string hash_a =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+std::string git_toml(std::string_view name, std::string_view url = "https://github.com/org/lib",
+                     std::string_view extra = {}) {
+  std::string text = "name = \"" + std::string(name) + "\"\n";
+  text += "version = \"1.2.3\"\n";
+  text += "git = \"" + std::string(url) + "\"\n";
+  text += "rev = \"" + rev_a + "\"\n";
+  text += extra;
+  return text;
+}
+
+mud::IndexEntry parse_ok(std::string_view toml, std::string_view file_name) {
+  const auto result = mud::parse_index_entry(toml, file_name);
+  if (!result) {
+    FAIL_CHECK("unexpected error: " << result.error().message);
+  }
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+mud::Error parse_err(std::string_view toml, std::string_view file_name) {
+  const auto result = mud::parse_index_entry(toml, file_name);
+  REQUIRE_FALSE(result.has_value());
+  return result.error();
+}
+
+void check_err_names(const mud::Error& error, std::string_view file_name, std::string_view key) {
+  CAPTURE(error.message);
+  CHECK(error.message.find(file_name) != std::string::npos);
+  CHECK(error.message.find(key) != std::string::npos);
+}
+
+} // namespace
+
+// ------------------------------------------------------------------------- parse_index_entry
+
+TEST_CASE("index: parses a full git entry with every setting") {
+  const std::string toml = R"(
+name = "libpng"
+version = "1.6.59"
+
+git = "https://github.com/pnggroup/libpng"
+tag = "v1.6.59"
+rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
+
+repositories = [
+  "https://github.com/glennrp/libpng",
+  "https://git.code.sf.net/p/libpng/code",
+]
+
+find = ["PNG"]
+module-only = ["PNG"]
+options = { PNG_SHARED = false, PNG_STATIC = true, PNG_LEVEL = 9, PNG_PREFIX = "m_", BUILD_SHARED_LIBS = false }
+targets = ["PNG::PNG"]
+subdir = "build/cmake"
+aliases = { png = "PNG::PNG" }
+find-variables = { PNG_USE_STATIC = true, PNG_RETRIES = 3, PNG_MODE = "static" }
+
+[vendor.imgui]
+git = "https://github.com/ocornut/imgui"
+rev = "208219DAFF58F2A7438F6931CC2DDC358ACF33EF"
+
+[vendor.stb]
+url = "https://example.org/stb-1.0.tar.gz"
+sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
+)";
+
+  const mud::IndexEntry entry = parse_ok(toml, "registry/libpng.toml");
+  CHECK(entry.name == "libpng");
+  CHECK(entry.version == "1.6.59");
+  CHECK(entry.source.kind == mud::Pin::Kind::git);
+  CHECK(entry.source.url == "https://github.com/pnggroup/libpng");
+  CHECK(entry.source.ref_kind == "tag");
+  CHECK(entry.source.ref == "v1.6.59");
+  CHECK(entry.source.commit == rev_a);
+  CHECK(entry.source.sha256.empty());
+  CHECK(entry.repositories == std::vector<std::string>{
+                                  "https://github.com/glennrp/libpng",
+                                  "https://git.code.sf.net/p/libpng/code",
+                              });
+  CHECK(entry.settings.find == std::vector<std::string>{"PNG"});
+  CHECK(entry.settings.module_only == std::vector<std::string>{"PNG"});
+  CHECK(entry.settings.options == std::map<std::string, std::string>{
+                                      {"BUILD_SHARED_LIBS", "OFF"},
+                                      {"PNG_LEVEL", "9"},
+                                      {"PNG_PREFIX", "m_"},
+                                      {"PNG_SHARED", "OFF"},
+                                      {"PNG_STATIC", "ON"},
+                                  });
+  CHECK(entry.settings.targets == std::vector<std::string>{"PNG::PNG"});
+  CHECK(entry.settings.subdir == "build/cmake");
+  CHECK(entry.settings.aliases == std::map<std::string, std::string>{{"png", "PNG::PNG"}});
+  CHECK(entry.settings.find_variables == std::map<std::string, std::string>{
+                                             {"PNG_MODE", "static"},
+                                             {"PNG_RETRIES", "3"},
+                                             {"PNG_USE_STATIC", "ON"},
+                                         });
+  REQUIRE(entry.settings.vendor.size() == 2);
+  const mud::Pin& imgui = entry.settings.vendor.at("imgui");
+  CHECK(imgui.kind == mud::Pin::Kind::git);
+  CHECK(imgui.url == "https://github.com/ocornut/imgui");
+  CHECK(imgui.ref_kind.empty());
+  CHECK(imgui.ref.empty());
+  CHECK(imgui.commit == rev_b);
+  const mud::Pin& stb = entry.settings.vendor.at("stb");
+  CHECK(stb.kind == mud::Pin::Kind::url);
+  CHECK(stb.url == "https://example.org/stb-1.0.tar.gz");
+  CHECK(stb.sha256 == hash_a);
+  CHECK_FALSE(entry.settings.cpp.has_value());
+}
+
+TEST_CASE("index: parses a git entry without tag and normalises upper-case rev") {
+  const std::string toml = R"(
+name = "zlib"
+version = "1.3.2"
+git = "https://github.com/madler/zlib"
+rev = "CD952F49F95BB27154AE77DBB103032D95F6E580"
+module-only = ["ZLIB"]
+)";
+  const mud::IndexEntry entry = parse_ok(toml, "zlib.toml");
+  CHECK(entry.source.kind == mud::Pin::Kind::git);
+  CHECK(entry.source.ref_kind.empty());
+  CHECK(entry.source.ref.empty());
+  CHECK(entry.source.commit == rev_a);
+  CHECK(entry.settings.module_only == std::vector<std::string>{"ZLIB"});
+}
+
+TEST_CASE("index: parses a url archive entry with empty optional settings") {
+  const std::string toml = R"(
+name = "boost"
+version = "1.87.0"
+url = "https://example.org/boost-1.87.0.tar.xz"
+sha256 = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
+repositories = []
+find = []
+module-only = []
+options = {}
+targets = []
+subdir = ""
+aliases = {}
+find-variables = {}
+vendor = {}
+)";
+  const mud::IndexEntry entry = parse_ok(toml, "boost.toml");
+  CHECK(entry.name == "boost");
+  CHECK(entry.version == "1.87.0");
+  CHECK(entry.source.kind == mud::Pin::Kind::url);
+  CHECK(entry.source.url == "https://example.org/boost-1.87.0.tar.xz");
+  CHECK(entry.source.sha256 == hash_a);
+  CHECK(entry.source.commit.empty());
+  CHECK(entry.settings == mud::Settings{});
+}
+
+TEST_CASE("index: rejects invalid TOML without throwing") {
+  const mud::Error err = parse_err("name = [unclosed", "bad.toml");
+  CHECK(err.message.find("bad.toml") != std::string::npos);
+  CHECK(err.message.find("invalid TOML") != std::string::npos);
+}
+
+TEST_CASE("index: rejects unknown keys including cpp") {
+  const mud::Error unknown = parse_err(git_toml("fmt", "https://example.com/a/b", "versoin = \"1\"\n"),
+                                       "fmt.toml");
+  check_err_names(unknown, "fmt.toml", "versoin");
+  CHECK(unknown.help == "did you mean `version`?");
+
+  const mud::Error cpp = parse_err(git_toml("fmt", "https://example.com/a/b", "cpp = 20\n"),
+                                   "fmt.toml");
+  check_err_names(cpp, "fmt.toml", "cpp");
+  CHECK(cpp.help.find("manifest") != std::string::npos);
+}
+
+TEST_CASE("index: validates name and file name match") {
+  check_err_names(
+      parse_err("version = \"1.0\"\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
+      "fmt.toml", "name");
+  check_err_names(
+      parse_err("name = 42\nversion = \"1.0\"\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
+      "fmt.toml", "name");
+  check_err_names(parse_err(git_toml("BadName"), "BadName.toml"), "BadName.toml", "name");
+  check_err_names(parse_err(git_toml("fmt"), "other.toml"), "other.toml", "name");
+  check_err_names(parse_err(git_toml("fmt"), "fmt.txt"), "fmt.txt", "name");
+}
+
+TEST_CASE("index: validates version") {
+  check_err_names(parse_err("name = \"fmt\"\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
+                  "fmt.toml", "version");
+  check_err_names(
+      parse_err("name = \"fmt\"\nversion = 1\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
+      "fmt.toml", "version");
+  check_err_names(parse_err("name = \"fmt\"\nversion = \"*\"\ngit = \"u\"\nrev = \"" + rev_a +
+                                "\"\n",
+                            "fmt.toml"),
+                  "fmt.toml", "version");
+  check_err_names(parse_err("name = \"fmt\"\nversion = \"v1.2.3\"\ngit = \"u\"\nrev = \"" + rev_a +
+                                "\"\n",
+                            "fmt.toml"),
+                  "fmt.toml", "version");
+}
+
+TEST_CASE("index: validates git and url source fields") {
+  // Neither git nor url.
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\n", "a.toml"), "a.toml", "git");
+  // Both git and url.
+  check_err_names(parse_err(git_toml("a", "https://example.com/a/b",
+                                     "url = \"https://example.com/a.tar.gz\"\nsha256 = \"" +
+                                         hash_a + "\"\n"),
+                            "a.toml"),
+                  "a.toml", "url");
+  // git missing rev, bad rev, empty git, empty tag, sha256 with git.
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\ngit = \"https://x/y/z\"\n", "a.toml"),
+                  "a.toml", "rev");
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\ngit = \"\"\nrev = \"" + rev_a + "\"\n",
+                            "a.toml"),
+                  "a.toml", "git");
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\ngit = \"u\"\nrev = \"abc123\"\n",
+                            "a.toml"),
+                  "a.toml", "rev");
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\ngit = \"u\"\nrev = \"z" +
+                                rev_a.substr(1) + "\"\n",
+                            "a.toml"),
+                  "a.toml", "rev");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "tag = \"\"\n"), "a.toml"), "a.toml",
+                  "tag");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "tag = 12\n"), "a.toml"), "a.toml",
+                  "tag");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "sha256 = \"" + hash_a + "\"\n"),
+                            "a.toml"),
+                  "a.toml", "sha256");
+
+  // url missing sha256, bad sha256, empty url, rev/tag with url.
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\nurl = \"https://x/a.tgz\"\n", "a.toml"),
+                  "a.toml", "sha256");
+  check_err_names(
+      parse_err("name = \"a\"\nversion = \"1\"\nurl = \"\"\nsha256 = \"" + hash_a + "\"\n",
+                "a.toml"),
+      "a.toml", "url");
+  check_err_names(
+      parse_err("name = \"a\"\nversion = \"1\"\nurl = \"https://x/a.tgz\"\nsha256 = \"deadbeef\"\n",
+                "a.toml"),
+      "a.toml", "sha256");
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\nurl = \"https://x/a.tgz\"\nsha256 = \"" +
+                                hash_a + "\"\nrev = \"" + rev_a + "\"\n",
+                            "a.toml"),
+                  "a.toml", "rev");
+  check_err_names(parse_err("name = \"a\"\nversion = \"1\"\nurl = \"https://x/a.tgz\"\nsha256 = \"" +
+                                hash_a + "\"\ntag = \"v1\"\n",
+                            "a.toml"),
+                  "a.toml", "tag");
+}
+
+TEST_CASE("index: validates repositories, find, module-only, targets and subdir") {
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "repositories = \"x\"\n"), "a.toml"),
+                  "a.toml", "repositories");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "repositories = [\"\"]\n"), "a.toml"),
+                  "a.toml", "repositories");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "find = [1]\n"), "a.toml"), "a.toml",
+                  "find");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "find = [\"\"]\n"), "a.toml"), "a.toml",
+                  "find");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "module-only = \"a\"\n"), "a.toml"),
+                  "a.toml", "module-only");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "find = [\"A\"]\nmodule-only = [\"Other\"]\n"),
+                "a.toml"),
+      "a.toml", "module-only");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "targets = [\"\"]\n"), "a.toml"),
+                  "a.toml", "targets");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "targets = [\"$<TARGET_FILE:x>\"]\n"), "a.toml"),
+      "a.toml", "targets");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = 1\n"), "a.toml"), "a.toml",
+                  "subdir");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"build\\\\cmake\"\n"),
+                            "a.toml"),
+                  "a.toml", "subdir");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"/abs\"\n"), "a.toml"),
+                  "a.toml", "subdir");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"../up\"\n"), "a.toml"),
+                  "a.toml", "subdir");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"a/../b\"\n"), "a.toml"),
+                  "a.toml", "subdir");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"$<CONFIG>\"\n"), "a.toml"),
+                  "a.toml", "subdir");
+}
+
+TEST_CASE("index: validates options including every reserved option") {
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "options = []\n"), "a.toml"), "a.toml",
+                  "options");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "options = { \"1BAD\" = true }\n"),
+                            "a.toml"),
+                  "a.toml", "options");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "options = { FOO = 1.5 }\n"), "a.toml"),
+                  "a.toml", "options.FOO");
+
+  const std::string_view reserved[] = {
+      "CMAKE_INSTALL_PREFIX",
+      "CMAKE_TOOLCHAIN_FILE",
+      "CMAKE_BUILD_TYPE",
+      "CMAKE_PREFIX_PATH",
+      "CMAKE_PROJECT_TOP_LEVEL_INCLUDES",
+      "CMAKE_MAKE_PROGRAM",
+      mud::names::hook_dir_variable,
+      "FETCHCONTENT_SOURCE_DIR_IMGUI",
+  };
+  for (const std::string_view key : reserved) {
+    CAPTURE(key);
+    const std::string extra = "options = { " + std::string(key) + " = \"x\" }\n";
+    check_err_names(parse_err(git_toml("a", "https://x/y/z", extra), "a.toml"), "a.toml",
+                    "options." + std::string(key));
+  }
+}
+
+TEST_CASE("index: validates aliases, find-variables and vendor") {
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "aliases = []\n"), "a.toml"), "a.toml",
+                  "aliases");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "aliases = { x = 1 }\n"), "a.toml"),
+                  "a.toml", "aliases.x");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "aliases = { x = \"\" }\n"), "a.toml"),
+                  "a.toml", "aliases.x");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "aliases = { x = \"$<BOOL:1>\" }\n"), "a.toml"),
+      "a.toml", "aliases.x");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "find-variables = []\n"), "a.toml"),
+                  "a.toml", "find-variables");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "find-variables = { \"1BAD\" = 1 }\n"),
+                            "a.toml"),
+                  "a.toml", "find-variables");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "find-variables = { X = 3.14 }\n"),
+                            "a.toml"),
+                  "a.toml", "find-variables.X");
+
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "vendor = []\n"), "a.toml"), "a.toml",
+                  "vendor");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z",
+                         "[vendor.ImGui]\ngit = \"u\"\nrev = \"" + rev_a + "\"\n"),
+                "a.toml"),
+      "a.toml", "vendor");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z", "vendor = { imgui = \"x\" }\n"),
+                            "a.toml"),
+                  "a.toml", "vendor.imgui");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z",
+                         "[vendor.imgui]\ngit = \"u\"\ntag = \"v1\"\nrev = \"" + rev_a + "\"\n"),
+                "a.toml"),
+      "a.toml", "vendor.imgui.tag");
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "[vendor.imgui]\ngit = \"u\"\nrev = \"short\"\n"),
+                "a.toml"),
+      "a.toml", "vendor.imgui.rev");
+  check_err_names(parse_err(git_toml("a", "https://x/y/z",
+                                     "[vendor.stb]\nurl = \"u\"\nsha256 = \"short\"\n"),
+                            "a.toml"),
+                  "a.toml", "vendor.stb.sha256");
+}
+
+// ------------------------------------------------------------------------------- normalize_url
+
+TEST_CASE("index: normalize_url matches every row of the contract table") {
+  const struct {
+    std::string_view input;
+    std::string_view expected;
+  } cases[] = {
+      {"https://github.com/fmtlib/fmt", "github.com/fmtlib/fmt"},
+      {"https://github.com/fmtlib/fmt.git", "github.com/fmtlib/fmt"},
+      {"HTTPS://GitHub.com/FmtLib/FMT", "github.com/fmtlib/fmt"},
+      {"git@github.com:fmtlib/fmt.git", "github.com/fmtlib/fmt"},
+      {"ssh://git@github.com/fmtlib/fmt", "github.com/fmtlib/fmt"},
+      {"https://github.com/fmtlib/fmt/archive/refs/tags/12.2.1.tar.gz", "github.com/fmtlib/fmt"},
+      {"https://github.com/fmtlib/fmt/releases/download/12.2.1/fmt-12.2.1.zip",
+       "github.com/fmtlib/fmt"},
+      {"https://git.example.com:8443/team/lib.git", "git.example.com/team/lib"},
+      {"https://gitlab.xiph.org/xiph/ogg.git", "gitlab.xiph.org/xiph/ogg"},
+      {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib.net/zlib-1.3.2.tar.gz"},
+      {"file:///tmp/Libs/Alpha.git/", "file:/tmp/libs/alpha"},
+  };
+  for (const auto& [input, expected] : cases) {
+    CAPTURE(input);
+    CHECK(mud::normalize_url(input) == expected);
+  }
+}
+
+TEST_CASE("index: normalize_url handles every clause and non-URL text") {
+  // Schemes: git://, git+https://, http://.
+  CHECK(mud::normalize_url("git://github.com/fmtlib/fmt.git") == "github.com/fmtlib/fmt");
+  CHECK(mud::normalize_url("git+https://github.com/fmtlib/fmt.git") == "github.com/fmtlib/fmt");
+  CHECK(mud::normalize_url("http://github.com/fmtlib/fmt/") == "github.com/fmtlib/fmt");
+
+  // Userinfo with password before '/', '@' after '/' is kept, port with userinfo.
+  CHECK(mud::normalize_url("https://user:pass@git.example.com:2222/team/lib.git") ==
+        "git.example.com/team/lib");
+  CHECK(mud::normalize_url("https://github.com/org/repo@v1") == "github.com/org/repo@v1");
+
+  // SCP host:path where owner starts with digits is not mistaken for a port.
+  CHECK(mud::normalize_url("git@github.com:7zip/lzma.git") == "github.com/7zip/lzma");
+
+  // file: keeps the full path, strips trailing '/' and '.git', never truncates to 3 parts.
+  CHECK(mud::normalize_url("FILE:///a/b/c/d/Repo.git") == "file:/a/b/c/d/repo");
+  CHECK(mud::normalize_url("file:///a/b/c/d/Repo/") == "file:/a/b/c/d/repo");
+  CHECK(mud::normalize_url("file:/a/b/c/d/Repo.git/") == "file:/a/b/c/d/repo");
+
+  // Non-URL text never fails and comes back lower-cased.
+  CHECK(mud::normalize_url("Not A URL") == "not a url");
+  CHECK(mud::normalize_url("").empty());
+}
+
+// ----------------------------------------------------------------------- make_index & load_index
+
+TEST_CASE("index: empty index and sorted lookup") {
+  const auto empty = mud::make_index({});
+  REQUIRE(empty.has_value());
+  CHECK(empty->entries.empty());
+  CHECK(empty->find("zlib") == nullptr);
+
+  const auto built = mud::make_index({
+      parse_ok(git_toml("zlib", "https://github.com/madler/zlib", "find = [\"ZLIB\"]\n"),
+               "zlib.toml"),
+      parse_ok(git_toml("fmt", "https://github.com/fmtlib/fmt"), "fmt.toml"),
+  });
+  REQUIRE(built.has_value());
+  REQUIRE(built->entries.size() == 2);
+  CHECK(built->entries[0].name == "fmt");
+  CHECK(built->entries[1].name == "zlib");
+  REQUIRE(built->find("fmt") != nullptr);
+  CHECK(built->find("fmt")->name == "fmt");
+  REQUIRE(built->find("zlib") != nullptr);
+  CHECK(built->find("zlib")->name == "zlib");
+  CHECK(built->find("missing") == nullptr);
+}
+
+TEST_CASE("index: make_index rejects duplicate name, CMake name and normalised URL conflicts") {
+  // Duplicate package name.
+  const auto dup_name = mud::make_index({
+      parse_ok(git_toml("fmt", "https://github.com/fmtlib/fmt"), "fmt.toml"),
+      parse_ok(git_toml("fmt", "https://github.com/other/fmt"), "fmt.toml"),
+  });
+  REQUIRE_FALSE(dup_name.has_value());
+  CHECK(dup_name.error().message.find("fmt") != std::string::npos);
+
+  // Case-insensitive CMake package name conflict across two files.
+  const auto dup_find = mud::make_index({
+      parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng", "find = [\"PNG\"]\n"),
+               "libpng.toml"),
+      parse_ok(git_toml("other", "https://github.com/org/other", "find = [\"png\"]\n"),
+               "other.toml"),
+  });
+  REQUIRE_FALSE(dup_find.has_value());
+  CHECK(dup_find.error().message.find("libpng") != std::string::npos);
+  CHECK(dup_find.error().message.find("other") != std::string::npos);
+
+  // Normalised URL conflict across git and repositories.
+  const auto dup_url = mud::make_index({
+      parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng",
+                        "repositories = [\"https://github.com/glennrp/libpng\"]\n"),
+               "libpng.toml"),
+      parse_ok(git_toml("mirror", "git@github.com:glennrp/libpng.git"), "mirror.toml"),
+  });
+  REQUIRE_FALSE(dup_url.has_value());
+  CHECK(dup_url.error().message.find("libpng") != std::string::npos);
+  CHECK(dup_url.error().message.find("mirror") != std::string::npos);
+
+  // One entry listing two URLs that normalise to the same key is not a cross-file conflict.
+  const auto self_url = mud::make_index({
+      parse_ok(git_toml("fmt", "https://github.com/fmtlib/fmt",
+                        "repositories = [\"git@github.com:fmtlib/fmt.git\"]\n"),
+               "fmt.toml"),
+  });
+  CHECK(self_url.has_value());
+}
+
+TEST_CASE("index: load_index loads the built-in embedded index") {
+  test::ScopedEnv unset_reg(std::string(mud::names::env_registry), std::nullopt);
+  const auto builtin = mud::load_index();
+  REQUIRE(builtin.has_value());
+
+  // Empty MUD_REGISTRY counts as unset.
+  test::ScopedEnv empty_reg(std::string(mud::names::env_registry), std::string(""));
+  const auto builtin_empty_env = mud::load_index();
+  REQUIRE(builtin_empty_env.has_value());
+  CHECK(builtin_empty_env->entries.size() == builtin->entries.size());
+}
+
+TEST_CASE("index: load_index reads only direct *.toml files from MUD_REGISTRY") {
+  test::TempDir dir;
+  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
+  test::put(dir.path / "README.md", "not toml at all {{{");
+  test::put(dir.path / "sub" / "nested.toml", "broken = [");
+  std::filesystem::create_directory(dir.path / "folder.toml");
+
+  test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
+  const auto loaded = mud::load_index();
+  REQUIRE(loaded.has_value());
+  REQUIRE(loaded->entries.size() == 1);
+  CHECK(loaded->entries[0].name == "fmt");
+
+  // Empty folder yields an empty index.
+  test::TempDir empty_dir;
+  test::ScopedEnv empty_reg(std::string(mud::names::env_registry), empty_dir.path.string());
+  const auto empty = mud::load_index();
+  REQUIRE(empty.has_value());
+  CHECK(empty->entries.empty());
+}
+
+TEST_CASE("index: load_index fails on bad MUD_REGISTRY path or invalid entry") {
+  test::TempDir dir;
+  const std::filesystem::path missing = dir.path / "does-not-exist";
+  {
+    test::ScopedEnv reg(std::string(mud::names::env_registry), missing.string());
+    const auto err = mud::load_index();
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().exit_code == mud::exit_failure);
+    CHECK(err.error().message.find(mud::names::env_registry) != std::string::npos);
+  }
+
+  const std::filesystem::path regular = dir.path / "file.txt";
+  test::put(regular, "hello");
+  {
+    test::ScopedEnv reg(std::string(mud::names::env_registry), regular.string());
+    const auto err = mud::load_index();
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().exit_code == mud::exit_failure);
+    CHECK(err.error().message.find(mud::names::env_registry) != std::string::npos);
+  }
+
+  // Never skips a bad *.toml entry.
+  test::TempDir bad_dir;
+  test::put(bad_dir.path / "good.toml", git_toml("good", "https://github.com/org/good"));
+  test::put(bad_dir.path / "broken.toml", "name = \"broken\"\nversion = \"not-a-version\"\n");
+  {
+    test::ScopedEnv reg(std::string(mud::names::env_registry), bad_dir.path.string());
+    const auto err = mud::load_index();
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().message.find("broken.toml") != std::string::npos);
+  }
+
+  // Rejects cross-file conflicts in MUD_REGISTRY.
+  test::TempDir conflict_dir;
+  test::put(conflict_dir.path / "a.toml", git_toml("a", "https://github.com/org/same"));
+  test::put(conflict_dir.path / "b.toml", git_toml("b", "git@github.com:org/same.git"));
+  {
+    test::ScopedEnv reg(std::string(mud::names::env_registry), conflict_dir.path.string());
+    const auto err = mud::load_index();
+    REQUIRE_FALSE(err.has_value());
+    CHECK(err.error().message.find("a") != std::string::npos);
+    CHECK(err.error().message.find("b") != std::string::npos);
+  }
+}
+
+// ------------------------------------------------------------------------------- NameMap
+
+TEST_CASE("index: make_name_map maps find names and URLs, and manifest overrides index") {
+  const auto empty_map = mud::make_name_map(mud::Index{}, {});
+  REQUIRE(empty_map.has_value());
+  CHECK_FALSE(empty_map->package_for_find("fmt").has_value());
+  CHECK_FALSE(empty_map->package_for_url("https://github.com/fmtlib/fmt").has_value());
+
+  const auto idx = mud::make_index({
+      parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng",
+                        "repositories = [\"https://github.com/glennrp/libpng\"]\n"
+                        "find = [\"PNG\"]\n"),
+               "libpng.toml"),
+      parse_ok(git_toml("zlib", "https://github.com/madler/zlib", "find = [\"ZLIB\"]\n"),
+               "zlib.toml"),
+  });
+  REQUIRE(idx.has_value());
+
+  // Manifest dependency `myz` claims ZLIB (overriding index `zlib`), and `zlib` uses a fork URL.
+  const std::vector<mud::NameSource> roots = {
+      {"myz", {"ZLIB"}, {"https://example.com/me/myz.git"}},
+      {"libpng", {"PNG"}, {"https://github.com/me/libpng-fork"}},
+  };
+  const auto map = mud::make_name_map(*idx, roots);
+  REQUIRE(map.has_value());
+
+  CHECK(map->package_for_find("PNG") == "libpng");
+  CHECK(map->package_for_find("png") == "libpng");
+  CHECK(map->package_for_find("LibPNG") == "libpng");
+  CHECK(map->package_for_find("ZLIB") == "myz");
+  CHECK(map->package_for_find("zlib") == "myz");
+  CHECK(map->package_for_find("MYZ") == "myz");
+  CHECK_FALSE(map->package_for_find("unknown").has_value());
+
+  CHECK(map->package_for_url("git@github.com:pnggroup/libpng.git") == "libpng");
+  CHECK(map->package_for_url("https://github.com/glennrp/libpng/archive/v1.tar.gz") == "libpng");
+  CHECK(map->package_for_url("https://github.com/me/libpng-fork.git") == "libpng");
+  CHECK(map->package_for_url("https://example.com/me/myz") == "myz");
+  CHECK_FALSE(map->package_for_url("https://example.com/other/repo").has_value());
+}
+
+TEST_CASE("index: make_name_map conflict rules return exit_usage") {
+  const auto idx = mud::make_index({
+      parse_ok(git_toml("zlib", "https://github.com/madler/zlib",
+                        "repositories = [\"https://zlib.net/zlib-1.3.2.tar.gz\"]\n"
+                        "find = [\"ZLIB\"]\n"),
+               "zlib.toml"),
+  });
+  REQUIRE(idx.has_value());
+
+  // Same root claiming its own name with different case is allowed.
+  CHECK(mud::make_name_map(*idx, {{"zlib", {"ZLIB"}, {"https://github.com/madler/zlib.git"}}})
+            .has_value());
+
+  // Two root dependencies claiming the same CMake package name (case-insensitive).
+  const auto find_conflict = mud::make_name_map(
+      *idx, {{"one", {"Foo"}, {}}, {"two", {"foo"}, {}}});
+  REQUIRE_FALSE(find_conflict.has_value());
+  CHECK(find_conflict.error().exit_code == mud::exit_usage);
+  CHECK(find_conflict.error().message.find("one") != std::string::npos);
+  CHECK(find_conflict.error().message.find("two") != std::string::npos);
+
+  const auto own_vs_find = mud::make_name_map(
+      *idx, {{"foo", {}, {}}, {"other", {"FOO"}, {}}});
+  REQUIRE_FALSE(own_vs_find.has_value());
+  CHECK(own_vs_find.error().exit_code == mud::exit_usage);
+
+  // Root dependency claiming a URL that belongs to an index package of another name (source URL).
+  const auto url_conflict = mud::make_name_map(
+      *idx, {{"myzlib", {}, {"git@github.com:madler/zlib.git"}}});
+  REQUIRE_FALSE(url_conflict.has_value());
+  CHECK(url_conflict.error().exit_code == mud::exit_usage);
+  CHECK(url_conflict.error().message.find("`myzlib`") != std::string::npos);
+  CHECK(url_conflict.error().message.find("zlib") != std::string::npos);
+  CHECK(url_conflict.error().help.find("zlib") != std::string::npos);
+
+  // Also catches URLs listed in an index package's `repositories`.
+  const auto repo_conflict = mud::make_name_map(
+      *idx, {{"myzlib", {}, {"https://zlib.net/zlib-1.3.2.tar.gz"}}});
+  REQUIRE_FALSE(repo_conflict.has_value());
+  CHECK(repo_conflict.error().exit_code == mud::exit_usage);
+  CHECK(repo_conflict.error().message.find("`myzlib`") != std::string::npos);
+  CHECK(repo_conflict.error().help.find("zlib") != std::string::npos);
+}
