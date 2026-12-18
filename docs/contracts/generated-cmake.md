@@ -26,7 +26,7 @@ Nothing else is written outside `.mud/`.
    `get_filename_component(MUD_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)`.
    Every source and include path is written as `"${MUD_PROJECT_DIR}/<relative path>"` with `/` separators.
 4. Deterministic order: library, then executables sorted by name, then tests sorted by name. Sources sorted by path.
-5. Every path and every free-form value from the manifest (defines, the script path, output names, the package version) is quoted and escaped for CMake. Package, target and test names are written bare: the manifest restricts them to `[a-z][a-z0-9_-]*`, which needs no quoting.
+5. Every path and every free-form value from the manifest (defines, the script path, output names, the package version) is quoted and escaped for CMake. Package, target and test names are written bare: they are restricted to letters, digits and `_ . + -`, which need no quoting.
 6. `LANGUAGES` lists `CXX` when any target has a C++ source or the package has no sources, and `C` when any target has a C source. With both, the order is `CXX C`.
 7. Escaping: `\`, `"` and `$` are backslash-escaped; newline, carriage return and tab become `\n`, `\r`, `\t`. A `;` is escaped as `\;` where the value lands in a CMake list (sources, include directories, defines) and left alone in `include()`.
 

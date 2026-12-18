@@ -102,6 +102,10 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 - A package with no library, no executables and no tests is an error.
 - A `main` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
 - Two targets of the same kind with the same name is an error.
+- A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.
+- Only direct children count: `tests/sub/x.cpp` is in no target, and `src/sub/main.cpp` is a library source.
+- Extensions are matched exactly and in lower case.
+- A dependency named in both `[dependencies]` and `[dev-dependencies]` is an error.
 
 ## Target model
 
