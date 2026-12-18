@@ -1,0 +1,2174 @@
+# 100 most-used open-source C and C++ libraries, ranked by multi-signal empirical evidence.
+# Verified against upstream git repositories on 2026-12-18 (see corpus/README.md).
+# Ranks 1..50 form the M1 no-recipe measurement corpus; ranks 1..100 are closed under `requires`.
+
+[[library]]
+name = "openssl"
+rank = 1
+repository = "https://github.com/openssl/openssl"
+tag = "openssl-4.1.1"
+commit = "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39"
+build_systems = ["perl", "make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["OpenSSL"]
+main_targets = ["OpenSSL::SSL", "OpenSSL::Crypto"]
+requires = []
+optional = ["zlib", "zstd", "brotli"]
+lookup_mechanisms = ["find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "openssl"
+conan_reference = "openssl"
+notes = "Perl Configure + make/nmake; make install emits OpenSSLConfig.cmake and .pc files, but upstream has no CMake build."
+
+[[library]]
+name = "zstd"
+rank = 2
+repository = "https://github.com/facebook/zstd"
+tag = "v1.6.0"
+commit = "916e8e70b33317d469a41ee837e47317807815c8"
+build_systems = ["cmake", "make"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["zstd"]
+main_targets = ["zstd::libzstd_static", "zstd::libzstd_shared"]
+requires = []
+optional = ["zlib", "xz", "lz4"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "zstd"
+conan_reference = "zstd"
+notes = "v1.6.0 added a root CMakeLists.txt wrapper forwarding to build/cmake; pass -DZSTD_BUILD_PROGRAMS=OFF for library-only."
+
+[[library]]
+name = "curl"
+rank = 3
+repository = "https://github.com/curl/curl"
+tag = "curl-8_24_0"
+commit = "e84766b621302deca6061aa5687a24e73bfaabbe"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.18"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["CURL"]
+main_targets = ["CURL::libcurl"]
+requires = ["openssl"]
+optional = ["zlib", "zstd", "brotli", "nghttp2", "c-ares", "mbedtls", "libuv", "Libidn2", "Libpsl", "Libssh2", "WolfSSL", "GnuTLS", "NGTCP2", "NGHTTP3"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "curl"
+conan_reference = "libcurl"
+notes = "CURL_ENABLE_SSL=ON defaults to OpenSSL on non-Windows (Schannel optional on Windows); pass -DBUILD_CURL_EXE=OFF -DCURL_ENABLE_SSL=OFF for minimal build."
+
+[[library]]
+name = "sqlite3"
+rank = 4
+repository = "https://github.com/sqlite/sqlite"
+tag = "version-3.55.0"
+commit = "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+build_systems = ["configure", "make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["SQLite3"]
+main_targets = ["SQLite::SQLite3"]
+requires = []
+optional = ["zlib", "readline", "icu"]
+lookup_mechanisms = ["find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "sqlite3"
+conan_reference = "sqlite3"
+notes = "Official GitHub mirror of SQLite Fossil repo; Autosetup configure + make; consumers often build the separate sqlite3.c amalgamation tarball."
+
+[[library]]
+name = "protobuf"
+rank = 5
+repository = "https://github.com/protocolbuffers/protobuf"
+tag = "v37.0"
+commit = "0ff1aa5eaf4fca1b1c1c6c857182328d02c475b3"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Protobuf", "protobuf"]
+main_targets = ["protobuf::libprotobuf", "protobuf::libprotobuf-lite", "protobuf::libprotoc"]
+requires = ["abseil"]
+optional = ["zlib", "googletest", "jsoncpp"]
+lookup_mechanisms = ["find_package", "FetchContent", "ExternalProject", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "protobuf"
+conan_reference = "protobuf"
+notes = "Vendors utf8_range and FetchContents abseil if find_package(absl CONFIG) fails; pass -Dprotobuf_BUILD_TESTS=OFF for library-only."
+
+[[library]]
+name = "lz4"
+rank = 6
+repository = "https://github.com/lz4/lz4"
+tag = "v1.11.1"
+commit = "aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
+build_systems = ["cmake", "make"]
+cmake = "partial"
+cmake_min_required = "3.5"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["lz4"]
+main_targets = ["LZ4::lz4_static", "LZ4::lz4_shared", "lz4::lz4"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "lz4"
+conan_reference = "lz4"
+notes = "CMakeLists.txt is at build/cmake/CMakeLists.txt, not repository root; pass -DLZ4_BUILD_CLI=OFF for library-only."
+
+[[library]]
+name = "fmt"
+rank = 7
+repository = "https://github.com/fmtlib/fmt"
+tag = "12.2.1"
+commit = "208219daff58f2a7438f6931cc2ddc358acf33ef"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.8"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["fmt"]
+main_targets = ["fmt::fmt", "fmt::fmt-header-only"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "fmt"
+conan_reference = "fmt"
+notes = "Clean standalone CMake library; pass -DFMT_TEST=OFF -DFMT_DOC=OFF for library-only build."
+
+[[library]]
+name = "nlohmann-json"
+rank = 8
+repository = "https://github.com/nlohmann/json"
+tag = "v3.12.0"
+commit = "55f93686c01528224f448c19128836e7df245f72"
+build_systems = ["cmake", "meson", "bazel", "make"]
+cmake = "yes"
+cmake_min_required = "3.5"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["nlohmann_json"]
+main_targets = ["nlohmann_json::nlohmann_json"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "nlohmann-json"
+conan_reference = "nlohmann_json"
+notes = "Header-only C++ library; pass -DJSON_BuildTests=OFF to skip test suite."
+
+[[library]]
+name = "libjpeg-turbo"
+rank = 9
+repository = "https://github.com/libjpeg-turbo/libjpeg-turbo"
+tag = "3.2.2"
+commit = "1c00544ba99ec151c3f4aa3c93c099f9079950cc"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["libjpeg-turbo", "JPEG"]
+main_targets = ["libjpeg-turbo::jpeg", "libjpeg-turbo::jpeg-static", "libjpeg-turbo::turbojpeg", "JPEG::JPEG"]
+requires = []
+optional = ["zlib", "SPNG"]
+lookup_mechanisms = ["find_package", "pkg-config", "vendored"]
+system_requirements = []
+header_only = false
+vcpkg_port = "libjpeg-turbo"
+conan_reference = "libjpeg-turbo"
+notes = "SIMD acceleration needs NASM/YASM on x86 (or -DWITH_SIMD=OFF); vendors zlib/spng for CLI tools unless -DWITH_SYSTEM_ZLIB=ON."
+
+[[library]]
+name = "zlib"
+rank = 10
+repository = "https://github.com/madler/zlib"
+tag = "v1.4"
+commit = "99623ef7097352da7993ba614161fd6a311e046e"
+build_systems = ["cmake", "configure", "bazel", "make"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["ZLIB"]
+main_targets = ["ZLIB::ZLIB", "ZLIB::ZLIBSTATIC"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "zlib"
+conan_reference = "zlib"
+notes = "v1.4 added ZLIBConfig.cmake and ZLIB::ZLIB/ZLIB::ZLIBSTATIC exports; pass -DZLIB_BUILD_TESTING=OFF for library-only."
+
+[[library]]
+name = "glib"
+rank = 11
+repository = "https://gitlab.gnome.org/GNOME/glib"
+tag = "2.90.2"
+commit = "ba72ed0b188741619bfc2ae0a022230981ab2cff"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["libffi", "pcre2", "zlib"]
+optional = ["libiconv", "libselinux", "libmount"]
+lookup_mechanisms = ["pkg-config", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "glib"
+conan_reference = "glib"
+notes = "Meson-only build; installs glib-2.0/gobject-2.0/gio-2.0 .pc files; uses Meson wrap subprojects (e.g. gvdb) and needs libiconv on non-glibc platforms."
+
+[[library]]
+name = "xz"
+rank = 12
+repository = "https://github.com/tukaani-project/xz"
+tag = "v5.8.5"
+commit = "4ff438ec456af147cd881dc2e168c7d555ef5b51"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.20"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["liblzma", "LibLZMA"]
+main_targets = ["liblzma::liblzma", "LibLZMA::LibLZMA"]
+requires = []
+optional = ["Intl", "Gettext"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "liblzma"
+conan_reference = "xz_utils"
+notes = "Installs liblzma-config.cmake exporting both liblzma::liblzma and LibLZMA::LibLZMA; pass -DXZ_TOOL_XZ=OFF etc. for library-only."
+
+[[library]]
+name = "ffmpeg"
+rank = 13
+repository = "https://github.com/FFmpeg/FFmpeg"
+tag = "n9.1"
+commit = "74e4393595cf2b5857f0da925c4e0dd74ea306e5"
+build_systems = ["configure", "make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["zlib", "bzip2", "xz", "openssl", "opus", "libvorbis", "libwebp", "openjpeg", "freetype", "harfbuzz", "fontconfig", "sdl3", "x264", "x265", "dav1d", "libvpx", "libaom"]
+lookup_mechanisms = ["pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "ffmpeg"
+conan_reference = "ffmpeg"
+notes = "Custom shell configure + GNU make; installs libavcodec/libavformat/libavutil/libswscale .pc files; needs NASM/YASM for x86 asm."
+
+[[library]]
+name = "opencv"
+rank = 14
+repository = "https://github.com/opencv/opencv"
+tag = "5.1.0"
+commit = "e4f78fbcf1a773fbed69e14500e8b734963eb585"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.13"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["OpenCV"]
+main_targets = ["opencv_core", "opencv_imgproc", "opencv_imgcodecs", "opencv_highgui"]
+requires = []
+optional = ["zlib", "libpng", "libjpeg-turbo", "libtiff", "libwebp", "openjpeg", "openexr", "protobuf", "eigen", "onetbb", "ffmpeg", "gtk", "qt", "freetype", "harfbuzz", "CUDA", "OpenCL"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library", "vendored"]
+system_requirements = ["Threads", "OpenGL"]
+header_only = false
+vcpkg_port = "opencv"
+conan_reference = "opencv"
+notes = "Sets cmake_minimum_required via cmake/OpenCVMinDepVersions.cmake (3.13); bundles 3rdparty codecs by default; OPENCV_GENERATE_PKGCONFIG defaults OFF."
+
+[[library]]
+name = "expat"
+rank = 15
+repository = "https://github.com/libexpat/libexpat"
+tag = "R_2_11_0"
+commit = "bbdb35e85b68284cb20ad8876c56e9b80175babb"
+build_systems = ["cmake", "autotools"]
+cmake = "partial"
+cmake_min_required = "3.17.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["expat", "EXPAT"]
+main_targets = ["expat::expat", "EXPAT::EXPAT"]
+requires = []
+optional = ["protobuf"]
+lookup_mechanisms = ["find_package", "ExternalProject"]
+system_requirements = []
+header_only = false
+vcpkg_port = "expat"
+conan_reference = "expat"
+notes = "CMakeLists.txt is under expat/ subdirectory, not repository root; Protobuf/ExternalProject only used if EXPAT_BUILD_FUZZERS=ON."
+
+[[library]]
+name = "libpng"
+rank = 16
+repository = "https://github.com/pnggroup/libpng"
+tag = "v1.6.59"
+commit = "cd952f49f95bb27154ae77dbb103032d95f6e580"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["PNG"]
+main_targets = ["PNG::PNG"]
+requires = ["zlib"]
+optional = []
+lookup_mechanisms = ["find_package"]
+system_requirements = []
+header_only = false
+vcpkg_port = "libpng"
+conan_reference = "libpng"
+notes = "Installs PNGConfig.cmake and libpng/libpng16 .pc files; pass -DPNG_TESTS=OFF -DPNG_TOOLS=OFF for library-only."
+
+[[library]]
+name = "freetype"
+rank = 17
+repository = "https://gitlab.freedesktop.org/freetype/freetype"
+tag = "VER-2-15-0"
+commit = "37515cf56ba3349656049edbed89ffc6f6466f2d"
+build_systems = ["cmake", "meson", "configure", "make"]
+cmake = "yes"
+cmake_min_required = "3.12"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["freetype", "Freetype"]
+main_targets = ["Freetype::Freetype", "freetype"]
+requires = []
+optional = ["zlib", "bzip2", "libpng", "harfbuzz", "brotli"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "freetype"
+conan_reference = "freetype"
+notes = "Installs freetype-config.cmake exporting both freetype and Freetype::Freetype; has optional dlg submodule only for debug logging."
+
+[[library]]
+name = "spdlog"
+rank = 18
+repository = "https://github.com/gabime/spdlog"
+tag = "v1.17.0"
+commit = "79524ddd08a4ec981b7fea76afd08ee05f83755d"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["spdlog"]
+main_targets = ["spdlog::spdlog", "spdlog::spdlog_header_only"]
+requires = []
+optional = ["fmt"]
+lookup_mechanisms = ["find_package", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "spdlog"
+conan_reference = "spdlog"
+notes = "Bundles fmt by default; pass -DSPDLOG_FMT_EXTERNAL=ON to use external fmt or -DSPDLOG_USE_STD_FORMAT=ON for C++20 std::format."
+
+[[library]]
+name = "libuv"
+rank = 19
+repository = "https://github.com/libuv/libuv"
+tag = "v1.53.0"
+commit = "840404ce8ba7cc0204be52389a6cfff9f2c90fb6"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["libuv"]
+main_targets = ["libuv::uv", "libuv::uv_a"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "libuv"
+conan_reference = "libuv"
+notes = "Pass -DLIBUV_BUILD_TESTS=OFF for library-only build; exports libuv::uv (shared) and libuv::uv_a (static)."
+
+[[library]]
+name = "abseil"
+rank = 20
+repository = "https://github.com/abseil/abseil-cpp"
+tag = "20260817.0"
+commit = "2065f4ded0558c6f89fee67c8e5228feb4eb960e"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["absl"]
+main_targets = ["absl::strings", "absl::flat_hash_map", "absl::status"]
+requires = []
+optional = ["googletest"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "abseil"
+conan_reference = "abseil"
+notes = "Exports ~100 fine-grained absl::* targets and per-library .pc files; pass -DABSL_ENABLE_INSTALL=ON if embedded as subproject."
+
+[[library]]
+name = "boost"
+rank = 21
+repository = "https://github.com/boostorg/boost"
+tag = "boost-1.93.0"
+commit = "7b29ce9925907d4aa7c464f17207b49dd1c02d76"
+build_systems = ["cmake", "b2"]
+cmake = "partial"
+cmake_min_required = "3.8"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["Boost"]
+main_targets = ["Boost::headers", "Boost::filesystem", "Boost::program_options", "Boost::system"]
+requires = []
+optional = ["zlib", "bzip2", "xz", "zstd", "icu", "openssl", "expat", "Python3"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "boost"
+conan_reference = "boost"
+notes = "Git superproject requires ~150 recursive submodules (including tools/cmake); official Boost release tarball lacks CMake\u2014use separate -cmake archive or git submodules."
+
+[[library]]
+name = "brotli"
+rank = 22
+repository = "https://github.com/google/brotli"
+tag = "v1.2.1"
+commit = "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "brotli"
+conan_reference = "brotli"
+notes = "Builds and installs libbrotlicommon/dec/enc and .pc files via CMake, but installs no *Config.cmake package."
+
+[[library]]
+name = "bzip2"
+rank = 23
+repository = "https://sourceware.org/git/bzip2.git"
+tag = "bzip2-1.0.8"
+commit = "6a8690fc8d26c815e798c588f796eabe9d684cf0"
+build_systems = ["make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = ["BZip2"]
+main_targets = ["BZip2::BZip2"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "bzip2"
+conan_reference = "bzip2"
+notes = "Plain Makefile (Unix) and makefile.msc (Windows); no CMakeLists.txt and no upstream .pc file."
+
+[[library]]
+name = "sdl3"
+rank = 24
+repository = "https://github.com/libsdl-org/SDL"
+tag = "release-3.4.22"
+commit = "4efb4a0d95e8187a77f2574d197e6843e483c5bf"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["SDL3"]
+main_targets = ["SDL3::SDL3"]
+requires = []
+optional = ["libusb", "fribidi", "ffmpeg"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads", "OpenGL", "X11", "Wayland", "ALSA", "PulseAudio", "PipeWire", "EGL", "xkbcommon", "DBus1", "udev"]
+header_only = false
+vcpkg_port = "sdl3"
+conan_reference = "sdl"
+notes = "Clean CMake build; Linux platform backends (X11/Wayland/ALSA/PulseAudio/PipeWire) are probed via pkg-config and dlopen'd at runtime."
+
+[[library]]
+name = "libpq"
+rank = 25
+repository = "https://github.com/postgres/postgres"
+tag = "REL_19_0"
+commit = "5c839a2a08b9b87a349be97371fac6c5a2873b10"
+build_systems = ["meson", "autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["PostgreSQL"]
+main_targets = ["PostgreSQL::PostgreSQL"]
+requires = []
+optional = ["openssl", "curl", "zlib", "lz4", "zstd", "icu", "libxml2", "readline", "krb5"]
+lookup_mechanisms = ["pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "libpq"
+conan_reference = "libpq"
+notes = "Client library (src/interfaces/libpq) lives inside the full PostgreSQL monorepo; built via Meson or autotools."
+
+[[library]]
+name = "libxml2"
+rank = 26
+repository = "https://gitlab.gnome.org/GNOME/libxml2"
+tag = "v2.15.4"
+commit = "96498992efa48d52b0e8b83058bd88dbdaf153c1"
+build_systems = ["cmake", "meson", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.18"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["libxml2", "LibXml2"]
+main_targets = ["LibXml2::LibXml2"]
+requires = []
+optional = ["libiconv", "zlib", "icu", "readline", "Python3"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "libxml2"
+conan_reference = "libxml2"
+notes = "LIBXML2_WITH_ICONV defaults ON (uses libc iconv on Linux/macOS, needs libiconv or -DLIBXML2_WITH_ICONV=OFF on Windows); pass -DLIBXML2_WITH_TESTS=OFF -DLIBXML2_WITH_PROGRAMS=OFF."
+
+[[library]]
+name = "pcre2"
+rank = 27
+repository = "https://github.com/PCRE2Project/pcre2"
+tag = "pcre2-10.50"
+commit = "0553d50c83f3862d5100518110f83ff7f7fe3e49"
+build_systems = ["cmake", "meson", "autotools", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["pcre2", "PCRE2"]
+main_targets = ["PCRE2::8BIT", "PCRE2::16BIT", "PCRE2::32BIT", "PCRE2::POSIX"]
+requires = []
+optional = ["zlib", "bzip2", "readline", "ncurses"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "pcre2"
+conan_reference = "pcre2"
+notes = "Pass -DPCRE2_BUILD_TESTS=OFF -DPCRE2_BUILD_PCRE2GREP=OFF for library-only; JIT option requires deps/sljit git submodule."
+
+[[library]]
+name = "icu"
+rank = 28
+repository = "https://github.com/unicode-org/icu"
+tag = "release-79.1"
+commit = "ddc6b66926bfac6036144ca9902992a0d6d50af9"
+build_systems = ["autotools", "bazel"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["ICU"]
+main_targets = ["ICU::uc", "ICU::i18n", "ICU::data", "ICU::io"]
+requires = []
+optional = ["harfbuzz"]
+lookup_mechanisms = ["pkg-config", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "icu"
+conan_reference = "icu"
+notes = "Autotools build under icu4c/source/ (runConfigureICU); installs icu-uc/icu-i18n/icu-io .pc files; vendors double-conversion."
+
+[[library]]
+name = "libtiff"
+rank = 29
+repository = "https://gitlab.com/libtiff/libtiff"
+tag = "v4.7.2"
+commit = "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["TIFF", "Tiff"]
+main_targets = ["TIFF::TIFF", "TIFF::tiff", "TIFF::CXX"]
+requires = []
+optional = ["zlib", "libdeflate", "libjpeg-turbo", "xz", "zstd", "libwebp", "JBIG", "LERC"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "tiff"
+conan_reference = "libtiff"
+notes = "Installs tiff-config.cmake (TIFF::tiff) and libtiff-4.pc; pass -Dtiff-tools=OFF -Dtiff-tests=OFF -Dtiff-docs=OFF for library-only."
+
+[[library]]
+name = "libusb"
+rank = 30
+repository = "https://github.com/libusb/libusb"
+tag = "v1.0.30"
+commit = "87a55632db62c9bdc58cd31d3ccfa673f1bb017f"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["umockdev"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["Threads", "udev"]
+header_only = false
+vcpkg_port = "libusb"
+conan_reference = "libusb"
+notes = "Autotools on Unix (requires autoreconf from git) and MSVC project files on Windows; no upstream CMakeLists.txt."
+
+[[library]]
+name = "libwebp"
+rank = 31
+repository = "https://chromium.googlesource.com/webm/libwebp"
+tag = "v1.6.0"
+commit = "4fa21912338357f89e4fd51cf2368325b59e9bd9"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.17"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["WebP"]
+main_targets = ["WebP::webp", "WebP::webpdecoder", "WebP::webpdemux", "WebP::webpmux"]
+requires = []
+optional = ["libpng", "libjpeg-turbo", "libtiff", "giflib", "SDL2", "GLUT"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads", "OpenGL"]
+header_only = false
+vcpkg_port = "libwebp"
+conan_reference = "libwebp"
+notes = "Optional image/GL deps are only for CLI tools; pass -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF etc. for library-only."
+
+[[library]]
+name = "rapidjson"
+rank = 32
+repository = "https://github.com/Tencent/rapidjson"
+tag = "v1.1.0"
+commit = "f54b0e47a08782a6131cc3d60f94d038fa6e0a51"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "2.8"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["RapidJSON"]
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "rapidjson"
+conan_reference = "rapidjson"
+notes = "Latest tag v1.1.0 is from 2016; RapidJSONConfig.cmake only sets RAPIDJSON_INCLUDE_DIRS (no imported target); pass -DRAPIDJSON_BUILD_TESTS=OFF -DRAPIDJSON_BUILD_EXAMPLES=OFF -DRAPIDJSON_BUILD_DOC=OFF."
+
+[[library]]
+name = "fontconfig"
+rank = 33
+repository = "https://gitlab.freedesktop.org/fontconfig/fontconfig"
+tag = "2.18.4"
+commit = "fbe1d59967aabb7b05e785c7a86704a1ece8fa6f"
+build_systems = ["meson", "autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["Fontconfig"]
+main_targets = ["Fontconfig::Fontconfig"]
+requires = ["freetype", "expat"]
+optional = ["libxml2", "json-c", "Intl"]
+lookup_mechanisms = ["pkg-config", "find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "fontconfig"
+conan_reference = "fontconfig"
+notes = "Meson or autotools (no CMake); XML parser defaults to expat (can switch to libxml2); installs fontconfig.pc."
+
+[[library]]
+name = "harfbuzz"
+rank = 34
+repository = "https://github.com/harfbuzz/harfbuzz"
+tag = "15.2.0"
+commit = "ed51d202cfd0c29372d3ee056eb0dc715688a410"
+build_systems = ["cmake", "meson"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["harfbuzz"]
+main_targets = ["harfbuzz::harfbuzz"]
+requires = []
+optional = ["freetype", "glib", "icu", "cairo", "libpng", "zlib", "graphite2", "glfw", "GLEW"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "harfbuzz"
+conan_reference = "harfbuzz"
+notes = "Meson is upstream primary, but CMake builds and installs harfbuzzConfig.cmake and .pc files cleanly with all optional integrations OFF by default."
+
+[[library]]
+name = "stb"
+rank = 35
+repository = "https://github.com/nothings/stb"
+tag = "unverified"
+commit = "21866938dc8288aec83f31bb02e655a0d3847cd7"
+build_systems = []
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "stb"
+conan_reference = "stb"
+notes = "Single-file public-domain C headers (stb_image.h etc.) with no build system and no git tags; tag is unverified and commit is verified master HEAD."
+
+[[library]]
+name = "gmp"
+rank = 36
+repository = "https://gmplib.org/repo/gmp"
+tag = "unverified"
+commit = "unverified"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "gmp"
+conan_reference = "gmp"
+notes = "Upstream uses Mercurial (gmplib.org/repo/gmp) with no official git repo, so tag/commit are unverified; build files verified from official 6.3.0 release tarball (autotools, installs gmp.pc/gmpxx.pc)."
+
+[[library]]
+name = "glfw"
+rank = 37
+repository = "https://github.com/glfw/glfw"
+tag = "3.5.1"
+commit = "d9d6f0f1f967807ffade6598ea9a631ebaf37a56"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["glfw3"]
+main_targets = ["glfw"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads", "OpenGL", "X11", "Wayland", "xkbcommon"]
+header_only = false
+vcpkg_port = "glfw3"
+conan_reference = "glfw"
+notes = "Exports unnamespaced target glfw via glfw3Config.cmake; pass -DGLFW_BUILD_EXAMPLES=OFF -DGLFW_BUILD_TESTS=OFF -DGLFW_BUILD_DOCS=OFF."
+
+[[library]]
+name = "qt"
+rank = 38
+repository = "https://github.com/qt/qtbase"
+tag = "v6.12.1"
+commit = "5af1a37e31a869cd6eb8a73d82e2c71a450e6634"
+build_systems = ["cmake", "configure"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Qt6"]
+main_targets = ["Qt6::Core", "Qt6::Gui", "Qt6::Widgets", "Qt6::Network"]
+requires = []
+optional = ["zlib", "pcre2", "libpng", "libjpeg-turbo", "freetype", "harfbuzz", "fontconfig", "icu", "openssl", "sqlite3", "zstd", "brotli", "glib", "gtk", "libpq", "double-conversion"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library", "vendored"]
+system_requirements = ["Threads", "OpenGL", "X11", "Wayland", "EGL", "GLX", "xkbcommon", "DBus1", "udev"]
+header_only = false
+vcpkg_port = "qtbase"
+conan_reference = "qt"
+notes = "Entry tracks qtbase (core Qt 6 modules); heavy CMake build that installs per-module Qt6*Config.cmake and .pc files and bundles fallbacks for many 3rdparty deps."
+
+[[library]]
+name = "grpc"
+rank = 39
+repository = "https://github.com/grpc/grpc"
+tag = "v1.86.1"
+commit = "a06dd0e97b42bebc077fb49c369bffe8308c578e"
+build_systems = ["cmake", "bazel", "make"]
+cmake = "partial"
+cmake_min_required = "3.22"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["gRPC"]
+main_targets = ["gRPC::grpc++", "gRPC::grpc"]
+requires = ["abseil", "protobuf", "c-ares", "re2", "zlib", "openssl"]
+optional = ["opentelemetry-cpp", "benchmark", "systemd"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "grpc"
+conan_reference = "grpc"
+notes = "Defaults to gRPC_*_PROVIDER=module (requiring git submodules in third_party/); pass -DgRPC_*_PROVIDER=package for each dep to build without submodules."
+
+[[library]]
+name = "imgui"
+rank = 40
+repository = "https://github.com/ocornut/imgui"
+tag = "v1.93.1"
+commit = "1ddd7ee13d12cf2663ca175141e38398fab39711"
+build_systems = []
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["glfw", "sdl3", "freetype"]
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "imgui"
+conan_reference = "imgui"
+notes = "Ships no build system; consumers compile imgui*.cpp plus chosen backends/*.cpp directly into their project."
+
+[[library]]
+name = "onetbb"
+rank = 41
+repository = "https://github.com/uxlfoundation/oneTBB"
+tag = "v2023.2.0"
+commit = "41158a44ab3fb7ac5df7f99ef82626c87607447f"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.5.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["TBB"]
+main_targets = ["TBB::tbb", "TBB::tbbmalloc"]
+requires = []
+optional = ["HWLOC"]
+lookup_mechanisms = ["find_package", "pkg-config"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "tbb"
+conan_reference = "onetbb"
+notes = "Pass -DTBB_TEST=OFF for library-only build; installs TBBConfig.cmake and tbb.pc."
+
+[[library]]
+name = "flatbuffers"
+rank = 42
+repository = "https://github.com/google/flatbuffers"
+tag = "v26.12.11"
+commit = "2dd7856f43061de02fae4f41470149fe108dd1b8"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.8"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["flatbuffers", "FlatBuffers"]
+main_targets = ["flatbuffers::flatbuffers", "flatbuffers::flatbuffers_shared"]
+requires = []
+optional = ["abseil", "protobuf", "grpc"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "flatbuffers"
+conan_reference = "flatbuffers"
+notes = "Runtime headers can be used header-only, while CMake builds libflatbuffers and flatc compiler; pass -DFLATBUFFERS_BUILD_TESTS=OFF."
+
+[[library]]
+name = "openjpeg"
+rank = 43
+repository = "https://github.com/uclouvain/openjpeg"
+tag = "v2.5.4"
+commit = "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.5"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["OpenJPEG"]
+main_targets = ["openjp2"]
+requires = []
+optional = ["zlib", "libpng", "libtiff", "lcms2", "curl"]
+lookup_mechanisms = ["find_package", "find_library", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "openjpeg"
+conan_reference = "openjpeg"
+notes = "Exports unnamespaced target openjp2 via OpenJPEGConfig.cmake; pass -DBUILD_CODEC=OFF for library-only (avoids codec image/lcms2 deps)."
+
+[[library]]
+name = "snappy"
+rank = 44
+repository = "https://github.com/google/snappy"
+tag = "1.3.1"
+commit = "9c28114a38866f6deeaa826db918293bc28ae410"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["Snappy"]
+main_targets = ["Snappy::snappy"]
+requires = []
+optional = ["zlib", "lz4", "lzo2"]
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "snappy"
+conan_reference = "snappy"
+notes = "SNAPPY_BUILD_TESTS and SNAPPY_BUILD_BENCHMARKS default ON and require git submodules; pass both OFF for a clean library-only CMake build."
+
+[[library]]
+name = "cairo"
+rank = 45
+repository = "https://gitlab.freedesktop.org/cairo/cairo"
+tag = "1.18.6"
+commit = "018b3424a10ecd37450360f21454ecf0f3007e17"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["pixman"]
+optional = ["zlib", "libpng", "freetype", "fontconfig", "glib", "lzo2"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["X11"]
+header_only = false
+vcpkg_port = "cairo"
+conan_reference = "cairo"
+notes = "Meson-only build (autotools removed in 1.18); requires pixman-1 and installs cairo*.pc files."
+
+[[library]]
+name = "googletest"
+rank = 46
+repository = "https://github.com/google/googletest"
+tag = "v1.18.0"
+commit = "063de7e9578f82b369302001269680b4b1553359"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["GTest"]
+main_targets = ["GTest::gtest", "GTest::gtest_main", "GTest::gmock", "GTest::gmock_main"]
+requires = []
+optional = ["abseil", "re2"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "gtest"
+conan_reference = "gtest"
+notes = "Installs GTestConfig.cmake and gtest/gmock .pc files; abseil/re2 only used when -DGTEST_HAS_ABSL=ON."
+
+[[library]]
+name = "lcms2"
+rank = 47
+repository = "https://github.com/mm2/Little-CMS"
+tag = "lcms2.20"
+commit = "7717fce0d85447ef3b2df0cca2e99207c15eeecd"
+build_systems = ["cmake", "meson", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["lcms2"]
+main_targets = ["lcms2::lcms2", "lcms2::lcms2_static"]
+requires = []
+optional = ["libjpeg-turbo", "libtiff", "zlib"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "lcms"
+conan_reference = "lcms"
+notes = "lcms2.20 ships first-class CMake build installing lcms2-config.cmake and lcms2.pc; JPEG/TIFF/ZLIB only used for CLI utils."
+
+[[library]]
+name = "libsodium"
+rank = 48
+repository = "https://github.com/jedisct1/libsodium"
+tag = "1.0.22-RELEASE"
+commit = "77e1ce5d6dee871c49ef211222ba18ef0c486bda"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "libsodium"
+conan_reference = "libsodium"
+notes = "Autotools on Unix (plus MSVC solution files under builds/msvc/); installs libsodium.pc; no upstream CMakeLists.txt."
+
+[[library]]
+name = "libevent"
+rank = 49
+repository = "https://github.com/libevent/libevent"
+tag = "release-2.1.13-stable"
+commit = "79ddfb460847999b807cba76d04e73891f29c6ee"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.1"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Libevent"]
+main_targets = ["libevent::core", "libevent::extra", "libevent::pthreads", "libevent::openssl"]
+requires = ["openssl"]
+optional = ["zlib"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "libevent"
+conan_reference = "libevent"
+notes = "OpenSSL is required by default (pass -DEVENT__DISABLE_OPENSSL=ON to disable); pass -DEVENT__DISABLE_TESTS=ON -DEVENT__DISABLE_SAMPLES=ON for library-only."
+
+[[library]]
+name = "mbedtls"
+rank = 50
+repository = "https://github.com/Mbed-TLS/mbedtls"
+tag = "mbedtls-4.3.0"
+commit = "eafb4a72592addfd5ba1326caad2f3e9adef49ad"
+build_systems = ["cmake"]
+cmake = "partial"
+cmake_min_required = "3.5.1"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["MbedTLS"]
+main_targets = ["MbedTLS::mbedtls", "MbedTLS::mbedx509"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "mbedtls"
+conan_reference = "mbedtls"
+notes = "Mbed TLS 4.x requires git submodules (tf-psa-crypto and framework) plus Python 3 for codegen; pass -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF."
+
+[[library]]
+name = "openexr"
+rank = 51
+repository = "https://github.com/AcademySoftwareFoundation/openexr"
+tag = "v3.5.5"
+commit = "486e238dd28ba6fed22528005b05f9f15bef0cc0"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["OpenEXR"]
+main_targets = ["OpenEXR::OpenEXR", "OpenEXR::OpenEXRCore"]
+requires = ["imath"]
+optional = ["libdeflate", "zstd", "onetbb", "openjph"]
+lookup_mechanisms = ["find_package", "FetchContent", "pkg-config", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "openexr"
+conan_reference = "openexr"
+notes = "FetchContents Imath if find_package(Imath) fails; falls back to vendored libdeflate and OpenJPH under external/."
+
+[[library]]
+name = "asio"
+rank = 52
+repository = "https://github.com/chriskohlhoff/asio"
+tag = "asio-1-39-0"
+commit = "190a8d8daf1cc62909b4e0c72ff491ba264ca98e"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["openssl", "boost"]
+lookup_mechanisms = ["find_library"]
+system_requirements = ["Threads"]
+header_only = true
+vcpkg_port = "asio"
+conan_reference = "asio"
+notes = "Standalone header-only C++ networking library under asio/include; upstream ships autotools (asio/configure.ac, installs asio.pc) with no CMakeLists.txt."
+
+[[library]]
+name = "eigen"
+rank = 53
+repository = "https://gitlab.com/libeigen/eigen"
+tag = "5.0.1"
+commit = "bc3b39870ecb690a623a3f49149a358b95c5781d"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.10.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Eigen3"]
+main_targets = ["Eigen3::Eigen"]
+requires = []
+optional = ["fftw3", "HWLOC", "CHOLMOD", "SuperLU", "mpfr", "gmp"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = true
+vcpkg_port = "eigen3"
+conan_reference = "eigen"
+notes = "Header-only linear algebra library (Eigen 5.0.1); pass -DBUILD_TESTING=OFF -DEIGEN_BUILD_DOC=OFF; optional deps are only for tests/unsupported modules."
+
+[[library]]
+name = "libffi"
+rank = 54
+repository = "https://github.com/libffi/libffi"
+tag = "v3.8.3"
+commit = "0051b11c99779f8aa9ea912919c8421dea3e7a24"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "libffi"
+conan_reference = "libffi"
+notes = "Autotools-only build (requires autogen.sh from git); installs libffi.pc."
+
+[[library]]
+name = "opus"
+rank = 55
+repository = "https://github.com/xiph/opus"
+tag = "v1.6.1"
+commit = "22244de5a79bd1d6d623c32e72bf1954b56235be"
+build_systems = ["cmake", "meson", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Opus"]
+main_targets = ["Opus::opus"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "opus"
+conan_reference = "opus"
+notes = "Self-contained CMake build with no external library dependencies; installs OpusConfig.cmake and opus.pc."
+
+[[library]]
+name = "zeromq"
+rank = 56
+repository = "https://github.com/zeromq/libzmq"
+tag = "v4.3.5"
+commit = "622fc6dde99ee172ebaa9c8628d85a7a1995a21d"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.0.2"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["ZeroMQ"]
+main_targets = ["libzmq", "libzmq-static"]
+requires = []
+optional = ["libsodium", "GnuTLS", "NSS3", "openpgm", "norm", "libbsd"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "zeromq"
+conan_reference = "zeromq"
+notes = "Exports unnamespaced targets libzmq/libzmq-static; bundles tweetnacl for CURVE by default unless libsodium is found; pass -DBUILD_TESTS=OFF."
+
+[[library]]
+name = "pugixml"
+rank = 57
+repository = "https://github.com/zeux/pugixml"
+tag = "v1.16"
+commit = "c8033ce9d039e7f9d134877c363397b3cfe20816"
+build_systems = ["cmake", "make"]
+cmake = "yes"
+cmake_min_required = "3.5"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["pugixml"]
+main_targets = ["pugixml::pugixml"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "pugixml"
+conan_reference = "pugixml"
+notes = "Clean zero-dependency CMake build installing pugixml-config.cmake and pugixml.pc."
+
+[[library]]
+name = "pango"
+rank = 58
+repository = "https://gitlab.gnome.org/GNOME/pango"
+tag = "1.58.3"
+commit = "61c582cf16f8fffc94ce213f36e27b46fefed4bb"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["glib", "fribidi", "harfbuzz"]
+optional = ["cairo", "fontconfig", "freetype", "libthai", "xft"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["X11"]
+header_only = false
+vcpkg_port = "pango"
+conan_reference = "pango"
+notes = "Meson-only build; installs pango/pangocairo/pangoft2 .pc files; fontconfig+freetype required on Linux, CoreText on macOS, DirectWrite on Windows."
+
+[[library]]
+name = "pybind11"
+rank = 59
+repository = "https://github.com/pybind/pybind11"
+tag = "v3.1.0"
+commit = "97bf890db679505a14dfe547a5e77bb2bd05dc90"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["pybind11"]
+main_targets = ["pybind11::module", "pybind11::embed", "pybind11::headers"]
+requires = []
+optional = ["Python3"]
+lookup_mechanisms = ["find_package"]
+system_requirements = []
+header_only = true
+vcpkg_port = "pybind11"
+conan_reference = "pybind11"
+notes = "Header-only C++/Python binding library; pass -DPYBIND11_TEST=OFF to install headers and pybind11Config.cmake without needing Python headers at install time."
+
+[[library]]
+name = "glog"
+rank = 60
+repository = "https://github.com/google/glog"
+tag = "v0.7.1"
+commit = "7b134a5c82c0c0b5698bb6bf7a835b230c5638e4"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.22"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["glog"]
+main_targets = ["glog::glog"]
+requires = []
+optional = ["gflags", "googletest", "Unwind"]
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "glog"
+conan_reference = "glog"
+notes = "Installs glog-config.cmake and libglog.pc; pass -DBUILD_TESTING=OFF for library-only build."
+
+[[library]]
+name = "tinyxml2"
+rank = 61
+repository = "https://github.com/leethomason/tinyxml2"
+tag = "11.0.0"
+commit = "9148bdf719e997d1f474be6bcc7943881046dba1"
+build_systems = ["cmake", "meson", "make"]
+cmake = "yes"
+cmake_min_required = "3.15"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["tinyxml2"]
+main_targets = ["tinyxml2::tinyxml2"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "tinyxml2"
+conan_reference = "tinyxml2"
+notes = "Clean single-source-file CMake build installing tinyxml2-config.cmake and tinyxml2.pc; pass -Dtinyxml2_BUILD_TESTING=OFF."
+
+[[library]]
+name = "xxhash"
+rank = 62
+repository = "https://github.com/Cyan4973/xxHash"
+tag = "v0.8.4"
+commit = "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0"
+build_systems = ["cmake", "make"]
+cmake = "partial"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["xxHash"]
+main_targets = ["xxHash::xxhash"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "xxhash"
+conan_reference = "xxhash"
+notes = "CMakeLists.txt is at build/cmake/CMakeLists.txt (not repo root); installs xxHashConfig.cmake and libxxhash.pc; pass -DXXHASH_BUILD_XXHSUM=OFF for library-only."
+
+[[library]]
+name = "hdf5"
+rank = 63
+repository = "https://github.com/HDFGroup/hdf5"
+tag = "hdf5_2.1.0"
+commit = "24176582e5e4093f02399d726d04f25db1772fe3"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.26"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["HDF5", "hdf5"]
+main_targets = ["hdf5::hdf5-static", "hdf5::hdf5-shared", "HDF5::HDF5"]
+requires = []
+optional = ["zlib", "libaec", "MPI"]
+lookup_mechanisms = ["find_package", "FetchContent"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "hdf5"
+conan_reference = "hdf5"
+notes = "HDF5 2.x dropped autotools and requires CMake >= 3.26; pass -DBUILD_TESTING=OFF -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF for library-only."
+
+[[library]]
+name = "yaml-cpp"
+rank = 64
+repository = "https://github.com/jbeder/yaml-cpp"
+tag = "yaml-cpp-0.9.0"
+commit = "56e3bb550c91fd7005566f19c079cb7a503223cf"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.5"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["yaml-cpp"]
+main_targets = ["yaml-cpp::yaml-cpp"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "yaml-cpp"
+conan_reference = "yaml-cpp"
+notes = "Clean CMake build installing yaml-cpp-config.cmake and yaml-cpp.pc; pass -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF."
+
+[[library]]
+name = "giflib"
+rank = 65
+repository = "https://git.code.sf.net/p/giflib/code"
+tag = "6.1.3"
+commit = "edff4aed17f857442ab0cac31566572ba08f93d3"
+build_systems = ["make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = ["GIF"]
+main_targets = ["GIF::GIF"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "giflib"
+conan_reference = "giflib"
+notes = "Plain Makefile only (no CMake, no autotools, no .pc file); CMake ships FindGIF.cmake."
+
+[[library]]
+name = "ncurses"
+rank = 66
+repository = "https://github.com/ThomasDickey/ncurses-snapshots"
+tag = "v6_6"
+commit = "0096bd402c4a9c8f39bd7ed266e1b8920327e4d8"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = ["Curses"]
+main_targets = ["Curses::Curses"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "ncurses"
+conan_reference = "ncurses"
+notes = "Autotools configure + make; installs .pc files when configured with --enable-pc-files; official snapshots repo by maintainer Thomas Dickey."
+
+[[library]]
+name = "cpp-httplib"
+rank = 67
+repository = "https://github.com/yhirose/cpp-httplib"
+tag = "v0.72.0"
+commit = "573302761d94ac186b892938e112fec4e337f6da"
+build_systems = ["cmake", "meson"]
+cmake = "yes"
+cmake_min_required = "3.14.0"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["httplib"]
+main_targets = ["httplib::httplib"]
+requires = []
+optional = ["openssl", "mbedtls", "wolfssl", "zlib", "brotli", "zstd"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["Threads"]
+header_only = true
+vcpkg_port = "cpp-httplib"
+conan_reference = "cpp-httplib"
+notes = "Header-only by default (HTTPLIB_COMPILE=OFF); installs httplibConfig.cmake via CMake (no .pc file in CMake, though Meson generates one)."
+
+[[library]]
+name = "fftw3"
+rank = 68
+repository = "https://github.com/FFTW/fftw3"
+tag = "fftw-3.3.11"
+commit = "d69d34f078baee4fa38a035634017404cce3e09a"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["FFTW3"]
+main_targets = ["FFTW3::fftw3"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package", "find_library"]
+system_requirements = ["Threads", "OpenMP"]
+header_only = false
+vcpkg_port = "fftw3"
+conan_reference = "fftw"
+notes = "CMake build installs FFTW3Config.cmake and fftw3.pc; precision variants (float/long double) require separate builds (-DENABLE_FLOAT=ON); pass -DBUILD_TESTS=OFF."
+
+[[library]]
+name = "gtk"
+rank = 69
+repository = "https://gitlab.gnome.org/GNOME/gtk"
+tag = "4.24.2"
+commit = "2938ffc815387baf7c7894dfe6e345fa35761eaf"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["glib", "pango", "cairo", "fribidi", "harfbuzz", "gdk-pixbuf", "libepoxy", "graphene"]
+optional = ["libpng", "libjpeg-turbo", "libtiff", "gstreamer", "Vulkan", "Cups"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["X11", "Wayland", "OpenGL", "EGL", "xkbcommon"]
+header_only = false
+vcpkg_port = "gtk"
+conan_reference = "gtk"
+notes = "GTK 4 Meson-only build with deep GNOME dependency graph; installs gtk4.pc."
+
+[[library]]
+name = "libogg"
+rank = 70
+repository = "https://github.com/xiph/ogg"
+tag = "v1.3.6"
+commit = "be05b13e98b048f0b5a0f5fa8ce514d56db5f822"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.6"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Ogg"]
+main_targets = ["Ogg::ogg"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "libogg"
+conan_reference = "ogg"
+notes = "Clean zero-dependency CMake build installing OggConfig.cmake and ogg.pc; pass -DBUILD_TESTING=OFF."
+
+[[library]]
+name = "jsoncpp"
+rank = 71
+repository = "https://github.com/open-source-parsers/jsoncpp"
+tag = "1.9.8"
+commit = "8519b8381f3c741ad1421f88237b1deda0b11412"
+build_systems = ["cmake", "meson", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.10.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["jsoncpp"]
+main_targets = ["JsonCpp::JsonCpp"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "jsoncpp"
+conan_reference = "jsoncpp"
+notes = "Sets cmake_minimum_required via JSONCPP_OLDEST_VALIDATED_POLICIES_VERSION (3.10.0); pass -DJSONCPP_WITH_TESTS=OFF -DJSONCPP_WITH_POST_BUILD_UNITTEST=OFF."
+
+[[library]]
+name = "libvorbis"
+rank = 72
+repository = "https://github.com/xiph/vorbis"
+tag = "v1.3.7"
+commit = "0657aee69dec8508a0011f47f3b69d7538e9d262"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "2.8.12"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Vorbis"]
+main_targets = ["Vorbis::vorbis", "Vorbis::vorbisfile", "Vorbis::vorbisenc"]
+requires = ["libogg"]
+optional = []
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "libvorbis"
+conan_reference = "vorbis"
+notes = "Old cmake_minimum_required(2.8.12) needs CMAKE_POLICY_VERSION_MINIMUM on CMake 4+; requires Ogg."
+
+[[library]]
+name = "readline"
+rank = 73
+repository = "https://git.savannah.gnu.org/git/readline.git"
+tag = "readline-8.3"
+commit = "447b8290b3e2e2d117dc8e9cdb83b0dc6448a638"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["ncurses"]
+optional = []
+lookup_mechanisms = ["find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "readline"
+conan_reference = "readline"
+notes = "GNU autotools only (no CMake); installs readline.pc and history.pc; links termcap/ncurses on Unix."
+
+[[library]]
+name = "re2"
+rank = 74
+repository = "https://github.com/google/re2"
+tag = "2026-12-08"
+commit = "bacc11854a14cb9dc628f95a489c611a15268431"
+build_systems = ["cmake", "bazel", "make"]
+cmake = "yes"
+cmake_min_required = "3.22"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["re2"]
+main_targets = ["re2::re2"]
+requires = ["abseil"]
+optional = ["icu", "googletest", "benchmark"]
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "re2"
+conan_reference = "re2"
+notes = "Requires Abseil (find_package(absl REQUIRED)); pass -DRE2_BUILD_TESTING=OFF for library-only; optional ICU via -DRE2_USE_ICU=ON."
+
+[[library]]
+name = "assimp"
+rank = 75
+repository = "https://github.com/assimp/assimp"
+tag = "v6.0.6"
+commit = "a79ff6bbce54d3e01186a918dc6374ed55317426"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.22"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["assimp"]
+main_targets = ["assimp::assimp"]
+requires = []
+optional = ["zlib", "pugixml", "rapidjson", "draco", "utf8cpp", "minizip", "DirectX"]
+lookup_mechanisms = ["find_package", "FetchContent", "pkg-config", "find_library", "ExternalProject", "vendored"]
+system_requirements = []
+header_only = false
+vcpkg_port = "assimp"
+conan_reference = "assimp"
+notes = "Vendors zlib/pugixml/rapidjson/utf8cpp/minizip/draco under contrib/ unless system packages or Hunter are selected; pass -DASSIMP_BUILD_TESTS=OFF."
+
+[[library]]
+name = "glm"
+rank = 76
+repository = "https://github.com/g-truc/glm"
+tag = "1.0.3"
+commit = "8d1fd52e5ab5590e2c81768ace50c72bae28f2ed"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.6"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["glm"]
+main_targets = ["glm::glm", "glm::glm-header-only"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "glm"
+conan_reference = "glm"
+notes = "Header-only by default (optional compiled glm_static/shared via -DGLM_BUILD_LIBRARY=ON); installs glmConfig.cmake, no .pc file."
+
+[[library]]
+name = "lua"
+rank = 77
+repository = "https://github.com/lua/lua"
+tag = "v5.5.1"
+commit = "7579fc9d7ed90240487251dfb69168f8e64e9294"
+build_systems = ["make"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = ["Lua"]
+main_targets = ["Lua::Lua"]
+requires = []
+optional = ["readline"]
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "lua"
+conan_reference = "lua"
+notes = "Upstream git repo has a developer makefile (release tarballs ship portable src/Makefile); no CMakeLists.txt and no upstream .pc file."
+
+[[library]]
+name = "ms-gsl"
+rank = 78
+repository = "https://github.com/microsoft/GSL"
+tag = "v5.0.1"
+commit = "fbd20b8e8c52cba04dbc869cc9068a7800a5665d"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["Microsoft.GSL"]
+main_targets = ["Microsoft.GSL::GSL"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "ms-gsl"
+conan_reference = "ms-gsl"
+notes = "Header-only C++ Guidelines Support Library; installs Microsoft.GSLConfig.cmake (no .pc file); pass -DGSL_TEST=OFF."
+
+[[library]]
+name = "c-ares"
+rank = 79
+repository = "https://github.com/c-ares/c-ares"
+tag = "v1.34.9"
+commit = "bc91829cce983a35ec01f5dbc05465858a3df469"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.5.0"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["c-ares"]
+main_targets = ["c-ares::cares"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "c-ares"
+conan_reference = "c-ares"
+notes = "Clean CMake build installing c-ares-config.cmake and libcares.pc; pass -DCARES_BUILD_TOOLS=OFF -DCARES_BUILD_TESTS=OFF."
+
+[[library]]
+name = "libdeflate"
+rank = 80
+repository = "https://github.com/ebiggers/libdeflate"
+tag = "v1.27"
+commit = "d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["libdeflate"]
+main_targets = ["libdeflate::libdeflate_static", "libdeflate::libdeflate_shared"]
+requires = []
+optional = ["zlib"]
+lookup_mechanisms = ["find_package"]
+system_requirements = []
+header_only = false
+vcpkg_port = "libdeflate"
+conan_reference = "libdeflate"
+notes = "Zero required deps for library; ZLIB is only required when LIBDEFLATE_BUILD_TESTS=ON; pass -DLIBDEFLATE_BUILD_GZIP=OFF for library-only."
+
+[[library]]
+name = "mimalloc"
+rank = 81
+repository = "https://github.com/microsoft/mimalloc"
+tag = "v3.7.2"
+commit = "d152301e379fd5040408a9a1f60b4b0db9811ab4"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["mimalloc"]
+main_targets = ["mimalloc", "mimalloc-static"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_library"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "mimalloc"
+conan_reference = "mimalloc"
+notes = "Exports unnamespaced targets mimalloc/mimalloc-static via mimalloc-config.cmake and installs mimalloc.pc; pass -DMI_BUILD_TESTS=OFF."
+
+[[library]]
+name = "mpfr"
+rank = 82
+repository = "https://gitlab.inria.fr/mpfr/mpfr.git"
+tag = "4.2.2"
+commit = "eaa57b856d814af32f97d5e5eb129fb986235323"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["gmp"]
+optional = []
+lookup_mechanisms = ["find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "mpfr"
+conan_reference = "mpfr"
+notes = "Autotools-only build (requires autogen.sh from git; build files verified from 4.2.2 release tarball); requires GMP and installs mpfr.pc."
+
+[[library]]
+name = "folly"
+rank = 83
+repository = "https://github.com/facebook/folly"
+tag = "v2026.12.14.00"
+commit = "0127718847eda61a25b73dcc8536a3aef26d8002"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["folly"]
+main_targets = ["Folly::folly"]
+requires = ["boost", "fmt", "fast-float", "gflags", "glog", "libevent", "openssl"]
+optional = ["zlib", "bzip2", "xz", "lz4", "zstd", "snappy", "libsodium", "jemalloc", "LibUnwind", "LibUring", "LibAIO"]
+lookup_mechanisms = ["find_package", "FetchContent", "find_library", "ExternalProject"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "folly"
+conan_reference = "folly"
+notes = "v2026 replaced double-conversion with FastFloat; falls back to FetchContent (fb_fetch_from_manifest) and ExternalProject (OpenSSL) for missing deps."
+
+[[library]]
+name = "nghttp2"
+rank = 84
+repository = "https://github.com/nghttp2/nghttp2"
+tag = "v1.71.0"
+commit = "80dcb8140af050fac91a7e6af4fc6dd013404bd1"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["nghttp2"]
+main_targets = ["nghttp2::nghttp2", "nghttp2::nghttp2_static"]
+requires = []
+optional = ["openssl", "zlib", "c-ares", "libevent", "brotli", "WolfSSL", "Jansson", "Jemalloc", "libxml2", "Libngtcp2", "Libnghttp3"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "nghttp2"
+conan_reference = "libnghttp2"
+notes = "Pass -DENABLE_LIB_ONLY=ON for a zero-dependency libnghttp2 build (skips apps, tests, and third-party submodules)."
+
+[[library]]
+name = "libsndfile"
+rank = 85
+repository = "https://github.com/libsndfile/libsndfile"
+tag = "1.2.2"
+commit = "72f6af15e8f85157bd622ed45b979025828b7001"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.1"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["SndFile"]
+main_targets = ["SndFile::sndfile"]
+requires = []
+optional = ["libogg", "libvorbis", "opus", "FLAC", "mp3lame", "mpg123", "speex"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["ALSA"]
+header_only = false
+vcpkg_port = "libsndfile"
+conan_reference = "libsndfile"
+notes = "External codec libs are probed optionally (disable with -DENABLE_EXTERNAL_LIBS=OFF); pass -DBUILD_PROGRAMS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF."
+
+[[library]]
+name = "json-c"
+rank = 86
+repository = "https://github.com/json-c/json-c"
+tag = "json-c-0.19-20260627"
+commit = "aa716cd8d663c976b99b0f30f102ee1d8ef63146"
+build_systems = ["cmake", "meson"]
+cmake = "yes"
+cmake_min_required = "3.9"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["json-c"]
+main_targets = ["json-c::json-c", "json-c::json-c-static"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "json-c"
+conan_reference = "json-c"
+notes = "Clean zero-dependency CMake build installing json-c-config.cmake and json-c.pc; pass -DBUILD_TESTING=OFF -DBUILD_APPS=OFF."
+
+[[library]]
+name = "gflags"
+rank = 87
+repository = "https://github.com/gflags/gflags"
+tag = "v2.3.1"
+commit = "8f30ebfb2b206a8bd3a97ffe3b59009a952343e6"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["gflags"]
+main_targets = ["gflags::gflags"]
+requires = []
+optional = []
+lookup_mechanisms = ["find_package"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "gflags"
+conan_reference = "gflags"
+notes = "Clean CMake build installing gflags-config.cmake and gflags.pc; pass -DBUILD_TESTING=OFF."
+
+[[library]]
+name = "tesseract"
+rank = 88
+repository = "https://github.com/tesseract-ocr/tesseract"
+tag = "5.5.5"
+commit = "4292f6890aa86ef64eba32090358f40f69dd6d28"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.22"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Tesseract"]
+main_targets = ["Tesseract::libtesseract"]
+requires = ["leptonica"]
+optional = ["libtiff", "LibArchive", "curl", "icu", "pango", "cairo", "fontconfig", "googletest"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = ["OpenMP"]
+header_only = false
+vcpkg_port = "tesseract"
+conan_reference = "tesseract"
+notes = "Strictly requires Leptonica >= 1.80; pass -DBUILD_TRAINING_TOOLS=OFF -DBUILD_TESTS=OFF for library-only (avoids ICU/Pango/Cairo training deps)."
+
+[[library]]
+name = "libiconv"
+rank = 89
+repository = "https://git.savannah.gnu.org/git/libiconv.git"
+tag = "v1.19.1"
+commit = "baaba39736e3b498e1597bf0e5e899b1f753fb01"
+build_systems = ["autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = false
+find_package_names = ["Iconv"]
+main_targets = ["Iconv::Iconv"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "libiconv"
+conan_reference = "libiconv"
+notes = "GNU autotools only (git repo requires gnulib submodule + autogen.sh; use release tarball); no upstream .pc file; CMake ships FindIconv.cmake."
+
+[[library]]
+name = "catch2"
+rank = 90
+repository = "https://github.com/catchorg/Catch2"
+tag = "v3.16.1"
+commit = "08092139210881f01a34e60c5f2fd6afa0ea4024"
+build_systems = ["cmake", "meson", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.16"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Catch2"]
+main_targets = ["Catch2::Catch2", "Catch2::Catch2WithMain"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "catch2"
+conan_reference = "catch2"
+notes = "Catch2 v3 is a compiled static library (no longer header-only); installs Catch2Config.cmake and catch2*.pc."
+
+[[library]]
+name = "arrow"
+rank = 91
+repository = "https://github.com/apache/arrow"
+tag = "apache-arrow-26.0.1"
+commit = "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+build_systems = ["cmake"]
+cmake = "partial"
+cmake_min_required = "3.25"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Arrow"]
+main_targets = ["Arrow::arrow_shared", "Arrow::arrow_static"]
+requires = []
+optional = ["boost", "abseil", "protobuf", "grpc", "openssl", "zlib", "zstd", "lz4", "brotli", "snappy", "bzip2", "re2", "rapidjson", "flatbuffers", "glog", "gflags", "c-ares", "googletest", "thrift", "jemalloc", "mimalloc", "xsimd", "AWSSDK"]
+lookup_mechanisms = ["find_package", "FetchContent", "pkg-config", "find_library", "ExternalProject", "vendored"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "arrow"
+conan_reference = "arrow"
+notes = "C++ CMakeLists.txt is under cpp/ (not repo root); ARROW_DEPENDENCY_SOURCE=AUTO downloads missing deps via FetchContent/ExternalProject unless set to SYSTEM."
+
+[[library]]
+name = "simdjson"
+rank = 92
+repository = "https://github.com/simdjson/simdjson"
+tag = "v5.4.1"
+commit = "e1aec421bdbb6c0c177ba2c7c8ebb353faa11f5b"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["simdjson"]
+main_targets = ["simdjson::simdjson", "simdjson::simdjson_static"]
+requires = []
+optional = ["nlohmann-json", "boost", "benchmark"]
+lookup_mechanisms = ["find_package", "CPM"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "simdjson"
+conan_reference = "simdjson"
+notes = "Clean CMake build installing simdjson-config.cmake and simdjson.pc; uses CPM.cmake only when benchmarks/developer tools are enabled."
+
+[[library]]
+name = "gdk-pixbuf"
+rank = 93
+repository = "https://gitlab.gnome.org/GNOME/gdk-pixbuf"
+tag = "2.44.8"
+commit = "0bd66153abb6bd548febb82337db79cbefe694b0"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = ["glib"]
+optional = ["libpng", "libjpeg-turbo", "libtiff", "glycin"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = []
+header_only = false
+vcpkg_port = "gdk-pixbuf"
+conan_reference = "gdk-pixbuf"
+notes = "Meson-only build; requires glib-2.0 and installs gdk-pixbuf-2.0.pc; pinned to 2.44.8 stable series (2.90.x is unstable pre-3.0)."
+
+[[library]]
+name = "imath"
+rank = 94
+repository = "https://github.com/AcademySoftwareFoundation/Imath"
+tag = "v3.2.3"
+commit = "5f27ba266d3ea1565e912570c30b5eafc89959f1"
+build_systems = ["cmake"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Imath"]
+main_targets = ["Imath::Imath"]
+requires = []
+optional = ["pybind11", "Python3"]
+lookup_mechanisms = ["find_package"]
+system_requirements = []
+header_only = false
+vcpkg_port = "imath"
+conan_reference = "imath"
+notes = "Clean CMake build installing ImathConfig.cmake and Imath.pc; included for requires closure of openexr; pass -DBUILD_TESTING=OFF."
+
+[[library]]
+name = "fribidi"
+rank = 95
+repository = "https://github.com/fribidi/fribidi"
+tag = "v1.0.18"
+commit = "15393e4937aa95bcf865d92143735746aeb654fa"
+build_systems = ["meson", "autotools"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = false
+vcpkg_port = "fribidi"
+conan_reference = "fribidi"
+notes = "Meson/autotools build (no CMake); installs fribidi.pc; included for requires closure of pango and gtk."
+
+[[library]]
+name = "fast-float"
+rank = 96
+repository = "https://github.com/fastfloat/fast_float"
+tag = "v9.0.1"
+commit = "dd25733fc73159330a883da357632ca517e17703"
+build_systems = ["cmake", "bazel"]
+cmake = "yes"
+cmake_min_required = "3.14"
+installs_config_package = true
+installs_pkgconfig = false
+find_package_names = ["FastFloat"]
+main_targets = ["FastFloat::fast_float"]
+requires = []
+optional = []
+lookup_mechanisms = []
+system_requirements = []
+header_only = true
+vcpkg_port = "fast-float"
+conan_reference = "fast_float"
+notes = "Header-only float-parsing library installing FastFloatConfig.cmake (no .pc file); included for requires closure of folly."
+
+[[library]]
+name = "libepoxy"
+rank = 97
+repository = "https://github.com/anholt/libepoxy"
+tag = "1.5.10"
+commit = "c84bc9459357a40e46e2fec0408d04fbdde2c973"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = []
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["OpenGL", "EGL", "X11"]
+header_only = false
+vcpkg_port = "libepoxy"
+conan_reference = "libepoxy"
+notes = "Meson-only OpenGL function pointer dispatch library installing epoxy.pc; included for requires closure of gtk."
+
+[[library]]
+name = "pixman"
+rank = 98
+repository = "https://gitlab.freedesktop.org/pixman/pixman"
+tag = "pixman-0.46.4"
+commit = "9cc163c9da0fb4da430641715313d95a6ec466d9"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["libpng", "glib", "gtk"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["Threads", "OpenMP"]
+header_only = false
+vcpkg_port = "pixman"
+conan_reference = "pixman"
+notes = "Meson-only low-level pixel manipulation library installing pixman-1.pc; included for requires closure of cairo."
+
+[[library]]
+name = "leptonica"
+rank = 99
+repository = "https://github.com/DanBloomberg/leptonica"
+tag = "1.87.0"
+commit = "13275a278eb55b5746e33f95fbf5a2c8f604b3ab"
+build_systems = ["cmake", "autotools"]
+cmake = "yes"
+cmake_min_required = "3.10"
+installs_config_package = true
+installs_pkgconfig = true
+find_package_names = ["Leptonica"]
+main_targets = ["leptonica"]
+requires = []
+optional = ["zlib", "libpng", "libjpeg-turbo", "libtiff", "libwebp", "giflib", "openjpeg"]
+lookup_mechanisms = ["find_package", "pkg-config", "find_library"]
+system_requirements = []
+header_only = false
+vcpkg_port = "leptonica"
+conan_reference = "leptonica"
+notes = "Exports unnamespaced target leptonica via LeptonicaConfig.cmake and installs lept.pc; included for requires closure of tesseract."
+
+[[library]]
+name = "graphene"
+rank = 100
+repository = "https://github.com/ebassi/graphene"
+tag = "1.10.8"
+commit = "4e2578450809c2099400cf85caf18eafcd7100aa"
+build_systems = ["meson"]
+cmake = "no"
+installs_config_package = false
+installs_pkgconfig = true
+find_package_names = []
+main_targets = []
+requires = []
+optional = ["glib"]
+lookup_mechanisms = ["pkg-config"]
+system_requirements = ["Threads"]
+header_only = false
+vcpkg_port = "graphene"
+conan_reference = "graphene"
+notes = "Meson-only 2D/3D graphics math library installing graphene-1.0.pc (and graphene-gobject-1.0.pc when glib is found); included for requires closure of gtk."
