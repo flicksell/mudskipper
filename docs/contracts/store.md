@@ -1,91 +1,175 @@
 # Store: the per-user folder
 
-Status: the `tools/` part is frozen for M0. The rest is a draft, frozen at the start of M1.
+Status: Frozen for M1 (macOS and Linux). The Windows parts are noted here and settled in M2.
 
 ## Location
 
-`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set.
+`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set. Below it is called `<home>`.
 
 ## Layout
 
 ```
 <home>/
-  tools/<tool>-<version>/     managed CMake and Ninja (M0)
-  src/<name>-<source id>/     unpacked dependency sources. Never modified after unpacking
-  build/<name>-<key>/         scratch build folders. Safe to delete at any time
-  store/<name>-<key>/         install prefixes, one per built dependency
-  locks/<key>.lock            one lock file per store entry
-  registry/                   local clone of the recipe registry (M3)
+  tools/<tool>-<version>/       managed CMake and Ninja (M0)
+  src/<name>-<source id>/       unpacked dependency sources. Never changed after unpacking
+  build/<name>-<key16>/         scratch build folder of one entry
+  build/<name>-<key16>.hook/    what the hook reads and writes for that build
+  build/<name>-<key16>.log      everything CMake and the build printed for it
+  store/<name>-<key16>/         install prefixes, one per built dependency: the entries
+  locks/                        lock files
+  resolved/                     recorded resolutions (interception.md)
+  toolchain/<profile key16>.cmake   toolchain files for dependency builds
+  hook/mud-hook-<id>.cmake      the hook, written from the binary
+  pkgconfig/                    the empty and the system .pc folders (interception.md)
 ```
 
-- `<source id>` and `<key>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
-- The version is not part of a folder name. It is recorded in the entry's metadata.
+- `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
+- `<name>` is the `mud` package name. A version is never part of a folder name.
+- Everything under `build/` is safe to delete at any time. Deleting `src/` or `resolved/` costs a fetch or a configure later and changes no result. Deleting an entry under `store/` makes the next build that needs it build it again.
+- `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
 
 ## Sources
 
-| Source in the manifest | Pinned in the lockfile by | Fetched with |
+| Source | Pinned by | Fetched with |
 |---|---|---|
-| `git` on GitHub or GitLab | Full commit SHA | The host's archive for that commit, via `curl` and `tar` |
-| `git` anywhere else, or a repository with submodules | Full commit SHA | `git`, with end-of-line conversion off |
-| `url` | SHA-256 of the archive, given in the manifest | `curl` and `tar` |
-| `path` | Not pinned | Used in place, never copied |
+| `git` | The full 40-character commit SHA | `git` |
+| `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
 
-- A `tag` or `branch` is resolved to a commit once, when the lockfile entry is created, and again only on `mud update`.
-- On Windows, where `git` is not part of the system, `mud` downloads MinGit into `tools/` the first time `git` is needed.
-- **Known gap:** an archive fetched by commit is trusted to contain that commit; its contents are not verified separately. Verifying by recomputing git's own tree hash is later hardening.
+Pinning turns what a manifest or an index entry asks for into exact content:
+
+- A `tag` or `branch`, or no ref at all (the remote's default branch), is resolved to a commit with `git ls-remote`. An annotated tag resolves to the commit it points at.
+- A `rev` is the commit and must be the full 40 characters.
+- This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)).
+
+The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it.
+
+Fetching a pinned source into `src/<name>-<source id>/`:
+
+1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
+2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Submodules are not fetched. The `.git` folder is removed.
+   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it. When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
+3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
+
+Rules that follow:
+
+- **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
+- **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
+- **Submodules are not supported in milestone 1.** A library that needs them is added by a release archive (`url`) that already contains them. When a configure or build of a package fails and its source has a `.gitmodules` file, the error's help says so.
+- Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
+- `file://` URLs work for both kinds. The tests use them.
+- Windows (M2): `git` is not part of the system there. The plan of record is to download MinGit into `tools/`, or to fetch a commit's archive from the host; M2 chooses. Nothing in this contract depends on how the bytes arrive.
+
+## Locks
+
+All locks are exclusive file locks held by the process (`util/filelock.hpp`): the operating system releases them when the process ends, however it ends. Lock files are never deleted.
+
+| Lock | Held |
+|---|---|
+| `<project>/.mud/lock` | For the whole of `build`, `test`, `clean`, `add`, `remove` and `update`, and for the build half of `run` (released before the program starts) |
+| `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
+| `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
+
+- A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
+- A process holds at most one entry lock at a time: it releases `D`'s lock before it builds a dependency of `D`. Two processes therefore cannot wait for each other.
+- Two processes that need the same entry build it once. The second waits, finds the entry and uses it.
 
 ## Build key
 
-The key identifies one build of one dependency. It is the SHA-256 of this object, serialised as JSON with sorted keys and no whitespace:
+The key identifies one build of one package. It is the SHA-256 of this object, serialised as JSON with sorted keys and no whitespace:
 
 ```json
 {
   "mud_abi": 1,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
-  "recipe": "<sha256 of the recipe file, or empty>",
-  "options": { "PNG_TESTS": "OFF" },
-  "features": [],
+  "subdir": "",
+  "options": { "BUILD_SHARED_LIBS": "OFF", "BUILD_TESTING": "OFF", "PNG_SHARED": "OFF" },
+  "find": ["PNG"],
+  "module_only": [],
+  "find_variables": {},
+  "vendor": {},
   "profile": "<profile key>",
   "deps": { "zlib": "<zlib's build key>" }
 }
 ```
 
-- `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built, which invalidates every entry.
-- `profile` is the profile key from [toolchain.md](toolchain.md), computed with the dependency's build type and standard.
-- `deps` holds every dependency that was visible to this build, required or optional.
+- `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built. That invalidates every entry.
+- `source` is the source identity. `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
+- `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
+- `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
+- `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
+- `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
+- The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
 
-Two projects that need the same build share one entry. A different option, compiler, CMake version or dependency build gives a different entry.
+Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
+
+**Known gaps.** The key does not cover the tools a build ran (`perl`, `awk`; they are recorded in the metadata), or, on Linux, the C library and the development packages under `/usr`. An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to add those first.
 
 ## Building an entry
 
-1. Take the entry's lock (`locks/<key>.lock`). If the entry exists once the lock is held, use it and stop.
-2. Configure in `build/<name>-<key>/` with the install prefix set to the final path `store/<name>-<key>/`.
-3. Build.
-4. Install into `store/<name>-<key>.tmp-<pid>/` with `cmake --install --prefix`.
-5. Write `.mud-meta.json` into it.
-6. Rename it to `store/<name>-<key>/`. On Windows the rename is retried briefly, because virus scanners hold files open.
-7. Release the lock. Delete the scratch build folder when the build succeeded.
+For package `D` with key `K`, the key of its current dependency set. Steps 1 to 3 are one pass of the discovery loop ([interception.md](interception.md)); a package with a valid recorded resolution and an existing entry never gets here.
 
-Configuring for the final path while installing into a temporary one matters: files that record their own location at configure time, such as `.pc` files, then point at the final path.
+1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
+2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`.
+3. If the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
+4. Cache check.
+5. Build (`cmake --build`).
+6. Header check.
+7. Install into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>` and `cmake --install <build folder>`, with no `--prefix`. The files land in `<staging folder>/<absolute final path>`, and every install script sees the final prefix.
+8. Move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. It is an error when nothing was installed (the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (the message names it).
+9. Installed-files check, target discovery, shared-library check ([interception.md](interception.md)).
+10. Write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
+11. Release the lock. Delete the build folder, the hook folder and the log.
 
-A folder ending in `.tmp-<pid>` whose process is gone is left over from a crash and is deleted when next seen.
+When any step fails: the entry folder, if step 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released; the error names the log file.
+
+Why it is done this way:
+
+- **Configured for the final path.** Files that record their own location at configure time, such as most `.pc` files, point at the final path.
+- **`DESTDIR`, not `--prefix`.** Files written by install scripts record the prefix the script sees. Catch2 writes its `.pc` files that way; installed with `--prefix <temporary>` they named a folder that no longer existed. `DESTDIR` also keeps an install rule with an absolute destination from writing to the machine.
+- **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
+- A staging folder whose process is gone is left over from a crash and is deleted when next seen.
+
+*To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows (M2): `DESTDIR` cannot be combined with a drive letter. The fallback is `--prefix <temporary>` followed by replacing the temporary path with the final one in installed text files; it has not been run.
+
+### Output
+
+CMake's and the build tool's output for a dependency goes to `build/<name>-<key16>.log`. It is shown on the terminal only with `-v`, or, for the step that failed, when a step fails ([cli.md](cli.md)).
 
 ## Entry metadata: `.mud-meta.json`
 
 ```json
 {
   "name": "libpng",
-  "version": "1.6.50",
+  "version": "1.6.59",
   "key": "<full build key>",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
+  "deps": { "zlib": "<full build key>" },
   "packages": [
-    { "find": "PNG", "config": "lib/cmake/PNG", "targets": ["PNG::PNG", "PNG::png_static"] }
+    {
+      "find": "PNG",
+      "mode": "config",
+      "config_dir": "lib/cmake/PNG",
+      "targets": [
+        { "name": "PNG::PNG", "type": "STATIC_LIBRARY" },
+        { "name": "PNG::png_static", "type": "STATIC_LIBRARY" }
+      ]
+    }
   ],
+  "broken_configs": [],
   "default_targets": ["PNG::PNG"],
-  "deps": { "zlib": "<key>" },
-  "optional_not_found": ["DOXYGEN"]
+  "optional_not_found": ["BZip2"],
+  "vendored": [],
+  "tools_used": [{ "entry": "AWK", "path": "/usr/bin/awk" }],
+  "system_paths": [],
+  "pkgconfig_dirs": ["lib/pkgconfig"]
 }
 ```
 
-Exported targets live here and not in the lockfile, because they vary by platform and options while the lockfile must be identical on every machine.
+- `version` is the index's version, or empty.
+- `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`.
+- `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
+- `source` names the source folder: `src/<name>-<source id>/`. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
+- All paths inside the prefix are relative, with `/`. The entry itself cannot be moved: its own files hold its absolute path.
+
+Exported targets live here and not in the lockfile, because they vary by platform and options while the lockfile must be identical on every machine. The same holds for what a package was built against.

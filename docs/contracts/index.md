@@ -1,0 +1,158 @@
+# The built-in library index
+
+Status: Frozen for M1.
+
+A small table of libraries inside the `mud` binary. It does three things:
+
+1. **Maps a lookup to a package.** When some library calls `find_package(ZLIB)` or fetches `https://github.com/madler/zlib`, the index says that this is the package `zlib`, where its source is and which commit to build.
+2. **Makes `mud add zlib` work by name.**
+3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
+
+It is deliberately small. One version per library. No version ranges, no features, no remote registry, no build instructions for libraries without a CMake build: those are milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, so the format can change then without breaking a project.
+
+## Where it lives
+
+One TOML file per library in the `registry/` folder of this repository: `registry/<name>.toml`. The bootstrap build embeds every file of that folder into the binary ([README.md](README.md), "Code rules"). At run time the index is those embedded files.
+
+`MUD_REGISTRY`, when set, names a folder whose `*.toml` files are the index **instead of** the built-in ones. It is for tests and for trying out an entry without rebuilding `mud`.
+
+A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests.
+
+## File format
+
+```toml
+name = "libpng"                 # required. Equals the file name. ^[a-z0-9][a-z0-9_.+-]*$
+version = "1.6.59"              # required. One to four numbers separated by dots
+
+git = "https://github.com/pnggroup/libpng"            # the source: git with rev ...
+tag = "v1.6.59"                                       # optional with git: the tag `rev` belongs to
+rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"      # required with git: the full commit
+# url = "https://example.org/libpng-1.6.59.tar.xz"    # ... or an archive with its hash
+# sha256 = "<64 hexadecimal characters>"
+
+repositories = [                # optional. Other URLs that mean this library
+  "https://github.com/glennrp/libpng",
+  "https://git.code.sf.net/p/libpng/code",
+]
+
+# Settings. All optional. The same keys, with the same meaning, as in a manifest entry.
+find = ["PNG"]
+module-only = []
+options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
+targets = []
+subdir = ""
+aliases = { png = "PNG::PNG" }
+find-variables = {}
+vendor = {}
+```
+
+### Identity and source
+
+| Key | Rule |
+|---|---|
+| `name` | The package name. Must equal the file name without `.toml` |
+| `version` | The upstream version as numbers: `1.6.59`, `20260817.0`, `2026.12.8` for a date tag. Compared number by number; a missing number counts as 0 |
+| `git`, `rev`, `tag` | A git source. `rev` is required and is the full 40-character commit, so the index never needs the network to pin anything. `tag` is for the reader and for the lockfile's source string |
+| `url`, `sha256` | An archive source. Used where a git checkout cannot be built, for example because the library needs submodules (Boost's CMake archive) |
+| `repositories` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
+
+Exactly one of `git` and `url` is given.
+
+### Settings
+
+Each one exists because the spike met a library that does not work without it. The right-hand column names one.
+
+| Key | Type | Meaning | Needed by |
+|---|---|---|---|
+| `find` | array of strings | CMake package names that mean this library, besides its own name | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
+| `module-only` | array of strings | Those of its names that are answered by CMake's own Find module and never by the library's config file. Each must be the library's name or in `find` | `ZLIB`: zlib built static-only installs a config file that stops with an error |
+| `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
+| `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
+| `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root | expat (`expat`), lz4 (`build/cmake`) |
+| `aliases` | table: string values | Further target names for a project that takes the library through `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"` |
+| `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
+| `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
+
+`cpp` is not an index key. It belongs to a manifest entry.
+
+What each setting does during a build is specified in [interception.md](interception.md).
+
+### Rules
+
+- An unknown key, a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
+- No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
+- No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`.
+
+## How a manifest entry and an index entry combine
+
+For a package name `N`, with the root manifest's entry `M` (if it names `N`) and the index's entry `I` (if it has `N`):
+
+| | |
+|---|---|
+| **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
+| **Version** | `I`'s, when the source is `I`'s. Otherwise none |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s. An empty array or string in `M` sets nothing |
+
+So:
+
+- `zlib = "1.3"` takes everything from the index.
+- `curl = { options = { CURL_ENABLE_SSL = true } }` takes the index's source and changes one option, keeping the others.
+- `zlib = { git = "https://github.com/me/zlib", branch = "fix" }` builds the user's fork with the index's settings and still answers `find_package(ZLIB)`.
+- A package that only the discovery loop reaches, and the manifest does not name, is the index's entry unchanged.
+
+## Name map
+
+Two tables, built once per run from the index and the root manifest (both dependency tables).
+
+**CMake package name → package.** For every package of the index, and then for every dependency of the root manifest: its own name and each name in its effective `find` list, lower-cased, map to it. Lookups ignore case: `find_package(fmt)`, `find_package(Fmt)` and `find_package(FMT)` all map to `fmt`.
+
+**URL → package.** For every package of the index: the normalised `git` or `url`, and each of `repositories`. For every dependency of the root manifest that gives its own source: that URL, normalised.
+
+Where the manifest and the index disagree, **the manifest's dependency gets the name or the URL**. A user who writes `myz = { git = "...", find = ["ZLIB"] }` has said what `ZLIB` means in this project.
+
+Errors (exit 2), found before anything is fetched:
+
+- two dependencies of the root manifest claim the same CMake package name;
+- a dependency of the root manifest gives a URL that belongs to an index package of a **different name**. The help names that package. One library must not be in the graph under two names.
+
+A lookup that maps to nothing is handled by the discovery loop ([interception.md](interception.md)).
+
+### URL normalisation
+
+A URL is compared by this key, computed in order:
+
+1. Lower-case everything.
+2. A `file:` URL: remove `file://`, a trailing `/` and a trailing `.git`; the key is `file:` followed by the whole path. Stop.
+3. Remove the scheme (`https://`, `git://`, `ssh://`, `git+https://`).
+4. Remove user information: everything up to an `@` that comes before the first `/`.
+5. Remove a port: `:` followed by digits, before the first `/`.
+6. Turn `host:path` into `host/path`: a `:` before the first `/` becomes `/`.
+7. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
+8. Remove a trailing `.git`.
+
+| URL | Key |
+|---|---|
+| `https://github.com/fmtlib/fmt` | `github.com/fmtlib/fmt` |
+| `https://github.com/fmtlib/fmt.git` | `github.com/fmtlib/fmt` |
+| `HTTPS://GitHub.com/FmtLib/FMT` | `github.com/fmtlib/fmt` |
+| `git@github.com:fmtlib/fmt.git` | `github.com/fmtlib/fmt` |
+| `ssh://git@github.com/fmtlib/fmt` | `github.com/fmtlib/fmt` |
+| `https://github.com/fmtlib/fmt/archive/refs/tags/12.2.1.tar.gz` | `github.com/fmtlib/fmt` |
+| `https://github.com/fmtlib/fmt/releases/download/12.2.1/fmt-12.2.1.zip` | `github.com/fmtlib/fmt` |
+| `https://git.example.com:8443/team/lib.git` | `git.example.com/team/lib` |
+| `https://gitlab.xiph.org/xiph/ogg.git` | `gitlab.xiph.org/xiph/ogg` |
+| `https://zlib.net/zlib-1.3.2.tar.gz` | `zlib.net/zlib-1.3.2.tar.gz` |
+| `file:///tmp/Libs/Alpha.git/` | `file:/tmp/libs/alpha` |
+
+The rule is implemented twice, in C++ (`normalize_url`) and in the hook, and both are tested against this table.
+
+In the spike this one rule mapped 30 of 31 `FetchContent` declarations across git URLs, archive URLs and release downloads; the miss was a different host, which `repositories` now covers.
+
+**Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its file name in the key, so it matches only the exact URL listed.
+
+## What milestone 1 ships
+
+- An entry for every library in ranks 1 to 50 of `corpus/libraries.toml` that has a CMake build, and for every library the spike ran.
+- Source, tag and commit come from `corpus/libraries.toml`; `find` and `repositories` from `corpus/name-map.toml`; settings from the spike's `libs.py`. A package is named as the corpus names it.
+- An entry is accepted when the corpus runner ([testing.md](testing.md)) builds and links it on macOS and on Linux.
+- A library with no CMake build (OpenSSL, sqlite3, ffmpeg and 11 more of the top 50) has no entry. A required lookup of it is "maps to nothing", and the way round it in milestone 1 is an option of the library that asks for it.
