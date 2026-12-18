@@ -1,9 +1,13 @@
 """Shared helpers for end-to-end tests. See docs/contracts/testing.md."""
 
 import functools
+import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +27,37 @@ class Completed:
 
     def __repr__(self):
         return f"exit {self.code}\n--- stdout\n{self.out}\n--- stderr\n{self.err}"
+
+
+class Entry:
+    """One store entry: its folder and its parsed .mud-meta.json."""
+
+    def __init__(self, path, meta):
+        self.path = path
+        self.meta = meta
+
+    def __repr__(self):
+        return f"Entry({self.path.name})"
+
+
+def _toml_key(key):
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
+
+
+def _toml_value(value):
+    """A string, boolean, integer, list or dictionary as TOML; a dictionary as an inline table."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        items = [f"{_toml_key(key)} = {_toml_value(item)}" for key, item in value.items()]
+        return "{ " + ", ".join(items) + " }" if items else "{}"
+    raise TypeError(f"no TOML form for {value!r}")
 
 
 def network(test):
@@ -45,6 +80,7 @@ class MudTestCase(unittest.TestCase):
         self.tmp = Path(self._tmp.name).resolve()
         self.home = self.tmp / "mud-home"
         self.home.mkdir()
+        self._registry = None
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -59,6 +95,10 @@ class MudTestCase(unittest.TestCase):
         env = dict(os.environ)
         env["MUD_HOME"] = str(self.home)
         env["NO_COLOR"] = "1"
+        # The index is the built-in one unless the test wrote its own with registry().
+        env.pop("MUD_REGISTRY", None)
+        if self._registry:
+            env["MUD_REGISTRY"] = str(self._registry)
         # Use the machine's own tools when present so that tests download nothing.
         for variable, tool in (("MUD_CMAKE", "cmake"), ("MUD_NINJA", "ninja")):
             if variable not in env:
@@ -79,6 +119,102 @@ class MudTestCase(unittest.TestCase):
             timeout=600,
         )
         return Completed(result.returncode, result.stdout, result.stderr)
+
+    # Fixture libraries: docs/contracts/testing.md, "Testing dependencies without the network".
+
+    def _copy_lib(self, lib, target):
+        """Copies tests/fixtures/libs/<lib> to target. In its text files, @LIBS@ becomes the
+        file:// URL of <tmp>/libs, where lib_repo puts the repositories."""
+        shutil.copytree(FIXTURES / "libs" / lib, target)
+        libs_url = (self.tmp / "libs").as_uri().encode()
+        for path in target.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                content = path.read_bytes()
+                if b"@LIBS@" in content and b"\0" not in content:
+                    path.write_bytes(content.replace(b"@LIBS@", libs_url))
+
+    def _git(self, cwd, *args):
+        """Runs git in cwd, untouched by the settings and the repository of whoever runs the
+        tests. Returns its stdout without the final newline."""
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        env.update(
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_NAME="mud tests",
+            GIT_AUTHOR_EMAIL="tests@mud.invalid",
+            GIT_COMMITTER_NAME="mud tests",
+            GIT_COMMITTER_EMAIL="tests@mud.invalid",
+        )
+        result = subprocess.run(
+            ["git", *map(str, args)], cwd=str(cwd), env=env, capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            raise AssertionError(f"git {' '.join(map(str, args))} failed:\n{result.stderr}")
+        return result.stdout.rstrip("\n")
+
+    def lib_repo(self, lib, tag="v1", branch="main"):
+        """Makes the fixture library tests/fixtures/libs/<lib> a git repository in
+        <tmp>/libs/<lib>, with one commit that `branch` and the tag `tag` point at.
+        Returns its file:// URL and the commit."""
+        repo = self.tmp / "libs" / lib
+        self._copy_lib(lib, repo)
+        self._git(repo, "init", "--quiet")
+        self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        # Any commit can be fetched by its hash, as from the hosts of real libraries.
+        self._git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", f"{lib} {tag}")
+        self._git(repo, "tag", tag)
+        return repo.as_uri(), self._git(repo, "rev-parse", "HEAD")
+
+    def lib_commit(self, lib, files):
+        """Adds a commit to the repository lib_repo made, after writing the files of a
+        {relpath: content} mapping into it. The branch moves; the tag stays. Returns the new
+        commit."""
+        repo = self.make_project(Path("libs") / lib, files)
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--allow-empty", "--message", f"{lib} changed")
+        return self._git(repo, "rev-parse", "HEAD")
+
+    def lib_archive(self, lib):
+        """Packs the fixture library into <tmp>/archives/<lib>.tar.gz, as one top-level folder
+        named <lib>. Returns the archive's file:// URL and its SHA-256."""
+        staged = self.tmp / "archives" / lib
+        self._copy_lib(lib, staged)
+        archive = self.tmp / "archives" / f"{lib}.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(staged, arcname=lib)
+        shutil.rmtree(staged)
+        return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
+
+    def registry(self, entries):
+        """Makes <tmp>/registry the index of this test: self.env() sets MUD_REGISTRY to it.
+        `entries` maps each package name to the keys of its index file (docs/contracts/index.md)
+        as a dictionary; `name` is filled in. A later call replaces the whole index.
+        Returns the folder."""
+        folder = self.tmp / "registry"
+        if folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir()
+        for name, entry in entries.items():
+            lines = [
+                f"{_toml_key(key)} = {_toml_value(value)}\n"
+                for key, value in {"name": name, **entry}.items()
+            ]
+            (folder / f"{name}.toml").write_text("".join(lines), encoding="utf-8")
+        self._registry = folder
+        return folder
+
+    def entries(self, name):
+        """The store entries of package `name` in this test's MUD_HOME, sorted by folder name:
+        each an Entry with `path` and `meta`, the parsed .mud-meta.json. A folder without that
+        file is not an entry (docs/contracts/store.md)."""
+        found = []
+        for folder in sorted((self.home / "store").glob("*")):
+            meta = folder / ".mud-meta.json"
+            if re.fullmatch(re.escape(name) + "-[0-9a-f]{16}", folder.name) and meta.is_file():
+                found.append(Entry(folder, json.loads(meta.read_text(encoding="utf-8"))))
+        return found
 
     def assertOk(self, completed):
         self.assertEqual(completed.code, 0, msg=repr(completed))
