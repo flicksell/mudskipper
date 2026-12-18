@@ -244,9 +244,29 @@ inline std::filesystem::path self_path() {
 // arguments are named in a file beside it, with .child for extension, one to a line.
 inline std::filesystem::path stand_in(const std::filesystem::path& file, const std::string& name,
                                       const std::vector<std::string>& args = {}) {
+  // One copy of this binary in the temporary folder, and a hard link to it for each stand-in:
+  // the tests make many, and the build folder may be on another drive.
+  struct Master {
+    std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                 ("mud-test-stand-in-" + std::to_string(process_id()) + ".exe");
+    Master() {
+      std::filesystem::copy_file(self_path(), path,
+                                 std::filesystem::copy_options::overwrite_existing);
+    }
+    ~Master() {
+      std::error_code ignored;
+      std::filesystem::remove(path, ignored);
+    }
+  };
+  static const Master master;
   std::filesystem::create_directories(file.parent_path());
-  std::filesystem::copy_file(self_path(), file,
-                             std::filesystem::copy_options::overwrite_existing);
+  std::error_code linked;
+  std::filesystem::remove(file, linked);
+  std::filesystem::create_hard_link(master.path, file, linked);
+  if (linked) {
+    std::filesystem::copy_file(self_path(), file,
+                               std::filesystem::copy_options::overwrite_existing);
+  }
   std::string lines = name + "\n";
   for (const std::string& arg : args) {
     lines += arg + "\n";

@@ -21,6 +21,7 @@ namespace {
 
 // Each argument is one action, done in order:
 //   out=TEXT, err=TEXT    write TEXT to stdout or stderr
+//   line=TEXT             write TEXT and a newline to stdout
 //   outn=N:C, errn=N:C    write N copies of the character C
 //   stdin                 copy stdin to stdout
 //   env                   print the environment, a NAME=VALUE line each
@@ -34,6 +35,8 @@ TEST_CHILD(run_actions) {
     const std::string value = equals == std::string::npos ? "" : action.substr(equals + 1);
     if (verb == "out" || verb == "err") {
       std::fwrite(value.data(), 1, value.size(), verb == "out" ? stdout : stderr);
+    } else if (verb == "line") { // as out, with a newline: a stand-in's actions are one a line
+      std::printf("%s\n", value.c_str());
     } else if (verb == "outn" || verb == "errn") {
       const std::string text(std::stoul(value), value.back());
       std::fwrite(text.data(), 1, text.size(), verb == "outn" ? stdout : stderr);
