@@ -51,7 +51,7 @@ Nothing includes `cli`. `gen` may use the types in `toolchain/toolchain.hpp` but
 
 ## Code rules
 
-- C++23. The only C++23 library feature relied on is `std::expected`. Must build with GCC 13, Clang 17, Apple Clang 16 and MSVC 19.38 or newer.
+- C++23. The only C++23 library feature relied on is `std::expected`. Must build with GCC 13, Apple Clang 16 and MSVC 19.38 or newer, and with Clang 19 or newer on Linux (earlier Clang cannot use `std::expected` from libstdc++; Clang 17 works with libc++).
 - Functions that can fail return `mud::Result<T>` (`util/result.hpp`). No exceptions cross a module boundary; a module that uses a throwing library catches at its edge.
 - No global mutable state. Paths are `std::filesystem::path`. Every child process goes through `util/process.hpp`.
 - An `Error` carries a one-line `message` and an optional `help` line saying what the user should do. Modules write the text; only `cli` prints it.
