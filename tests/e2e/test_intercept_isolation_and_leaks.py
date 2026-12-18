@@ -1,0 +1,286 @@
+"""End-to-end interception tests: build environment isolation, decoys, and leak checks."""
+
+import subprocess
+import unittest
+
+from mudtest import FIXTURES, MudTestCase
+
+
+def _toml_str(value):
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _entry_metas(entries):
+    if isinstance(entries, dict):
+        items = list(entries.values())
+    else:
+        items = list(entries)
+    metas = []
+    for item in items:
+        if isinstance(item, dict):
+            metas.append(item)
+        elif isinstance(item, tuple) and len(item) == 2 and isinstance(item[1], dict):
+            metas.append(item[1])
+        elif hasattr(item, "meta") and isinstance(item.meta, dict):
+            metas.append(item.meta)
+        else:
+            raise AssertionError(f"unexpected entry shape from self.entries(): {item!r}")
+    return metas
+
+
+class InterceptIsolationAndLeaks(MudTestCase):
+    def _install_decoy(self):
+        env = self.env()
+        cmake = env.get("MUD_CMAKE") or "cmake"
+        ninja = env.get("MUD_NINJA") or "ninja"
+        decoy_build = self.tmp / "decoy-build"
+        decoy_prefix = self.tmp / "decoy-prefix"
+        subprocess.run(
+            [
+                cmake,
+                "-S",
+                str(FIXTURES / "libs" / "ix-decoy"),
+                "-B",
+                str(decoy_build),
+                "-G",
+                "Ninja",
+                f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                f"-DCMAKE_INSTALL_PREFIX={decoy_prefix}",
+                "-DCMAKE_INSTALL_LIBDIR=lib",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        subprocess.run(
+            [cmake, "--build", str(decoy_build)],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        subprocess.run(
+            [cmake, "--install", str(decoy_build)],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        return decoy_prefix.resolve()
+
+    def _polluted_env(self, decoy):
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(decoy)
+        env["CMAKE_INCLUDE_PATH"] = str(decoy / "include")
+        env["CMAKE_LIBRARY_PATH"] = str(decoy / "lib")
+        env["CPATH"] = str(decoy / "include")
+        env["LIBRARY_PATH"] = str(decoy / "lib")
+        env["PKG_CONFIG_PATH"] = str(decoy / "lib" / "pkgconfig")
+        env["IxBase_ROOT"] = str(decoy)
+        env["IxBase_DIR"] = str(decoy / "lib" / "cmake" / "IxBase")
+        env["IxOptDep_ROOT"] = str(decoy)
+        env["IxOptDep_DIR"] = str(decoy / "lib" / "cmake" / "IxOptDep")
+        env["CFLAGS"] = f"-I{decoy / 'include'}"
+        env["CXXFLAGS"] = f"-I{decoy / 'include'}"
+        env["LDFLAGS"] = f"-L{decoy / 'lib'}"
+        return env
+
+    def test_decoy_in_user_environment_is_never_used(self):
+        decoy = self._install_decoy()
+        base_url, base_rev = self.lib_repo("ix-base")
+        probe_url, probe_rev = self.lib_repo("ix-env-probe")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+            }
+        )
+        proj = self.make_project(
+            "env-isolation",
+            {
+                "mud.toml": (
+                    '[package]\nname = "env-isolation"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-env-probe = {{ git = {_toml_str(probe_url)}, rev = {_toml_str(probe_rev)} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_env_probe.hpp"\n'
+                    "int main() { std::cout << ix_env_probe_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        env = self._polluted_env(decoy)
+        run = self.mud("run", cwd=proj, env=env)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "101", msg=repr(run))
+
+        probe_metas = _entry_metas(self.entries("ix-env-probe"))
+        base_metas = _entry_metas(self.entries("ix-base"))
+        self.assertEqual(len(probe_metas), 1)
+        self.assertEqual(len(base_metas), 1)
+        self.assertEqual(probe_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
+
+    def test_decoy_never_satisfies_optional_lookup(self):
+        decoy = self._install_decoy()
+        cons_url, cons_rev = self.lib_repo("ix-opt-consumer")
+        self.registry({})
+        proj = self.make_project(
+            "opt-decoy",
+            {
+                "mud.toml": (
+                    '[package]\nname = "opt-decoy"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-opt-consumer = {{ git = {_toml_str(cons_url)}, rev = {_toml_str(cons_rev)} }}\n'
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_opt_consumer.hpp"\n'
+                    "int main() { std::cout << ix_opt_consumer_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        env = self._polluted_env(decoy)
+        run = self.mud("run", cwd=proj, env=env)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "1000", msg=repr(run))
+
+        metas = _entry_metas(self.entries("ix-opt-consumer"))
+        self.assertEqual(len(metas), 1)
+        self.assertIn("IxOptDep", metas[0]["optional_not_found"])
+
+    def test_cache_leak_check_catches_bare_find_library(self):
+        decoy = self._install_decoy()
+        leak_url, leak_rev = self.lib_repo("ix-leak-cache")
+        self.registry({})
+        proj = self.make_project(
+            "leak-cache-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-cache-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-cache = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f"options = {{ IX_LEAK_SEARCH_DIR = {_toml_str(decoy)} }} }}\n"
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-leak-cache`", err, msg=repr(failed))
+        self.assertIn(str(decoy / "lib"), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-leak-cache")), [])
+
+    def test_header_leak_check_catches_external_include(self):
+        decoy = self._install_decoy()
+        leak_url, leak_rev = self.lib_repo("ix-leak-header")
+        self.registry({})
+        proj = self.make_project(
+            "leak-header-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-header-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-header = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f'options = {{ IX_LEAK_INC_DIR = {_toml_str(decoy / "include")} }} }}\n'
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-leak-header`", err, msg=repr(failed))
+        self.assertIn(str(decoy / "include" / "ix_decoy_only.hpp"), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-leak-header")), [])
+
+    def test_installed_files_leak_check_catches_cmake_export(self):
+        decoy = self._install_decoy()
+        leak_url, leak_rev = self.lib_repo("ix-leak-installed")
+        leaked_dir = decoy / "lib"
+        self.registry({})
+        proj = self.make_project(
+            "leak-inst-cmake",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-inst-cmake"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir)} }} }}\n"
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-leak-installed`", err, msg=repr(failed))
+        self.assertIn(str(leaked_dir), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
+
+    def test_installed_files_leak_check_catches_pc_file(self):
+        decoy = self._install_decoy()
+        leak_url, leak_rev = self.lib_repo("ix-leak-installed")
+        leaked_dir = decoy / "lib"
+        self.registry({})
+        proj = self.make_project(
+            "leak-inst-pc",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-inst-pc"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir)}, IX_LEAK_IN_PC = true }} }}\n"
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-leak-installed`", err, msg=repr(failed))
+        self.assertIn(str(leaked_dir), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
+
+    def test_installed_files_check_ignores_non_cmake_pc_doc_files(self):
+        decoy = self._install_decoy()
+        leak_url, leak_rev = self.lib_repo("ix-leak-installed")
+        leaked_dir = decoy / "lib"
+        self.registry({})
+        proj = self.make_project(
+            "leak-inst-doc-ok",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-inst-doc-ok"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir)}, IX_LEAK_IN_DOC_ONLY = true }} }}\n"
+                ),
+                "src/main.cpp": (
+                    "#include <iostream>\n"
+                    '#include "ix_leak_installed.hpp"\n'
+                    "int main() { std::cout << ix_leak_installed_value() << '\\n'; return 0; }\n"
+                ),
+            },
+        )
+
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "1203", msg=repr(run))
+
+
+if __name__ == "__main__":
+    unittest.main()
