@@ -154,6 +154,15 @@ TEST_CASE("pass: a required lookup the store's copy rejects names the version as
   CHECK(decision.error().exit_code == mud::exit_failure);
 }
 
+TEST_CASE("pass: a required lookup the store's copy rejects names the components asked for") {
+  Lookup lookup = find("PNG", true, Answer::store_rejected);
+  lookup.request.components = {"apng", "extra"};
+  const auto decision = mud::deps::decide_pass(pass("app", {lookup}, true));
+  REQUIRE_FALSE(decision);
+  CHECK(decision.error().message == "`app` requires `PNG` with components apng, extra, which "
+                                    "the built `libpng` does not satisfy");
+}
+
 TEST_CASE("pass: an optional lookup the store's copy rejects is left not found") {
   const auto decision =
       mud::deps::decide_pass(pass("app", {find("PNG", false, Answer::store_rejected)}));

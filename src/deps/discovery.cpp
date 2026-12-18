@@ -61,6 +61,9 @@ Error rejected_error(std::string_view self, const Lookup& lookup) {
   if (!request.version.empty()) {
     what += " version " + request.version;
   }
+  for (std::size_t i = 0; i < request.components.size(); ++i) {
+    what += (i == 0 ? " with components " : ", ") + request.components[i];
+  }
   const std::string copy = lookup.package ? "the built " + ticked(*lookup.package)
                                           : "the store's copy";
   return Error{ticked(self) + " requires " + what + ", which " + copy + " does not satisfy",

@@ -259,6 +259,18 @@ Result<Request> parse_request(const nlohmann::json& json) {
   request.quiet = *quiet;
   request.mode = *mode;
   request.version = *version;
+  // Absent from a record of a lookup that names no components.
+  if (const auto components = json.find("components"); components != json.end()) {
+    if (!components->is_array()) {
+      return fail("field 'components' is not an array");
+    }
+    for (const nlohmann::json& component : *components) {
+      if (!component.is_string()) {
+        return fail("a component is not a string");
+      }
+      request.components.push_back(component.get<std::string>());
+    }
+  }
   request.url = *url;
   request.from = *from;
   request.answer = *answer;
