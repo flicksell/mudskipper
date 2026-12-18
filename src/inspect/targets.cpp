@@ -8,6 +8,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "util/result.hpp"
+
 namespace mud {
 namespace {
 
@@ -103,6 +105,57 @@ DefaultTargets default_targets(std::string_view name, const std::vector<std::str
 
   // Clause 4: otherwise none.
   return DefaultTargets{{}, DefaultRule::none};
+}
+
+Result<std::vector<std::string>> select_targets(std::string_view name,
+                                                const std::vector<std::string>& find,
+                                                const std::vector<ExportedPackage>& packages,
+                                                const std::vector<std::string>& configured) {
+  if (configured.empty()) {
+    return default_targets(name, find, packages).targets;
+  }
+
+  std::unordered_set<std::string> exported;
+  std::vector<std::string> libraries;
+  std::unordered_set<std::string> seen_libraries;
+  for (const ExportedPackage& pkg : packages) {
+    for (const ExportedTarget& target : pkg.targets) {
+      exported.insert(target.name);
+      if (is_library_type(target.type) && seen_libraries.insert(target.name).second) {
+        libraries.push_back(target.name);
+      }
+    }
+  }
+  std::sort(libraries.begin(), libraries.end());
+
+  constexpr std::size_t kMaxListed = 20;
+  for (const std::string& wanted : configured) {
+    if (exported.contains(wanted)) {
+      continue;
+    }
+    std::string listed;
+    const std::size_t shown = std::min(libraries.size(), kMaxListed);
+    for (std::size_t i = 0; i < shown; ++i) {
+      if (i > 0) {
+        listed += ", ";
+      }
+      listed += libraries[i];
+    }
+    if (libraries.size() > kMaxListed) {
+      listed += " and " + std::to_string(libraries.size() - kMaxListed) + " more";
+    }
+    if (libraries.empty()) {
+      listed = "no library target";
+    }
+    const std::string example = libraries.empty() ? "<target>" : libraries.front();
+    const std::string help = "choose in mud.toml: " + std::string(name) +
+                             " = { ..., targets = [\"" + example + "\"] }";
+    return fail("`" + std::string(name) + "` does not export the target `" + wanted +
+                    "`; it exports " + listed,
+                help);
+  }
+
+  return configured;
 }
 
 } // namespace mud

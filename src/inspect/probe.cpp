@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -67,7 +68,8 @@ std::string cmake_quoted(std::string_view text) {
 
 fs::path normalize_path(const fs::path& path) {
   fs::path out = path.lexically_normal();
-  while (out.has_relative_path() && (out.filename().empty() || out.filename() == ".")) {
+  while (out.has_relative_path() && !out.parent_path().empty() &&
+         (out.filename().empty() || out.filename() == ".")) {
     out = out.parent_path();
   }
   return out;
@@ -104,6 +106,9 @@ std::optional<std::string> config_package_name(std::string_view filename) {
     stem = filename.substr(0, filename.size() - std::string_view("-config.cmake").size());
   } else if (filename.ends_with(".cps")) {
     stem = filename.substr(0, filename.size() - std::string_view(".cps").size());
+    if (stem.find('@') != std::string_view::npos) {
+      return std::nullopt;
+    }
   } else {
     return std::nullopt;
   }
@@ -131,7 +136,11 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
                 (error ? error.message() : "it is not a folder"));
   }
 
-  const fs::path root = normalize_path(prefix);
+  const fs::path abs_prefix = fs::absolute(prefix, error);
+  if (error) {
+    return fail("cannot inspect " + prefix.string() + ": " + error.message());
+  }
+  const fs::path root = normalize_path(abs_prefix);
   std::vector<DiscoveredConfig> found;
   fs::recursive_directory_iterator it(root, error);
   const fs::recursive_directory_iterator end;
@@ -219,7 +228,8 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
     text += ")\n";
     text += "  if(TARGET \"${_mud_t}\")\n";
     text += "    get_target_property(_mud_aliased \"${_mud_t}\" ALIASED_TARGET)\n";
-    text += "    if(_mud_aliased)\n";
+    text += "    if(NOT \"${_mud_aliased}\" STREQUAL \"_mud_aliased-NOTFOUND\" AND NOT "
+            "\"${_mud_aliased}\" STREQUAL \"\")\n";
     text += "      get_target_property(_mud_type \"${_mud_t}\" TYPE)\n";
     text += "      string(APPEND _mud_aliases_out \"${_mud_t}\\t${_mud_aliased}\\t${_mud_type}\\n\")\n";
     text += "    endif()\n";
@@ -326,11 +336,51 @@ struct PassResult {
   std::vector<ExportedPackage> packages;
 };
 
+// Deduplicates `names` case-insensitively, preferring explicit `find` casings over `pkg_name`
+// and module-only spellings on ties so Find<Name>.cmake matches on case-sensitive filesystems.
+std::vector<KnownName> preferred_entry_names(std::string_view pkg_name,
+                                             const std::vector<KnownName>& names,
+                                             const std::unordered_set<std::string>& module_only) {
+  struct Choice {
+    std::string find;
+    bool marked_module_only = false;
+    bool differs = false;
+  };
+  std::vector<Choice> chosen;
+  std::map<std::string, std::size_t> by_lower;
+  for (const KnownName& kn : names) {
+    if (kn.find.empty()) {
+      continue;
+    }
+    const std::string lower = ascii_lower(kn.find);
+    const bool differs = kn.find != pkg_name;
+    const auto it = by_lower.find(lower);
+    if (it == by_lower.end()) {
+      by_lower.emplace(lower, chosen.size());
+      chosen.push_back(Choice{kn.find, kn.module_only, differs});
+    } else {
+      Choice& existing = chosen[it->second];
+      if ((differs && !existing.differs) ||
+          (differs == existing.differs && kn.module_only && !existing.marked_module_only)) {
+        existing = Choice{kn.find, kn.module_only, differs};
+      }
+    }
+  }
+  std::vector<KnownName> out;
+  out.reserve(chosen.size());
+  for (const Choice& choice : chosen) {
+    out.push_back(KnownName{choice.find, {}, module_only.contains(ascii_lower(choice.find))});
+  }
+  return out;
+}
+
 // Runs one probe configure for `lookups` under `pass_dir`.
-Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& pass_dir,
+Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& abs_prefix,
+                                  const fs::path& pass_dir,
                                   const std::vector<ProbeLookup>& lookups,
                                   const std::vector<DiscoveredConfig>& all_config_packages,
                                   const std::unordered_set<std::string>& module_only_lower,
+                                  const std::vector<KnownName>& entry_names,
                                   const std::vector<std::string>& alias_candidates,
                                   bool module_pass) {
   const fs::path src_dir = pass_dir / "src";
@@ -346,6 +396,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& p
   // Build HookState: what the entry was built against, plus the entry itself.
   HookState state = request.visible;
   KnownPackage self_pkg = request.entry;
+  self_pkg.prefix = abs_prefix;
   self_pkg.names.clear();
   std::unordered_set<std::string> added_names;
 
@@ -360,10 +411,10 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& p
         self_pkg.names.push_back(KnownName{cfg.find, cfg.config_dir_abs, false});
       }
     }
-    for (const KnownName& kn : request.entry.names) {
+    for (const KnownName& kn : entry_names) {
       const std::string lower = ascii_lower(kn.find);
-      if (!kn.find.empty() && added_names.insert(lower).second) {
-        self_pkg.names.push_back(KnownName{kn.find, {}, kn.module_only});
+      if (added_names.insert(lower).second) {
+        self_pkg.names.push_back(kn);
       }
     }
   } else {
@@ -378,6 +429,12 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& p
       const std::string lower = ascii_lower(cfg.find);
       if (!module_only_lower.contains(lower) && added_names.insert(lower).second) {
         self_pkg.names.push_back(KnownName{cfg.find, cfg.config_dir_abs, false});
+      }
+    }
+    for (const KnownName& kn : entry_names) {
+      const std::string lower = ascii_lower(kn.find);
+      if (added_names.insert(lower).second) {
+        self_pkg.names.push_back(kn);
       }
     }
   }
@@ -420,7 +477,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& p
     cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);
   }
   cmd.args.push_back("--no-warn-unused-cli");
-  cmd.base_env = request.environment;
+  if (!request.environment.empty()) {
+    cmd.base_env = request.environment;
+  }
 
   auto ran = capture(cmd);
   if (!ran) {
@@ -430,7 +489,15 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& p
   PassResult result;
   result.exit_code = ran->exit_code;
   if (ran->exit_code != 0) {
-    result.error_excerpt = extract_cmake_error(ran->err, ran->out, ran->exit_code);
+    const std::string excerpt = extract_cmake_error(ran->err, ran->out, ran->exit_code);
+    auto requests = read_requests(hook_dir);
+    if (!requests) {
+      return std::unexpected(requests.error());
+    }
+    if (requests->empty()) {
+      return fail("probe configure failed: " + excerpt);
+    }
+    result.error_excerpt = excerpt;
     return result;
   }
 
@@ -514,7 +581,14 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   }
 
   // Step 1: discover installed config and .cps files under the prefix.
-  auto configs = find_config_packages(request.entry.prefix);
+  if (request.entry.prefix.empty()) {
+    return fail("cannot inspect prefix: path is empty");
+  }
+  const fs::path abs_prefix = normalize_path(fs::absolute(request.entry.prefix, error));
+  if (error) {
+    return fail("cannot inspect " + request.entry.prefix.string() + ": " + error.message());
+  }
+  auto configs = find_config_packages(abs_prefix);
   if (!configs) {
     return std::unexpected(configs.error());
   }
@@ -525,6 +599,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       module_only_lower.insert(ascii_lower(kn.find));
     }
   }
+
+  const std::vector<KnownName> entry_names =
+      preferred_entry_names(request.entry.name, request.entry.names, module_only_lower);
 
   std::vector<ProbeLookup> config_lookups;
   for (const DiscoveredConfig& cfg : *configs) {
@@ -542,8 +619,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
 
   // Steps 2-4: probe config packages together; on failure, retry one package at a time.
   if (!config_lookups.empty()) {
-    auto batch = run_probe_pass(request, request.work_dir / "config", config_lookups, *configs,
-                                module_only_lower, alias_candidates, /*module_pass=*/false);
+    auto batch = run_probe_pass(request, abs_prefix, request.work_dir / "config", config_lookups,
+                                *configs, module_only_lower, entry_names, alias_candidates,
+                                /*module_pass=*/false);
     if (!batch) {
       return std::unexpected(batch.error());
     }
@@ -555,8 +633,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     } else {
       for (std::size_t i = 0; i < config_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {config_lookups[i]};
-        auto one = run_probe_pass(request, request.work_dir / ("config-" + std::to_string(i)),
-                                  single, *configs, module_only_lower, alias_candidates,
+        auto one = run_probe_pass(request, abs_prefix,
+                                  request.work_dir / ("config-" + std::to_string(i)), single,
+                                  *configs, module_only_lower, entry_names, alias_candidates,
                                   /*module_pass=*/false);
         if (!one) {
           return std::unexpected(one.error());
@@ -574,52 +653,23 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   }
 
   // Step 5: probe `find` names that no config file answered, in Module mode.
-  // Deduplicate case-insensitively, preferring module-only names and explicit `find` casings
-  // over the lower-case package name so Find<Name>.cmake matches on case-sensitive filesystems
-  // without colliding on case-insensitive ones.
   std::unordered_set<std::string> answered_lower;
   for (const ExportedPackage& pkg : discovery.packages) {
     answered_lower.insert(ascii_lower(pkg.find));
   }
 
-  struct ModuleCandidate {
-    std::string find;
-    bool module_only = false;
-    bool differs_from_pkg_name = false;
-  };
-  std::vector<ModuleCandidate> chosen_modules;
-  std::map<std::string, std::size_t> module_index;
-  for (const KnownName& kn : request.entry.names) {
-    if (kn.find.empty()) {
-      continue;
-    }
-    const std::string lower = ascii_lower(kn.find);
-    if (answered_lower.contains(lower)) {
-      continue;
-    }
-    const bool differs = kn.find != request.entry.name;
-    const auto it = module_index.find(lower);
-    if (it == module_index.end()) {
-      module_index.emplace(lower, chosen_modules.size());
-      chosen_modules.push_back(ModuleCandidate{kn.find, kn.module_only, differs});
-    } else {
-      ModuleCandidate& existing = chosen_modules[it->second];
-      if ((kn.module_only && !existing.module_only) ||
-          (kn.module_only == existing.module_only && differs && !existing.differs_from_pkg_name)) {
-        existing = ModuleCandidate{kn.find, kn.module_only, differs};
-      }
-    }
-  }
-
   std::vector<ProbeLookup> module_lookups;
-  module_lookups.reserve(chosen_modules.size());
-  for (const ModuleCandidate& mc : chosen_modules) {
-    module_lookups.push_back(ProbeLookup{mc.find, /*module_mode=*/true, std::string{}, {}});
+  for (const KnownName& kn : entry_names) {
+    if (answered_lower.contains(ascii_lower(kn.find))) {
+      continue;
+    }
+    module_lookups.push_back(ProbeLookup{kn.find, /*module_mode=*/true, std::string{}, {}});
   }
 
   if (!module_lookups.empty()) {
-    auto mod_batch = run_probe_pass(request, request.work_dir / "module", module_lookups, *configs,
-                                    module_only_lower, alias_candidates, /*module_pass=*/true);
+    auto mod_batch = run_probe_pass(request, abs_prefix, request.work_dir / "module",
+                                    module_lookups, *configs, module_only_lower, entry_names,
+                                    alias_candidates, /*module_pass=*/true);
     if (!mod_batch) {
       return std::unexpected(mod_batch.error());
     }
@@ -630,8 +680,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     } else if (module_lookups.size() > 1) {
       for (std::size_t i = 0; i < module_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {module_lookups[i]};
-        auto one = run_probe_pass(request, request.work_dir / ("module-" + std::to_string(i)),
-                                  single, *configs, module_only_lower, alias_candidates,
+        auto one = run_probe_pass(request, abs_prefix,
+                                  request.work_dir / ("module-" + std::to_string(i)), single,
+                                  *configs, module_only_lower, entry_names, alias_candidates,
                                   /*module_pass=*/true);
         if (!one) {
           return std::unexpected(one.error());
