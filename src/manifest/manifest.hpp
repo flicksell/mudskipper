@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "spec/spec.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -26,16 +27,14 @@ struct UrlSource {
   std::string url;
   std::string sha256;
 };
-struct PathSource {
-  std::string path;
-};
 
 struct Dependency {
   std::string name;
-  std::variant<GitSource, UrlSource, PathSource> source;
-  std::map<std::string, OptionValue> options;
-  std::vector<std::string> targets; // empty = use the default-target rule
-  std::optional<int> cpp;
+  // Unset: the package comes from the index.
+  std::optional<std::variant<GitSource, UrlSource>> source;
+  // Index dependencies only: the lowest version accepted. Empty = any ("*").
+  std::string version;
+  Settings settings; // replaces `options`, `targets` and `cpp`
 };
 
 enum class LibType { static_lib, shared_lib, header_only };
@@ -83,5 +82,12 @@ struct Manifest {
 // `file_name` is used in error messages only. Errors carry exit_usage.
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name);
 Result<Manifest> load_manifest(const std::filesystem::path& path);
+
+// The manifest text with one entry added to [dependencies] ([dev-dependencies] when `dev`),
+// or with the entry `name` removed from whichever table holds it. Every other byte is
+// unchanged. Rules and errors: cli.md, `mud add` and `mud remove`.
+Result<std::string> with_dependency(std::string_view toml_text, bool dev,
+                                    const Dependency& dependency);
+Result<std::string> without_dependency(std::string_view toml_text, std::string_view name);
 
 } // namespace mud

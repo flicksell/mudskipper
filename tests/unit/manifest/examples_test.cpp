@@ -44,8 +44,8 @@ sources = ["tools/*.cpp"]       # optional. Extra sources for this executable on
 name = "parse"
 main = "tests/parse.cpp"
 
-[dependencies]                  # M1
-[dev-dependencies]              # M1. Linked into tests only
+[dependencies]                  # optional. See "Dependencies"
+[dev-dependencies]              # optional. The same form. Linked into tests only
 
 [cmake]
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
@@ -54,16 +54,16 @@ script = "build.cmake"          # escape hatch. Default: "build.cmake" if that f
 const std::string schema_root_line =
     "root = \"CMakeLists.txt\"         # reserved (M2): wrapped mode\n";
 
-// "Dependencies (M1)", up to the reserved registry line.
+// "Dependencies" example from manifest.md (with a 64-hex sha256).
 const std::string dependencies = R"([dependencies]
-fmt    = { git = "https://github.com/fmtlib/fmt", tag = "11.2.0" }
-mylib  = { git = "https://example.com/mylib.git", rev = "4f1c2ab..." }
+fmt    = "12"                                                  # from the index, version 12 or higher
+zlib   = "*"                                                   # from the index, any version
+curl   = { version = "8.20", options = { CURL_ENABLE_SSL = true } }   # from the index, with settings
+mylib  = { git = "https://example.com/mylib.git", tag = "v1.2" }
 other  = { git = "https://example.com/other.git", branch = "main" }
-zlib   = { url = "https://zlib.net/zlib-1.3.1.tar.gz", sha256 = "..." }
-local  = { path = "../local" }
+exact  = { git = "https://example.com/exact.git", rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90" }
+arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
 )";
-const std::string dependencies_registry_line =
-    "sdl3   = \"3.2\"                  # reserved (M3): a registry dependency\n";
 
 } // namespace
 
@@ -103,33 +103,42 @@ TEST_CASE("manifest: the schema example as written is rejected for its reserved 
   CHECK(message(schema + schema_root_line) == "mud.toml:37: `cmake.root` is not supported yet");
 }
 
-TEST_CASE("manifest: the dependencies example parses once its reserved entry is left out") {
+TEST_CASE("manifest: the dependencies example parses") {
   const mud::Manifest m = parse_ok(package + dependencies);
-  REQUIRE(m.dependencies.size() == 5);
+  REQUIRE(m.dependencies.size() == 7);
 
-  CHECK(m.dependencies[0].name == "fmt");
-  CHECK(std::get<mud::GitSource>(m.dependencies[0].source).url == "https://github.com/fmtlib/fmt");
-  CHECK(std::get<mud::GitSource>(m.dependencies[0].source).tag == "11.2.0");
+  CHECK(m.dependencies[0].name == "arch");
+  REQUIRE(m.dependencies[0].source.has_value());
+  CHECK(std::get<mud::UrlSource>(*m.dependencies[0].source).url ==
+        "https://example.com/arch-1.0.tar.gz");
+  CHECK(std::get<mud::UrlSource>(*m.dependencies[0].source).sha256 ==
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 
-  CHECK(m.dependencies[1].name == "local");
-  CHECK(std::get<mud::PathSource>(m.dependencies[1].source).path == "../local");
+  CHECK(m.dependencies[1].name == "curl");
+  CHECK_FALSE(m.dependencies[1].source.has_value());
+  CHECK(m.dependencies[1].version == "8.20");
+  CHECK(m.dependencies[1].settings.options.at("CURL_ENABLE_SSL") == "ON");
 
-  CHECK(m.dependencies[2].name == "mylib");
-  CHECK(std::get<mud::GitSource>(m.dependencies[2].source).url == "https://example.com/mylib.git");
-  CHECK(std::get<mud::GitSource>(m.dependencies[2].source).rev == "4f1c2ab...");
+  CHECK(m.dependencies[2].name == "exact");
+  REQUIRE(m.dependencies[2].source.has_value());
+  CHECK(std::get<mud::GitSource>(*m.dependencies[2].source).rev ==
+        "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90");
 
-  CHECK(m.dependencies[3].name == "other");
-  CHECK(std::get<mud::GitSource>(m.dependencies[3].source).branch == "main");
+  CHECK(m.dependencies[3].name == "fmt");
+  CHECK_FALSE(m.dependencies[3].source.has_value());
+  CHECK(m.dependencies[3].version == "12");
 
-  CHECK(m.dependencies[4].name == "zlib");
-  CHECK(std::get<mud::UrlSource>(m.dependencies[4].source).url ==
-        "https://zlib.net/zlib-1.3.1.tar.gz");
-  CHECK(std::get<mud::UrlSource>(m.dependencies[4].source).sha256 == "...");
-}
+  CHECK(m.dependencies[4].name == "mylib");
+  REQUIRE(m.dependencies[4].source.has_value());
+  CHECK(std::get<mud::GitSource>(*m.dependencies[4].source).tag == "v1.2");
 
-TEST_CASE("manifest: the dependencies example as written is rejected for its registry entry") {
-  CHECK(message(package + dependencies + dependencies_registry_line) ==
-        "mud.toml:10: registry dependencies are not supported yet: `dependencies.sdl3`");
+  CHECK(m.dependencies[5].name == "other");
+  REQUIRE(m.dependencies[5].source.has_value());
+  CHECK(std::get<mud::GitSource>(*m.dependencies[5].source).branch == "main");
+
+  CHECK(m.dependencies[6].name == "zlib");
+  CHECK_FALSE(m.dependencies[6].source.has_value());
+  CHECK(m.dependencies[6].version.empty());
 }
 
 TEST_CASE("manifest: the keys of the dependency table in the contract") {
@@ -137,7 +146,7 @@ TEST_CASE("manifest: the keys of the dependency table in the contract") {
 fmt = { git = "https://github.com/fmtlib/fmt", options = { KEY = "value" }, targets = ["fmt::fmt"], cpp = 17 }
 )");
   REQUIRE(m.dependencies.size() == 1);
-  CHECK(m.dependencies[0].options.at("KEY") == mud::OptionValue(std::string("value")));
-  CHECK(m.dependencies[0].targets == Strings{"fmt::fmt"});
-  CHECK(m.dependencies[0].cpp == 17);
+  CHECK(m.dependencies[0].settings.options.at("KEY") == "value");
+  CHECK(m.dependencies[0].settings.targets == Strings{"fmt::fmt"});
+  CHECK(m.dependencies[0].settings.cpp == 17);
 }
