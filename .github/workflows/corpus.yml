@@ -61,6 +61,10 @@ jobs:
             libxkbcommon-dev \
             libxrandr-dev \
             libxss-dev \
+            libxtst-dev \
+            libxrender-dev \
+            libdrm-dev \
+            libgbm-dev \
             ninja-build \
             pkg-config \
             python3 \
