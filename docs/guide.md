@@ -956,14 +956,18 @@ ninja: no work to do.
 
 ### `mud clean`
 
-Deletes `.mud/` and the root `compile_commands.json`. Requires a `mud.toml` so it will not delete anything outside a project. Succeeds quietly if there is nothing to delete. Leaves `mud.lock` and `~/.mud/` (built dependencies and fetched sources) intact.
+Empties `.mud/` (keeping the `.mud/` folder and its `lock` file) and removes the root `compile_commands.json`. Requires a `mud.toml` so it will not delete anything outside a project. Succeeds quietly if there is nothing to delete. Leaves `mud.lock` and `~/.mud/` (built dependencies and fetched sources) intact.
 
 ```sh
 mud clean
 ```
 
 ```text
-    Removing .mud
+    Removing .mud/build
+    Removing .mud/gen
+    Removing .mud/hook
+    Removing .mud/state.json
+    Removing .mud/toolchain
     Removing compile_commands.json
 ```
 
