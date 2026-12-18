@@ -1,0 +1,330 @@
+# Minimal consumer snippets for corpus ranks 1 to 50.
+# Each entry provides the headers and minimal main() body used by
+# tests/corpus/run.py to check that a library compiles, links, and exits 0.
+
+[consumers.openssl]
+target = "OpenSSL::SSL"
+includes = ["<openssl/ssl.h>"]
+use = "return TLS_client_method() != nullptr ? 0 : 1;"
+
+[consumers.zstd]
+target = "zstd::libzstd_static"
+includes = ["<zstd.h>"]
+use = "return ZSTD_versionNumber() > 0 ? 0 : 1;"
+
+[consumers.curl]
+target = "CURL::libcurl"
+includes = ["<curl/curl.h>"]
+use = "return curl_version() != nullptr ? 0 : 1;"
+
+[consumers.sqlite3]
+target = "SQLite::SQLite3"
+includes = ["<sqlite3.h>"]
+use = "return sqlite3_libversion_number() > 0 ? 0 : 1;"
+
+[consumers.protobuf]
+target = "protobuf::libprotobuf"
+includes = ["<google/protobuf/stubs/common.h>"]
+use = """
+GOOGLE_PROTOBUF_VERIFY_VERSION;
+google::protobuf::ShutdownProtobufLibrary();
+return 0;
+"""
+
+[consumers.lz4]
+target = "LZ4::lz4_static"
+includes = ["<lz4.h>"]
+use = "return LZ4_versionNumber() > 0 ? 0 : 1;"
+
+[consumers.fmt]
+target = "fmt::fmt"
+includes = ["<fmt/format.h>"]
+use = 'return fmt::format("{}", 42) == "42" ? 0 : 1;'
+
+[consumers.nlohmann-json]
+target = "nlohmann_json::nlohmann_json"
+includes = ["<nlohmann/json.hpp>"]
+use = """
+nlohmann::json j = {{"ok", true}};
+return j["ok"].get<bool>() ? 0 : 1;
+"""
+
+[consumers.libjpeg-turbo]
+target = "libjpeg-turbo::jpeg"
+includes = ["<cstdio>"]
+extern_c_includes = ["<jpeglib.h>"]
+use = """
+jpeg_compress_struct cinfo{};
+jpeg_error_mgr jerr{};
+cinfo.err = jpeg_std_error(&jerr);
+jpeg_create_compress(&cinfo);
+jpeg_destroy_compress(&cinfo);
+return 0;
+"""
+
+[consumers.zlib]
+target = "ZLIB::ZLIB"
+includes = ["<zlib.h>"]
+use = "return zlibVersion() != nullptr ? 0 : 1;"
+
+[consumers.glib]
+target = ""
+includes = ["<glib.h>"]
+use = """
+void *p = g_malloc(16);
+g_free(p);
+return p != nullptr ? 0 : 1;
+"""
+
+[consumers.xz]
+target = "liblzma::liblzma"
+includes = ["<lzma.h>"]
+use = "return lzma_version_number() > 0 ? 0 : 1;"
+
+[consumers.ffmpeg]
+target = ""
+extern_c_includes = ["<libavutil/avutil.h>"]
+use = "return avutil_version() > 0 ? 0 : 1;"
+
+[consumers.opencv]
+target = "opencv_core"
+includes = ["<opencv2/core.hpp>"]
+use = """
+cv::Mat m(2, 2, CV_8UC1);
+return m.rows == 2 ? 0 : 1;
+"""
+
+[consumers.expat]
+target = "expat::expat"
+includes = ["<expat.h>"]
+use = "return XML_ExpatVersion() != nullptr ? 0 : 1;"
+
+[consumers.libpng]
+target = "PNG::PNG"
+includes = ["<png.h>"]
+use = "return png_access_version_number() > 0 ? 0 : 1;"
+
+[consumers.freetype]
+target = "Freetype::Freetype"
+includes = ["<ft2build.h>", "FT_FREETYPE_H"]
+use = """
+FT_Library lib = nullptr;
+if (FT_Init_FreeType(&lib) != 0) return 1;
+FT_Done_FreeType(lib);
+return 0;
+"""
+
+[consumers.spdlog]
+target = "spdlog::spdlog"
+includes = ["<spdlog/spdlog.h>"]
+use = """
+spdlog::set_level(spdlog::level::off);
+spdlog::info("ok");
+return 0;
+"""
+
+[consumers.libuv]
+target = "libuv::uv"
+includes = ["<uv.h>"]
+use = "return uv_version() > 0 ? 0 : 1;"
+
+[consumers.abseil]
+target = "absl::strings"
+includes = ["<absl/strings/str_cat.h>"]
+use = 'return absl::StrCat("a", "b") == "ab" ? 0 : 1;'
+
+[consumers.boost]
+target = "Boost::headers"
+includes = ["<boost/version.hpp>"]
+use = "return BOOST_VERSION > 0 ? 0 : 1;"
+
+[consumers.brotli]
+target = ""
+includes = ["<brotli/decode.h>"]
+use = "return BrotliDecoderVersion() > 0 ? 0 : 1;"
+
+[consumers.bzip2]
+target = "BZip2::BZip2"
+includes = ["<bzlib.h>"]
+use = "return BZ2_bzlibVersion() != nullptr ? 0 : 1;"
+
+[consumers.sdl3]
+target = "SDL3::SDL3"
+includes = ["<SDL3/SDL.h>"]
+use = "return SDL_GetVersion() > 0 ? 0 : 1;"
+
+[consumers.libpq]
+target = "PostgreSQL::PostgreSQL"
+includes = ["<libpq-fe.h>"]
+use = "return PQlibVersion() > 0 ? 0 : 1;"
+
+[consumers.libxml2]
+target = "LibXml2::LibXml2"
+includes = ["<libxml/parser.h>"]
+use = """
+xmlInitParser();
+xmlCleanupParser();
+return 0;
+"""
+
+[consumers.pcre2]
+target = "PCRE2::8BIT"
+defines = ["PCRE2_CODE_UNIT_WIDTH 8"]
+includes = ["<pcre2.h>"]
+use = """
+char buf[64]{};
+return pcre2_config(PCRE2_CONFIG_VERSION, buf) > 0 ? 0 : 1;
+"""
+
+[consumers.icu]
+target = "ICU::uc"
+includes = ["<unicode/uversion.h>"]
+use = """
+UVersionInfo v{};
+u_getVersion(v);
+return v[0] > 0 ? 0 : 1;
+"""
+
+[consumers.libtiff]
+target = "TIFF::TIFF"
+includes = ["<tiffio.h>"]
+use = "return TIFFGetVersion() != nullptr ? 0 : 1;"
+
+[consumers.libusb]
+target = ""
+includes = ["<libusb-1.0/libusb.h>"]
+use = "return libusb_get_version() != nullptr ? 0 : 1;"
+
+[consumers.libwebp]
+target = "WebP::webp"
+includes = ["<webp/decode.h>"]
+use = "return WebPGetDecoderVersion() > 0 ? 0 : 1;"
+
+[consumers.rapidjson]
+target = ""
+includes = ["<rapidjson/document.h>"]
+use = """
+rapidjson::Document d;
+d.Parse("{\\"ok\\":true}");
+return (!d.HasParseError() && d["ok"].GetBool()) ? 0 : 1;
+"""
+
+[consumers.fontconfig]
+target = "Fontconfig::Fontconfig"
+includes = ["<fontconfig/fontconfig.h>"]
+use = "return FcGetVersion() > 0 ? 0 : 1;"
+
+[consumers.harfbuzz]
+target = "harfbuzz::harfbuzz"
+includes = ["<hb.h>"]
+use = "return hb_version_string() != nullptr ? 0 : 1;"
+
+[consumers.stb]
+target = ""
+defines = ["STB_IMAGE_IMPLEMENTATION"]
+includes = ["<stb_image.h>"]
+use = """
+stbi_set_flip_vertically_on_load(0);
+return 0;
+"""
+
+[consumers.gmp]
+target = ""
+includes = ["<gmp.h>"]
+use = """
+mpz_t x;
+mpz_init_set_ui(x, 42);
+int ok = (mpz_get_ui(x) == 42);
+mpz_clear(x);
+return ok ? 0 : 1;
+"""
+
+[consumers.glfw]
+target = "glfw"
+includes = ["<GLFW/glfw3.h>"]
+use = "return glfwGetVersionString() != nullptr ? 0 : 1;"
+
+[consumers.qt]
+target = "Qt6::Core"
+includes = ["<QtGlobal>"]
+use = "return qVersion() != nullptr ? 0 : 1;"
+
+[consumers.grpc]
+target = "gRPC::grpc++"
+includes = ["<grpcpp/grpcpp.h>"]
+use = "return !grpc::Version().empty() ? 0 : 1;"
+
+[consumers.imgui]
+target = ""
+includes = ["<imgui.h>"]
+use = "return ImGui::GetVersion() != nullptr ? 0 : 1;"
+
+[consumers.onetbb]
+target = "TBB::tbb"
+includes = ["<oneapi/tbb/version.h>"]
+use = "return TBB_runtime_interface_version() > 0 ? 0 : 1;"
+
+[consumers.flatbuffers]
+target = "flatbuffers::flatbuffers"
+includes = ["<flatbuffers/flatbuffers.h>"]
+use = """
+flatbuffers::FlatBufferBuilder fbb;
+auto s = fbb.CreateString("ok");
+fbb.Finish(s);
+return fbb.GetSize() > 0 ? 0 : 1;
+"""
+
+[consumers.openjpeg]
+target = "openjp2"
+includes = ["<openjpeg.h>"]
+use = "return opj_version() != nullptr ? 0 : 1;"
+
+[consumers.snappy]
+target = "Snappy::snappy"
+includes = ["<string>", "<snappy.h>"]
+use = """
+std::string out;
+snappy::Compress("hello", 5, &out);
+return !out.empty() ? 0 : 1;
+"""
+
+[consumers.cairo]
+target = ""
+includes = ["<cairo/cairo.h>"]
+use = "return cairo_version() > 0 ? 0 : 1;"
+
+[consumers.googletest]
+target = "GTest::gtest"
+includes = ["<gtest/gtest.h>"]
+use = """
+int argc = 1;
+char arg0[] = "corpus";
+char *argv[] = {arg0, nullptr};
+::testing::InitGoogleTest(&argc, argv);
+return RUN_ALL_TESTS();
+"""
+
+[consumers.lcms2]
+target = "lcms2::lcms2"
+includes = ["<lcms2.h>"]
+use = "return cmsGetEncodedCMMversion() > 0 ? 0 : 1;"
+
+[consumers.libsodium]
+target = ""
+includes = ["<sodium.h>"]
+use = "return sodium_version_string() != nullptr ? 0 : 1;"
+
+[consumers.libevent]
+target = "libevent::core"
+includes = ["<event2/event.h>"]
+use = "return event_get_version() != nullptr ? 0 : 1;"
+
+[consumers.mbedtls]
+target = "MbedTLS::mbedtls"
+includes = ["<mbedtls/ssl.h>"]
+use = """
+mbedtls_ssl_config conf;
+mbedtls_ssl_config_init(&conf);
+mbedtls_ssl_config_free(&conf);
+return 0;
+"""
