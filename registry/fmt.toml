@@ -7,5 +7,4 @@ rev = "208219daff58f2a7438f6931cc2ddc358acf33ef"
 
 repositories = ["https://github.com/cppformat/cppformat"]
 
-# fmt builds its own test suite when it is the top-level project.
 options = { FMT_TEST = false, FMT_DOC = false }
