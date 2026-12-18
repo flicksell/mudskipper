@@ -327,9 +327,17 @@ struct Section {
   }
   std::vector<std::string> defines(std::string_view key) const {
     auto found = strings(key, [&](const Region& where, std::string& item) {
-      if (valid_define(item)) return;
-      ctx.fail(where, name_of(key) + " has an invalid definition: " + ticked(item),
-               "write NAME or NAME=VALUE, where NAME is made of letters, digits and `_`");
+      if (!valid_define(item)) {
+        ctx.fail(where, name_of(key) + " has an invalid definition: " + ticked(item),
+                 "write NAME or NAME=VALUE, where NAME is made of letters, digits and `_`");
+      } else if (item.find("$<") != std::string::npos) {
+        // CMake expands it even when the `$` is escaped, so it cannot be passed through.
+        ctx.fail(where,
+                 name_of(key) + " has a definition containing `$<`, which CMake would read as "
+                                "a generator expression: " +
+                     ticked(item),
+                 "remove the `$<` from the definition");
+      }
     });
     return found.value_or(std::vector<std::string>{});
   }

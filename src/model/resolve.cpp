@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -262,6 +263,21 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
   return library;
 }
 
+// The first file of a target whose path contains `$<`. CMake reads that as the start of a
+// generator expression even where the `$` is escaped, so such a path cannot be passed to it.
+std::optional<std::string> file_with_generator_expression(const Package& package) {
+  std::vector<const Target*> targets;
+  if (package.library) targets.push_back(&*package.library);
+  for (const Target& target : package.executables) targets.push_back(&target);
+  for (const Target& target : package.tests) targets.push_back(&target);
+  for (const Target* target : targets) {
+    for (const std::string& file : target->sources) {
+      if (file.find("$<") != std::string::npos) return file;
+    }
+  }
+  return std::nullopt;
+}
+
 } // namespace
 
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
@@ -304,6 +320,13 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
                 "add src/main.cpp for an executable, other files under src/ or an include/ folder "
                 "for a library, or tests/<name>.cpp for a test",
                 exit_usage);
+  }
+
+  if (const auto file = file_with_generator_expression(package)) {
+    return fail("`" + *file +
+                    "` cannot be built: CMake would read the `$<` in its path as a generator "
+                    "expression",
+                "rename the file", exit_usage);
   }
 
   if (manifest.script) {

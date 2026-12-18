@@ -2,6 +2,8 @@
 #include "doctest/doctest.h"
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "helpers.hpp"
 
@@ -230,4 +232,26 @@ TEST_CASE("model: a discovered name must be usable in a CMake target name") {
   error = resolve_error({"src/bin/a,b.cpp"});
   CHECK(error.message == "`a,b` from `src/bin/a,b.cpp` is not a valid executable name");
   CHECK(error.help.find("[[bin]]") != std::string::npos);
+}
+
+TEST_CASE("model: `$<` in the path of a target's file is an error") {
+  const std::vector<std::pair<std::string, Strings>> cases = {
+      {"", {"src/main.cpp", "src/a$<1:b>.cpp"}}, // a library source
+      {"[[bin]]\nname = 'x'\nmain = 'tools$<1:a>/x.cpp'\n", {"tools$<1:a>/x.cpp"}},
+      {"[[test]]\nname = 't'\nmain = 'tests/$<t.cpp'\n", {"src/main.cpp", "tests/$<t.cpp"}},
+      {"[[bin]]\nname = 'x'\nmain = 'src/x.cpp'\nsources = ['more/**']\n",
+       {"src/x.cpp", "more/dir$</y.cpp"}},
+  };
+  for (const auto& [rest, files] : cases) {
+    CAPTURE(rest);
+    CAPTURE(files.back());
+    const mud::Error error = resolve_error(manifest(rest), files);
+    CHECK(error.message.find(files.back()) != std::string::npos);
+    CHECK(error.message.find("generator expression") != std::string::npos);
+  }
+  // A `$` or a `<` alone is fine.
+  CHECK(resolve_ok({"src/main.cpp", "src/a$b.cpp", "src/c<d.cpp"}).library->sources ==
+        Strings{"src/a$b.cpp", "src/c<d.cpp"});
+  // A file that is in no target is not looked at.
+  CHECK(resolve_ok({"src/main.cpp", "docs/$<x>.cpp", "src/notes$<.txt"}).library == std::nullopt);
 }
