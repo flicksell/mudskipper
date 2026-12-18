@@ -184,7 +184,15 @@ TEST_CASE("manifest: an inline array of tables works like [[bin]]") {
   const mud::Manifest m = parse_ok("bin = [{ name = \"a\", main = \"a.cpp\" }]\n" + package);
   REQUIRE(m.bins.size() == 1);
   CHECK(m.bins[0].name == "a");
-  CHECK(parse_ok("bin = []\ntest = []\n" + package).bins.empty());
+}
+
+TEST_CASE("manifest: an empty `bin` or `test` array is an error") {
+  mud::Error error = parse_error("bin = []\n" + package);
+  CHECK(error.message == "mud.toml:1: `bin` must be an array of tables, found an empty array");
+  CHECK(error.help == "write each executable as a [[bin]] table, or leave `bin` out");
+  error = parse_error("test = []\n" + package);
+  CHECK(error.message == "mud.toml:1: `test` must be an array of tables, found an empty array");
+  CHECK(error.help == "write each test as a [[test]] table, or leave `test` out");
 }
 
 TEST_CASE("manifest: [[bin]] and [[test]] need a name and a main") {
