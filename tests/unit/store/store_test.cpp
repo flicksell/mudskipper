@@ -53,7 +53,7 @@ EntryMeta libpng_meta(const std::string& key) {
                     {{"PNG::PNG", "STATIC_LIBRARY", ""},
                      {"PNG::png_static", "STATIC_LIBRARY", ""}}},
                    {"ZLIB", true, "", {{"ZLIB::ZLIB", "STATIC_LIBRARY", "PNG::png_static"}}}};
-  meta.broken_configs = {{"Broken", "CMake Error at x.cmake:1"}};
+  meta.broken_configs = {{"Broken", "CMake Error at x.cmake:1", {}}};
   meta.default_targets = {"PNG::PNG"};
   meta.optional_not_found = {"BZip2"};
   meta.vendored = {"fmt"};
@@ -210,6 +210,20 @@ TEST_CASE("metadata round trip") {
   const auto parsed_empty = mud::parse_meta(mud::meta_json(empty));
   REQUIRE(parsed_empty.has_value());
   CHECK(*parsed_empty == empty);
+}
+
+TEST_CASE("metadata round trip of a generated package and a broken one's targets") {
+  EntryMeta meta = libpng_meta(std::string(64, 'c'));
+  meta.broken_configs.push_back(
+      {"Half", "target Half::Half has the include folder /x, which does not exist",
+       {{"Half::Half", "STATIC_LIBRARY", ""}}});
+  meta.generated = mud::GeneratedPackage{"libpng", "pkg-config", {"lib/pkgconfig/libpng.pc"}};
+  const std::string text = mud::meta_json(meta);
+  CHECK(text.find(R"("generated")") != std::string::npos);
+  const auto parsed = mud::parse_meta(text);
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+  CHECK(mud::meta_json(libpng_meta(std::string(64, 'c'))).find("generated") == std::string::npos);
 }
 
 TEST_CASE("the contract's metadata example parses") {

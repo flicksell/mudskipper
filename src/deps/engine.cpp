@@ -439,7 +439,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
 
   // Steps 2 to 6.
-  std::set<std::string> optional_not_found;
+  std::vector<std::string> optional_not_found;
   bool cut = false;
   bool announced = false;
   while (true) {
@@ -528,8 +528,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       warning(message);
     }
     cut = cut || decision->cut;
+    std::erase_if(seen, [](const deps::RecordedLookup& lookup) {
+      return lookup.decision == "refused";
+    });
     seen.insert(seen.end(), decision->record.begin(), decision->record.end());
-    optional_not_found.insert(decision->optional_not_found.begin(),
+    // What an earlier pass refused and this one did not is not refused: only the final pass's
+    // refusals are kept.
+    optional_not_found.assign(decision->optional_not_found.begin(),
                               decision->optional_not_found.end());
 
     if (!decision->added.empty()) {
@@ -564,7 +569,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!cut) {
       record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
     }
-    build.optional_not_found.assign(optional_not_found.begin(), optional_not_found.end());
+    build.optional_not_found = optional_not_found;
     auto existing = read_entry(layout_, name, build.key);
     if (!existing) {
       return std::unexpected(existing.error());
@@ -732,13 +737,47 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   probe.entry = deps::known_package(self, closure, self.urls);
   probe.visible = hook_state_for(closure);
   auto discovery = discover_targets(probe);
+  // An entry whose packages define no target gets one written by mud, which the probe then
+  // reads like any other.
+  std::optional<GeneratedPackage> generated;
+  if (discovery && discovery->broken.empty() &&
+      std::all_of(discovery->packages.begin(), discovery->packages.end(),
+                  [](const ExportedPackage& package) { return package.targets.empty(); })) {
+    std::vector<BuiltAgainst> built_against;
+    for (const ResolvedPackage* package : closure) {
+      built_against.push_back(BuiltAgainst{package->name, package->prefix, package->meta});
+    }
+    auto made = generate_package(name, prefix, discovery->packages, built_against);
+    if (!made) {
+      remove_quietly(probe.work_dir);
+      return discard(about(name, made.error()));
+    }
+    generated = std::move(*made);
+    discovery = discover_targets(probe);
+  }
   remove_quietly(probe.work_dir);
   if (!discovery) {
     return discard(discovery.error());
   }
-  if (discovery->packages.empty()) {
-    return discard(Error{ticked(name) + " installs no CMake package",
-                         "mud links a dependency through the CMake package it installs",
+  // Targets of packages that load but have an unusable target still take part in the default
+  // rule, so that it never quietly picks another; using one is an error that says why.
+  std::vector<ExportedPackage> candidates = discovery->packages;
+  for (const BrokenConfig& broken : discovery->broken) {
+    if (!broken.targets.empty()) {
+      candidates.push_back(ExportedPackage{broken.find, false, {}, broken.targets});
+    }
+  }
+  if (candidates.empty()) {
+    if (discovery->broken.empty()) {
+      return discard(Error{ticked(name) + " installs no CMake package",
+                           "mud links a dependency through the CMake package it installs",
+                           exit_failure});
+    }
+    const BrokenConfig& broken = discovery->broken.front();
+    return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
+                             ": " + broken.error.substr(0, broken.error.find('\n')),
+                         "set the library's own option that leaves the broken part out, in "
+                         "`options`",
                          exit_failure});
   }
   auto pc_dirs = find_pkgconfig_dirs(prefix);
@@ -757,13 +796,13 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
   meta.packages = discovery->packages;
   meta.broken_configs = discovery->broken;
-  meta.default_targets =
-      default_targets(name, build.spec.settings.find, discovery->packages).targets;
+  meta.default_targets = default_targets(name, build.spec.settings.find, candidates).targets;
   meta.optional_not_found = build.optional_not_found;
   meta.vendored = build.vendored;
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;
   meta.pkgconfig_dirs = *pc_dirs;
+  meta.generated = std::move(generated);
   if (auto committed = commit_entry(layout_, meta); !committed) {
     return discard(committed.error());
   }

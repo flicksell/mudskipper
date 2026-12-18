@@ -473,7 +473,8 @@ std::vector<std::string> build_alias_candidates(const KnownPackage& entry,
 }
 
 std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
-                                   const std::vector<std::string>& alias_candidates) {
+                                   const std::vector<std::string>& alias_candidates,
+                                   const std::vector<std::string>& system_packages) {
   std::string text;
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(mudprobe LANGUAGES C CXX)\n";
@@ -527,6 +528,41 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
   text += "  endforeach()\n";
   text += "endforeach()\n";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/targets.tsv\" \"${_mud_targets_out}\")\n";
+  // Every `A::B` an imported target links that is not defined once the lookups are done. A
+  // platform package's target is looked up first, and reported only if that fails.
+  text += "set(_mud_system_packages";
+  for (const std::string& name : system_packages) {
+    text += ' ';
+    text += cmake_quoted(name);
+  }
+  text += ")\n";
+  text += R"(set(_mud_links_out "")
+foreach(_mud_t IN LISTS _mud_imported)
+  get_target_property(_mud_links "${_mud_t}" INTERFACE_LINK_LIBRARIES)
+  if(NOT _mud_links)
+    continue()
+  endif()
+  foreach(_mud_l IN LISTS _mud_links)
+    if(_mud_l MATCHES "^[$]<LINK_ONLY:(.+)>$")
+      set(_mud_l "${CMAKE_MATCH_1}")
+    endif()
+    if(NOT _mud_l MATCHES "^([A-Za-z0-9_.+-]+)::[A-Za-z0-9_.+-]+$" OR TARGET "${_mud_l}")
+      continue()
+    endif()
+    set(_mud_ns "${CMAKE_MATCH_1}")
+    set(_mud_kind "undefined")
+    if(_mud_ns IN_LIST _mud_system_packages)
+      find_package(${_mud_ns} QUIET)
+      if(TARGET "${_mud_l}")
+        continue()
+      endif()
+      set(_mud_kind "platform")
+    endif()
+    string(APPEND _mud_links_out "${_mud_t}\t${_mud_l}\t${_mud_kind}\n")
+  endforeach()
+endforeach()
+file(WRITE "${CMAKE_BINARY_DIR}/links.tsv" "${_mud_links_out}")
+)";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/target_paths.tsv\" \"${_mud_paths_out}\")\n";
   text += "set(_mud_alias_candidates";
   for (const std::string& candidate : alias_candidates) {
@@ -703,6 +739,44 @@ std::string extract_cmake_error(std::string_view stderr_text, std::string_view s
   return "cmake exited with code " + std::to_string(exit_code);
 }
 
+// Why one of `targets` cannot be used, or empty: an absolute include folder or a library file
+// that does not exist, or a linked `A::B` that is not defined once the package and what it was
+// built against are loaded (`links`, from links.tsv).
+std::string unusable_target(const std::set<std::string>& targets,
+                            const std::map<std::string, std::vector<TargetPathProp>>& paths,
+                            const std::map<std::string, std::vector<TargetPathProp>>& links) {
+  for (const std::string& target : targets) {
+    if (const auto it = paths.find(target); it != paths.end()) {
+      for (const TargetPathProp& prop : it->second) {
+        const auto path = extract_target_path(prop.value);
+        if (!path) {
+          continue;
+        }
+        std::error_code error;
+        const bool include = prop.property.starts_with("INTERFACE_");
+        if (include && !fs::is_directory(*path, error)) {
+          return "target " + target + " has the include folder " + path->generic_string() +
+                 ", which does not exist";
+        }
+        if (!include && !fs::exists(*path, error)) {
+          return "target " + target + " has the library file " + path->generic_string() +
+                 ", which does not exist";
+        }
+      }
+    }
+    if (const auto it = links.find(target); it != links.end() && !it->second.empty()) {
+      const TargetPathProp& link = it->second.front();
+      if (link.value == "platform") {
+        return "target " + target + " links " + link.property +
+               ", a platform package that cannot be found on this machine";
+      }
+      return "target " + target + " links " + link.property +
+             ", which neither it nor what it was built against defines";
+    }
+  }
+  return {};
+}
+
 struct PassResult {
   int exit_code = 0;
   std::string error_excerpt;
@@ -762,7 +836,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   const fs::path hook_dir = pass_dir / "hook";
 
   if (auto written = write_file(src_dir / "CMakeLists.txt",
-                                build_probe_cmakelists(lookups, alias_candidates));
+                                build_probe_cmakelists(lookups, alias_candidates,
+                                                       request.visible.system_allowlist));
       !written) {
     return std::unexpected(written.error());
   }
@@ -896,6 +971,10 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto atsv = read_file(build_dir / "aliases.tsv")) {
     aliases = parse_aliases_tsv(*atsv);
   }
+  std::map<std::string, std::vector<TargetPathProp>> undefined_links;
+  if (auto ltsv = read_file(build_dir / "links.tsv")) {
+    undefined_links = parse_target_paths_tsv(*ltsv);
+  }
 
   // Prefixes an imported target's library and include paths may point into: the entry itself
   // and its dependencies.
@@ -950,7 +1029,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 
     if (!found) {
       if (!rejected_reason.empty()) {
-        result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason)});
+        result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason), {}});
       }
       continue;
     }
@@ -963,8 +1042,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       }
       for (const TargetPathProp& prop : it->second) {
         const auto extracted = extract_target_path(prop.value);
-        if (!extracted) {
-          continue;
+        std::error_code missing;
+        if (!extracted || !fs::exists(*extracted, missing)) {
+          continue; // a path that does not exist is reported as such below
         }
         if (!is_within_any(resolve_path(*extracted), allowed_prefixes)) {
           bad_location = "target " + target + " has " + prop.property +
@@ -977,7 +1057,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       }
     }
     if (!bad_location.empty()) {
-      result.broken.push_back(BrokenConfig{lk.find, std::move(bad_location)});
+      result.broken.push_back(BrokenConfig{lk.find, std::move(bad_location), {}});
       continue;
     }
 
@@ -1000,6 +1080,11 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 
     std::sort(pkg.targets.begin(), pkg.targets.end(),
               [](const ExportedTarget& a, const ExportedTarget& b) { return a.name < b.name; });
+    if (std::string unusable = unusable_target(owned_targets, target_paths, undefined_links);
+        !unusable.empty()) {
+      result.broken.push_back(BrokenConfig{lk.find, std::move(unusable), std::move(pkg.targets)});
+      continue;
+    }
     result.packages.push_back(std::move(pkg));
   }
 
@@ -1089,7 +1174,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         add_broken(std::move(brk));
       }
     } else if (config_lookups.size() == 1) {
-      add_broken(BrokenConfig{config_lookups[0].find, std::move(batch->error_excerpt)});
+      add_broken(BrokenConfig{config_lookups[0].find, std::move(batch->error_excerpt), {}});
     } else {
       for (std::size_t i = 0; i < config_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {config_lookups[i]};
@@ -1101,7 +1186,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
           return std::unexpected(one.error());
         }
         if (one->exit_code != 0) {
-          add_broken(BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt)});
+          add_broken(BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt), {}});
         } else {
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
