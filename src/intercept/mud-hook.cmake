@@ -1214,6 +1214,8 @@ endmacro()
 
 cmake_language(SET_DEPENDENCY_PROVIDER _mud_provide_dependency
   SUPPORTED_METHODS FIND_PACKAGE FETCHCONTENT_MAKEAVAILABLE_SERIAL)
+# Lets the project side check that this file really ran.
+set_property(GLOBAL PROPERTY MUD_HOOK_LOADED TRUE)
 
 # --- The machine's files under the platform roots ---------------------------------------------
 
