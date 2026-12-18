@@ -103,7 +103,11 @@ Result<std::filesystem::path> home_dir() {
   if (error) {
     return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
   }
-  std::filesystem::path normal = absolute.lexically_normal();
+  std::filesystem::path resolved = std::filesystem::weakly_canonical(absolute, error);
+  if (error) {
+    return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
+  }
+  std::filesystem::path normal = resolved.lexically_normal();
   while (normal.has_relative_path() && !normal.parent_path().empty() &&
          (normal.filename().empty() || normal.filename() == ".")) {
     normal = normal.parent_path(); // "/a/b/" or "/a/b/." -> "/a/b"
