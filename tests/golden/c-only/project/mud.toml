@@ -1,0 +1,7 @@
+[package]
+name = "cee"
+version = "0.1.0"
+c = 17
+
+[build]
+warnings-as-errors = true

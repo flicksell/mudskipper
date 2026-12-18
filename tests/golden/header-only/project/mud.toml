@@ -1,0 +1,11 @@
+[package]
+name = "vec"
+version = "0.1.0"
+
+[build]
+defines = ["VEC_CHECKED"]
+warnings = "all"
+warnings-as-errors = true
+
+[lib]
+defines = ["VEC_DIM=3"]

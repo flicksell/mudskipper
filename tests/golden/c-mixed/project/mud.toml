@@ -1,0 +1,5 @@
+[package]
+name = "mixed"
+version = "0.1.0"
+cpp = 20
+c = 11
