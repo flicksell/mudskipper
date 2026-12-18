@@ -7,8 +7,10 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
@@ -30,6 +32,13 @@ namespace {
 bool contains(const std::string& text, const std::string& part) {
   return text.find(part) != std::string::npos;
 }
+
+} // namespace
+
+// Windows: the stand-ins below are shell scripts, still to be given counterparts there.
+#ifndef _WIN32
+
+namespace {
 
 // A stand-in for a tool: a script that prints one line, as `cmake --version` would.
 fs::path fake_tool(const fs::path& file, const std::string& line) {
@@ -96,6 +105,8 @@ const std::string zeros(64, '0');
 
 } // namespace
 
+#endif
+
 TEST_CASE("the pinned archives cover every platform") {
   std::set<std::string> urls;
   for (const Os os : {Os::macos, Os::linux_os, Os::windows}) {
@@ -138,6 +149,8 @@ TEST_CASE("the pinned archives cover every platform") {
   CHECK(contains(mud::internal::cmake_archive(Os::macos, Arch::arm64).url, "universal"));
   CHECK(urls.size() == 10);
 }
+
+#ifndef _WIN32
 
 TEST_CASE("ensure_tools uses MUD_CMAKE and MUD_NINJA as they are") {
   Fixture fixture;
@@ -353,7 +366,7 @@ TEST_CASE("ensure_tools does not build on a damaged tool folder") {
 
 TEST_CASE("ensure_tools replaces what an interrupted run with the same process id left") {
   Fixture fixture;
-  test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(getpid())) / "unpacked/junk",
+  test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(test::process_id())) / "unpacked/junk",
             "from a process that died");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
@@ -443,3 +456,5 @@ TEST_CASE("ensure_tools chooses python3 from the build PATH, not the user's PATH
     CHECK(tools->python == "/usr/bin/python3");
   }
 }
+
+#endif // _WIN32

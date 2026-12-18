@@ -6,8 +6,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
-
 #include "../util/test_support.hpp"
 #include "cli/cli.hpp"
 #include "manifest/manifest.hpp"

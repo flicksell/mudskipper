@@ -3,6 +3,10 @@
 // builds are the business of the end-to-end tests. The compiler is the machine's own.
 #include "doctest/doctest.h"
 
+// Windows: the stand-ins for CMake and CTest are shell scripts, still to be given counterparts
+// there. The end-to-end tests run the driver on Windows.
+#ifndef _WIN32
+
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -836,3 +840,5 @@ TEST_CASE("build, run and test wait for the project lock before reading mud.toml
   SUBCASE("run") { check_waits("run"); }
   SUBCASE("test") { check_waits("test"); }
 }
+
+#endif // _WIN32

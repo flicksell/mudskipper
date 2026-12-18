@@ -11,10 +11,12 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
 #include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "../util/test_support.hpp"
 #include "store/store.hpp"
@@ -71,6 +73,8 @@ void install(const Layout& layout, const std::string& name, const std::string& k
   test::put(stage / layout.entry_dir(name, key).relative_path() / relative, content);
 }
 
+#ifndef _WIN32
+
 // A test that waits for a lock hangs when locking is broken; this ends the binary instead.
 struct Watchdog {
   Watchdog() { alarm(120); }
@@ -118,6 +122,8 @@ bool reap(pid_t pid) {
   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+#endif
+
 } // namespace
 
 // ---------------------------------------------------------------------------- layout
@@ -132,7 +138,7 @@ TEST_CASE("layout paths") {
   CHECK(layout.log_file("zlib", key) == fs::path("/h/build/zlib-0123456789abcdef.log"));
   CHECK(layout.toolchain_file(key) == fs::path("/h/toolchain/0123456789abcdef.cmake"));
   CHECK(mud::stage_dir(layout, "zlib", key) ==
-        fs::path("/h/store/zlib-0123456789abcdef.tmp-" + std::to_string(getpid())));
+        fs::path("/h/store/zlib-0123456789abcdef.tmp-" + std::to_string(test::process_id())));
 }
 
 // ---------------------------------------------------------------------------- build key
@@ -435,6 +441,8 @@ TEST_CASE("discard_entry removes an unfinished entry") {
   CHECK(mud::discard_entry(layout, "zlib", key).has_value()); // nothing there: no error
 }
 
+#ifndef _WIN32 // Windows: these need child processes, which come with dependencies on Windows.
+
 TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
   test::TempDir temp;
   const Layout layout{temp.path};
@@ -519,3 +527,5 @@ TEST_CASE("two processes that need one entry build it once") {
   REQUIRE(entry.has_value());
   CHECK(entry->has_value());
 }
+
+#endif // _WIN32
