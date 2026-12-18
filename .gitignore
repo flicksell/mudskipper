@@ -28,8 +28,6 @@ Thumbs.db
 # Local settings and secrets
 .env
 .env.*
-.claude/settings.local.json
 
-# Agent worktrees
+# Extra worktrees
 /.worktrees/
-.claude/worktrees/

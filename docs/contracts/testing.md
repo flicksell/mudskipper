@@ -2,7 +2,7 @@
 
 Status: frozen for M0.
 
-Agents merge without a human reading every diff, so the tests decide whether a change is correct. A workstream is not done until its tests exist and pass.
+The tests decide whether a change is correct. A workstream is not done until its tests exist and pass.
 
 ## Layers
 

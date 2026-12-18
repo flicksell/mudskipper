@@ -1,6 +1,6 @@
 # Contracts
 
-These files are the seams between workstreams. Agents work in parallel on separate worktrees; the contracts are what lets their work fit together when it is merged.
+These files are the seams between workstreams. Work on the modules happens in parallel on separate branches; the contracts are what lets it fit together when it is merged.
 
 ## Rules
 
