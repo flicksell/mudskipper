@@ -1,0 +1,5 @@
+{
+  "finds": [{"name": "Catch2", "module_mode": false}],
+  "targets": [],
+  "dev_targets": ["Catch2::Catch2"]
+}

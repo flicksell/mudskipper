@@ -1,0 +1,10 @@
+{
+  "finds": [
+    {"name": "ZLIB", "module_mode": true},
+    {"name": "PNG", "module_mode": false},
+    {"name": "fmt", "module_mode": false},
+    {"name": "Catch2", "module_mode": false}
+  ],
+  "targets": ["PNG::PNG", "fmt::fmt", "ZLIB::ZLIB"],
+  "dev_targets": ["Catch2::Catch2"]
+}

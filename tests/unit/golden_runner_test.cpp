@@ -1,7 +1,10 @@
 // The golden runner of docs/contracts/testing.md: every folder under tests/golden/ is a case.
 // Its project/ goes through manifest -> model -> gen, and the result is compared byte for byte
 // with the files in expected/. A case that must be rejected has expected/error.txt instead,
-// holding a substring of the error. MUD_UPDATE_GOLDEN=1 rewrites the expected files.
+// holding a substring of the error. A case with dependencies has a links.json beside project/,
+// holding the DependencyLinks that gen is given:
+//   {"finds": [{"name": "ZLIB", "module_mode": true}], "targets": [...], "dev_targets": [...]}
+// MUD_UPDATE_GOLDEN=1 rewrites the expected files.
 #include "doctest/doctest.h"
 
 #include <cstdlib>
@@ -11,6 +14,7 @@
 
 #include "gen/gen.hpp"
 #include "model/package.hpp"
+#include "nlohmann/json.hpp"
 #include "util/fs.hpp"
 
 namespace fs = std::filesystem;
@@ -23,6 +27,23 @@ std::string trimmed(std::string text) {
     text.pop_back();
   }
   return text;
+}
+
+// The case's links.json, or no links when there is none.
+mud::DependencyLinks links_of(const fs::path& folder) {
+  mud::DependencyLinks links;
+  if (!fs::exists(folder / "links.json")) {
+    return links;
+  }
+  const auto text = mud::read_file(folder / "links.json");
+  REQUIRE(text.has_value());
+  const auto json = nlohmann::json::parse(*text);
+  for (const auto& find : json.at("finds")) {
+    links.finds.push_back({find.at("name").get<std::string>(), find.at("module_mode").get<bool>()});
+  }
+  links.targets = json.at("targets").get<std::vector<std::string>>();
+  links.dev_targets = json.at("dev_targets").get<std::vector<std::string>>();
+  return links;
 }
 
 } // namespace
@@ -57,7 +78,7 @@ TEST_CASE("golden: every case under tests/golden") {
     }
 
     REQUIRE_MESSAGE(package.has_value(), (package ? "" : package.error().message));
-    const mud::Generated generated = mud::generate(*package);
+    const mud::Generated generated = mud::generate(*package, links_of(folder));
     for (const auto& [name, content] : generated.files) {
       CAPTURE(name);
       if (update) {

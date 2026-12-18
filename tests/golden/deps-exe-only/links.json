@@ -1,0 +1,5 @@
+{
+  "finds": [{"name": "ZLIB", "module_mode": true}],
+  "targets": ["ZLIB::ZLIB"],
+  "dev_targets": []
+}

@@ -1,0 +1,6 @@
+[package]
+name = "squash"
+version = "0.2.0"
+
+[dependencies]
+zlib = { git = "https://github.com/madler/zlib", tag = "v1.3.1" }

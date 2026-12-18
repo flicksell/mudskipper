@@ -1,0 +1,8 @@
+{
+  "finds": [
+    {"name": "fmt", "module_mode": false},
+    {"name": "doctest", "module_mode": false}
+  ],
+  "targets": ["fmt::fmt"],
+  "dev_targets": ["doctest::doctest"]
+}
