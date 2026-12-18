@@ -770,6 +770,44 @@ class RegenerationTest(MudTestCase):
         self.assertNotIn(self.CONFIGURING, res.err, msg=repr(res))
         self.assertFalse(log.exists(), msg=repr(res))
 
+    def test_moved_project_folder_reconfigures_and_builds_automatically(self):
+        proj = self.project("app-lib-test")
+        for flags in (("--release",), ()):
+            self.assertOk(self.mud("test", *flags, cwd=proj))
+
+        moved = self.tmp / "renamed-project"
+        shutil.move(str(proj), str(moved))
+
+        dev_build = self.mud("build", cwd=moved)
+        self.assertOk(dev_build)
+        self.assertIn(self.CONFIGURING, dev_build.err, msg=repr(dev_build))
+        cc = (moved / "compile_commands.json").read_text(encoding="utf-8")
+        self.assertIn("renamed-project", cc)
+        self.assertNotIn("app-lib-test", cc)
+
+        dev_run = self.mud("run", cwd=moved)
+        self.assertOk(dev_run)
+        self.assertIn("Hello from game!", dev_run.out, msg=repr(dev_run))
+        self.assertNotIn(self.CONFIGURING, dev_run.err, msg=repr(dev_run))
+        self.assertOk(self.mud("test", cwd=moved))
+
+        rel_build = self.mud("build", "--release", cwd=moved)
+        self.assertOk(rel_build)
+        self.assertIn(self.CONFIGURING, rel_build.err, msg=repr(rel_build))
+        rel_run = self.mud("run", "--release", cwd=moved)
+        self.assertOk(rel_run)
+        self.assertIn("Hello from game!", rel_run.out, msg=repr(rel_run))
+        self.assertOk(self.mud("test", "--release", cwd=moved))
+
+        # Moving again and dropping state.json still recovers from the stale CMakeCache.txt.
+        moved_again = self.tmp / "renamed-again"
+        shutil.move(str(moved), str(moved_again))
+        (moved_again / ".mud" / "state.json").unlink()
+        again = self.mud("run", cwd=moved_again)
+        self.assertOk(again)
+        self.assertIn("Hello from game!", again.out, msg=repr(again))
+        self.assertIn(self.CONFIGURING, again.err, msg=repr(again))
+
     def test_header_only_library_alone_builds_and_compiles_nothing(self):
         proj = self.make_project(
             "headers",

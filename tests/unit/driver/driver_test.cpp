@@ -395,6 +395,46 @@ TEST_CASE("a build directory made with another compiler is started afresh") {
   CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
 }
 
+TEST_CASE("a moved project folder starts each build directory afresh") {
+  Fixture f;
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  REQUIRE(mud::build(f.options()).has_value());
+  f.calls();
+
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir("release") / "left-over", "");
+
+  const fs::path moved = f.temp.path / "moved-project";
+  fs::rename(f.root, moved);
+  f.root = moved;
+
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+  CHECK(contains(test::get(f.root / "compile_commands.json"), "moved-project"));
+  // The other profile is untouched until built.
+  CHECK(fs::exists(f.build_dir("release") / "left-over"));
+
+  // A second build at the new path does not reconfigure.
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.build_call()});
+
+  // Building release detects the move for its build directory too.
+  REQUIRE(mud::build(f.options(mud::ProfileName::release)).has_value());
+  CHECK(f.calls() ==
+        std::vector<Call>{f.configure_call("release", "Release"), f.build_call("release")});
+  CHECK_FALSE(fs::exists(f.build_dir("release") / "left-over"));
+
+  // Even without state.json, a stale CMakeCache.txt triggers a fresh reconfigure.
+  test::put(f.build_dir() / "left-over", "");
+  test::put(f.build_dir() / "CMakeCache.txt",
+            "CMAKE_HOME_DIRECTORY:INTERNAL=/somewhere/else/.mud/gen\n");
+  fs::remove(f.root / ".mud/state.json");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
+  CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
+}
+
 TEST_CASE("a failed configure is an error and is not remembered as done") {
   Fixture f;
   REQUIRE(mud::build(f.options()).has_value());

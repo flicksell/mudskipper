@@ -64,6 +64,7 @@ struct State {
   std::string hash;                                     // the input hash of the last generation
   std::map<std::string, std::string> configured;        // profile -> what its build directory holds
   std::map<std::string, std::set<std::string>> options; // profile -> [cmake].options names cached
+  std::map<std::string, std::string> roots;             // profile -> project root configured for
 };
 
 // A state file that is missing or unreadable is an empty state: everything is then redone.
@@ -100,6 +101,13 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  if (const auto all = json.find("roots"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, root] : all->items()) {
+      if (root.is_string()) {
+        state.roots[profile] = root.get<std::string>();
+      }
+    }
+  }
   return state;
 }
 
@@ -108,8 +116,54 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["hash"] = state.hash;
   json["configured"] = state.configured;
   json["options"] = state.options;
+  json["roots"] = state.roots;
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
+}
+
+std::string normalized_path(const fs::path& path) {
+  std::error_code error;
+  const fs::path absolute = fs::absolute(path, error);
+  fs::path normal = (error ? path : absolute).lexically_normal();
+  if (!normal.has_filename() && normal.has_relative_path()) {
+    normal = normal.parent_path();
+  }
+  return normal.generic_string();
+}
+
+// True when CMakeCache.txt in `build_dir` was created for a different source or build folder,
+// e.g. after the project folder was moved or renamed.
+bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
+  const auto text = read_file(build_dir / "CMakeCache.txt");
+  if (!text) {
+    return false;
+  }
+  const std::string expected_source = normalized_path(source_dir);
+  const std::string expected_build = normalized_path(build_dir);
+  std::size_t start = 0;
+  while (start < text->size()) {
+    const std::size_t end = text->find('\n', start);
+    std::string_view line =
+        std::string_view(*text).substr(start, end == std::string::npos ? end : end - start);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    constexpr std::string_view home = "CMAKE_HOME_DIRECTORY:INTERNAL=";
+    constexpr std::string_view cache_dir = "CMAKE_CACHEFILE_DIR:INTERNAL=";
+    if (line.starts_with(home) &&
+        normalized_path(fs::path(line.substr(home.size()))) != expected_source) {
+      return true;
+    }
+    if (line.starts_with(cache_dir) &&
+        normalized_path(fs::path(line.substr(cache_dir.size()))) != expected_build) {
+      return true;
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  return false;
 }
 
 std::set<std::string> option_names(const std::map<std::string, OptionValue>& options) {
@@ -122,8 +176,9 @@ std::set<std::string> option_names(const std::map<std::string, OptionValue>& opt
 
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
-// directories, so that a new include/ folder is noticed like a new source file, and CC and CXX
-// are in it, because they choose the compiler the toolchain file names.
+// directories, so that a new include/ folder is noticed like a new source file, CC and CXX
+// are in it, because they choose the compiler the toolchain file names, and the project root
+// is in it, so that moving or renaming the folder triggers a fresh configure.
 std::string input_hash(const BuildOptions& options, const Package& package) {
   std::string input;
   const auto add = [&](std::string_view field) {
@@ -151,6 +206,7 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   add(MUD_VERSION);
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
+  add(normalized_path(options.project_root));
   return sha256_hex(input);
 }
 
@@ -236,13 +292,20 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const bool new_toolchain = read_file(toolchain_path).value_or(toolchain) != toolchain;
   std::error_code error;
   const bool build_exists = fs::exists(build_dir, error);
+  const std::string root_path = normalized_path(options.project_root);
+  const auto previous_root = state.roots.find(profile_name);
+  // CMake refuses a cache made for a different source or build folder; start afresh after a move.
+  const bool moved =
+      build_exists &&
+      ((previous_root != state.roots.end() && previous_root->second != root_path) ||
+       cache_moved(build_dir, dir / "gen"));
   const std::set<std::string> current_options = option_names(package.manifest.cmake_options);
   // Options removed from mud.toml stay in CMake's cache unless unset with -U. If the build
   // directory has no recorded options (e.g. a missing state file) or a removed name has glob
   // characters that -U would expand, start the build directory afresh instead.
   std::vector<std::string> removed_options;
   bool reset_for_options = false;
-  if (build_exists && !new_toolchain) {
+  if (build_exists && !new_toolchain && !moved) {
     const auto previous = state.options.find(profile_name);
     if (previous == state.options.end()) {
       reset_for_options = true;
@@ -259,7 +322,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
     }
   }
-  const bool reset_build = new_toolchain || reset_for_options;
+  const bool reset_build = new_toolchain || moved || reset_for_options;
   const auto configured = state.configured.find(profile_name);
   const bool needs_configure = reset_build || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
@@ -286,6 +349,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       return fail("cannot remove " + build_dir.string() + ": " + error.message());
     }
     state.options[profile_name] = current_options;
+    state.roots[profile_name] = root_path;
     if (auto written = write_state(state_path, state); !written) {
       return written;
     }
@@ -324,6 +388,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.hash = hash;
   state.configured[profile_name] = stamp;
   state.options[profile_name] = current_options;
+  state.roots[profile_name] = root_path;
   return write_state(state_path, state);
 }
 
