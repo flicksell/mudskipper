@@ -148,20 +148,20 @@ struct Fixture {
     return root / ".mud" / "build" / profile;
   }
 
-  Call configure_call(const std::string& profile, const std::string& build_type) const {
-    Call call = {"-S",
-            (root / ".mud/gen").string(),
-            "-B",
-            build_dir(profile).string(),
-            "-G",
-            "Ninja",
-            "-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
-            "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud/toolchain" / (profile + ".cmake")).string(),
-            "-DCMAKE_BUILD_TYPE=" + build_type,
-            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-            "-DMUD_PROFILE=" + profile,
-            "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
-            "-DMUD_HOOK_DIR=" + (root / ".mud/hook" / profile).generic_string()};
+  Call configure_call(const std::string& profile, const std::string& build_type,
+                      const Call& options = {}, const Call& unsets = {}) const {
+    Call call = {"-S", (root / ".mud/gen").string(), "-B", build_dir(profile).string(), "-G",
+                 "Ninja"};
+    call.insert(call.end(), unsets.begin(), unsets.end());
+    call.insert(call.end(), options.begin(), options.end());
+    call.insert(
+        call.end(),
+        {"-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
+         "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud/toolchain" / (profile + ".cmake")).string(),
+         "-DCMAKE_BUILD_TYPE=" + build_type, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+         "-DMUD_PROFILE=" + profile,
+         "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
+         "-DMUD_HOOK_DIR=" + (root / ".mud/hook" / profile).generic_string()});
     // The chosen interpreter, as ensure_tools picks it.
     const auto tools = mud::ensure_tools();
     REQUIRE(tools.has_value());
@@ -170,6 +170,8 @@ struct Fixture {
         call.push_back("-D" + std::string(name) + "=" + tools->python.string());
       }
     }
+    call.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
+    call.push_back("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
     call.push_back("--no-warn-unused-cli");
     return call;
   }
@@ -205,9 +207,8 @@ TEST_CASE("build generates, configures with the contract's command line, and bui
   CHECK(built->build_dir == f.build_dir());
   CHECK(built->package.manifest.name == "app");
 
-  Call configure = f.configure_call("dev", "Debug");
-  configure.insert(configure.end(),
-                   {"-DFLAG=ON", "-DLEVEL=3", "-DOFF_FLAG=OFF", "-DTEXT=two words"});
+  Call configure = f.configure_call(
+      "dev", "Debug", {"-DFLAG=ON", "-DLEVEL=3", "-DOFF_FLAG=OFF", "-DTEXT=two words"});
   CHECK(f.calls() == std::vector<Call>{configure, f.build_call()});
 
   // The generated file is exactly what gen produces for the package on disk.
@@ -278,8 +279,7 @@ TEST_CASE("an unchanged project is neither regenerated nor configured again") {
   SUBCASE("a changed [cmake] option") {
     f.manifest("[cmake]\noptions = { FLAG = true }\n");
     REQUIRE(mud::build(f.options()).has_value());
-    Call configure = f.configure_call("dev", "Debug");
-    configure.push_back("-DFLAG=ON");
+    Call configure = f.configure_call("dev", "Debug", {"-DFLAG=ON"});
     CHECK(f.calls() == std::vector<Call>{configure, f.build_call()});
     CHECK(fs::last_write_time(generated) == generated_time);
   }
@@ -310,10 +310,7 @@ TEST_CASE("removing a [cmake] option unsets it for both profiles without wiping 
 
   const auto with_unsets = [&](const std::string& profile, const std::string& build_type,
                                const Call& unsets, const Call& defines) {
-    Call call = f.configure_call(profile, build_type);
-    call.insert(call.begin() + 6, unsets.begin(), unsets.end());
-    call.insert(call.end(), defines.begin(), defines.end());
-    return call;
+    return f.configure_call(profile, build_type, defines, unsets);
   };
 
   f.manifest("[cmake]\noptions = { KEEP = true }\n");
@@ -835,4 +832,130 @@ TEST_CASE("build, run and test wait for the project lock before reading mud.toml
   SUBCASE("build") { check_waits("build"); }
   SUBCASE("run") { check_waits("run"); }
   SUBCASE("test") { check_waits("test"); }
+}
+
+TEST_CASE("configure passes offline environment variables and puts mud's own arguments last") {
+  Fixture f;
+  const fs::path env_dump = f.temp.path / "env.txt";
+  const fs::path recording_cmake = script(
+      f.tools / "cmake-env",
+      "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n"
+      "if [ \"$1\" = --build ]; then exit 0; fi\n"
+      "env > '" + env_dump.string() + "'\n"
+      "for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '" + f.log.string() + "'; done\n"
+      "echo -- >> '" + f.log.string() + "'\n"
+      "mkdir -p \"$4\" && : > \"$4/build.ninja\"\n");
+  ScopedEnv set_cmake("MUD_CMAKE", recording_cmake.string());
+  f.manifest("[cmake]\noptions = { USER_OPT = \"val\" }\n");
+
+  REQUIRE(mud::build(f.options()).has_value());
+  const std::vector<Call> recorded = f.calls();
+  REQUIRE(recorded.size() == 1);
+  const Call& args = recorded.front();
+  const auto index_of = [&](const std::string& prefix) -> std::size_t {
+    for (std::size_t i = 0; i < args.size(); ++i) {
+      if (args[i].starts_with(prefix)) return i;
+    }
+    return args.size();
+  };
+  const std::size_t user_idx = index_of("-DUSER_OPT=");
+  const std::size_t tc_idx = index_of("-DCMAKE_TOOLCHAIN_FILE=");
+  const std::size_t hook_idx = index_of("-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=");
+  const std::size_t fc_idx = index_of("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
+  const std::size_t cpm_idx = index_of("-DCPM_USE_LOCAL_PACKAGES=ON");
+  CHECK(user_idx < tc_idx);
+  CHECK(user_idx < hook_idx);
+  CHECK(tc_idx < args.size());
+  CHECK(hook_idx < args.size());
+  CHECK(fc_idx < args.size());
+  CHECK(cpm_idx < args.size());
+
+  const std::string env_text = test::get(env_dump);
+  CHECK(contains(env_text, "HTTP_PROXY=http://127.0.0.1:9"));
+  CHECK(contains(env_text, "HTTPS_PROXY=http://127.0.0.1:9"));
+  CHECK(contains(env_text, "ALL_PROXY=http://127.0.0.1:9"));
+  CHECK(contains(env_text, "GIT_ALLOW_PROTOCOL=file"));
+}
+
+TEST_CASE("a failed configure forgets recorded prefixes and drops CMakeCache.txt on retry") {
+  Fixture f;
+  const fs::path saw_cache = f.temp.path / "saw-cache";
+  const fs::path cache_cmake = script(
+      f.tools / "cmake-cache",
+      "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n"
+      "if [ \"$1\" = --build ]; then exit 0; fi\n"
+      "mkdir -p \"$4\"\n"
+      "if [ -f \"$4/CMakeCache.txt\" ]; then echo yes > '" + saw_cache.string() + "'; fi\n"
+      "echo 'STALE=1' > \"$4/CMakeCache.txt\"\n"
+      "if [ -f '" + f.temp.path.string() + "/fail-configure' ]; then exit 1; fi\n"
+      ": > \"$4/build.ninja\"\n");
+  ScopedEnv set_cmake("MUD_CMAKE", cache_cmake.string());
+
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK_FALSE(fs::exists(saw_cache));
+
+  // Trigger a configure that writes CMakeCache.txt and then fails.
+  test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+  test::put(f.temp.path / "fail-configure", "");
+  REQUIRE_FALSE(mud::build(f.options()).has_value());
+  CHECK(fs::is_regular_file(f.build_dir() / "CMakeCache.txt"));
+  // Both configured and prefixes for dev must have been forgotten.
+  const std::string state_after_fail = test::get(f.root / ".mud/state.json");
+  CHECK_FALSE(contains(state_after_fail, "\"configured\": {\n    \"dev\""));
+  CHECK_FALSE(contains(state_after_fail, "\"prefixes\": {\n    \"dev\""));
+
+  // Next build (even with no dependencies) must drop the stale CMakeCache.txt before configuring.
+  fs::remove(saw_cache);
+  fs::remove(f.temp.path / "fail-configure");
+  fs::remove(f.root / "src/extra.cpp");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK_FALSE(fs::exists(saw_cache));
+}
+
+TEST_CASE("changing MUD_CMAKE or MUD_NINJA changes the input hash and re-runs wrapped checks") {
+  Fixture f;
+  const auto read_hash = [&] {
+    const std::string text = test::get(f.root / ".mud/state.json");
+    const std::size_t key = text.find("\"hash\": \"");
+    REQUIRE(key != std::string::npos);
+    const std::size_t start = key + 9;
+    const std::size_t end = text.find('"', start);
+    REQUIRE(end != std::string::npos);
+    return text.substr(start, end - start);
+  };
+
+  REQUIRE(mud::build(f.options()).has_value());
+  f.calls();
+  const std::string hash1 = read_hash();
+
+  // Different CMake path, same version -> different hash and reconfigures.
+  const fs::path cmake2 = f.tools / "cmake2";
+  fs::copy_file(f.cmake, cmake2);
+  fs::permissions(cmake2, fs::perms::owner_all);
+  {
+    ScopedEnv set_cmake("MUD_CMAKE", cmake2.string());
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls().size() == 2); // configure + build
+    const std::string hash2 = read_hash();
+    CHECK(hash2 != hash1);
+
+    // Same CMake path, different version -> different hash.
+    const std::string body = test::get(cmake2);
+    const std::size_t pos = body.find("9.9.9");
+    REQUIRE(pos != std::string::npos);
+    test::put(cmake2, body.substr(0, pos) + "9.9.8" + body.substr(pos + 5));
+    fs::permissions(cmake2, fs::perms::owner_all);
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls().size() == 2);
+    CHECK(read_hash() != hash2);
+  }
+
+  // Different Ninja path -> different hash and reconfigures.
+  const fs::path ninja2 = script(f.tools / "ninja2", "exit 0\n");
+  {
+    ScopedEnv set_ninja("MUD_NINJA", ninja2.string());
+    REQUIRE(mud::build(f.options()).has_value());
+    CHECK(f.calls().size() == 2);
+    CHECK(read_hash() != hash1);
+  }
 }

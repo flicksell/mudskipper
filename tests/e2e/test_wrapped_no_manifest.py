@@ -167,3 +167,42 @@ class WrappedNoManifest(MudTestCase):
         res = self.mud("run", cwd=proj)
         self.assertOk(res)
         self.assertEqual(res.out, "extra\n", msg=repr(res))
+
+        # Editing the EXCLUDE_FROM_ALL executable's source rebuilds it before running.
+        (proj / "main.cpp").write_text(
+            '#include <cstdio>\nint main() { std::puts("extra-v2"); }\n', encoding="utf-8"
+        )
+        updated = self.mud("run", "-j", "2", "-v", "--bin", "extra", cwd=proj)
+        self.assertOk(updated)
+        self.assertEqual(updated.out, "extra-v2\n", msg=repr(updated))
+        self.assertIn("-j 2", updated.err, msg=repr(updated))
+        self.assertIn("--verbose", updated.err, msg=repr(updated))
+
+    def test_reconfigure_during_build_refreshes_compile_commands(self):
+        proj = self.make_project(
+            "reconf-cc",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    "project(reconf_cc CXX)\n"
+                    "add_executable(app main.cpp)\n"
+                    "include(extra.cmake)\n"
+                ),
+                "extra.cmake": "target_compile_definitions(app PRIVATE EXTRA_VAL=1)\n",
+                "main.cpp": "int main() { return EXTRA_VAL - 1; }\n",
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertTrue(any("EXTRA_VAL=1" in entry["command"] for entry in commands))
+
+        # Editing extra.cmake (not CMakeLists.txt) causes Ninja to reconfigure during build.
+        (proj / "extra.cmake").write_text(
+            "target_compile_definitions(app PRIVATE EXTRA_VAL=2)\n", encoding="utf-8"
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertTrue(
+            any("EXTRA_VAL=2" in entry["command"] for entry in commands),
+            msg=repr(commands),
+        )

@@ -206,7 +206,7 @@ std::set<std::string> option_names(const std::map<std::string, OptionValue>& opt
 // are in it, because they choose the compiler the toolchain file names, the project root
 // is in it, so that moving or renaming the folder triggers a fresh configure, and so is mud's
 // home folder, which holds the store the dependencies come from.
-std::string input_hash(const BuildOptions& options, const Package& package) {
+std::string input_hash(const BuildOptions& options, const Package& package, const Tools& tools) {
   std::string input;
   const auto add = [&](std::string_view field) {
     input += std::to_string(field.size()) + ':';
@@ -234,6 +234,9 @@ std::string input_hash(const BuildOptions& options, const Package& package) {
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
   add(get_env(names::env_registry).value_or(""));
+  add(tools.cmake.string());
+  add(tools.cmake_version);
+  add(tools.ninja.string());
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
@@ -265,7 +268,8 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 }
 
 // The whole environment of a CMake process for the project (toolchain.md, "Build
-// environment"): the build environment and PKG_CONFIG_LIBDIR for the graph's .pc folders.
+// environment"): the build environment, PKG_CONFIG_LIBDIR for the graph's .pc folders, and the
+// offline variables that keep project configures and reconfigures off the network.
 Result<std::map<std::string, std::string>>
 cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
   auto home = home_dir();
@@ -281,7 +285,39 @@ cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
   }
+  for (const auto& [name, value] : offline_environment(*home)) {
+    env[name] = value;
+  }
   return env;
+}
+
+// Reads the error file written by mud-targets.cmake when the toolchain or hook check fails.
+std::optional<Error> read_wrapped_error(const fs::path& build_dir) {
+  const auto report = read_file(build_dir / wrapped_error_file).value_or("");
+  if (report.empty()) {
+    return std::nullopt;
+  }
+  const std::size_t newline = report.find('\n');
+  std::string message = report.substr(0, newline);
+  if (!message.empty() && message.back() == '\r') {
+    message.pop_back();
+  }
+  std::string help = newline == std::string::npos ? "" : report.substr(newline + 1);
+  while (!help.empty() && (help.back() == '\n' || help.back() == '\r')) {
+    help.pop_back();
+  }
+  return Error{std::move(message), std::move(help), exit_usage};
+}
+
+// Copies compile_commands.json to the project root so editors follow the profile built last.
+Result<void> refresh_compile_commands(const fs::path& project_root, const fs::path& build_dir) {
+  if (auto commands = read_file(build_dir / compile_commands)) {
+    auto copied = write_file_if_changed(project_root / compile_commands, *commands);
+    if (!copied) {
+      return std::unexpected(copied.error());
+    }
+  }
+  return {};
 }
 
 DependencyLinks dependency_links(const Graph& graph) {
@@ -414,6 +450,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
   configure.args = {"-S", source_dir.string(), "-B", build_dir.string(), "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
+  // User options come first so mud's own arguments always take precedence as a second defence.
+  for (const auto& [name, value] : package.manifest.cmake_options) {
+    configure.args.push_back("-D" + name + "=" + option_text(value));
+  }
   configure.args.insert(configure.args.end(),
                         {"-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
                          "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
@@ -428,17 +468,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
     }
   }
+  configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
+  configure.args.push_back("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
   if (wrapped) {
     configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   }
   configure.args.push_back("--no-warn-unused-cli");
-  for (const auto& [name, value] : package.manifest.cmake_options) {
-    configure.args.push_back("-D" + name + "=" + option_text(value));
-  }
 
   // A build directory is up to date when it was configured from these bytes by this command.
-  std::string configure_input = display(configure) + '\n' + toolchain;
+  std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
   for (const auto& [name, content] : generated.files) {
     configure_input += name + '\n' + content;
   }
@@ -480,16 +519,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   const bool reset_build = new_toolchain || moved || reset_for_options;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
-  // the dependencies change, or the last configure never finished, those cached paths still
-  // name the old entries and would be used again. Dropping the cache makes CMake look afresh;
-  // the object files stay, so only what really changed is rebuilt.
-  const auto old_prefixes = state.prefixes.find(profile_name);
-  const bool stale_cache =
-      !reset_build &&
-      (old_prefixes == state.prefixes.end()
-           ? !graph_prefixes.empty() && fs::exists(build_dir / "CMakeCache.txt", error)
-           : old_prefixes->second != graph_prefixes);
+  // the dependencies change, or there is no completed configure on record, those cached paths
+  // may still name old entries and would be used again. Dropping the cache makes CMake look
+  // afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
+  const auto old_prefixes = state.prefixes.find(profile_name);
+  const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
+  const bool stale_cache =
+      !reset_build && cache_exists &&
+      (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
+       old_prefixes->second != graph_prefixes);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -501,6 +540,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.hash.clear();
   if (needs_configure) {
     state.configured.erase(profile_name);
+    state.prefixes.erase(profile_name);
     if (!reset_build) {
       // Keep every option that may already be or become cached until configure succeeds.
       state.options[profile_name].insert(current_options.begin(), current_options.end());
@@ -580,20 +620,14 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       captured = std::move(*result);
     }
     if (exit_code != 0) {
-      // The toolchain check of wrapped.md says what went wrong itself.
-      const auto report = wrapped ? read_file(error_file).value_or("") : std::string();
-      if (!report.empty()) {
-        const std::size_t newline = report.find('\n');
-        std::string help = newline == std::string::npos ? "" : report.substr(newline + 1);
-        while (!help.empty() && help.back() == '\n') {
-          help.pop_back();
-        }
-        return fail(report.substr(0, newline), help, exit_usage);
-      }
+      // The toolchain and hook checks of wrapped.md say what went wrong themselves.
       if (wrapped) {
-        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
-          return std::unexpected(std::move(*diagnosed));
+        if (auto wrapped_error = read_wrapped_error(build_dir)) {
+          return std::unexpected(std::move(*wrapped_error));
         }
+      }
+      if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+        return std::unexpected(std::move(*diagnosed));
       }
       if (captured) {
         std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
@@ -637,7 +671,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
 
   // Unchanged input, a configured build directory and every store entry it used: straight to
   // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
-  std::string hash = input_hash(options, package);
+  std::string hash = input_hash(options, package, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
   if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
@@ -663,7 +697,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (!graph) {
       return std::unexpected(graph.error());
     }
-    hash = input_hash(options, package);
+    hash = input_hash(options, package, tools);
     auto done = regenerate(options, package, tools, *compiler, *graph, title, hash, state);
     if (!done) {
       return std::unexpected(done.error());
@@ -672,13 +706,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   }
 
   // The root copy follows the profile that was built last.
-  if (auto commands = read_file(build_dir / compile_commands)) {
-    auto copied = write_file_if_changed(options.project_root / compile_commands, *commands);
-    if (!copied) {
-      return std::unexpected(copied.error());
-    }
+  if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+    return std::unexpected(copied.error());
   }
 
+  // Remove any stale error file before building: Ninja may re-run CMake during the build step.
+  if (is_wrapped(package)) {
+    fs::remove(build_dir / wrapped_error_file, ignored);
+  }
   status("Building", title);
   auto env = cmake_environment(state.pkgconfig[profile_name]);
   if (!env) {
@@ -699,7 +734,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     return std::unexpected(code.error());
   }
   if (*code != 0) {
+    if (is_wrapped(package)) {
+      if (auto wrapped_error = read_wrapped_error(build_dir)) {
+        return std::unexpected(std::move(*wrapped_error));
+      }
+    }
+    (void)refresh_compile_commands(options.project_root, build_dir);
     return fail("building " + ticked(package.manifest.name) + " failed");
+  }
+  if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+    return std::unexpected(copied.error());
   }
 
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
@@ -814,7 +858,7 @@ Result<wrapped::Executable> choose_executable(const BuildResult& built, const To
               "its executables: " + listed(all_names), exit_usage);
 }
 
-// Builds one target, for an executable the default build skipped.
+// Builds one target, so an executable excluded from `all` is always up to date before running.
 Result<void> build_target(const BuildResult& built, const Tools& tools, const std::string& target,
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
@@ -824,16 +868,31 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!env) {
     return std::unexpected(env.error());
   }
+  std::error_code ignored;
+  fs::remove(built.build_dir / wrapped_error_file, ignored);
   Command build;
   build.program = tools.cmake;
   build.base_env = std::move(*env);
   build.args = {"--build", built.build_dir.string(), "--target", target};
+  if (options.jobs) {
+    build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
+  }
+  if (verbosity() == Verbosity::verbose) {
+    build.args.push_back("--verbose");
+  }
   auto code = run_tool(build, verbosity() != Verbosity::quiet);
   if (!code) {
     return std::unexpected(code.error());
   }
   if (*code != 0) {
+    if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
+      return std::unexpected(std::move(*wrapped_error));
+    }
+    (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
+  }
+  if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
+    return std::unexpected(copied.error());
   }
   return {};
 }
@@ -879,11 +938,8 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
     if (!chosen) {
       return std::unexpected(chosen.error());
     }
-    std::error_code error;
-    if (!fs::is_regular_file(chosen->file, error)) {
-      if (auto made = build_target(*built, *tools, chosen->name, options); !made) {
-        return std::unexpected(made.error());
-      }
+    if (auto made = build_target(*built, *tools, chosen->name, options); !made) {
+      return std::unexpected(made.error());
     }
     lock->release();
     Command program;

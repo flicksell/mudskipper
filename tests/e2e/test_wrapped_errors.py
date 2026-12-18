@@ -18,7 +18,7 @@ class WrappedErrors(MudTestCase):
         message, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(
             message,
-            "error: `CMakeLists.txt` sets CMAKE_TOOLCHAIN_FILE before project(), which would "
+            "error: `CMakeLists.txt:3` sets CMAKE_TOOLCHAIN_FILE before project(), which would "
             "replace mud's toolchain file",
         )
         self.assertIn("if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)", help_line)
@@ -65,7 +65,7 @@ class WrappedErrors(MudTestCase):
         message, _ = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(
             message,
-            "error: `CMakeLists.txt` sets CMAKE_CXX_COMPILER before project(), which would "
+            "error: `CMakeLists.txt:2` sets CMAKE_CXX_COMPILER before project(), which would "
             "replace mud's compiler",
         )
 
@@ -97,3 +97,148 @@ class WrappedErrors(MudTestCase):
         message, _ = self.assertErrorFormat(res)
         self.assertEqual(message, "error: configuring `broken` failed")
         self.assertIn("broken on purpose", res.err, msg=repr(res))
+
+    def test_reserved_cmake_options_are_rejected(self):
+        proj = self.make_project(
+            "reserved-opt",
+            {
+                "mud.toml": (
+                    '[package]\nname = "reserved-opt"\nversion = "0.1.0"\n\n'
+                    "[cmake]\n"
+                    'root = "CMakeLists.txt"\n'
+                    'options = { CMAKE_TOOLCHAIN_FILE = "", '
+                    'CMAKE_PROJECT_TOP_LEVEL_INCLUDES = "", '
+                    'CMAKE_PREFIX_PATH = "/opt/homebrew" }\n'
+                ),
+                "CMakeLists.txt": TOP + "project(reserved_opt CXX)\nadd_executable(app main.cpp)\n",
+                "main.cpp": "int main() {}\n",
+            },
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 2)
+        message, _ = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("is reserved", message)
+        self.assertFalse((proj / ".mud" / "build").exists())
+
+    def test_escape_before_project_is_rejected(self):
+        cases = {
+            "find-package": (TOP + "find_package(ZLIB)\nproject(x CXX)\n", "CMakeLists.txt:2", "find_package"),
+            "find-library": (TOP + "find_library(Z z)\nproject(x CXX)\n", "CMakeLists.txt:2", "find_library"),
+            "in-block": (
+                TOP + "block()\n  set(CMAKE_PROJECT_TOP_LEVEL_INCLUDES \"\")\nendblock()\nproject(x CXX)\n",
+                "CMakeLists.txt:3",
+                "CMAKE_PROJECT_TOP_LEVEL_INCLUDES",
+            ),
+            "after-if-false-project": (
+                TOP + "if(FALSE)\n  project(fake CXX)\nendif()\nfind_path(INC stdio.h)\nproject(real CXX)\n",
+                "CMakeLists.txt:5",
+                "find_path",
+            ),
+            "fetchcontent-before-project": (
+                TOP
+                + "include(FetchContent)\n"
+                + "FetchContent_Declare(foo GIT_REPOSITORY https://example.invalid/foo.git)\n"
+                + "FetchContent_MakeAvailable(foo)\n"
+                + "project(x CXX)\n",
+                "CMakeLists.txt:4",
+                "FetchContent_MakeAvailable",
+            ),
+            "clear-project-include": (
+                TOP + 'set(CMAKE_PROJECT_INCLUDE "")\nproject(x CXX)\n',
+                "CMakeLists.txt:2",
+                "CMAKE_PROJECT_INCLUDE",
+            ),
+            "clear-ignore-prefix": (
+                TOP + 'set(CMAKE_IGNORE_PREFIX_PATH "")\nproject(x CXX)\n',
+                "CMakeLists.txt:2",
+                "CMAKE_IGNORE_PREFIX_PATH",
+            ),
+        }
+        for label, (cmakelists, loc, token) in cases.items():
+            with self.subTest(case=label):
+                proj, res = self.build(f"escape-{label}", cmakelists)
+                self.assertExit(res, 2)
+                message, _ = self.assertErrorFormat(res, require_help=True)
+                self.assertIn(loc, message, msg=repr(res))
+                self.assertIn(token, message, msg=repr(res))
+                self.assertFalse((proj / ".mud" / "build").exists())
+
+    def test_hook_disabled_from_an_included_file_fails_configure(self):
+        proj = self.make_project(
+            "disable-hook",
+            {
+                "CMakeLists.txt": (
+                    TOP
+                    + "include(cmake/disable_hook.cmake)\n"
+                    + "project(disable_hook CXX)\n"
+                    + "add_executable(app main.cpp)\n"
+                ),
+                "cmake/disable_hook.cmake": 'set(CMAKE_PROJECT_TOP_LEVEL_INCLUDES "")\n',
+                "main.cpp": "int main() {}\n",
+            },
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 2)
+        message, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("hook", message, msg=repr(res))
+        self.assertIn("CMAKE_PROJECT_TOP_LEVEL_INCLUDES", help_line, msg=repr(res))
+
+    def test_reconfigure_during_build_reports_toolchain_error_with_exit_2(self):
+        proj = self.make_project(
+            "reconf-tc",
+            {
+                "CMakeLists.txt": (
+                    TOP
+                    + "include(cmake/early.cmake)\n"
+                    + "project(reconf_tc CXX)\n"
+                    + "add_executable(app main.cpp)\n"
+                ),
+                "cmake/early.cmake": "# initially empty\n",
+                "cmake/fake-tc.cmake": "# decoy toolchain\n",
+                "main.cpp": "int main() {}\n",
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+
+        # Editing the included file triggers a Ninja reconfigure during `mud build`.
+        (proj / "cmake" / "early.cmake").write_text(
+            'set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/fake-tc.cmake")\n',
+            encoding="utf-8",
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 2)
+        message, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertEqual(
+            message,
+            f"error: the project replaced mud's toolchain file with `{proj}/cmake/fake-tc.cmake`",
+        )
+        self.assertIn("if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)", help_line)
+
+        # Fixing early.cmake and failing compilation must not report the stale error file.
+        (proj / "cmake" / "early.cmake").write_text("# clean again\n", encoding="utf-8")
+        (proj / "main.cpp").write_text("int main() { syntax error; }\n", encoding="utf-8")
+        compile_fail = self.mud("build", cwd=proj)
+        self.assertExit(compile_fail, 1)
+        message, _ = self.assertErrorFormat(compile_fail)
+        self.assertEqual(message, "error: building `reconf-tc` failed")
+
+    def test_changing_mud_cmake_reruns_minimum_version_check(self):
+        proj, res = self.build(
+            "cmake-switch",
+            "cmake_minimum_required(VERSION 3.20)\nproject(x CXX)\nadd_executable(x main.cpp)\n",
+        )
+        self.assertOk(res)
+
+        old_cmake = self.tmp / "old-cmake"
+        old_cmake.write_text("#!/bin/sh\necho 'cmake version 3.10.0'\n", encoding="utf-8")
+        old_cmake.chmod(0o755)
+        env = self.env()
+        env["MUD_CMAKE"] = str(old_cmake)
+        switched = self.mud("build", cwd=proj, env=env)
+        self.assertExit(switched, 1)
+        message, help_line = self.assertErrorFormat(switched, require_help=True)
+        self.assertEqual(
+            message,
+            "error: `CMakeLists.txt` requires CMake 3.20 or newer, and mud's CMake is 3.10.0",
+        )
+        self.assertIn("MUD_CMAKE", help_line)
