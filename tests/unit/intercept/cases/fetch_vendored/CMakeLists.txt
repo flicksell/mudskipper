@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.28)
+project(fetch_vendored LANGUAGES NONE)
+include(FetchContent)
+FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui GIT_TAG v1.92.0)
+FetchContent_MakeAvailable(imgui)
+if(TARGET imgui)
+  message(STATUS "R imgui_SOURCE_DIR=${imgui_SOURCE_DIR}")
+endif()

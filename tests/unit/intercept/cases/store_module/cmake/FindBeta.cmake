@@ -1,0 +1,7 @@
+find_path(Beta_INCLUDE_DIR beta.h)
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args(Beta REQUIRED_VARS Beta_INCLUDE_DIR)
+if(Beta_FOUND AND NOT TARGET Beta::Beta)
+  add_library(Beta::Beta INTERFACE IMPORTED)
+  set_target_properties(Beta::Beta PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${Beta_INCLUDE_DIR}")
+endif()

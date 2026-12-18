@@ -1,0 +1,6 @@
+find_path(Gamma_INCLUDE_DIR gamma.h)
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args(Gamma REQUIRED_VARS Gamma_INCLUDE_DIR)
+if(Gamma_FOUND AND NOT TARGET Gamma::Gamma)
+  add_library(Gamma::Gamma INTERFACE IMPORTED)
+endif()
