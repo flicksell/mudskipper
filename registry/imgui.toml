@@ -1,0 +1,14 @@
+# The core library only. Its platform and renderer backends (backends/) are left to the program.
+name = "imgui"
+version = "1.93.1"
+
+git = "https://github.com/ocornut/imgui"
+tag = "v1.93.1"
+rev = "1ddd7ee13d12cf2663ca175141e38398fab39711"
+
+build = "sources"
+
+[sources]
+files = ["imgui*.cpp"]
+include = ["."]
+headers = ["*.h"]

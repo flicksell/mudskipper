@@ -1,0 +1,18 @@
+name = "libsodium"
+version = "1.0.22"
+
+url = "https://download.libsodium.org/libsodium/releases/libsodium-1.0.22.tar.gz"
+sha256 = "adbdd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349"
+
+repositories = ["https://github.com/jedisct1/libsodium"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}", "--disable-shared", "--enable-static",
+  "--with-pic", "--disable-dependency-tracking",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install"]]

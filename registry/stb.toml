@@ -1,0 +1,12 @@
+# Single-file headers; a program defines STB_<NAME>_IMPLEMENTATION in one of its files.
+name = "stb"
+version = "2026.12.11"
+
+git = "https://github.com/nothings/stb"
+rev = "21866938dc8288aec83f31bb02e655a0d3847cd7"
+
+build = "sources"
+
+[sources]
+include = ["."]
+headers = ["*.h"]
