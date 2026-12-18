@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -17,6 +18,7 @@
 #include "deps/deps.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
+#include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "nlohmann/json.hpp"
 #include "util/filelock.hpp"
@@ -306,6 +308,46 @@ std::string title_of(const Package& package, const std::string& profile_name) {
          profile_name + ")";
 }
 
+// The text of /etc/os-release on Linux, for system-package install hints; empty elsewhere.
+std::string os_release() {
+#if defined(__linux__)
+  return read_file("/etc/os-release").value_or("");
+#else
+  return {};
+#endif
+}
+
+// Explains a failed configure of a wrapped project from the hook's request log, when a required
+// lookup caused it.
+std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
+                                                const fs::path& hook_dir) {
+  auto requests = read_requests(hook_dir);
+  if (!requests || requests->empty()) {
+    return std::nullopt;
+  }
+  auto index = load_index();
+  if (!index) {
+    return std::nullopt;
+  }
+  std::vector<NameSource> sources;
+  for (const ResolvedPackage& dep : graph.packages) {
+    NameSource source{dep.name, dep.settings.find, {}};
+    if (!dep.pin.url.empty()) {
+      source.urls.push_back(dep.pin.url);
+    }
+    sources.push_back(std::move(source));
+  }
+  auto names = make_name_map(*index, sources);
+  if (!names) {
+    names = make_name_map(*index, {});
+  }
+  if (!names) {
+    return std::nullopt;
+  }
+  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names,
+                                             os_release());
+}
+
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
 // and its stderr to stderr.
 Result<int> run_hidden(const Command& command, std::FILE* out) {
@@ -518,11 +560,26 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
     status("Configuring", title);
     // CMake's own output is noise unless something is wrong or it was asked for.
-    auto code = run_tool(configure, verbosity() == Verbosity::verbose);
-    if (!code) {
-      return std::unexpected(code.error());
+    const bool verbose = verbosity() == Verbosity::verbose;
+    detail(display(configure));
+    int exit_code = 0;
+    std::optional<Captured> captured;
+    if (verbose) {
+      configure.stdout_to_stderr = true;
+      auto code = run(configure);
+      if (!code) {
+        return std::unexpected(code.error());
+      }
+      exit_code = *code;
+    } else {
+      auto result = capture(configure);
+      if (!result) {
+        return std::unexpected(result.error());
+      }
+      exit_code = result->exit_code;
+      captured = std::move(*result);
     }
-    if (*code != 0) {
+    if (exit_code != 0) {
       // The toolchain check of wrapped.md says what went wrong itself.
       const auto report = wrapped ? read_file(error_file).value_or("") : std::string();
       if (!report.empty()) {
@@ -532,6 +589,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           help.pop_back();
         }
         return fail(report.substr(0, newline), help, exit_usage);
+      }
+      if (wrapped) {
+        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+          return std::unexpected(std::move(*diagnosed));
+        }
+      }
+      if (captured) {
+        std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
+        std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
+        std::fflush(stderr);
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed");
     }

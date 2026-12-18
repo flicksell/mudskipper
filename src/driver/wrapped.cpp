@@ -7,8 +7,11 @@
 #include <system_error>
 #include <utility>
 
+#include "deps/plan.hpp"
 #include "nlohmann/json.hpp"
+#include "spec/spec.hpp"
 #include "util/fs.hpp"
+#include "util/names.hpp"
 
 namespace mud::wrapped {
 namespace {
@@ -181,6 +184,9 @@ Scan scan(std::string_view cmakelists) {
                name == "endblock") {
       depth = std::max(0, depth - 1);
     } else if (name == "project") {
+      if (!result.has_project && !command->args.empty()) {
+        result.project_name = command->args.front();
+      }
       result.has_project = true;
     } else if (depth > 0) {
       continue;
@@ -356,6 +362,110 @@ Result<std::vector<Test>> parse_tests(std::string_view ctest_json) {
     tests.push_back(std::move(test));
   }
   return tests;
+}
+
+namespace {
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string dep_name_hint(std::string_view cmake_name) {
+  std::string lowered = lower(cmake_name);
+  return is_package_name(lowered) ? lowered : "<name>";
+}
+
+bool looks_like_archive_url(std::string_view url) {
+  const std::string lowered = lower(url);
+  const std::string_view path = std::string_view(lowered).substr(0, lowered.find_first_of("?#"));
+  for (const std::string_view ext :
+       {".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst", ".zip"}) {
+    if (path.ends_with(ext)) return true;
+  }
+  return false;
+}
+
+} // namespace
+
+std::optional<Error> diagnose_configure_failure(std::string_view project_name,
+                                                const std::vector<Request>& requests,
+                                                const NameMap& map,
+                                                std::string_view os_release) {
+  const Request* failed = nullptr;
+  for (auto it = requests.rbegin(); it != requests.rend(); ++it) {
+    if (it->required && !it->found) {
+      failed = &*it;
+      break;
+    }
+  }
+  if (failed == nullptr) {
+    return std::nullopt;
+  }
+
+  const std::string tool(names::tool);
+  const std::string self = ticked(project_name);
+
+  if (failed->answer == Request::Answer::system) {
+    return Error{self + " requires " + ticked(failed->name) +
+                     ", a system package that is not installed",
+                 deps::system_install_help(failed->name, os_release), exit_failure};
+  }
+  if (failed->answer == Request::Answer::tool) {
+    return std::nullopt;
+  }
+
+  const std::optional<std::string> mapped =
+      (failed->kind == Request::Kind::fetch_content && !failed->url.empty())
+          ? map.package_for_url(failed->url)
+          : map.package_for_find(failed->name);
+
+  if (failed->answer == Request::Answer::store_rejected) {
+    std::string what = ticked(failed->name);
+    if (!failed->version.empty()) {
+      what += " version " + failed->version;
+    }
+    for (std::size_t i = 0; i < failed->components.size(); ++i) {
+      what += (i == 0 ? " with components " : ", ") + failed->components[i];
+    }
+    const std::string copy =
+        mapped ? "the built " + ticked(*mapped) : "the store's copy";
+    return Error{self + " requires " + what + ", which " + copy + " does not satisfy",
+                 "mud builds one version of each package; check the version or components required",
+                 exit_failure};
+  }
+
+  if (failed->answer != Request::Answer::not_found) {
+    return std::nullopt;
+  }
+
+  if (failed->kind == Request::Kind::fetch_content) {
+    const std::string from = failed->url.empty() ? "" : " from " + failed->url;
+    if (mapped) {
+      const std::string suffix = lower(failed->name) == lower(*mapped)
+                                     ? ", which is in the index"
+                                     : ", which is in the index as " + ticked(*mapped);
+      return Error{self + " fetches " + ticked(failed->name) + from + suffix,
+                   "add it with: " + tool + " add " + *mapped, exit_failure};
+    }
+    const std::string dep = dep_name_hint(failed->name);
+    const std::string source_flag =
+        failed->url.empty()
+            ? "--git <url>"
+            : (looks_like_archive_url(failed->url) ? "--url " : "--git ") + failed->url;
+    return Error{self + " fetches " + ticked(failed->name) + from +
+                     ", which is neither a dependency nor in the index",
+                 "add it with: " + tool + " add " + dep + " " + source_flag, exit_failure};
+  }
+
+  if (mapped) {
+    const std::string suffix = lower(failed->name) == lower(*mapped)
+                                   ? ", which is in the index"
+                                   : ", which is in the index as " + ticked(*mapped);
+    return Error{self + " requires the CMake package " + ticked(failed->name) + suffix,
+                 "add it with: " + tool + " add " + *mapped, exit_failure};
+  }
+  return Error{self + " requires the CMake package " + ticked(failed->name) +
+                   ", which is neither a dependency nor in the index",
+               "add it with: " + tool + " add " + dep_name_hint(failed->name) + " --git <url>",
+               exit_failure};
 }
 
 } // namespace mud::wrapped

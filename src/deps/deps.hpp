@@ -94,11 +94,15 @@ struct AddRequest {
   std::string ref;
   std::string url;
   std::string sha256;   // only with `url`; empty = download the archive and compute it
+  // When non-empty and mud.toml does not exist, start from this manifest text and create
+  // mud.toml only when the whole add succeeds.
+  std::string initial_manifest;
 };
 
 struct Added {
   std::string label; // "fmt 12.2.1"
   std::string table; // "dependencies" | "dev-dependencies"
+  bool created_manifest = false;
 };
 
 // Adds one entry to the manifest and pins it in the lockfile. Fetches and builds nothing.

@@ -15,6 +15,7 @@
 
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
+#include "driver/wrapped.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -254,10 +255,11 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " init [--lib] [--name <name>]\n\n"
            "Creates " + manifest_name +
            ", a starter source file and .gitignore in the current folder.\n"
+           "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files.\n"
            "Files that already exist are left alone.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
-           "      --name <name>  The package name. Default: the name of the folder\n";
+           "      --name <name>  The package name. Default: project() name or folder name\n";
   }
   if (command == "build") {
     return "Usage: " + tool + " build [--release] [-j <n>]\n\n"
@@ -405,6 +407,47 @@ bool present(const fs::path& path) {
   return fs::exists(fs::symlink_status(path, ignored)); // a dangling link exists too
 }
 
+// Picks the package name for a wrapped CMake project in `folder`: `--name` when given,
+// else the first project() call in CMakeLists.txt when it is a valid package name, else the
+// folder name.
+std::string wrapped_init_name(const fs::path& folder,
+                              const std::optional<std::string>& explicit_name) {
+  if (explicit_name) {
+    return *explicit_name;
+  }
+  if (const auto text = read_file(folder / "CMakeLists.txt")) {
+    const wrapped::Scan scanned = wrapped::scan(*text);
+    if (scanned.project_name && valid_package_name(*scanned.project_name)) {
+      return *scanned.project_name;
+    }
+  }
+  return folder.filename().string();
+}
+
+std::string wrapped_manifest_text(std::string_view name) {
+  return "[package]\nname = \"" + std::string(name) +
+         "\"\nversion = \"0.1.0\"\ncpp = 20\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
+}
+
+// Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
+// files. Files that are already there are left alone.
+Result<int> create_wrapped(const fs::path& folder, const std::string& name) {
+  const std::vector<std::pair<std::string, std::string>> files = {
+      {manifest_name, wrapped_manifest_text(name)},
+      {".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n"},
+  };
+  status("Creating", manifest_name + " for " + ticked(name));
+  for (const auto& [path, content] : files) {
+    if (present(folder / path)) {
+      continue;
+    }
+    if (auto written = write_file(folder / path, content); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  return 0;
+}
+
 // Writes the starter project into `folder`. A file that is already there is left alone.
 Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
   const std::string ns = namespace_of(name);
@@ -514,6 +557,15 @@ Result<int> execute(const Args& args) {
     return create(cwd / name, name, args.lib);
   }
   if (command == "init") {
+    std::error_code cmake_error;
+    if (fs::is_regular_file(cwd / "CMakeLists.txt", cmake_error)) {
+      const std::string name = wrapped_init_name(cwd, args.name);
+      if (!valid_package_name(name)) {
+        return usage_error("invalid package name " + ticked(name),
+                           "choose one with `--name <name>`: " + name_rule);
+      }
+      return create_wrapped(cwd, name);
+    }
     const std::string name = args.name.value_or(cwd.filename().string());
     if (!valid_package_name(name)) {
       return usage_error("invalid package name " + ticked(name),
@@ -558,23 +610,32 @@ Result<int> execute(const Args& args) {
   }
 
   auto root = find_project_root(cwd);
+  bool wrapped_no_manifest = false;
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
-  // "Choosing the mode"). Editing dependencies still needs a manifest.
-  if (!root && (command == "build" || command == "run" || command == "test" || command == "clean")) {
-    std::error_code error;
-    fs::path start = fs::absolute(cwd, error).lexically_normal();
+  // "Choosing the mode"). `remove` and `update` still need a manifest.
+  const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
+                             command == "clean" || command == "add";
+  if (!root && accepts_cmake) {
+    std::error_code fs_error;
+    fs::path start = fs::absolute(cwd, fs_error).lexically_normal();
     if (!start.has_filename() && start.has_relative_path()) {
       start = start.parent_path();
     }
-    if (fs::is_regular_file(start / "CMakeLists.txt", error)) {
+    if (fs::is_regular_file(start / "CMakeLists.txt", fs_error)) {
       root = start;
+      wrapped_no_manifest = true;
     }
   }
   if (!root) {
+    const std::string help =
+        accepts_cmake
+            ? "run " + ticked(tool + " init") + " here, " + ticked(tool + " new <name>") +
+                  " to start a project, or run " + tool + " in a folder with a CMakeLists.txt"
+            : "run " + ticked(tool + " init") + " to make this folder a project, or " +
+                  ticked(tool + " new <name>") + " to start one";
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
                            " or any folder above it",
-                       "run " + ticked(tool + " init") + " to make this folder a project, or " +
-                           ticked(tool + " new <name>") + " to start one");
+                       help);
   }
   if (command == "clean") {
     if (auto cleaned = clean(*root); !cleaned) {
@@ -587,6 +648,16 @@ Result<int> execute(const Args& args) {
     request.project_root = *root;
     request.name = args.positional.front();
     request.dev = args.dev;
+    std::string wrapped_name;
+    if (wrapped_no_manifest) {
+      wrapped_name = wrapped_init_name(*root, std::nullopt);
+      if (!valid_package_name(wrapped_name)) {
+        return usage_error("cannot create " + manifest_name + ": invalid package name " +
+                               ticked(wrapped_name),
+                           "run " + ticked(tool + " init --name <name>") + " first: " + name_rule);
+      }
+      request.initial_manifest = wrapped_manifest_text(wrapped_name);
+    }
     if (args.git) {
       request.git = *args.git;
       if (args.tag) {
@@ -608,6 +679,9 @@ Result<int> execute(const Args& args) {
     auto added = add_dependency(request);
     if (!added) {
       return std::unexpected(added.error());
+    }
+    if (added->created_manifest) {
+      status("Creating", manifest_name + " for " + ticked(wrapped_name));
     }
     status("Adding", added->label + " to " + added->table);
     return 0;

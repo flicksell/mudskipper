@@ -29,8 +29,17 @@ TEST_CASE("wrapped scan: project(), the minimum version and what is set before p
                           "Project(demo LANGUAGES CXX)\n"
                           "set(CMAKE_C_COMPILER gcc)\n");
   CHECK(found.has_project);
+  CHECK(found.project_name == "demo");
   CHECK(found.min_version == "3.15");
   CHECK(found.set_before_project == Strings{"CMAKE_TOOLCHAIN_FILE", "CMAKE_CXX_COMPILER"});
+}
+
+TEST_CASE("wrapped scan: project_name comes from the first project() call only") {
+  CHECK(scan("project(\"quoted-name\" VERSION 1.0)\nproject(second)\n").project_name ==
+        "quoted-name");
+  CHECK(scan("project(FirstCap)\nproject(second_lower)\n").project_name == "FirstCap");
+  CHECK_FALSE(scan("project()\nproject(second)\n").project_name.has_value());
+  CHECK_FALSE(scan("function(f)\n  project(inner)\nendfunction()\n").project_name.has_value());
 }
 
 TEST_CASE("wrapped scan: what is inside a block or a definition does not count") {
@@ -123,4 +132,99 @@ TEST_CASE("wrapped: the tests of a captured CTest list") {
   REQUIRE(empty);
   CHECK(empty->front().command.empty());
   CHECK_FALSE(parse_tests("not json"));
+}
+
+TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and FetchContent") {
+  mud::NameMap map;
+  map.by_find = {{"fmt", "fmt"}, {"png", "libpng"}, {"libpng", "libpng"}};
+  map.by_url = {{"github.com/fmtlib/fmt", "fmt"}};
+
+  const auto make_find = [](std::string name, bool required,
+                            mud::Request::Answer answer = mud::Request::Answer::not_found,
+                            bool found = false) {
+    mud::Request req;
+    req.kind = mud::Request::Kind::find_package;
+    req.name = std::move(name);
+    req.required = required;
+    req.answer = answer;
+    req.found = found;
+    return req;
+  };
+  const auto make_fetch = [](std::string name, std::string url) {
+    mud::Request req;
+    req.kind = mud::Request::Kind::fetch_content;
+    req.name = std::move(name);
+    req.url = std::move(url);
+    req.required = true;
+    req.answer = mud::Request::Answer::not_found;
+    req.found = false;
+    return req;
+  };
+
+  // No required failures -> nothing diagnosed.
+  CHECK_FALSE(diagnose_configure_failure("app", {}, map).has_value());
+  CHECK_FALSE(diagnose_configure_failure("app", {make_find("fmt", false)}, map).has_value());
+  CHECK_FALSE(
+      diagnose_configure_failure("app", {make_find("Perl", true, mud::Request::Answer::tool)}, map)
+          .has_value());
+
+  // find_package mapped to the index (same name and aliased CMake name).
+  const auto fmt_err = diagnose_configure_failure("app", {make_find("fmt", true)}, map);
+  REQUIRE(fmt_err);
+  CHECK(fmt_err->exit_code == mud::exit_failure);
+  CHECK(fmt_err->message == "`app` requires the CMake package `fmt`, which is in the index");
+  CHECK(fmt_err->help == "add it with: mud add fmt");
+
+  const auto png_err = diagnose_configure_failure("app", {make_find("PNG", true)}, map);
+  REQUIRE(png_err);
+  CHECK(png_err->message ==
+        "`app` requires the CMake package `PNG`, which is in the index as `libpng`");
+  CHECK(png_err->help == "add it with: mud add libpng");
+
+  // find_package mapped to nothing.
+  const auto unknown_err = diagnose_configure_failure("app", {make_find("MyLib", true)}, map);
+  REQUIRE(unknown_err);
+  CHECK(unknown_err->exit_code == mud::exit_failure);
+  CHECK(unknown_err->message ==
+        "`app` requires the CMake package `MyLib`, which is neither a dependency nor in the index");
+  CHECK(unknown_err->help == "add it with: mud add mylib --git <url>");
+
+  // FetchContent mapped by URL to the index.
+  const auto fc_idx = diagnose_configure_failure(
+      "app", {make_fetch("fmt_dep", "https://github.com/fmtlib/fmt.git")}, map);
+  REQUIRE(fc_idx);
+  CHECK(fc_idx->message == "`app` fetches `fmt_dep` from https://github.com/fmtlib/fmt.git, "
+                           "which is in the index as `fmt`");
+  CHECK(fc_idx->help == "add it with: mud add fmt");
+
+  // FetchContent whose URL maps to nothing never falls back to name.
+  const auto fc_fork = diagnose_configure_failure(
+      "app", {make_fetch("fmt", "https://example.invalid/fork/fmt.git")}, map);
+  REQUIRE(fc_fork);
+  CHECK(fc_fork->message == "`app` fetches `fmt` from https://example.invalid/fork/fmt.git, "
+                            "which is neither a dependency nor in the index");
+  CHECK(fc_fork->help == "add it with: mud add fmt --git https://example.invalid/fork/fmt.git");
+
+  // FetchContent with an archive URL suggests --url.
+  const auto fc_arch = diagnose_configure_failure(
+      "app", {make_fetch("Custom", "https://example.invalid/custom-1.0.tar.gz")}, map);
+  REQUIRE(fc_arch);
+  CHECK(fc_arch->help ==
+        "add it with: mud add custom --url https://example.invalid/custom-1.0.tar.gz");
+
+  // store-rejected required lookup names version and components.
+  mud::Request rejected = make_find("PNG", true, mud::Request::Answer::store_rejected);
+  rejected.version = "1.7";
+  rejected.components = {"apng"};
+  const auto rej_err = diagnose_configure_failure("app", {rejected}, map);
+  REQUIRE(rej_err);
+  CHECK(rej_err->message == "`app` requires `PNG` version 1.7 with components apng, which the "
+                            "built `libpng` does not satisfy");
+
+  // Missing required system package uses distro install help.
+  const auto sys_err = diagnose_configure_failure(
+      "app", {make_find("X11", true, mud::Request::Answer::system)}, map, "ID=ubuntu\n");
+  REQUIRE(sys_err);
+  CHECK(sys_err->message == "`app` requires `X11`, a system package that is not installed");
+  CHECK(sys_err->help == "sudo apt install libx11-dev");
 }

@@ -43,6 +43,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
+- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name) and `.gitignore`, and no starter source files.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:
@@ -105,6 +106,7 @@ Each form takes `--dev`.
 - The line goes after the last entry of the table. A missing table is added at the end of the file. **Every other byte of `mud.toml` is left as it was**, comments included. When the table is written in a form `mud` cannot add a line to (an inline table, dotted keys), nothing is changed and the error's help is the line to add by hand.
 - Pins the dependency in `mud.lock`. An index package needs no network for that; a tag or branch is resolved with `git ls-remote`; `--url` without `--sha256` downloads the archive to hash it.
 - Fetches and builds nothing. The next `build` does.
+- In a folder with a `CMakeLists.txt` and no `mud.toml`, creates the same wrapped manifest as `mud init` before adding the dependency, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
 
 Usage errors (exit 2), with nothing changed:
@@ -221,7 +223,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 Exit code 2 covers everything the user fixes by changing the command or the project's description:
 
 - an unknown command or flag, a missing or malformed argument, `-q` with `-v`, `-j 0`, `mud help <unknown>`;
-- no `mud.toml` found (for `build`, `run`, `test` and `clean`: nor a `CMakeLists.txt` in the starting folder), or `-C` naming a folder that does not exist;
+- no `mud.toml` found (for `build`, `run`, `test`, `clean` and `add`: nor a `CMakeLists.txt` in the starting folder; the help mentions `mud init`, `mud new` and `CMakeLists.txt`), or `-C` naming a folder that does not exist;
 - the wrapped-mode errors of [wrapped.md](wrapped.md) marked exit 2;
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
 - `mud run` with several executables and no `--bin` (the help lists them), an unknown `--bin`, or no executable at all;

@@ -131,8 +131,10 @@ class WrappedNoManifest(MudTestCase):
         nothing = self.mud("build", cwd=proj / "lib" / "src")
         self.assertExit(nothing, 2)
         self.assertIn("no mud.toml found", nothing.err, msg=repr(nothing))
+        self.assertIn("mud new", nothing.err, msg=repr(nothing))
+        self.assertIn("CMakeLists.txt", nothing.err, msg=repr(nothing))
 
-        for command in (("add", "fmt"), ("remove", "fmt"), ("update",)):
+        for command in (("remove", "fmt"), ("update",)):
             res = self.mud(*command, cwd=proj)
             self.assertExit(res, 2)
             self.assertIn("no mud.toml found", res.err, msg=repr(res))
