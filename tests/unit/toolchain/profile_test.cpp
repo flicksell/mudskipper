@@ -1,0 +1,292 @@
+#include "doctest/doctest.h"
+
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "toolchain/internal.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/hash.hpp"
+
+using mud::Arch;
+using mud::Os;
+using mud::Profile;
+using mud::ProfileName;
+
+namespace {
+
+Profile macos_profile() {
+  Profile profile;
+  profile.os = Os::macos;
+  profile.arch = Arch::arm64;
+  profile.compiler = {"/usr/bin/clang", "/usr/bin/clang++", "AppleClang", "21.0.0", "gnu",
+                      "libc++"};
+  profile.cpp = 23;
+  profile.build_type = "Debug";
+  profile.macos_deployment_target = "27.0";
+  profile.cmake_version = "4.5.1";
+  return profile;
+}
+
+Profile linux_profile() {
+  Profile profile;
+  profile.os = Os::linux;
+  profile.arch = Arch::x86_64;
+  profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++"};
+  profile.cpp = 20;
+  profile.build_type = "Release";
+  profile.cmake_version = "4.5.1";
+  return profile;
+}
+
+Profile windows_profile() {
+  Profile profile;
+  profile.os = Os::windows;
+  profile.arch = Arch::x86_64;
+  profile.compiler = {"C:/VS/cl.exe", "C:/VS/cl.exe", "MSVC", "19.44.35207", "msvc", "msvc"};
+  profile.cpp = 23;
+  profile.build_type = "Debug";
+  profile.msvc_runtime = "MDd";
+  profile.windows_sdk = "10.0.26100.0";
+  profile.cmake_version = "4.5.1";
+  return profile;
+}
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("names of platforms and profiles") {
+  CHECK(mud::to_string(Os::macos) == "macos");
+  CHECK(mud::to_string(Os::linux) == "linux");
+  CHECK(mud::to_string(Os::windows) == "windows");
+  CHECK(mud::to_string(Arch::arm64) == "arm64");
+  CHECK(mud::to_string(Arch::x86_64) == "x86_64");
+  CHECK(mud::to_string(ProfileName::dev) == "dev");
+  CHECK(mud::to_string(ProfileName::release) == "release");
+}
+
+TEST_CASE("make_profile follows the build-type table") {
+  mud::Compiler gnu_style;
+  gnu_style.stdlib = "libc++";
+  mud::Compiler msvc;
+  msvc.stdlib = "msvc";
+  mud::Compiler clang_cl = msvc; // a different compiler on the same runtime
+  clang_cl.id = "Clang";
+  const mud::Tools tools{"cmake", "ninja", "4.5.1"};
+  const auto build_type = [&](const mud::Compiler& compiler, ProfileName name, bool dependency) {
+    return mud::make_profile(compiler, tools, name, 23, dependency).build_type;
+  };
+
+  CHECK(build_type(gnu_style, ProfileName::dev, false) == "Debug");
+  CHECK(build_type(gnu_style, ProfileName::dev, true) == "RelWithDebInfo");
+  CHECK(build_type(gnu_style, ProfileName::release, false) == "Release");
+  CHECK(build_type(gnu_style, ProfileName::release, true) == "Release");
+
+  for (const mud::Compiler& compiler : {msvc, clang_cl}) {
+    CHECK(build_type(compiler, ProfileName::dev, false) == "Debug");
+    CHECK(build_type(compiler, ProfileName::dev, true) == "Debug");
+    CHECK(build_type(compiler, ProfileName::release, false) == "Release");
+    CHECK(build_type(compiler, ProfileName::release, true) == "Release");
+  }
+}
+
+TEST_CASE("make_profile describes this machine") {
+  const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1", "gnu", "libstdc++"};
+  const mud::Tools tools{"/bin/cmake", "/bin/ninja", "4.5.1"};
+  const Profile profile = mud::make_profile(compiler, tools, ProfileName::dev, 20, false);
+
+  CHECK(profile.os == mud::internal::host_os());
+  CHECK(profile.arch == mud::internal::host_arch());
+  CHECK(profile.compiler.cxx == "/bin/c++");
+  CHECK(profile.compiler.id == "Clang");
+  CHECK(profile.cpp == 20);
+  CHECK(profile.link == "static");
+  CHECK(profile.sanitizers.empty());
+  CHECK_FALSE(profile.libstdcxx_debug);
+  CHECK(profile.cmake_version == "4.5.1");
+  CHECK_FALSE(profile.msvc_runtime.has_value());
+  CHECK_FALSE(profile.windows_sdk.has_value());
+  if (profile.os == Os::macos) {
+    // The major version of the running system, then ".0".
+    REQUIRE(profile.macos_deployment_target.has_value());
+    const std::string target = *profile.macos_deployment_target;
+    REQUIRE(target.size() > 2);
+    CHECK(target.ends_with(".0"));
+    CHECK(target.find_first_not_of("0123456789") == target.size() - 2);
+  } else {
+    CHECK_FALSE(profile.macos_deployment_target.has_value());
+  }
+}
+
+TEST_CASE("profile_json is canonical: sorted keys, no whitespace, absent fields omitted") {
+  CHECK(mud::profile_json(macos_profile()) ==
+        R"({"arch":"arm64","build_type":"Debug","cmake":"4.5.1",)"
+        R"("compiler":{"frontend":"gnu","id":"AppleClang","version":"21.0.0"},)"
+        R"("cpp":23,"libstdcxx_debug":false,"link":"static",)"
+        R"("macos_deployment_target":"27.0","os":"macos","sanitizers":[],"stdlib":"libc++"})");
+
+  CHECK(mud::profile_json(linux_profile()) ==
+        R"({"arch":"x86_64","build_type":"Release","cmake":"4.5.1",)"
+        R"("compiler":{"frontend":"gnu","id":"GNU","version":"13.2.0"},)"
+        R"("cpp":20,"libstdcxx_debug":false,"link":"static",)"
+        R"("os":"linux","sanitizers":[],"stdlib":"libstdc++"})");
+
+  CHECK(mud::profile_json(windows_profile()) ==
+        R"({"arch":"x86_64","build_type":"Debug","cmake":"4.5.1",)"
+        R"("compiler":{"frontend":"msvc","id":"MSVC","version":"19.44.35207"},)"
+        R"("cpp":23,"libstdcxx_debug":false,"link":"static","msvc_runtime":"MDd",)"
+        R"("os":"windows","sanitizers":[],"stdlib":"msvc","windows_sdk":"10.0.26100.0"})");
+}
+
+TEST_CASE("profile_json writes sanitizers sorted and escapes strings") {
+  Profile profile = linux_profile();
+  profile.sanitizers = {"undefined", "address"};
+  profile.libstdcxx_debug = true;
+  profile.compiler.version = "13 \"quoted\"\\";
+  const std::string json = mud::profile_json(profile);
+  CHECK(contains(json, R"("sanitizers":["address","undefined"])"));
+  CHECK(contains(json, R"("libstdcxx_debug":true)"));
+  CHECK(contains(json, R"("version":"13 \"quoted\"\\")"));
+
+  // Bytes that are not UTF-8 do not throw.
+  profile.compiler.version = "\xff";
+  CHECK_FALSE(mud::profile_json(profile).empty());
+}
+
+TEST_CASE("profile_key is the SHA-256 of the JSON and is stable") {
+  const Profile profile = macos_profile();
+  CHECK(mud::profile_key(profile) == mud::sha256_hex(mud::profile_json(profile)));
+  CHECK(mud::profile_key(profile) == mud::profile_key(macos_profile()));
+  // Fixed for all time: store entries are found by this value.
+  CHECK(mud::profile_key(profile) ==
+        "251ded663cc09dc46c4243eee65eba4722802610fcd60e5c954f0b1f66a1d4f3");
+}
+
+TEST_CASE("profile_key changes when any field of the profile changes") {
+  const std::vector<std::function<void(Profile&)>> changes = {
+      [](Profile& p) { p.os = Os::linux; },
+      [](Profile& p) { p.arch = Arch::x86_64; },
+      [](Profile& p) { p.compiler.id = "Clang"; },
+      [](Profile& p) { p.compiler.version = "21.0.1"; },
+      [](Profile& p) { p.compiler.frontend = "msvc"; },
+      [](Profile& p) { p.compiler.stdlib = "libstdc++"; },
+      [](Profile& p) { p.cpp = 20; },
+      [](Profile& p) { p.build_type = "RelWithDebInfo"; },
+      [](Profile& p) { p.link = "shared"; },
+      [](Profile& p) { p.sanitizers = {"address"}; },
+      [](Profile& p) { p.sanitizers = {"address", "undefined"}; },
+      [](Profile& p) { p.libstdcxx_debug = true; },
+      [](Profile& p) { p.msvc_runtime = "MD"; },
+      [](Profile& p) { p.msvc_runtime = "MDd"; },
+      [](Profile& p) { p.macos_deployment_target = "26.0"; },
+      [](Profile& p) { p.macos_deployment_target.reset(); },
+      [](Profile& p) { p.windows_sdk = "10.0.26100.0"; },
+      [](Profile& p) { p.cmake_version = "4.5.0"; },
+  };
+  std::set<std::string> keys = {mud::profile_key(macos_profile())};
+  for (const auto& change : changes) {
+    Profile profile = macos_profile();
+    change(profile);
+    keys.insert(mud::profile_key(profile));
+  }
+  CHECK(keys.size() == changes.size() + 1); // every key differs from every other
+}
+
+TEST_CASE("profile_key ignores what does not affect the binaries") {
+  Profile moved = macos_profile();
+  moved.compiler.cc = "/opt/toolchain/bin/clang";
+  moved.compiler.cxx = "/opt/toolchain/bin/clang++";
+  CHECK(mud::profile_key(moved) == mud::profile_key(macos_profile()));
+
+  Profile one = macos_profile();
+  one.sanitizers = {"address", "undefined"};
+  Profile other = macos_profile();
+  other.sanitizers = {"undefined", "address"};
+  CHECK(mud::profile_key(one) == mud::profile_key(other));
+}
+
+TEST_CASE("toolchain_file on macOS") {
+  CHECK(mud::toolchain_file(macos_profile()) ==
+        "# Generated by mud. Do not edit: changes are overwritten.\n"
+        "set(CMAKE_C_COMPILER \"/usr/bin/clang\")\n"
+        "set(CMAKE_CXX_COMPILER \"/usr/bin/clang++\")\n"
+        "if(NOT DEFINED CMAKE_CXX_STANDARD)\n"
+        "  set(CMAKE_CXX_STANDARD 23)\n"
+        "endif()\n"
+        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
+        "set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\" FORCE)\n");
+}
+
+TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
+  CHECK(mud::toolchain_file(linux_profile()) ==
+        "# Generated by mud. Do not edit: changes are overwritten.\n"
+        "set(CMAKE_C_COMPILER \"/usr/bin/gcc\")\n"
+        "set(CMAKE_CXX_COMPILER \"/usr/bin/g++\")\n"
+        "if(NOT DEFINED CMAKE_CXX_STANDARD)\n"
+        "  set(CMAKE_CXX_STANDARD 20)\n"
+        "endif()\n"
+        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n");
+}
+
+TEST_CASE("toolchain_file names the MSVC runtime on Windows") {
+  Profile profile = windows_profile();
+  const auto runtime_line = [&](const std::string& runtime) {
+    profile.msvc_runtime = runtime;
+    const std::string text = mud::toolchain_file(profile);
+    const std::size_t begin = text.find("set(CMAKE_MSVC_RUNTIME_LIBRARY");
+    REQUIRE(begin != std::string::npos);
+    return text.substr(begin, text.find('\n', begin) - begin);
+  };
+  CHECK(runtime_line("MD") == "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDLL\")");
+  CHECK(runtime_line("MDd") == "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDebugDLL\")");
+  CHECK(runtime_line("MT") == "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreaded\")");
+  CHECK(runtime_line("MTd") == "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDebug\")");
+
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(contains(text, "set(CMAKE_C_COMPILER \"C:/VS/cl.exe\")\n"));
+  CHECK_FALSE(contains(text, "CMAKE_OSX_DEPLOYMENT_TARGET"));
+}
+
+TEST_CASE("toolchain_file adds sanitizer flags only when requested") {
+  CHECK_FALSE(contains(mud::toolchain_file(linux_profile()), "sanitize"));
+
+  Profile profile = linux_profile();
+  profile.sanitizers = {"undefined", "address"};
+  const std::string text = mud::toolchain_file(profile);
+  for (const std::string variable :
+       {"CMAKE_C_FLAGS_INIT", "CMAKE_CXX_FLAGS_INIT", "CMAKE_EXE_LINKER_FLAGS_INIT",
+        "CMAKE_SHARED_LINKER_FLAGS_INIT", "CMAKE_MODULE_LINKER_FLAGS_INIT"}) {
+    CHECK(contains(text, "set(" + variable + " \"-fsanitize=address,undefined\")\n"));
+  }
+
+  Profile msvc = windows_profile();
+  msvc.sanitizers = {"address"};
+  const std::string msvc_text = mud::toolchain_file(msvc);
+  CHECK(contains(msvc_text, "set(CMAKE_C_FLAGS_INIT \"/fsanitize=address\")\n"));
+  CHECK(contains(msvc_text, "set(CMAKE_CXX_FLAGS_INIT \"/fsanitize=address\")\n"));
+  CHECK_FALSE(contains(msvc_text, "LINKER_FLAGS"));
+}
+
+TEST_CASE("toolchain_file escapes paths and gives the same result when read again") {
+  Profile profile = linux_profile();
+  profile.compiler.cc = "/opt/my \"tools\"/$HOME/gcc";
+  profile.compiler.cxx = "/opt/back\\slash/g++";
+  profile.sanitizers = {"address"};
+  profile.macos_deployment_target = "27.0";
+  profile.msvc_runtime = "MD";
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(contains(text, "set(CMAKE_C_COMPILER \"/opt/my \\\"tools\\\"/\\$HOME/gcc\")\n"));
+  CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back\\\\slash/g++\")\n"));
+
+  // CMake reads the file for every compiler check: nothing in it may accumulate.
+  CHECK_FALSE(contains(text, "APPEND"));
+  CHECK_FALSE(contains(text, "PREPEND"));
+  // And it leaves alone what belongs on the command line.
+  for (const std::string absent : {"CMAKE_BUILD_TYPE", "CMAKE_MAKE_PROGRAM", "CMAKE_GENERATOR"}) {
+    CHECK_FALSE(contains(text, absent));
+  }
+}
