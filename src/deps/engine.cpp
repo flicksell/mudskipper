@@ -1028,12 +1028,12 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (discovery && discovery->broken.empty() &&
       std::all_of(discovery->packages.begin(), discovery->packages.end(),
                   [](const ExportedPackage& package) { return package.targets.empty(); })) {
-    std::vector<BuiltAgainst> built_against;
+    std::vector<BuiltAgainst> closure_meta;
     for (const ResolvedPackage* package : closure) {
-      built_against.push_back(BuiltAgainst{package->name, package->prefix, package->meta});
+      closure_meta.push_back(BuiltAgainst{package->name, package->prefix, package->meta});
     }
     std::vector<SkippedFile> skipped;
-    auto made = generate_package(name, prefix, discovery->packages, built_against, roots, skipped);
+    auto made = generate_package(name, prefix, discovery->packages, closure_meta, roots, skipped);
     for (const SkippedFile& file : skipped) {
       warning(ticked(name) + ": left out " + file.path + ": " + file.reason);
     }

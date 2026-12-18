@@ -263,9 +263,9 @@ Scan scan(std::string_view cmakelists) {
     if (const auto cmd = find_command_name(name)) {
       result.before_project.push_back(
           {BeforeProject::Kind::find_command, std::string(*cmd), command->line, false});
-    } else if (const auto cmd = fetch_command_name(name)) {
+    } else if (const auto fetch = fetch_command_name(name)) {
       result.before_project.push_back(
-          {BeforeProject::Kind::fetch_content, std::string(*cmd), command->line, false});
+          {BeforeProject::Kind::fetch_content, std::string(*fetch), command->line, false});
     } else if ((name == "set" || name == "unset") && !command->args.empty()) {
       const std::string& variable = command->args.front();
       const bool is_unset = name == "unset";
