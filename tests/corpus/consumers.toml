@@ -408,3 +408,42 @@ if (!ut) return 1;
 unibi_destroy(ut);
 return 0;
 """
+
+[consumers.lua]
+target = "lua::lua"
+includes = ["<lua.hpp>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+int rc = luaL_dostring(L, "return 1 + 1");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.lpeg]
+target = "lpeg::lpeg"
+includes = ["<lua.hpp>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+lua_close(L);
+return 0;
+"""
+
+[consumers.luajit]
+target = "luajit::luajit"
+includes = ["<lua.hpp>", "<luajit.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+int rc = luaL_dostring(L, "assert(jit ~= nil)");
+lua_close(L);
+return rc == 0 ? 0 : 1;
+"""
+
+[consumers.ncurses]
+target = "ncurses::ncursesw"
+includes = ["<curses.h>"]
+use = "return curses_version() != nullptr ? 0 : 1;"

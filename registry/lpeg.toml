@@ -1,0 +1,22 @@
+name = "lpeg"
+version = "1.1.0"
+
+git = "https://github.com/roberto-ieru/LPeg"
+tag = "v1.1.0"
+rev = "73a96935337d78d0e1015d7ccce6cf7470c192c4"
+
+repositories = ["https://www.inf.puc-rio.br/~roberto/lpeg/lpeg-1.1.0.tar.gz"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "ar", "ranlib"]
+deps = ["lua"]
+build = [[
+  "sh", "-ec",
+  "for f in lpcap lpcode lpcset lpprint lptree lpvm; do \"{cc}\" {cflags} -std=c99 -I\"{deps.lua}/include\" -c \"{source}/$f.c\" -o \"$f.o\"; done; ar rcs liblpeg.a lpcap.o lpcode.o lpcset.o lpprint.o lptree.o lpvm.o; ranlib liblpeg.a",
+]]
+install = [[
+  "sh", "-ec",
+  "mkdir -p \"{destdir}{prefix}/lib/pkgconfig\" \"{destdir}{prefix}/share/lua/5.4\"; cp liblpeg.a \"{destdir}{prefix}/lib/liblpeg.a\"; cp \"{source}/re.lua\" \"{destdir}{prefix}/share/lua/5.4/re.lua\"; printf 'prefix=%s\\nlibdir=${{prefix}}/lib\\n\\nName: lpeg\\nDescription: Parsing Expression Grammars for Lua\\nVersion: 1.1.0\\nRequires: lua\\nLibs: -L${{libdir}} -llpeg\\n' \"{prefix}\" > \"{destdir}{prefix}/lib/pkgconfig/lpeg.pc\"",
+]]

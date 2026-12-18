@@ -1,0 +1,57 @@
+name = "lua"
+version = "5.4.9"
+
+url = "https://www.lua.org/ftp/lua-5.4.9.tar.gz"
+sha256 = "2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
+
+repositories = ["https://github.com/lua/lua"]
+
+find = ["Lua"]
+subdir = "src"
+
+build = "sources"
+
+[sources]
+files = [
+  "lapi.c",
+  "lauxlib.c",
+  "lbaselib.c",
+  "lcode.c",
+  "lcorolib.c",
+  "lctype.c",
+  "ldblib.c",
+  "ldebug.c",
+  "ldo.c",
+  "ldump.c",
+  "lfunc.c",
+  "lgc.c",
+  "linit.c",
+  "liolib.c",
+  "llex.c",
+  "lmathlib.c",
+  "lmem.c",
+  "loadlib.c",
+  "lobject.c",
+  "lopcodes.c",
+  "loslib.c",
+  "lparser.c",
+  "lstate.c",
+  "lstring.c",
+  "lstrlib.c",
+  "ltable.c",
+  "ltablib.c",
+  "ltm.c",
+  "lundump.c",
+  "lutf8lib.c",
+  "lvm.c",
+  "lzio.c",
+]
+include = ["."]
+headers = ["lua.h", "luaconf.h", "lualib.h", "lauxlib.h", "lua.hpp"]
+
+[sources.macos]
+defines = ["LUA_USE_MACOSX"]
+
+[sources.linux]
+defines = ["LUA_USE_LINUX"]
+links = ["m", "dl"]
