@@ -28,10 +28,13 @@ struct Compiler {
   std::string frontend;          // "gnu" | "msvc"
   std::string stdlib;            // "libc++" | "libstdc++" | "msvc"
   std::filesystem::path sysroot; // macOS: the SDK, symbolic links resolved; empty elsewhere
-  std::string sdk_version;       // macOS: e.g. "27.3"; empty elsewhere
+  std::string sdk_version;       // macOS: e.g. "27.3"; Windows: e.g. "10.0.26100.0"
   std::string c_id;              // C compiler: "AppleClang" | "Clang" | "GNU" | "MSVC"
   std::string c_version;         // C compiler version, e.g. "21.0.0"
   std::string c_frontend;        // C compiler frontend: "gnu" | "msvc"
+  // Windows: the whole environment the compiler runs in, as vcvarsall.bat sets it up. Empty
+  // elsewhere.
+  std::map<std::string, std::string> environment;
 };
 
 struct Tools {
@@ -76,8 +79,12 @@ std::string profile_key(const Profile& profile);
 std::string toolchain_file(const Profile& profile);
 
 // The whole environment of a CMake process mud starts (toolchain.md, "Build environment").
-// Used as Command::base_env.
+// Used as Command::base_env. On Windows: the environment vcvarsall.bat is run in.
 std::map<std::string, std::string> build_environment();
+
+// The same for a CMake process that builds with `compiler`: on Windows the environment
+// captured from vcvarsall.bat, which cl.exe needs; elsewhere build_environment().
+std::map<std::string, std::string> build_environment(const Compiler& compiler);
 
 // toolchain.md, "Roots".
 std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);

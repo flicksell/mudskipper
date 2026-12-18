@@ -257,7 +257,7 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 // The whole environment of a CMake process for the project (toolchain.md, "Build
 // environment"): the build environment and PKG_CONFIG_LIBDIR for the graph's .pc folders.
 Result<std::map<std::string, std::string>>
-cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
+cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -267,7 +267,7 @@ cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
-  std::map<std::string, std::string> env = build_environment();
+  std::map<std::string, std::string> env = build_environment(compiler);
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
   }
@@ -339,7 +339,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
   const std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
-  auto env = cmake_environment(graph_pkgconfig);
+  auto env = cmake_environment(compiler, graph_pkgconfig);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -501,6 +501,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   return write_state(state_path, state);
 }
 
+// Whether `cmake --build` needs the compiler that detect_compiler finds. On Windows it does:
+// the compiler runs only in the environment it was found with.
+bool build_needs_compiler() {
+#ifdef _WIN32
+  return true;
+#else
+  return false;
+#endif
+}
+
 // Whether every store entry the last build of `profile` used is still there. An entry exists
 // only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
@@ -529,20 +539,26 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::string hash = input_hash(options, package);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
-  if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
-      !prefixes_exist(state, profile_name)) {
-    auto compiler = detect_compiler();
-    if (!compiler) {
-      return std::unexpected(compiler.error());
+  const bool current = state.hash == hash &&
+                       fs::is_regular_file(build_dir / "build.ninja", ignored) &&
+                       prefixes_exist(state, profile_name);
+  Compiler compiler;
+  if (!current || build_needs_compiler()) {
+    auto detected = detect_compiler();
+    if (!detected) {
+      return std::unexpected(detected.error());
     }
+    compiler = std::move(*detected);
+  }
+  if (!current) {
     auto graph = ensure_dependencies(package.manifest,
                                      DepsRequest{options.project_root, options.profile, options.jobs},
-                                     *compiler, tools);
+                                     compiler, tools);
     if (!graph) {
       return std::unexpected(graph.error());
     }
     hash = input_hash(options, package);
-    auto done = regenerate(options, package, tools, *compiler, *graph, title, hash, state);
+    auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state);
     if (!done) {
       return std::unexpected(done.error());
     }
@@ -558,7 +574,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   }
 
   status("Building", title);
-  auto env = cmake_environment(state.pkgconfig[profile_name]);
+  auto env = cmake_environment(compiler, state.pkgconfig[profile_name]);
   if (!env) {
     return std::unexpected(env.error());
   }

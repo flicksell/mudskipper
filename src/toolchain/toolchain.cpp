@@ -188,6 +188,13 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
       profile.macos_sdk = compiler.sdk_version;
     }
   }
+  if (compiler.stdlib == "msvc") {
+    // The DLL runtime, as CMake chooses by default; its debug variant in a debug build.
+    profile.msvc_runtime = profile.build_type == "Debug" ? "MDd" : "MD";
+    if (!compiler.sdk_version.empty()) {
+      profile.windows_sdk = compiler.sdk_version;
+    }
+  }
   profile.cmake_version = tools.cmake_version;
   return profile;
 }
@@ -251,6 +258,24 @@ std::string toolchain_file(const Profile& profile) {
   if (profile.msvc_runtime) {
     text += "set(CMAKE_MSVC_RUNTIME_LIBRARY " +
             cmake_quoted(msvc_runtime_library(*profile.msvc_runtime)) + ")\n";
+    // A library that asks for a CMake older than 3.15 would otherwise ignore the line above.
+    text += "set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)\n";
+  }
+  if (profile.os == Os::windows) {
+    // The resource compiler and the manifest tool are in the Windows SDK, which no search
+    // reaches with PATH out of it.
+    const auto& environment = profile.compiler.environment;
+    if (const auto bin = environment.find("WindowsSdkVerBinPath"); bin != environment.end()) {
+      // With '/' as CMake wants it, whichever system this function runs on.
+      std::string folder = bin->second;
+      std::replace(folder.begin(), folder.end(), '\\', '/');
+      if (!folder.ends_with('/')) {
+        folder += '/';
+      }
+      folder += profile.arch == Arch::arm64 ? "arm64/" : "x64/";
+      text += "set(CMAKE_RC_COMPILER " + cmake_quoted(folder + "rc.exe") + ")\n";
+      text += "set(CMAKE_MT " + cmake_quoted(folder + "mt.exe") + ")\n";
+    }
   }
   if (profile.macos_deployment_target) {
     // A cache entry, as CMake's documentation asks: an ordinary variable can be dropped when
@@ -296,6 +321,9 @@ std::string toolchain_file(const Profile& profile) {
 }
 
 std::map<std::string, std::string> build_environment() {
+  if (internal::host_os() == Os::windows) {
+    return internal::windows_base_environment();
+  }
   std::map<std::string, std::string> environment;
   environment["PATH"] = std::string(internal::build_path);
   for (const std::string_view name :
@@ -305,6 +333,13 @@ std::map<std::string, std::string> build_environment() {
     }
   }
   return environment;
+}
+
+std::map<std::string, std::string> build_environment(const Compiler& compiler) {
+  if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
+    return compiler.environment;
+  }
+  return build_environment();
 }
 
 std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compiler) {

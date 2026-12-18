@@ -287,7 +287,7 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
 
 Result<std::map<std::string, std::string>>
 Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
-  std::map<std::string, std::string> env = build_environment();
+  std::map<std::string, std::string> env = build_environment(compiler_);
   std::vector<fs::path> pc_dirs;
   for (const ResolvedPackage* package : closure) {
     for (const std::string& dir : package->meta.pkgconfig_dirs) {
