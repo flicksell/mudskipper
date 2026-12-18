@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -672,6 +673,151 @@ void scan_text_file_for_paths(std::string_view content, bool strip_hash_comments
   }
 }
 
+// One command call in a CMake file: its name and the positions of its '(' and matching ')'.
+struct CMakeCall {
+  std::string name;
+  std::size_t open = 0;
+  std::size_t close = 0;
+};
+
+bool is_cmake_word(char ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+         ch == '_';
+}
+
+// The command calls in `text`, outside quotes and comments.
+std::vector<CMakeCall> cmake_calls(std::string_view text) {
+  std::vector<CMakeCall> calls;
+  // Moves `i` past a comment or a quoted argument starting there; false if there is none.
+  const auto skip = [&](std::size_t& i) {
+    if (text[i] == '#') {
+      i = std::min(text.find('\n', i), text.size());
+      return true;
+    }
+    if (text[i] == '"') {
+      for (++i; i < text.size() && text[i] != '"'; ++i) {
+        i += text[i] == '\\' ? 1 : 0;
+      }
+      i = std::min(i + 1, text.size());
+      return true;
+    }
+    return false;
+  };
+  std::size_t i = 0;
+  while (i < text.size()) {
+    if (skip(i)) {
+      continue;
+    }
+    if (!is_cmake_word(text[i]) || (i > 0 && is_cmake_word(text[i - 1]))) {
+      ++i;
+      continue;
+    }
+    std::size_t end = i;
+    while (end < text.size() && is_cmake_word(text[end])) {
+      ++end;
+    }
+    CMakeCall call{ascii_lower(text.substr(i, end - i)), 0, 0};
+    i = end;
+    while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
+      ++i;
+    }
+    if (i >= text.size() || text[i] != '(') {
+      continue;
+    }
+    call.open = i;
+    int depth = 0;
+    while (i < text.size()) {
+      if (skip(i)) {
+        continue;
+      }
+      if (text[i] == '(') {
+        ++depth;
+      } else if (text[i] == ')' && --depth == 0) {
+        break;
+      }
+      ++i;
+    }
+    call.close = std::min(i, text.size());
+    calls.push_back(std::move(call));
+  }
+  return calls;
+}
+
+// `content`, an installed CMake file, with the places it searches blanked (lines kept): the
+// arguments of every find_* command (PATHS /Library/Frameworks, HINTS /opt/local), and of every
+// set() of a variable that is used only there (SFMLConfig.cmake's FIND_SFML_PATHS). A search
+// place is not something found; what was found reaches the package's users through other
+// commands, which stay.
+std::string blank_search_places(std::string_view content) {
+  std::string out(content);
+  const std::vector<CMakeCall> calls = cmake_calls(out);
+  const auto arguments = [&](const CMakeCall& call) {
+    return std::string_view(out).substr(call.open + 1, call.close - call.open - 1);
+  };
+  // The variable a set() defines, and where its value starts.
+  const auto defined = [&](const CMakeCall& call) -> std::pair<std::string, std::size_t> {
+    const std::string_view args = arguments(call);
+    std::size_t begin = 0;
+    while (begin < args.size() && std::isspace(static_cast<unsigned char>(args[begin])) != 0) {
+      ++begin;
+    }
+    std::size_t end = begin;
+    while (end < args.size() && is_cmake_word(args[end])) {
+      ++end;
+    }
+    if (call.name != "set" || end == begin) {
+      return {"", 0};
+    }
+    return {std::string(args.substr(begin, end - begin)), end};
+  };
+
+  std::set<std::string> searched; // ${...} inside find_* arguments
+  std::set<std::string> used;     // every other word
+  for (const CMakeCall& call : calls) {
+    const std::string_view args = arguments(call);
+    if (call.name.starts_with("find_")) {
+      for (std::size_t at = args.find("${"); at != std::string_view::npos;
+           at = args.find("${", at + 2)) {
+        const std::size_t close = args.find('}', at);
+        if (close != std::string_view::npos) {
+          searched.emplace(args.substr(at + 2, close - at - 2));
+        }
+      }
+      continue;
+    }
+    const std::string_view rest = args.substr(defined(call).second);
+    for (std::size_t at = 0; at < rest.size();) {
+      std::size_t end = at;
+      while (end < rest.size() && is_cmake_word(rest[end])) {
+        ++end;
+      }
+      if (end > at) {
+        used.emplace(rest.substr(at, end - at));
+        at = end;
+      } else {
+        ++at;
+      }
+    }
+  }
+
+  for (const CMakeCall& call : calls) {
+    std::size_t from = call.open + 1;
+    if (!call.name.starts_with("find_")) {
+      const auto [name, value] = defined(call);
+      if (name.empty() || !searched.contains(name) || used.contains(name)) {
+        continue;
+      }
+      from += value;
+    }
+    for (std::size_t i = from; i < call.close; ++i) {
+      if (out[i] != '\n') {
+        out[i] = ' ';
+      }
+    }
+  }
+  return out;
+}
+
 void scan_json_for_paths(const nlohmann::json& node, std::vector<fs::path>& out) {
   if (node.is_string()) {
     scan_string_value_for_paths(node.get_ref<const std::string&>(), out);
@@ -1155,6 +1301,8 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
       } else {
         scan_text_file_for_paths(*content, false, false, candidates);
       }
+    } else if (ext == ".cmake") {
+      scan_text_file_for_paths(blank_search_places(*content), true, false, candidates);
     } else {
       scan_text_file_for_paths(*content, true, ext == ".pc", candidates);
     }

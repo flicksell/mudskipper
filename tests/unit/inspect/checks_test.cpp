@@ -442,6 +442,50 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
   }
 }
 
+TEST_CASE("check_installed_files reads the places an installed CMake file searches as hints") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store/pkg";
+  const fs::path hint = temp.path / "frameworks";
+  const fs::path decoy = temp.path / "decoy";
+  test::put(hint / "uuid.h", "h");
+  test::put(decoy / "lib/libuuid.a", "a");
+  test::put(decoy / "include/uuid.h", "h");
+
+  // As drogon installs its FindUUID.cmake: search places in find_* calls, some quoted, one
+  // commented out, a nested parenthesis; then results recorded in variables and properties.
+  test::put(prefix / "lib/cmake/Pkg/FindUUID.cmake",
+            "find_path(\n"
+            "  UUID_INCLUDE_DIR NAMES uuid.h # (" + decoy.string() + "/include)\n"
+            "  HINTS \"$ENV{UUID_DIR}\" \"" + hint.string() + "\"\n"
+            "  PATHS ~/Library/Frameworks\n"
+            "        " + hint.string() + " [HKEY_LOCAL_MACHINE\\\\X;Y]/include)\n"
+            "FIND_LIBRARY (UUID_LIBRARY NAMES uuid PATHS $<$<BOOL:1>:x> " + hint.string() + ")\n"
+            "set(UUID_LIBRARIES \"" + (decoy / "lib/libuuid.a").string() + "\")\n"
+            "set_target_properties(UUID_lib PROPERTIES INTERFACE_INCLUDE_DIRECTORIES\n"
+            "  " + (decoy / "include").string() + ")\n");
+  // As SFMLConfig.cmake: a list of places used only in a find_* call is a search place too; a
+  // variable that also reaches another command is not.
+  test::put(prefix / "lib/cmake/Pkg/PkgConfig.cmake",
+            "set(FIND_PKG_PATHS\n  \"${CMAKE_CURRENT_LIST_DIR}/../../..\"\n  " +
+                hint.string() + ")\n"
+            "find_path(PKG_DOC_DIR pkg.tag PATHS ${FIND_PKG_PATHS})\n"
+            "set(PKG_ROOT " + (decoy / "include").string() + ")\n"
+            "find_path(PKG_INCLUDE uuid.h PATHS ${PKG_ROOT})\n"
+            "message(STATUS \"${PKG_ROOT}\")\n");
+
+  Roots roots;
+  roots.allowed = {prefix};
+  const auto leaks = mud::check_installed_files(prefix, roots);
+  REQUIRE(leaks.has_value());
+  REQUIRE(leaks->size() == 3);
+  CHECK((*leaks)[0].where == "lib/cmake/Pkg/FindUUID.cmake");
+  CHECK((*leaks)[0].path == decoy / "lib/libuuid.a");
+  CHECK((*leaks)[1].where == "lib/cmake/Pkg/FindUUID.cmake");
+  CHECK((*leaks)[1].path == decoy / "include");
+  CHECK((*leaks)[2].where == "lib/cmake/Pkg/PkgConfig.cmake");
+  CHECK((*leaks)[2].path == decoy / "include");
+}
+
 TEST_CASE("find_shared_libraries lists shared files and frameworks, skips symlinks and static libs") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "prefix";

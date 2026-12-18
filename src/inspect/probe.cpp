@@ -384,11 +384,9 @@ std::optional<std::string> config_package_name(std::string_view filename) {
   if (stem.empty()) {
     return std::nullopt;
   }
-  if (filename.ends_with(".cmake")) {
-    const std::string lower = ascii_lower(stem);
-    if (lower.ends_with("-version") || lower.ends_with("version")) {
-      return std::nullopt;
-    }
+  // Compared with case: boost_conversion-config.cmake is a package.
+  if (filename.ends_with(".cmake") && (stem.ends_with("-version") || stem.ends_with("Version"))) {
+    return std::nullopt;
   }
   return std::string(stem);
 }

@@ -148,6 +148,26 @@ TEST_CASE("probe discovers a single config package with one target") {
                            mud::ExportedTarget{"Alpha::alpha", "STATIC_LIBRARY", ""}});
 }
 
+TEST_CASE("probe keeps packages whose names end in \"version\"") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "boost";
+  write_lower_config_package(prefix, "boost_conversion-1.93.0", "boost_conversion", "1.93.0",
+                             define_imported("Boost::conversion", "INTERFACE"));
+
+  mud::KnownPackage entry;
+  entry.name = "boost";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"boost", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].find == "boost_conversion");
+}
+
 TEST_CASE("probe discovers several targets and an ALIAS target") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
