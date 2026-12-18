@@ -5,11 +5,17 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(IX_NAMES_REQUIRED "Make the NAMES lookup REQUIRED" OFF)
+set(IX_DECOY_DIR "" CACHE STRING "Directory holding a decoy package reachable via PATHS")
+
+set(_ix_paths_args "")
+if(IX_DECOY_DIR)
+    list(APPEND _ix_paths_args PATHS "${IX_DECOY_DIR}")
+endif()
 
 if(IX_NAMES_REQUIRED)
-    find_package(IxPrimary NAMES IxAltOne IxAltTwo REQUIRED)
+    find_package(IxPrimary NAMES IxAltOne IxAltTwo REQUIRED ${_ix_paths_args})
 else()
-    find_package(IxPrimary NAMES IxAltOne IxAltTwo)
+    find_package(IxPrimary NAMES IxAltOne IxAltTwo ${_ix_paths_args})
 endif()
 
 add_library(ix-names-lookup src/ix_names_lookup.cpp)

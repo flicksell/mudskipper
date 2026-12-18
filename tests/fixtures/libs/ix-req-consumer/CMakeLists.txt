@@ -4,7 +4,8 @@ project(ix_req_consumer VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-find_package(IxBase REQUIRED)
+set(IX_FIND_NAME "IxBase" CACHE STRING "Package name passed to find_package")
+find_package(${IX_FIND_NAME} REQUIRED)
 
 add_library(ix-req-consumer src/ix_req_consumer.cpp)
 add_library(IxReqConsumer::ix-req-consumer ALIAS ix-req-consumer)

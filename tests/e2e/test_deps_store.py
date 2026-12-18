@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unittest
 
 from mudtest import MudTestCase
 
@@ -181,6 +182,27 @@ class StoreSharingAndKeysTest(MudTestCase):
         cpp_entries = unpack_entries(self.entries("basic-cpp"), mud_home, "basic-cpp")
         self.assertEqual(len(cpp_entries), 2)
         self.assertEqual(len({meta["key"] for _, meta in cpp_entries}), 2)
+
+    # Known defect: relative MUD_HOME is not normalized, so staged install paths mismatch prefix.
+    @unittest.expectedFailure
+    def test_relative_mud_home_with_dependency(self):
+        url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
+        proj = self.make_project(
+            "rel-home",
+            {
+                "mud.toml": manifest("rel_home", f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", tag = "v1" }}\n'),
+                "src/main.cpp": LEAF_MAIN,
+            },
+        )
+        env = self.env()
+        env["MUD_HOME"] = "./home"
+
+        res = self.mud("run", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "leaf=42\n", msg=repr(res))
+
+        metas = list((proj / "home" / "store").glob("basic-leaf-*/.mud-meta.json"))
+        self.assertEqual(len(metas), 1, msg=f"expected store entry under ./home/store, got {metas!r}")
 
 
 class StoreRecoveryTest(MudTestCase):

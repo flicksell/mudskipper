@@ -366,17 +366,33 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         self.assertEqual(ok.out, "shared=33\n", msg=repr(ok))
 
     def test_mud_registry_env_and_invalid_registry_files(self):
-        proj = self.make_project(
-            "reg-env",
-            {"mud.toml": manifest("reg_env"), "src/main.cpp": "int main() { return 0; }\n"},
+        # Empty MUD_REGISTRY counts as unset and loads the built-in index on a project with
+        # an index dependency (asking for an impossibly high version of a built-in package
+        # proves the built-in entry was read without touching the network).
+        builtin_proj = self.make_project(
+            "reg-builtin-dep",
+            {
+                "mud.toml": manifest("app", '\n[dependencies]\nzlib = "999.0"\n'),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
         )
+        unset_env = self.env()
+        unset_env.pop("MUD_REGISTRY", None)
+        unset_res = self.mud("build", cwd=builtin_proj, env=unset_env)
+        self.assertExit(unset_res, 2)
+        unset_err, _ = self.assertErrorFormat(unset_res)
 
-        # Empty MUD_REGISTRY counts as unset.
-        env = self.env()
-        env["MUD_REGISTRY"] = ""
-        self.assertOk(self.mud("build", cwd=proj, env=env))
+        empty_env = self.env()
+        empty_env["MUD_REGISTRY"] = ""
+        empty_res = self.mud("build", cwd=builtin_proj, env=empty_env)
+        self.assertExit(empty_res, 2)
+        empty_err, _ = self.assertErrorFormat(empty_res)
+        self.assertIn("`zlib`", empty_err, msg=repr(empty_res))
+        self.assertIn("999.0", empty_err, msg=repr(empty_res))
+        self.assertNotIn("not in the index", empty_err, msg=repr(empty_res))
+        self.assertEqual(empty_err, unset_err, msg=repr(empty_res))
 
-        # Non-existent path or regular file is exit 1 naming MUD_REGISTRY.
+        # Non-existent folder or regular file is exit 1 naming MUD_REGISTRY when loading the index.
         dep_proj = self.make_project(
             "reg-bad-dep",
             {
@@ -386,14 +402,15 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         )
         not_a_dir = self.tmp / "reg-file.toml"
         not_a_dir.write_text("", encoding="utf-8")
-        for bad_path in (self.tmp / "no-such-registry", not_a_dir):
-            with self.subTest(bad_path=bad_path.name):
-                env = self.env()
-                env["MUD_REGISTRY"] = str(bad_path)
-                res = self.mud("build", cwd=dep_proj, env=env)
-                self.assertExit(res, 1)
-                err_line, _ = self.assertErrorFormat(res)
-                self.assertIn("MUD_REGISTRY", err_line, msg=repr(res))
+        for target_proj in (builtin_proj, dep_proj):
+            for bad_path in (self.tmp / "no-such-registry", not_a_dir):
+                with self.subTest(proj=target_proj.name, bad_path=bad_path.name):
+                    env = self.env()
+                    env["MUD_REGISTRY"] = str(bad_path)
+                    res = self.mud("build", cwd=target_proj, env=env)
+                    self.assertExit(res, 1)
+                    err_line, _ = self.assertErrorFormat(res)
+                    self.assertIn("MUD_REGISTRY", err_line, msg=repr(res))
 
         # Invalid registry entries fail when the index is loaded.
         url_a, rev_a = self.lib_repo("basic-leaf", tag="v1", branch="main")
