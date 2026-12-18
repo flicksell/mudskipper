@@ -8,7 +8,9 @@
 #include <utility>
 #include <vector>
 
+#include "deps/plan.hpp"
 #include "helpers.hpp"
+#include "index/index.hpp"
 #include "intercept/intercept.hpp"
 
 namespace fs = std::filesystem;
@@ -149,10 +151,13 @@ TEST_CASE("a Module-only name skips the config file; find-variables are set firs
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "Gamma_INCLUDE_DIR=" + (store / "gamma" / "include").generic_string()));
   CHECK(printed(run, "Zeta_FOUND=1"));
-  REQUIRE(run.requests.size() == 2);
+  CHECK(printed(run, "Gamma again=TRUE"));
+  REQUIRE(run.requests.size() == 3);
   CHECK(run.requests[0].mode == "config");
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"Gamma::Gamma"});
   CHECK(run.requests[1].answer == Answer::store);
+  CHECK(run.requests[2].answer == Answer::store);
+  CHECK(run.requests[2].found);
 }
 
 TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's") {
@@ -229,6 +234,9 @@ TEST_CASE("an unknown name is not found in every mode, with a copy within reach"
   const fs::path redirects = run.build / "CMakeFiles" / "pkgRedirects";
   CHECK(fs::exists(redirects / "GhostAConfig.cmake"));
   CHECK(fs::exists(redirects / "GhostBConfigVersion.cmake"));
+  // The variables of the name looked up, whatever spelling found the file.
+  CHECK(contains(test::get(redirects / "GhostAConfig.cmake"),
+                 "set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)\n"));
 
   REQUIRE(run.requests.size() == 5);
   const std::vector<std::string> modes = {"default", "default", "config", "module", "config"};
@@ -344,7 +352,9 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
       {"alpha", "file:/tmp/libs/alpha"},
   };
   for (const auto& [name, url] : packages) {
-    mud::KnownPackage package = known(name, temp.path / "store" / name, name + "_cmake");
+    const fs::path prefix = temp.path / "store" / name;
+    mud::KnownPackage package =
+        known(name, prefix, name + "_cmake", config_package(prefix, name + "_cmake", "1.0", ""));
     package.urls = {url};
     state.known.push_back(package);
   }
@@ -548,7 +558,7 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(contains(log, R"("answer":"library","found":true,"targets":["CMathX::CMathX"])"));
   CHECK(contains(log, R"("answer":"library","found":false)"));
   REQUIRE(run.requests.size() == 4);
-  CHECK(run.requests[0].answer == Answer::system);
+  CHECK(run.requests[0].answer == Answer::library);
   CHECK(run.requests[0].found);
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"CMathX::CMathX"});
   CHECK(run.requests[1].answer == Answer::not_found);
@@ -573,7 +583,7 @@ TEST_CASE("a name that means a mud package is refused even when the library ship
   CHECK(run.requests[0].answer == Answer::not_found);
   CHECK_FALSE(run.requests[0].found);
   CHECK(run.requests[1].name == "LibM");
-  CHECK(run.requests[1].answer == Answer::system);
+  CHECK(run.requests[1].answer == Answer::library);
   CHECK(run.requests[1].found);
 }
 
@@ -654,7 +664,7 @@ TEST_CASE("an unknown name the library's own trees hold a config file for is sea
   for (std::size_t i = 0; i < run.requests.size(); ++i) {
     CHECK(run.requests[i].name == names[i]);
     const bool own = i < 4;
-    CHECK(run.requests[i].answer == (own ? Answer::system : Answer::not_found));
+    CHECK(run.requests[i].answer == (own ? Answer::library : Answer::not_found));
     CHECK(run.requests[i].found == own);
   }
   CHECK(contains(log, R"("name":"OwnOld","required":false,"quiet":true,"mode":"config","version":"2.0")"));
@@ -724,4 +734,229 @@ TEST_CASE("PythonInterp passed to a tool is the deprecated module") {
   REQUIRE(run.requests.size() == 1);
   CHECK(run.requests[0].answer == Answer::tool);
   CHECK(run.requests[0].found);
+}
+
+TEST_CASE("a library's own Find module for a mud package's name is refused, then the store's") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "zlib.h", "");
+  test::put(decoy / "lib" / "libz.a", "");
+  mud::HookState state;
+  state.package_names = {"zlib"};
+
+  // First pass: no zlib in the store. Neither the SDK's nor the machine's zlib is found.
+  const itest::Run first = configure(temp.path / "1", "own_zlib", state);
+  INFO(first.output);
+  CHECK(first.exit_code != 0);
+  CHECK(contains(first.output, "mud: package ZLIB is not a dependency of this build"));
+  CHECK_FALSE(contains(first.output, "R ZLIB_INCLUDE_DIR="));
+  REQUIRE(first.requests.size() == 1);
+  CHECK(first.requests[0].answer == Answer::not_found);
+  CHECK(first.requests[0].required);
+
+  // Discovery adds the package the name means.
+  mud::deps::PassInput input;
+  input.self = "lib";
+  input.configure_failed = true;
+  mud::NameMap map;
+  map.by_find["zlib"] = "zlib";
+  for (const mud::Request& request : first.requests) {
+    input.lookups.push_back(
+        mud::deps::Lookup{request, "", mud::deps::package_for(request, "", map)});
+  }
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision.has_value());
+  REQUIRE(decision->added.size() == 1);
+  CHECK(decision->added[0].package == "zlib");
+
+  // Next pass: answered from the store, through the library's module, confined to the entry.
+  const fs::path prefix = temp.path / "store" / "zlib";
+  test::put(prefix / "include" / "zlib.h", "");
+  test::put(prefix / "lib" / "libz.a", "");
+  state.known.push_back(known("zlib", prefix, "ZLIB"));
+  const itest::Run second = configure(temp.path / "2", "own_zlib", state);
+  INFO(second.output);
+  REQUIRE(second.exit_code == 0);
+  CHECK(printed(second, "ZLIB_INCLUDE_DIR=" + (prefix / "include").generic_string()));
+  CHECK(printed(second, "ZLIB_LIBRARY=" + (prefix / "lib" / "libz.a").generic_string()));
+  REQUIRE(second.requests.size() == 1);
+  CHECK(second.requests[0].answer == Answer::store);
+}
+
+TEST_CASE("a library's own Find module is its tree's, and stays confined inside a store lookup") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "cmake" / "FindOwnMod.cmake", "set(OwnMod_WHERE decoy)\nset(OwnMod_FOUND 1)\n");
+  test::put(decoy / "include" / "libonly.h", "");
+  const fs::path store = temp.path / "store";
+  mud::HookState state;
+  state.known.push_back(known(
+      "alpha", store / "alpha", "Alpha",
+      config_package(store / "alpha", "Alpha", "1.0",
+                     defines("Alpha::alpha", "find_package(LibOnly QUIET)\n"))));
+
+  const itest::Run run = configure(temp.path, "library_module_confined", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "OwnMod_WHERE=tree"));
+  // The module path is the library's again after the lookup.
+  CHECK(printed(run, "CMAKE_MODULE_PATH=" + (decoy / "cmake").string() + ";" +
+                         (itest::case_dir("library_module_confined") / "cmake").string()));
+  CHECK(printed(run, "LibOnly_FOUND=FALSE"));
+  CHECK(printed(run, "LibOnly_INCLUDE_DIR=LibOnly_INCLUDE_DIR-NOTFOUND"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::library);
+  CHECK(run.requests[1].name == "Alpha");
+  CHECK(run.requests[2].name == "LibOnly");
+  CHECK(run.requests[2].answer == Answer::not_found);
+}
+
+TEST_CASE("a Find module that reaches out of the library's tree by a link is not its own") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "mods" / "FindLinkedDir.cmake", "set(LinkedDir_FOUND TRUE)\n");
+  test::put(decoy / "FindLinkedFile.cmake", "set(LinkedFile_FOUND TRUE)\n");
+  const fs::path source = temp.path / "src";
+  test::put(source / "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(linked LANGUAGES NONE)\n"
+            "list(APPEND CMAKE_MODULE_PATH \"${CMAKE_CURRENT_SOURCE_DIR}/cmake\" "
+            "\"${CMAKE_CURRENT_SOURCE_DIR}/linked\")\n"
+            "find_package(LinkedDir QUIET)\n"
+            "message(STATUS \"R LinkedDir_FOUND=${LinkedDir_FOUND}\")\n"
+            "find_package(LinkedFile QUIET)\n"
+            "message(STATUS \"R LinkedFile_FOUND=${LinkedFile_FOUND}\")\n");
+  fs::create_directories(source / "cmake");
+  fs::create_symlink(decoy / "FindLinkedFile.cmake", source / "cmake" / "FindLinkedFile.cmake");
+  fs::create_directory_symlink(decoy / "mods", source / "linked");
+
+  const itest::Run run = itest::configure_source(temp.path, source, mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "LinkedDir_FOUND=0"));
+  CHECK(printed(run, "LinkedFile_FOUND=0"));
+  REQUIRE(run.requests.size() == 2);
+  for (const mud::Request& request : run.requests) {
+    CHECK(request.answer == Answer::not_found);
+  }
+}
+
+TEST_CASE("find-variables may not name the hook's state or a search restriction") {
+  for (const char* variable : {"MUD_SYSTEM_ALLOWLIST", "CMAKE_IGNORE_PREFIX_PATH", "_mud_args",
+                               "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE", "CMAKE_PREFIX_PATH",
+                               "CMAKE_MODULE_PATH", "CMAKE_SYSTEM_PREFIX_PATH"}) {
+    CAPTURE(variable);
+    test::TempDir temp;
+    mud::HookState state;
+    state.known.push_back(alpha(temp.path / "store"));
+    state.known[0].find_variables = {{variable, ""}};
+    const itest::Run run = configure(temp.path, "store_config", state);
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, std::string("refusing find-variable \"") + variable + "\""));
+    CHECK_FALSE(contains(run.output, "R alpha_FOUND"));
+  }
+}
+
+TEST_CASE("the library's variables cannot change what the hook was told") {
+  test::TempDir temp;
+  config_package(temp.path / "decoy", "Snappy", "1.0", defines("Snappy::snappy"));
+  const itest::Run run = configure(temp.path, "state_overwritten", mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Snappy_FOUND=0"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::not_found);
+}
+
+TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not found is rejected") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  state.known[0].urls = {"github.com/example/alpha"};
+  mud::KnownPackage ghost = known("ghost", temp.path / "store" / "ghost", "Ghost");
+  ghost.urls = {"github.com/example/ghost"};
+  state.known.push_back(ghost);
+
+  const itest::Run loaded = configure(temp.path / "a", "fetch_loaded", state, {"-DMUD_CASE=loaded"});
+  INFO(loaded.output);
+  REQUIRE(loaded.exit_code == 0);
+  CHECK(printed(loaded, "alias alpha"));
+  REQUIRE(loaded.requests.size() == 2);
+  CHECK(loaded.requests[1].kind == Kind::fetch_content);
+  CHECK(loaded.requests[1].answer == Answer::store);
+
+  const itest::Run missing = configure(temp.path / "b", "fetch_loaded", state);
+  INFO(missing.output);
+  CHECK(missing.exit_code != 0);
+  CHECK_FALSE(contains(missing.output, "R not reached"));
+  CHECK(contains(missing.output, "mud: FetchContent request ghost: the store's copy of ghost"));
+  REQUIRE(missing.requests.size() == 1);
+  CHECK(missing.requests[0].answer == Answer::store_rejected);
+  CHECK_FALSE(missing.requests[0].found);
+  CHECK(missing.requests[0].reason ==
+        "the store's copy of ghost does not provide it: no lookup of Ghost found it");
+}
+
+TEST_CASE("a store answer whose links or Find-module results leave the store is rejected") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  const std::string decoy = (temp.path / "decoy").generic_string();
+  const auto package = [&](const std::string& name, const std::string& properties) {
+    const fs::path prefix = store / itest::lower(name);
+    const std::string target = name + "::" + itest::lower(name);
+    return known(itest::lower(name), prefix, name,
+                 config_package(prefix, name, "1.0",
+                                defines(target) + "set_target_properties(" + target +
+                                    " PROPERTIES " + properties + ")\n"));
+  };
+  mud::HookState state;
+  state.known.push_back(package(
+      "LinkOut", "INTERFACE_LINK_LIBRARIES \"$<LINK_ONLY:" + decoy + "/lib/liblinkout.a>\""));
+  state.known.push_back(package(
+      "GenOut", "INTERFACE_INCLUDE_DIRECTORIES \"$<BUILD_INTERFACE:" + decoy + "/include>\""));
+  mud::KnownPackage modout = known("modout", store / "modout", "ModOut");
+  modout.names[0].module_only = true;
+  state.known.push_back(modout);
+  state.known.push_back(package(
+      "LinkIn", "INTERFACE_LINK_LIBRARIES \"$<LINK_ONLY:" +
+                    (store / "linkin" / "lib" / "liblinkin.a").generic_string() + ">;m\""));
+
+  const itest::Run run = configure(temp.path, "store_outside", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  for (const char* name : {"LinkOut", "GenOut", "ModOut"}) {
+    CHECK(printed(run, std::string(name) + "_FOUND=0"));
+  }
+  CHECK(printed(run, "LinkIn_FOUND=1"));
+  REQUIRE(run.requests.size() == 4);
+  const std::vector<std::string> reasons = {
+      "the store's copy of linkout does not provide LinkOut: LinkOut::linkout uses " + decoy +
+          "/lib/liblinkout.a, which is outside the store",
+      "the store's copy of genout does not provide GenOut: GenOut::genout uses " + decoy +
+          "/include, which is outside the store",
+      "the store's copy of modout does not provide ModOut: ModOut_LIBRARIES names " + decoy +
+          "/lib/libmodout.a, which is outside the store",
+  };
+  for (std::size_t i = 0; i < reasons.size(); ++i) {
+    CHECK(run.requests[i].answer == Answer::store_rejected);
+    CHECK(run.requests[i].reason == reasons[i]);
+  }
+  CHECK(run.requests[3].answer == Answer::store);
+}
+
+TEST_CASE("a stub left for one spelling of a name is not read for another") {
+  test::TempDir temp;
+  config_package(temp.path / "decoy", "LibEvent", "1.0", "set(LibEvent_WHERE decoy)\n");
+  mud::HookState state;
+  state.system_allowlist = {"LibEvent"};
+  const itest::Run run = configure(temp.path, "stub_spelling", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Libevent_FOUND=0"));
+  CHECK(printed(run, "LibEvent_FOUND=1 decoy"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].answer == Answer::not_found);
+  CHECK(run.requests[1].answer == Answer::system);
+  CHECK(run.requests[1].found);
 }

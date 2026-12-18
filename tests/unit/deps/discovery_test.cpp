@@ -402,3 +402,17 @@ TEST_CASE("system: the install command follows the distribution in /etc/os-relea
   CHECK(mud::deps::system_install_help("OpenMP", "ID=debian\n").find("`OpenMP`") !=
         std::string::npos);
 }
+
+TEST_CASE("resolution: a system or library answer is invalid once its name means a package") {
+  for (const Answer answer : {Answer::system, Answer::library}) {
+    mud::deps::RecordedLookup record;
+    record.name = "Snappy";
+    record.answer = answer;
+    record.decision = "answered";
+    const mud::deps::Resolution resolution{{}, {record}};
+    CHECK(mud::deps::resolution_valid(resolution, name_map(), {}));
+    mud::NameMap map = name_map();
+    map.by_find["snappy"] = "snappy";
+    CHECK_FALSE(mud::deps::resolution_valid(resolution, map, {}));
+  }
+}

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(store_outside LANGUAGES NONE)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+foreach(name IN ITEMS LinkOut GenOut ModOut LinkIn)
+  find_package(${name} QUIET)
+  message(STATUS "R ${name}_FOUND=${${name}_FOUND}")
+endforeach()

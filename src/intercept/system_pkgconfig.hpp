@@ -33,7 +33,7 @@ const std::vector<SystemPackage>& system_packages();
 // The folders to take system .pc files from, in pkg-config's order: those of `pc_path` (the
 // output of `pkg-config --variable pc_path pkg-config`) when there is one, else the standard
 // ones. Only folders under /usr, /lib or /lib64, and not under /usr/local, which is not part of
-// the platform.
+// the platform; the standard ones also when `pc_path` names none of those.
 std::vector<std::filesystem::path> system_pc_folders(const std::optional<std::string>& pc_path);
 
 // The .pc files the system folder links to, by .pc name: of the files in `folders` (the first
@@ -42,8 +42,13 @@ std::vector<std::filesystem::path> system_pc_folders(const std::optional<std::st
 std::map<std::string, std::filesystem::path>
 system_pc_files(const std::vector<std::filesystem::path>& folders);
 
-// Makes `folder` hold exactly one link <name>.pc to each of `files`, created if missing.
+// Makes `folder` hold exactly one link <name>.pc to each of `files`, created if missing. Safe
+// when another process does the same at the same time.
 Result<void> link_pc_files(const std::filesystem::path& folder,
                            const std::map<std::string, std::filesystem::path>& files);
+
+// Makes `link` a symbolic link to `target`; a link that is already there and leads to `target`
+// is kept.
+Result<void> link_pc_file(const std::filesystem::path& link, const std::filesystem::path& target);
 
 } // namespace mud

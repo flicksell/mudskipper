@@ -94,6 +94,20 @@ bool under(const fs::path& path, const fs::path& root) {
   return !relative.empty() && *relative.begin() != "..";
 }
 
+// The folders of `candidates` that are the platform's, each once.
+std::vector<fs::path> platform_folders(const std::vector<fs::path>& candidates) {
+  std::vector<fs::path> folders;
+  for (const fs::path& candidate : candidates) {
+    const bool platform = under(candidate, "/usr") || under(candidate, "/lib") ||
+                          under(candidate, "/lib64");
+    if (candidate.is_absolute() && platform && !under(candidate, "/usr/local") &&
+        std::ranges::find(folders, candidate) == folders.end()) {
+      folders.push_back(candidate);
+    }
+  }
+  return folders;
+}
+
 } // namespace
 
 const std::vector<SystemPackage>& system_packages() {
@@ -140,21 +154,13 @@ std::vector<fs::path> system_pc_folders(const std::optional<std::string>& pc_pat
       }
     }
   }
-  if (candidates.empty()) {
-    for (const char* folder :
-         {"/usr/lib/x86_64-linux-gnu/pkgconfig", "/usr/lib/aarch64-linux-gnu/pkgconfig",
-          "/usr/lib64/pkgconfig", "/usr/lib/pkgconfig", "/usr/share/pkgconfig"}) {
-      candidates.emplace_back(folder);
-    }
-  }
-  std::vector<fs::path> folders;
-  for (const fs::path& candidate : candidates) {
-    const bool platform = under(candidate, "/usr") || under(candidate, "/lib") ||
-                          under(candidate, "/lib64");
-    if (candidate.is_absolute() && platform && !under(candidate, "/usr/local") &&
-        std::ranges::find(folders, candidate) == folders.end()) {
-      folders.push_back(candidate);
-    }
+  // A pkg-config that is not the platform's (Linuxbrew's) names only folders that are not the
+  // platform's either: the standard folders then.
+  std::vector<fs::path> folders = platform_folders(candidates);
+  if (folders.empty()) {
+    folders = platform_folders(
+        {"/usr/lib/x86_64-linux-gnu/pkgconfig", "/usr/lib/aarch64-linux-gnu/pkgconfig",
+         "/usr/lib64/pkgconfig", "/usr/lib/pkgconfig", "/usr/share/pkgconfig"});
   }
   return folders;
 }
@@ -240,14 +246,25 @@ Result<void> link_pc_files(const fs::path& folder, const std::map<std::string, f
     if (kept.contains(name)) {
       continue;
     }
-    const fs::path link = folder / (name + ".pc");
-    fs::create_symlink(target, link, error);
-    if (error) {
-      return fail("cannot link " + link.string() + " to " + target.string() + ": " +
-                  error.message());
+    if (auto linked = link_pc_file(folder / (name + ".pc"), target); !linked) {
+      return linked;
     }
   }
   return {};
+}
+
+Result<void> link_pc_file(const fs::path& link, const fs::path& target) {
+  std::error_code error;
+  fs::create_symlink(target, link, error);
+  if (!error) {
+    return {};
+  }
+  // Another mud process refreshing the folder at the same time made the same link.
+  std::error_code ignored;
+  if (fs::is_symlink(link, ignored) && fs::read_symlink(link, ignored) == target && !ignored) {
+    return {};
+  }
+  return fail("cannot link " + link.string() + " to " + target.string() + ": " + error.message());
 }
 
 } // namespace mud

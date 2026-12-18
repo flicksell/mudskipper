@@ -67,10 +67,11 @@ inline fs::path case_dir(const std::string& name) {
   return fs::path(MUD_TEST_DATA_DIR) / "unit" / "intercept" / "cases" / name;
 }
 
-// Configures case `name` with the hook told `state`, in folders under `temp`. The case gets
-// -DDECOY=<temp>/decoy for packages it should never see.
-inline Run configure(const fs::path& temp, const std::string& name, const mud::HookState& state,
-                     const std::vector<std::string>& extra = {}) {
+// Configures the project in `source` with the hook told `state`, in folders under `temp`. The
+// project gets -DDECOY=<temp>/decoy for packages it should never see.
+inline Run configure_source(const fs::path& temp, const fs::path& source,
+                            const mud::HookState& state,
+                            const std::vector<std::string>& extra = {}) {
   Run run;
   const auto hook = mud::install_hook(temp / "home");
   REQUIRE(hook.has_value());
@@ -84,7 +85,7 @@ inline Run configure(const fs::path& temp, const std::string& name, const mud::H
 
   mud::Command command;
   command.program = MUD_TEST_CMAKE;
-  command.args = {"-S", case_dir(name).string(), "-B", run.build.string(), "-G", "Ninja",
+  command.args = {"-S", source.string(), "-B", run.build.string(), "-G", "Ninja",
                   std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
                   "-DDECOY=" + (temp / "decoy").string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"};
   for (const std::string& arg : mud::hook_arguments(*hook, hook_dir, prefixes)) {
@@ -101,6 +102,12 @@ inline Run configure(const fs::path& temp, const std::string& name, const mud::H
   REQUIRE(requests.has_value());
   run.requests = std::move(*requests);
   return run;
+}
+
+// Configures case `name` under tests/unit/intercept/cases/, as configure_source does.
+inline Run configure(const fs::path& temp, const std::string& name, const mud::HookState& state,
+                     const std::vector<std::string>& extra = {}) {
+  return configure_source(temp, case_dir(name), state, extra);
 }
 
 inline bool contains(const std::string& text, const std::string& part) {

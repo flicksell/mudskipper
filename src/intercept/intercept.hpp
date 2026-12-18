@@ -66,10 +66,11 @@ struct Request {
   enum class Answer {
     store,          // answered from a store entry
     store_rejected, // a store entry has that name, but the lookup did not accept it
-    system,         // on the system allowlist, or found by the library's own Find module (logged
-                    // as "library"): passed to CMake's own search
+    system,         // on the system allowlist: passed to CMake's own search
     tool,           // on the tool allowlist: the same
-    not_found,      // refused, or not found by the library's own Find module
+    not_found,      // refused, or not found by the library's own Find module or config file
+    library,        // found by the library's own Find module or config file, for a name that
+                    // means no package
   };
 
   Kind kind = Kind::find_package;
