@@ -3,6 +3,7 @@
 #include "toolchain/toolchain.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -93,7 +94,28 @@ fs::path resolve_path(const fs::path& path) {
   return resolved;
 }
 
-bool is_platform_root(const fs::path& candidate, const std::vector<fs::path>& platform) {
+// Platform base folders and ignored prefixes (toolchain.md, "Roots" and "Search restrictions").
+// Never returned as compiler roots on any platform: on macOS /usr/bin/clang++ is a real binary
+// whose grandparent is /usr, and on Linux CXX=/usr/local/bin/g++ would otherwise allow /usr/local.
+constexpr std::array<std::string_view, 8> kDisallowedCompilerRoots = {
+    "/usr",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/usr/local",
+    "/opt/homebrew",
+    "/opt/local",
+    "/home/linuxbrew/.linuxbrew",
+};
+
+bool is_disallowed_compiler_root(const fs::path& candidate,
+                                 const std::vector<fs::path>& platform) {
+  for (const std::string_view raw : kDisallowedCompilerRoots) {
+    const fs::path disallowed(raw);
+    if (candidate == disallowed || candidate == resolve_path(disallowed)) {
+      return true;
+    }
+  }
   for (const fs::path& root : platform) {
     if (candidate == root || candidate == resolve_path(root)) {
       return true;
@@ -179,6 +201,10 @@ std::string profile_json(const Profile& profile) {
        {{"id", profile.compiler.id},
         {"version", profile.compiler.version},
         {"frontend", profile.compiler.frontend}}},
+      {"c_compiler",
+       {{"id", profile.compiler.c_id},
+        {"version", profile.compiler.c_version},
+        {"frontend", profile.compiler.c_frontend}}},
       {"stdlib", profile.compiler.stdlib},
       {"cpp", profile.cpp},
       {"build_type", profile.build_type},
@@ -304,7 +330,7 @@ std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compil
     if (root.empty() || root == root.root_path()) {
       continue;
     }
-    if (os == Os::linux_os && is_platform_root(root, platform)) {
+    if (is_disallowed_compiler_root(root, platform)) {
       continue;
     }
     if (std::find(roots.begin(), roots.end(), root) == roots.end()) {

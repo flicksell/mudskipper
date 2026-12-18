@@ -205,21 +205,37 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     CHECK(compiler_roots_for(Os::linux_os, compiler) == std::vector<fs::path>{root_a, root_b});
   }
 
-  SUBCASE("Linux omits platform roots like /usr while keeping separate toolchain trees") {
-    Compiler distro;
-    distro.cc = "/usr/bin/gcc";
-    distro.cxx = "/usr/bin/g++";
-    CHECK(compiler_roots_for(Os::linux_os, distro).empty());
+  SUBCASE("platform base folders and ignored prefixes are omitted on every platform") {
+    for (const Os os : {Os::macos, Os::linux_os}) {
+      CAPTURE(os);
+      for (const fs::path& compiler_path : {
+               fs::path("/usr/bin/mud-no-such-clang++"),
+               fs::path("/lib/bin/mud-no-such-cc"),
+               fs::path("/lib32/bin/mud-no-such-cc"),
+               fs::path("/lib64/bin/mud-no-such-cc"),
+               fs::path("/bin/mud-no-such-cc"),
+               fs::path("/usr/local/bin/mud-no-such-g++"),
+               fs::path("/opt/homebrew/bin/mud-no-such-clang++"),
+               fs::path("/opt/local/bin/mud-no-such-g++"),
+               fs::path("/home/linuxbrew/.linuxbrew/bin/mud-no-such-g++"),
+           }) {
+        CAPTURE(compiler_path);
+        Compiler c;
+        c.cc = compiler_path;
+        c.cxx = compiler_path;
+        CHECK(compiler_roots_for(os, c).empty());
+      }
 
-    Compiler llvm;
-    llvm.cc = "/usr/lib/llvm-19/bin/clang";
-    llvm.cxx = "/usr/lib/llvm-19/bin/clang++";
-    CHECK(compiler_roots_for(Os::linux_os, llvm) == std::vector<fs::path>{"/usr/lib/llvm-19"});
+      Compiler llvm;
+      llvm.cc = "/usr/lib/llvm-19/bin/mud-no-such-clang";
+      llvm.cxx = "/usr/lib/llvm-19/bin/mud-no-such-clang++";
+      CHECK(compiler_roots_for(os, llvm) == std::vector<fs::path>{"/usr/lib/llvm-19"});
 
-    Compiler mixed;
-    mixed.cc = "/usr/bin/gcc";
-    mixed.cxx = "/opt/clang-19/bin/clang++";
-    CHECK(compiler_roots_for(Os::linux_os, mixed) == std::vector<fs::path>{"/opt/clang-19"});
+      Compiler mixed;
+      mixed.cc = "/usr/bin/mud-no-such-gcc";
+      mixed.cxx = "/opt/clang-19/bin/mud-no-such-clang++";
+      CHECK(compiler_roots_for(os, mixed) == std::vector<fs::path>{"/opt/clang-19"});
+    }
   }
 
   SUBCASE("empty paths and filesystem root are never returned") {

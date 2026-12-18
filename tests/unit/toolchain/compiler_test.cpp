@@ -15,6 +15,7 @@
 namespace fs = std::filesystem;
 using mud::Os;
 using mud::internal::install_help;
+using mud::internal::parse_c_compiler_macros;
 using mud::internal::parse_compiler_macros;
 using test::ScopedEnv;
 
@@ -80,6 +81,31 @@ TEST_CASE("compiler identification reads real compiler output") {
     CHECK(compiler->cxx.empty());
     CHECK(compiler->sysroot.empty());
     CHECK(compiler->sdk_version.empty());
+
+    const auto c_info = parse_c_compiler_macros(sample(expected.file));
+    REQUIRE(c_info.has_value());
+    CHECK(c_info->id == expected.id);
+    CHECK(c_info->version == expected.version);
+    CHECK(c_info->frontend == "gnu");
+  }
+
+  SUBCASE("C compiler macro parsing does not require C++ standard library macros") {
+    const auto gcc_c = parse_c_compiler_macros("#define __GNUC__ 13\n"
+                                               "#define __GNUC_MINOR__ 2\n"
+                                               "#define __GNUC_PATCHLEVEL__ 0\n");
+    REQUIRE(gcc_c.has_value());
+    CHECK(gcc_c->id == "GNU");
+    CHECK(gcc_c->version == "13.2.0");
+    CHECK(gcc_c->frontend == "gnu");
+
+    const auto clang_c = parse_c_compiler_macros("#define __clang__ 1\n"
+                                                 "#define __clang_major__ 19\n"
+                                                 "#define __clang_minor__ 1\n"
+                                                 "#define __clang_patchlevel__ 0\n");
+    REQUIRE(clang_c.has_value());
+    CHECK(clang_c->id == "Clang");
+    CHECK(clang_c->version == "19.1.0");
+    CHECK(clang_c->frontend == "gnu");
   }
 }
 
@@ -185,8 +211,11 @@ TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
   CHECK(compiler->frontend == "gnu");
   CHECK(is_version(compiler->version));
   CHECK((compiler->stdlib == "libc++" || compiler->stdlib == "libstdc++"));
+  CHECK(compiler->c_frontend == "gnu");
+  CHECK(is_version(compiler->c_version));
   if (mud::internal::host_os() == Os::macos) {
     CHECK(compiler->id == "AppleClang");
+    CHECK(compiler->c_id == "AppleClang");
     CHECK(compiler->stdlib == "libc++");
     CHECK(compiler->cxx.filename() == "clang++");
     CHECK(compiler->cc.filename() == "clang");
@@ -196,6 +225,7 @@ TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
     CHECK_FALSE(compiler->sdk_version.empty());
   } else {
     CHECK((compiler->id == "GNU" || compiler->id == "Clang"));
+    CHECK((compiler->c_id == "GNU" || compiler->c_id == "Clang"));
     CHECK(compiler->cxx == mud::find_program("c++").value_or(""));
     CHECK(compiler->cc == mud::find_program("cc").value_or(""));
     CHECK(compiler->sysroot.empty());
@@ -224,6 +254,9 @@ TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by na
     CHECK(compiler->version == system->version);
     CHECK(compiler->frontend == "gnu");
     CHECK(compiler->stdlib == system->stdlib);
+    CHECK(compiler->c_id == system->c_id);
+    CHECK(compiler->c_version == system->c_version);
+    CHECK(compiler->c_frontend == "gnu");
   }
   SUBCASE("each overrides only its own compiler") {
     {
@@ -317,6 +350,95 @@ TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
     REQUIRE_FALSE(compiler.has_value());
     CHECK(contains(compiler.error().message, "cannot identify the compiler " + bad.string()));
     CHECK(contains(compiler.error().message, "neither Clang nor GCC"));
+  }
+  SUBCASE("CC runs but fails or is no compiler") {
+    const fs::path failing = script(temp.path / "gcc", "echo 'broken cc' >&2\nexit 2");
+    {
+      ScopedEnv set_cc("CC", failing.string());
+      const auto compiler = mud::detect_compiler();
+      REQUIRE_FALSE(compiler.has_value());
+      CHECK(contains(compiler.error().message, "cannot identify the compiler " + failing.string()));
+      CHECK(contains(compiler.error().message, "broken cc"));
+    }
+    const fs::path not_cc = script(temp.path / "clang", "echo hello");
+    ScopedEnv set_cc("CC", not_cc.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().message, "cannot identify the compiler " + not_cc.string()));
+    CHECK(contains(compiler.error().message, "neither Clang nor GCC"));
+  }
+}
+
+TEST_CASE("detect_compiler runs probes in build_environment and identifies CC separately") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+
+  SUBCASE("hostile CPLUS_INCLUDE_PATH and CPATH cannot break or redirect compiler detection") {
+    const fs::path poison = temp.path / "poison";
+    test::put(poison / "cstddef", "#error poisoned cstddef from user environment\n");
+    ScopedEnv cplus("CPLUS_INCLUDE_PATH", poison.string());
+    ScopedEnv cpath("CPATH", poison.string());
+    ScopedEnv c_inc("C_INCLUDE_PATH", poison.string());
+
+    const auto detected = mud::detect_compiler();
+    REQUIRE_MESSAGE(detected.has_value(),
+                    (detected ? std::string{} : detected.error().message));
+    CHECK(detected->id == system->id);
+    CHECK(detected->version == system->version);
+    CHECK(detected->stdlib == system->stdlib);
+    CHECK(detected->c_id == system->c_id);
+    CHECK(detected->c_version == system->c_version);
+  }
+
+  SUBCASE("different CC compilers with the same CXX give different profile keys") {
+    const fs::path fake_gcc = script(temp.path / "fake-gcc",
+                                     "printf '#define __GNUC__ 13\\n"
+                                     "#define __GNUC_MINOR__ 2\\n"
+                                     "#define __GNUC_PATCHLEVEL__ 0\\n'");
+    const fs::path fake_clang = script(temp.path / "fake-clang",
+                                       "printf '#define __clang__ 1\\n"
+                                       "#define __clang_major__ 19\\n"
+                                       "#define __clang_minor__ 1\\n"
+                                       "#define __clang_patchlevel__ 0\\n'");
+
+    mud::Tools tools;
+    tools.cmake_version = "4.5.1";
+
+    ScopedEnv set_cxx("CXX", system->cxx.string());
+
+    mud::Compiler with_gcc;
+    {
+      ScopedEnv set_cc("CC", fake_gcc.string());
+      const auto detected = mud::detect_compiler();
+      REQUIRE_MESSAGE(detected.has_value(),
+                      (detected ? std::string{} : detected.error().message));
+      with_gcc = *detected;
+    }
+    mud::Compiler with_clang;
+    {
+      ScopedEnv set_cc("CC", fake_clang.string());
+      const auto detected = mud::detect_compiler();
+      REQUIRE_MESSAGE(detected.has_value(),
+                      (detected ? std::string{} : detected.error().message));
+      with_clang = *detected;
+    }
+
+    CHECK(with_gcc.id == with_clang.id);
+    CHECK(with_gcc.version == with_clang.version);
+    CHECK(with_gcc.c_id == "GNU");
+    CHECK(with_gcc.c_version == "13.2.0");
+    CHECK(with_clang.c_id == "Clang");
+    CHECK(with_clang.c_version == "19.1.0");
+
+    const mud::Profile p_gcc =
+        mud::make_profile(with_gcc, tools, mud::ProfileName::dev, 20, true);
+    const mud::Profile p_clang =
+        mud::make_profile(with_clang, tools, mud::ProfileName::dev, 20, true);
+    CHECK(mud::profile_key(p_gcc) != mud::profile_key(p_clang));
   }
 }
 
