@@ -1,0 +1,74 @@
+// Internal to deps: the pure parts of the `sources` and `commands` builds. The engine gathers
+// the files on disk and the tools, calls these, and runs what they return.
+// Rules: docs/contracts/backends.md.
+#pragma once
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "spec/spec.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/result.hpp"
+
+namespace mud::deps {
+
+// ---------------------------------------------------------------------------- sources
+
+// A `sources` recipe applied to the files of one source folder.
+struct SourcesLayout {
+  std::string name;
+  std::string version;          // empty: no version file
+  std::filesystem::path root;   // the source folder, absolute
+  std::vector<std::string> files;   // relative to root, sorted
+  std::vector<std::string> include; // relative to root; "." for root itself
+  // Each header to install, relative to root, with the folder under `include/` it goes to
+  // ("" for `include/` itself). Sorted by header.
+  std::vector<std::pair<std::string, std::string>> headers;
+  std::vector<std::string> defines;
+  std::vector<std::string> links;
+};
+
+// `files_on_disk` is list_files(root). Errors: a glob that matches no file, a header under no
+// `include` folder, an `include` folder that holds no file.
+Result<SourcesLayout> expand_sources(std::string_view name, std::string_view version,
+                                     const SourcesRecipe& recipe, Os os,
+                                     const std::filesystem::path& root,
+                                     const std::vector<std::string>& files_on_disk);
+
+// The text of the CMakeLists.txt mud writes for it.
+std::string sources_cmakelists(const SourcesLayout& layout);
+
+// Whether a `/`-separated path matches a glob: `*` and `?` within one folder, `**` any number
+// of folders.
+bool glob_match(std::string_view glob, std::string_view path);
+
+// ---------------------------------------------------------------------------- commands
+
+struct CompilerFlags {
+  std::string cflags;
+  std::string cxxflags;
+  std::string ldflags;
+};
+
+// The flags of backends.md, "Flags", for a GNU-style compiler.
+CompilerFlags profile_flags(const Profile& profile);
+
+// Each argument of `command` with its placeholders replaced by `values`.
+Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
+                                                const std::map<std::string, std::string>& values);
+
+// The help for a missing tool: the command that installs it.
+std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release);
+
+// ---------------------------------------------------------------------------- the key
+
+// The `build` member of the build key, as canonical JSON: the recipe as written, and for
+// `commands` each tool's identity (`tool_ids`: name -> "<path> sha256:<16>"). Empty for a
+// CMake build.
+std::string recipe_json(const Settings& settings,
+                        const std::map<std::string, std::string>& tool_ids);
+
+} // namespace mud::deps

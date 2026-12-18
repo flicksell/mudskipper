@@ -87,7 +87,7 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 
 - `git` and `url` together, `version` together with either, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
 - `path` is *reserved*: a dependency on a folder is not in milestone 1.
-- A dependency must have a CMake build with install rules. A library that is itself a `mud` project cannot be a dependency until `mud` generates install rules (M4).
+- A dependency must have a CMake build with install rules, or a `build` setting that says how to build it ([backends.md](backends.md)). A library that is itself a `mud` project cannot be a dependency until `mud` generates install rules (M4).
 - A name the index does not have, written without a source, is an error (exit 2) found when the project is built. Its help shows the `git` form.
 
 **Settings.** Valid with any form. Each is optional. An index entry has the same keys with the same meaning, and the manifest's are laid over the index's ([index.md](index.md), "How a manifest entry and an index entry combine").
@@ -103,6 +103,8 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 | `aliases` | table: string values | Further target names for libraries that take it through `FetchContent`: alias → exported target |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
+| `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |
+| `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |
 | `features`, `default-features` | | *Reserved* (M3) |
 
 - An option that `mud` sets itself ([interception.md](interception.md), "Configure command for a dependency") is an error.

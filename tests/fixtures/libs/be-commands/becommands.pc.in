@@ -1,0 +1,9 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: becommands
+Description: A library built by its own configure script and Makefile
+Version: 1.0.0
+Libs: -L${libdir} -lbecommands
+Cflags: -I${includedir} -DBE_COMMANDS_PC=1

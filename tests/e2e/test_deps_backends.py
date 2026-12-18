@@ -1,0 +1,222 @@
+"""End-to-end tests: libraries without a CMake build, built from a `sources` recipe or with
+`commands` (docs/contracts/backends.md)."""
+
+import sys
+import unittest
+
+from mudtest import MudTestCase
+
+OS = "macos" if sys.platform == "darwin" else "linux"
+
+SOURCES = {
+    "files": ["src/*.c"],
+    "include": ["include"],
+    "defines": ["BE_SOURCES_BASE=40"],
+    "linux": {"files": ["platform/linux.c"]},
+    "macos": {"files": ["platform/macos.c"]},
+}
+
+
+def commands(**overrides):
+    recipe = {
+        "tools": ["sh", "make"],
+        "configure": [["sh", "{source}/configure", "--prefix={prefix}"]],
+        "build": [["make", "-f", "{source}/Makefile", "-j{jobs}", "CFLAGS={cflags} -DBE_COMMANDS_FLAG=2"]],
+        "install": [["make", "-f", "{source}/Makefile", "install"]],
+    }
+    recipe.update(overrides)
+    return recipe
+
+
+class DepsBackends(MudTestCase):
+    def project(self, label, deps, main):
+        return self.make_project(
+            label,
+            {
+                "mud.toml": (
+                    f'[package]\nname = "{label}"\nversion = "0.1.0"\n\n[dependencies]\n{deps}\n'
+                ),
+                "src/main.cpp": main,
+            },
+        )
+
+    def repo(self, lib):
+        """The fixture library as a repository, made once per test."""
+        repos = self.__dict__.setdefault("_repos", {})
+        if lib not in repos:
+            repos[lib] = self.lib_repo(lib)
+        return repos[lib]
+
+    def sources_entry(self, **overrides):
+        url, rev = self.repo("be-sources")
+        entry = {"version": "1.2.0", "git": url, "rev": rev, "build": "sources", "sources": SOURCES}
+        entry.update(overrides)
+        return entry
+
+    def commands_entry(self, **overrides):
+        url, rev = self.repo("be-commands")
+        entry = {"version": "1.0.0", "git": url, "rev": rev, "build": "commands", "commands": commands()}
+        entry.update(overrides)
+        return entry
+
+    def only_meta(self, name):
+        entries = self.entries(name)
+        self.assertEqual(len(entries), 1, msg=repr(entries))
+        return entries[0]
+
+    def test_sources_library(self):
+        self.registry({"be-sources": self.sources_entry()})
+        proj = self.project(
+            "use-sources",
+            'be-sources = "1"',
+            '#include <iostream>\n#include "be_sources/answer.h"\n'
+            "int main() { std::cout << be_sources_answer() << ' ' << be_sources_os() << '\\n'; }\n",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), f"42 {OS}", msg=repr(run))
+
+        entry = self.only_meta("be-sources")
+        [package] = entry.meta["packages"]
+        self.assertEqual(package["find"], "be-sources")
+        self.assertEqual(package["config_dir"], "lib/cmake/be-sources")
+        self.assertEqual([t["name"] for t in package["targets"]], ["be-sources::be-sources"])
+        self.assertEqual(entry.meta["default_targets"], ["be-sources::be-sources"])
+        self.assertIsNone(entry.meta.get("generated"))
+        self.assertTrue((entry.path / "include/be_sources/answer.h").is_file())
+        self.assertFalse((entry.path / "include/internal.h").exists())
+        self.assertTrue((entry.path / "lib/cmake/be-sources/be-sources-config-version.cmake").is_file())
+        # The generated build is scratch, like the build folder.
+        self.assertEqual(list((self.home / "build").glob("be-sources-*")), [])
+
+    def test_sources_glob_that_matches_nothing(self):
+        recipe = dict(SOURCES, files=["src/*.c", "missing/*.c"])
+        self.registry({"be-sources": self.sources_entry(sources=recipe)})
+        proj = self.project("glob-miss", 'be-sources = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed)
+        self.assertIn("`missing/*.c`", err, msg=repr(failed))
+        self.assertIn("matches no file", err, msg=repr(failed))
+
+    def test_commands_library_with_pc_file(self):
+        self.registry({"be-commands": self.commands_entry()})
+        proj = self.project(
+            "use-commands",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\n'
+            "#ifndef BE_COMMANDS_PC\n#error the .pc file's Cflags are missing\n#endif\n"
+            "int main() { std::cout << be_commands_value() << '\\n'; }\n",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+
+        entry = self.only_meta("be-commands")
+        self.assertEqual(entry.meta["generated"]["from"], "pkg-config")
+        self.assertEqual(entry.meta["default_targets"], ["be-commands::becommands"])
+        self.assertEqual(sorted(t["entry"] for t in entry.meta["tools_used"]), ["make", "sh"])
+        self.assertEqual(list((self.home / "build").glob("be-commands-*")), [])
+
+        # A changed command is a different build. The project's own state follows mud.toml.
+        self.registry(
+            {"be-commands": self.commands_entry(commands=commands(build=[["make", "-f", "{source}/Makefile"]]))}
+        )
+        with open(proj / "mud.toml", "a", encoding="utf-8") as manifest:
+            manifest.write("# the index changed\n")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "30", msg=repr(run))
+        self.assertEqual(len(self.entries("be-commands")), 2)
+
+    def test_commands_with_a_dependency(self):
+        recipe = commands(
+            deps=["be-sources"],
+            configure=[["sh", "{source}/configure", "--prefix={prefix}", "--with-dep={deps.be-sources}"]],
+        )
+        self.registry(
+            {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
+        )
+        proj = self.project(
+            "commands-dep",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+        sources = self.only_meta("be-sources")
+        self.assertEqual(self.only_meta("be-commands").meta["deps"], {"be-sources": sources.meta["key"]})
+
+    def test_commands_missing_tool(self):
+        self.registry({"be-commands": self.commands_entry(commands=commands(tools=["sh", "make", "mud-no-such-tool"]))})
+        proj = self.project("no-tool", 'be-commands = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`be-commands` needs `mud-no-such-tool`, which is not installed", err)
+        self.assertIn("mud-no-such-tool", help_line)
+
+    def test_commands_failure_names_the_command(self):
+        recipe = commands(configure=[["sh", "-c", "echo broken >&2; exit 3"]])
+        self.registry({"be-commands": self.commands_entry(commands=recipe)})
+        proj = self.project("cmd-fails", 'be-commands = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("configuring `be-commands` failed", err)
+        self.assertIn("exited with 3", err)
+        self.assertIn(".log", help_line)
+        self.assertEqual(self.entries("be-commands"), [])
+
+    def test_install_that_ignores_destdir(self):
+        # A Makefile that sets DESTDIR itself hides the environment's; `{destdir}` passes it.
+        ignoring = commands(install=[["make", "-f", "{source}/Makefile", "install", "DESTDIR="]])
+        self.registry({"be-commands": self.commands_entry(commands=ignoring)})
+        proj = self.project(
+            "destdir",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("installed into its prefix instead of the staging folder", err)
+        self.assertIn("DESTDIR={destdir}", help_line)
+        self.assertEqual(list((self.home / "store").glob("be-commands-*")), [])
+
+        passing = commands(install=[["make", "-f", "{source}/Makefile", "install", "DESTDIR={destdir}"]])
+        self.registry({"be-commands": self.commands_entry(commands=passing)})
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+
+    def test_unknown_placeholder_is_an_index_error(self):
+        recipe = commands(build=[["make", "{nope}"]])
+        self.registry({"be-commands": self.commands_entry(commands=recipe)})
+        proj = self.project("bad-placeholder", 'be-commands = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertFailed(failed)
+        self.assertIn("unknown placeholder `{nope}`", failed.err)
+
+    def test_manifest_recipe_over_a_git_source(self):
+        url, rev = self.repo("be-sources")
+        self.registry({})
+        dep = (
+            f'be-sources = {{ git = "{url}", rev = "{rev}", build = "sources", sources = {{ '
+            'files = ["src/*.c", "platform/' + OS + '.c"], include = ["include"], '
+            'defines = ["BE_SOURCES_BASE=1"] } }'
+        )
+        proj = self.project(
+            "manifest-recipe",
+            dep,
+            '#include <iostream>\n#include "be_sources/answer.h"\n'
+            "int main() { std::cout << be_sources_answer() << '\\n'; }\n",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "3", msg=repr(run))
+
+
+if __name__ == "__main__":
+    unittest.main()

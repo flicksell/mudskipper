@@ -45,6 +45,37 @@ std::string source_identity(const Pin& pin);
 // source's folder in the store.
 std::string source_id(const Pin& pin);
 
+// What one platform adds to a `sources` recipe (backends.md).
+struct SourcesPart {
+  std::vector<std::string> files;   // globs relative to the source folder
+  std::vector<std::string> defines; // NAME or NAME=VALUE
+  std::vector<std::string> links;   // system libraries
+
+  bool operator==(const SourcesPart&) const = default;
+};
+
+// `build = "sources"`: mud writes the CMake build (backends.md, "sources").
+struct SourcesRecipe {
+  SourcesPart all;
+  std::vector<std::string> include; // public include folders, relative to the source folder
+  std::vector<std::string> headers; // globs; empty = every header under `include`
+  std::map<std::string, SourcesPart> platform; // "linux" | "macos" | "windows"
+
+  bool operator==(const SourcesRecipe&) const = default;
+};
+
+// `build = "commands"`: the library's own build, run as commands (backends.md, "commands").
+struct CommandsRecipe {
+  using Command = std::vector<std::string>; // arguments, placeholders not expanded
+  std::vector<std::string> tools;           // programs, by name
+  std::vector<std::string> deps;            // packages it is built against
+  std::vector<Command> configure;
+  std::vector<Command> build;
+  std::vector<Command> install;
+
+  bool operator==(const CommandsRecipe&) const = default;
+};
+
 // How one library is built and used. Every field has the same meaning in a manifest entry and
 // in an index file; a field left empty means "not set".
 struct Settings {
@@ -69,6 +100,11 @@ struct Settings {
   std::map<std::string, Pin> vendor;
   // The C++ standard to build it with. Manifest entries only.
   std::optional<int> cpp;
+  // How it is built: "cmake", "sources" or "commands"; empty = "cmake". `sources` or
+  // `commands` holds the recipe of that name (backends.md).
+  std::string build;
+  std::optional<SourcesRecipe> sources;
+  std::optional<CommandsRecipe> commands;
 
   bool operator==(const Settings&) const = default;
 };
@@ -76,6 +112,22 @@ struct Settings {
 // `over` laid on top of `base` (a manifest entry on top of an index entry): a table is merged
 // key by key and `over` wins; any other field of `over` that is set replaces the one in `base`.
 Settings merge_settings(const Settings& base, const Settings& over);
+
+// The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
+// a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
+// globs and folders that stay inside the source folder, placeholders that exist. Returns what
+// is wrong, or an empty string.
+std::string check_build_settings(const Settings& settings);
+
+// The placeholders of one argument of a `commands` recipe, in order, without braces
+// (`{deps.zlib}` gives "deps.zlib"). `{{` and `}}` are literal braces. Fails on an unmatched
+// brace or an empty name.
+Result<std::vector<std::string>> placeholders_in(std::string_view argument);
+
+// `argument` with every placeholder replaced by its value in `values`. Fails on a placeholder
+// that `values` lacks, and as placeholders_in does.
+Result<std::string> expand_placeholders(std::string_view argument,
+                                        const std::map<std::string, std::string>& values);
 
 // ^[a-z0-9][a-z0-9_.+-]*$ : the name of a dependency, an index package or a lockfile entry.
 bool is_package_name(std::string_view name);

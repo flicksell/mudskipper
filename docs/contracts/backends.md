@@ -1,0 +1,106 @@
+# Build backends: libraries without a CMake build
+
+Status: Implemented (M2, macOS and Linux). Windows refuses `commands`.
+
+A dependency is built by its own CMake build ([store.md](store.md), "Building an entry"). Fourteen of the fifty most-used libraries have none: sqlite3, stb and imgui are source files to compile; OpenSSL, libsodium and autotools libraries have their own configure scripts. The `build` setting says which of three ways an entry is built. Everything after the build (staging, the checks that apply, target discovery, the package `mud` writes from `.pc` files, the metadata) is the same for all three.
+
+## The setting
+
+| Key | Type | Meaning |
+|---|---|---|
+| `build` | string | `"cmake"` (the default), `"sources"` or `"commands"` |
+| `sources` | table | The recipe for `build = "sources"`. Required with it, an error without it |
+| `commands` | table | The recipe for `build = "commands"`. Required with it, an error without it |
+
+They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file and a manifest entry take the same keys, and a manifest entry that sets one of them replaces the index's whole (the tables are not merged key by key). `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
+
+With `build = "commands"`, `options` and `vendor` are errors: there is no CMake configure for them to reach. The rules above are checked when the index loads and again on the settings a manifest entry lays over it (exit 2).
+
+## `sources`
+
+```toml
+build = "sources"
+
+[sources]
+files = ["sqlite3.c"]                  # globs of the files to compile. Empty: a header-only library
+include = ["."]                        # public include folders. At least one
+headers = ["sqlite3.h", "sqlite3ext.h"] # globs of the headers to install. Default: every header under `include`
+defines = ["SQLITE_ENABLE_FTS5"]       # public compile definitions, NAME or NAME=VALUE
+links = []                             # system libraries its users link: `m`, `dl`, `pthread`
+
+[sources.linux]                        # optional, also `macos` and `windows`: added on that platform
+links = ["m", "dl", "pthread"]         # `files`, `defines` and `links` only
+```
+
+- A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
+- A header is one of `.h .hh .hpp .hxx .inl .ipp`. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.
+- **What `mud` writes**: `build/<name>-<key16>.src/CMakeLists.txt`. It lists every file the globs matched, sorted, by absolute path into `mud`'s source folder; it defines a `STATIC` library `<name>` (`INTERFACE` with no files) with the include folders, definitions and links `PUBLIC`; it installs the library to `lib`, the headers under `include`, and an exported package `<name>` with the target `<name>::<name>` (`lib/cmake/<name>/<name>-config.cmake`, plus a version file when the entry has a version).
+- That folder is the `-S` of the ordinary configure. Everything else is unchanged: the toolchain file, the hook, the default options, the discovery loop, the cache and header checks, `DESTDIR` staging, target discovery. The folder is an allowed root of the leak checks and is deleted with the build folder.
+
+## `commands`
+
+```toml
+build = "commands"
+
+[commands]
+tools = ["perl", "make"]               # programs the commands need, by name
+deps = []                              # packages it is built against, by mud name
+configure = [["perl", "{source}/Configure", "--prefix={prefix}", "--libdir=lib", "no-shared"]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install_sw", "DESTDIR={destdir}"]]
+```
+
+`configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script).
+
+### Placeholders
+
+| Placeholder | Value |
+|---|---|
+| `{prefix}` | The entry's final install prefix, `store/<name>-<key16>` |
+| `{destdir}` | The staging folder the install goes to, for a build that sets `DESTDIR` in its own Makefile and so ignores the environment's (OpenSSL): `make install DESTDIR={destdir}` |
+| `{source}` | The source folder (with `subdir`) |
+| `{build}` | The empty build folder, `build/<name>-<key16>`. Every command runs in it |
+| `{jobs}` | `-j` when given, else the number of processors |
+| `{cc}`, `{cxx}` | The profile's compilers, absolute |
+| `{cflags}`, `{cxxflags}`, `{ldflags}` | The profile's flags, below |
+| `{deps.<name>}` | The prefix of a package in `deps` |
+
+`{{` and `}}` are a literal `{` and `}`. Any other `{…}`, `{deps.<name>}` for a name not in `deps`, or an unmatched brace is an error when the index loads.
+
+**Flags** (GNU-style compilers): the build type's flags as CMake gives them (`Debug` `-g`, `Release` `-O3 -DNDEBUG`, `RelWithDebInfo` `-O2 -g -DNDEBUG`), `-fPIC`, the sanitizers, on macOS `-isysroot <SDK>` and `-mmacosx-version-min=<target>`; `{cxxflags}` adds `-std=c++<cpp>`. `{ldflags}` holds the sanitizers and the macOS flags. They are a function of the profile, so the profile key covers them.
+
+### Running
+
+1. Each name in `tools` is looked for in the build environment's `PATH`, then in the user's `PATH`. A tool that is not found is an error (`` `openssl` needs `perl`, which is not installed ``) whose help is the platform's install command. Each tool is linked into `build/<name>-<key16>.tools/`, which is put first on `PATH`.
+2. Each package in `deps` is built first (`deps` is the dependency set: there is no discovery loop). The build key is taken with it.
+3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. An install that wrote into the final prefix instead of the staging folder is an error whose help names `{destdir}`; what it wrote is removed. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
+4. From the installed-files check on, as for any entry: the shared-library check, target discovery, and, when the install holds no CMake package with targets, the package `mud` writes from `.pc` files, headers and one static library ([interception.md](interception.md), "Target discovery").
+
+There is no cache check and no header check: no CMake cache and no Ninja log exist. The search restrictions do not apply. What the commands pick up from `/usr` (Linux) or the base system is not seen; on macOS the flags keep the compiler inside the SDK.
+
+## Build key
+
+For `cmake` the key is unchanged. For the other two the key object of [store.md](store.md) gets one more member, `build`:
+
+```json
+"build": { "backend": "sources", "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...], "platform": { "linux": {...} } }
+"build": { "backend": "commands", "configure": [[...]], "build": [[...]], "install": [[...]],
+           "tools": { "perl": "/usr/bin/perl sha256:<first 16 of the file's SHA-256>" } }
+```
+
+- The recipe as written: placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`.
+- A tool is identified by its resolved path and the hash of its file. A different `perl` is a different entry.
+- `deps` of `commands` are the key's `deps`, as for any entry.
+- `options` stay in the key for `sources`, which passes them to its configure.
+
+`tools_used` in the metadata lists the tools of `commands`, each `{ "entry": "<name>", "path": "<resolved path>" }`.
+
+## Offline
+
+Nothing is downloaded during a build: the commands run with the offline environment, and every input is a pinned source fetched before the build. A script that opens a connection by itself is not stopped, as for CMake builds.
+
+## Known limits
+
+- `commands` runs on macOS and Linux only; on Windows it is an error (`` `<name>` is built with `commands`, which Windows does not support yet ``).
+- The programs a script calls from the base system (`sed`, `awk`, `sh` through a `#!`) are neither listed nor in the key, like the tools a CMake build finds ([store.md](store.md), "Known gaps").
+- `sources` builds one library per entry, without dependencies of its own.

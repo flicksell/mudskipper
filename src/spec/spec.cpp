@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <initializer_list>
+#include <iterator>
+#include <map>
+#include <utility>
 
 #include "util/hash.hpp"
 
@@ -71,7 +74,260 @@ int compare_numbers(std::string_view a, std::string_view b) {
   return (order > 0) - (order < 0);
 }
 
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+bool is_word(std::string_view text) {
+  return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+    return is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+           c == '.' || c == '+' || c == '-';
+  });
+}
+
+// What is wrong with a path or glob of a `sources` recipe, or empty.
+std::string path_problem(std::string_view path) {
+  if (path.empty()) {
+    return "is empty";
+  }
+  if (path.find("$<") != std::string_view::npos) {
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  if (path.find('\\') != std::string_view::npos) {
+    return "must use `/` as the separator";
+  }
+  if (path.front() == '/' || (path.size() >= 2 && path[1] == ':')) {
+    return "must be relative to the source folder";
+  }
+  std::size_t begin = 0;
+  while (begin <= path.size()) {
+    const std::size_t end = std::min(path.find('/', begin), path.size());
+    if (path.substr(begin, end - begin) == "..") {
+      return "must not contain `..`";
+    }
+    begin = end + 1;
+  }
+  return {};
+}
+
+std::string check_part(const SourcesPart& part, std::string_view where) {
+  for (const std::string& glob : part.files) {
+    if (std::string problem = path_problem(glob); !problem.empty()) {
+      return std::string(where) + ".files: " + ticked(glob) + " " + problem;
+    }
+  }
+  for (const std::string& define : part.defines) {
+    if (define.empty() || define.front() == '=' || define.find("$<") != std::string::npos) {
+      return std::string(where) + ".defines: " + ticked(define) + " is not NAME or NAME=VALUE";
+    }
+  }
+  for (const std::string& link : part.links) {
+    if (!is_word(link)) {
+      return std::string(where) + ".links: " + ticked(link) +
+             " is not a library name (letters, digits, `_ . + -`)";
+    }
+  }
+  return {};
+}
+
+std::string check_sources(const SourcesRecipe& recipe) {
+  if (recipe.include.empty()) {
+    return "`sources.include` must name at least one folder";
+  }
+  for (const std::string& folder : recipe.include) {
+    if (std::string problem = path_problem(folder); !problem.empty()) {
+      return "`sources.include`: " + ticked(folder) + " " + problem;
+    }
+  }
+  for (const std::string& glob : recipe.headers) {
+    if (std::string problem = path_problem(glob); !problem.empty()) {
+      return "`sources.headers`: " + ticked(glob) + " " + problem;
+    }
+  }
+  if (std::string problem = check_part(recipe.all, "`sources"); !problem.empty()) {
+    return problem.insert(problem.find(':'), "`");
+  }
+  for (const auto& [os, part] : recipe.platform) {
+    if (os != "linux" && os != "macos" && os != "windows") {
+      return "`sources." + os + "` is not a platform: use `linux`, `macos` or `windows`";
+    }
+    if (std::string problem = check_part(part, "`sources." + os); !problem.empty()) {
+      return problem.insert(problem.find(':'), "`");
+    }
+  }
+  return {};
+}
+
+constexpr std::string_view command_placeholders[] = {
+    "prefix", "destdir", "source", "build", "jobs", "cc", "cxx", "cflags", "cxxflags", "ldflags"};
+
+std::string check_commands(const CommandsRecipe& recipe) {
+  for (const std::string& tool : recipe.tools) {
+    if (!is_word(tool)) {
+      return "`commands.tools`: " + ticked(tool) +
+             " is not a program name (letters, digits, `_ . + -`)";
+    }
+  }
+  for (const std::string& dep : recipe.deps) {
+    if (!is_package_name(dep)) {
+      return "`commands.deps`: " + ticked(dep) + " is not a package name";
+    }
+  }
+  if (recipe.build.empty() || recipe.install.empty()) {
+    return "`commands` needs `build` and `install` commands";
+  }
+  const auto check_step = [&](const std::vector<CommandsRecipe::Command>& step,
+                              std::string_view step_name) -> std::string {
+    const std::string where = "`commands." + std::string(step_name) + "`";
+    for (const CommandsRecipe::Command& command : step) {
+      if (command.empty() || command.front().empty()) {
+        return where + " has an empty command";
+      }
+      const std::string& program = command.front();
+      const bool own_script = program.starts_with("{source}/") || program.starts_with("{build}/");
+      if (!own_script &&
+          std::find(recipe.tools.begin(), recipe.tools.end(), program) == recipe.tools.end()) {
+        return where + ": " + ticked(program) +
+               " is not in `commands.tools`; a command starts with a tool or with "
+               "`{source}/` or `{build}/`";
+      }
+      for (const std::string& argument : command) {
+        auto names = placeholders_in(argument);
+        if (!names) {
+          return where + ": " + names.error().message;
+        }
+        for (const std::string& name : *names) {
+          const bool known =
+              std::find(std::begin(command_placeholders), std::end(command_placeholders), name) !=
+              std::end(command_placeholders);
+          const bool dep = name.starts_with("deps.") &&
+                           std::find(recipe.deps.begin(), recipe.deps.end(), name.substr(5)) !=
+                               recipe.deps.end();
+          if (!known && !dep) {
+            return where + ": unknown placeholder " + ticked("{" + name + "}") +
+                   (name.starts_with("deps.") ? ", which names no package in `commands.deps`"
+                                              : std::string());
+          }
+        }
+      }
+    }
+    return {};
+  };
+  for (const auto& [step, name] :
+       {std::pair{&recipe.configure, "configure"}, std::pair{&recipe.build, "build"},
+        std::pair{&recipe.install, "install"}}) {
+    if (std::string problem = check_step(*step, name); !problem.empty()) {
+      return problem;
+    }
+  }
+  return {};
+}
+
 } // namespace
+
+std::string check_build_settings(const Settings& settings) {
+  const std::string& build = settings.build;
+  if (!build.empty() && build != "cmake" && build != "sources" && build != "commands") {
+    return "`build` must be \"cmake\", \"sources\" or \"commands\", found " + ticked(build);
+  }
+  if (settings.sources && build != "sources") {
+    return "`sources` needs `build = \"sources\"`";
+  }
+  if (settings.commands && build != "commands") {
+    return "`commands` needs `build = \"commands\"`";
+  }
+  if (build == "sources") {
+    if (!settings.sources) {
+      return "`build = \"sources\"` needs a `sources` table";
+    }
+    return check_sources(*settings.sources);
+  }
+  if (build == "commands") {
+    if (!settings.commands) {
+      return "`build = \"commands\"` needs a `commands` table";
+    }
+    if (!settings.options.empty()) {
+      return "`options` cannot be used with `build = \"commands\"`: there is no CMake configure";
+    }
+    if (!settings.vendor.empty()) {
+      return "`vendor` cannot be used with `build = \"commands\"`";
+    }
+    return check_commands(*settings.commands);
+  }
+  return {};
+}
+
+namespace {
+
+// Walks `argument`: literal text to `text`, each placeholder name to `name`.
+template <class Text, class Name>
+Result<void> walk_placeholders(std::string_view argument, Text text, Name name) {
+  std::size_t at = 0;
+  while (at < argument.size()) {
+    const char c = argument[at];
+    if ((c == '{' || c == '}') && at + 1 < argument.size() && argument[at + 1] == c) {
+      text(std::string_view(&argument[at], 1));
+      at += 2;
+      continue;
+    }
+    if (c == '}') {
+      return fail("unmatched `}` in " + ticked(argument), "write `}}` for a literal `}`");
+    }
+    if (c == '{') {
+      const std::size_t close = argument.find_first_of("{}", at + 1);
+      if (close == std::string_view::npos || argument[close] != '}') {
+        return fail("unmatched `{` in " + ticked(argument), "write `{{` for a literal `{`");
+      }
+      const std::string_view inner = argument.substr(at + 1, close - at - 1);
+      if (inner.empty()) {
+        return fail("empty placeholder `{}` in " + ticked(argument));
+      }
+      if (auto done = name(inner); !done) {
+        return done;
+      }
+      at = close + 1;
+      continue;
+    }
+    const std::size_t next = std::min(argument.find_first_of("{}", at), argument.size());
+    text(argument.substr(at, next - at));
+    at = next;
+  }
+  return {};
+}
+
+} // namespace
+
+Result<std::vector<std::string>> placeholders_in(std::string_view argument) {
+  std::vector<std::string> names;
+  auto walked = walk_placeholders(
+      argument, [](std::string_view) {},
+      [&](std::string_view inner) -> Result<void> {
+        names.emplace_back(inner);
+        return {};
+      });
+  if (!walked) {
+    return std::unexpected(walked.error());
+  }
+  return names;
+}
+
+Result<std::string> expand_placeholders(std::string_view argument,
+                                        const std::map<std::string, std::string>& values) {
+  std::string out;
+  auto walked = walk_placeholders(
+      argument, [&](std::string_view text) { out.append(text); },
+      [&](std::string_view inner) -> Result<void> {
+        const auto it = values.find(std::string(inner));
+        if (it == values.end()) {
+          return fail("unknown placeholder " + ticked("{" + std::string(inner) + "}") + " in " +
+                      ticked(argument));
+        }
+        out.append(it->second);
+        return {};
+      });
+  if (!walked) {
+    return std::unexpected(walked.error());
+  }
+  return out;
+}
 
 std::string to_source_string(const Pin& pin) {
   if (pin.kind == Pin::Kind::url) {
@@ -182,6 +438,15 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   }
   if (over.cpp) {
     merged.cpp = over.cpp;
+  }
+  if (!over.build.empty()) {
+    merged.build = over.build;
+  }
+  if (over.sources) {
+    merged.sources = over.sources;
+  }
+  if (over.commands) {
+    merged.commands = over.commands;
   }
   return merged;
 }

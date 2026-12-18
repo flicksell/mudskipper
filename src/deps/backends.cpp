@@ -1,0 +1,393 @@
+// The pure parts of the `sources` and `commands` builds. Rules: docs/contracts/backends.md.
+#include "deps/backends.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "nlohmann/json.hpp"
+
+namespace mud::deps {
+namespace {
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::vector<std::string_view> segments(std::string_view path) {
+  std::vector<std::string_view> out;
+  std::size_t begin = 0;
+  while (begin <= path.size()) {
+    const std::size_t end = std::min(path.find('/', begin), path.size());
+    const std::string_view part = path.substr(begin, end - begin);
+    if (!part.empty() && part != ".") {
+      out.push_back(part);
+    }
+    begin = end + 1;
+  }
+  return out;
+}
+
+// `*` is any run of characters and `?` any one, within one segment.
+bool segment_match(std::string_view pattern, std::string_view text) {
+  constexpr std::size_t none = std::string_view::npos;
+  std::size_t p = 0;
+  std::size_t t = 0;
+  std::size_t star = none;
+  std::size_t star_text = 0;
+  while (t < text.size()) {
+    if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      star_text = t;
+    } else if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+      ++p;
+      ++t;
+    } else if (star != none) {
+      p = star + 1;
+      t = ++star_text;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.size() && pattern[p] == '*') {
+    ++p;
+  }
+  return p == pattern.size();
+}
+
+// "." for the root, otherwise the folder without `./` or a trailing `/`.
+std::string normal_folder(std::string_view folder) {
+  std::string out;
+  for (const std::string_view part : segments(folder)) {
+    out += (out.empty() ? "" : "/") + std::string(part);
+  }
+  return out.empty() ? "." : out;
+}
+
+bool is_header(std::string_view path) {
+  const std::size_t dot = path.rfind('.');
+  if (dot == std::string_view::npos || path.find('/', dot) != std::string_view::npos) {
+    return false;
+  }
+  const std::string_view ext = path.substr(dot);
+  for (const std::string_view known : {".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp"}) {
+    if (ext == known) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool under(std::string_view path, std::string_view folder) {
+  return folder == "." || (path.size() > folder.size() && path.starts_with(folder) &&
+                           path[folder.size()] == '/');
+}
+
+// Text for the inside of a CMake quoted argument.
+std::string escaped(std::string_view text) {
+  std::string out;
+  for (const char c : text) {
+    if (c == '\\' || c == '"' || c == '$') {
+      out.push_back('\\');
+    }
+    out.push_back(c);
+  }
+  return out;
+}
+
+std::string cmake_quoted(std::string_view text) { return "\"" + escaped(text) + "\""; }
+
+nlohmann::json part_json(const SourcesPart& part) {
+  return {{"files", part.files}, {"defines", part.defines}, {"links", part.links}};
+}
+
+} // namespace
+
+bool glob_match(std::string_view glob, std::string_view path) {
+  const std::vector<std::string_view> pattern = segments(glob);
+  const std::vector<std::string_view> parts = segments(path);
+  // reached[s]: the pattern so far matches the first `s` segments of the path.
+  std::vector<bool> reached(parts.size() + 1, false);
+  reached[0] = true;
+  for (const std::string_view segment : pattern) {
+    if (segment == "**") {
+      for (std::size_t s = 1; s <= parts.size(); ++s) {
+        reached[s] = reached[s] || reached[s - 1];
+      }
+      continue;
+    }
+    for (std::size_t s = parts.size(); s > 0; --s) {
+      reached[s] = reached[s - 1] && segment_match(segment, parts[s - 1]);
+    }
+    reached[0] = false;
+  }
+  return reached[parts.size()];
+}
+
+Result<SourcesLayout> expand_sources(std::string_view name, std::string_view version,
+                                     const SourcesRecipe& recipe, Os os,
+                                     const std::filesystem::path& root,
+                                     const std::vector<std::string>& files_on_disk) {
+  SourcesLayout layout;
+  layout.name = std::string(name);
+  layout.version = std::string(version);
+  layout.root = root;
+
+  SourcesPart part = recipe.all;
+  const std::string os_name = os == Os::macos ? "macos" : os == Os::windows ? "windows" : "linux";
+  if (const auto it = recipe.platform.find(os_name); it != recipe.platform.end()) {
+    const SourcesPart& extra = it->second;
+    part.files.insert(part.files.end(), extra.files.begin(), extra.files.end());
+    part.defines.insert(part.defines.end(), extra.defines.begin(), extra.defines.end());
+    part.links.insert(part.links.end(), extra.links.begin(), extra.links.end());
+  }
+  layout.defines = part.defines;
+  layout.links = part.links;
+
+  const auto matching = [&](const std::string& glob, std::set<std::string>& into) {
+    bool any = false;
+    for (const std::string& file : files_on_disk) {
+      if (glob_match(glob, file)) {
+        into.insert(file);
+        any = true;
+      }
+    }
+    return any;
+  };
+  std::set<std::string> files;
+  for (const std::string& glob : part.files) {
+    if (!matching(glob, files)) {
+      return fail("the `sources` glob " + ticked(glob) + " of " + ticked(name) +
+                      " matches no file",
+                  "the globs are relative to the source folder " + root.generic_string());
+    }
+  }
+  layout.files.assign(files.begin(), files.end());
+
+  for (const std::string& folder : recipe.include) {
+    const std::string normal = normal_folder(folder);
+    const bool exists = std::any_of(files_on_disk.begin(), files_on_disk.end(),
+                                    [&](const std::string& file) { return under(file, normal); });
+    if (!exists) {
+      return fail("the `sources` include folder " + ticked(folder) + " of " + ticked(name) +
+                  " holds no file");
+    }
+    layout.include.push_back(normal);
+  }
+
+  std::set<std::string> headers;
+  if (recipe.headers.empty()) {
+    for (const std::string& file : files_on_disk) {
+      if (is_header(file) && std::any_of(layout.include.begin(), layout.include.end(),
+                                         [&](const std::string& dir) { return under(file, dir); })) {
+        headers.insert(file);
+      }
+    }
+  }
+  for (const std::string& glob : recipe.headers) {
+    if (!matching(glob, headers)) {
+      return fail("the `sources` header glob " + ticked(glob) + " of " + ticked(name) +
+                  " matches no file");
+    }
+  }
+  for (const std::string& header : headers) {
+    // The deepest include folder that holds it.
+    const std::string* owner = nullptr;
+    for (const std::string& dir : layout.include) {
+      if (under(header, dir) && (owner == nullptr || *owner == "." ||
+                                 (dir != "." && dir.size() > owner->size()))) {
+        owner = &dir;
+      }
+    }
+    if (owner == nullptr) {
+      return fail("the header " + ticked(header) + " of " + ticked(name) +
+                      " is under no `sources.include` folder",
+                  "add its folder to `include`, or leave it out of `headers`");
+    }
+    const std::string relative = *owner == "." ? header : header.substr(owner->size() + 1);
+    const std::size_t slash = relative.rfind('/');
+    layout.headers.emplace_back(header,
+                                slash == std::string::npos ? std::string() : relative.substr(0, slash));
+  }
+  return layout;
+}
+
+std::string sources_cmakelists(const SourcesLayout& layout) {
+  const std::string& name = layout.name;
+  const bool header_only = layout.files.empty();
+  const std::string scope = header_only ? "INTERFACE" : "PUBLIC";
+  const std::string root = layout.root.generic_string();
+  std::string text = "# Generated by mud for " + name +
+                     " (docs/contracts/backends.md). Do not edit: changes are overwritten.\n";
+  text += "cmake_minimum_required(VERSION 3.28)\n";
+  text += "project(" + name + " LANGUAGES C CXX)\n";
+  text += "set(MUD_SOURCE_ROOT " + cmake_quoted(root) + ")\n\n";
+  if (header_only) {
+    text += "add_library(" + name + " INTERFACE)\n";
+  } else {
+    text += "add_library(" + name + " STATIC\n";
+    for (const std::string& file : layout.files) {
+      text += "  \"${MUD_SOURCE_ROOT}/" + escaped(file) + "\"\n";
+    }
+    text += ")\n";
+  }
+  text += "target_include_directories(" + name + " " + scope + "\n";
+  for (const std::string& dir : layout.include) {
+    text += "  \"$<BUILD_INTERFACE:${MUD_SOURCE_ROOT}/" + escaped(dir) + ">\"\n";
+  }
+  text += "  \"$<INSTALL_INTERFACE:include>\")\n";
+  if (!layout.defines.empty()) {
+    text += "target_compile_definitions(" + name + " " + scope;
+    for (const std::string& define : layout.defines) {
+      text += " " + cmake_quoted(define);
+    }
+    text += ")\n";
+  }
+  if (!layout.links.empty()) {
+    text += "target_link_libraries(" + name + " " + scope;
+    for (const std::string& link : layout.links) {
+      text += " " + link;
+    }
+    text += ")\n";
+  }
+  text += "\ninstall(TARGETS " + name +
+          " EXPORT mud-targets ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME "
+          "DESTINATION bin)\n";
+  for (const auto& [header, folder] : layout.headers) {
+    text += "install(FILES \"${MUD_SOURCE_ROOT}/" + escaped(header) + "\" DESTINATION " + cmake_quoted(folder.empty() ? "include" : "include/" + folder) + ")\n";
+  }
+  const std::string config_dir = "lib/cmake/" + name;
+  text += "install(EXPORT mud-targets NAMESPACE " + name + ":: DESTINATION " + config_dir +
+          " FILE " + name + "-targets.cmake)\n";
+  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
+          "-config.cmake\"\n  \"include(\\\"\\${CMAKE_CURRENT_LIST_DIR}/" + name +
+          "-targets.cmake\\\")\\n\")\n";
+  text += "install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"";
+  if (!layout.version.empty()) {
+    text += "\n  \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config-version.cmake\"";
+  }
+  text += " DESTINATION " + config_dir + ")\n";
+  if (!layout.version.empty()) {
+    text += "include(CMakePackageConfigHelpers)\n";
+    text += "write_basic_package_version_file(\"${CMAKE_CURRENT_BINARY_DIR}/" + name +
+            "-config-version.cmake\" VERSION " + layout.version +
+            " COMPATIBILITY AnyNewerVersion)\n";
+  }
+  return text;
+}
+
+CompilerFlags profile_flags(const Profile& profile) {
+  std::vector<std::string> common;
+  if (profile.build_type == "Debug") {
+    common = {"-g"};
+  } else if (profile.build_type == "Release") {
+    common = {"-O3", "-DNDEBUG"};
+  } else if (profile.build_type == "RelWithDebInfo") {
+    common = {"-O2", "-g", "-DNDEBUG"};
+  } else if (profile.build_type == "MinSizeRel") {
+    common = {"-Os", "-DNDEBUG"};
+  }
+  common.emplace_back("-fPIC");
+  std::vector<std::string> link;
+  if (!profile.sanitizers.empty()) {
+    std::vector<std::string> sorted = profile.sanitizers;
+    std::sort(sorted.begin(), sorted.end());
+    std::string flag = "-fsanitize=";
+    for (const std::string& sanitizer : sorted) {
+      flag += (flag.ends_with('=') ? "" : ",") + sanitizer;
+    }
+    common.push_back(flag);
+    link.push_back(flag);
+  }
+  if (profile.os == Os::macos) {
+    std::vector<std::string> mac;
+    if (!profile.compiler.sysroot.empty()) {
+      mac.insert(mac.end(), {"-isysroot", profile.compiler.sysroot.generic_string()});
+    }
+    if (profile.macos_deployment_target) {
+      mac.push_back("-mmacosx-version-min=" + *profile.macos_deployment_target);
+    }
+    common.insert(common.end(), mac.begin(), mac.end());
+    link.insert(link.end(), mac.begin(), mac.end());
+  }
+  const auto joined = [](const std::vector<std::string>& words) {
+    std::string out;
+    for (const std::string& word : words) {
+      out += (out.empty() ? "" : " ") + word;
+    }
+    return out;
+  };
+  CompilerFlags flags;
+  flags.cflags = joined(common);
+  flags.cxxflags = flags.cflags + " -std=c++" + std::to_string(profile.cpp);
+  flags.ldflags = joined(link);
+  return flags;
+}
+
+Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
+                                                const std::map<std::string, std::string>& values) {
+  std::vector<std::string> out;
+  for (const std::string& argument : command) {
+    auto expanded = expand_placeholders(argument, values);
+    if (!expanded) {
+      return std::unexpected(expanded.error());
+    }
+    out.push_back(std::move(*expanded));
+  }
+  return out;
+}
+
+std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release) {
+  const std::string name(tool);
+  if (os == Os::macos) {
+    return "install it, for example with `brew install " + name +
+           "`, or the Xcode command line tools: xcode-select --install";
+  }
+  if (os == Os::windows) {
+    return "install " + ticked(name) + " and put it on PATH";
+  }
+  const auto has = [&](std::string_view word) {
+    return os_release.find(word) != std::string_view::npos;
+  };
+  if (has("debian") || has("ubuntu")) {
+    return "sudo apt install " + name;
+  }
+  if (has("fedora") || has("rhel")) {
+    return "sudo dnf install " + name;
+  }
+  if (has("arch")) {
+    return "sudo pacman -S " + name;
+  }
+  return "install " + ticked(name) + " with your system's package manager";
+}
+
+std::string recipe_json(const Settings& settings,
+                        const std::map<std::string, std::string>& tool_ids) {
+  nlohmann::json object;
+  if (settings.build == "sources" && settings.sources) {
+    const SourcesRecipe& recipe = *settings.sources;
+    nlohmann::json platform = nlohmann::json::object();
+    for (const auto& [os, part] : recipe.platform) {
+      platform[os] = part_json(part);
+    }
+    object = part_json(recipe.all);
+    object["backend"] = "sources";
+    object["include"] = recipe.include;
+    object["headers"] = recipe.headers;
+    object["platform"] = platform;
+  } else if (settings.build == "commands" && settings.commands) {
+    const CommandsRecipe& recipe = *settings.commands;
+    object = {{"backend", "commands"},
+              {"configure", recipe.configure},
+              {"build", recipe.build},
+              {"install", recipe.install},
+              {"tools", tool_ids}};
+  } else {
+    return {};
+  }
+  return object.dump();
+}
+
+} // namespace mud::deps

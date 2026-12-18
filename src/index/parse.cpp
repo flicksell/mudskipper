@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "spec/build_toml.hpp"
 #include "tomlplusplus/toml.hpp"
 #include "util/names.hpp"
 
@@ -552,7 +553,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   const Section top{ctx, root, ""};
   top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
                   "module-only", "options", "targets", "subdir", "aliases", "find-variables",
-                  "vendor"},
+                  "vendor", "build", "sources", "commands"},
                  /*top_level=*/true);
 
   IndexEntry entry;
@@ -664,6 +665,12 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   entry.settings.find_variables =
       top.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
   entry.settings.vendor = read_vendor(top);
+  if (auto problem = read_build_settings(root, entry.settings)) {
+    ctx.fail(problem->where, problem->message, problem->help);
+  } else if (const std::string wrong = check_build_settings(entry.settings); !wrong.empty()) {
+    ctx.fail(root.contains("build") ? top.at("build") : root.source(), wrong,
+             "see docs/contracts/backends.md");
+  }
 
   return entry;
 }
