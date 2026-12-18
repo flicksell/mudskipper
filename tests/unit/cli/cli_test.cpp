@@ -6,8 +6,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
-
 #include "../util/test_support.hpp"
 #include "cli/cli.hpp"
 #include "manifest/manifest.hpp"
@@ -64,7 +62,8 @@ std::string usage_error(const fs::path& folder, std::vector<std::string> args) {
   REQUIRE(outcome.err.starts_with("error: "));
   const std::string message = outcome.err.substr(7, outcome.err.find('\n') - 7);
   CHECK_FALSE(message.empty());
-  CHECK_FALSE((message[0] >= 'A' && message[0] <= 'Z'));
+  // A message may start with a path, which on Windows starts with a drive letter.
+  CHECK_FALSE((message[0] >= 'A' && message[0] <= 'Z' && message.substr(1, 1) != ":"));
   CHECK(message.back() != '.');
   // Nothing follows the message but an optional help line.
   const std::string rest = outcome.err.substr(outcome.err.find('\n') + 1);

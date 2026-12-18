@@ -12,6 +12,29 @@ namespace fs = std::filesystem;
 
 using test::names_in;
 
+namespace {
+
+// The folder the per-user folder is made in when MUD_HOME is not set, and its name there.
+#ifdef _WIN32
+constexpr const char* parent_variable = "LOCALAPPDATA";
+constexpr const char* home_folder = "mud";
+#else
+constexpr const char* parent_variable = "HOME";
+constexpr const char* home_folder = ".mud";
+#endif
+
+// An absolute path written as on POSIX, as this platform spells it: on Windows on the current
+// drive, with backslashes.
+fs::path native(const std::string& posix) {
+#ifdef _WIN32
+  return (fs::current_path().root_name() / posix).make_preferred();
+#else
+  return posix;
+#endif
+}
+
+} // namespace
+
 TEST_CASE("read_file returns the exact bytes") {
   test::TempDir temp;
   const std::string content =
@@ -119,28 +142,28 @@ TEST_CASE("write_file_if_changed leaves an unchanged file untouched") {
 TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
   {
     test::ScopedEnv mud_home("MUD_HOME", "/somewhere/custom");
-    test::ScopedEnv home("HOME", "/somewhere/someone");
+    test::ScopedEnv home(parent_variable, "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == fs::path("/somewhere/custom"));
+    CHECK(*dir == native("/somewhere/custom"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", "/somewhere/someone");
+    test::ScopedEnv home(parent_variable, "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == fs::path("/somewhere/someone/.mud"));
+    CHECK(*dir == native("/somewhere/someone") / home_folder);
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", ""); // set but empty counts as not set
-    test::ScopedEnv home("HOME", "/somewhere/someone");
+    test::ScopedEnv home(parent_variable, "/somewhere/someone");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == fs::path("/somewhere/someone/.mud"));
+    CHECK(*dir == native("/somewhere/someone") / home_folder);
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", std::nullopt);
+    test::ScopedEnv home(parent_variable, std::nullopt);
     auto dir = mud::home_dir();
     REQUIRE_FALSE(dir.has_value());
     CHECK(dir.error().help.find("MUD_HOME") != std::string::npos);
@@ -179,20 +202,20 @@ TEST_CASE("home_dir returns a clean normalised absolute path") {
     test::ScopedEnv mud_home("MUD_HOME", "/a/b/../c/./d/");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    check_clean(*dir, fs::path("/a/c/d"));
+    check_clean(*dir, native("/a/c/d"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", "/");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    check_clean(*dir, fs::path("/"));
+    check_clean(*dir, native("/"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", "/somewhere/someone/sub/..");
+    test::ScopedEnv home(parent_variable, "/somewhere/someone/sub/..");
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    check_clean(*dir, fs::path("/somewhere/someone/.mud"));
+    check_clean(*dir, native("/somewhere/someone") / home_folder);
   }
 }
 
@@ -201,7 +224,7 @@ TEST_CASE("home_dir resolves symbolic links, including when the folder does not 
   const fs::path real = temp.path / "real" / "nested";
   fs::create_directories(real);
   const fs::path link = temp.path / "link";
-  fs::create_symlink(real, link);
+  fs::create_directory_symlink(real, link);
 
   {
     test::ScopedEnv mud_home("MUD_HOME", link.string());
@@ -219,14 +242,15 @@ TEST_CASE("home_dir resolves symbolic links, including when the folder does not 
     test::ScopedEnv mud_home("MUD_HOME", (link / ".." / "sibling").string());
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == temp.path / "real" / "sibling");
+    // Windows reads ".." before it follows the link; POSIX follows the link first.
+    CHECK(*dir == (test::on_windows ? temp.path / "sibling" : temp.path / "real" / "sibling"));
   }
   {
     test::ScopedEnv mud_home("MUD_HOME", std::nullopt);
-    test::ScopedEnv home("HOME", link.string());
+    test::ScopedEnv home(parent_variable, link.string());
     auto dir = mud::home_dir();
     REQUIRE(dir.has_value());
-    CHECK(*dir == real / ".mud");
+    CHECK(*dir == real / home_folder);
   }
 }
 

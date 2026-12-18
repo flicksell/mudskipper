@@ -2,6 +2,7 @@
 
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -28,6 +29,7 @@ def _entry_metas(entries):
     return metas
 
 
+@mudtest.without_dependencies_on_windows
 class InterceptPackagesAndTargets(MudTestCase):
     def test_find_setting_maps_custom_cmake_package_name(self):
         base_url, base_rev = self.lib_repo("ix-base")

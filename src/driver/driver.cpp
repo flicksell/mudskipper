@@ -157,6 +157,19 @@ std::string normalized_path(const fs::path& path) {
   return normal.generic_string();
 }
 
+// Whether two path texts name the same path. Windows paths ignore case, and CMake
+// may write a drive letter or a folder in another case than mud does.
+bool same_path(std::string a, std::string b) {
+#ifdef _WIN32
+  for (std::string* text : {&a, &b}) {
+    std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) {
+      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    });
+  }
+#endif
+  return a == b;
+}
+
 // True when CMakeCache.txt in `build_dir` was created for a different source or build folder,
 // e.g. after the project folder was moved or renamed.
 bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
@@ -177,11 +190,11 @@ bool cache_moved(const fs::path& build_dir, const fs::path& source_dir) {
     constexpr std::string_view home = "CMAKE_HOME_DIRECTORY:INTERNAL=";
     constexpr std::string_view cache_dir = "CMAKE_CACHEFILE_DIR:INTERNAL=";
     if (line.starts_with(home) &&
-        normalized_path(fs::path(line.substr(home.size()))) != expected_source) {
+        !same_path(normalized_path(fs::path(line.substr(home.size()))), expected_source)) {
       return true;
     }
     if (line.starts_with(cache_dir) &&
-        normalized_path(fs::path(line.substr(cache_dir.size()))) != expected_build) {
+        !same_path(normalized_path(fs::path(line.substr(cache_dir.size()))), expected_build)) {
       return true;
     }
     if (end == std::string::npos) {
@@ -303,7 +316,7 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 // environment"): the build environment, PKG_CONFIG_LIBDIR for the graph's .pc folders, and the
 // offline variables that keep project configures and reconfigures off the network.
 Result<std::map<std::string, std::string>>
-cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
+cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -313,7 +326,7 @@ cmake_environment(const std::vector<std::string>& pkgconfig_dirs) {
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
-  std::map<std::string, std::string> env = build_environment();
+  std::map<std::string, std::string> env = build_environment(compiler);
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
   }
@@ -478,7 +491,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
   const std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
-  auto env = cmake_environment(graph_pkgconfig);
+  auto env = cmake_environment(compiler, graph_pkgconfig);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -597,13 +610,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     fs::remove(build_dir / "CMakeCache.txt", error);
     if (error) {
       return fail("cannot remove " + (build_dir / "CMakeCache.txt").string() + ": " +
-                  error.message());
+                  os_message(error));
     }
   }
   if (reset_build) {
     fs::remove_all(build_dir, error);
     if (error) {
-      return fail("cannot remove " + build_dir.string() + ": " + error.message());
+      return fail("cannot remove " + build_dir.string() + ": " + os_message(error));
     }
     state.options[profile_name] = current_options;
     state.roots[profile_name] = root_path;
@@ -690,6 +703,18 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   return write_state(state_path, state);
 }
 
+// The compiler for a CMake run: detected when `needed`, and always on Windows, where
+// `cmake --build` needs it too because the compiler runs only in the environment it was
+// found with. Otherwise an empty Compiler, which CMake does not use.
+Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
+#ifndef _WIN32
+  if (!needed) {
+    return Compiler{};
+  }
+#endif
+  return detect_compiler();
+}
+
 // Whether every store entry the last build of `profile` used is still there. An entry exists
 // only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
@@ -717,33 +742,37 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::string hash = input_hash(options, package, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
-  if (state.hash != hash || !fs::is_regular_file(build_dir / "build.ninja", ignored) ||
-      !prefixes_exist(state, profile_name) ||
-      (is_wrapped(package) &&
-       (!wrapped::has_reply(build_dir) ||
-        foreign_toolchain(build_dir, dir / "toolchain" / (profile_name + ".cmake"))))) {
-    if (is_wrapped(package)) {
-      const std::string& root = *package.manifest.root;
-      auto text = read_file(options.project_root / root);
-      if (!text) {
-        return std::unexpected(text.error());
-      }
-      if (auto checked = wrapped::check(*text, root, tools.cmake_version); !checked) {
-        return std::unexpected(checked.error());
-      }
+  const bool current = state.hash == hash &&
+                       fs::is_regular_file(build_dir / "build.ninja", ignored) &&
+                       prefixes_exist(state, profile_name) &&
+                       (!is_wrapped(package) ||
+                        (wrapped::has_reply(build_dir) &&
+                         !foreign_toolchain(build_dir,
+                                            dir / "toolchain" / (profile_name + ".cmake"))));
+  if (!current && is_wrapped(package)) {
+    const std::string& root = *package.manifest.root;
+    auto text = read_file(options.project_root / root);
+    if (!text) {
+      return std::unexpected(text.error());
     }
-    auto compiler = detect_compiler();
-    if (!compiler) {
-      return std::unexpected(compiler.error());
+    if (auto checked = wrapped::check(*text, root, tools.cmake_version); !checked) {
+      return std::unexpected(checked.error());
     }
+  }
+  auto detected = compiler_for(!current);
+  if (!detected) {
+    return std::unexpected(detected.error());
+  }
+  const Compiler compiler = std::move(*detected);
+  if (!current) {
     auto graph = ensure_dependencies(package.manifest,
                                      DepsRequest{options.project_root, options.profile, options.jobs},
-                                     *compiler, tools);
+                                     compiler, tools);
     if (!graph) {
       return std::unexpected(graph.error());
     }
     hash = input_hash(options, package, tools);
-    auto done = regenerate(options, package, tools, *compiler, *graph, title, hash, state);
+    auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state);
     if (!done) {
       return std::unexpected(done.error());
     }
@@ -760,7 +789,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     fs::remove(build_dir / wrapped_error_file, ignored);
   }
   status("Building", title);
-  auto env = cmake_environment(state.pkgconfig[profile_name]);
+  auto env = cmake_environment(compiler, state.pkgconfig[profile_name]);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -839,6 +868,19 @@ std::string listed(const std::vector<std::string>& names) {
   return list;
 }
 
+// Whether `name` is the file name of `program`. On Windows it may leave out the .exe.
+bool has_file_name(const fs::path& program, const std::string& name) {
+  if (program.filename() == fs::path(name)) {
+    return true;
+  }
+#ifdef _WIN32
+  return same_path(program.extension().generic_string(), ".exe") &&
+         program.stem() == fs::path(name);
+#else
+  return false;
+#endif
+}
+
 // wrapped.md, "Commands": the executables to choose from are those of the File API reply
 // that are not the command of a CTest test.
 Result<wrapped::Executable> choose_executable(const BuildResult& built, const Tools& tools,
@@ -891,7 +933,7 @@ Result<wrapped::Executable> choose_executable(const BuildResult& built, const To
     }
   }
   for (const wrapped::Executable& executable : *all) {
-    if (executable.file.filename() == bin) {
+    if (has_file_name(executable.file, bin)) {
       return executable;
     }
   }
@@ -908,8 +950,13 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
-  auto env = cmake_environment(pkgconfig == state.pkgconfig.end() ? std::vector<std::string>()
-                                                                  : pkgconfig->second);
+  auto compiler = compiler_for(false);
+  if (!compiler) {
+    return std::unexpected(compiler.error());
+  }
+  auto env = cmake_environment(*compiler, pkgconfig == state.pkgconfig.end()
+                                              ? std::vector<std::string>()
+                                              : pkgconfig->second);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -1134,7 +1181,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
       }
     }
     if (iter_error) {
-      return fail("cannot read " + mud_dir.string() + ": " + iter_error.message());
+      return fail("cannot read " + mud_dir.string() + ": " + os_message(iter_error));
     }
     std::sort(entries.begin(), entries.end());
     for (const fs::path& entry : entries) {
@@ -1142,7 +1189,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
       std::error_code remove_error;
       fs::remove_all(entry, remove_error);
       if (remove_error) {
-        return fail("cannot remove " + entry.string() + ": " + remove_error.message());
+        return fail("cannot remove " + entry.string() + ": " + os_message(remove_error));
       }
     }
   } else if (fs::exists(mud_status)) {
@@ -1150,7 +1197,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
     std::error_code remove_error;
     fs::remove_all(mud_dir, remove_error);
     if (remove_error) {
-      return fail("cannot remove " + mud_dir.string() + ": " + remove_error.message());
+      return fail("cannot remove " + mud_dir.string() + ": " + os_message(remove_error));
     }
   }
 
@@ -1160,7 +1207,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
     status("Removing", compile_commands);
     fs::remove_all(cc_path, cc_error);
     if (cc_error) {
-      return fail("cannot remove " + cc_path.string() + ": " + cc_error.message());
+      return fail("cannot remove " + cc_path.string() + ": " + os_message(cc_error));
     }
   }
   return {};

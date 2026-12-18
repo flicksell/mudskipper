@@ -2,6 +2,7 @@
 
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -28,6 +29,7 @@ def _entry_metas(entries):
     return metas
 
 
+@mudtest.without_dependencies_on_windows
 class InterceptFetchContent(MudTestCase):
     def test_fetchcontent_by_git_url_from_store_single_copy_and_short_alias(self):
         base_url, base_rev = self.lib_repo("ix-base")

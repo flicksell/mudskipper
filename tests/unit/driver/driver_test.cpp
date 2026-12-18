@@ -3,22 +3,33 @@
 // builds are the business of the end-to-end tests. The compiler is the machine's own.
 #include "doctest/doctest.h"
 
+// On Windows the stand-ins are copies of this test binary (test::stand_in), and the bodies
+// they run are below; elsewhere they are shell scripts.
+
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <fcntl.h>
-#include <poll.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#else
+#include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "../util/test_support.hpp"
 #include "driver/driver.hpp"
@@ -27,6 +38,7 @@
 #include "toolchain/toolchain.hpp"
 #include "util/filelock.hpp"
 #include "util/log.hpp"
+#include "util/process.hpp"
 
 namespace fs = std::filesystem;
 using test::ScopedEnv;
@@ -46,6 +58,22 @@ struct ScopedVerbosity {
 
 // Sends stderr nowhere for as long as it lives: status lines and the stand-ins' chatter would
 // otherwise fill the test log. Tests that look at the output capture it inside this.
+#ifdef _WIN32
+struct SilentStderr {
+  int saved = _dup(STDERR_FILENO);
+  SilentStderr() {
+    std::fflush(stderr);
+    const int nowhere = _open("NUL", _O_WRONLY);
+    _dup2(nowhere, STDERR_FILENO);
+    _close(nowhere);
+  }
+  ~SilentStderr() {
+    std::fflush(stderr);
+    _dup2(saved, STDERR_FILENO);
+    _close(saved);
+  }
+};
+#else
 struct SilentStderr {
   int saved = dup(STDERR_FILENO);
   SilentStderr() {
@@ -66,6 +94,81 @@ fs::path script(const fs::path& file, const std::string& body) {
   fs::permissions(file, fs::perms::owner_all);
   return file;
 }
+#endif
+
+#ifdef _WIN32
+
+// The stand-ins of the Fixture below, as on POSIX. Each is given the log and the test's folder
+// first, then the arguments it was called with.
+
+void record(const fs::path& log, const std::vector<std::string>& call) {
+  std::string lines;
+  for (const std::string& arg : call) {
+    lines += arg + "\n";
+  }
+  std::ofstream(log, std::ios::binary | std::ios::app) << lines << "--\n";
+}
+
+// Copies the stand-in `from` (with its .child file) to `to`.
+void copy_stand_in(const fs::path& from, const fs::path& to) {
+  fs::copy_file(from, to, fs::copy_options::overwrite_existing);
+  fs::copy_file(fs::path(from).replace_extension(".child"),
+                fs::path(to).replace_extension(".child"), fs::copy_options::overwrite_existing);
+}
+
+TEST_CHILD(fake_cmake) {
+  const fs::path log = args.at(0);
+  const fs::path dir = args.at(1);
+  const std::vector<std::string> call(args.begin() + 2, args.end());
+  if (!call.empty() && call[0] == "--version") {
+    std::printf("cmake version 9.9.9\n");
+    return 0;
+  }
+  record(log, call);
+  if (!call.empty() && call[0] == "--build") {
+    std::printf("BUILD-OUT\n");
+    std::fprintf(stderr, "BUILD-ERR\n");
+    if (fs::exists(dir / "fail-build")) {
+      return 1;
+    }
+    fs::create_directories(fs::path(call.at(1)) / "bin");
+    copy_stand_in(dir / "program.exe", fs::path(call.at(1)) / "bin" / "app.exe");
+    return 0;
+  }
+  std::printf("CONFIGURE-OUT\n");
+  std::fprintf(stderr, "CONFIGURE-ERR\n");
+  if (fs::exists(dir / "fail-configure")) {
+    return 1;
+  }
+  const fs::path build = call.at(3);
+  fs::create_directories(build);
+  test::put(build / "build.ninja", "");
+  test::put(build / "compile_commands.json", "[\"" + build.generic_string() + "\"]\n");
+  return 0;
+}
+
+TEST_CHILD(fake_ctest) {
+  const fs::path log = args.at(0);
+  const fs::path dir = args.at(1);
+  std::vector<std::string> call = {"ctest"};
+  call.insert(call.end(), args.begin() + 2, args.end());
+  record(log, call);
+  std::printf("CTEST-OUT\n");
+  std::fprintf(stderr, "CTEST-ERR\n");
+  return fs::exists(dir / "fail-ctest") ? 1 : 0;
+}
+
+// The program `run` starts: it leaves its folder and its arguments behind.
+TEST_CHILD(fake_program) {
+  std::string lines = fs::current_path().string() + "\n";
+  for (auto arg = args.begin() + 1; arg != args.end(); ++arg) {
+    lines += *arg + "\n";
+  }
+  test::put(fs::path(args.at(0)) / "ran", lines);
+  return 7;
+}
+
+#endif
 
 // A project in a temporary folder, and tools that do nothing but leave a trace:
 //   - every call is appended to `log`, one argument a line, closed by a line "--";
@@ -85,6 +188,15 @@ struct Fixture {
   SilentStderr silent;
 
   Fixture() {
+#ifdef _WIN32
+    const std::vector<std::string> trace = {log.string(), temp.path.string()};
+    cmake = test::stand_in(tools / "cmake.exe", "fake_cmake", trace);
+    test::stand_in(tools / "ctest.exe", "fake_ctest", trace);
+    ninja = test::stand_in(tools / "ninja.exe", "run_actions", {"exit=0"});
+    test::stand_in(temp.path / "program.exe", "fake_program", {temp.path.string()});
+    SetEnvironmentVariableW(L"MUD_CMAKE", cmake.wstring().c_str());
+    SetEnvironmentVariableW(L"MUD_NINJA", ninja.wstring().c_str());
+#else
     const std::string dir = temp.path.string();
     const std::string record =
         "for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '" + log.string() + "'; done\n"
@@ -112,6 +224,7 @@ struct Fixture {
                                   "exit 7\n");
     setenv("MUD_CMAKE", cmake.c_str(), 1);
     setenv("MUD_NINJA", ninja.c_str(), 1);
+#endif
 
     manifest();
     test::put(root / "src/main.cpp", "int main() {}\n");
@@ -150,24 +263,24 @@ struct Fixture {
 
   Call configure_call(const std::string& profile, const std::string& build_type,
                       const Call& options = {}, const Call& unsets = {}) const {
-    Call call = {"-S", (root / ".mud/gen").string(), "-B", build_dir(profile).string(), "-G",
+    Call call = {"-S", (root / ".mud" / "gen").string(), "-B", build_dir(profile).string(), "-G",
                  "Ninja"};
     call.insert(call.end(), unsets.begin(), unsets.end());
     call.insert(call.end(), options.begin(), options.end());
     call.insert(
         call.end(),
         {"-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
-         "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud/toolchain" / (profile + ".cmake")).string(),
+         "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud" / "toolchain" / (profile + ".cmake")).string(),
          "-DCMAKE_BUILD_TYPE=" + build_type, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
          "-DMUD_PROFILE=" + profile,
          "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
          "-DMUD_HOOK_DIR=" + (root / ".mud/hook" / profile).generic_string()});
     // The chosen interpreter, as ensure_tools picks it.
-    const auto tools = mud::ensure_tools();
-    REQUIRE(tools.has_value());
-    if (!tools->python.empty()) {
+    const auto ensured = mud::ensure_tools();
+    REQUIRE(ensured.has_value());
+    if (!ensured->python.empty()) {
       for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-        call.push_back("-D" + std::string(name) + "=" + tools->python.string());
+        call.push_back("-D" + std::string(name) + "=" + ensured->python.string());
       }
     }
     call.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
@@ -185,6 +298,32 @@ struct Fixture {
     return {"--build", build_dir(profile).string()};
   }
 };
+
+// What tells a file from any other on this machine: its device and inode, or on Windows its
+// volume and file index. Nothing for a file that cannot be opened.
+std::optional<std::pair<std::uint64_t, std::uint64_t>> file_identity(const fs::path& path) {
+#ifdef _WIN32
+  const HANDLE file = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return std::nullopt;
+  }
+  BY_HANDLE_FILE_INFORMATION info{};
+  const BOOL got = GetFileInformationByHandle(file, &info);
+  CloseHandle(file);
+  if (!got) {
+    return std::nullopt;
+  }
+  return std::pair{std::uint64_t{info.dwVolumeSerialNumber},
+                   (std::uint64_t{info.nFileIndexHigh} << 32) | info.nFileIndexLow};
+#else
+  struct stat st {};
+  if (stat(path.c_str(), &st) != 0) {
+    return std::nullopt;
+  }
+  return std::pair{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
+#endif
+}
 
 // Runs `body`, returning what it wrote to stdout and to stderr.
 template <class Body> std::pair<std::string, std::string> output_of(Body&& body) {
@@ -391,12 +530,18 @@ TEST_CASE("a build directory made with another compiler is started afresh") {
   test::put(f.build_dir("release") / "left-over", "");
 
   // The same compiler under another path. Nothing in the project changes.
+#ifdef _WIN32
+  // (On Windows one that answers the probe as MSVC does: nothing is compiled here.)
+  const fs::path other =
+      test::stand_in(f.temp.path / "other/cl.exe", "run_actions", {"out=mud_msvc 194435207 1"});
+#else
   const fs::path other = script(f.temp.path / "other/c++", "exec c++ \"$@\"\n");
+#endif
   {
     ScopedEnv set_cxx("CXX", other.string());
     REQUIRE(mud::build(f.options()).has_value());
     CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
-    CHECK(contains(test::get(f.root / ".mud/toolchain/dev.cmake"), other.string()));
+    CHECK(contains(test::get(f.root / ".mud/toolchain/dev.cmake"), other.generic_string()));
     CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
     // The other profile is untouched until it is built.
     CHECK(fs::exists(f.build_dir("release") / "left-over"));
@@ -521,7 +666,9 @@ TEST_CASE("build tools write to stderr, never to stdout") {
     CHECK(contains(err, "CONFIGURE-OUT"));
     CHECK(contains(err, "CONFIGURE-ERR"));
     CHECK(contains(err, "BUILD-OUT"));
-    CHECK(contains(err, f.cmake.string() + " -S "));
+    mud::Command cmake;
+    cmake.program = f.cmake;
+    CHECK(contains(err, mud::display(cmake) + " -S "));
     Call verbose_build = f.build_call();
     verbose_build.push_back("--verbose");
     CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), verbose_build});
@@ -597,7 +744,7 @@ TEST_CASE("run builds, then starts the executable where the user is") {
     REQUIRE(named.has_value());
     CHECK(*named == 7);
     CHECK(test::get(f.temp.path / "ran") == f.root.string() + "\n");
-    CHECK(fs::is_regular_file(f.build_dir("release") / "bin/app"));
+    CHECK(fs::is_regular_file(f.build_dir("release") / (test::on_windows ? "bin/app.exe" : "bin/app")));
   }
 }
 
@@ -725,8 +872,8 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   REQUIRE(fs::is_regular_file(f.root / ".mud/lock"));
   REQUIRE(fs::is_regular_file(f.root / "compile_commands.json"));
 
-  struct stat before {};
-  REQUIRE(stat((f.root / ".mud/lock").c_str(), &before) == 0);
+  const auto before = file_identity(f.root / ".mud/lock");
+  REQUIRE(before.has_value());
 
   mud::Result<void> cleaned = mud::fail("not run");
   const auto [out, err] = output_of([&] { cleaned = mud::clean(f.root); });
@@ -742,10 +889,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
 
   // The lock file was never unlinked or recreated.
-  struct stat after {};
-  REQUIRE(stat((f.root / ".mud/lock").c_str(), &after) == 0);
-  CHECK(after.st_dev == before.st_dev);
-  CHECK(after.st_ino == before.st_ino);
+  CHECK(file_identity(f.root / ".mud/lock") == before);
 
   // With nothing left to delete it succeeds, says nothing, and leaves the lock file intact.
   const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
@@ -762,6 +906,24 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   CHECK(test::names_in(fresh.root) == std::vector<std::string>{"mud.toml", "src"});
 }
 
+#ifdef _WIN32
+// Runs `build`, `run` or `test` (args[0]) for the project in args[1], in a process of its own,
+// as the test below would in a forked child. Exits with 0 when it did what was expected.
+TEST_CHILD(driver_command) {
+  mud::BuildOptions options;
+  options.project_root = args.at(1);
+  if (args.at(0) == "build") {
+    return mud::build(options).has_value() ? 0 : 1;
+  }
+  if (args.at(0) == "run") {
+    auto code = mud::run(options, "", {}, options.project_root);
+    return code && *code == 7 ? 0 : 1;
+  }
+  auto code = mud::test(options, {});
+  return code && *code == 0 ? 0 : 1;
+}
+#endif
+
 TEST_CASE("build, run and test wait for the project lock before reading mud.toml") {
   const auto check_waits = [](const std::string& command) {
     Fixture f;
@@ -775,6 +937,28 @@ TEST_CASE("build, run and test wait for the project lock before reading mud.toml
     auto lock = mud::lock_file(f.root / ".mud/lock");
     REQUIRE(lock.has_value());
 
+#ifdef _WIN32
+    test::Child child("driver_command", {command, f.root.string()},
+                      test::Child::Options{.merge_stderr = true});
+    REQUIRE(child.started());
+
+    // Wait until the child prints the Waiting status line (it is now blocked on .mud/lock).
+    std::string child_err;
+    while (!contains(child_err, "Waiting")) {
+      const char byte = child.receive();
+      REQUIRE(byte != 0);
+      child_err += byte;
+    }
+
+    // Update mud.toml while still holding the lock, then release it.
+    f.manifest("[build]\ndefines = [\"STAGE=2\"]\n");
+    lock->release();
+
+    // Read the rest, so that the child never blocks on a full pipe.
+    child.receive_all();
+    CHECK(child.wait());
+    CHECK(contains(test::get(f.root / ".mud/gen/CMakeLists.txt"), "STAGE=2"));
+#else
     int err_pipe[2] = {-1, -1};
     REQUIRE(pipe(err_pipe) == 0);
     std::fflush(nullptr);
@@ -827,6 +1011,7 @@ TEST_CASE("build, run and test wait for the project lock before reading mud.toml
     REQUIRE(WIFEXITED(status));
     CHECK(WEXITSTATUS(status) == 0);
     CHECK(contains(test::get(f.root / ".mud/gen/CMakeLists.txt"), "STAGE=2"));
+#endif
   };
 
   SUBCASE("build") { check_waits("build"); }
@@ -834,6 +1019,8 @@ TEST_CASE("build, run and test wait for the project lock before reading mud.toml
   SUBCASE("test") { check_waits("test"); }
 }
 
+// The stand-ins of these three are shell scripts.
+#ifndef _WIN32
 TEST_CASE("configure passes offline environment variables and puts mud's own arguments last") {
   Fixture f;
   const fs::path env_dump = f.temp.path / "env.txt";
@@ -959,3 +1146,5 @@ TEST_CASE("changing MUD_CMAKE or MUD_NINJA changes the input hash and re-runs wr
     CHECK(read_hash() != hash1);
   }
 }
+#endif
+

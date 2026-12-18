@@ -1,5 +1,6 @@
 """Wrapped mode with a manifest: docs/contracts/wrapped.md, stages 2 and 3 of adoption."""
 
+import mudtest
 from mudtest import MudTestCase
 
 WRAPPED = '\n[cmake]\nroot = "CMakeLists.txt"\n'
@@ -30,6 +31,7 @@ class WrappedManifest(MudTestCase):
         self.assertEqual(res.out, "from mud.toml\n", msg=repr(res))
         self.assertIn("Configuring plain v0.1.0 (dev)", res.err, msg=repr(res))
 
+    @mudtest.without_dependencies_on_windows
     def test_the_projects_find_package_is_answered_from_the_store(self):
         url, _ = self.lib_repo("alpha")
         proj = self.project("wrapped/find-package")

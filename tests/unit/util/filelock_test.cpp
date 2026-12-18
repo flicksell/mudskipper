@@ -10,15 +10,20 @@
 #include <string>
 #include <utility>
 
+#ifndef _WIN32
 #include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "test_support.hpp"
 #include "util/filelock.hpp"
+#include "util/process.hpp"
 
 namespace {
+
+#ifndef _WIN32
 
 // A test that waits for a lock hangs when the lock is broken. This ends the test binary
 // instead, long after any working run has finished.
@@ -125,6 +130,8 @@ void pause_for_ever() {
     pause();
   }
 }
+
+#endif
 
 // True when the lock on `file` can be taken right now.
 bool is_free(const std::filesystem::path& file) {
@@ -254,6 +261,8 @@ TEST_CASE("lock_file takes a free lock at once, without calling on_wait") {
   CHECK_FALSE(is_free(file));
 }
 
+#ifndef _WIN32
+
 TEST_CASE("a second process waits for the lock and gets it when the first lets go") {
   Watchdog watchdog;
   test::TempDir temp;
@@ -354,3 +363,126 @@ TEST_CASE("a program the holder started does not keep the lock when the holder i
   CHECK(lock->held());
   CHECK(waits == 0);
 }
+
+#else
+
+// The same three tests with the test binary started again in place of fork.
+
+TEST_CHILD(lock_waiter) {
+  int waits = 0;
+  const auto lock = mud::lock_file(args.at(0), [&] {
+    ++waits;
+    test::child_send('w');
+  });
+  test::child_send(lock.has_value() && lock->held() && waits == 1 ? 'l' : '!');
+  test::child_receive(); // keeps the lock until the test has looked
+  return 0;
+}
+
+TEST_CHILD(lock_holder) {
+  const auto lock = mud::lock_file(args.at(0));
+  test::child_send(lock.has_value() ? 'l' : '!');
+  Sleep(INFINITE);
+  return 0;
+}
+
+TEST_CHILD(pid_then_sleep) {
+  std::printf("%lu\n", GetCurrentProcessId());
+  std::fflush(stdout);
+  Sleep(60000);
+  return 0;
+}
+
+// Takes the lock and runs a program that outlives it, as mud runs a build tool: the program
+// prints its process id on the stdout it shares with this process.
+TEST_CHILD(lock_holder_with_program) {
+  const auto lock = mud::lock_file(args.at(0));
+  if (!lock.has_value()) {
+    return 1;
+  }
+  mud::Command program;
+  program.program = test::self_path();
+  program.args = {"--child", "pid_then_sleep"};
+  (void)mud::run(program);
+  return 0;
+}
+
+TEST_CASE("a second process waits for the lock and gets it when the first lets go") {
+  test::Watchdog watchdog;
+  test::TempDir temp;
+  const std::filesystem::path file = temp.path / "a.lock";
+
+  auto held = mud::lock_file(file);
+  REQUIRE(held.has_value());
+
+  test::Child child("lock_waiter", {file.string()});
+  REQUIRE(child.started());
+  CHECK(child.receive() == 'w'); // it found the lock taken and said so, once
+  // It must still be waiting. This can only fail when the lock does not hold: a slow machine
+  // makes the silence longer, never shorter.
+  CHECK(child.silent_for(200));
+  CHECK(held->held());
+
+  held->release();
+  CHECK(child.receive() == 'l'); // now it has it
+  CHECK_FALSE(is_free(file));
+
+  child.send('x');
+  CHECK(child.wait());
+  CHECK(is_free(file));
+}
+
+TEST_CASE("a holder that is killed releases the lock") {
+  test::Watchdog watchdog;
+  test::TempDir temp;
+  const std::filesystem::path file = temp.path / "a.lock";
+
+  test::Child holder("lock_holder", {file.string()});
+  REQUIRE(holder.started());
+  REQUIRE(holder.receive() == 'l');
+  CHECK_FALSE(is_free(file));
+
+  // The holder is killed only once this process has found the lock taken and is about to
+  // wait for it: the lock it then gets is the one the dead process held.
+  int waits = 0;
+  auto lock = mud::lock_file(file, [&] {
+    ++waits;
+    holder.kill();
+  });
+  REQUIRE(lock.has_value());
+  CHECK(lock->held());
+  CHECK(waits == 1);
+}
+
+TEST_CASE("a program the holder started does not keep the lock when the holder is killed") {
+  test::Watchdog watchdog;
+  test::TempDir temp;
+  const std::filesystem::path file = temp.path / "a.lock";
+
+  test::Child holder("lock_holder_with_program", {file.string()});
+  REQUIRE(holder.started());
+  const DWORD program = static_cast<DWORD>(std::atol(holder.receive_line().c_str()));
+  REQUIRE(program != 0);
+  struct KillAtExit {
+    DWORD pid;
+    ~KillAtExit() { test::kill_process(pid); }
+  } kill_program{program};
+  CHECK_FALSE(is_free(file));
+
+  holder.kill();
+  holder.wait();
+  REQUIRE(test::process_running(program));
+
+  // Had the program inherited the lock, this would wait for it; then the wait ends the
+  // program, so that a broken lock fails the test instead of stalling it.
+  int waits = 0;
+  auto lock = mud::lock_file(file, [&] {
+    ++waits;
+    test::kill_process(program);
+  });
+  REQUIRE(lock.has_value());
+  CHECK(lock->held());
+  CHECK(waits == 0);
+}
+
+#endif

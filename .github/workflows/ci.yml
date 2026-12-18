@@ -13,6 +13,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +38,12 @@ jobs:
             os: ubuntu-24.04-arm
             cc: gcc
             cxx: g++
+          - name: Windows (MSVC)
+            os: windows-latest
+            cc: cl
+            cxx: cl
+            python: python
+            mud: build/mud.exe
 
     env:
       CC: ${{ matrix.cc }}
@@ -58,16 +65,35 @@ jobs:
         if: matrix.cxx == 'clang++-19'
         run: sudo apt-get update && sudo apt-get install -y clang-19
 
+      # The environment of a Visual Studio developer prompt, for every later step.
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+
+      - name: Ensure Ninja is installed (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 
+      # Keeps going after an error, so that one run reports every file that does not compile.
       - id: build
         name: Build
-        run: cmake --build build
+        run: cmake --build build -- -k 0
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure -R '^unit$'
 
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
-        run: python3 tests/e2e/run.py --mud build/mud --jobs 0
+        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0

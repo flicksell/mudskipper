@@ -4,6 +4,7 @@ probe catches, and refusals a later pass undid."""
 import json
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -20,6 +21,7 @@ def _main(header, call):
     )
 
 
+@mudtest.without_dependencies_on_windows
 class DepsGenerated(MudTestCase):
     def project(self, label, dep_line, header, call):
         return self.make_project(

@@ -36,7 +36,7 @@ mud::KnownPackage alpha(const fs::path& store) {
 
 } // namespace
 
-TEST_CASE("a known name is answered from its config file, without regard to case") {
+TEST_CASE("a known name is answered from its config file, without regard to case" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   mud::HookState state;
   state.known.push_back(alpha(temp.path / "store"));
@@ -160,7 +160,7 @@ TEST_CASE("a Module-only name skips the config file; find-variables are set firs
   CHECK(run.requests[2].found);
 }
 
-TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's") {
+TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   mud::HookState state;
   state.known.push_back(alpha(temp.path / "store"));
@@ -330,7 +330,7 @@ TEST_CASE("FetchContent of a URL that matches nothing stops, whatever its name")
   CHECK(run.requests[0].required);
 }
 
-TEST_CASE("a vendored request named on the command line never reaches the hook") {
+TEST_CASE("a vendored request named on the command line never reaches the hook" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path vendored = temp.path / "src" / "imgui";
   test::put(vendored / "CMakeLists.txt", "add_library(imgui INTERFACE)\n");
@@ -696,7 +696,7 @@ TEST_CASE("a find command that finds what is not the platform's under a platform
   CHECK(printed(unrestricted, "ZLIB_H=found"));
 }
 
-TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only") {
+TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";
   config_package(decoy, "Both", "1.0", "set(Both_WHERE decoy)\n");

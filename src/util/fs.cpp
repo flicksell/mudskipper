@@ -8,12 +8,30 @@
 #include <random>
 #include <system_error>
 
+#ifdef _WIN32
+#include <chrono>
+#include <thread>
+
+#include <windows.h>
+
+#include "util/win32.hpp"
+#endif
+
 #include "util/names.hpp"
 
 namespace mud {
 namespace {
 
-std::string last_error() { return std::generic_category().message(errno); }
+// Why a file stream failed. The callers clear errno first.
+std::string last_error() {
+#ifdef _WIN32
+  // The Microsoft C runtime does not always set errno when a stream fails.
+  if (errno == 0) {
+    return win32::error_text(GetLastError());
+  }
+#endif
+  return std::generic_category().message(errno);
+}
 
 } // namespace
 
@@ -43,7 +61,7 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
   if (path.has_parent_path()) {
     std::filesystem::create_directories(path.parent_path(), error);
     if (error) {
-      return fail("cannot create folder " + path.parent_path().string() + ": " + error.message());
+      return fail("cannot create folder " + path.parent_path().string() + ": " + os_message(error));
     }
   }
 
@@ -61,9 +79,9 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
     return fail("cannot write " + path.string() + ": " + reason);
   }
 
-  std::filesystem::rename(temporary, path, error);
+  rename_path(temporary, path, error);
   if (error) {
-    const std::string reason = error.message();
+    const std::string reason = os_message(error);
     std::filesystem::remove(temporary, error);
     return fail("cannot write " + path.string() + ": " + reason);
   }
@@ -101,11 +119,11 @@ Result<std::filesystem::path> home_dir() {
   std::error_code error;
   std::filesystem::path absolute = std::filesystem::absolute(folder, error);
   if (error) {
-    return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
+    return fail("cannot resolve the per-user folder " + folder.string() + ": " + os_message(error));
   }
   std::filesystem::path resolved = std::filesystem::weakly_canonical(absolute, error);
   if (error) {
-    return fail("cannot resolve the per-user folder " + folder.string() + ": " + error.message());
+    return fail("cannot resolve the per-user folder " + folder.string() + ": " + os_message(error));
   }
   std::filesystem::path normal = resolved.lexically_normal();
   while (normal.has_relative_path() && !normal.parent_path().empty() &&
@@ -160,11 +178,61 @@ std::string generic_relative(const std::filesystem::path& path, const std::files
 }
 
 std::optional<std::string> get_env(std::string_view name) {
+#ifdef _WIN32
+  // The wide call: the narrow environment is in the system's code page, not UTF-8.
+  const std::wstring wide_name = win32::wide(name);
+  std::wstring value(64, L'\0');
+  for (;;) {
+    SetLastError(ERROR_SUCCESS);
+    const DWORD length =
+        GetEnvironmentVariableW(wide_name.c_str(), value.data(), static_cast<DWORD>(value.size()));
+    if (length == 0) {
+      if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+        return std::nullopt;
+      }
+      return std::string(); // set and empty
+    }
+    if (length < value.size()) {
+      value.resize(length);
+      return win32::utf8(value);
+    }
+    value.resize(length); // the size needed, with the terminating zero
+  }
+#else
   const char* value = std::getenv(std::string(name).c_str());
   if (value == nullptr) {
     return std::nullopt;
   }
   return std::string(value);
+#endif
+}
+
+void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
+                 std::error_code& error) {
+  std::filesystem::rename(from, to, error);
+#ifdef _WIN32
+  // A virus scanner or the search indexer that has just opened the file makes the rename fail
+  // for a moment with one of these.
+  const auto busy = [&] {
+    return error && error.category() == std::system_category() &&
+           (error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_SHARING_VIOLATION ||
+            error.value() == ERROR_LOCK_VIOLATION);
+  };
+  for (int attempt = 1; attempt <= 10 && busy(); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20 * attempt)); // about 1s in all
+    error.clear();
+    std::filesystem::rename(from, to, error);
+  }
+#endif
+}
+
+std::string os_message(const std::error_code& error) {
+#ifdef _WIN32
+  if (error.category() == std::system_category()) {
+    return win32::error_text(static_cast<unsigned long>(error.value()));
+  }
+#endif
+  return error.message();
 }
 
 } // namespace mud

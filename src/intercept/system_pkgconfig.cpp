@@ -219,7 +219,7 @@ Result<void> link_pc_files(const fs::path& folder, const std::map<std::string, f
   std::error_code error;
   fs::create_directories(folder, error);
   if (error) {
-    return fail("cannot create " + folder.string() + ": " + error.message());
+    return fail("cannot create " + folder.string() + ": " + os_message(error));
   }
   // What is there already and still right is kept: configures of other builds may be reading.
   std::vector<fs::path> present;
@@ -227,7 +227,7 @@ Result<void> link_pc_files(const fs::path& folder, const std::map<std::string, f
     present.push_back(it->path());
   }
   if (error) {
-    return fail("cannot list " + folder.string() + ": " + error.message());
+    return fail("cannot list " + folder.string() + ": " + os_message(error));
   }
   std::set<std::string> kept;
   for (const fs::path& path : present) {
@@ -240,7 +240,7 @@ Result<void> link_pc_files(const fs::path& folder, const std::map<std::string, f
     }
     fs::remove_all(path, error);
     if (error) {
-      return fail("cannot remove " + path.string() + ": " + error.message());
+      return fail("cannot remove " + path.string() + ": " + os_message(error));
     }
   }
   for (const auto& [name, target] : files) {

@@ -447,15 +447,15 @@ private:
     const auto find_library = [&](const std::string& lib) -> std::optional<fs::path> {
       const std::string names[] = {"lib" + lib + ".a", lib + ".lib"};
       for (const fs::path& dir : search) {
-        for (const std::string& name : names) {
-          if (is_file(dir / name) && relative_inside(dir / name, root_)) {
-            return dir / name;
+        for (const std::string& candidate : names) {
+          if (is_file(dir / candidate) && relative_inside(dir / candidate, root_)) {
+            return dir / candidate;
           }
         }
       }
       for (const std::string& rel_lib : contents.libraries) {
-        for (const std::string& name : names) {
-          if (fs::path(rel_lib).filename() == name) {
+        for (const std::string& candidate : names) {
+          if (fs::path(rel_lib).filename() == candidate) {
             return root_ / rel_lib;
           }
         }

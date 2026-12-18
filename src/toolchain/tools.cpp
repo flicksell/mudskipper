@@ -163,7 +163,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   if (fetched) {
     // Fails when another mud installed the same tool in the meantime. Its copy passed the
     // same check, so it is used and ours is dropped.
-    fs::rename(unpacked, folder, rename_error);
+    rename_path(unpacked, folder, rename_error);
   }
   fs::remove_all(staging, ignored);
   if (!fetched) {
@@ -171,7 +171,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   }
   if (!is_executable_file(executable)) {
     return fail("cannot install " + name + " into " + folder.string() +
-                    (rename_error ? ": " + rename_error.message() : ""),
+                    (rename_error ? ": " + os_message(rename_error) : ""),
                 "delete " + folder.string() + " and try again");
   }
   return executable;

@@ -21,6 +21,16 @@ bool is_executable(const fs::path& file) {
   return (fs::status(file).permissions() & fs::perms::owner_exec) != fs::perms::none;
 }
 
+// Whether `file` was left without the executable bit. Windows has no such bit: every file
+// reads as executable there, so only that the bit is set where it should be can be checked.
+bool lacks_executable_bit([[maybe_unused]] const fs::path& file) {
+#ifdef _WIN32
+  return true;
+#else
+  return !is_executable(file);
+#endif
+}
+
 // --- A minimal tar writer, for entries that the `tar` program refuses to create. ---
 
 std::string octal(std::size_t value, int digits) {
@@ -154,7 +164,7 @@ TEST_CASE("extract unpacks a .tar.gz with the system tar") {
     CHECK(test::get(out / "tool-1.0" / "bin" / "tool") == "#!/bin/sh\necho tool\n");
     CHECK(test::get(out / "tool-1.0" / "share" / "deep" / "data.bin") == std::string(100000, 'd'));
     CHECK(is_executable(out / "tool-1.0" / "bin" / "tool"));
-    CHECK_FALSE(is_executable(out / "tool-1.0" / "README.txt"));
+    CHECK(lacks_executable_bit(out / "tool-1.0" / "README.txt"));
   }
 }
 
@@ -195,8 +205,11 @@ TEST_CASE("extract rejects tar symbolic links that lead outside the destination"
       {{"etc", "", '2', "/etc"}},
       {{"deep/er/link", "", '2', "../../../outside"}},
       {{"dangling", "", '2', "missing/../../outside/none"}},
-      // Each link alone stays inside; followed one after the other they lead out.
+#ifndef _WIN32
+      // Each link alone stays inside; followed one after the other they lead out. (Windows
+      // takes ".." off a path before it follows links, so there this one stays inside.)
       {{"p/q/r/top", "", '2', "../../.."}, {"z", "", '2', "p/q/r/top/.."}},
+#endif
   };
   for (const std::vector<TarEntry>& entries : archives) {
     CAPTURE(entries.back().name);
@@ -328,15 +341,17 @@ TEST_CASE("extract unpacks a .zip in-process and restores the executable bit") {
 
   CHECK(is_executable(out / "tool-1.0" / "bin" / "tool"));
   CHECK(is_executable(out / "tool-1.0" / "deflated-tool"));
-  CHECK_FALSE(is_executable(out / "tool-1.0" / "README.txt"));
-  CHECK_FALSE(is_executable(out / "tool-1.0" / "lib" / "deep" / "data.bin"));
+  CHECK(lacks_executable_bit(out / "tool-1.0" / "README.txt"));
+  CHECK(lacks_executable_bit(out / "tool-1.0" / "lib" / "deep" / "data.bin"));
 
-  // The unpacked program really runs.
+#ifndef _WIN32
+  // The unpacked program really runs. (On Windows a shell script is no program.)
   mud::Command tool;
   tool.program = out / "tool-1.0" / "bin" / "tool";
   auto ran = mud::capture(tool);
   REQUIRE(ran.has_value());
   CHECK(ran->out == "tool\n");
+#endif
 }
 
 TEST_CASE("extract rejects zip entries that would escape the destination") {
@@ -377,7 +392,7 @@ TEST_CASE("extract reads Unix permissions from zips made on Darwin") {
                       {"data.txt", "data", 0100644, false, 19}}));
   REQUIRE(mud::extract(temp.path / "darwin.zip", temp.path / "out").has_value());
   CHECK(is_executable(temp.path / "out" / "tool"));
-  CHECK_FALSE(is_executable(temp.path / "out" / "data.txt"));
+  CHECK(lacks_executable_bit(temp.path / "out" / "data.txt"));
 
   test::put(temp.path / "link.zip", make_zip({{"link", "/etc", 0120777, false, 19}}));
   auto link = mud::extract(temp.path / "link.zip", temp.path / "link-out");
@@ -394,7 +409,9 @@ TEST_CASE("extract never makes a zip entry writable by group or others") {
   for (const char* name : {"tool", "data.txt"}) {
     CAPTURE(name);
     const fs::perms perms = fs::status(temp.path / "out" / name).permissions();
+#ifndef _WIN32 // Windows has no group or others: a file is read-only or not
     CHECK((perms & (fs::perms::group_write | fs::perms::others_write)) == fs::perms::none);
+#endif
     CHECK((perms & fs::perms::owner_write) != fs::perms::none);
   }
   CHECK(is_executable(temp.path / "out" / "tool"));

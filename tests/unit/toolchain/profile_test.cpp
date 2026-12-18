@@ -33,7 +33,8 @@ Profile macos_profile() {
                       "27.3",
                       "AppleClang",
                       "21.0.0",
-                      "gnu"};
+                      "gnu",
+                      {}};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.macos_deployment_target = "27.0";
@@ -47,7 +48,7 @@ Profile linux_profile() {
   profile.os = Os::linux_os;
   profile.arch = Arch::x86_64;
   profile.compiler = {"/usr/bin/gcc", "/usr/bin/g++", "GNU", "13.2.0", "gnu", "libstdc++", {}, {},
-                      "GNU",          "13.2.0",       "gnu"};
+                      "GNU",          "13.2.0",       "gnu",       {}};
   profile.cpp = 20;
   profile.build_type = "Release";
   profile.cmake_version = "4.5.1";
@@ -59,7 +60,7 @@ Profile windows_profile() {
   profile.os = Os::windows;
   profile.arch = Arch::x86_64;
   profile.compiler = {"C:/VS/cl.exe", "C:/VS/cl.exe", "MSVC", "19.44.35207", "msvc", "msvc", {},
-                      {},             "MSVC",         "19.44.35207", "msvc"};
+                      {},             "MSVC",         "19.44.35207", "msvc", {}};
   profile.cpp = 23;
   profile.build_type = "Debug";
   profile.msvc_runtime = "MDd";
@@ -112,7 +113,7 @@ TEST_CASE("make_profile follows the build-type table") {
 TEST_CASE("make_profile describes this machine") {
   const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1", "gnu",
                                "libstdc++", "/sdk/MacOSX27.3.sdk", "27.3", "Clang", "17.0.1",
-                               "gnu"};
+                               "gnu",       {}};
   const mud::Tools tools{"/bin/cmake", "/bin/ninja", "4.5.1", "/usr/bin/python3"};
   const Profile profile = mud::make_profile(compiler, tools, ProfileName::dev, 20, false);
 
@@ -348,7 +349,12 @@ TEST_CASE("toolchain_file escapes paths and gives the same result when read agai
   profile.msvc_runtime = "MD";
   const std::string text = mud::toolchain_file(profile);
   CHECK(contains(text, "set(CMAKE_C_COMPILER \"/opt/my \\\"tools\\\"/\\$HOME/gcc\")\n"));
+#ifdef _WIN32
+  // A backslash separates folders on Windows, and CMake is given '/'.
+  CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back/slash/g++\")\n"));
+#else
   CHECK(contains(text, "set(CMAKE_CXX_COMPILER \"/opt/back\\\\slash/g++\")\n"));
+#endif
 
   Profile mac = macos_profile();
   mac.compiler.sysroot = "/SDKs/Mac \"1\"/$VER/MacOSX.sdk";

@@ -10,8 +10,25 @@
 #include <fstream>
 #include <system_error>
 
+#ifdef _WIN32
+#include <windows.h>
+
+#include "util/win32.hpp"
+#endif
+
 namespace mud {
 namespace {
+
+// Why a file stream failed. The caller clears errno first.
+std::string last_error() {
+#ifdef _WIN32
+  // The Microsoft C runtime does not always set errno when a stream fails.
+  if (errno == 0) {
+    return win32::error_text(GetLastError());
+  }
+#endif
+  return std::generic_category().message(errno);
+}
 
 // FIPS 180-4 section 4.2.2: the first 32 bits of the fractional parts of the cube roots of
 // the first 64 primes.
@@ -138,7 +155,7 @@ Result<std::string> sha256_file(const std::filesystem::path& path) {
   errno = 0;
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("cannot read " + path.string() + ": " + std::generic_category().message(errno));
+    return fail("cannot read " + path.string() + ": " + last_error());
   }
   Sha256 hasher;
   std::array<char, 65536> buffer;

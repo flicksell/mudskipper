@@ -2,13 +2,16 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
@@ -31,11 +34,30 @@ bool contains(const std::string& text, const std::string& part) {
   return text.find(part) != std::string::npos;
 }
 
-// A stand-in for a tool: a script that prints one line, as `cmake --version` would.
-fs::path fake_tool(const fs::path& file, const std::string& line) {
-  test::put(file, "#!/bin/sh\necho '" + line + "'\n");
+} // namespace
+
+namespace {
+
+// A program's file name: with .exe on Windows.
+std::string exe(const std::string& name) { return test::on_windows ? name + ".exe" : name; }
+
+// A stand-in for a tool that prints one line, as `cmake --version` would, and exits with
+// `code`: a script, or on Windows a copy of this binary (test::stand_in) at `file` with .exe.
+fs::path fake_tool(const fs::path& file, const std::string& line, int code = 0) {
+#ifdef _WIN32
+  return test::stand_in(fs::path(file) += ".exe", "run_actions",
+                        {"line=" + line, "exit=" + std::to_string(code)});
+#else
+  test::put(file, "#!/bin/sh\necho '" + line + "'\n" +
+                      (code == 0 ? "" : "exit " + std::to_string(code) + "\n"));
   fs::permissions(file, fs::perms::owner_all);
   return file;
+#endif
+}
+
+// `path` as a file:// URL. On Windows the path, which starts with a drive, gets a third '/'.
+std::string file_url(const fs::path& path) {
+  return std::string("file://") + (test::on_windows ? "/" : "") + path.generic_string();
 }
 
 // Packs everything in `folder` into `archive` and describes it as a file:// download.
@@ -53,7 +75,7 @@ ToolArchive pack(const std::string& tool, const std::string& version, const fs::
   REQUIRE(packed->exit_code == 0);
   const auto sha256 = mud::sha256_file(archive);
   REQUIRE(sha256.has_value());
-  return {tool, version, "file://" + archive.string(), *sha256, executable};
+  return {tool, version, file_url(archive), *sha256, executable};
 }
 
 // Writes `entries` as the zip `archive`, the way Ninja is published on every platform, and
@@ -64,7 +86,7 @@ ToolArchive pack_zip(const std::string& tool, const std::string& version,
   test::put(archive, test::make_zip(entries));
   const auto sha256 = mud::sha256_file(archive);
   REQUIRE(sha256.has_value());
-  return {tool, version, "file://" + archive.string(), *sha256, executable};
+  return {tool, version, file_url(archive), *sha256, executable};
 }
 
 // A private home folder, no overrides, and one archive for each tool, laid out like the real
@@ -85,14 +107,29 @@ struct Fixture {
     fake_tool(temp.path / "cmake-content/cmake-9.8.7-test/bin/cmake", "cmake version 9.8.7");
     test::put(temp.path / "cmake-content/cmake-9.8.7-test/share/Modules/CMake.cmake", "# data");
     cmake = pack("cmake", "9.8.7", temp.path / "cmake-content",
-                 temp.path / "served/cmake-9.8.7-test.tar.gz", "cmake-9.8.7-test/bin/cmake");
-    ninja = pack_zip("ninja", "1.2.3", {{"ninja", "#!/bin/sh\necho '1.2.3'\n", 0100755}},
-                     temp.path / "served/ninja-test.zip", "ninja");
+                 temp.path / "served/cmake-9.8.7-test.tar.gz",
+                 "cmake-9.8.7-test/bin/" + exe("cmake"));
+    const fs::path ninja_program = fake_tool(temp.path / "ninja-content/ninja", "1.2.3");
+    std::vector<test::ZipEntry> entries = {
+        {exe("ninja"), test::get(ninja_program), 0100755}};
+    if (test::on_windows) { // what the stand-in runs
+      entries.push_back(
+          {"ninja.child", test::get(fs::path(ninja_program).replace_extension(".child")), 0100644});
+    }
+    ninja = pack_zip("ninja", "1.2.3", entries, temp.path / "served/ninja-test.zip", exe("ninja"));
   }
   ~Fixture() { mud::set_verbosity(verbosity_before); }
 };
 
 const std::string zeros(64, '0');
+
+// The files a managed tool unpacks to: the program, and on Windows what its stand-in runs.
+std::vector<std::string> tool_files(const std::string& name) {
+  if (test::on_windows) {
+    return {name + ".child", name + ".exe"};
+  }
+  return {name};
+}
 
 } // namespace
 
@@ -190,10 +227,8 @@ TEST_CASE("ensure_tools rejects a MUD_CMAKE that does not answer like CMake") {
   const fs::path ninja = fake_tool(fixture.temp.path / "ninja", "1.0");
   ScopedEnv set_ninja("MUD_NINJA", ninja.string());
 
-  for (const std::string body : {"echo hello", "echo 'cmake version 4.5.1'; exit 1"}) {
-    const fs::path cmake = fixture.temp.path / "not-cmake";
-    test::put(cmake, "#!/bin/sh\n" + body + "\n");
-    fs::permissions(cmake, fs::perms::owner_all);
+  for (const auto& [line, code] : {std::pair{"hello", 0}, std::pair{"cmake version 4.5.1", 1}}) {
+    const fs::path cmake = fake_tool(fixture.temp.path / "not-cmake", line, code);
     ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
     const auto tools = mud::ensure_tools();
     REQUIRE_FALSE(tools.has_value());
@@ -210,14 +245,14 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
     tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   });
   REQUIRE(tools.has_value());
-  CHECK(tools->cmake == fixture.tools / "cmake-9.8.7/cmake-9.8.7-test/bin/cmake");
-  CHECK(tools->ninja == fixture.tools / "ninja-1.2.3/ninja");
+  CHECK(tools->cmake == fixture.tools / "cmake-9.8.7/cmake-9.8.7-test/bin" / exe("cmake"));
+  CHECK(tools->ninja == fixture.tools / "ninja-1.2.3" / exe("ninja"));
   CHECK(tools->cmake_version == "9.8.7"); // read by running what was unpacked
   CHECK(fs::is_regular_file(fixture.tools /
                             "cmake-9.8.7/cmake-9.8.7-test/share/Modules/CMake.cmake"));
   // Only the two tools: no archive and no temporary folder is left.
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "ninja-1.2.3") == std::vector<std::string>{"ninja"});
+  CHECK(names_in(fixture.tools / "ninja-1.2.3") == tool_files("ninja"));
   mud::Command ninja;
   ninja.program = tools->ninja; // unpacked from the zip, and runs
   const auto ran = mud::capture(ninja);
@@ -249,7 +284,7 @@ TEST_CASE("ensure_tools downloads only the tool that has no override") {
     REQUIRE(tools.has_value());
     CHECK(tools->cmake == cmake);
     CHECK(tools->cmake_version == "4.0.1");
-    CHECK(tools->ninja == fixture.tools / "ninja-1.2.3/ninja");
+    CHECK(tools->ninja == fixture.tools / "ninja-1.2.3" / exe("ninja"));
     CHECK(names_in(fixture.tools) == std::vector<std::string>{"ninja-1.2.3"});
   }
   SUBCASE("Ninja given, CMake downloaded") {
@@ -295,7 +330,7 @@ TEST_CASE("ensure_tools leaves nothing behind when a download or an archive is b
   Fixture fixture;
 
   SUBCASE("the download fails") {
-    fixture.cmake.url = "file://" + (fixture.temp.path / "served/absent.tar.gz").string();
+    fixture.cmake.url = file_url(fixture.temp.path / "served/absent.tar.gz");
     const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
     REQUIRE_FALSE(tools.has_value());
     CHECK(contains(tools.error().message, "cannot download " + fixture.cmake.url));
@@ -309,7 +344,7 @@ TEST_CASE("ensure_tools leaves nothing behind when a download or an archive is b
   SUBCASE("the archive cannot be unpacked") {
     const fs::path damaged = fixture.temp.path / "served/damaged.tar.gz";
     test::put(damaged, "this is not a tarball");
-    fixture.cmake.url = "file://" + damaged.string();
+    fixture.cmake.url = file_url(damaged);
     fixture.cmake.sha256 = mud::sha256_file(damaged).value();
     const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
     REQUIRE_FALSE(tools.has_value());
@@ -317,6 +352,8 @@ TEST_CASE("ensure_tools leaves nothing behind when a download or an archive is b
   }
   CHECK(names_in(fixture.tools).empty());
 }
+
+#ifndef _WIN32 // Windows has no executable bit
 
 TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
   Fixture fixture;
@@ -339,6 +376,8 @@ TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
 }
 
+#endif
+
 TEST_CASE("ensure_tools does not build on a damaged tool folder") {
   Fixture fixture;
   test::put(fixture.tools / "cmake-9.8.7/leftover", "half of something");
@@ -353,7 +392,7 @@ TEST_CASE("ensure_tools does not build on a damaged tool folder") {
 
 TEST_CASE("ensure_tools replaces what an interrupted run with the same process id left") {
   Fixture fixture;
-  test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(getpid())) / "unpacked/junk",
+  test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(test::process_id())) / "unpacked/junk",
             "from a process that died");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
@@ -362,9 +401,37 @@ TEST_CASE("ensure_tools replaces what an interrupted run with the same process i
   CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
 }
 
+#ifdef _WIN32
+// Installs the tools args describes (tool, version, url, sha256 and executable, for CMake and
+// then Ninja) in the home folder the test set, as a forked child would.
+TEST_CHILD(install_tools) {
+  const ToolArchive cmake{args.at(0), args.at(1), args.at(2), args.at(3), args.at(4)};
+  const ToolArchive ninja{args.at(5), args.at(6), args.at(7), args.at(8), args.at(9)};
+  const auto tools = ensure_tools_from(cmake, ninja);
+  const bool good = tools && tools->cmake_version == "9.8.7" &&
+                    fs::is_regular_file(tools->cmake) && fs::is_regular_file(tools->ninja);
+  return good ? 0 : 1;
+}
+#endif
+
 TEST_CASE("processes that install the same tools at the same time all succeed") {
   Fixture fixture;
 
+#ifdef _WIN32
+  std::vector<std::string> archives;
+  for (const ToolArchive* archive : {&fixture.cmake, &fixture.ninja}) {
+    archives.insert(archives.end(), {archive->tool, archive->version, archive->url,
+                                     archive->sha256, archive->executable});
+  }
+  std::vector<std::unique_ptr<test::Child>> children;
+  for (int i = 0; i < 8; ++i) {
+    children.push_back(std::make_unique<test::Child>("install_tools", archives));
+    REQUIRE(children.back()->started());
+  }
+  for (const auto& child : children) {
+    CHECK(child->wait());
+  }
+#else
   std::vector<pid_t> children;
   for (int i = 0; i < 8; ++i) {
     const pid_t child = fork();
@@ -383,6 +450,7 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
     CHECK(WIFEXITED(status));
     CHECK(WEXITSTATUS(status) == 0);
   }
+#endif
 
   // One intact copy of each, and every loser cleaned up after itself.
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
@@ -391,6 +459,21 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
   REQUIRE(tools.has_value());
   CHECK(tools->cmake_version == "9.8.7");
 }
+
+#ifdef _WIN32
+
+TEST_CASE("ensure_tools passes no python on Windows") {
+  Fixture fixture;
+  const fs::path cmake = fake_tool(fixture.temp.path / "my/cmake", "cmake version 4.5.1");
+  const fs::path ninja = fake_tool(fixture.temp.path / "my/ninja", "1.13.2");
+  ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
+  ScopedEnv set_ninja("MUD_NINJA", ninja.string());
+  const auto tools = mud::ensure_tools();
+  REQUIRE(tools.has_value());
+  CHECK(tools->python.empty());
+}
+
+#else // find_python is not used on Windows
 
 TEST_CASE("find_python searches only the given PATH in order") {
   test::TempDir temp;
@@ -443,3 +526,5 @@ TEST_CASE("ensure_tools chooses python3 from the build PATH, not the user's PATH
     CHECK(tools->python == "/usr/bin/python3");
   }
 }
+
+#endif

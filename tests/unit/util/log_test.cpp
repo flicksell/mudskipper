@@ -5,9 +5,11 @@
 #include <optional>
 #include <string>
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#endif
 
 #include "test_support.hpp"
 #include "util/log.hpp"
@@ -27,6 +29,12 @@ template <class Body> std::string stderr_of(Body&& body) {
 // Runs `body` with stderr connected to a terminal and returns what the terminal received, up to
 // `lines` lines. Returns nothing when the machine has no pseudo-terminals to give out.
 template <class Body> std::optional<std::string> terminal_stderr_of(int lines, Body&& body) {
+#ifdef _WIN32
+  // Windows has no pseudo-terminal to hand out short of a ConPTY, which this does not set up.
+  (void)lines;
+  (void)body;
+  return std::nullopt;
+#else
   const int master = posix_openpt(O_RDWR | O_NOCTTY);
   if (master < 0) {
     return std::nullopt;
@@ -63,6 +71,7 @@ template <class Body> std::optional<std::string> terminal_stderr_of(int lines, B
   close(terminal);
   close(master);
   return received;
+#endif
 }
 
 } // namespace

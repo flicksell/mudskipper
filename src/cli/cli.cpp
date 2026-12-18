@@ -527,13 +527,13 @@ Result<int> execute(const Args& args) {
   if (args.dir) {
     fs::current_path(*args.dir, error);
     if (error) {
-      return usage_error("cannot use the folder " + ticked(*args.dir) + ": " + error.message(),
+      return usage_error("cannot use the folder " + ticked(*args.dir) + ": " + os_message(error),
                          "`-C` takes a folder that exists");
     }
   }
   const fs::path cwd = fs::current_path(error);
   if (error) {
-    return fail("cannot find the current folder: " + error.message());
+    return fail("cannot find the current folder: " + os_message(error));
   }
 
   if (command == "new") {

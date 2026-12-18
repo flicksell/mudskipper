@@ -33,6 +33,16 @@ std::vector<std::string> list_files(const std::filesystem::path& root);
 // `path` relative to `base` with '/' separators on every platform.
 std::string generic_relative(const std::filesystem::path& path, const std::filesystem::path& base);
 
+// The variable's value as UTF-8, or nullopt when it is not set.
 std::optional<std::string> get_env(std::string_view name);
+
+// std::filesystem::rename. On Windows it is tried again for about a second while another
+// process, such as a virus scanner or the search indexer, holds the file open.
+void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
+                 std::error_code& error);
+
+// What `error` says, written as mud's messages are: on Windows the system's text, which starts
+// with a capital and ends with a full stop, is given a lower-case start and no full stop.
+std::string os_message(const std::error_code& error);
 
 } // namespace mud

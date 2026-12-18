@@ -1,4 +1,7 @@
+// The POSIX tests of util/process. Those for Windows are in process_windows_test.cpp.
 #include "doctest/doctest.h"
+
+#ifndef _WIN32
 
 #include <algorithm>
 #include <cerrno>
@@ -509,3 +512,5 @@ TEST_CASE("capture with tee_to_stderr works when the parent's stderr is closed")
     return result && result->exit_code == 3 && result->out == "out" && result->err == "err";
   }));
 }
+
+#endif // _WIN32

@@ -1,5 +1,8 @@
 #include "doctest/doctest.h"
 
+// Windows: sources are fetched only for dependencies, which come later on Windows.
+#ifndef _WIN32
+
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -654,3 +657,5 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     }
   }
 }
+
+#endif // _WIN32

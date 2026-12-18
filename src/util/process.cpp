@@ -1,20 +1,417 @@
-#ifdef _WIN32
-#error "Windows support for util/process arrives in milestone 2"
-#endif
-
 #include "util/process.hpp"
 
-#include <cerrno>
 #include <cstdio>
 #include <system_error>
 #include <utility>
+
+#include "util/fs.hpp"
+
+#ifdef _WIN32
+
+#include <algorithm>
+#include <cwchar>
+#include <cwctype>
+#include <mutex>
+#include <thread>
+
+#include <windows.h>
+
+#include "util/win32.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+char upper(char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
+
+// Windows reads environment variable names without regard to case: Path and PATH are one.
+// The order is also the one CreateProcessW wants for an environment block.
+struct NameLess {
+  bool operator()(const std::string& a, const std::string& b) const {
+    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
+                                        [](char x, char y) { return upper(x) < upper(y); });
+  }
+};
+using Environment = std::map<std::string, std::string, NameLess>;
+
+// The environment the child will see: the base (inherited unless replaced) with `env` on top.
+Environment child_environment(const Command& command) {
+  Environment result;
+  if (command.base_env) {
+    for (const auto& [name, value] : *command.base_env) {
+      result.insert_or_assign(name, value);
+    }
+  } else if (wchar_t* block = GetEnvironmentStringsW()) {
+    for (const wchar_t* entry = block; *entry != L'\0'; entry += std::wcslen(entry) + 1) {
+      const std::wstring_view text(entry);
+      // From 1: the hidden variables that hold each drive's current folder start with '='.
+      const std::size_t equals = text.find(L'=', 1);
+      if (equals != std::wstring_view::npos) {
+        result.emplace(win32::utf8(text.substr(0, equals)), win32::utf8(text.substr(equals + 1)));
+      }
+    }
+    FreeEnvironmentStringsW(block);
+  }
+  for (const auto& [name, value] : command.env) {
+    if (value.empty()) {
+      result.erase(name);
+    } else {
+      result.insert_or_assign(name, value);
+    }
+  }
+  return result;
+}
+
+bool is_file(const fs::path& path) {
+  std::error_code ignored;
+  return fs::is_regular_file(path, ignored);
+}
+
+// `path` when Windows starts it as a program, that is, when it is an .exe or a .com; else
+// `path` with .exe added, as Windows looks programs up. A script without an extension beside
+// the program (as npm and others install) is never chosen.
+std::optional<fs::path> executable(const fs::path& path) {
+  std::wstring extension = path.extension().wstring();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+  if ((extension == L".exe" || extension == L".com") && is_file(path)) {
+    return path;
+  }
+  fs::path exe = path;
+  exe += ".exe";
+  return is_file(exe) ? std::optional(exe) : std::nullopt;
+}
+
+std::optional<fs::path> search_path(std::string_view name, std::string_view path_variable) {
+  std::size_t begin = 0;
+  while (begin <= path_variable.size()) {
+    std::size_t end = path_variable.find(';', begin);
+    if (end == std::string_view::npos) {
+      end = path_variable.size();
+    }
+    std::string_view folder = path_variable.substr(begin, end - begin);
+    if (folder.size() >= 2 && folder.front() == '"' && folder.back() == '"') {
+      folder = folder.substr(1, folder.size() - 2);
+    }
+    if (!folder.empty()) {
+      std::error_code error;
+      const fs::path candidate = fs::absolute(fs::path(folder) / fs::path(name), error);
+      if (!error) {
+        if (auto found = executable(candidate)) {
+          return found;
+        }
+      }
+    }
+    begin = end + 1;
+  }
+  return std::nullopt;
+}
+
+// Appends `arg` quoted so that CommandLineToArgvW and the C runtime read it back unchanged.
+void append_quoted(std::wstring& line, std::wstring_view arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring_view::npos) {
+    line += arg;
+    return;
+  }
+  line += L'"';
+  std::size_t backslashes = 0;
+  for (const wchar_t c : arg) {
+    if (c == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    // Backslashes are literal except before a quote, where each pair stands for one.
+    line.append(c == L'"' ? backslashes * 2 + 1 : backslashes, L'\\');
+    backslashes = 0;
+    line += c;
+  }
+  line.append(backslashes * 2, L'\\');
+  line += L'"';
+}
+
+bool is_cmd(const fs::path& program) {
+  std::string name = program.filename().string();
+  std::transform(name.begin(), name.end(), name.begin(), upper);
+  return name == "CMD.EXE" || name == "CMD";
+}
+
+// Owns one handle.
+class Handle {
+public:
+  Handle() = default;
+  explicit Handle(HANDLE handle) : handle_(handle) {}
+  Handle(Handle&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+  Handle& operator=(Handle&& other) noexcept {
+    std::swap(handle_, other.handle_);
+    return *this;
+  }
+  Handle(const Handle&) = delete;
+  Handle& operator=(const Handle&) = delete;
+  ~Handle() { close(); }
+
+  HANDLE get() const { return handle_; }
+  bool valid() const { return handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE; }
+  void close() {
+    if (valid()) {
+      CloseHandle(handle_);
+    }
+    handle_ = nullptr;
+  }
+
+private:
+  HANDLE handle_ = nullptr;
+};
+
+// An inheritable handle to the NUL device: an empty stdin, or an output that goes nowhere.
+Handle null_device() {
+  SECURITY_ATTRIBUTES inherit = {sizeof inherit, nullptr, TRUE};
+  return Handle(CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            &inherit, OPEN_EXISTING, 0, nullptr));
+}
+
+// An inheritable copy of one of this process's standard handles, or NUL when it has none, as a
+// process started with that stream closed does.
+Handle standard_handle(DWORD which) {
+  const HANDLE handle = GetStdHandle(which);
+  HANDLE copy = nullptr;
+  if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+      DuplicateHandle(GetCurrentProcess(), handle, GetCurrentProcess(), &copy, 0, TRUE,
+                      DUPLICATE_SAME_ACCESS)) {
+    return Handle(copy);
+  }
+  return null_device();
+}
+
+std::string failure(const Command& command, const std::string& reason) {
+  std::string message = "cannot run " + command.program.string();
+  if (!command.cwd.empty()) {
+    message += " in " + command.cwd.string();
+  }
+  return message + ": " + reason;
+}
+
+// Starts the child with the given standard handles, which must be inheritable. They are the
+// only handles it inherits. Returns the process handle.
+Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) {
+  const Environment environment = child_environment(command);
+
+  // A bare name is looked up on the PATH the child will have.
+  fs::path program = command.program;
+  if (!program.has_parent_path()) {
+    const auto path_variable = environment.find("PATH");
+    auto found = search_path(program.string(),
+                             path_variable == environment.end() ? "" : path_variable->second);
+    if (!found) {
+      return fail("cannot run " + program.string() + ": not found on PATH");
+    }
+    program = std::move(*found);
+  } else {
+    // Resolved here, because the child starts in `cwd`.
+    std::error_code error;
+    program = fs::absolute(program, error);
+    if (error) {
+      return fail(failure(command, os_message(error)));
+    }
+    program = executable(program).value_or(program);
+  }
+
+  std::wstring line;
+  append_quoted(line, command.program.wstring());
+  // cmd.exe reads its command line by rules of its own, which no quoting serves: its
+  // arguments are passed as they are.
+  const bool verbatim = is_cmd(program);
+  for (const std::string& arg : command.args) {
+    line += L' ';
+    if (verbatim) {
+      line += win32::wide(arg);
+    } else {
+      append_quoted(line, win32::wide(arg));
+    }
+  }
+
+  std::wstring block;
+  for (const auto& [name, value] : environment) {
+    block += win32::wide(name + "=" + value);
+    block += L'\0';
+  }
+  block += L'\0';
+  if (environment.empty()) {
+    block += L'\0';
+  }
+
+  // Only the three standard handles are inherited, whatever else this process has open.
+  HANDLE inherited[3] = {in};
+  std::size_t count = 1;
+  for (const HANDLE handle : {out, err}) {
+    if (std::find(inherited, inherited + count, handle) == inherited + count) {
+      inherited[count++] = handle;
+    }
+  }
+  SIZE_T size = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+  std::vector<char> storage(size);
+  auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+  if (!InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+    return fail(failure(command, win32::error_text(GetLastError())));
+  }
+  if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
+                                 count * sizeof(HANDLE), nullptr, nullptr)) {
+    const DWORD code = GetLastError();
+    DeleteProcThreadAttributeList(attributes);
+    return fail(failure(command, win32::error_text(code)));
+  }
+
+  STARTUPINFOEXW startup = {};
+  startup.StartupInfo.cb = sizeof startup;
+  startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.StartupInfo.hStdInput = in;
+  startup.StartupInfo.hStdOutput = out;
+  startup.StartupInfo.hStdError = err;
+  startup.lpAttributeList = attributes;
+  const std::wstring application = program.wstring();
+  const std::wstring cwd = command.cwd.wstring();
+  PROCESS_INFORMATION process = {};
+  const BOOL started = CreateProcessW(
+      application.c_str(), line.data(), nullptr, nullptr, TRUE,
+      CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, block.data(),
+      cwd.empty() ? nullptr : cwd.c_str(), &startup.StartupInfo, &process);
+  const DWORD code = GetLastError();
+  DeleteProcThreadAttributeList(attributes);
+  if (!started) {
+    return fail(failure(command, win32::error_text(code)));
+  }
+  CloseHandle(process.hThread);
+  return Handle(process.hProcess);
+}
+
+Result<int> wait_for(const Handle& process, const Command& command) {
+  DWORD code = 0;
+  if (WaitForSingleObject(process.get(), INFINITE) != WAIT_OBJECT_0 ||
+      !GetExitCodeProcess(process.get(), &code)) {
+    return fail("cannot wait for " + command.program.string() + ": " +
+                win32::error_text(GetLastError()));
+  }
+  return static_cast<int>(code);
+}
+
+// Where captured output is copied when tee_to_stderr is set. Shared by the two readers.
+struct Tee {
+  std::mutex mutex;
+  HANDLE target = nullptr;
+  bool on = false;
+
+  void write(const char* data, DWORD size) {
+    const std::lock_guard<std::mutex> hold(mutex);
+    while (on && size > 0) {
+      DWORD written = 0;
+      if (!WriteFile(target, data, size, &written, nullptr)) {
+        on = false; // stderr cannot be written to; capturing goes on
+      }
+      data += written;
+      size -= written;
+    }
+  }
+};
+
+// Reads `pipe` to its end into `sink`.
+void drain(HANDLE pipe, std::string& sink, Tee& tee) {
+  char buffer[65536];
+  DWORD count = 0;
+  while (ReadFile(pipe, buffer, sizeof buffer, &count, nullptr) && count > 0) {
+    sink.append(buffer, count);
+    tee.write(buffer, count);
+  }
+}
+
+// A pipe whose write end the child inherits.
+bool open_pipe(Handle& read_end, Handle& write_end) {
+  SECURITY_ATTRIBUTES inherit = {sizeof inherit, nullptr, TRUE};
+  HANDLE read_handle = nullptr;
+  HANDLE write_handle = nullptr;
+  if (!CreatePipe(&read_handle, &write_handle, &inherit, 0)) {
+    return false;
+  }
+  read_end = Handle(read_handle);
+  write_end = Handle(write_handle);
+  return SetHandleInformation(read_handle, HANDLE_FLAG_INHERIT, 0) != 0;
+}
+
+} // namespace
+
+Result<int> run(const Command& command) {
+  // What this process has buffered comes before what the child writes.
+  std::fflush(stdout);
+  std::fflush(stderr);
+  const Handle in = standard_handle(STD_INPUT_HANDLE);
+  const Handle out =
+      standard_handle(command.stdout_to_stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+  const Handle err = standard_handle(STD_ERROR_HANDLE);
+  auto process = spawn(command, in.get(), out.get(), err.get());
+  if (!process) {
+    return std::unexpected(process.error());
+  }
+  return wait_for(*process, command);
+}
+
+Result<Captured> capture(const Command& command) {
+  Handle out_read;
+  Handle out_write;
+  Handle err_read;
+  Handle err_write;
+  if (!open_pipe(out_read, out_write) || !open_pipe(err_read, err_write)) {
+    return fail(failure(command, "pipe: " + win32::error_text(GetLastError())));
+  }
+  const Handle in = null_device();
+  auto process = spawn(command, in.get(), out_write.get(), err_write.get());
+  // Only the child holds the write ends now, so the reads end when it does.
+  out_write.close();
+  err_write.close();
+  if (!process) {
+    return std::unexpected(process.error());
+  }
+
+  Tee tee;
+  if (command.tee_to_stderr) {
+    std::fflush(stderr);
+    tee.target = GetStdHandle(STD_ERROR_HANDLE);
+    tee.on = tee.target != nullptr && tee.target != INVALID_HANDLE_VALUE;
+  }
+  // Both pipes are drained together: a child that fills one while we wait on the other would
+  // otherwise block for ever.
+  Captured captured;
+  std::thread err_reader(drain, err_read.get(), std::ref(captured.err), std::ref(tee));
+  drain(out_read.get(), captured.out, tee);
+  err_reader.join();
+
+  auto exit_code = wait_for(*process, command);
+  if (!exit_code) {
+    return std::unexpected(exit_code.error());
+  }
+  captured.exit_code = *exit_code;
+  return captured;
+}
+
+std::optional<std::filesystem::path> find_program(std::string_view name) {
+  const fs::path path(name);
+  if (path.has_parent_path()) {
+    std::error_code error;
+    const fs::path absolute = fs::absolute(path, error);
+    return error ? std::nullopt : executable(absolute);
+  }
+  return search_path(name, get_env("PATH").value_or(""));
+}
+
+} // namespace mud
+
+#else
+
+#include <cerrno>
 
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "util/fs.hpp"
 
 extern char** environ;
 
@@ -147,7 +544,7 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
     std::error_code error;
     program = std::filesystem::absolute(program, error);
     if (error) {
-      return fail("cannot run " + command.program.string() + ": " + error.message());
+      return fail("cannot run " + command.program.string() + ": " + os_message(error));
     }
   } else if (!program.has_parent_path()) {
     const auto path_variable = environment.find("PATH");
@@ -341,6 +738,12 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
   }
   return search_path(name, get_env("PATH").value_or(""));
 }
+
+} // namespace mud
+
+#endif // _WIN32
+
+namespace mud {
 
 std::string display(const Command& command) {
   // Words made only of these characters are shown bare; anything else is single-quoted.

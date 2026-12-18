@@ -1,13 +1,38 @@
 """End-to-end tests for project locking in build, run, test and clean."""
 
-import fcntl
 import os
-import select
 import subprocess
-import time
+import sys
+import threading
 
 import mudtest
 from mudtest import Completed, MudTestCase
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+
+# On Windows mud locks one byte far past the end of the file (src/util/filelock.cpp).
+WINDOWS_LOCK_OFFSET = 0x7FFFFFFF
+
+
+def lock(lock_file):
+    """Takes the project lock as mud does: flock, or on Windows the byte mud locks."""
+    if sys.platform == "win32":
+        lock_file.seek(WINDOWS_LOCK_OFFSET)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+
+
+def unlock(lock_file):
+    if sys.platform == "win32":
+        lock_file.seek(WINDOWS_LOCK_OFFSET)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def manifest(name="lockdemo", rest=""):
@@ -27,29 +52,32 @@ class ProjectLockingTest(MudTestCase):
             text=True,
         )
         seen_err = []
-        deadline = time.monotonic() + timeout
-        try:
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AssertionError(
-                        f"mud {' '.join(args)} did not report waiting within {timeout}s; "
-                        f"stderr so far:\n{''.join(seen_err)}"
-                    )
-                ready, _, _ = select.select([proc.stderr], [], [], remaining)
-                if not ready:
-                    continue
-                line = proc.stderr.readline()
-                if not line:
-                    out = proc.stdout.read()
-                    code = proc.wait(timeout=10)
-                    raise AssertionError(
-                        f"mud {' '.join(args)} exited before waiting (exit {code})\n"
-                        f"--- stdout\n{out}\n--- stderr\n{''.join(seen_err)}"
-                    )
+        waiting = threading.Event()
+
+        def read_until_waiting():
+            for line in proc.stderr:
                 seen_err.append(line)
                 if "Waiting for another mud process" in line:
-                    return proc, "".join(seen_err)
+                    waiting.set()
+                    return
+
+        reader = threading.Thread(target=read_until_waiting, daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if waiting.is_set():
+            return proc, "".join(seen_err)
+        try:
+            if reader.is_alive():
+                raise AssertionError(
+                    f"mud {' '.join(args)} did not report waiting within {timeout}s; "
+                    f"stderr so far:\n{''.join(seen_err)}"
+                )
+            out = proc.stdout.read()
+            code = proc.wait(timeout=10)
+            raise AssertionError(
+                f"mud {' '.join(args)} exited before waiting (exit {code})\n"
+                f"--- stdout\n{out}\n--- stderr\n{''.join(seen_err)}"
+            )
         except Exception:
             proc.kill()
             proc.wait()
@@ -59,6 +87,7 @@ class ProjectLockingTest(MudTestCase):
         out, rest_err = proc.communicate(timeout=timeout)
         return Completed(proc.returncode, out, prefix_err + rest_err)
 
+    @mudtest.without_dependencies_on_windows
     def test_build_waits_for_lock_before_reading_manifest(self):
         leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(
@@ -73,7 +102,7 @@ class ProjectLockingTest(MudTestCase):
 
         lock_path = proj / ".mud" / "lock"
         with open(lock_path, "r+b") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            lock(lock_file)
             try:
                 proc, waiting_err = self._start_and_wait_for_lock(proj, "build")
                 # Update mud.toml while holding the lock, simulating a concurrent `mud add`.
@@ -85,7 +114,7 @@ class ProjectLockingTest(MudTestCase):
                     encoding="utf-8",
                 )
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                unlock(lock_file)
 
         res = self._finish(proc, waiting_err)
         self.assertOk(res)
@@ -110,7 +139,7 @@ class ProjectLockingTest(MudTestCase):
 
         lock_path = proj / ".mud" / "lock"
         with open(lock_path, "r+b") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            lock(lock_file)
             try:
                 proc, waiting_err = self._start_and_wait_for_lock(proj, "run")
                 (proj / "mud.toml").write_text(
@@ -118,7 +147,7 @@ class ProjectLockingTest(MudTestCase):
                     encoding="utf-8",
                 )
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                unlock(lock_file)
 
         res = self._finish(proc, waiting_err)
         self.assertOk(res)
@@ -137,7 +166,7 @@ class ProjectLockingTest(MudTestCase):
 
         lock_path = proj / ".mud" / "lock"
         with open(lock_path, "r+b") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            lock(lock_file)
             try:
                 proc, waiting_err = self._start_and_wait_for_lock(proj, "test")
                 (proj / "mud.toml").write_text(
@@ -145,7 +174,7 @@ class ProjectLockingTest(MudTestCase):
                     encoding="utf-8",
                 )
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                unlock(lock_file)
 
         res = self._finish(proc, waiting_err)
         self.assertOk(res)
@@ -158,14 +187,14 @@ class ProjectLockingTest(MudTestCase):
         before_stat = lock_path.stat()
 
         with open(lock_path, "r+b") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            lock(lock_file)
             try:
                 proc, waiting_err = self._start_and_wait_for_lock(proj, "clean")
                 # Nothing is deleted while the lock is held.
                 self.assertTrue((proj / ".mud" / "state.json").is_file())
                 self.assertTrue((proj / "compile_commands.json").is_file())
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                unlock(lock_file)
 
             res = self._finish(proc, waiting_err)
             self.assertOk(res)

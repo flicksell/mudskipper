@@ -1,0 +1,278 @@
+// Compiler detection and the toolchain on Windows: the parsing everywhere, the real thing on
+// Windows (toolchain.md, "Compiler detection" and "Build environment").
+#include "doctest/doctest.h"
+
+#include <filesystem>
+#include <map>
+#include <string>
+
+#include "../util/test_support.hpp"
+#include "toolchain/internal.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
+#include "util/process.hpp"
+
+namespace fs = std::filesystem;
+using mud::Arch;
+using mud::Os;
+using mud::Profile;
+using mud::ProfileName;
+
+namespace {
+
+bool contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("parse_vswhere reads the first install") {
+  const auto studio = mud::internal::parse_vswhere(R"([
+    {"instanceId": "a1", "installationPath": "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise",
+     "installationVersion": "17.14.36310.24", "displayName": "Visual Studio Enterprise 2022"},
+    {"instanceId": "b2", "installationPath": "C:\\BuildTools", "installationVersion": "17.0.0"}
+  ])");
+  REQUIRE(studio.has_value());
+  CHECK(studio->path.string() == "C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise");
+  CHECK(studio->version == "17.14.36310.24");
+
+  CHECK_FALSE(mud::internal::parse_vswhere("[]").has_value());
+  CHECK_FALSE(mud::internal::parse_vswhere("not json").has_value());
+  CHECK_FALSE(mud::internal::parse_vswhere(R"([{"installationVersion": "17"}])").has_value());
+}
+
+TEST_CASE("parse_set_output reads NAME=VALUE lines") {
+  const auto environment = mud::internal::parse_set_output(
+      "INCLUDE=C:\\VS\\include;C:\\Kits\\include\r\n"
+      "Path=C:\\VS\\bin;C:\\Windows\\System32\r\n"
+      "ProgramFiles(x86)=C:\\Program Files (x86)\r\n"
+      "EQUALS=a=b\r\n"
+      "=C:=C:\\hidden\r\n"
+      "not a variable\r\n"
+      "EMPTY=\r\n");
+  CHECK(environment == std::map<std::string, std::string>{
+                           {"EMPTY", ""},
+                           {"EQUALS", "a=b"},
+                           {"INCLUDE", "C:\\VS\\include;C:\\Kits\\include"},
+                           {"Path", "C:\\VS\\bin;C:\\Windows\\System32"},
+                           {"ProgramFiles(x86)", "C:\\Program Files (x86)"}});
+}
+
+TEST_CASE("utf16le_to_utf8 converts what cmd /u writes") {
+  const auto utf16 = [](std::u16string_view text) {
+    std::string bytes;
+    for (const char16_t c : text) {
+      bytes += static_cast<char>(c & 0xff);
+      bytes += static_cast<char>(c >> 8);
+    }
+    return bytes;
+  };
+  CHECK(mud::internal::utf16le_to_utf8(utf16(u"PATH=C:\\x\r\n")) == "PATH=C:\\x\r\n");
+  CHECK(mud::internal::utf16le_to_utf8(utf16(u"\u00e9\u65e5\U0001F600")) ==
+        "\xc3\xa9\xe6\x97\xa5\xf0\x9f\x98\x80");
+  CHECK(mud::internal::utf16le_to_utf8(utf16(u"a\xd800z")) == "a\xef\xbf\xbdz"); // unpaired
+  CHECK(mud::internal::utf16le_to_utf8("").empty());
+}
+
+TEST_CASE("parse_msvc_probe reads MSVC and clang-cl") {
+  // What `cl /nologo /EP` prints: blank lines for the directives, then the probe line.
+  const auto msvc = mud::internal::parse_msvc_probe("\r\n\r\nmud_msvc 194435207 1\r\n\r\n");
+  REQUIRE(msvc.has_value());
+  CHECK(msvc->id == "MSVC");
+  CHECK(msvc->version == "19.44.35207.1");
+  CHECK(msvc->frontend == "msvc");
+
+  const auto older = mud::internal::parse_msvc_probe("mud_msvc 193833135 0\n");
+  REQUIRE(older.has_value());
+  CHECK(older->version == "19.38.33135.0");
+
+  const auto clang_cl = mud::internal::parse_msvc_probe("\nmud_clang 19 1 5\n");
+  REQUIRE(clang_cl.has_value());
+  CHECK(clang_cl->id == "Clang");
+  CHECK(clang_cl->version == "19.1.5");
+  CHECK(clang_cl->frontend == "msvc");
+
+  CHECK_FALSE(mud::internal::parse_msvc_probe("").has_value());
+  CHECK_FALSE(mud::internal::parse_msvc_probe("mud_msvc _MSC_FULL_VER _MSC_BUILD\n").has_value());
+  CHECK_FALSE(mud::internal::parse_msvc_probe("mud_clang 19 1\n").has_value());
+}
+
+TEST_CASE("make_profile fills the MSVC runtime and the Windows SDK for an MSVC compiler") {
+  mud::Compiler msvc;
+  msvc.id = "MSVC";
+  msvc.frontend = "msvc";
+  msvc.stdlib = "msvc";
+  msvc.sdk_version = "10.0.26100.0";
+  const mud::Tools tools{"cmake", "ninja", "4.5.1", {}};
+
+  const Profile dev = mud::make_profile(msvc, tools, ProfileName::dev, 23, false);
+  CHECK(dev.msvc_runtime == std::optional<std::string>("MDd"));
+  CHECK(dev.windows_sdk == std::optional<std::string>("10.0.26100.0"));
+  CHECK(mud::make_profile(msvc, tools, ProfileName::dev, 23, true).msvc_runtime ==
+        std::optional<std::string>("MDd"));
+  CHECK(mud::make_profile(msvc, tools, ProfileName::release, 23, true).msvc_runtime ==
+        std::optional<std::string>("MD"));
+  CHECK(contains(mud::profile_json(dev), R"("msvc_runtime":"MDd")"));
+  CHECK(contains(mud::profile_json(dev), R"("windows_sdk":"10.0.26100.0")"));
+
+  msvc.sdk_version.clear();
+  CHECK_FALSE(mud::make_profile(msvc, tools, ProfileName::dev, 23, false).windows_sdk.has_value());
+}
+
+TEST_CASE("toolchain_file on Windows names the resource compiler and the manifest tool") {
+  Profile profile;
+  profile.os = Os::windows;
+  profile.arch = Arch::x86_64;
+  profile.compiler.cc = "C:\\VS\\bin\\cl.exe";
+  profile.compiler.cxx = "C:\\VS\\bin\\cl.exe";
+  profile.compiler.frontend = "msvc";
+  profile.compiler.stdlib = "msvc";
+  profile.compiler.environment = {
+      {"WindowsSdkVerBinPath", "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\"}};
+  profile.cpp = 23;
+  profile.build_type = "Debug";
+  profile.msvc_runtime = "MDd";
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(contains(text, "set(CMAKE_RC_COMPILER \"C:/Program Files (x86)/Windows "
+                       "Kits/10/bin/10.0.26100.0/x64/rc.exe\")\n"));
+  CHECK(contains(text, "set(CMAKE_MT \"C:/Program Files (x86)/Windows "
+                       "Kits/10/bin/10.0.26100.0/x64/mt.exe\")\n"));
+  CHECK(contains(text, "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDebugDLL\")\n"
+                       "set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)\n"));
+
+  profile.arch = Arch::arm64;
+  CHECK(contains(mud::toolchain_file(profile), "/10.0.26100.0/arm64/rc.exe\")\n"));
+
+  profile.compiler.environment.clear();
+  CHECK_FALSE(contains(mud::toolchain_file(profile), "CMAKE_RC_COMPILER"));
+}
+
+TEST_CASE("build_environment for a compiler is its captured environment on Windows only") {
+  mud::Compiler compiler;
+  compiler.environment = {{"INCLUDE", "C:\\VS\\include"}, {"PATH", "C:\\VS\\bin"}};
+  if (mud::internal::host_os() == Os::windows) {
+    CHECK(mud::build_environment(compiler) == compiler.environment);
+  } else {
+    CHECK(mud::build_environment(compiler) == mud::build_environment());
+  }
+  CHECK(mud::build_environment(mud::Compiler{}) == mud::build_environment());
+}
+
+#ifdef _WIN32
+
+TEST_CASE("build_environment on Windows holds the system folders and none of the user's tools") {
+  test::ScopedEnv cflags("CFLAGS", "-DHOSTILE");
+  test::ScopedEnv include("INCLUDE", "C:\\hostile\\include");
+  test::ScopedEnv path("PATH", "C:\\hostile\\bin;" + mud::get_env("PATH").value_or(""));
+  const auto environment = mud::build_environment();
+  CHECK_FALSE(environment.contains("CFLAGS"));
+  CHECK_FALSE(environment.contains("INCLUDE"));
+  REQUIRE(environment.contains("PATH"));
+  CHECK_FALSE(contains(environment.at("PATH"), "hostile"));
+  CHECK(contains(environment.at("PATH"), "System32"));
+  CHECK(environment.contains("SystemRoot"));
+  CHECK(environment.contains("TEMP"));
+}
+
+TEST_CASE("detect_compiler finds Visual Studio and captures its environment once") {
+  test::TempDir temp;
+  test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  test::ScopedEnv no_cxx("CXX", std::nullopt);
+  test::ScopedEnv no_cc("CC", std::nullopt);
+  // What the user's own developer prompt set up stays out of what is captured.
+  test::ScopedEnv include("INCLUDE", "C:\\hostile\\include");
+
+  const auto compiler = mud::detect_compiler();
+  REQUIRE_MESSAGE(compiler.has_value(), compiler.error().message);
+  CHECK(compiler->id == "MSVC");
+  CHECK(compiler->c_id == "MSVC");
+  CHECK(compiler->frontend == "msvc");
+  CHECK(compiler->c_frontend == "msvc");
+  CHECK(compiler->stdlib == "msvc");
+  CHECK(compiler->version.starts_with("19."));
+  CHECK(compiler->cxx.filename() == "cl.exe");
+  CHECK(compiler->cxx.is_absolute());
+  CHECK(fs::is_regular_file(compiler->cxx));
+  CHECK(compiler->sdk_version.starts_with("10.0."));
+  CHECK(compiler->sysroot.empty());
+  REQUIRE(compiler->environment.contains("INCLUDE"));
+  CHECK_FALSE(contains(compiler->environment.at("INCLUDE"), "hostile"));
+  CHECK(compiler->environment.contains("LIB"));
+
+  // Cached per Visual Studio install: the second time reads the file.
+  std::vector<std::string> cached;
+  for (const std::string& name : test::names_in(temp.path / "home" / "toolchain")) {
+    if (name.starts_with("msvc-") && name.ends_with(".json")) {
+      cached.push_back(name);
+    }
+  }
+  REQUIRE(cached.size() == 1);
+  const fs::path cache = temp.path / "home" / "toolchain" / cached[0];
+  const auto again = mud::detect_compiler();
+  REQUIRE(again.has_value());
+  CHECK(again->environment == compiler->environment);
+  CHECK(again->version == compiler->version);
+
+  // A cache whose compiler folder is gone is captured again.
+  test::put(cache, R"({"VCToolsInstallDir": "C:\\nowhere\\"})");
+  const auto recaptured = mud::detect_compiler();
+  REQUIRE(recaptured.has_value());
+  CHECK(recaptured->environment == compiler->environment);
+
+  const Profile profile = mud::make_profile(*compiler, mud::Tools{}, ProfileName::dev, 23, false);
+  CHECK(profile.os == Os::windows);
+  CHECK(profile.msvc_runtime == std::optional<std::string>("MDd"));
+  CHECK(profile.windows_sdk == std::optional<std::string>(compiler->sdk_version));
+}
+
+TEST_CASE("toolchain_file and the captured environment configure and build with CMake") {
+  test::TempDir temp;
+  test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  test::ScopedEnv no_cxx("CXX", std::nullopt);
+  test::ScopedEnv no_cc("CC", std::nullopt);
+  // Neither the developer prompt's environment nor anything else of the user's reaches CMake.
+  test::ScopedEnv include("INCLUDE", "C:\\hostile\\include");
+  const auto compiler = mud::detect_compiler();
+  REQUIRE(compiler.has_value());
+  const Profile profile =
+      mud::make_profile(*compiler, mud::Tools{}, ProfileName::dev, 23, false);
+
+  const fs::path source = temp.path / "src";
+  test::put(source / "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(probe LANGUAGES C CXX)\n"
+            "add_executable(probe main.cpp)\n"
+            "add_library(shared_probe SHARED lib.c)\n"
+            "file(WRITE \"${CMAKE_BINARY_DIR}/runtime.txt\" \"${CMAKE_MSVC_RUNTIME_LIBRARY}\")\n");
+  test::put(source / "main.cpp", "#include <string>\nint main() { return std::string(\"ok\").size() == 2 ? 0 : 1; }\n");
+  test::put(source / "lib.c", "__declspec(dllexport) int probe(void) { return 1; }\n");
+  test::put(temp.path / "toolchain.cmake", mud::toolchain_file(profile));
+
+  mud::Command configure;
+  configure.program = MUD_TEST_CMAKE;
+  configure.args = {"-S", source.string(), "-B", (temp.path / "build").string(), "-G", "Ninja",
+                    "-DCMAKE_MAKE_PROGRAM=" + std::string(MUD_TEST_NINJA),
+                    "-DCMAKE_TOOLCHAIN_FILE=" + (temp.path / "toolchain.cmake").string(),
+                    "-DCMAKE_BUILD_TYPE=" + profile.build_type};
+  configure.base_env = mud::build_environment(*compiler);
+  const auto configured = mud::capture(configure);
+  REQUIRE(configured.has_value());
+  REQUIRE_MESSAGE(configured->exit_code == 0, (configured->out + configured->err));
+  CHECK(test::get(temp.path / "build" / "runtime.txt") == "MultiThreadedDebugDLL");
+
+  mud::Command build;
+  build.program = MUD_TEST_CMAKE;
+  build.args = {"--build", (temp.path / "build").string()};
+  build.base_env = mud::build_environment(*compiler);
+  const auto built = mud::capture(build);
+  REQUIRE(built.has_value());
+  REQUIRE_MESSAGE(built->exit_code == 0, (built->out + built->err));
+
+  mud::Command probe;
+  probe.program = temp.path / "build" / "probe";
+  const auto ran = mud::capture(probe);
+  REQUIRE(ran.has_value());
+  CHECK(ran->exit_code == 0);
+}
+
+#endif // _WIN32

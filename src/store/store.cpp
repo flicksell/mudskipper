@@ -49,7 +49,7 @@ Result<void> remove_tree(const fs::path& path) {
   std::error_code error;
   fs::remove_all(path, error);
   if (error) {
-    return fail("cannot remove " + path.string() + ": " + error.message());
+    return fail("cannot remove " + path.string() + ": " + os_message(error));
   }
   return {};
 }
@@ -463,10 +463,10 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     }
   }
   std::error_code error;
-  fs::rename(installed, entry, error);
+  rename_path(installed, entry, error);
   if (error) {
     return failed("cannot move " + installed.string() + " to " + entry.string() + ": " +
-                  error.message());
+                  os_message(error));
   }
   return remove_tree(stage);
 }

@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -54,6 +55,7 @@ LEAF_MAIN = (
 )
 
 
+@mudtest.without_dependencies_on_windows
 class AddCommandTest(MudTestCase):
     """cli.md: mud add from index, git, url and with --dev."""
 
@@ -404,6 +406,7 @@ class AddCommandTest(MudTestCase):
                 self.assertFalse((proj / "mud.lock").exists())
 
 
+@mudtest.without_dependencies_on_windows
 class RemoveCommandTest(MudTestCase):
     """cli.md: mud remove lines, subtables, lockfile cleanup and usage errors."""
 
@@ -577,6 +580,7 @@ class RemoveCommandTest(MudTestCase):
         self.assertErrorFormat(res)
 
 
+@mudtest.without_dependencies_on_windows
 class UpdateCommandTest(MudTestCase):
     """cli.md & lockfile.md: mud update (all, one, tag, unpinned, no-op, errors)."""
 

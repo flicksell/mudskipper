@@ -370,7 +370,7 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
 
 Result<std::map<std::string, std::string>>
 Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
-  std::map<std::string, std::string> env = build_environment();
+  std::map<std::string, std::string> env = build_environment(compiler_);
   std::vector<fs::path> pc_dirs;
   for (const ResolvedPackage* package : closure) {
     for (const std::string& dir : package->meta.pkgconfig_dirs) {
@@ -704,13 +704,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       for (const deps::Addition& addition : decision->added) {
         auto ensured = ensure(addition.package);
         if (!ensured) {
-          Error error = ensured.error();
-          if (addition.fetch_content && error.message.find("installs no CMake package") !=
+          Error failed = ensured.error();
+          if (addition.fetch_content && failed.message.find("installs no CMake package") !=
                                             std::string::npos) {
-            error.help = ticked(name) + " fetches " + ticked(addition.lookup) +
-                         " and needs its option to use the installed copy; set it in `options`";
+            failed.help = ticked(name) + " fetches " + ticked(addition.lookup) +
+                          " and needs its option to use the installed copy; set it in `options`";
           }
-          return std::unexpected(std::move(error));
+          return std::unexpected(std::move(failed));
         }
         build.deps.insert(addition.package);
       }

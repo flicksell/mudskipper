@@ -230,11 +230,11 @@ std::string targets_text(const Package& package, const Shape& shape) {
   }
 
   auto names_of = [](const std::vector<Target>& list) {
-    std::string out;
+    std::string names;
     for (const auto& target : list) {
-      out += (out.empty() ? "" : " ") + target.cmake_name;
+      names += (names.empty() ? "" : " ") + target.cmake_name;
     }
-    return out.empty() ? std::string("\"\"") : out;
+    return names.empty() ? std::string("\"\"") : names;
   };
   std::string all;
   for (const Target* target : shape.targets) {

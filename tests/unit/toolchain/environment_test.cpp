@@ -28,6 +28,10 @@ using test::ScopedEnv;
 
 namespace {
 
+// The tests of the POSIX build environment. On Windows it is Visual Studio's, tested in
+// msvc_test.cpp.
+#ifndef _WIN32
+
 // An executable shell script.
 fs::path script(const fs::path& file, const std::string& body) {
   test::put(file, "#!/bin/sh\n" + body + "\n");
@@ -60,7 +64,11 @@ std::map<std::string, std::string> parse_env_output(std::string_view text) {
   return result;
 }
 
+#endif
+
 } // namespace
+
+#ifndef _WIN32
 
 TEST_CASE("build_environment contains only the fixed PATH and allowlisted user variables") {
   // Set every allowed pass-through variable to a known value.
@@ -143,6 +151,8 @@ TEST_CASE("build_environment contains only the fixed PATH and allowlisted user v
     CHECK(mud::build_environment() == expected);
   }
 }
+
+#endif
 
 TEST_CASE("platform_roots returns the SDK on macOS and the base folders on Linux") {
   test::TempDir temp;
@@ -264,6 +274,8 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
       CHECK(p_roots == std::vector<fs::path>{detected->sysroot});
       const fs::path expected_cxx_root = fs::canonical(detected->cxx).parent_path().parent_path();
       CHECK(c_roots == std::vector<fs::path>{expected_cxx_root});
+    } else if (mud::internal::host_os() == Os::windows) {
+      CHECK(p_roots.empty());
     } else {
       CHECK(p_roots == std::vector<fs::path>{"/usr", "/lib", "/lib32", "/lib64"});
       for (const fs::path& root : c_roots) {
@@ -276,6 +288,8 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     }
   }
 }
+
+#ifndef _WIN32
 
 TEST_CASE("toolchain_file and build_environment isolate a real CMake configure and build") {
   const auto cmake = find_build_tool(mud::names::env_cmake, "cmake");
@@ -549,3 +563,5 @@ TEST_CASE("toolchain_file and build_environment isolate a real CMake configure a
   REQUIRE(ran.has_value());
   CHECK(ran->exit_code == 0);
 }
+
+#endif

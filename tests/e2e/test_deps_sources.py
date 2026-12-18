@@ -3,6 +3,7 @@ lockfile format and incremental rebuilds."""
 
 from pathlib import Path
 
+import mudtest
 from mudtest import MudTestCase, needs_command
 
 
@@ -73,6 +74,7 @@ MID_MAIN = (
 )
 
 
+@mudtest.without_dependencies_on_windows
 class DependencySourcesTest(MudTestCase):
     """Git (tag, rev, branch, no ref), archive URL, and index dependencies."""
 
@@ -263,6 +265,7 @@ class DependencySourcesTest(MudTestCase):
                 )
 
 
+@mudtest.without_dependencies_on_windows
 class TransitiveAndLockfileTest(MudTestCase):
     """Transitive discovery, exact lockfile contents, no-op rebuilds and selective re-resolution."""
 

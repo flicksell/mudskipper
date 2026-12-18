@@ -26,7 +26,7 @@ class WrappedNoManifest(MudTestCase):
         cache = (proj / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
         self.assertIn(".mud/toolchain/dev.cmake", cache)
         self.assertIn("CMAKE_PROJECT_INCLUDE", cache)
-        self.assertIn(f"CMAKE_HOME_DIRECTORY:INTERNAL={proj}", cache)
+        self.assertIn(f"CMAKE_HOME_DIRECTORY:INTERNAL={proj.as_posix()}", cache)
 
         again = self.mud("build", cwd=proj)
         self.assertOk(again)

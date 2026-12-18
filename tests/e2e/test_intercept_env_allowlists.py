@@ -8,6 +8,7 @@ import threading
 import unittest
 from pathlib import Path
 
+import mudtest
 from mudtest import MudTestCase
 
 BUILD_ENV_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -73,6 +74,7 @@ def _system_python3():
     return candidate if probe.returncode == 0 else None
 
 
+@mudtest.without_dependencies_on_windows
 class InterceptEnvAndAllowlists(MudTestCase):
     def test_pkgconfig_records_dirs_and_sees_only_store(self):
         prov_url, prov_rev = self.lib_repo("ix-pc-provider")

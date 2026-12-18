@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "miniz/miniz.h"
+#include "util/fs.hpp"
 #include "util/process.hpp"
 
 namespace mud {
@@ -54,19 +55,34 @@ Error escape_error(const std::filesystem::path& archive, std::string_view entry_
                                    " would be written outside the destination");
 }
 
+// On Windows the system's own tar, in System32 since Windows 10: a GNU tar from Git or MSYS
+// that comes first on PATH reads an archive name with a drive letter as a remote host.
+std::filesystem::path tar_program() {
+#ifdef _WIN32
+  if (auto root = get_env("SystemRoot"); root && !root->empty()) {
+    const std::filesystem::path system_tar = std::filesystem::path(*root) / "System32" / "tar.exe";
+    std::error_code ignored;
+    if (std::filesystem::is_regular_file(system_tar, ignored)) {
+      return system_tar;
+    }
+  }
+#endif
+  return "tar";
+}
+
 Result<void> extract_tar(const std::filesystem::path& archive,
                          const std::filesystem::path& dest_dir) {
   std::error_code error;
   // Absolute, because GNU tar reads an archive name containing ':' as a remote host.
   const std::string archive_path = std::filesystem::absolute(archive, error).string();
   if (error) {
-    return std::unexpected(unpack_error(archive, error.message()));
+    return std::unexpected(unpack_error(archive, os_message(error)));
   }
 
   // tar itself refuses most escaping entries, but not the same ones on every system, and some
   // it only warns about. Checking the listing first makes every such entry an error.
   Command list;
-  list.program = "tar";
+  list.program = tar_program();
   list.args = {"-tf", archive_path};
   auto listed = capture(list);
   if (!listed) {
@@ -77,15 +93,20 @@ Result<void> extract_tar(const std::filesystem::path& archive,
   }
   std::string_view names = listed->out;
   while (!names.empty()) {
-    const std::string_view name = names.substr(0, names.find('\n'));
+    std::string_view name = names.substr(0, names.find('\n'));
     names.remove_prefix(std::min(name.size() + 1, names.size()));
+#ifdef _WIN32
+    if (name.ends_with('\r')) {
+      name.remove_suffix(1);
+    }
+#endif
     if (escapes(name)) {
       return std::unexpected(escape_error(archive, name));
     }
   }
 
   Command unpack;
-  unpack.program = "tar";
+  unpack.program = list.program;
   // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
   unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
                  "-C", dest_dir.string()};
@@ -154,7 +175,7 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     std::filesystem::create_directories(entry.is_folder ? target : target.parent_path(), error);
     if (error) {
       return std::unexpected(
-          unpack_error(archive, "cannot create " + target.string() + ": " + error.message()));
+          unpack_error(archive, "cannot create " + target.string() + ": " + os_message(error)));
     }
     if (entry.is_folder) {
       continue;
@@ -169,7 +190,7 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
       std::filesystem::permissions(target, static_cast<std::filesystem::perms>(entry.mode), error);
       if (error) {
         return std::unexpected(unpack_error(archive, "cannot set permissions of " +
-                                                         target.string() + ": " + error.message()));
+                                                         target.string() + ": " + os_message(error)));
       }
     }
 #endif
@@ -195,7 +216,7 @@ Result<void> check_links(const fs::path& archive, const fs::path& root) {
   const fs::path base = fs::canonical(root, error);
   if (error) {
     return std::unexpected(unpack_error(archive, "cannot read " + root.string() + ": " +
-                                                     error.message()));
+                                                     os_message(error)));
   }
   for (auto it = fs::recursive_directory_iterator(root, error);
        !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
@@ -227,7 +248,7 @@ Result<void> check_links(const fs::path& archive, const fs::path& root) {
   }
   if (error) {
     return std::unexpected(unpack_error(archive, "cannot read " + root.string() + ": " +
-                                                     error.message()));
+                                                     os_message(error)));
   }
   return {};
 }
@@ -239,10 +260,10 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
   std::error_code error;
   std::error_code ignored;
   if (!fs::exists(fs::symlink_status(dest, ignored))) {
-    fs::rename(staging, dest, error);
+    rename_path(staging, dest, error);
     if (error) {
       return std::unexpected(
-          unpack_error(archive, "cannot create " + dest.string() + ": " + error.message()));
+          unpack_error(archive, "cannot create " + dest.string() + ": " + os_message(error)));
     }
     return {};
   }
@@ -257,12 +278,12 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
   }
   if (error) {
     return std::unexpected(
-        unpack_error(archive, "cannot read " + staging.string() + ": " + error.message()));
+        unpack_error(archive, "cannot read " + staging.string() + ": " + os_message(error)));
   }
   for (auto name = names.begin(); name != names.end(); ++name) {
-    fs::rename(staging / *name, dest / *name, error);
+    rename_path(staging / *name, dest / *name, error);
     if (error) {
-      const std::string reason = error.message();
+      const std::string reason = os_message(error);
       for (auto moved = names.begin(); moved != name; ++moved) {
         fs::remove_all(dest / *moved, ignored);
       }
@@ -281,7 +302,7 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
     std::filesystem::create_directories(dest.parent_path(), error);
     if (error) {
       return fail("cannot download " + url + ": cannot create " + dest.parent_path().string() +
-                  ": " + error.message());
+                  ": " + os_message(error));
     }
   }
   std::filesystem::path temporary = dest;
@@ -301,11 +322,11 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   } else if (fetched->exit_code != 0) {
     reason = first_line(fetched->err, fetched->exit_code);
   } else {
-    std::filesystem::rename(temporary, dest, error);
+    rename_path(temporary, dest, error);
     if (!error) {
       return {};
     }
-    reason = "cannot write " + dest.string() + ": " + error.message();
+    reason = "cannot write " + dest.string() + ": " + os_message(error);
   }
   std::filesystem::remove(temporary, error);
   return fail("cannot download " + url + ": " + reason, help);
@@ -335,7 +356,7 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
     if (error) {
       return std::unexpected(unpack_error(archive, "cannot create " +
                                                        dest.parent_path().string() + ": " +
-                                                       error.message()));
+                                                       os_message(error)));
     }
   }
   fs::path staging;
@@ -346,7 +367,7 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
   } while (!fs::create_directory(staging, error) && !error);
   if (error) {
     return std::unexpected(
-        unpack_error(archive, "cannot create " + staging.string() + ": " + error.message()));
+        unpack_error(archive, "cannot create " + staging.string() + ": " + os_message(error)));
   }
 
   auto result = is_zip ? extract_zip(archive, staging) : extract_tar(archive, staging);

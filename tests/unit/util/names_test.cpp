@@ -1,5 +1,7 @@
 #include "doctest/doctest.h"
 
+#include <ostream>
+
 #include "util/names.hpp"
 
 // The spellings the milestone 1 contracts use: cli.md (environment), generated-cmake.md,

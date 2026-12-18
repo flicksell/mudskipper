@@ -418,16 +418,16 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
   std::error_code error;
   if (!fs::exists(prefix, error) || error) {
     return fail("cannot inspect " + prefix.string() + ": " +
-                (error ? error.message() : "folder does not exist"));
+                (error ? os_message(error) : "folder does not exist"));
   }
   if (!fs::is_directory(prefix, error) || error) {
     return fail("cannot inspect " + prefix.string() + ": " +
-                (error ? error.message() : "it is not a folder"));
+                (error ? os_message(error) : "it is not a folder"));
   }
 
   const fs::path abs_prefix = fs::absolute(prefix, error);
   if (error) {
-    return fail("cannot inspect " + prefix.string() + ": " + error.message());
+    return fail("cannot inspect " + prefix.string() + ": " + os_message(error));
   }
   const fs::path root = normalize_path(abs_prefix);
   std::vector<DiscoveredConfig> found;
@@ -451,7 +451,7 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
     }
   }
   if (error) {
-    return fail("cannot inspect " + root.string() + ": " + error.message());
+    return fail("cannot inspect " + root.string() + ": " + os_message(error));
   }
 
   std::sort(found.begin(), found.end(), [](const DiscoveredConfig& a, const DiscoveredConfig& b) {
@@ -1418,11 +1418,11 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   std::error_code error;
   fs::remove_all(request.work_dir, error);
   if (error) {
-    return fail("cannot empty probe folder " + request.work_dir.string() + ": " + error.message());
+    return fail("cannot empty probe folder " + request.work_dir.string() + ": " + os_message(error));
   }
   fs::create_directories(request.work_dir, error);
   if (error) {
-    return fail("cannot create probe folder " + request.work_dir.string() + ": " + error.message());
+    return fail("cannot create probe folder " + request.work_dir.string() + ": " + os_message(error));
   }
 
   // Step 1: discover installed config and .cps files under the prefix.
@@ -1431,7 +1431,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   }
   const fs::path abs_prefix = normalize_path(fs::absolute(request.entry.prefix, error));
   if (error) {
-    return fail("cannot inspect " + request.entry.prefix.string() + ": " + error.message());
+    return fail("cannot inspect " + request.entry.prefix.string() + ": " + os_message(error));
   }
   Discovery discovery;
   auto configs = find_config_packages(abs_prefix, discovery.skipped);
