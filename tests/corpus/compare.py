@@ -18,7 +18,7 @@ class CompareError(Exception):
     """Input or format error while loading results."""
 
 
-def load_results(path: Path) -> dict[str, Any]:
+def load_results_file(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -29,6 +29,48 @@ def load_results(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(data.get("libraries"), list):
         raise CompareError(f"{path} does not contain a top-level 'libraries' list")
     return data
+
+
+def load_results(path: Path) -> dict[str, Any]:
+    if not path.is_dir():
+        return load_results_file(path)
+
+    files = sorted(path.rglob("results.json"))
+    if not files:
+        raise CompareError(f"no results.json files found under {path}")
+
+    libraries: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    mode: str | None = None
+
+    for file_path in files:
+        data = load_results_file(file_path)
+        file_mode = data.get("mode")
+        if isinstance(file_mode, str):
+            if mode is None:
+                mode = file_mode
+            elif mode != file_mode:
+                raise CompareError(
+                    f"conflicting modes under {path}: {mode!r} vs {file_mode!r}"
+                )
+        for item in data["libraries"]:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                raise CompareError(f"invalid library record in {file_path}")
+            name = item["name"]
+            if name in seen_names:
+                raise CompareError(f"duplicate library {name!r} under {path}")
+            seen_names.add(name)
+            libraries.append(item)
+
+    libraries.sort(key=lambda rec: (int(rec.get("rank", 0)), str(rec.get("name", ""))))
+    merged: dict[str, Any] = {
+        "total": len(libraries),
+        "worked": sum(1 for rec in libraries if record_works(rec)),
+        "libraries": libraries,
+    }
+    if mode is not None:
+        merged["mode"] = mode
+    return merged
 
 
 def index_by_name(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -225,8 +267,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Compare two corpus results.json files and emit a Markdown report."
     )
-    parser.add_argument("left", type=Path, help="First results.json (e.g. minimal).")
-    parser.add_argument("right", type=Path, help="Second results.json (e.g. loaded).")
+    parser.add_argument(
+        "left",
+        type=Path,
+        help="First results.json file or directory of shard results (e.g. minimal).",
+    )
+    parser.add_argument(
+        "right",
+        type=Path,
+        help="Second results.json file or directory of shard results (e.g. loaded).",
+    )
     parser.add_argument(
         "--left-label",
         default="minimal",

@@ -18,16 +18,67 @@ permissions:
   contents: read
 
 jobs:
-  corpus:
-    name: Ubuntu 24.04 (${{ matrix.profile }})
+  plan:
+    name: Plan shards
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: plan
+        name: Compute corpus shards
+        shell: bash
+        env:
+          INPUT_ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path("tests/corpus").resolve()))
+          import run as corpus_run
+
+          max_shards = 6
+          only_raw = os.environ.get("INPUT_ONLY", "").strip()
+          all_libs = corpus_run.load_corpus(corpus_run.DEFAULT_CORPUS)
+          selected = corpus_run.select_libraries(
+              all_libs,
+              top=50,
+              only_raw=[only_raw] if only_raw else [],
+          )
+          shard_count = min(max_shards, max(1, len(selected)))
+          shards = list(range(1, shard_count + 1))
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"shards={json.dumps(shards)}\n")
+              fh.write(f"shard_count={shard_count}\n")
+          print(f"Selected {len(selected)} libraries across {shard_count} shards")
+          PY
+
+  corpus:
+    name: Ubuntu 24.04 (${{ matrix.target.profile }}, ${{ matrix.shard }}/${{ needs.plan.outputs.shard_count }})
+    needs: plan
+    runs-on: ${{ matrix.target.os }}
     container:
       image: ubuntu:24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        profile: [minimal, loaded]
+        target:
+          - profile: minimal
+            os: ubuntu-24.04
+          - profile: loaded
+            os: ubuntu-24.04
+          - profile: minimal-arm
+            os: ubuntu-24.04-arm
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
       DEBIAN_FRONTEND: noninteractive
 
@@ -72,7 +123,7 @@ jobs:
             xz-utils
 
       - name: Install corpus library development packages
-        if: matrix.profile == 'loaded'
+        if: matrix.target.profile == 'loaded'
         shell: bash
         run: |
           set -euo pipefail
@@ -135,7 +186,9 @@ jobs:
           MUD_REGISTRY: ${{ github.workspace }}/registry
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_BARE: ${{ inputs.bare }}
-          PROFILE: ${{ matrix.profile }}
+          PROFILE: ${{ matrix.target.profile }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ needs.plan.outputs.shard_count }}
         run: |
           set -euo pipefail
           rm -rf corpus-out
@@ -144,7 +197,7 @@ jobs:
           tmp_parent="$(mktemp -d)"
           trap 'rm -rf "${tmp_parent}"' EXIT
 
-          args=(--mud build/mud --out corpus-out --keep-tmp)
+          args=(--mud build/mud --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
           only_trimmed="${INPUT_ONLY#"${INPUT_ONLY%%[![:space:]]*}"}"
           only_trimmed="${only_trimmed%"${only_trimmed##*[![:space:]]}"}"
           if [[ -n "${only_trimmed}" ]]; then
@@ -194,45 +247,86 @@ jobs:
 
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
             {
-              echo "## Corpus results (${PROFILE})"
+              echo "## Corpus results (${PROFILE}, shard ${SHARD}/${SHARD_COUNT})"
               echo ""
               cat corpus-out/results.md
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      - name: Upload corpus results
+      - name: Upload corpus shard results
         uses: actions/upload-artifact@v4
         with:
-          name: corpus-${{ matrix.profile }}
+          name: corpus-${{ matrix.target.profile }}-shard-${{ matrix.shard }}
           path: corpus-out
           if-no-files-found: error
 
   compare:
     name: Compare minimal vs loaded
-    needs: corpus
+    needs: [plan, corpus]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download minimal results
+      - name: Download minimal shards
         uses: actions/download-artifact@v4
+        with:
+          pattern: corpus-minimal-shard-*
+          path: artifacts/minimal-shards
+
+      - name: Download loaded shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: corpus-loaded-shard-*
+          path: artifacts/loaded-shards
+
+      - name: Download minimal-arm shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: corpus-minimal-arm-shard-*
+          path: artifacts/minimal-arm-shards
+
+      - name: Merge shard results
+        shell: bash
+        run: |
+          set -euo pipefail
+          for profile in minimal loaded minimal-arm; do
+            echo "## Corpus results (${profile})" | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "" | tee -a "${GITHUB_STEP_SUMMARY}"
+            python3 tests/corpus/run.py \
+              --merge "artifacts/${profile}-shards" \
+              --out "merged/${profile}" \
+              | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "" | tee -a "${GITHUB_STEP_SUMMARY}"
+          done
+
+      - name: Upload merged minimal results
+        uses: actions/upload-artifact@v4
         with:
           name: corpus-minimal
-          path: artifacts/minimal
+          path: merged/minimal
+          if-no-files-found: error
 
-      - name: Download loaded results
-        uses: actions/download-artifact@v4
+      - name: Upload merged loaded results
+        uses: actions/upload-artifact@v4
         with:
           name: corpus-loaded
-          path: artifacts/loaded
+          path: merged/loaded
+          if-no-files-found: error
+
+      - name: Upload merged minimal-arm results
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-minimal-arm
+          path: merged/minimal-arm
+          if-no-files-found: error
 
       - name: Compare minimal and loaded results
         shell: bash
         run: |
           set -euo pipefail
           python3 tests/corpus/compare.py \
-            artifacts/minimal/results.json \
-            artifacts/loaded/results.json \
+            merged/minimal/results.json \
+            merged/loaded/results.json \
             | tee -a "${GITHUB_STEP_SUMMARY}"
