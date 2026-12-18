@@ -185,7 +185,7 @@ The golden tests, not this example, are the byte-exact reference. If the two dis
 
 ## Regeneration
 
-`driver` computes a hash of: the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, whether the script file exists, the profile name, the `mud` version, and the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`). It is stored in `.mud/state.json`, together with the store prefixes the build used.
+`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, and the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`). It is stored in `.mud/state.json`, together with the store prefixes the build used.
 
 - Hash unchanged, the build directory exists, and every one of those store prefixes still exists: skip dependencies and generation and go straight to the build.
 - Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.

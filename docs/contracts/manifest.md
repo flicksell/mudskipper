@@ -7,11 +7,12 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 ## Parsing rules
 
 - Unknown tables and unknown keys are errors. The message names the key and, when one is close, suggests the intended spelling.
-- A wrong type is an error that names the key, the expected type and the line. Types are called `string`, `integer`, `boolean`, `array` and `table`.
+- A wrong type is an error that names the key, the expected type and the line. Types are named as in "must be a string, found an integer": a string, an integer, a boolean, a float, a date or time, an array of strings, an array of tables, a table.
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths). A `\` in a path is an error on every platform.
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
 - The sequence `$<` is an error in any define, in any path written in the manifest, in any dependency's `targets`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
+- Option names, in `[cmake].options` and in a dependency's `options`, must match `[A-Za-z_][A-Za-z0-9_.-]*`.
 - Manifest errors exit with code 2.
 
 ## Schema
@@ -121,7 +122,7 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 | `include/` holds at least one file | The library's public include directory |
 | `tests/<name>.<ext>` | A test named `<name>` |
 
-- **The library's default sources** are every source file under `src/` except `src/main.<ext>`, everything under `src/bin/`, and any file that a `[[bin]]` or `[[test]]` table names as its `main` or matches with its `sources`. Those exclusions apply whether or not discovery of executables is switched off.
+- **The library's default sources** are every source file under `src/` except `src/main.<ext>`, everything under `src/bin/`, and any file that a `[[bin]]` or `[[test]]` table names as its `main` or matches with its `sources`. Those exclusions apply whether or not discovery of executables is switched off. A file that a `[[bin]]` or `[[test]]` table claims is also left out of an explicit `[lib].sources`, so that a glob such as `src/**/*.cpp` cannot put a `main` into the library.
 - **The library exists** when `[lib]` is present, or there is at least one library source, or `include/` holds at least one file. With no sources it is header-only. An empty `include/` folder counts as absent: git does not store empty folders, and a project must build the same from a fresh clone.
 - `type = "header-only"` with sources, and `type = "static"` or `"shared"` with none, are errors.
 - A header-only library with no executables and no tests is a valid package: building it succeeds and compiles nothing.

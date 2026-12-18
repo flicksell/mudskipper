@@ -31,7 +31,7 @@ Status: Frozen for M1.
 | `--git <url>` | `add` | A git source. With at most one of `--tag <tag>`, `--branch <branch>`, `--rev <commit>`. |
 | `--url <url>` | `add` | An archive source. With `--sha256 <hash>`, or without it to have `mud` download the archive once and record its hash. |
 
-- `-C`, `-v` and `-q` are accepted before or after the command name. Other flags come after it.
+- `-C`, `-v`, `-q`, `--help` and `--version` are accepted before or after the command name. Other flags come after it. `mud <command> --help` shows that command's usage.
 - Long flags accept `--flag value` and `--flag=value`. `-j` accepts `-j 4` and `-j4`.
 - `-q` together with `-v` is a usage error.
 - For `run`, everything after `--` belongs to the program.
@@ -43,6 +43,7 @@ Status: Frozen for M1.
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
+- With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:
 
