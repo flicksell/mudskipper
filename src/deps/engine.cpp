@@ -90,13 +90,15 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
   std::error_code ignored;
   fs::create_directories(log.parent_path(), ignored);
   std::ofstream(log, std::ios::app) << "$ " << display(command) << '\n';
-  auto captured = capture(command);
+  const bool verbose = verbosity() == Verbosity::verbose;
+  Command step = command;
+  step.tee_to_stderr = verbose; // shown as it arrives
+  auto captured = capture(step);
   if (!captured) {
     return std::unexpected(captured.error());
   }
   std::ofstream(log, std::ios::app) << captured->out << captured->err;
-  if (verbosity() == Verbosity::verbose) {
-    print_output(*captured);
+  if (verbose) {
     return Captured{captured->exit_code, {}, {}}; // shown already
   }
   return captured;
