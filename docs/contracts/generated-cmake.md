@@ -1,22 +1,25 @@
 # Generated CMake
 
-Status: frozen for M0 (native mode). Wrapped mode is specified at the start of M2.
+Status: Frozen for M1 (native mode). Wrapped mode is specified at the start of M2.
 
-`gen` turns a `Package` into the text of these files. It is a pure function: same input, same bytes. It reads no files and runs no processes.
+`gen` turns a `Package`, and a description of what its dependencies export, into the text of these files. It is a pure function: same input, same bytes. It reads no files and runs no processes.
 
 ## Files in the project
 
 ```
 .mud/
   gen/CMakeLists.txt        the root CMake file, generated
-  gen/mud-deps.cmake         dependency prefixes and find_package calls (M1)
+  gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
+  hook/<profile>/           what the dependency hook reads and writes (see interception.md)
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
   state.json                input hash, used to skip regeneration
+  lock                      the project lock (see store.md)
 compile_commands.json       copied from the profile that was built last
+mud.lock                    written when the project has dependencies (see lockfile.md)
 ```
 
-Nothing else is written outside `.mud/`.
+Nothing else is written in the project, apart from the edits `mud add` and `mud remove` make to `mud.toml`.
 
 ## Rules for the generated text
 
@@ -38,11 +41,54 @@ In this order:
 2. `project(<pkg> VERSION <version without prerelease> LANGUAGES ...)`.
 3. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION` (the full version, prerelease included). Then settings: `CMAKE_CXX_STANDARD` from `package.cpp`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`, `CMAKE_CXX_SCAN_FOR_MODULES OFF`; the first three for C when `package.c` is set. Module scanning is off because it needs `clang-scan-deps`, which a plain Clang install lacks; it comes back when modules are supported.
 4. Output directories: executables in `${CMAKE_BINARY_DIR}/bin`, libraries in `${CMAKE_BINARY_DIR}/lib`.
-5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies (M1).
-6. The library, executables and tests, per the target model in [manifest.md](manifest.md).
+5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table.
+6. The library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`.
 7. `enable_testing()` and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test, when there are tests.
 8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`.
 9. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
+
+A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
+
+## `mud-deps.cmake`
+
+How dependencies reach the project. Two things have to arrive: where each package is installed, and which targets to link.
+
+**Where.** Store prefixes are absolute, differ per machine and differ between `dev` and `release`, so they are **not** in any generated file. The project is configured with the dependency hook ([interception.md](interception.md)); `driver` tells the hook, through `.mud/hook/<profile>/`, about every package of the dependency graph. `mud-deps.cmake` only names packages, and the hook answers each `find_package` from the store. The prefixes are also on the configure command line as `CMAKE_PREFIX_PATH` ([toolchain.md](toolchain.md)).
+
+**Which targets.** `gen` receives, besides the `Package`:
+
+| Field | Contents |
+|---|---|
+| `finds` | The CMake packages to look up, in order: for each, its name and whether it is looked up in Module mode |
+| `targets` | The targets every target of the project links |
+| `dev_targets` | The targets only tests link, in addition |
+
+`driver` fills these from the dependency graph:
+
+- A package's **link targets** are its `targets` setting, else its default targets ([interception.md](interception.md), "Default targets").
+- `targets` is the link targets of every package in the **closure** of `[dependencies]`: the dependencies themselves and everything they were built against, all the way down. An installed static library does not reliably carry its own dependencies, so naming only what the manifest names fails at generate or link time (`SDL3_image` alone: "target not found", then undefined SDL symbols).
+- `dev_targets` is the same for the closure of `[dev-dependencies]`, without what is already in `targets`.
+- Both lists are in **link order**: a package comes before the packages it was built against; packages with no such relation are in name order. A static link needs that order where the exported targets do not state it.
+- `finds` has one entry for every CMake package that owns a target in either list, **dependencies first**, in Config or Module mode as the entry's metadata says ([store.md](store.md)).
+
+The file:
+
+```cmake
+# Generated by mud. Do not edit: changes are overwritten. Edit mud.toml or build.cmake.
+find_package("ZLIB" MODULE REQUIRED)
+find_package("PNG" CONFIG REQUIRED)
+find_package("fmt" CONFIG REQUIRED)
+find_package("Catch2" CONFIG REQUIRED)
+set(MUD_DEP_TARGETS "PNG::PNG" "fmt::fmt" "ZLIB::ZLIB")
+set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
+```
+
+- Package and target names come from files a library installed, so they are quoted and escaped like any free-form value (rules 5 and 7).
+- An empty list is written as `""`.
+- Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`.
+- A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library.
+
+*To be re-proven on Linux in milestone 1:* link order. The spike linked through the macOS linker, which does not care.
 
 ## Variables available to `build.cmake`
 
@@ -55,6 +101,8 @@ In this order:
 | `MUD_BINS` | List of executable targets |
 | `MUD_TESTS` | List of test targets |
 | `MUD_TARGETS` | All of the above in one list |
+| `MUD_DEP_TARGETS` | The dependency targets every target links. Defined only with dependencies |
+| `MUD_DEV_DEP_TARGETS` | The dependency targets only tests link. Defined only with dependencies |
 
 ## `[build]` settings
 
@@ -137,10 +185,12 @@ The golden tests, not this example, are the byte-exact reference. If the two dis
 
 ## Regeneration
 
-`driver` computes a hash of: the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, whether the script file exists, the profile name, and the `mud` version. It is stored in `.mud/state.json`.
+`driver` computes a hash of: the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, whether the script file exists, the profile name, the `mud` version, and the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`). It is stored in `.mud/state.json`, together with the store prefixes the build used.
 
-- Hash unchanged and the build directory exists: skip generation and go straight to the build.
-- Otherwise regenerate, but write each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.
+- Hash unchanged, the build directory exists, and every one of those store prefixes still exists: skip dependencies and generation and go straight to the build.
+- Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.
+
+The whole of this runs under the project lock.
 
 Because `mud` discovers source files itself, adding or removing a source file changes the hash and needs no manual step from the user.
 

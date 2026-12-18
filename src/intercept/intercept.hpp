@@ -1,0 +1,115 @@
+// The dependency hook: the CMake file that answers every find_package and
+// FetchContent_MakeAvailable of a configure, what it is told beforehand, and what it reports
+// afterwards. Rules: docs/contracts/interception.md.
+//
+// The hook itself is `src/intercept/mud-hook.cmake`, embedded in the binary. The files it
+// reads and writes are private to this module; other modules use the types below.
+#pragma once
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "toolchain/toolchain.hpp"
+#include "util/result.hpp"
+
+namespace mud {
+
+// One CMake package name a store entry answers to.
+struct KnownName {
+  std::string find;                 // as the entry's own files spell it: "PNG", "fmt"
+  std::filesystem::path config_dir; // absolute folder of its config file; empty when none is usable
+  bool module_only = false;         // never answer this name from a config file
+};
+
+// One store entry the hook may answer from.
+struct KnownPackage {
+  std::string name;                 // the mud package name
+  std::filesystem::path prefix;     // the entry's install prefix
+  std::filesystem::path source_dir; // mud's checkout of its source
+  std::vector<KnownName> names;
+  // CMake package names of everything the entry was built against, transitively,
+  // dependencies first. The hook loads these before it answers for the entry.
+  std::vector<std::string> built_against;
+  std::vector<std::string> urls; // normalised URLs that mean this package (index.md)
+  std::map<std::string, std::string> aliases;        // alias -> exported target
+  std::map<std::string, std::string> find_variables; // set before the entry is looked up
+};
+
+// Everything the hook is told for one configure.
+struct HookState {
+  std::vector<KnownPackage> known;          // dependencies before dependents
+  std::vector<std::string> system_allowlist; // CMake package names passed to the machine
+  std::vector<std::string> tool_allowlist;   // the same, for build tools
+};
+
+// Platform packages that are never built by mud, for `os`.
+std::vector<std::string> system_allowlist(Os os);
+// Build tools that are looked up on the machine. The Python names are included only when an
+// interpreter was chosen for the configure, because FindPython does not obey the search
+// restrictions.
+std::vector<std::string> tool_allowlist(bool python_chosen);
+
+// One lookup the hook saw.
+struct Request {
+  enum class Kind { find_package, fetch_content };
+  enum class Answer {
+    store,          // answered from a store entry
+    store_rejected, // a store entry has that name, but the lookup did not accept it
+    system,         // on the system allowlist: passed to CMake's own search
+    tool,           // on the tool allowlist: the same
+    not_found,      // refused
+  };
+
+  Kind kind = Kind::find_package;
+  std::string name;     // as the library wrote it
+  bool required = false; // REQUIRED, or any FetchContent request
+  bool quiet = false;
+  std::string mode;     // "default" | "config" | "module"; empty for FetchContent
+  std::string version;  // the version asked for, or empty
+  std::string url;      // FetchContent: the declared repository or archive URL, or empty
+  Answer answer = Answer::not_found;
+  bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
+  std::vector<std::string> targets; // imported targets this lookup created, nested lookups excluded
+  std::string from;     // the file that asked
+};
+
+// Writes the embedded hook to `<home>/hook/mud-hook-<id>.cmake`, where <id> is the first 16
+// characters of the SHA-256 of its bytes, unless it is already there. Returns the path.
+Result<std::filesystem::path> install_hook(const std::filesystem::path& home);
+
+// Writes what the hook reads into `hook_dir`, created if missing, and removes a request log
+// left there by an earlier configure.
+Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookState& state);
+
+// Every lookup of the last configure that used `hook_dir`, in the order they were made. The
+// hook rewrites its log after each lookup, so this is complete even when the configure
+// stopped with an error. A missing log is an empty list: the configure failed before the hook
+// was read. A log that does not parse is an error, never an empty list.
+Result<std::vector<Request>> read_requests(const std::filesystem::path& hook_dir);
+
+// The arguments that put the hook into a configure:
+//   -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook_file>
+//   -DMUD_HOOK_DIR=<hook_dir>
+//   -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...      (left out when there are no prefixes)
+// `prefixes` are the install prefixes of `state.known`, in the same order.
+std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
+                                        const std::filesystem::path& hook_dir,
+                                        const std::vector<std::filesystem::path>& prefixes);
+
+// PKG_CONFIG_LIBDIR for a configure that sees `pkgconfig_dirs` (absolute folders of the
+// visible entries that hold .pc files). With none it names an empty folder under `home`,
+// created here, so that pkg-config finds nothing on the machine.
+Result<std::map<std::string, std::string>>
+hook_environment(const std::filesystem::path& home,
+                 const std::vector<std::filesystem::path>& pkgconfig_dirs);
+
+// The options every dependency configure gets before its own (interception.md, "Configure
+// command for a dependency"), as `-D` key and value. `python` is the chosen interpreter, or
+// empty.
+std::map<std::string, std::string> dependency_default_options(const std::filesystem::path& python);
+
+// Environment variables that keep a dependency's configure and build off the network.
+std::map<std::string, std::string> offline_environment();
+
+} // namespace mud

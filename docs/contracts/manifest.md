@@ -1,6 +1,6 @@
 # Manifest: `mud.toml`
 
-Status: frozen for M0. Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
+Status: Frozen for M1. Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
 
 The manifest lives at the project root. `mud` finds it by walking up from the current directory.
 
@@ -9,9 +9,9 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - Unknown tables and unknown keys are errors. The message names the key and, when one is close, suggests the intended spelling.
 - A wrong type is an error that names the key, the expected type and the line. Types are called `string`, `integer`, `boolean`, `array` and `table`.
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
-- All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths), except `path` dependencies. A `\` in a path is an error on every platform.
+- All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths). A `\` in a path is an error on every platform.
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
-- The sequence `$<` is an error in any define, in any path written in the manifest, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
+- The sequence `$<` is an error in any define, in any path written in the manifest, in any dependency's `targets`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
 - Manifest errors exit with code 2.
 
 ## Schema
@@ -47,8 +47,8 @@ sources = ["tools/*.cpp"]       # optional. Extra sources for this executable on
 name = "parse"
 main = "tests/parse.cpp"
 
-[dependencies]                  # parsed and validated now; building with any is an error until M1
-[dev-dependencies]              # the same. Linked into tests only
+[dependencies]                  # optional. See "Dependencies"
+[dev-dependencies]              # optional. The same form. Linked into tests only
 
 [cmake]
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
@@ -58,29 +58,54 @@ root = "CMakeLists.txt"         # reserved (M2): wrapped mode
 
 `[profile.*]` and `[overrides]` are *reserved*.
 
-### Dependencies (M1)
+### Dependencies
 
-Each entry is `name = <spec>`. The name matches `^[a-z0-9][a-z0-9_.+-]*$`.
+Each entry of `[dependencies]` and `[dev-dependencies]` is `name = <spec>`. The name matches `^[a-z0-9][a-z0-9_.+-]*$`. It is the package's name everywhere: in the lockfile, in the store, in messages.
 
 ```toml
-fmt    = { git = "https://github.com/fmtlib/fmt", tag = "11.2.0" }
-mylib  = { git = "https://example.com/mylib.git", rev = "4f1c2ab..." }
+[dependencies]
+fmt    = "12"                                                  # from the index, version 12 or higher
+zlib   = "*"                                                   # from the index, any version
+curl   = { version = "8.20", options = { CURL_ENABLE_SSL = true } }   # from the index, with settings
+mylib  = { git = "https://example.com/mylib.git", tag = "v1.2" }
 other  = { git = "https://example.com/other.git", branch = "main" }
-zlib   = { url = "https://zlib.net/zlib-1.3.1.tar.gz", sha256 = "..." }
-local  = { path = "../local" }
-sdl3   = "3.2"                  # reserved (M3): a registry dependency
+exact  = { git = "https://example.com/exact.git", rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90" }
+arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecimal characters>" }
 ```
 
-- A `git` source takes at most one of `tag`, `rev`, `branch`. With none, it means the default branch.
-- A `url` source requires `sha256`.
-- Keys valid with any source:
+**Where it comes from.** One of:
 
-| Key | Meaning |
+| Form | Meaning |
 |---|---|
-| `options = { KEY = value }` | CMake cache variables passed to that dependency's configure. Values are strings, booleans or integers. |
-| `targets = ["fmt::fmt"]` | Which of its exported targets to link. Default: the rule in [interception.md](interception.md). |
-| `cpp = 17` | Build this dependency with a different standard from the project's. |
-| `features`, `default-features` | *Reserved* (M3). |
+| A string, or a table with neither `git` nor `url` | The package of that name in the built-in index ([index.md](index.md)). The string, or the table's optional `version`, is the lowest version accepted: one to four numbers separated by dots, or `"*"` for any. Milestone 1's index has one version of each library; ranges and a choice of versions are milestone 3 |
+| `git` | A git repository. At most one of `tag`, `rev`, `branch`; with none, the default branch. `rev` is the full 40-character commit |
+| `url` | An archive (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). `sha256` is required |
+
+- `git` and `url` together, `version` together with either, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
+- `path` is *reserved*: a dependency on a folder is not in milestone 1.
+- A dependency must have a CMake build with install rules. A library that is itself a `mud` project cannot be a dependency until `mud` generates install rules (M4).
+- A name the index does not have, written without a source, is an error (exit 2) found when the project is built. Its help shows the `git` form.
+
+**Settings.** Valid with any form. Each is optional. An index entry has the same keys with the same meaning, and the manifest's are laid over the index's ([index.md](index.md), "How a manifest entry and an index entry combine").
+
+| Key | Type | Meaning |
+|---|---|---|
+| `options` | table: string, boolean or integer values | CMake cache variables for the dependency's configure. A boolean is passed as `ON` or `OFF` |
+| `targets` | array of strings | Which of its exported targets to link. Default: the rule in [interception.md](interception.md), "Default targets" |
+| `cpp` | integer | Build this dependency with another C++ standard than the project's |
+| `subdir` | string | The folder that holds its `CMakeLists.txt`, relative to the source root. A relative path with `/` and no `..` |
+| `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]` |
+| `module-only` | array of strings | Those of its names that are answered by CMake's own Find module, never by its config file. Each must be the dependency's name or in `find` |
+| `aliases` | table: string values | Further target names for libraries that take it through `FetchContent`: alias → exported target |
+| `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
+| `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
+| `features`, `default-features` | | *Reserved* (M3) |
+
+- An option that `mud` sets itself ([interception.md](interception.md), "Configure command for a dependency") is an error.
+- Two dependencies that claim the same CMake package name (own name or `find`, compared without regard to case) is an error.
+- A dependency whose URL belongs to an index package of another name is an error (exit 2) found when the project is built ([index.md](index.md), "Name map").
+
+What these do during a build is specified in [interception.md](interception.md). Most dependencies need none of them.
 
 ## Layout conventions
 
@@ -126,6 +151,7 @@ The prefixes mean an executable, a test and the library can share a name without
 - The library links every entry in `[dependencies]` publicly (interface-only when header-only).
 - Every executable links the library, if there is one, and every entry in `[dependencies]`.
 - Every test links the library, every entry in `[dependencies]` and every entry in `[dev-dependencies]`.
+- "Links an entry" means: links that dependency's targets, and the default targets of everything it was built against ([generated-cmake.md](generated-cmake.md), "`mud-deps.cmake`").
 - When the library is static, the package's own executables and tests link it whole (`$<LINK_LIBRARY:WHOLE_ARCHIVE,...>`), so that self-registering objects are not dropped. Other packages link it normally.
 
 ### Include directories

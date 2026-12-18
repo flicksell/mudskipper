@@ -1,0 +1,90 @@
+// The words every dependency module shares: a source pinned to exact content, and the
+// settings that say how one library is built and used. The manifest and the index both
+// describe a dependency with these. Rules: docs/contracts/manifest.md ("Dependencies"),
+// index.md and lockfile.md ("Source strings").
+#pragma once
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "util/result.hpp"
+
+namespace mud {
+
+// A source resolved to exact content: a git commit, or an archive with a known hash.
+struct Pin {
+  enum class Kind { git, url };
+  Kind kind = Kind::git;
+  std::string url; // as written in the manifest or the index
+
+  // git only. What was asked for, kept so that a changed manifest entry can be told from an
+  // unchanged one. `ref_kind` is "tag", "branch", "rev", or empty for the default branch;
+  // `ref` is empty exactly when `ref_kind` is.
+  std::string ref_kind;
+  std::string ref;
+  std::string commit; // git only: the full 40-character SHA, lower case
+
+  std::string sha256; // url only: of the archive, lower-case hexadecimal
+
+  bool operator==(const Pin&) const = default;
+};
+
+// The lockfile form: "git+<url>?tag=<tag>#<commit>", "git+<url>#<commit>",
+// "url+<url>#sha256=<hash>".
+std::string to_source_string(const Pin& pin);
+// Errors carry exit_usage: a source string is only ever read from a lockfile.
+Result<Pin> parse_source_string(std::string_view text);
+
+// What the content is, without what was asked for: "git+<url>#<commit>" or
+// "url+<url>#sha256=<hash>". Two pins with the same identity are the same source.
+std::string source_identity(const Pin& pin);
+
+// The first 16 hexadecimal characters of the SHA-256 of source_identity(pin). Names the
+// source's folder in the store.
+std::string source_id(const Pin& pin);
+
+// How one library is built and used. Every field has the same meaning in a manifest entry and
+// in an index file; a field left empty means "not set".
+struct Settings {
+  // CMake cache variables for the library's configure, as the text after `-D<KEY>=`.
+  // A TOML boolean is "ON" or "OFF", an integer its decimal digits.
+  std::map<std::string, std::string> options;
+  // Exported targets to link. Empty = the default-target rule.
+  std::vector<std::string> targets;
+  // The folder that holds CMakeLists.txt, relative to the source root, with '/'.
+  std::string subdir;
+  // CMake package names that mean this library, besides its own name.
+  std::vector<std::string> find;
+  // Those of its names that are answered in Module mode only. Each is also a name of the
+  // library: its own, or one in `find`.
+  std::vector<std::string> module_only;
+  // Further target names for projects that take the library through FetchContent:
+  // alias -> exported target.
+  std::map<std::string, std::string> aliases;
+  // Variables set before the library's package is looked up, as CMake text.
+  std::map<std::string, std::string> find_variables;
+  // FetchContent names the library builds itself, from these sources: lower-case name -> pin.
+  std::map<std::string, Pin> vendor;
+  // The C++ standard to build it with. Manifest entries only.
+  std::optional<int> cpp;
+
+  bool operator==(const Settings&) const = default;
+};
+
+// `over` laid on top of `base` (a manifest entry on top of an index entry): a table is merged
+// key by key and `over` wins; any other field of `over` that is set replaces the one in `base`.
+Settings merge_settings(const Settings& base, const Settings& over);
+
+// ^[a-z0-9][a-z0-9_.+-]*$ : the name of a dependency, an index package or a lockfile entry.
+bool is_package_name(std::string_view name);
+
+// One to four numbers separated by dots: "3", "1.3.2", "20260817.0".
+bool is_version(std::string_view text);
+// Compares number by number; a missing number counts as 0, so "1.3" equals "1.3.0".
+// Negative, zero or positive, as `a` is lower than, equal to or higher than `b`.
+// Both must satisfy is_version.
+int compare_versions(std::string_view a, std::string_view b);
+
+} // namespace mud

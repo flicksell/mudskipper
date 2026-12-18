@@ -1,0 +1,71 @@
+// The built-in library index and the name map derived from it.
+// Rules: docs/contracts/index.md.
+#pragma once
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "spec/spec.hpp"
+#include "util/result.hpp"
+
+namespace mud {
+
+// One file of the index: one library at one version.
+struct IndexEntry {
+  std::string name;    // equals the file name without ".toml"
+  std::string version; // satisfies is_version
+  Pin source;          // complete: a git entry carries its commit, a url entry its hash
+  std::vector<std::string> repositories; // other URLs that mean this library
+  Settings settings;   // `cpp` is never set
+};
+
+struct Index {
+  std::vector<IndexEntry> entries; // sorted by name
+
+  const IndexEntry* find(std::string_view name) const; // null when absent
+};
+
+// Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
+// and used in error messages.
+Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name);
+
+// Sorts the entries and checks the rules that span files: no two entries with the same name,
+// the same CMake package name (compared without regard to case) or the same normalised URL.
+Result<Index> make_index(std::vector<IndexEntry> entries);
+
+// The index this process uses: the `*.toml` files of the folder MUD_REGISTRY names when that
+// variable is set, otherwise the files embedded under "registry/". An entry that does not
+// parse is an error; nothing is skipped.
+Result<Index> load_index();
+
+// The key under which a repository or archive URL is compared (index.md, "URL
+// normalisation"). Never fails: text that is not a URL comes back lower-cased.
+std::string normalize_url(std::string_view url);
+
+// What the name map needs to know about one dependency of the root manifest.
+struct NameSource {
+  std::string name;
+  std::vector<std::string> find; // the entry's effective `find` list
+  std::vector<std::string> urls; // its source URL, when it has one of its own
+};
+
+// CMake package names and repository URLs -> package names.
+struct NameMap {
+  std::map<std::string, std::string> by_find; // lower-cased CMake package name -> package
+  std::map<std::string, std::string> by_url;  // normalised URL -> package
+
+  // The package a `find_package(<cmake_name>)` means. Case is ignored.
+  std::optional<std::string> package_for_find(std::string_view cmake_name) const;
+  // The package a declared repository or archive URL means. `url` is normalised here.
+  std::optional<std::string> package_for_url(std::string_view url) const;
+};
+
+// The index's names, then the root manifest's on top: where both claim a name or a URL, the
+// manifest's dependency gets it. Two manifest dependencies that claim the same CMake package
+// name, or a manifest dependency whose URL belongs to an index package of another name, is an
+// error with exit_usage.
+Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>& roots);
+
+} // namespace mud
