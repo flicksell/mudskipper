@@ -1,0 +1,199 @@
+"""End-to-end tests for build, clean, --release, source regeneration, defines, warnings, and build.cmake."""
+
+import json
+
+from mudtest import MudTestCase
+
+
+class BuildAndCleanTest(MudTestCase):
+    def test_build_writes_only_mud_dir_and_compile_commands(self):
+        proj = self.project("exe-only")
+        before = self.project_entries(proj, ignore_mud=True)
+
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+
+        after = self.project_entries(proj, ignore_mud=True)
+        self.assertEqual(after - before, {"compile_commands.json"}, msg=f"unexpected entries: {after - before}")
+        self.assertTrue((proj / ".mud").is_dir())
+
+        cc_path = proj / "compile_commands.json"
+        self.assertTrue(cc_path.is_file())
+        entries = json.loads(cc_path.read_text(encoding="utf-8"))
+        self.assertIsInstance(entries, list)
+        self.assertTrue(entries, msg="compile_commands.json should not be empty")
+        self.assertTrue(
+            any("main.cpp" in entry.get("file", "") for entry in entries),
+            msg=f"expected main.cpp in compile_commands.json: {entries!r}",
+        )
+
+    def test_clean_removes_mud_and_compile_commands(self):
+        proj = self.project("exe-only")
+        before = self.project_entries(proj, ignore_mud=False)
+
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertTrue((proj / ".mud").is_dir())
+        self.assertTrue((proj / "compile_commands.json").is_file())
+
+        clean_res = self.mud("clean", cwd=proj)
+        self.assertOk(clean_res)
+        self.assertStatusLine(clean_res, "Removing")
+        self.assertFalse((proj / ".mud").exists())
+        self.assertFalse((proj / "compile_commands.json").exists())
+        self.assertEqual(self.project_entries(proj, ignore_mud=False), before)
+
+        # Building again after clean works.
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertTrue((proj / "compile_commands.json").is_file())
+
+    def test_release_profile_build_run_and_test(self):
+        proj = self.project("run-behavior")
+
+        dev_res = self.mud("run", "--", "--ndebug", cwd=proj)
+        self.assertOk(dev_res)
+        self.assertEqual(dev_res.out, "ndebug=0\n", msg=repr(dev_res))
+
+        rel_build = self.mud("build", "--release", cwd=proj)
+        self.assertOk(rel_build)
+        self.assertTrue((proj / "compile_commands.json").is_file())
+
+        rel_res = self.mud("run", "--release", "--", "--ndebug", cwd=proj)
+        self.assertOk(rel_res)
+        self.assertEqual(rel_res.out, "ndebug=1\n", msg=repr(rel_res))
+
+        app = self.project("app-lib-test")
+        self.assertOk(self.mud("test", "--release", cwd=app))
+
+    def test_new_and_deleted_source_file_picked_up_automatically(self):
+        proj = self.project("app-lib-test")
+
+        first = self.mud("run", cwd=proj)
+        self.assertOk(first)
+        self.assertIn("systems = 1", first.out, msg=repr(first))
+
+        # Add a second self-registering source file under src/ with no manual reconfigure step.
+        extra = proj / "src" / "audio.cpp"
+        extra.write_text(
+            '#include "game/world.hpp"\n'
+            "namespace {\n"
+            "struct AudioRegistrar {\n"
+            '  AudioRegistrar() { game::register_system("audio"); }\n'
+            "} audio_registrar;\n"
+            "} // namespace\n",
+            encoding="utf-8",
+        )
+
+        added = self.mud("run", cwd=proj)
+        self.assertOk(added)
+        self.assertIn("systems = 2", added.out, msg=repr(added))
+
+        # Delete the added source file with no manual step.
+        extra.unlink()
+
+        removed = self.mud("run", cwd=proj)
+        self.assertOk(removed)
+        self.assertIn("systems = 1", removed.out, msg=repr(removed))
+
+    def test_new_and_deleted_test_file_picked_up_automatically(self):
+        proj = self.project("exe-only")
+        self.assertOk(self.mud("test", cwd=proj))
+
+        tests_dir = proj / "tests"
+        tests_dir.mkdir()
+        added_test = tests_dir / "added_fail.cpp"
+        added_test.write_text("int main() { return 1; }\n", encoding="utf-8")
+
+        fail_res = self.mud("test", cwd=proj)
+        self.assertExit(fail_res, 1)
+
+        added_test.unlink()
+        self.assertOk(self.mud("test", cwd=proj))
+
+    def test_build_defines_reach_program_and_tests(self):
+        proj = self.project("build-defines")
+
+        run_res = self.mud("run", cwd=proj)
+        self.assertOk(run_res)
+        self.assertEqual(run_res.out, "feature=1 answer=42\n", msg=repr(run_res))
+
+        self.assertOk(self.mud("test", cwd=proj))
+
+    def test_warnings_as_errors_fails_build(self):
+        proj = self.project("warnings-as-errors")
+
+        fail_res = self.mud("build", cwd=proj)
+        self.assertExit(fail_res, 1)
+
+        # Turning off warnings-as-errors allows the build and run to succeed.
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "warn_err"\nversion = "0.1.0"\ncpp = 20\n\n'
+            "[build]\nwarnings-as-errors = false\n",
+            encoding="utf-8",
+        )
+        run_res = self.mud("run", cwd=proj)
+        self.assertOk(run_res)
+        self.assertEqual(run_res.out, "warn-err-ran\n", msg=repr(run_res))
+
+        # Setting warnings = "none" with warnings-as-errors = true also succeeds.
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "warn_err"\nversion = "0.1.0"\ncpp = 20\n\n'
+            '[build]\nwarnings = "none"\nwarnings-as-errors = true\n',
+            encoding="utf-8",
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+
+    def test_build_cmake_applied_for_dev_and_release(self):
+        proj = self.project("build-cmake")
+
+        dev_res = self.mud("run", cwd=proj)
+        self.assertOk(dev_res)
+        self.assertEqual(
+            dev_res.out,
+            "from_cmake=1 project_dir=1 bins=1 pkg=cmake_hook ver=0.2.0 profile=dev\n",
+            msg=repr(dev_res),
+        )
+
+        rel_res = self.mud("run", "--release", cwd=proj)
+        self.assertOk(rel_res)
+        self.assertEqual(
+            rel_res.out,
+            "from_cmake=1 project_dir=1 bins=1 pkg=cmake_hook ver=0.2.0 profile=release\n",
+            msg=repr(rel_res),
+        )
+
+    def test_cmake_custom_script_and_options(self):
+        proj = self.make_project(
+            "cmake-opts",
+            {
+                "mud.toml": (
+                    '[package]\nname = "cmake_opts"\nversion = "0.1.0"\ncpp = 20\n\n'
+                    '[cmake]\nscript = "custom.cmake"\noptions = { MYAPP_ENABLED = true }\n'
+                ),
+                "custom.cmake": (
+                    "if(MYAPP_ENABLED)\n"
+                    "  foreach(_t IN LISTS MUD_TARGETS)\n"
+                    "    target_compile_definitions(${_t} PRIVATE APP_ENABLED=1)\n"
+                    "  endforeach()\n"
+                    "endif()\n"
+                ),
+                "src/main.cpp": (
+                    "#include <cstdio>\n"
+                    "#ifndef APP_ENABLED\n#define APP_ENABLED 0\n#endif\n"
+                    'int main() { std::printf("enabled=%d\\n", APP_ENABLED); return 0; }\n'
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "enabled=1\n", msg=repr(res))
+
+    def test_build_from_subdirectory_writes_at_project_root(self):
+        proj = self.project("exe-only")
+        subdir = proj / "sub" / "nested"
+        subdir.mkdir(parents=True)
+
+        self.assertOk(self.mud("build", cwd=subdir))
+        self.assertTrue((proj / ".mud").is_dir())
+        self.assertTrue((proj / "compile_commands.json").is_file())
+        self.assertFalse((subdir / ".mud").exists())
+        self.assertFalse((subdir / "compile_commands.json").exists())
