@@ -1,7 +1,9 @@
 """End-to-end interception tests: build environment isolation, decoys, and leak checks."""
 
+import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 from mudtest import FIXTURES, MudTestCase
 
@@ -280,6 +282,41 @@ class InterceptIsolationAndLeaks(MudTestCase):
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "1203", msg=repr(run))
+
+    # Known defect: on macOS CC=clang/CXX=clang++ resolves to /usr/bin, adding /usr to allowed compiler roots.
+    @unittest.expectedFailure
+    def test_leak_check_fires_with_cc_cxx_clang(self):
+        if not (shutil.which("clang") and shutil.which("clang++")):
+            self.skipTest("clang/clang++ not on PATH")
+        external_dir = Path("/usr/local")
+        if not external_dir.is_dir():
+            self.skipTest("/usr/local does not exist")
+
+        leak_url, leak_rev = self.lib_repo("ix-leak-installed")
+        self.registry({})
+        proj = self.make_project(
+            "leak-cc-clang",
+            {
+                "mud.toml": (
+                    '[package]\nname = "leak-cc-clang"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(external_dir)} }} }}\n"
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+
+        env = self.env()
+        env["CC"] = "clang"
+        env["CXX"] = "clang++"
+
+        failed = self.mud("build", cwd=proj, env=env)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-leak-installed`", err, msg=repr(failed))
+        self.assertIn(str(external_dir), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
 
 
 if __name__ == "__main__":
