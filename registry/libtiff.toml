@@ -8,3 +8,9 @@ rev = "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d"
 repositories = ["https://github.com/vadz/libtiff"]
 
 find = ["TIFF"]
+
+[options]
+tiff-contrib = false
+tiff-docs = false
+tiff-tests = false
+tiff-tools = false

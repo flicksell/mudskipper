@@ -5,4 +5,11 @@ git = "https://github.com/curl/curl"
 tag = "curl-8_24_0"
 rev = "e84766b621302deca6061aa5687a24e73bfaabbe"
 
-options = { CURL_ENABLE_SSL = false, CURL_USE_LIBPSL = false }
+[options]
+BUILD_CURL_EXE = false
+BUILD_EXAMPLES = false
+BUILD_LIBCURL_DOCS = false
+BUILD_MISC_DOCS = false
+CURL_ENABLE_SSL = false
+CURL_USE_LIBPSL = false
+ENABLE_CURL_MANUAL = false

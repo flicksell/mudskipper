@@ -8,3 +8,4 @@ rev = "be05b13e98b048f0b5a0f5fa8ce514d56db5f822"
 repositories = ["https://gitlab.xiph.org/xiph/ogg"]
 
 find = ["Ogg"]
+options = { INSTALL_DOCS = false }

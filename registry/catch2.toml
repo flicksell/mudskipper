@@ -9,3 +9,5 @@ repositories = [
   "https://github.com/philsquared/Catch",
   "https://github.com/philsquared/Catch2",
 ]
+
+options = { CATCH_INSTALL_DOCS = false }

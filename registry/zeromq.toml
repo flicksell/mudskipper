@@ -8,4 +8,10 @@ rev = "622fc6dde99ee172ebaa9c8628d85a7a1995a21d"
 repositories = ["https://github.com/zeromq/zeromq4-x"]
 
 targets = ["libzmq-static"]
-options = { BUILD_SHARED = false }
+
+[options]
+BUILD_SHARED = false
+BUILD_TESTS = false
+ENABLE_CPACK = false
+WITH_DOC = false
+WITH_DOCS = false

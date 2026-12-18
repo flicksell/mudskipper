@@ -7,4 +7,4 @@ rev = "1c00544ba99ec151c3f4aa3c93c099f9079950cc"
 
 find = ["JPEG"]
 targets = ["libjpeg-turbo::jpeg-static"]
-options = { ENABLE_SHARED = false }
+options = { ENABLE_SHARED = false, WITH_TESTS = false, WITH_TOOLS = false }

@@ -4,3 +4,5 @@ version = "2.5.4"
 git = "https://github.com/uclouvain/openjpeg"
 tag = "v2.5.4"
 rev = "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f"
+
+options = { BUILD_CODEC = false }
