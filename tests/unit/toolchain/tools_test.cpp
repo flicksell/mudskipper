@@ -65,7 +65,7 @@ ToolArchive pack(const std::string& tool, const std::string& version, const fs::
                  const fs::path& archive, const std::string& executable) {
   fs::create_directories(archive.parent_path());
   mud::Command tar;
-  tar.program = "tar";
+  tar.program = test::tar_program();
   tar.args = {"-czf", archive.string(), "-C", folder.string()};
   for (const std::string& name : names_in(folder)) {
     tar.args.push_back(name);
@@ -98,12 +98,16 @@ struct Fixture {
   ScopedEnv env_home{"MUD_HOME", home.string()};
   ScopedEnv env_cmake{"MUD_CMAKE", std::nullopt};
   ScopedEnv env_ninja{"MUD_NINJA", std::nullopt};
-  mud::Verbosity verbosity_before = mud::verbosity();
+  // A member, so that it is undone when the constructor below stops at a failed REQUIRE.
+  struct Quiet {
+    mud::Verbosity before = mud::verbosity();
+    Quiet() { mud::set_verbosity(mud::Verbosity::quiet); }
+    ~Quiet() { mud::set_verbosity(before); }
+  } quiet;
   ToolArchive cmake;
   ToolArchive ninja;
 
   Fixture() {
-    mud::set_verbosity(mud::Verbosity::quiet);
     fake_tool(temp.path / "cmake-content/cmake-9.8.7-test/bin/cmake", "cmake version 9.8.7");
     test::put(temp.path / "cmake-content/cmake-9.8.7-test/share/Modules/CMake.cmake", "# data");
     cmake = pack("cmake", "9.8.7", temp.path / "cmake-content",
@@ -118,7 +122,6 @@ struct Fixture {
     }
     ninja = pack_zip("ninja", "1.2.3", entries, temp.path / "served/ninja-test.zip", exe("ninja"));
   }
-  ~Fixture() { mud::set_verbosity(verbosity_before); }
 };
 
 const std::string zeros(64, '0');

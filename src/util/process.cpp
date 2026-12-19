@@ -778,7 +778,21 @@ std::string display(const Command& command) {
 
 Result<std::filesystem::path> current_executable() {
   std::error_code error;
-#ifdef __APPLE__
+#ifdef _WIN32
+  std::wstring buffer(260, L'\0');
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0) {
+      return fail("cannot find the path of the running program");
+    }
+    if (length < buffer.size()) {
+      buffer.resize(length);
+      break;
+    }
+    buffer.resize(buffer.size() * 2);
+  }
+  std::filesystem::path path = std::filesystem::canonical(std::filesystem::path(buffer), error);
+#elif defined(__APPLE__)
   std::uint32_t size = 0;
   _NSGetExecutablePath(nullptr, &size);
   std::string buffer(size, '\0');

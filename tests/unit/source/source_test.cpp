@@ -173,12 +173,7 @@ std::string commit_file(const fs::path& repo, const std::string& rel_path,
 void make_tar_gz(const fs::path& archive, const fs::path& cwd,
                  const std::vector<std::string>& entries) {
   mud::Command cmd;
-#ifdef _WIN32
-  // Windows' own tar, which takes drive letters, as mud runs it.
-  cmd.program = fs::path(mud::get_env("SystemRoot").value_or("C:\\Windows")) / "System32" / "tar.exe";
-#else
-  cmd.program = "tar";
-#endif
+  cmd.program = test::tar_program();
   cmd.args = {"-czf", archive.string()};
   cmd.args.insert(cmd.args.end(), entries.begin(), entries.end());
   cmd.cwd = cwd;

@@ -54,6 +54,17 @@ inline constexpr bool on_windows =
 // script, a file name Windows refuses) is skipped there, with the reason in a comment beside it.
 inline const doctest::skip unix_only(on_windows);
 
+// The tar a test packs an archive with. On Windows the system's own, as mud runs it: a GNU tar
+// that Git or MSYS puts first on PATH reads a drive letter as a remote host.
+inline std::filesystem::path tar_program() {
+#ifdef _WIN32
+  return std::filesystem::path(mud::get_env("SystemRoot").value_or("C:\\Windows")) / "System32" /
+         "tar.exe";
+#else
+  return "tar";
+#endif
+}
+
 // A fresh folder under the system temporary folder, deleted with everything in it at scope exit.
 struct TempDir {
   std::filesystem::path path;

@@ -85,7 +85,7 @@ std::string make_tar(const std::string& name, const std::string& content) {
 
 mud::Command tar(std::vector<std::string> args, const fs::path& cwd) {
   mud::Command command;
-  command.program = "tar";
+  command.program = test::tar_program();
   command.args = std::move(args);
   command.cwd = cwd;
   return command;
