@@ -65,3 +65,7 @@ Collected from the milestone 0 work and its code review. Each item is a place wh
 - **Paths from CMake.** CMake may write a path in `CMakeCache.txt` in another case than mud does; on Windows the check for a moved project compares them without regard to case.
 - **The test harness** needs `<ostream>` wherever doctest prints a `std::string_view`; libstdc++ and libc++ include it from `<string_view>`, the MSVC library does not.
 - **Executable names.** CMake names an executable `<name>.exe` on Windows, so in wrapped mode `--bin` also matches the file name without its `.exe`.
+
+## Known defects
+
+- **Names outside ASCII in archives.** `mud` unpacks with Windows' own `tar.exe`, which reads entry names in the system's code page, not as UTF-8. A folder such as `café` in an archive is therefore created under another spelling (Boost's `utf8-test-ßµ™∃` is one). The files are all there and builds that do not name such a folder work; a build that refers to one by name would not find it. Candidate fix: have `tar` read header names as UTF-8 (`--options hdrcharset=UTF-8`), verified in CI before it is relied on.
