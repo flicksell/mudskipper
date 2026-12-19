@@ -602,6 +602,11 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
                   ": refusing its URL " + *sub_url);
     }
     const fs::path sub_dir = dir / fs::path(path);
+    // A folder of the parent on the way that is a link would take the checkout outside it.
+    if (auto checked = check_no_links(dir, fs::path(path), PathKind::folder); !checked) {
+      return fail("cannot fetch submodule `" + path + "` of " + std::string(url) + ": " +
+                  checked.error().message);
+    }
     const auto about_submodule = [&](const Error& error) {
       return Error{error.message + " (submodule `" + path + "` of " + std::string(url) + ")",
                    error.help, error.exit_code};

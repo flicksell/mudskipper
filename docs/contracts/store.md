@@ -79,6 +79,7 @@ The `submodules` setting of a manifest dependency or an index entry ([manifest.m
 - Each submodule is fetched like the parent: the commit alone at depth 1, falling back to a fetch of all branches and tags when the remote does not serve an unadvertised commit; into the same staging folder, under the same source lock. Its `.git` folder is removed.
 - Its URL is the one `.gitmodules` of the pinned commit gives. A relative URL (`./x`, `../x`) is resolved against the parent's URL as git does: each `../` drops one path part. A URL with a `::` transport is refused, and so is a local path or `file:` URL under a parent fetched from a host.
 - A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
+- A submodule is never fetched through a symbolic link of the parent's checkout: a path whose folders include a link is an error that names it.
 
 ## Locks
 
