@@ -544,6 +544,49 @@ Result<std::vector<Executable>> executables(const fs::path& build_dir) {
   return found;
 }
 
+Result<std::vector<Subproject>> subprojects(const fs::path& build_dir) {
+  const fs::path file = codemodel_file(build_dir);
+  if (file.empty()) return fail("CMake wrote no File API reply in " + build_dir.string());
+  auto codemodel = read_json(file);
+  if (!codemodel) return std::unexpected(codemodel.error());
+  std::vector<Subproject> found;
+  const auto configurations = codemodel->find("configurations");
+  if (configurations == codemodel->end() || !configurations->is_array() ||
+      configurations->empty()) {
+    return found;
+  }
+  const nlohmann::json& configuration = configurations->front();
+  const auto directories = configuration.find("directories");
+  const auto projects = configuration.find("projects");
+  if (directories == configuration.end() || !directories->is_array() ||
+      projects == configuration.end() || !projects->is_array()) {
+    return found;
+  }
+  // Project 0 is the top-level one. A folder inside the source tree is given relative to it.
+  for (std::size_t i = 1; i < projects->size(); ++i) {
+    const nlohmann::json& project = (*projects)[i];
+    const auto folders = project.find("directoryIndexes");
+    if (!project.is_object() || folders == project.end() || !folders->is_array() ||
+        folders->empty() || !folders->front().is_number_unsigned()) {
+      continue;
+    }
+    const auto index = folders->front().get<std::size_t>();
+    if (index >= directories->size()) continue;
+    const fs::path folder(string_at((*directories)[index], "source"));
+    const std::string text = folder.generic_string();
+    if (text.empty() || folder.is_absolute() || folder.has_root_name() || text == "." ||
+        text.starts_with("..")) {
+      continue;
+    }
+    const auto targets = project.find("targetIndexes");
+    found.push_back({string_at(project, "name"), text,
+                     targets != project.end() && targets->is_array() ? targets->size() : 0});
+  }
+  std::sort(found.begin(), found.end(),
+            [](const Subproject& a, const Subproject& b) { return a.folder < b.folder; });
+  return found;
+}
+
 Result<std::vector<Test>> parse_tests(std::string_view ctest_json) {
   const nlohmann::json json = nlohmann::json::parse(ctest_json, nullptr, false);
   if (!json.is_object()) return fail("cannot read the list of tests from CTest");

@@ -1,0 +1,368 @@
+// The adoption commands: `mud init` in a CMake project that does not use mud yet, and
+// `mud status`. Rules: docs/contracts/cli.md (`init`, `status`) and docs/adopting.md.
+#include "cli/adopt.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "deps/deps.hpp"
+#include "driver/driver.hpp"
+#include "index/index.hpp"
+#include "lockfile/lockfile.hpp"
+#include "manifest/manifest.hpp"
+#include "util/fs.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+
+namespace mud::adopt {
+namespace {
+
+namespace fs = std::filesystem;
+
+const std::string tool(names::tool);
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string lowered(std::string text) {
+  for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
+fs::path real_path(const fs::path& path) {
+  std::error_code error;
+  fs::path result = fs::weakly_canonical(path, error);
+  return (error ? path : result).lexically_normal();
+}
+
+// `path` relative to `root` when inside it, with '/'; else nothing.
+std::optional<std::string> inside(const fs::path& root, const fs::path& path) {
+  const fs::path relative = path.lexically_relative(root);
+  const std::string text = relative.generic_string();
+  if (text.empty() || text == "." || text.starts_with("..")) return std::nullopt;
+  return text;
+}
+
+bool has_component(const fs::path& path, std::string_view name) {
+  return std::ranges::any_of(path, [&](const fs::path& part) { return part == name; });
+}
+
+// The install prefix of a found file or folder: what comes before its lib, include or share.
+std::string prefix_of(const fs::path& path) {
+  fs::path prefix;
+  for (const fs::path& part : path) {
+    for (const char* stop : {"lib", "lib64", "include", "share", "Frameworks", "bin", "cmake"}) {
+      if (part == stop && !prefix.empty() && prefix != prefix.root_path()) {
+        return prefix.generic_string();
+      }
+    }
+    prefix /= part;
+  }
+  return path.generic_string();
+}
+
+// Where a package a lookup found came from, and whether mud's build must leave it to the
+// machine: everything outside the project, and what a package manager or another build put in
+// a build folder inside it. Something else inside the project is the project's own, which the
+// hook lets its own Find module or config file find.
+struct Place {
+  bool machine = true;
+  std::string source;
+};
+
+Place place_of(const fs::path& root, const std::string& where) {
+  const fs::path path = real_path(where);
+  const std::string text = path.generic_string();
+  const auto relative = inside(root, path);
+  if (text.find("/vcpkg_installed/") != std::string::npos ||
+      text.find("/vcpkg/installed/") != std::string::npos) {
+    return {true, "vcpkg"};
+  }
+  if (text.find("/.conan2/") != std::string::npos ||
+      (relative && has_component(path, "generators"))) {
+    return {true, "Conan"};
+  }
+  if (!relative) return {true, "this machine: " + prefix_of(path)};
+  bool built = has_component(fs::path(*relative), names::project_dir);
+  std::error_code error;
+  for (fs::path folder = path.parent_path(); !built && folder != root && folder.has_relative_path();
+       folder = folder.parent_path()) {
+    built = fs::is_regular_file(folder / "CMakeCache.txt", error) ||
+            fs::is_regular_file(folder / "conan_toolchain.cmake", error);
+    if (folder == folder.parent_path()) break;
+  }
+  if (built) return {true, "a build folder: " + *relative};
+  return {false, "the project: " + *relative};
+}
+
+// A lookup of the project's own CMake: not one of a FetchContent source's, which mud builds
+// apart, nor one nested in another lookup.
+bool own_lookup(const fs::path& root, const Request& request) {
+  if (request.depth != 0) return false;
+  if (request.from.empty()) return true;
+  const auto relative = inside(root, real_path(request.from));
+  return relative && !relative->starts_with(std::string(names::project_dir) + "/");
+}
+
+std::optional<NameMap> index_names() {
+  auto index = load_index();
+  if (!index) return std::nullopt;
+  auto map = make_name_map(*index, {});
+  if (!map) return std::nullopt;
+  return std::move(*map);
+}
+
+std::string move_hint(const std::optional<NameMap>& map, const std::string& name) {
+  if (map) {
+    if (const auto package = map->package_for_find(name)) return tool + " add " + *package;
+  }
+  return "not in the index: " + tool + " add <name> --git <url>";
+}
+
+std::string toml_string(std::string_view text) {
+  std::string out = "\"";
+  for (const char c : text) {
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  return out + "\"";
+}
+
+std::string toml_list(const std::vector<std::string>& names) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    out += (i == 0 ? "" : ", ") + toml_string(names[i]);
+  }
+  return out + "]";
+}
+
+void add_row(std::vector<Row>& rows, std::set<std::string>& seen, Row row) {
+  if (seen.insert(lowered(row.name) + '\n' + row.source).second) rows.push_back(std::move(row));
+}
+
+std::string answer_source(const Request& request) {
+  switch (request.answer) {
+  case Request::Answer::system:
+  case Request::Answer::tool:
+    return request.found ? "the platform" : "the platform: not found";
+  default:
+    return {};
+  }
+}
+
+} // namespace
+
+Result<Adoption> observe_project(const fs::path& folder, const std::string& name,
+                                 std::string manifest) {
+  const std::optional<ProjectToolchain> toolchain = find_project_toolchain(folder);
+  if (toolchain) {
+    mud::status("Using", "the toolchain file " + ticked(toolchain->entry) + " (from " +
+                        toolchain->from + ")");
+  }
+  mud::status("Observing", "the configure of " + ticked(name) + " on this machine");
+  auto observed = observe(folder, toolchain ? std::optional(toolchain->entry) : std::nullopt);
+  if (!observed) return std::unexpected(observed.error());
+  if (!observed->configured) {
+    std::fwrite(observed->output.data(), 1, observed->output.size(), stderr);
+    std::fflush(stderr);
+    if (observed->plain_configured) {
+      return fail("CMake alone configures " + ticked(name) +
+                      " on this machine, and mud's observing configure does not",
+                  "that is a fault of mud's: the end of its output is above", exit_failure);
+    }
+    return fail(ticked(name) + " does not configure on this machine, with mud or without",
+                "the end of CMake's output is above: install what it is missing, then run " +
+                    ticked(tool + " init") + " again",
+                exit_failure);
+  }
+
+  const fs::path root = real_path(folder);
+  const std::optional<NameMap> map = index_names();
+  Adoption adoption;
+  std::set<std::string> seen;
+  std::vector<std::string> machine;
+  for (const Request& request : observed->lookups.requests) {
+    if (!own_lookup(root, request)) continue;
+    if (request.kind == Request::Kind::fetch_content) {
+      std::optional<std::string> package;
+      if (map) package = map->package_for_url(request.url, request.ref, request.name);
+      add_row(adoption.rows, seen,
+              {request.name, "FetchContent: " + request.url,
+               "mud builds it" + (package ? " as " + ticked(*package) : std::string())});
+      continue;
+    }
+    if (const std::string platform = answer_source(request); !platform.empty()) {
+      add_row(adoption.rows, seen, {request.name, platform, ""});
+      continue;
+    }
+    if (request.answer != Request::Answer::machine) continue;
+    if (!request.found) {
+      add_row(adoption.rows, seen, {request.name, "not found here, and not required", ""});
+      continue;
+    }
+    const Place place = request.where.empty() ? Place{true, "this machine"}
+                                              : place_of(root, request.where);
+    if (!place.machine) {
+      add_row(adoption.rows, seen, {request.name, place.source, ""});
+      continue;
+    }
+    if (std::ranges::none_of(machine, [&](const std::string& listed) {
+          return lowered(listed) == lowered(request.name);
+        })) {
+      machine.push_back(request.name);
+    }
+    add_row(adoption.rows, seen, {request.name, place.source, move_hint(map, request.name)});
+  }
+  std::vector<std::string> modules;
+  for (const FoundModule& module : observed->lookups.modules) {
+    modules.push_back(module.name);
+    std::string source = "pkg-config";
+    if (!module.prefix.empty()) source += ": " + module.prefix;
+    add_row(adoption.rows, seen, {module.name, source, move_hint(map, module.name)});
+  }
+  for (const wrapped::Subproject& subproject : observed->lookups.subprojects) {
+    add_row(adoption.rows, seen,
+            {subproject.name, "vendored: " + subproject.folder,
+             map && map->package_for_find(subproject.name)
+                 ? "the index has it as " + ticked(*map->package_for_find(subproject.name))
+                 : ""});
+  }
+  std::ranges::sort(machine);
+  if (toolchain) manifest += "toolchain = " + toml_string(toolchain->entry) + "\n";
+  if (!machine.empty() || !modules.empty()) {
+    manifest += "# Found on this machine by `mud init`, which builds them as before. `mud status`\n"
+                "# lists them; `mud add <name>` moves one to mud.\n";
+  }
+  if (!machine.empty()) manifest += "from-machine = " + toml_list(machine) + "\n";
+  if (!modules.empty()) manifest += "pkg-config-from-machine = " + toml_list(modules) + "\n";
+  if (auto parsed = parse_manifest(manifest, names::manifest); !parsed) {
+    return std::unexpected(parsed.error());
+  }
+  adoption.manifest = std::move(manifest);
+  return adoption;
+}
+
+void print_rows(const std::vector<Row>& rows) {
+  if (rows.empty()) return;
+  const std::vector<std::string> headings = {"Package", "From", "To move it to mud"};
+  std::size_t widths[2] = {headings[0].size(), headings[1].size()};
+  for (const Row& row : rows) {
+    widths[0] = std::max(widths[0], row.name.size());
+    widths[1] = std::max(widths[1], row.source.size());
+  }
+  std::string out;
+  const auto line = [&](const std::string& a, const std::string& b, const std::string& c) {
+    std::string text = a + std::string(widths[0] - a.size() + 2, ' ') + b;
+    if (!c.empty()) text += std::string(widths[1] - b.size() + 2, ' ') + c;
+    out += text + "\n";
+  };
+  line(headings[0], headings[1], headings[2]);
+  for (const Row& row : rows) line(row.name, row.source, row.next);
+  std::fwrite(out.data(), 1, out.size(), stdout);
+  std::fflush(stdout);
+}
+
+Result<int> status(const fs::path& project_root) {
+  Manifest manifest;
+  std::error_code error;
+  if (fs::is_regular_file(project_root / names::manifest, error)) {
+    auto package = load_package(project_root);
+    if (!package) return std::unexpected(package.error());
+    manifest = std::move(package->manifest);
+  }
+  Lockfile lockfile;
+  if (fs::is_regular_file(lockfile_path(project_root), error)) {
+    auto loaded = load_lockfile_at(lockfile_path(project_root));
+    if (!loaded) return std::unexpected(loaded.error());
+    lockfile = std::move(*loaded);
+  }
+  const auto version_of = [&](const std::string& name) {
+    const auto locked = std::ranges::find(lockfile.packages, name, &LockedPackage::name);
+    return locked == lockfile.packages.end() || locked->version.empty() ? std::string()
+                                                                        : " " + locked->version;
+  };
+  const fs::path root = real_path(project_root);
+  const std::optional<NameMap> map = index_names();
+  const std::optional<Lookups> last = last_configure(project_root);
+
+  std::vector<Row> rows;
+  std::set<std::string> seen;
+  for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *deps) {
+      add_row(rows, seen, {dep.name, "mud store" + version_of(dep.name) + ", isolated", ""});
+    }
+  }
+  for (const LockedPackage& locked : lockfile.packages) {
+    if (locked.declared) {
+      add_row(rows, seen,
+              {locked.name, "FetchContent, built by mud" + version_of(locked.name) + ", isolated",
+               ""});
+    }
+  }
+  std::set<std::string> matched;
+  if (last) {
+    for (const Request& request : last->requests) {
+      if (!own_lookup(root, request)) continue;
+      if (const std::string platform = answer_source(request); !platform.empty()) {
+        add_row(rows, seen, {request.name, platform, ""});
+        continue;
+      }
+      if (request.answer != Request::Answer::machine) continue;
+      for (const std::string& pattern : manifest.from_machine) {
+        if (machine_pattern_matches(pattern, request.name)) matched.insert(pattern);
+      }
+      std::string source = "this machine, not isolated";
+      if (!request.found) {
+        source = "this machine: not found";
+      } else if (!request.where.empty()) {
+        source = place_of(root, request.where).source + ", not isolated";
+      }
+      add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
+    }
+    for (const wrapped::Subproject& subproject : last->subprojects) {
+      add_row(rows, seen,
+              {subproject.name, "vendored: " + subproject.folder,
+               map && map->package_for_find(subproject.name)
+                   ? "the index has it as " + ticked(*map->package_for_find(subproject.name))
+                   : ""});
+    }
+  }
+  for (const std::string& pattern : manifest.from_machine) {
+    if (!matched.contains(pattern)) {
+      add_row(rows, seen,
+              {pattern, last ? "this machine: not looked up" : "this machine, not isolated",
+               pattern.ends_with('*') ? "" : move_hint(map, pattern)});
+    }
+  }
+  for (const std::string& module : manifest.pkg_config_from_machine) {
+    std::string source = "pkg-config on this machine, not isolated";
+    if (last) {
+      const auto found = std::ranges::find(last->modules, module, &FoundModule::name);
+      if (found != last->modules.end() && !found->prefix.empty()) {
+        source = "pkg-config: " + found->prefix + ", not isolated";
+      }
+    }
+    add_row(rows, seen, {module, source, module.ends_with('*') ? "" : move_hint(map, module)});
+  }
+  if (rows.empty()) {
+    mud::status("Nothing", last ? "the project uses no dependency"
+                           : "is known yet: " + ticked(tool + " build") +
+                                 " shows what the project's CMake looks up");
+    return 0;
+  }
+  print_rows(rows);
+  if (!last) {
+    mud::status("Note", ticked(tool + " build") + " shows what the project's CMake looks up as well");
+  }
+  return 0;
+}
+
+} // namespace mud::adopt

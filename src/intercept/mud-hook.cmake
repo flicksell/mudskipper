@@ -1437,10 +1437,6 @@ endfunction()
 # populated: the configure has logged every declaration it reached, and stops here.
 function(_mud_declared_stop)
   _mud_state()
-  # mud init's observing configure logs the declarations and goes on to the end.
-  if(MUD_OBSERVE)
-    return()
-  endif()
   get_property(pending GLOBAL PROPERTY _MUD_DECLARED_PENDING)
   list(JOIN pending ", " pending)
   message(FATAL_ERROR "mud: FetchContent declarations that are not built yet: ${pending}")
@@ -1616,6 +1612,10 @@ function(_mud_fetchcontent name)
     # The project's own declaration of a source: mud builds it between configures. Until then
     # it stands in as populated by an empty folder, so that the configure goes on and logs the
     # declarations after it; it stops at the end of the top-level directory.
+    # mud init's observing configure: FetchContent fetches it as it does without mud.
+    if(MUD_OBSERVE)
+      return()
+    endif()
     if(MUD_PROJECT AND NOT url STREQUAL "")
       string(TOLOWER "${name}" lower)
       set(placeholder "${MUD_HOOK_DIR}/declared/${lower}")

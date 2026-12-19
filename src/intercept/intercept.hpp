@@ -90,7 +90,7 @@ struct HookState {
   // The machine's pkg-config, which FindPkgConfig runs during such a lookup; or empty.
   std::filesystem::path machine_pkg_config;
   // mud init's observing configure: FetchContent declarations that the store does not answer
-  // are logged and the configure goes on to the end instead of stopping there.
+  // are logged and left to FetchContent, which fetches them as it does without mud.
   bool observe = false;
 };
 

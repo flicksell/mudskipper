@@ -338,13 +338,15 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   REQUIRE(fmt_err);
   CHECK(fmt_err->exit_code == mud::exit_failure);
   CHECK(fmt_err->message == "`app` requires the CMake package `fmt`, which is in the index");
-  CHECK(fmt_err->help == "add it with: mud add fmt");
+  CHECK(fmt_err->help == "add it with: mud add fmt, or leave it to this machine with "
+                        "`from-machine = [\"fmt\"]` under [cmake]");
 
   const auto png_err = diagnose_configure_failure("app", {make_find("PNG", true)}, map, mud::Os::linux_os);
   REQUIRE(png_err);
   CHECK(png_err->message ==
         "`app` requires the CMake package `PNG`, which is in the index as `libpng`");
-  CHECK(png_err->help == "add it with: mud add libpng");
+  CHECK(png_err->help == "add it with: mud add libpng, or leave it to this machine with "
+                        "`from-machine = [\"PNG\"]` under [cmake]");
 
   // find_package mapped to nothing.
   const auto unknown_err = diagnose_configure_failure("app", {make_find("MyLib", true)}, map, mud::Os::linux_os);
@@ -352,7 +354,8 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(unknown_err->exit_code == mud::exit_failure);
   CHECK(unknown_err->message ==
         "`app` requires the CMake package `MyLib`, which is neither a dependency nor in the index");
-  CHECK(unknown_err->help == "add it with: mud add mylib --git <url>");
+  CHECK(unknown_err->help == "add it with: mud add mylib --git <url>, or leave it to this "
+                            "machine with `from-machine = [\"MyLib\"]` under [cmake]");
 
   // FetchContent mapped by URL to the index.
   const auto fc_idx = diagnose_configure_failure(

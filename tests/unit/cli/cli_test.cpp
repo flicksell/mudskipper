@@ -584,7 +584,8 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
               "cmake_minimum_required(VERSION 3.20)\nproject(cmake_name LANGUAGES CXX)\n");
     const Outcome outcome = mud_in(folder, {"init"});
     CHECK(outcome.code == 0);
-    CHECK(outcome.err == "    Creating mud.toml for `cmake_name`\n");
+    CHECK(outcome.err == "   Observing the configure of `cmake_name` on this machine\n"
+                         "    Creating mud.toml for `cmake_name`\n");
     CHECK(test::names_in(folder) ==
           std::vector<std::string>{".gitignore", "CMakeLists.txt", "mud.toml"});
     const auto manifest = mud::load_manifest(folder / "mud.toml");
@@ -634,7 +635,8 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
       test::put(folder / "CMakeLists.txt", "project(" + project + " LANGUAGES C)\n");
       const Outcome outcome = mud_in(folder, {"init"});
       CHECK(outcome.code == 0);
-      CHECK(outcome.err == "    Creating mud.toml for `" + expected + "` (named after `" + from +
+      CHECK(outcome.err == "   Observing the configure of `" + expected + "` on this machine\n"
+                           "    Creating mud.toml for `" + expected + "` (named after `" + from +
                                "`)\n");
       const auto manifest = mud::load_manifest(folder / "mud.toml");
       REQUIRE(manifest.has_value());

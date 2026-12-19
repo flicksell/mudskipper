@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "cli/adopt.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
@@ -57,8 +58,9 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 // --- Arguments ----------------------------------------------------------------------------
 
-constexpr std::string_view commands[] = {"new",   "init",   "build",  "run",    "test",
-                                         "clean", "add",    "remove", "update", "help"};
+constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
+                                         "test",   "clean",  "add",    "remove",
+                                         "update", "status", "help"};
 
 struct Flag {
   std::string_view name;
@@ -256,7 +258,8 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " init [--lib] [--name <name>]\n\n"
            "Creates " + manifest_name +
            ", a starter source file and .gitignore in the current folder.\n"
-           "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files.\n"
+           "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files:\n"
+           "it configures the project once and leaves to this machine what it finds there.\n"
            "Files that already exist are left alone.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
@@ -310,6 +313,12 @@ std::string usage(std::string_view command) {
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
+  if (command == "status") {
+    return "Usage: " + tool + " status\n\n"
+           "Lists every dependency of the project and where it comes from: the store, a\n"
+           "FetchContent declaration, vendored code, or this machine, and for one from this\n"
+           "machine what moving it to " + tool + " takes. Reads the last build's configure.\n";
+  }
   if (command == "help") {
     return "Usage: " + tool + " help [<command>]\n\n"
            "Shows how to use " + tool + ", or one of its commands.\n";
@@ -326,6 +335,7 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
+         "  status              List the dependencies and where each comes from\n"
          "  help [<command>]    Show this text, or how to use one command\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
@@ -479,11 +489,12 @@ std::string wrapped_manifest_text(std::string_view name) {
          "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
-// Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
-// files. Files that are already there are left alone.
-Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
+// Writes the wrapped manifest `manifest` (and .gitignore if absent) into `folder`, with no
+// starter source files. Files that are already there are left alone.
+Result<int> create_wrapped(const fs::path& folder, const WrappedName& name,
+                           const std::string& manifest) {
   const std::vector<std::pair<std::string, std::string>> files = {
-      {manifest_name, wrapped_manifest_text(name.name)},
+      {manifest_name, manifest},
       {".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n"},
   };
   status("Creating", wrapped_manifest_label(name));
@@ -614,7 +625,20 @@ Result<int> execute(const Args& args) {
         return usage_error("invalid package name " + ticked(name.name),
                            "choose one with `--name <name>`: " + name_rule);
       }
-      return create_wrapped(cwd, name);
+      // A project that does not use mud yet: what its configure finds today goes into the
+      // manifest, so that it builds as before (docs/adopting.md).
+      if (present(cwd / manifest_name)) {
+        return create_wrapped(cwd, name, wrapped_manifest_text(name.name));
+      }
+      auto adopted = adopt::observe_project(cwd, name.name, wrapped_manifest_text(name.name));
+      if (!adopted) {
+        return std::unexpected(adopted.error());
+      }
+      if (auto created = create_wrapped(cwd, name, adopted->manifest); !created) {
+        return created;
+      }
+      adopt::print_rows(adopted->rows);
+      return 0;
     }
     const std::string name = args.name.value_or(cwd.filename().string());
     if (!valid_package_name(name)) {
@@ -664,7 +688,7 @@ Result<int> execute(const Args& args) {
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
   // "Choosing the mode"). `remove` and `update` still need a manifest.
   const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
-                             command == "clean" || command == "add";
+                             command == "clean" || command == "add" || command == "status";
   if (!root && accepts_cmake) {
     std::error_code fs_error;
     fs::path start = fs::absolute(cwd, fs_error).lexically_normal();
@@ -738,6 +762,9 @@ Result<int> execute(const Args& args) {
       status("Removing", name + " from [cmake] " + key + ": " + request.name + " answers it now");
     }
     return 0;
+  }
+  if (command == "status") {
+    return adopt::status(*root);
   }
   if (command == "remove") {
     auto removed = remove_dependencies(*root, args.positional);
