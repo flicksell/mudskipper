@@ -32,6 +32,8 @@ sources = ["tools/*.cpp"]       optional: sources of this executable only
 [dependencies]                  linked into every target (mud help dependencies)
 [dev-dependencies]              linked into the tests only
 [overrides]                     settles packages that dependencies pull in
+[dependencies.<name>.windows]   that entry's settings on Windows only; also
+                                .linux and .macos (mud help recipes)
 
 [cmake]
 options = { MYAPP_GPU = true }  cache variables for the project's configure

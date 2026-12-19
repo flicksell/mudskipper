@@ -56,6 +56,16 @@ script under {source}/ or {build}/. Placeholders: {source} {build} {prefix}
 for a package listed in deps = [...]. The install is staged with DESTDIR; use
 {destdir} where the library's Makefile ignores DESTDIR from the environment.
 
+Settings for one system go in a table named linux, macos or windows. It takes
+the entry's keys but its source, version and find, and is laid over the rest
+on that system only: options are merged, other keys replaced whole.
+
+  [dependencies.mylib.windows]
+  options = { MYLIB_USE_OPENSSL = false, MYLIB_WERROR = { unset = true } }
+
+{ unset = true } removes an option set at the top or by the index entry. A
+recipe there (build = "sources" and its table) is used on that system only.
+
 After the build, mud uses the CMake package the library installs; without one,
 it writes one from its .pc files, or from its headers and its one static
 library. A library must be static: set its own shared-build option to false.
