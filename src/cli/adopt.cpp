@@ -93,10 +93,12 @@ Place place_of(const fs::path& root, const std::string& where) {
   if (!relative) return {true, "this machine: " + prefix_of(path)};
   bool built = has_component(fs::path(*relative), names::project_dir);
   std::error_code error;
-  for (fs::path folder = path.parent_path(); !built && folder != root && folder.has_relative_path();
+  for (fs::path folder = path; !built && folder != root && folder.has_relative_path();
        folder = folder.parent_path()) {
-    built = fs::is_regular_file(folder / "CMakeCache.txt", error) ||
-            fs::is_regular_file(folder / "conan_toolchain.cmake", error);
+    if (fs::is_regular_file(folder / "conan_toolchain.cmake", error)) {
+      return {true, "Conan: " + *relative};
+    }
+    built = fs::is_regular_file(folder / "CMakeCache.txt", error);
     if (folder == folder.parent_path()) break;
   }
   if (built) return {true, "a build folder: " + *relative};
