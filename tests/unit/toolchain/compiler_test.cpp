@@ -148,6 +148,14 @@ TEST_CASE("compiler identification goes by the macros that are defined") {
     CHECK(compiler->id == "Clang");
     CHECK(compiler->stdlib == "libc++");
   }
+  SUBCASE("Clang's own driver targeting MSVC uses MSVC's library") {
+    const auto compiler = parse_compiler_macros(clang + "#define _MSC_VER 1944\n"
+                                                        "#define _MSVC_STL_VERSION 143\n");
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == "Clang");
+    CHECK(compiler->frontend == "gnu");
+    CHECK(compiler->stdlib == "msvc");
+  }
   SUBCASE("neither Clang nor GCC") {
     for (const std::string text : {"", "hello", "#define _MSC_VER 1944\n"}) {
       const auto compiler = parse_compiler_macros(text);

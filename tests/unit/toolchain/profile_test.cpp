@@ -278,6 +278,14 @@ TEST_CASE("toolchain_file on macOS") {
   // Pure: changing HOME does not change the generated text ($ENV{HOME} is left for CMake).
   test::ScopedEnv home("HOME", "/some/other/home");
   CHECK(mud::toolchain_file(macos_profile()) == expected);
+
+  CHECK(expected.find("CMAKE_AR") == std::string::npos);
+
+  // An LLVM Clang has no plain `ar` beside it, and CMake takes no llvm-ar on macOS.
+  Profile llvm = macos_profile();
+  llvm.compiler.id = "Clang";
+  CHECK(mud::toolchain_file(llvm).find("set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n") !=
+        std::string::npos);
 }
 
 TEST_CASE("toolchain_file without a C++ standard sets no CMAKE_CXX_STANDARD") {

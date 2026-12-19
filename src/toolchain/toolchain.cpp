@@ -296,6 +296,12 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard) {
     text += "set(CMAKE_OSX_DEPLOYMENT_TARGET " + cmake_quoted(*profile.macos_deployment_target) +
             " CACHE STRING \"\" FORCE)\n";
   }
+  if (profile.os == Os::macos && profile.compiler.id == "Clang") {
+    // CMake looks for the archiver only beside the compiler once PATH is out of the search, and
+    // on macOS it does not take LLVM's llvm-ar, whose symbol table Apple's linker rejects. An
+    // LLVM install (Homebrew's) has no plain `ar`, so Apple's is named, through its launcher.
+    text += "set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n";
+  }
   if (profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
     // CMake 4 leaves CMAKE_OSX_SYSROOT empty; without it, Apple's compilers search /usr/local
     // and /Library/Frameworks on their own.

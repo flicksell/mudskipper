@@ -41,6 +41,47 @@ TEST_CASE("parse_vswhere reads the first install") {
   CHECK_FALSE(mud::internal::parse_vswhere(R"([{"installationVersion": "17"}])").has_value());
 }
 
+TEST_CASE("parse_vswhere_all reads every install in order") {
+  const auto all = mud::internal::parse_vswhere_all(R"([
+    {"installationPath": "C:\\VS\\2026", "installationVersion": "18.0.1"},
+    {"installationVersion": "17"},
+    {"installationPath": "C:\\VS\\2022", "installationVersion": "17.14.0"}
+  ])");
+  REQUIRE(all.size() == 2);
+  CHECK(all[0].path.string() == "C:\\VS\\2026");
+  CHECK(all[1].version == "17.14.0");
+  CHECK(mud::internal::parse_vswhere_all("{}").empty());
+}
+
+TEST_CASE("msvc_toolset_of finds the install and toolset of a cl.exe inside Visual Studio") {
+  const auto toolset = mud::internal::msvc_toolset_of(
+      "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.29.30133/bin/"
+      "Hostx64/x64/cl.exe");
+  REQUIRE(toolset.has_value());
+  CHECK(toolset->version == "14.29.30133");
+  CHECK(mud::internal::same_folder(toolset->studio,
+                                   "C:/Program Files/Microsoft Visual Studio/2022/Enterprise/"));
+  const auto upper =
+      mud::internal::msvc_toolset_of("D:/BuildTools/vc/TOOLS/msvc/14.44.35207/BIN/HostX64/x64/cl.exe");
+  REQUIRE(upper.has_value());
+  CHECK(upper->version == "14.44.35207");
+
+  CHECK_FALSE(mud::internal::msvc_toolset_of("C:/Program Files/LLVM/bin/clang-cl.exe"));
+  CHECK_FALSE(mud::internal::msvc_toolset_of("C:/VS/VC/Tools/Llvm/x64/bin/clang-cl.exe"));
+  CHECK_FALSE(mud::internal::msvc_toolset_of("cl.exe"));
+}
+
+TEST_CASE("c_driver_beside names the C driver of a GCC-style C++ driver") {
+  const auto beside = [](const fs::path& cxx) {
+    return mud::internal::c_driver_beside(cxx).value_or("").generic_string();
+  };
+  CHECK(beside("C:/msys64/ucrt64/bin/g++.exe") == "C:/msys64/ucrt64/bin/gcc.exe");
+  CHECK(beside("C:/LLVM/bin/clang++.exe") == "C:/LLVM/bin/clang.exe");
+  CHECK(beside("/opt/x86_64-w64-mingw32-g++-14") == "/opt/x86_64-w64-mingw32-gcc-14");
+  CHECK(beside("/usr/bin/c++") == "/usr/bin/cc");
+  CHECK(beside("C:/VS/cl.exe").empty());
+}
+
 TEST_CASE("parse_set_output reads NAME=VALUE lines") {
   const auto environment = mud::internal::parse_set_output(
       "INCLUDE=C:\\VS\\include;C:\\Kits\\include\r\n"
