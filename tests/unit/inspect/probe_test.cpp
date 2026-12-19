@@ -850,6 +850,45 @@ TEST_CASE("probe records a package that links another package of the prefix with
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
 }
 
+TEST_CASE("probe counts what a package's config files loaded in an earlier lookup as loaded by it" * test::needs_dependencies_on_windows) {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  // As Qt's: Qt6Core loads Qt6ZlibPrivate by a name in a list, skipped once it is found, and
+  // Qt6Concurrent, probed before Qt6Core, loads Qt6Core first.
+  const fs::path prefix = temp.path / "store" / "qtlike";
+  write_config_package(prefix, "Zlibish", "1.0.0", define_imported("Zlibish::zlibish", "INTERFACE"));
+  write_config_package(prefix, "Core", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nset(_core_deps Zlibish)\n"
+                       "foreach(_dep IN LISTS _core_deps)\n"
+                       "  if(NOT ${_dep}_FOUND)\n    find_dependency(${_dep})\n  endif()\n"
+                       "endforeach()\n"
+                       "if(NOT TARGET Core::core)\n" +
+                           define_imported("Core::core", "INTERFACE") +
+                           "set_property(TARGET Core::core PROPERTY INTERFACE_LINK_LIBRARIES "
+                           "Zlibish::zlibish)\nendif()\n");
+  write_config_package(prefix, "Concurrent", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nfind_dependency(Core)\n" +
+                           define_imported("Concurrent::concurrent", "INTERFACE") +
+                           "set_property(TARGET Concurrent::concurrent PROPERTY "
+                           "INTERFACE_LINK_LIBRARIES Core::core)\n");
+
+  mud::KnownPackage entry;
+  entry.name = "qtlike";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"qtlike", {}, false}};
+
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  std::vector<std::string> finds;
+  for (const mud::ExportedPackage& pkg : result->packages) {
+    finds.push_back(pkg.find);
+  }
+  CHECK(finds == std::vector<std::string>{"Concurrent", "Core", "Zlibish"});
+  CHECK(result->broken.empty());
+}
+
 TEST_CASE("probe records an unusable target alone when its package has usable ones" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
