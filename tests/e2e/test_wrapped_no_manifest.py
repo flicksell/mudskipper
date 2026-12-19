@@ -409,3 +409,52 @@ class WrappedNoManifest(MudTestCase):
         res = self.mud("run", cwd=proj, stdin="")
         self.assertOk(res)
         self.assertEqual(res.out, "parsed\n", msg=repr(res))
+
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS SDK's Accelerate provides BLAS")
+    def test_blas_and_lapack_come_from_accelerate_on_macos(self):
+        # llama.cpp: find_package(BLAS) is answered by the SDK, in the project and in a
+        # dependency whose installed package links Accelerate, which the leak checks accept.
+        url, _ = self.lib_repo("alpha", tag="v1")
+        cmake = (self.tmp / "libs" / "alpha" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit(
+            "alpha",
+            {
+                "CMakeLists.txt": cmake.replace(
+                    "add_library(alpha::alpha ALIAS alpha)\n",
+                    "add_library(alpha::alpha ALIAS alpha)\n"
+                    "find_package(BLAS REQUIRED)\n"
+                    "target_link_libraries(alpha PUBLIC ${BLAS_LIBRARIES})\n",
+                )
+            },
+        )
+        proj = self.make_project(
+            "blas",
+            {
+                "mud.toml": (
+                    '[package]\nname = "blas"\nversion = "0.1.0"\n\n'
+                    '[cmake]\nroot = "CMakeLists.txt"\n\n'
+                    f'[dependencies]\nalpha = {{ git = "{url}", rev = "{rev}" }}\n'
+                ),
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(BLAS REQUIRED)\n"
+                    "find_package(LAPACK REQUIRED)\n"
+                    "find_package(alpha CONFIG REQUIRED)\n"
+                    "add_executable(app main.c)\n"
+                    "target_link_libraries(app PRIVATE alpha::alpha ${LAPACK_LIBRARIES})\n"
+                ),
+                "main.c": (
+                    "#include <stdio.h>\n"
+                    "double cblas_ddot(int n, const double *x, int incx, const double *y, int incy);\n"
+                    "int main(void) {\n"
+                    "  const double x[] = {1, 2, 3}, y[] = {4, 5, 6};\n"
+                    '  printf("%g\\n", cblas_ddot(3, x, 1, y, 1));\n'
+                    "  return 0;\n"
+                    "}\n"
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "32\n", msg=repr(res))

@@ -181,7 +181,8 @@ TEST_CASE("offline_environment points every proxy at a closed port and git at lo
 TEST_CASE("the allowlists") {
   CHECK(mud::system_allowlist(Os::macos) ==
         std::vector<std::string>{"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace",
-                                 "UUID", "Curses", "Cups", "GLUT", "OpenCL"});
+                                 "UUID", "Curses", "Cups", "GLUT", "OpenCL", "BLAS",
+                                 "LAPACK"});
   CHECK(mud::system_allowlist(Os::linux_os).size() == 17);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
   CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON"});

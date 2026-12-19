@@ -399,9 +399,10 @@ std::vector<std::string> system_allowlist(Os os) {
                                "udev", "DBus1", "xkbcommon"});
   }
   if (os == Os::macos) {
-    // Libraries of the SDK that the index does not build. The SDK also has zlib, libxml2,
-    // sqlite3, curl, expat and xz, but those are in the index and come from the store.
-    names.insert(names.end(), {"Curses", "Cups", "GLUT", "OpenCL"});
+    // Libraries of the SDK that the index does not build; BLAS and LAPACK are its Accelerate
+    // framework. The SDK also has zlib, libxml2, sqlite3, curl, expat and xz, but those are in
+    // the index and come from the store.
+    names.insert(names.end(), {"Curses", "Cups", "GLUT", "OpenCL", "BLAS", "LAPACK"});
   }
   return names;
 }
