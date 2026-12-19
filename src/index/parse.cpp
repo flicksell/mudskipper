@@ -67,18 +67,6 @@ std::string one_line(std::string_view text) {
   return out;
 }
 
-std::vector<std::string_view> split(std::string_view text, char separator) {
-  std::vector<std::string_view> parts;
-  while (true) {
-    const std::size_t end = text.find(separator);
-    parts.push_back(text.substr(0, end));
-    if (end == std::string_view::npos) {
-      return parts;
-    }
-    text.remove_prefix(end + 1);
-  }
-}
-
 std::string_view file_basename(std::string_view path) {
   const std::size_t sep = path.find_last_of("/\\");
   return sep == std::string_view::npos ? path : path.substr(sep + 1);
@@ -150,42 +138,6 @@ bool is_reserved_find_variable(std::string_view name) {
     }
   }
   return false;
-}
-
-// Checks `subdir` and removes redundant `.` and empty segments. Returns what is wrong, or empty.
-std::string normalize_subdir(std::string& path) {
-  if (path.empty()) {
-    return {};
-  }
-  if (path.find("$<") != std::string::npos) {
-    return "contains `$<`, which CMake would read as a generator expression";
-  }
-  if (path.find('\\') != std::string::npos) {
-    return "must use `/` as the separator";
-  }
-  const bool drive = path.size() >= 2 && path[1] == ':';
-  if (path[0] == '/' || drive) {
-    return "must be relative to the source root";
-  }
-  std::vector<std::string_view> kept;
-  for (const std::string_view segment : split(path, '/')) {
-    if (segment.empty() || segment == ".") {
-      continue;
-    }
-    if (segment == "..") {
-      return "must not contain `..`";
-    }
-    kept.push_back(segment);
-  }
-  std::string normal;
-  for (const std::string_view segment : kept) {
-    if (!normal.empty()) {
-      normal += '/';
-    }
-    normal += segment;
-  }
-  path = std::move(normal);
-  return {};
 }
 
 std::size_t edit_distance(std::string_view a, std::string_view b) {
@@ -692,9 +644,8 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   });
 
   if (auto subdir = top.string("subdir")) {
-    const std::string original = *subdir;
-    if (const std::string problem = normalize_subdir(*subdir); !problem.empty()) {
-      ctx.fail(top.at("subdir"), "`subdir` " + problem + ": " + ticked(one_line(original)));
+    if (const std::string problem = check_subdir(*subdir); !problem.empty()) {
+      ctx.fail(top.at("subdir"), "`subdir` " + problem + ": " + ticked(one_line(*subdir)));
     } else {
       entry.settings.subdir = std::move(*subdir);
     }

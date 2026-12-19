@@ -283,7 +283,7 @@ TEST_CASE("manifest: dependency option name pattern") {
 TEST_CASE("manifest: subdir, find, module-only, aliases, find-variables and vendor settings") {
   const mud::Manifest m = parse_ok(package + R"(
 [dependencies.libpng]
-subdir = "./build/cmake/"
+subdir = "build/cmake"
 find = ["PNG"]
 module-only = ["PNG", "libpng"]
 aliases = { png = "PNG::PNG", "PNG::png_static" = "PNG::PNG" }
@@ -319,9 +319,8 @@ sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
   CHECK(stb.url == "https://example.com/stb.tar.gz");
   CHECK(stb.sha256 == valid_sha);
 
-  // Empty subdir sets nothing; "." stays ".".
+  // Empty subdir sets nothing.
   CHECK(dep(R"(a = { subdir = "" })").settings.subdir.empty());
-  CHECK(dep(R"(a = { subdir = "." })").settings.subdir == ".");
 }
 
 TEST_CASE("manifest: the components setting") {
@@ -345,6 +344,13 @@ TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables error
   CHECK(message(with_dep(R"(a = { subdir = "a$<1:x>" })")) ==
         "mud.toml:5: `dependencies.a.subdir` contains `$<`, which CMake would read as a generator "
         "expression: `a$<1:x>`");
+  // One spelling for each folder, as in the index: no `.` or empty part to tidy away.
+  for (const char* subdir : {"./build/cmake", "build/cmake/", "build//cmake", "."}) {
+    CAPTURE(subdir);
+    CHECK(message(with_dep("a = { subdir = \"" + std::string(subdir) + "\" }")) ==
+          "mud.toml:5: `dependencies.a.subdir` must not have an empty or `.` part: `" +
+              std::string(subdir) + "`");
+  }
   CHECK(message(with_dep("a = { subdir = 1 }")) ==
         "mud.toml:5: `dependencies.a.subdir` must be a string, found an integer");
 

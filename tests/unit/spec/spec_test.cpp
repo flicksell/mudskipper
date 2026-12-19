@@ -579,3 +579,21 @@ TEST_CASE("submodules set over another entry replace its whole; unset keeps it")
   over.submodules = mud::Submodules{true, {}};
   CHECK(mud::merge_settings(base, over).submodules.all);
 }
+
+TEST_CASE("check_subdir accepts a relative folder and names what is wrong") {
+  for (const char* subdir : {"", "cmake", "build/cmake", "a.b/c-d", "..x/y.."}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir).empty());
+  }
+  CHECK(mud::check_subdir("../x") == "must not contain `..`");
+  CHECK(mud::check_subdir("a/..") == "must not contain `..`");
+  CHECK(mud::check_subdir("/abs") == "must be relative to the source root");
+  CHECK(mud::check_subdir("C:/x") == "must be relative to the source root");
+  CHECK(mud::check_subdir("a\\b") == "must use `/` as the separator");
+  CHECK(mud::check_subdir("$<CONFIG>") ==
+        "contains `$<`, which CMake would read as a generator expression");
+  for (const char* subdir : {".", "./a", "a/", "a//b", "a/./b"}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir) == "must not have an empty or `.` part");
+  }
+}

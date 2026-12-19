@@ -30,6 +30,10 @@ enum class PathKind { folder, file };
 Result<void> check_no_links(const std::filesystem::path& root,
                             const std::filesystem::path& relative, PathKind kind);
 
+// Whether `path`, symbolic links followed, is `folder` or inside it (links in `folder` followed
+// too). A path that cannot be resolved is not inside.
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder);
+
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 

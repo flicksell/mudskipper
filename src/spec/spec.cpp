@@ -223,7 +223,38 @@ std::string check_commands(const CommandsRecipe& recipe) {
 
 } // namespace
 
+std::string check_subdir(std::string_view subdir) {
+  if (subdir.empty()) {
+    return {};
+  }
+  if (subdir.find("$<") != std::string_view::npos) {
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  if (subdir.find('\\') != std::string_view::npos) {
+    return "must use `/` as the separator";
+  }
+  if (subdir.front() == '/' || (subdir.size() >= 2 && subdir[1] == ':')) {
+    return "must be relative to the source root";
+  }
+  std::size_t begin = 0;
+  while (begin <= subdir.size()) {
+    const std::size_t end = std::min(subdir.find('/', begin), subdir.size());
+    const std::string_view part = subdir.substr(begin, end - begin);
+    if (part == "..") {
+      return "must not contain `..`";
+    }
+    if (part.empty() || part == ".") {
+      return "must not have an empty or `.` part";
+    }
+    begin = end + 1;
+  }
+  return {};
+}
+
 std::string check_build_settings(const Settings& settings) {
+  if (std::string problem = check_subdir(settings.subdir); !problem.empty()) {
+    return "`subdir` " + problem + ": " + ticked(settings.subdir);
+  }
   const std::string& build = settings.build;
   if (!build.empty() && build != "cmake" && build != "sources" && build != "commands") {
     return "`build` must be \"cmake\", \"sources\" or \"commands\", found " + ticked(build);

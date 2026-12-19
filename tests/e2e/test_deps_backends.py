@@ -1,6 +1,7 @@
 """End-to-end tests: libraries without a CMake build, built from a `sources` recipe or with
 `commands` (docs/contracts/backends.md)."""
 
+import os
 import sys
 import unittest
 
@@ -232,6 +233,26 @@ class DepsBackends(MudTestCase):
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "3", msg=repr(run))
+
+    def commit_link(self, lib, name, target):
+        """Adds a symbolic link to the repository of the fixture library; returns the commit."""
+        self.repo(lib)
+        repo = self.tmp / "libs" / lib
+        os.symlink(target, repo / name)
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", f"link {name}")
+        return self._git(repo, "rev-parse", "HEAD")
+
+    @unittest.skipIf(sys.platform == "win32", "git checks links out as files on Windows")
+    def test_subdir_must_not_lead_out_through_a_link(self):
+        rev = self.commit_link("be-sources", "up", "..")
+        entry = self.sources_entry(rev=rev, subdir="up")
+        self.registry({"be-sources": entry})
+        proj = self.project("subdir-out", 'be-sources = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`be-sources`: its `subdir` `up` leads outside its source through a symbolic link", err)
 
 
 if __name__ == "__main__":

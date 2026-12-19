@@ -150,6 +150,20 @@ Result<void> check_no_links(const std::filesystem::path& root,
   return {};
 }
 
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
+  std::error_code error;
+  const std::filesystem::path resolved = std::filesystem::weakly_canonical(path, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path base = std::filesystem::weakly_canonical(folder, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path relative = resolved.lexically_relative(base);
+  return !relative.empty() && *relative.begin() != "..";
+}
+
 Result<std::filesystem::path> home_dir() {
 #ifdef _WIN32
   const std::string_view parent_variable = "LOCALAPPDATA";

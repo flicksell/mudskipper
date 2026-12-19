@@ -218,6 +218,13 @@ TEST_CASE("backends: the rules of the build setting") {
   script.configure = {{"{source}/configure", "--prefix={prefix}"}};
   CHECK(mud::check_build_settings(with_commands(script)).empty());
 
+  // `subdir` is checked here too, for any source of settings.
+  Settings subdir;
+  subdir.subdir = "build/../..";
+  CHECK(mud::check_build_settings(subdir) == "`subdir` must not contain `..`: `build/../..`");
+  subdir.subdir = "build/cmake";
+  CHECK(mud::check_build_settings(subdir).empty());
+
   CommandsRecipe no_install = commands();
   no_install.install.clear();
   CHECK_FALSE(mud::check_build_settings(with_commands(no_install)).empty());

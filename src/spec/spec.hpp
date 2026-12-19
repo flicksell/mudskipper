@@ -139,10 +139,15 @@ struct Settings {
 // key by key and `over` wins; any other field of `over` that is set replaces the one in `base`.
 Settings merge_settings(const Settings& base, const Settings& over);
 
+// What is wrong with a `subdir` setting, or an empty string: it must be relative, with `/`
+// separators, no empty, `.` or `..` part, and no `$<`. Empty is "not set". The same rule for
+// every source of settings: the manifest, the index, and check_build_settings.
+std::string check_subdir(std::string_view subdir);
+
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
-// globs and folders that stay inside the source folder, placeholders that exist. Returns what
-// is wrong, or an empty string.
+// globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
+// that check_subdir accepts. Returns what is wrong, or an empty string.
 std::string check_build_settings(const Settings& settings);
 
 // The placeholders of one argument of a `commands` recipe, in order, without braces

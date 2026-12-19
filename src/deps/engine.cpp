@@ -489,6 +489,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     build.vendored.push_back(vendored);
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
+  // check_subdir keeps the text inside the source; a link in the source could still lead out.
+  if (!settings.subdir.empty() && !resolves_inside(build.work_dir, source->dir)) {
+    return fail(ticked(name) + ": its `subdir` " + ticked(settings.subdir) +
+                    " leads outside its source through a symbolic link",
+                "`subdir` names a folder of the library's own source");
+  }
   const std::string& backend = settings.build;
   std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {
