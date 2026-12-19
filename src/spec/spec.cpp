@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "util/hash.hpp"
@@ -150,6 +151,30 @@ std::string check_sources(const SourcesRecipe& recipe) {
       return "`sources." + os + "` is not a platform: use `linux`, `macos` or `windows`";
     }
     if (std::string problem = check_part(part, "`sources." + os); !problem.empty()) {
+      return problem.insert(problem.find(':'), "`");
+    }
+  }
+  std::set<std::string> lowered;
+  for (const auto& [name, library] : recipe.libraries) {
+    const std::string where = "sources.libraries." + name;
+    if (!is_word(name)) {
+      return ticked(where) + ": " + ticked(name) +
+             " is not a library name (letters, digits, `_ . + -`)";
+    }
+    if (!lowered.insert(ascii_lower(name)).second) {
+      return ticked(where) + ": another library differs from it only in case";
+    }
+    for (const std::string& folder : library.include) {
+      if (std::string problem = path_problem(folder); !problem.empty()) {
+        return ticked(where + ".include") + ": " + ticked(folder) + " " + problem;
+      }
+    }
+    for (const std::string& glob : library.headers) {
+      if (std::string problem = path_problem(glob); !problem.empty()) {
+        return ticked(where + ".headers") + ": " + ticked(glob) + " " + problem;
+      }
+    }
+    if (std::string problem = check_part(library.all, "`" + where); !problem.empty()) {
       return problem.insert(problem.find(':'), "`");
     }
   }

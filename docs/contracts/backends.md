@@ -30,11 +30,17 @@ links = []                             # system libraries its users link: `m`, `
 
 [sources.linux]                        # optional, also `macos` and `windows`: added on that platform
 links = ["m", "dl", "pthread"]         # `files`, `defines` and `links` only
+
+[sources.libraries.INIReader]          # optional: one more library of the same source, below
+files = ["cpp/INIReader.cpp"]
+include = ["cpp"]
+headers = ["cpp/INIReader.h"]
 ```
 
 - A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
 - A header is one of `.h .hh .hpp .hxx .inl .ipp`. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.
 - **What `mud` writes**: `build/<name>-<key16>.src/CMakeLists.txt`. It lists every file the globs matched, sorted, by absolute path into `mud`'s source folder; it defines a `STATIC` library `<name>` (`INTERFACE` with no files) with the include folders, definitions and links `PUBLIC`; it installs the library to `lib`, the headers under `include`, and an exported package `<name>` with the target `<name>::<name>` (`lib/cmake/<name>/<name>-config.cmake`, plus a version file when the entry has a version).
+- **More libraries.** A library's own build may install more than one library from one source: inih installs `libinih` from `ini.c` and `libINIReader` from `cpp/INIReader.cpp`, and exiv2 looks for both by file name. Each table `[sources.libraries.<Name>]` is one more: it takes the keys `files`, `include`, `headers`, `defines` and `links` of the top level, with the same rules, except that `include` may be empty (it has its main library's); the platform tables apply to the main library only. `<Name>` matches `^[A-Za-z0-9_.+-]+$`; two names that differ only in case, or one that equals the entry's name ignoring case, are errors (they would be one file on a case-insensitive disk). Each becomes a `STATIC` library `<Name>` (`INTERFACE` with no files), installed as `lib<Name>.a` (`<Name>.lib` with MSVC) with its headers, that links the main library `PUBLIC`ly, and is exported in the same package as `<name>::<Name>`. The main library stays the default target ([interception.md](interception.md), "Default targets", rule 3); a project that uses another names it in `targets`. An entry with such a table also installs a `.pc` file for each library, `lib/pkgconfig/<name>.pc` for the main one and `lib/pkgconfig/<Name>.pc` with `Requires: <name>` for each other one (`Cflags` from the include folder and the definitions, `Libs: -L${libdir} -l<library>`, the `links` as `Libs.private`), because such libraries are often looked up with pkg-config by name. An entry without the table installs no `.pc` file, as before.
 - That folder is the `-S` of the ordinary configure. Everything else is unchanged: the toolchain file, the hook, the default options, the discovery loop, the cache and header checks, `DESTDIR` staging, target discovery. The folder is an allowed root of the leak checks and is deleted with the build folder.
 
 ## `commands`
@@ -83,11 +89,13 @@ There is no cache check and no header check: no CMake cache and no Ninja log exi
 For `cmake` the key is unchanged. For the other two the key object of [store.md](store.md) gets one more member, `build`:
 
 ```json
-"build": { "backend": "sources", "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...], "platform": { "linux": {...} } }
+"build": { "backend": "sources", "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...], "platform": { "linux": {...} },
+           "libraries": { "INIReader": { "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...] } } }
 "build": { "backend": "commands", "configure": [[...]], "build": [[...]], "install": [[...]],
            "tools": { "perl": "/usr/bin/perl sha256:<first 16 of the file's SHA-256>" } }
 ```
 
+- `libraries` is there only when the recipe has the table, so that the key of every other entry is what it was before the table existed.
 - The recipe as written: placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`.
 - A tool is identified by its resolved path and the hash of its file. A different `perl` is a different entry.
 - `deps` of `commands` are the key's `deps`, as for any entry.
@@ -103,4 +111,4 @@ Nothing is downloaded during a build: the commands run with the offline environm
 
 - `commands` runs on macOS and Linux only; on Windows it is an error (`` `<name>` is built with `commands`, which Windows does not support yet ``).
 - The programs a script calls from the base system (`sed`, `awk`, `sh` through a `#!`) are neither listed nor in the key, like the tools a CMake build finds ([store.md](store.md), "Known gaps").
-- `sources` builds one library per entry, without dependencies of its own.
+- `sources` builds the libraries of one entry, without dependencies of their own.

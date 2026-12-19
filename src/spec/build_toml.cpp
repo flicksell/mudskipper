@@ -137,7 +137,7 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
   if (const toml::table* sources = reader.table_at(table, "sources", "sources")) {
     reader.check_keys(*sources, "sources",
                       {"files", "include", "headers", "defines", "links", "linux", "macos",
-                       "windows"});
+                       "windows", "libraries"});
     SourcesRecipe recipe;
     recipe.all = reader.part(*sources, "sources");
     recipe.include = reader.strings(*sources, "include", "sources");
@@ -147,6 +147,21 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
       if (const toml::table* part = reader.table_at(*sources, os, path)) {
         reader.check_keys(*part, path, {"files", "defines", "links"});
         recipe.platform[std::string(os)] = reader.part(*part, path);
+      }
+    }
+    if (const toml::table* libraries =
+            reader.table_at(*sources, "libraries", "sources.libraries")) {
+      for (auto&& [key, value] : *libraries) {
+        const std::string path = "sources.libraries." + std::string(key.str());
+        const toml::table* library = value.as_table();
+        if (library == nullptr) {
+          reader.wrong(value, path, "a table");
+          continue;
+        }
+        reader.check_keys(*library, path, {"files", "include", "headers", "defines", "links"});
+        recipe.libraries[std::string(key.str())] =
+            SourcesLibrary{reader.part(*library, path), reader.strings(*library, "include", path),
+                           reader.strings(*library, "headers", path)};
       }
     }
     settings.sources = std::move(recipe);

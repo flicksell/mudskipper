@@ -93,6 +93,45 @@ class DepsBackends(MudTestCase):
         # The generated build is scratch, like the build folder.
         self.assertEqual(list((self.home / "build").glob("be-sources-*")), [])
 
+    def test_sources_entry_with_a_second_library(self):
+        # inih ships libinih and libINIReader, which uses it; exiv2 looks for both by file name.
+        recipe = dict(SOURCES, libraries={"Twice": {"files": ["extra/twice.c"], "include": ["extra"]}})
+        self.registry({"be-sources": self.sources_entry(sources=recipe)})
+        proj = self.make_project(
+            "use-two",
+            {
+                "mud.toml": (
+                    '[package]\nname = "use-two"\nversion = "0.1.0"\n\n[dependencies]\n'
+                    'be-sources = { version = "1", targets = ["be-sources::Twice"] }\n'
+                ),
+                "build.cmake": (
+                    "find_library(TWICE_LIB NAMES Twice REQUIRED)\n"
+                    "find_library(MAIN_LIB NAMES be-sources REQUIRED)\n"
+                ),
+                "src/main.cpp": (
+                    '#include <iostream>\n#include "be_sources/twice.h"\n'
+                    "int main() { std::cout << be_sources_twice() << '\\n'; }\n"
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "84", msg=repr(run))
+
+        entry = self.only_meta("be-sources")
+        [package] = entry.meta["packages"]
+        self.assertEqual(
+            sorted(t["name"] for t in package["targets"]),
+            ["be-sources::Twice", "be-sources::be-sources"],
+        )
+        self.assertEqual(entry.meta["default_targets"], ["be-sources::be-sources"])
+        self.assertTrue((entry.path / "include/be_sources/twice.h").is_file())
+        main_pc = (entry.path / "lib/pkgconfig/be-sources.pc").read_text(encoding="utf-8")
+        self.assertIn("Libs: -L${libdir} -lbe-sources\n", main_pc)
+        twice_pc = (entry.path / "lib/pkgconfig/Twice.pc").read_text(encoding="utf-8")
+        self.assertIn("Requires: be-sources\n", twice_pc)
+        self.assertIn("Libs: -L${libdir} -lTwice\n", twice_pc)
+
     def test_sources_glob_that_matches_nothing(self):
         recipe = dict(SOURCES, files=["src/*.c", "missing/*.c"])
         self.registry({"be-sources": self.sources_entry(sources=recipe)})

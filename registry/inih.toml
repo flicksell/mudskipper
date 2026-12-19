@@ -7,7 +7,14 @@ rev = "611ab51f8dd7ec583543815b0de693495045fbf8"
 
 build = "sources"
 
+# Two libraries, as its own build installs them: libinih (C) and libINIReader (C++), which
+# uses it. exiv2's Findinih.cmake looks for both.
 [sources]
-files = ["ini.c", "cpp/INIReader.cpp"]
-include = [".", "cpp"]
-headers = ["ini.h", "cpp/INIReader.h"]
+files = ["ini.c"]
+include = ["."]
+headers = ["ini.h"]
+
+[sources.libraries.INIReader]
+files = ["cpp/INIReader.cpp"]
+include = ["cpp"]
+headers = ["cpp/INIReader.h"]

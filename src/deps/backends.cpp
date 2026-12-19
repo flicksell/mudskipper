@@ -16,6 +16,16 @@ namespace {
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
+std::string ascii_lower(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return out;
+}
+
 std::vector<std::string_view> segments(std::string_view path) {
   std::vector<std::string_view> out;
   std::size_t begin = 0;
@@ -103,6 +113,168 @@ nlohmann::json part_json(const SourcesPart& part) {
   return {{"files", part.files}, {"defines", part.defines}, {"links", part.links}};
 }
 
+// The files, include folders, headers, definitions and links of one library of a `sources`
+// recipe, into `layout`. `name` is the entry's, for the errors.
+Result<void> expand_library(std::string_view name, const SourcesPart& part,
+                            const std::vector<std::string>& include,
+                            const std::vector<std::string>& header_globs,
+                            const std::filesystem::path& root,
+                            const std::vector<std::string>& files_on_disk, SourcesLayout& layout) {
+  layout.defines = part.defines;
+  layout.links = part.links;
+
+  const auto matching = [&](const std::string& glob, std::set<std::string>& into) {
+    bool any = false;
+    for (const std::string& file : files_on_disk) {
+      if (glob_match(glob, file)) {
+        into.insert(file);
+        any = true;
+      }
+    }
+    return any;
+  };
+  std::set<std::string> files;
+  for (const std::string& glob : part.files) {
+    if (!matching(glob, files)) {
+      return fail("the `sources` glob " + ticked(glob) + " of " + ticked(name) +
+                      " matches no file",
+                  "the globs are relative to the source folder " + root.generic_string());
+    }
+  }
+  layout.files.assign(files.begin(), files.end());
+
+  for (const std::string& folder : include) {
+    const std::string normal = normal_folder(folder);
+    const bool exists = std::any_of(files_on_disk.begin(), files_on_disk.end(),
+                                    [&](const std::string& file) { return under(file, normal); });
+    if (!exists) {
+      return fail("the `sources` include folder " + ticked(folder) + " of " + ticked(name) +
+                  " holds no file");
+    }
+    layout.include.push_back(normal);
+  }
+
+  std::set<std::string> headers;
+  if (header_globs.empty()) {
+    for (const std::string& file : files_on_disk) {
+      if (is_header(file) && std::any_of(layout.include.begin(), layout.include.end(),
+                                         [&](const std::string& dir) { return under(file, dir); })) {
+        headers.insert(file);
+      }
+    }
+  }
+  for (const std::string& glob : header_globs) {
+    if (!matching(glob, headers)) {
+      return fail("the `sources` header glob " + ticked(glob) + " of " + ticked(name) +
+                  " matches no file");
+    }
+  }
+  for (const std::string& header : headers) {
+    // The deepest include folder that holds it.
+    const std::string* owner = nullptr;
+    for (const std::string& dir : layout.include) {
+      if (under(header, dir) && (owner == nullptr || *owner == "." ||
+                                 (dir != "." && dir.size() > owner->size()))) {
+        owner = &dir;
+      }
+    }
+    if (owner == nullptr) {
+      return fail("the header " + ticked(header) + " of " + ticked(name) +
+                      " is under no `sources.include` folder",
+                  "add its folder to `include`, or leave it out of `headers`");
+    }
+    const std::string relative = *owner == "." ? header : header.substr(owner->size() + 1);
+    const std::size_t slash = relative.rfind('/');
+    layout.headers.emplace_back(header,
+                                slash == std::string::npos ? std::string() : relative.substr(0, slash));
+  }
+  return {};
+}
+
+// The CMake text of one library of a `sources` build: the target and what it installs, with a
+// `.pc` file when `version` is given. `main` is empty for the entry's main library, and names it
+// for another.
+std::string library_cmake(const SourcesLayout& layout, std::string_view main,
+                          std::string_view version) {
+  const std::string& name = layout.name;
+  const bool header_only = layout.files.empty();
+  const std::string scope = header_only ? "INTERFACE" : "PUBLIC";
+  std::string text = "\n";
+  if (header_only) {
+    text += "add_library(" + name + " INTERFACE)\n";
+  } else {
+    text += "add_library(" + name + " STATIC\n";
+    for (const std::string& file : layout.files) {
+      text += "  \"${MUD_SOURCE_ROOT}/" + escaped(file) + "\"\n";
+    }
+    text += ")\n";
+  }
+  if (!layout.include.empty()) {
+    text += "target_include_directories(" + name + " " + scope + "\n";
+    for (const std::string& dir : layout.include) {
+      text += "  \"$<BUILD_INTERFACE:${MUD_SOURCE_ROOT}/" + escaped(dir) + ">\"\n";
+    }
+    text += "  \"$<INSTALL_INTERFACE:include>\")\n";
+  }
+  if (!layout.defines.empty()) {
+    text += "target_compile_definitions(" + name + " " + scope;
+    for (const std::string& define : layout.defines) {
+      text += " " + cmake_quoted(define);
+    }
+    text += ")\n";
+  }
+  if (!main.empty() || !layout.links.empty()) {
+    text += "target_link_libraries(" + name + " " + scope;
+    if (!main.empty()) {
+      text += " " + std::string(main);
+    }
+    for (const std::string& link : layout.links) {
+      text += " " + link;
+    }
+    text += ")\n";
+  }
+  text += "\ninstall(TARGETS " + name +
+          " EXPORT mud-targets ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME "
+          "DESTINATION bin)\n";
+  for (const auto& [header, folder] : layout.headers) {
+    text += "install(FILES \"${MUD_SOURCE_ROOT}/" + escaped(header) + "\" DESTINATION " + cmake_quoted(folder.empty() ? "include" : "include/" + folder) + ")\n";
+  }
+  if (version.empty()) {
+    return text;
+  }
+
+  // Its .pc file, for a project that looks the library up with pkg-config.
+  std::string pc = "libdir=${prefix}/lib\nincludedir=${prefix}/include\n\nName: " + name +
+                   "\nDescription: " + name + ", built by mud from its sources\nVersion: " +
+                   std::string(version) + "\n";
+  if (!main.empty()) {
+    pc += "Requires: " + std::string(main) + "\n";
+  }
+  pc += "Cflags:";
+  if (!layout.include.empty()) {
+    pc += " -I${includedir}";
+  }
+  for (const std::string& define : layout.defines) {
+    pc += " -D" + define;
+  }
+  pc += "\n";
+  if (!header_only) {
+    pc += "Libs: -L${libdir} -l" + name + "\n";
+  }
+  if (!layout.links.empty()) {
+    pc += "Libs.private:";
+    for (const std::string& link : layout.links) {
+      pc += " -l" + link;
+    }
+    pc += "\n";
+  }
+  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
+          ".pc\" \"prefix=${CMAKE_INSTALL_PREFIX}\\n" + escaped(pc) + "\")\n";
+  text += "install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
+          ".pc\" DESTINATION lib/pkgconfig)\n";
+  return text;
+}
+
 } // namespace
 
 bool glob_match(std::string_view glob, std::string_view path) {
@@ -143,120 +315,45 @@ Result<SourcesLayout> expand_sources(std::string_view name, std::string_view ver
     part.defines.insert(part.defines.end(), extra.defines.begin(), extra.defines.end());
     part.links.insert(part.links.end(), extra.links.begin(), extra.links.end());
   }
-  layout.defines = part.defines;
-  layout.links = part.links;
-
-  const auto matching = [&](const std::string& glob, std::set<std::string>& into) {
-    bool any = false;
-    for (const std::string& file : files_on_disk) {
-      if (glob_match(glob, file)) {
-        into.insert(file);
-        any = true;
-      }
-    }
-    return any;
-  };
-  std::set<std::string> files;
-  for (const std::string& glob : part.files) {
-    if (!matching(glob, files)) {
-      return fail("the `sources` glob " + ticked(glob) + " of " + ticked(name) +
-                      " matches no file",
-                  "the globs are relative to the source folder " + root.generic_string());
-    }
+  if (auto expanded = expand_library(name, part, recipe.include, recipe.headers, root,
+                                     files_on_disk, layout);
+      !expanded) {
+    return std::unexpected(expanded.error());
   }
-  layout.files.assign(files.begin(), files.end());
-
-  for (const std::string& folder : recipe.include) {
-    const std::string normal = normal_folder(folder);
-    const bool exists = std::any_of(files_on_disk.begin(), files_on_disk.end(),
-                                    [&](const std::string& file) { return under(file, normal); });
-    if (!exists) {
-      return fail("the `sources` include folder " + ticked(folder) + " of " + ticked(name) +
-                  " holds no file");
+  for (const auto& [library_name, library] : recipe.libraries) {
+    if (ascii_lower(library_name) == ascii_lower(name)) {
+      return fail("the `sources` library " + ticked(library_name) + " of " + ticked(name) +
+                      " has the name of its main library",
+                  "give it another name in `sources.libraries`");
     }
-    layout.include.push_back(normal);
-  }
-
-  std::set<std::string> headers;
-  if (recipe.headers.empty()) {
-    for (const std::string& file : files_on_disk) {
-      if (is_header(file) && std::any_of(layout.include.begin(), layout.include.end(),
-                                         [&](const std::string& dir) { return under(file, dir); })) {
-        headers.insert(file);
-      }
+    SourcesLayout extra;
+    extra.name = library_name;
+    extra.root = root;
+    if (auto expanded = expand_library(name, library.all, library.include, library.headers,
+                                       root, files_on_disk, extra);
+        !expanded) {
+      return std::unexpected(expanded.error());
     }
-  }
-  for (const std::string& glob : recipe.headers) {
-    if (!matching(glob, headers)) {
-      return fail("the `sources` header glob " + ticked(glob) + " of " + ticked(name) +
-                  " matches no file");
-    }
-  }
-  for (const std::string& header : headers) {
-    // The deepest include folder that holds it.
-    const std::string* owner = nullptr;
-    for (const std::string& dir : layout.include) {
-      if (under(header, dir) && (owner == nullptr || *owner == "." ||
-                                 (dir != "." && dir.size() > owner->size()))) {
-        owner = &dir;
-      }
-    }
-    if (owner == nullptr) {
-      return fail("the header " + ticked(header) + " of " + ticked(name) +
-                      " is under no `sources.include` folder",
-                  "add its folder to `include`, or leave it out of `headers`");
-    }
-    const std::string relative = *owner == "." ? header : header.substr(owner->size() + 1);
-    const std::size_t slash = relative.rfind('/');
-    layout.headers.emplace_back(header,
-                                slash == std::string::npos ? std::string() : relative.substr(0, slash));
+    layout.libraries.push_back(std::move(extra));
   }
   return layout;
 }
 
 std::string sources_cmakelists(const SourcesLayout& layout) {
   const std::string& name = layout.name;
-  const bool header_only = layout.files.empty();
-  const std::string scope = header_only ? "INTERFACE" : "PUBLIC";
   const std::string root = layout.root.generic_string();
   std::string text = "# Generated by mud for " + name +
                      " (docs/contracts/backends.md). Do not edit: changes are overwritten.\n";
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(" + name + " LANGUAGES C CXX)\n";
-  text += "set(MUD_SOURCE_ROOT " + cmake_quoted(root) + ")\n\n";
-  if (header_only) {
-    text += "add_library(" + name + " INTERFACE)\n";
-  } else {
-    text += "add_library(" + name + " STATIC\n";
-    for (const std::string& file : layout.files) {
-      text += "  \"${MUD_SOURCE_ROOT}/" + escaped(file) + "\"\n";
-    }
-    text += ")\n";
-  }
-  text += "target_include_directories(" + name + " " + scope + "\n";
-  for (const std::string& dir : layout.include) {
-    text += "  \"$<BUILD_INTERFACE:${MUD_SOURCE_ROOT}/" + escaped(dir) + ">\"\n";
-  }
-  text += "  \"$<INSTALL_INTERFACE:include>\")\n";
-  if (!layout.defines.empty()) {
-    text += "target_compile_definitions(" + name + " " + scope;
-    for (const std::string& define : layout.defines) {
-      text += " " + cmake_quoted(define);
-    }
-    text += ")\n";
-  }
-  if (!layout.links.empty()) {
-    text += "target_link_libraries(" + name + " " + scope;
-    for (const std::string& link : layout.links) {
-      text += " " + link;
-    }
-    text += ")\n";
-  }
-  text += "\ninstall(TARGETS " + name +
-          " EXPORT mud-targets ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME "
-          "DESTINATION bin)\n";
-  for (const auto& [header, folder] : layout.headers) {
-    text += "install(FILES \"${MUD_SOURCE_ROOT}/" + escaped(header) + "\" DESTINATION " + cmake_quoted(folder.empty() ? "include" : "include/" + folder) + ")\n";
+  text += "set(MUD_SOURCE_ROOT " + cmake_quoted(root) + ")\n";
+  // An entry of several libraries says how they depend on each other in .pc files as well
+  // (backends.md, "More libraries").
+  const std::string version =
+      layout.libraries.empty() ? std::string() : layout.version.empty() ? "0" : layout.version;
+  text += library_cmake(layout, "", version);
+  for (const SourcesLayout& library : layout.libraries) {
+    text += library_cmake(library, name, version);
   }
   const std::string config_dir = "lib/cmake/" + name;
   text += "install(EXPORT mud-targets NAMESPACE " + name + ":: DESTINATION " + config_dir +
@@ -377,6 +474,15 @@ std::string recipe_json(const Settings& settings,
     object["include"] = recipe.include;
     object["headers"] = recipe.headers;
     object["platform"] = platform;
+    if (!recipe.libraries.empty()) {
+      nlohmann::json libraries = nlohmann::json::object();
+      for (const auto& [name, library] : recipe.libraries) {
+        libraries[name] = part_json(library.all);
+        libraries[name]["include"] = library.include;
+        libraries[name]["headers"] = library.headers;
+      }
+      object["libraries"] = libraries;
+    }
   } else if (settings.build == "commands" && settings.commands) {
     const CommandsRecipe& recipe = *settings.commands;
     object = {{"backend", "commands"},

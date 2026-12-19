@@ -29,6 +29,9 @@ struct SourcesLayout {
   std::vector<std::pair<std::string, std::string>> headers;
   std::vector<std::string> defines;
   std::vector<std::string> links;
+  // The entry's other libraries (backends.md, "More libraries"), sorted by name; each without
+  // a version or libraries of its own.
+  std::vector<SourcesLayout> libraries;
 };
 
 // `files_on_disk` is list_files(root). Errors: a glob that matches no file, a header under no
