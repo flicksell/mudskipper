@@ -23,10 +23,13 @@
 
 #include "deps/backends.hpp"
 #include "deps/plan.hpp"
+#include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
+#include "model/package.hpp"
+#include "nlohmann/json.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/filelock.hpp"
@@ -259,6 +262,65 @@ std::string unused_override(std::string_view name) {
   return ticked(name) + " is in [overrides], but nothing in the dependency graph uses it";
 }
 
+// ---------------------------------------------------------------------------- mud projects
+
+// A dependency whose source holds a mud.toml (manifest.md, "A mud project as a dependency").
+struct MudProject {
+  Manifest manifest;
+  // Native mode: the package, whose library mud generates a build for. Wrapped mode: none; the
+  // project's own CMake build is built, with the dependencies of its manifest provided.
+  std::optional<Package> package;
+  fs::path cmake_dir; // wrapped mode: the folder of its top-level CMakeLists.txt
+};
+
+Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) {
+  const auto as_failure = [&](Error error) {
+    error.exit_code = exit_failure; // found once the source is fetched (cli.md, "Exit codes")
+    return std::unexpected(about(name, std::move(error)));
+  };
+  auto manifest = load_manifest(dir / names::manifest);
+  if (!manifest) {
+    return as_failure(manifest.error());
+  }
+  if (manifest->name != name) {
+    return fail(ticked(name) + " is the mud package " + ticked(manifest->name),
+                "name the dependency after the package it is: " + manifest->name + " = { ... }");
+  }
+  MudProject project;
+  if (manifest->root) {
+    project.cmake_dir = (dir / *manifest->root).parent_path();
+    std::error_code error;
+    if (!fs::is_regular_file(dir / *manifest->root, error)) {
+      return fail(ticked(name) + ": its mud.toml names " + ticked(*manifest->root) +
+                  " in [cmake] root, which does not exist");
+    }
+  } else {
+    auto package = resolve_package(*manifest, list_files(dir));
+    if (!package) {
+      return as_failure(package.error());
+    }
+    if (!package->library) {
+      return fail(ticked(name) + " is a mud project without a library",
+                  "only a library can be a dependency; give it one (`include/`, sources under "
+                  "`src/`, or a [lib] table)");
+    }
+    project.package = std::move(*package);
+  }
+  project.manifest = std::move(*manifest);
+  return project;
+}
+
+// A [cmake].options value as the text after `-D<NAME>=`.
+std::string option_text(const OptionValue& value) {
+  if (const auto* text = std::get_if<std::string>(&value)) {
+    return *text;
+  }
+  if (const auto* flag = std::get_if<bool>(&value)) {
+    return *flag ? "ON" : "OFF";
+  }
+  return std::to_string(std::get<std::int64_t>(value));
+}
+
 // ---------------------------------------------------------------------------- one run
 
 class Engine {
@@ -274,9 +336,16 @@ private:
   const ManifestDep* entry(std::string_view name) const {
     return deps::manifest_entry(entries_, name);
   }
+  // The entry the graph builds `name` from: the project's own, else the one a library that is
+  // a mud project gave (manifest.md, "A mud project as a dependency"), laid over the index's.
   Result<PackageSpec> spec_for(const std::string& name) const {
-    return deps::combine(name, entry(name), index_.find(name));
+    const ManifestDep* own = entry(name);
+    if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
+      own = &it->second.dep;
+    }
+    return deps::combine(name, own, index_.find(name));
   }
+  Result<void> add_library_entries(const std::string& library, const Manifest& manifest);
   Result<LockedPackage> pin(const PackageSpec& spec);
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
@@ -346,6 +415,13 @@ private:
   }
 
   std::vector<ManifestDep> entries_; // mud.toml's dependencies, then the declared packages
+  // The [dependencies] of libraries that are mud projects, by package, with the library that
+  // asked; the project's own entries take their place.
+  struct LibraryEntry {
+    ManifestDep dep;
+    std::string from;
+  };
+  std::map<std::string, LibraryEntry> library_entries_;
   Index index_;
   const Compiler& compiler_;
   const Tools& tools_;
@@ -393,6 +469,42 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     lockfile_.set(plan.package);
   }
   return plan.package;
+}
+
+// The [dependencies] of `library`, a mud project, join the graph as entries of their packages
+// (manifest.md, "A mud project as a dependency"). Its [dev-dependencies] and [overrides] do not.
+Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest) {
+  for (const Dependency& dependency : manifest.dependencies) {
+    ManifestDep dep = to_manifest_dep(dependency, false);
+    if (entry(dep.name) != nullptr) {
+      continue; // the project's own entry settles the package
+    }
+    const std::string settle = "settle it in the project's mud.toml: an entry for " +
+                               ticked(dep.name) + " in [overrides] takes the place of both";
+    const auto known = library_entries_.find(dep.name);
+    if (known != library_entries_.end()) {
+      ManifestDep& other = known->second.dep;
+      if (other.source != dep.source || other.settings != dep.settings) {
+        return fail(ticked(library) + " and " + ticked(known->second.from) + " ask for " +
+                        ticked(dep.name) + " in different ways",
+                    settle);
+      }
+      // Both from the index: the higher of the two lowest versions.
+      if (is_version(dep.version) &&
+          (!is_version(other.version) || compare_versions(dep.version, other.version) > 0)) {
+        other.version = dep.version;
+      }
+      continue;
+    }
+    if (built_.contains(dep.name) && (dep.source || dep.settings != Settings{})) {
+      return fail(ticked(library) + " asks for " + ticked(dep.name) +
+                      " with a source or settings of its own, but the graph has it already",
+                  settle);
+    }
+    const std::string package = dep.name;
+    library_entries_.emplace(package, LibraryEntry{std::move(dep), library});
+  }
+  return {};
 }
 
 std::vector<const ResolvedPackage*> Engine::closure_of(const std::set<std::string>& deps) const {
@@ -495,14 +607,33 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
   const std::string& backend = settings.build;
-  std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
+  // The files of the build mud writes, by name: `sources`, and a library that is a mud project.
+  std::map<std::string, std::string> generated;
+  // A source with a mud.toml is a mud project, built as one unless a recipe says otherwise.
+  std::optional<MudProject> project;
+  if ((backend.empty() || backend == "cmake") &&
+      fs::is_regular_file(build.work_dir / names::manifest, error)) {
+    auto loaded = load_mud_project(name, build.work_dir);
+    if (!loaded) {
+      return std::unexpected(loaded.error());
+    }
+    project = std::move(*loaded);
+    if (auto added = add_library_entries(name, project->manifest); !added) {
+      return std::unexpected(added.error());
+    }
+    if (!project->package) {
+      build.work_dir = project->cmake_dir;
+    }
+  }
   if (backend == "sources") {
     auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
                                        build.work_dir, list_files(build.work_dir));
     if (!layout) {
       return std::unexpected(about(name, layout.error()));
     }
-    generated_cmake = deps::sources_cmakelists(*layout);
+    generated["CMakeLists.txt"] = deps::sources_cmakelists(*layout);
+  } else if (project && project->package) {
+    // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
     if (current_os() == Os::windows) {
       return fail(ticked(name) + " is built with `commands`, which Windows does not support yet");
@@ -520,8 +651,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
 
   // Everything in the build key but the dependencies.
+  // A mud project is built with its own standard unless the entry names another.
+  const int own_cpp = project && (project->package || project->manifest.cpp_set)
+                          ? project->manifest.cpp
+                          : project_cpp_;
   const Profile profile =
-      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(project_cpp_), true);
+      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true);
   const std::string profile_id = profile_key(profile);
   build.toolchain = layout_.toolchain_file(profile_id);
   build.build_type = profile.build_type;
@@ -529,7 +664,16 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
-  std::map<std::string, std::string> options = dependency_default_options(tools_.python);
+  // A wrapped mud project's [cmake].options, under mud's defaults and the entry's options.
+  std::map<std::string, std::string> options;
+  if (project) {
+    for (const auto& [key, value] : project->manifest.cmake_options) {
+      options[key] = option_text(value);
+    }
+  }
+  for (auto& [key, value] : dependency_default_options(tools_.python)) {
+    options[key] = std::move(value);
+  }
   for (const auto& [key, value] : settings.options) {
     options[key] = value;
   }
@@ -571,6 +715,53 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     std::vector<std::string>& stack;
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
+
+  // A mud project: the packages of its [dependencies] are in its dependency set from the start,
+  // and in native mode its build is written to link their closure.
+  if (project) {
+    std::vector<std::string> own;
+    for (const Dependency& dependency : project->manifest.dependencies) {
+      const std::string& dep = dependency.name;
+      if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+        return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+      }
+      auto ensured = ensure(dep);
+      if (!ensured) {
+        return std::unexpected(ensured.error());
+      }
+      if ((*ensured)->link_targets.empty()) {
+        auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
+        return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
+                                                   " depends on, has no library to link",
+                                               {}, exit_failure}
+                                       : targets.error());
+      }
+      build.deps.insert(dep);
+      own.push_back(dep);
+    }
+    if (project->package) {
+      Graph closure;
+      for (const ResolvedPackage* package : closure_of(build.deps)) {
+        closure.packages.push_back(*package);
+      }
+      closure.roots = own;
+      const LinkPlan plan = link_plan(closure);
+      DependencyLinks links;
+      for (const LinkPlan::Find& find : plan.finds) {
+        links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
+      }
+      links.targets = plan.targets;
+      Package package = *project->package;
+      package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
+      generated = generate_installable(package, links).files;
+      // What mud writes is part of what is built.
+      nlohmann::json files = nlohmann::json::object();
+      for (const auto& [file, text] : generated) {
+        files[file] = sha256_hex(text);
+      }
+      input.recipe = nlohmann::json{{"backend", "mud"}, {"files", files}}.dump();
+    }
+  }
 
   // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
   if (backend == "commands") {
@@ -683,10 +874,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     configure.program = tools_.cmake;
     configure.base_env = *env;
     fs::path cmake_source = build.work_dir;
-    if (backend == "sources") {
+    if (!generated.empty()) {
       cmake_source = generated_dir(build);
-      if (auto written = write_file(cmake_source / "CMakeLists.txt", generated_cmake); !written) {
-        return std::unexpected(written.error());
+      for (const auto& [file, text] : generated) {
+        if (auto written = write_file(cmake_source / file, text); !written) {
+          return std::unexpected(written.error());
+        }
       }
     }
     configure.args = {"-S", cmake_source.string(), "-B", build_dir.string(), "-G", "Ninja",
@@ -705,6 +898,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.generic_string());
     }
     configure.args.push_back("--no-warn-unused-cli");
+    if (project && project->package) {
+      configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+    }
     for (const auto& [key, value] : options) {
       configure.args.push_back("-D" + key + "=" + value);
     }

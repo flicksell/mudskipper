@@ -120,6 +120,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
+- A native `mud` project ([manifest.md](manifest.md), "A mud project as a dependency") has the member `build` too: `{ "backend": "mud", "files": { "<file>": "<SHA-256 of its text>" } }`, one per file `mud` writes for it ([generated-cmake.md](generated-cmake.md), "A package built as a dependency"). Those files depend on what its dependencies export, which the key's `deps` do not fully say. Its `deps` start with the packages of its `[dependencies]`.
 
 Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
 
@@ -130,7 +131,7 @@ Two projects that need the same build share one entry. A different option, compi
 For package `D` with key `K`, the key of its current dependency set. Steps 1 to 3 are one pass of the discovery loop ([interception.md](interception.md)); a package with a valid recorded resolution and an existing entry never gets here.
 
 1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
-2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`.
+2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`. For a `sources` recipe and for a native `mud` project, the folder configured is `build/<name>-<key16>.src/`, which holds the files `mud` writes; a `mud` project's configure also gets `-DMUD_PROJECT_DIR=<its source folder>`.
 3. If the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
 4. Cache check.
 5. Build (`cmake --build`).

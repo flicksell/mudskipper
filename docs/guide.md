@@ -3,7 +3,7 @@
 This guide documents what `mud` does today.
 
 - **Existing CMake projects:** `mud build`, `mud run`, `mud test`, and `mud clean` drive an existing `CMakeLists.txt` unchanged, with or without a `mud.toml`. See [Existing CMake projects](#existing-cmake-projects).
-- **Dependencies work for CMake libraries.** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, `mud.lock`, and shared builds under `~/.mud/` are implemented. See [Dependencies](#dependencies) and [Current limits](#current-limits).
+- **Dependencies work for CMake libraries and for libraries written with `mud`.** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, `mud.lock`, and shared builds under `~/.mud/` are implemented. See [Dependencies](#dependencies) and [Current limits](#current-limits).
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Windows is in progress.
 
 ## Contents
@@ -355,6 +355,34 @@ name = "gamma"
 source = "git+file:///.../repos/gamma?rev=787493831135c34204403dd9a47b7da7c8d914a9#787493831135c34204403dd9a47b7da7c8d914a9"
 ```
 
+### Depending on a library written with `mud`
+
+A library whose repository has a `mud.toml` is built as a `mud` project: add it like any git or archive dependency.
+
+```toml
+# greet/mud.toml, in its own repository
+[package]
+name = "greet"
+version = "1.2.0"
+
+[dependencies]
+fmt = "12"
+```
+
+```console
+$ mud add greet --git https://example.com/greet.git --tag v1.2.0
+$ mud run
+```
+
+`mud` writes the library's CMake build itself, with install rules and a CMake package that defines `greet::greet`, and builds it into the store like any other dependency. Your targets link `greet` and everything it depends on.
+
+- Only its library is built: its executables, tests and `[dev-dependencies]` are left out. Its `[build]` settings, `[lib]` table and `build.cmake` apply. A `build.cmake` that changes one of its executables or tests guards that part with `if(NOT MUD_AS_DEPENDENCY)`.
+- Its `[dependencies]` become packages of your graph and are pinned in **your** `mud.lock`; its own `mud.lock` is not read. Your own entry for one of those packages, in `[dependencies]` or `[overrides]`, takes the place of the library's. When two libraries ask for the same package in different ways, `mud` stops and asks you to settle it in `[overrides]`.
+- Its `[overrides]` never apply to your project.
+- The dependency's name must be the library's package name.
+- A `mud` project with only executables cannot be a dependency.
+- A CMake library with a wrapped `mud.toml` (`[cmake] root`) is built by its own `CMakeLists.txt`, with the dependencies its `mud.toml` lists provided to its `find_package` calls.
+
 ### First build, second build, and reuse
 
 On the first build, `mud` processes each dependency in name order:
@@ -633,7 +661,7 @@ The built-in index currently contains 56 entries:
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change. Windows is in progress.
 - **No `path` dependencies:** depending on a local directory (`path = "..."`) is rejected as not supported yet.
 - **Git submodules only when asked for:** `mud` fetches a git dependency without its submodules unless its `submodules` setting lists the paths it needs (`submodules = ["third_party/proto"]`) or is `true` (all of them, recursively). Each is checked out at the commit the dependency's own commit records for it.
-- **CMake builds only:** a dependency must have a `CMakeLists.txt` with install rules and install static libraries only. A library without a CMake package (or whose CMake package defines no targets) is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the CMake package itself). Libraries with no CMake build at all (Meson, Autotools, Make, or bare source repositories) are not supported yet.
+- **CMake builds and `mud` projects:** a dependency must have a `CMakeLists.txt` with install rules, or a `mud.toml` of its own, and install static libraries only. A library without a CMake package (or whose CMake package defines no targets) is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the CMake package itself). Libraries with no CMake build at all (Meson, Autotools, Make, or bare source repositories) are not supported yet.
 - **One version per package:** the built-in index has one version per library, and a build graph holds at most one copy of each package. Version ranges and library features (`features`, `default-features`) are not supported yet.
 
 ---
@@ -1367,6 +1395,7 @@ The `bin_` and `test_` prefixes prevent collisions when a library, an executable
 | `MUD_TARGETS` | All of the above combined into one list. |
 | `MUD_DEP_TARGETS` | Dependency targets linked by every target (defined only when the project has dependencies). |
 | `MUD_DEV_DEP_TARGETS` | Extra dependency targets linked by tests only (defined only when the project has dependencies). |
+| `MUD_AS_DEPENDENCY` | `TRUE` when the package is built as another project's dependency; its executables and tests do not exist then. |
 
 If your package has a header-only library, `MUD_LIB` is an `INTERFACE` target and is included in `MUD_TARGETS`. Calling `target_compile_options(${target} PRIVATE ...)` on an `INTERFACE` target is a CMake error; loop over `MUD_BINS MUD_TESTS` instead, or skip `INTERFACE` targets.
 

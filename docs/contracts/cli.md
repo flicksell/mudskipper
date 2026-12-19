@@ -199,6 +199,10 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A tag or branch does not exist | The tag or branch | Up to ten that do | 1 |
 | A fetch failed, or an archive's hash is wrong | The dependency name and the URL | | 1 |
 | No `CMakeLists.txt` | `no CMakeLists.txt` | `subdir`; or that the library has no CMake build | 1 |
+| A `mud` project dependency whose package has another name | `is the mud package <name>` | The entry to write under that name | 1 |
+| A `mud` project dependency without a library | `is a mud project without a library` | Only a library can be a dependency | 1 |
+| Two `mud` libraries ask for one package differently, or one asks with its own source or settings for a package already built from the index | `ask for <package> in different ways`, or `has it already` | Settle it in the project's `[overrides]` | 1 |
+| A `mud` library's dependency exports no library to link | `has no library to link` | | 1 |
 | A required lookup maps to nothing | The lookup's name, and its URL for `FetchContent` | Declare it with a `git` URL, switch the feature off with `options`, or (for `FetchContent`) `vendor` | 1 |
 | A required lookup the store's copy does not satisfy | The version and required components asked for | | 1 |
 | A required cycle | The packages of the cycle | | 1 |

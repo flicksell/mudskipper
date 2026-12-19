@@ -88,7 +88,7 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 
 - `git` and `url` together, `version` together with either, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
 - `path` is *reserved*: a dependency on a folder is not in milestone 1.
-- A dependency must have a CMake build with install rules, or a `build` setting that says how to build it ([backends.md](backends.md)). A library that is itself a `mud` project cannot be a dependency until `mud` generates install rules (M4).
+- A dependency must have a CMake build with install rules, a `build` setting that says how to build it ([backends.md](backends.md)), or a `mud.toml` of its own: a library that is itself a `mud` project ([below](#a-mud-project-as-a-dependency)).
 - A name the index does not have, written without a source, is an error (exit 2) found when the project is built. Its help shows the `git` form.
 
 **Settings.** Valid with any form. Each is optional. An index entry has the same keys with the same meaning, and the manifest's are laid over the index's ([index.md](index.md), "How a manifest entry and an index entry combine").
@@ -131,8 +131,30 @@ curl    = { options = { CURL_USE_LIBSSH2 = false } }          # settings only
 - **What it does.** Wherever the graph needs the package of that name, however it got there, the override is the package's manifest entry: it is laid over the index entry, or replaces its source, exactly as a `[dependencies]` entry of that name would be. The package is pinned in `mud.lock` and built into the store like any other; its build key, and through the dependency keys the key of everything built against it, follow from the result ([store.md](store.md)), so changing or removing an override builds new entries and leaves the old ones in place. Its CMake package names (own name and `find`) are claimed as a dependency's are, and two entries of any of the three tables that claim the same name is an error.
 - **It adds nothing.** An overridden package is not a dependency: it is not linked into the project's targets other than as part of what a dependency was built against ([What links what](#what-links-what)), it does not offer itself to optional lookups (a root does), and it is neither pinned, fetched nor built unless something in the graph needs it. A `FetchContent` declaration of the project's own CMake for that package counts as a use ([wrapped.md](wrapped.md), "FetchContent declarations"): the override wins over the declared source. An override that nothing in the graph uses is a warning that names it, printed once the project's configure has settled, at every build that configures: ``warning: `<name>` is in [overrides], but nothing in the dependency graph uses it``. The rules of an entry are still checked (a name with no source that the index lacks is an error).
 - **Not with a dependency.** A name in `[overrides]` and in `[dependencies]` or `[dev-dependencies]` is an error (exit 2): ``mud.toml:<line>: `<name>` is in both [overrides] and [dependencies]``, whose help says to put the settings on the dependency itself.
-- **Root only, permanently.** Only the project's own `[overrides]` counts. `mud` reads no other `mud.toml` today; when it reads a dependency's own manifest (a library that is a `mud` project, M4), an `[overrides]` table there is ignored without a message. This does not change in a later version: a library cannot steer the graph of the project that uses it.
+- **Root only, permanently.** Only the project's own `[overrides]` counts. The `[overrides]` table of a dependency's own manifest (a library that is a `mud` project, [below](#a-mud-project-as-a-dependency)) is ignored without a message. This does not change in a later version: a library cannot steer the graph of the project that uses it.
 - `mud add` never writes `[overrides]`; `mud add` of an overridden name is an error whose help says to move the entry. `mud remove` and `mud update` treat an overridden package as one the graph needs, not as a dependency ([cli.md](cli.md), [lockfile.md](lockfile.md)).
+
+### A mud project as a dependency
+
+A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` project, and is built as one: as a library, into the store, like any other dependency ([store.md](store.md)). This is how a library written with `mud` is published: `mud add mylib --git <its repository>`. An entry whose `build` setting is `sources` or `commands` keeps its recipe; the `mud.toml` is then not read.
+
+- **Its name.** The dependency's name must be the `[package] name` of its manifest: a dependency `hello` whose source is the package `greet` is an error (exit 1, found once fetched) whose help is the line to write instead.
+- **What of its manifest applies.**
+
+  | Of its manifest | When built as a dependency |
+  |---|---|
+  | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
+  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is |
+  | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
+  | `[dependencies]` | Join the graph, below |
+  | `[dev-dependencies]` | Ignored, without a message |
+  | `[overrides]` | Ignored, without a message, permanently ([Overrides](#overrides)) |
+  | `[cmake] options` | Wrapped mode only: passed to its configure, under `mud`'s defaults ([interception.md](interception.md)) and the entry's `options` |
+  | its `mud.lock` | Not read, as in Cargo: the project's lockfile pins the whole graph |
+
+- **Its `[dependencies]` join the graph.** Each of its entries is an entry of the package of that name, as a `[dependencies]` entry of the project would be, with lower priority: the project's own entry of that name (in any of its three tables) takes its place, without a message. They are ordinary packages of the graph: pinned in the project's `mud.lock` ([lockfile.md](lockfile.md)), built once into the store, and in the closure the project links through the library ([What links what](#what-links-what)). They are not dependencies of the project: `mud remove` does not know them and `mud update` drops their lockfile entries as it drops any indirect package's. Two libraries whose entries for one package differ (source, or settings), or a library entry with a source or settings for a package the graph had already built from the index, is an error (exit 1) whose help is to settle the package in the project's `[overrides]`. Two entries that differ only in the lowest index version agree; the higher one counts.
+- **Native mode** (no `[cmake] root`): it must have a library. A `mud` project with only executables is an error (exit 1): `` `tool` is a mud project without a library ``, whose help says only a library can be a dependency. `mud` writes the library's build itself, with install rules and an exported CMake package `<name>` defining `<name>::<name>` ([generated-cmake.md](generated-cmake.md), "A package built as a dependency"). The package carries its public include folders, its public definitions, its language standard as a compile feature, and its own dependencies, looked up with `find_dependency` in its config file, so that a project linking `<name>::<name>` links the whole closure.
+- **Wrapped mode** (`[cmake] root`): it is a CMake library whose `mud.toml` adds dependencies. Its own `CMakeLists.txt` (the folder of `root`) is configured, built and installed as any CMake dependency's, with the packages of its `[dependencies]` provided to its `find_package` calls from the start. `[cmake] conventions` does not apply: its own install rules are what it installs.
 
 ## Layout conventions
 
