@@ -18,6 +18,7 @@ inline constexpr std::string_view env_home = "MUD_HOME";
 inline constexpr std::string_view env_cmake = "MUD_CMAKE";
 inline constexpr std::string_view env_ninja = "MUD_NINJA";
 inline constexpr std::string_view env_registry = "MUD_REGISTRY";
+inline constexpr std::string_view env_no_agents = "MUD_NO_AGENTS";
 
 // Dependencies.
 inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen

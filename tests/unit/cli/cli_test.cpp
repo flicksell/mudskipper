@@ -383,7 +383,8 @@ TEST_CASE("cli: new creates an application") {
   CHECK(outcome.err == "    Creating application `hello-world`\n");
 
   const fs::path project = temp.path / "hello-world";
-  CHECK(test::names_in(project) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+  CHECK(test::names_in(project) ==
+        std::vector<std::string>{".gitignore", "AGENTS.md", "mud.toml", "src"});
   CHECK(test::names_in(project / "src") == std::vector<std::string>{"main.cpp"});
   CHECK(test::get(project / "mud.toml") ==
         "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\ncpp = 20\n");
@@ -422,7 +423,7 @@ TEST_CASE("cli: new --lib creates a library with a test") {
 
   const fs::path project = temp.path / "my-lib";
   CHECK(test::names_in(project) ==
-        std::vector<std::string>{".gitignore", "include", "mud.toml", "src", "tests"});
+        std::vector<std::string>{".gitignore", "AGENTS.md", "include", "mud.toml", "src", "tests"});
   CHECK(test::names_in(project / "src") == std::vector<std::string>{"my-lib.cpp"});
   // The namespace is the name with `-` replaced by `_`.
   CHECK(contains(test::get(project / "include/my-lib/my-lib.hpp"),
@@ -463,7 +464,8 @@ TEST_CASE("cli: init creates the project in the current folder") {
     const Outcome outcome = mud_in(folder, {"init"});
     CHECK(outcome.code == 0);
     CHECK(outcome.err == "    Creating application `thing`\n");
-    CHECK(test::names_in(folder) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+    CHECK(test::names_in(folder) ==
+          std::vector<std::string>{".gitignore", "AGENTS.md", "mud.toml", "src"});
     CHECK(contains(test::get(folder / "mud.toml"), "name = \"thing\"\n"));
     CHECK(contains(test::get(folder / "src/main.cpp"), "Hello from thing!"));
   }
@@ -586,7 +588,7 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
     CHECK(outcome.code == 0);
     CHECK(outcome.err == "    Creating mud.toml for `cmake_name`\n");
     CHECK(test::names_in(folder) ==
-          std::vector<std::string>{".gitignore", "CMakeLists.txt", "mud.toml"});
+          std::vector<std::string>{".gitignore", "AGENTS.md", "CMakeLists.txt", "mud.toml"});
     const auto manifest = mud::load_manifest(folder / "mud.toml");
     REQUIRE(manifest.has_value());
     CHECK(manifest->name == "cmake_name");
@@ -664,5 +666,64 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
     CHECK(test::get(folder / "mud.toml") == "custom\n");
     CHECK(test::get(folder / ".gitignore") == "build/\n");
     CHECK_FALSE(fs::exists(folder / "src"));
+  }
+}
+
+TEST_CASE("cli: new and init write AGENTS.md unless asked not to, and never over a file") {
+  test::TempDir temp;
+  test::ScopedEnv unset("MUD_NO_AGENTS", std::nullopt);
+
+  CHECK(mud_in(temp.path, {"new", "app"}).code == 0);
+  const std::string native = test::get(temp.path / "app/AGENTS.md");
+  CHECK(native.starts_with("# app\n"));
+  for (const std::string part :
+       {"`mud build`", "`mud run`", "`mud test`", "`mud add <name>`", "`mud search <text>`",
+        "`mud.toml`", "`.mud/`", "`cmake`", "`mud help <topic>`", "`src/main.cpp`",
+        "`tests/<name>.cpp`", "`include/app/`"}) {
+    CAPTURE(part);
+    CHECK(contains(native, part));
+  }
+
+  const fs::path wrapped = temp.path / "wrapped";
+  test::put(wrapped / "CMakeLists.txt", "project(wrapped)\n");
+  CHECK(mud_in(wrapped, {"init"}).code == 0);
+  const std::string text = test::get(wrapped / "AGENTS.md");
+  CHECK(text.starts_with("# wrapped\n"));
+  CHECK(text != native);
+  for (const std::string part : {"`mud build`", "`mud add <name>`", "`mud search <text>`",
+                                 "`find_package`", "`mud help existing-cmake`", "`.mud/`"}) {
+    CAPTURE(part);
+    CHECK(contains(text, part));
+  }
+  CHECK_FALSE(contains(text, "src/main.cpp"));
+
+  SUBCASE("not with --no-agents") {
+    CHECK(mud_in(temp.path, {"new", "plain", "--no-agents"}).code == 0);
+    CHECK_FALSE(fs::exists(temp.path / "plain/AGENTS.md"));
+    const fs::path folder = temp.path / "bare";
+    fs::create_directories(folder);
+    CHECK(mud_in(folder, {"init", "--lib", "--no-agents"}).code == 0);
+    CHECK_FALSE(fs::exists(folder / "AGENTS.md"));
+    CHECK(contains(usage_error(temp.path, {"build", "--no-agents"}), "`--no-agents`"));
+  }
+  SUBCASE("not with MUD_NO_AGENTS set, which counts as unset when empty") {
+    {
+      test::ScopedEnv set("MUD_NO_AGENTS", "1");
+      CHECK(mud_in(temp.path, {"new", "quiet"}).code == 0);
+      CHECK_FALSE(fs::exists(temp.path / "quiet/AGENTS.md"));
+    }
+    test::ScopedEnv empty("MUD_NO_AGENTS", "");
+    CHECK(mud_in(temp.path, {"new", "loud"}).code == 0);
+    CHECK(fs::is_regular_file(temp.path / "loud/AGENTS.md"));
+  }
+  SUBCASE("an existing AGENTS.md is left alone") {
+    const fs::path folder = temp.path / "mine";
+    test::put(folder / "AGENTS.md", "my notes\n");
+    CHECK(mud_in(folder, {"init"}).code == 0);
+    CHECK(test::get(folder / "AGENTS.md") == "my notes\n");
+    test::put(wrapped / "AGENTS.md", "kept\n");
+    fs::remove(wrapped / "mud.toml");
+    CHECK(mud_in(wrapped, {"init"}).code == 0);
+    CHECK(test::get(wrapped / "AGENTS.md") == "kept\n");
   }
 }

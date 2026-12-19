@@ -6,8 +6,8 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 
 | Command | Does |
 |---|---|
-| `mud new <name> [--lib]` | Creates folder `<name>` with `mud.toml`, a starter source file and `.gitignore`. |
-| `mud init [--lib] [--name <name>]` | The same, in the current folder. |
+| `mud new <name> [--lib] [--no-agents]` | Creates folder `<name>` with `mud.toml`, a starter source file, `.gitignore` and `AGENTS.md`. |
+| `mud init [--lib] [--name <name>] [--no-agents]` | The same, in the current folder. |
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
@@ -27,6 +27,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `-v`, `--verbose` | all | Show the commands `mud` runs and full compiler command lines. |
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
 | `-C <dir>` | all | Act as if started in `<dir>`. |
+| `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
 | `--dev` | `add` | Add to `[dev-dependencies]`. |
 | `--git <url>` | `add` | A git source. With at most one of `--tag <tag>`, `--branch <branch>`, `--rev <commit>`. |
 | `--url <url>` | `add` | An archive source. With `--sha256 <hash>`, or without it to have `mud` download the archive once and record its hash. |
@@ -43,7 +44,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
-- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`) and `.gitignore`, and no starter source files.
+- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`), `.gitignore` and the wrapped form of `AGENTS.md`, and no starter source files.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:
@@ -52,6 +53,7 @@ They write:
 - `src/main.cpp` that prints `Hello from <name>!` and a newline.
 - With `--lib` instead: `include/<name>/<name>.hpp` and `src/<name>.cpp` defining `int <ns>::add(int, int)`, and `tests/add.cpp` that checks it. `<ns>` is the name with every `-` replaced by `_`.
 - `.gitignore` containing `.mud/` and `compile_commands.json`.
+- `AGENTS.md`: a short page for whoever changes the project, a person or a coding assistant, saying how it is built and changed: build, run and test with `mud build`, `mud run` and `mud test`; never run `cmake` directly and never edit anything under `.mud/`; add a library with `mud add <name>` and look for one with `mud search <text>`; settings go in `mud.toml`; `mud.lock` is changed by `mud` only; `mud help <topic>` is the reference; where sources and tests go. A wrapped project's says instead that its own CMake files hold its targets, that `mud` answers their `find_package` and `FetchContent` calls for the libraries it adds, and points at `mud help existing-cmake`. It names the package and no particular assistant. Not written with `--no-agents`, or when the environment variable `MUD_NO_AGENTS` is set (not empty); like every file `init` writes, never over an existing one. Its wording is not part of this contract.
 
 ### `mud run`
 
@@ -246,6 +248,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_REGISTRY` | A folder of index files to use instead of the built-in index ([index.md](index.md)). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
+| `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
 
 A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
 

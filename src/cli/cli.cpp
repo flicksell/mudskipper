@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "cli/commands.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
@@ -82,6 +83,7 @@ const std::vector<Flag>& flags() {
       {"--bin", true, {"run"}},
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
+      {"--no-agents", false, {"new", "init"}},
       {"--dev", false, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
@@ -105,6 +107,7 @@ struct Args {
   std::string bin;
   bool lib = false;
   std::optional<std::string> name;
+  bool no_agents = false;
   bool dev = false;
   std::optional<std::string> git;
   std::optional<std::string> tag;
@@ -214,6 +217,8 @@ Result<Args> parse(int argc, char** argv) {
       args.lib = true;
     } else if (name == "--name") {
       args.name = value;
+    } else if (name == "--no-agents") {
+      args.no_agents = true;
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--git") {
@@ -246,21 +251,23 @@ std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
                                   "  -j, --jobs <n>     Parallel build jobs, 1 or more\n";
   if (command == "new") {
-    return "Usage: " + tool + " new <name> [--lib]\n\n"
+    return "Usage: " + tool + " new <name> [--lib] [--no-agents]\n\n"
            "Creates the folder <name> with " + manifest_name +
-           ", a starter source file and .gitignore.\n\n"
+           ", a starter source file, .gitignore and AGENTS.md.\n\n"
            "Options:\n"
-           "      --lib          Create a library with a test instead of an application\n";
+           "      --lib          Create a library with a test instead of an application\n"
+           "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "init") {
-    return "Usage: " + tool + " init [--lib] [--name <name>]\n\n"
+    return "Usage: " + tool + " init [--lib] [--name <name>] [--no-agents]\n\n"
            "Creates " + manifest_name +
-           ", a starter source file and .gitignore in the current folder.\n"
+           ", a starter source file, .gitignore and AGENTS.md in the current folder.\n"
            "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files.\n"
            "Files that already exist are left alone.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
-           "      --name <name>  The package name. Default: project() name or folder name\n";
+           "      --name <name>  The package name. Default: project() name or folder name\n"
+           "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
     return "Usage: " + tool + " build [--release] [-j <n>]\n\n"
@@ -341,7 +348,9 @@ std::string usage(std::string_view command) {
          "  " + std::string(names::env_registry) +
          "          Folder of index files to use instead of the built-in index\n"
          "  CC, CXX               Choose the compiler\n"
-         "  NO_COLOR              Disable colour\n";
+         "  NO_COLOR              Disable colour\n"
+         "  " + std::string(names::env_no_agents) +
+         "         Do not write AGENTS.md in new projects\n";
 }
 
 int print(const std::string& text) {
@@ -479,13 +488,16 @@ std::string wrapped_manifest_text(std::string_view name) {
          "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
-// Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
-// files. Files that are already there are left alone.
-Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
-  const std::vector<std::pair<std::string, std::string>> files = {
+// Writes a wrapped manifest (and .gitignore and AGENTS.md if absent) into `folder`, with no
+// starter source files. Files that are already there are left alone.
+Result<int> create_wrapped(const fs::path& folder, const WrappedName& name, bool agents) {
+  std::vector<std::pair<std::string, std::string>> files = {
       {manifest_name, wrapped_manifest_text(name.name)},
       {".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n"},
   };
+  if (agents) {
+    files.emplace_back("AGENTS.md", cli::agents_text(name.name, true));
+  }
   status("Creating", wrapped_manifest_label(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
@@ -499,7 +511,7 @@ Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
 }
 
 // Writes the starter project into `folder`. A file that is already there is left alone.
-Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
+Result<int> create(const fs::path& folder, const std::string& name, bool lib, bool agents) {
   const std::string ns = namespace_of(name);
   const std::string header = name + "/" + name + ".hpp";
 
@@ -526,6 +538,9 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
                                        "}\n");
   }
   files.emplace_back(".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n");
+  if (agents) {
+    files.emplace_back("AGENTS.md", cli::agents_text(name, false));
+  }
 
   status("Creating", (lib ? "library " : "application ") + ticked(name));
   for (const auto& [path, content] : files) {
@@ -537,6 +552,12 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
     }
   }
   return 0;
+}
+
+// Whether `new` and `init` write AGENTS.md: not with `--no-agents`, nor with MUD_NO_AGENTS set.
+bool write_agents(const Args& args) {
+  const std::optional<std::string> variable = get_env(names::env_no_agents);
+  return !args.no_agents && (!variable || variable->empty());
 }
 
 // --- Dispatch -----------------------------------------------------------------------------
@@ -604,7 +625,7 @@ Result<int> execute(const Args& args) {
       return usage_error("cannot create " + ticked(name) + ": it already exists",
                          "choose another name, or run " + ticked(tool + " init") + " inside it");
     }
-    return create(cwd / name, name, args.lib);
+    return create(cwd / name, name, args.lib, write_agents(args));
   }
   if (command == "init") {
     std::error_code cmake_error;
@@ -614,7 +635,7 @@ Result<int> execute(const Args& args) {
         return usage_error("invalid package name " + ticked(name.name),
                            "choose one with `--name <name>`: " + name_rule);
       }
-      return create_wrapped(cwd, name);
+      return create_wrapped(cwd, name, write_agents(args));
     }
     const std::string name = args.name.value_or(cwd.filename().string());
     if (!valid_package_name(name)) {
@@ -626,7 +647,7 @@ Result<int> execute(const Args& args) {
         return keyword_library_error(name, ns, true);
       }
     }
-    return create(cwd, name, args.lib);
+    return create(cwd, name, args.lib, write_agents(args));
   }
 
   if (command == "add") {
