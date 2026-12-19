@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -237,6 +238,16 @@ std::string_view describe(const toml::node& node) {
   }
 }
 
+// `{ unset = true }`: the value of an option that removes it (index.md, "Settings by system").
+bool is_unset(const toml::node& value) {
+  const toml::table* table = value.as_table();
+  if (table == nullptr || table->size() != 1) {
+    return false;
+  }
+  const toml::node* flag = table->get("unset");
+  return flag != nullptr && flag->as_boolean() != nullptr && flag->as_boolean()->get();
+}
+
 struct Context {
   std::string_view file;
   std::optional<Error> error;
@@ -392,8 +403,9 @@ struct Section {
   enum class ReservedCheck { option, find_variable };
 
   // Reads a table of CMake variable values (string, bool -> ON/OFF, int -> decimal digits).
-  std::map<std::string, std::string> cmake_variables(std::string_view key,
-                                                     ReservedCheck reserved) const {
+  // With `unset`, a value may also be `{ unset = true }`, whose name goes there.
+  std::map<std::string, std::string> cmake_variables(std::string_view key, ReservedCheck reserved,
+                                                     std::set<std::string>* unset = nullptr) const {
     std::map<std::string, std::string> out;
     const auto entries = child(key);
     if (!entries) {
@@ -428,8 +440,13 @@ struct Section {
         out.emplace(var_name, flag->get() ? "ON" : "OFF");
       } else if (const auto* number = value.as_integer()) {
         out.emplace(var_name, std::to_string(number->get()));
+      } else if (unset != nullptr && is_unset(value)) {
+        unset->insert(std::string(var_name));
       } else {
-        entries->wrong_type(var_name, value, "a string, a boolean or an integer");
+        entries->wrong_type(var_name, value,
+                            unset != nullptr
+                                ? "a string, a boolean, an integer or `{ unset = true }`"
+                                : "a string, a boolean or an integer");
       }
     }
     return out;
@@ -507,7 +524,7 @@ std::map<std::string, std::string> read_aliases(const Section& top) {
   for (auto&& [key, value] : aliases->table) {
     const std::string_view alias = key.str();
     if (alias.empty()) {
-      top.ctx.fail(key.source(), "empty alias name in `aliases`");
+      top.ctx.fail(key.source(), "empty alias name in " + top.name_of("aliases"));
       continue;
     }
     if (alias.find("$<") != std::string_view::npos) {
@@ -518,7 +535,8 @@ std::map<std::string, std::string> read_aliases(const Section& top) {
     }
     if (!valid_cmake_target_name(alias)) {
       top.ctx.fail(key.source(),
-                   "invalid alias name " + ticked(one_line(alias)) + " in `aliases`",
+                   "invalid alias name " + ticked(one_line(alias)) + " in " +
+                       top.name_of("aliases"),
                    "an alias name starts with a letter, digit or `_` and continues with letters, "
                    "digits, `_`, `.`, `+`, `-` or `::`");
       continue;
@@ -562,7 +580,8 @@ std::map<std::string, Pin> read_vendor(const Section& top) {
     const std::string_view req_name = key.str();
     if (!is_package_name(req_name)) {
       top.ctx.fail(key.source(),
-                   "invalid vendor request name " + ticked(one_line(req_name)) + " in `vendor`",
+                   "invalid vendor request name " + ticked(one_line(req_name)) + " in " +
+                       top.name_of("vendor"),
                    "a vendor request name must be lower case and match ^[a-z0-9][a-z0-9_.+-]*$");
       continue;
     }
@@ -571,19 +590,127 @@ std::map<std::string, Pin> read_vendor(const Section& top) {
       vendor->wrong_type(req_name, value, "a table");
       continue;
     }
-    const Section req{top.ctx, *req_table, "vendor." + std::string(req_name)};
+    const Section req{top.ctx, *req_table, vendor->path + "." + std::string(req_name)};
     req.check_keys({"git", "rev", "url", "sha256"});
     out.emplace(req_name, req.read_pin(/*allow_tag=*/false));
   }
   return out;
 }
 
-IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name) {
+// The settings keys of an entry: at its top level (`top` null), or in its `[linux]`, `[macos]`
+// or `[windows]` table, where `top` is the top level's settings and `find` is refused.
+Settings read_settings(const Section& in, const IndexEntry& entry, const Settings* top) {
+  Context& ctx = in.ctx;
+  Settings settings;
+  if (top != nullptr) {
+    for (auto&& [key, value] : in.table) {
+      (void)value;
+      if (const std::string help = system_table_refusal(key.str()); !help.empty()) {
+        ctx.fail(key.source(), "unknown key " + in.name_of(key.str()), help);
+      }
+    }
+    in.check_keys({"module-only", "components", "options", "targets", "subdir", "aliases",
+                   "find-variables", "vendor", "build", "sources", "commands", "submodules"});
+  }
+  settings.find = in.strings("find", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, in.name_of("find") + " must not contain an empty name");
+    } else if (!valid_cmake_package_name(item)) {
+      ctx.fail(where, in.name_of("find") + " has an invalid CMake package name: " +
+                          ticked(one_line(item)),
+               "a CMake package name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  });
+
+  settings.components =
+      in.strings("components", [&](const Region& where, std::string& item) {
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where,
+                   in.name_of("components") + " has an invalid component name: " +
+                       ticked(one_line(item)),
+                   "a component name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
+        }
+      });
+
+  settings.module_only =
+      in.strings("module-only", [&](const Region& where, std::string& item) {
+        if (item.empty()) {
+          ctx.fail(where, in.name_of("module-only") + " must not contain an empty name");
+          return;
+        }
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where,
+                   in.name_of("module-only") + " has an invalid CMake package name: " +
+                       ticked(one_line(item)),
+                   "a CMake package name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
+          return;
+        }
+        const std::string lower = ascii_lower(item);
+        bool known = !entry.name.empty() && lower == ascii_lower(entry.name);
+        if (!known) {
+          for (const std::string& find_name : top != nullptr ? top->find : settings.find) {
+            if (lower == ascii_lower(find_name)) {
+              known = true;
+              break;
+            }
+          }
+        }
+        if (!known) {
+          ctx.fail(where, in.name_of("module-only") + " entry " + ticked(one_line(item)) +
+                              " must be the package name or listed in `find`");
+        }
+      });
+
+  settings.options =
+      in.cmake_variables("options", Section::ReservedCheck::option, &settings.unset_options);
+
+  settings.targets = in.strings("targets", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, in.name_of("targets") + " must not contain an empty name");
+    } else if (item.find("$<") != std::string::npos) {
+      ctx.fail(where, in.name_of("targets") +
+                          " contains `$<`, which CMake would read as a generator expression: " +
+                          ticked(one_line(item)));
+    } else if (!valid_cmake_target_name(item)) {
+      ctx.fail(where, in.name_of("targets") + " has an invalid target name: " +
+                          ticked(one_line(item)),
+               "a target name starts with a letter, digit or `_` and continues with letters, "
+               "digits, `_`, `.`, `+`, `-` or `::`");
+    }
+  });
+
+  if (auto subdir = in.string("subdir")) {
+    const std::string original = *subdir;
+    if (const std::string problem = normalize_subdir(*subdir); !problem.empty()) {
+      ctx.fail(in.at("subdir"), in.name_of("subdir") + " " + problem + ": " +
+                                    ticked(one_line(original)));
+    } else {
+      settings.subdir = std::move(*subdir);
+    }
+  }
+
+  settings.aliases = read_aliases(in);
+  settings.find_variables =
+      in.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
+  settings.vendor = read_vendor(in);
+  settings.submodules = in.submodules("submodules");
+  if (auto problem = read_build_settings(in.table, settings, in.path)) {
+    ctx.fail(problem->where, problem->message, problem->help);
+  }
+  return settings;
+}
+
+IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name,
+                      std::string_view system) {
   const Section top{ctx, root, ""};
   top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
                   "module-only", "components", "options", "targets", "subdir", "aliases",
                   "find-variables",
-                  "vendor", "build", "sources", "commands", "submodules"},
+                  "vendor", "build", "sources", "commands", "submodules", "linux", "macos",
+                  "windows"},
                  /*top_level=*/true);
 
   IndexEntry entry;
@@ -626,105 +753,53 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
     }
   });
 
-  // Settings.
-  entry.settings.find = top.strings("find", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, "`find` must not contain an empty name");
-    } else if (!valid_cmake_package_name(item)) {
-      ctx.fail(where, "`find` has an invalid CMake package name: " + ticked(one_line(item)),
-               "a CMake package name starts with a letter, digit or `_` and continues with "
-               "letters, digits, `_`, `.`, `+` or `-`");
-    }
-  });
-
-  entry.settings.components =
-      top.strings("components", [&](const Region& where, std::string& item) {
-        if (!valid_cmake_package_name(item)) {
-          ctx.fail(where, "`components` has an invalid component name: " + ticked(one_line(item)),
-                   "a component name starts with a letter, digit or `_` and continues with "
-                   "letters, digits, `_`, `.`, `+` or `-`");
-        }
-      });
-
-  entry.settings.module_only =
-      top.strings("module-only", [&](const Region& where, std::string& item) {
-        if (item.empty()) {
-          ctx.fail(where, "`module-only` must not contain an empty name");
-          return;
-        }
-        if (!valid_cmake_package_name(item)) {
-          ctx.fail(where,
-                   "`module-only` has an invalid CMake package name: " + ticked(one_line(item)),
-                   "a CMake package name starts with a letter, digit or `_` and continues with "
-                   "letters, digits, `_`, `.`, `+` or `-`");
-          return;
-        }
-        const std::string lower = ascii_lower(item);
-        bool known = !entry.name.empty() && lower == ascii_lower(entry.name);
-        if (!known) {
-          for (const std::string& find_name : entry.settings.find) {
-            if (lower == ascii_lower(find_name)) {
-              known = true;
-              break;
-            }
-          }
-        }
-        if (!known) {
-          ctx.fail(where, "`module-only` entry " + ticked(one_line(item)) +
-                              " must be the package name or listed in `find`");
-        }
-      });
-
-  entry.settings.options = top.cmake_variables("options", Section::ReservedCheck::option);
-
-  entry.settings.targets = top.strings("targets", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, "`targets` must not contain an empty name");
-    } else if (item.find("$<") != std::string::npos) {
-      ctx.fail(where, "`targets` contains `$<`, which CMake would read as a generator "
-                      "expression: " +
-                          ticked(one_line(item)));
-    } else if (!valid_cmake_target_name(item)) {
-      ctx.fail(where, "`targets` has an invalid target name: " + ticked(one_line(item)),
-               "a target name starts with a letter, digit or `_` and continues with letters, "
-               "digits, `_`, `.`, `+`, `-` or `::`");
-    }
-  });
-
-  if (auto subdir = top.string("subdir")) {
-    const std::string original = *subdir;
-    if (const std::string problem = normalize_subdir(*subdir); !problem.empty()) {
-      ctx.fail(top.at("subdir"), "`subdir` " + problem + ": " + ticked(one_line(original)));
-    } else {
-      entry.settings.subdir = std::move(*subdir);
+  // Settings: the top level, then each system's table over it.
+  entry.settings = read_settings(top, entry, nullptr);
+  if (!entry.settings.unset_options.empty()) {
+    ctx.fail(top.at("options"),
+             "`options` unsets " + ticked(*entry.settings.unset_options.begin()) +
+                 ", but nothing lies under an index entry's top-level settings",
+             "`{ unset = true }` belongs in a `[linux]`, `[macos]` or `[windows]` table");
+  }
+  std::map<std::string, Settings> systems;
+  for (const std::string_view name : system_names) {
+    if (const auto table = top.child(name)) {
+      systems[std::string(name)] = read_settings(*table, entry, &entry.settings);
     }
   }
-
-  entry.settings.aliases = read_aliases(top);
-  entry.settings.find_variables =
-      top.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
-  entry.settings.vendor = read_vendor(top);
-  entry.settings.submodules = top.submodules("submodules");
   if (!entry.settings.submodules.empty() && entry.source.kind != Pin::Kind::git) {
     ctx.fail(top.at("submodules"), "`submodules` needs a `git` source");
   }
-  if (auto problem = read_build_settings(root, entry.settings)) {
-    ctx.fail(problem->where, problem->message, problem->help);
-  } else if (const std::string wrong = check_build_settings(entry.settings); !wrong.empty()) {
+  if (ctx.error) {
+    return entry;
+  }
+  if (const std::string wrong = check_build_settings(entry.settings); !wrong.empty()) {
     ctx.fail(root.contains("build") ? top.at("build") : root.source(), wrong,
              "see docs/contracts/backends.md");
   }
+  // Each system's settings must be complete too; only the requested system's are kept.
+  for (const auto& each : systems) {
+    const std::string& name = each.first;
+    const Settings on = settings_on_system(entry.settings, systems, name);
+    if (!on.submodules.empty() && entry.source.kind != Pin::Kind::git) {
+      ctx.fail(top.at(name), ticked(name + ".submodules") + " needs a `git` source");
+    } else if (const std::string wrong = check_build_settings(on); !wrong.empty()) {
+      ctx.fail(top.at(name), "on " + name + ": " + wrong, "see docs/contracts/backends.md");
+    }
+  }
+  entry.settings = settings_on_system(entry.settings, systems, system);
 
   return entry;
 }
 
 } // namespace
 
-Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name) {
+Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
+                                     std::string_view system) {
   try {
     const toml::table root = toml::parse(toml_text);
     Context ctx{file_name, std::nullopt};
-    IndexEntry entry = read_entry(ctx, root, file_name);
+    IndexEntry entry = read_entry(ctx, root, file_name, system);
     if (ctx.error) {
       return std::unexpected(*ctx.error);
     }
