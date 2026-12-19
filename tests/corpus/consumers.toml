@@ -482,3 +482,63 @@ return 0;
 target = "libavif::libavif"
 includes = ["<avif/avif.h>"]
 use = "return avifVersion() != nullptr ? 0 : 1;"
+
+[consumers.capstone]
+target = "capstone::capstone_static"
+includes = ["<capstone/capstone.h>"]
+use = """
+int major = 0, minor = 0;
+unsigned int ver = cs_version(&major, &minor);
+return ver > 0 ? 0 : 1;
+"""
+
+[consumers.md4c]
+target = "md4c::md4c"
+includes = ["<md4c.h>"]
+use = """
+MD_PARSER p{};
+p.enter_block = [](MD_BLOCKTYPE, void *, void *) { return 0; };
+p.leave_block = [](MD_BLOCKTYPE, void *, void *) { return 0; };
+p.enter_span = [](MD_SPANTYPE, void *, void *) { return 0; };
+p.leave_span = [](MD_SPANTYPE, void *, void *) { return 0; };
+p.text = [](MD_TEXTTYPE, const MD_CHAR *, MD_SIZE, void *) { return 0; };
+const char *src = "# hi\\n";
+return md_parse(src, 5, &p, nullptr) == 0 ? 0 : 1;
+"""
+
+[consumers.base64]
+target = "aklomp::base64"
+includes = ["<cstring>", "<libbase64.h>"]
+use = """
+char out[16]{};
+size_t outlen = 0;
+base64_encode("hi", 2, out, &outlen, 0);
+return (outlen == 4 && std::memcmp(out, "aGk=", 4) == 0) ? 0 : 1;
+"""
+
+[consumers.tidy-html5]
+target = "tidy-html5::tidy"
+includes = ["<tidy.h>"]
+use = """
+TidyDoc doc = tidyCreate();
+if (!doc) return 1;
+const char *ver = tidyLibraryVersion();
+tidyRelease(doc);
+return ver != nullptr ? 0 : 1;
+"""
+
+[consumers.cpptrace]
+target = "cpptrace::cpptrace"
+includes = ["<cpptrace/cpptrace.hpp>"]
+use = """
+auto trace = cpptrace::generate_trace();
+return trace.frames.empty() ? 1 : 0;
+"""
+
+[consumers.nativefiledialog-extended]
+target = "nfd::nfd"
+includes = ["<nfd.h>"]
+use = """
+NFD_ClearError();
+return NFD_GetError() == nullptr ? 0 : 1;
+"""

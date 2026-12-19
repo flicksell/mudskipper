@@ -1,0 +1,13 @@
+name = "capstone"
+version = "5.0.9"
+
+git = "https://github.com/capstone-engine/capstone"
+tag = "5.0.9"
+rev = "022575848782a4801fd150fdbc927effcbca0864"
+
+[options]
+BUILD_STATIC_LIBS = true
+CAPSTONE_BUILD_CSTEST = false
+CAPSTONE_BUILD_CSTOOL = false
+CAPSTONE_BUILD_MACOS_THIN = true
+CAPSTONE_BUILD_TESTS = false
