@@ -1,0 +1,36 @@
+name: Adoption
+
+# Adoption of projects that do not use mud yet (docs/adopting.md): a project on vcpkg or Conan,
+# and real projects with their dependencies installed as their README says.
+on:
+  push:
+    paths:
+      - .github/workflows/adoption.yml
+      - tests/adoption/**
+  workflow_dispatch:
+
+concurrency:
+  group: adoption-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-managers:
+    name: ${{ matrix.manager }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+        manager: [vcpkg, conan]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/adoption-setup
+        with:
+          vcpkg: ${{ matrix.manager == 'vcpkg' }}
+      - name: Install Conan
+        if: matrix.manager == 'conan'
+        run: pipx install conan
+      - name: Adopt, then move fmt
+        shell: bash
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/adoption/package_manager.py --mud "$MUD" --manager ${{ matrix.manager }} --work "$RUNNER_TEMP/pm"
