@@ -105,13 +105,12 @@ Place place_of(const fs::path& root, const std::string& where) {
   return {false, "the project: " + *relative};
 }
 
-// A lookup of the project's own CMake: not one of a FetchContent source's, which mud builds
-// apart, nor one nested in another lookup.
-bool own_lookup(const fs::path& root, const Request& request) {
-  if (request.depth != 0) return false;
-  if (request.from.empty()) return true;
-  const auto relative = inside(root, real_path(request.from));
-  return relative && !relative->starts_with(std::string(names::project_dir) + "/");
+// A lookup of the project's own CMake: not one nested in another lookup, nor one of a
+// FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart. A
+// lookup may come from a file outside the project: vcpkg's find_package runs the
+// vcpkg-cmake-wrapper.cmake a package installs, which makes the lookup.
+bool own_lookup(const Request& request) {
+  return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
 }
 
 std::optional<NameMap> index_names() {
@@ -192,7 +191,7 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   std::set<std::string> seen;
   std::vector<std::string> machine;
   for (const Request& request : observed->lookups.requests) {
-    if (!own_lookup(root, request)) continue;
+    if (!own_lookup(request)) continue;
     if (request.kind == Request::Kind::fetch_content) {
       std::optional<std::string> package;
       if (map) package = map->package_for_url(request.url, request.ref, request.name);
@@ -312,7 +311,7 @@ Result<int> status(const fs::path& project_root) {
   std::set<std::string> matched;
   if (last) {
     for (const Request& request : last->requests) {
-      if (!own_lookup(root, request)) continue;
+      if (!own_lookup(request)) continue;
       if (const std::string platform = answer_source(request); !platform.empty()) {
         add_row(rows, seen, {request.name, platform, ""});
         continue;
