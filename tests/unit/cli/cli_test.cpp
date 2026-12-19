@@ -1037,8 +1037,12 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
   CHECK(contains(outcome.out, "ok    home      "));
   CHECK(contains(outcome.out, ", writable, 2.0 KB (build/ 2.0 KB); "));
   CHECK(contains(outcome.out, "ok    index     built into mud, "));
-  // Nothing was downloaded or left behind.
+  // Nothing was downloaded or left behind, but on Windows the cached compiler environment.
+#if defined(_WIN32)
+  CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build", "toolchain"});
+#else
   CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build"});
+#endif
 
   SUBCASE("a tool that cannot be run fails the check and the command") {
     test::ScopedEnv bad("MUD_CMAKE", (temp.path / "no-such-cmake").string());
@@ -1055,7 +1059,9 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
     const Outcome outcome_fresh = mud_in(temp.path, {"doctor"});
     CHECK(outcome_fresh.code == 0);
     CHECK(contains(outcome_fresh.out, "does not exist yet"));
+#if !defined(_WIN32)
     CHECK_FALSE(fs::exists(temp.path / "fresh"));
+#endif
   }
   CHECK(contains(usage_error(temp.path, {"doctor", "now"}), "unexpected argument `now`"));
 }

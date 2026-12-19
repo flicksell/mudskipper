@@ -200,7 +200,7 @@ ok    network   github.com answers
 | `index` | The index, loaded as every command loads it: where it comes from (built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (the `mud` binary's, or the newest file's in that folder) | It does not load |
 | `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |
 
-- Nothing is written but a probe file in the per-user folder, which is deleted at once; nothing is downloaded or built. No project is needed.
+- Nothing is written but a probe file in the per-user folder, which is deleted at once, and on Windows the Visual Studio environment that compiler detection caches there ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
 - When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
 - The wording after the check's name is not part of this contract.
 

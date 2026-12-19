@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "index/index.hpp"
@@ -286,6 +287,9 @@ Check network_check() {
 } // namespace
 
 Result<int> doctor_command() {
+  // Looked at first: on Windows, compiler detection caches the Visual Studio environment in
+  // the per-user folder, and the check reports the folder as the user left it.
+  Check home = home_check();
   const Result<Compiler> compiler = detect_compiler();
   std::vector<Check> checks;
   checks.push_back(compiler_check(compiler));
@@ -300,7 +304,7 @@ Result<int> doctor_command() {
     }
   }
   checks.push_back(git_check());
-  checks.push_back(home_check());
+  checks.push_back(std::move(home));
   checks.push_back(index_check());
   checks.push_back(network_check());
 
