@@ -1,0 +1,3 @@
+ Configuring exiv2 (dev)
+error: `exiv2` requires the CMake package `inih`, which is in the index
+  help: add it with: mud add inih

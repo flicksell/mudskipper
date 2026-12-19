@@ -1,0 +1,3 @@
+ Configuring raylib (dev)
+error: `raylib` requires `X11`, a system package that is not installed
+  help: install it with: sudo apt install libx11-dev

@@ -1,0 +1,211 @@
+name: Wrapped Project Sweep
+
+# Real CMake projects built in wrapped mode (tests/sweep/projects.toml, docs/notes/wrapped-projects.md).
+on:
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: "Comma-separated project names (empty: every project)"
+        required: false
+        default: ""
+        type: string
+      systems:
+        description: "Comma-separated: linux, macos, windows"
+        required: false
+        default: "linux,macos,windows"
+        type: string
+      shards:
+        description: "Shards per system for the small and medium projects (large ones get a job each)"
+        required: false
+        default: "6"
+        type: string
+  # workflow_dispatch finds a workflow only on the default branch. Until this file is there, a
+  # push to sweep-ci that changes it runs the selection in `env` below.
+  push:
+    branches: [sweep-ci]
+    paths: [.github/workflows/sweep.yml]
+
+env:
+  PUSH_PROJECTS: "cmark,ninja,lighttpd,imgui-glfw-vulkan,ioquake3,DirectXMesh"
+  PUSH_SYSTEMS: "linux,macos,windows"
+  PUSH_SHARDS: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      systems: ${{ steps.plan.outputs.systems }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        name: Plan the jobs
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_PROJECTS: ${{ inputs.projects }}
+          INPUT_SYSTEMS: ${{ inputs.systems }}
+          INPUT_SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT}" == workflow_dispatch ]]; then
+            PROJECTS="${INPUT_PROJECTS}"; SYSTEMS="${INPUT_SYSTEMS}"; SHARDS="${INPUT_SHARDS}"
+          else
+            PROJECTS="${PUSH_PROJECTS}"; SYSTEMS="${PUSH_SYSTEMS}"; SHARDS="${PUSH_SHARDS}"
+          fi
+          python3 tests/sweep/test_run.py
+          matrix=$(python3 tests/sweep/run.py --plan --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+          systems=$(python3 -c 'import json,sys; m=json.loads(sys.argv[1]); print(json.dumps(sorted({e["system"] for e in m["include"]})))' "${matrix}")
+          echo "systems=${systems}" >> "${GITHUB_OUTPUT}"
+          python3 -c 'import json,sys; [print(e["id"], e["projects"]) for e in json.loads(sys.argv[1])["include"]]' "${matrix}"
+
+  mud:
+    name: Build mud (${{ matrix.system }})
+    needs: plan
+    runs-on: ${{ matrix.system == 'linux' && 'ubuntu-24.04' || matrix.system == 'macos' && 'macos-15' || 'windows-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.plan.outputs.systems) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || { if [[ "${RUNNER_OS}" == Linux ]]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target mud
+          mkdir dist && cp build/mud dist/
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/mud.exe dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mud-${{ matrix.system }}
+          path: dist
+          retention-days: 7
+
+  sweep:
+    name: ${{ matrix.system }} ${{ matrix.label }}
+    needs: [plan, mud]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # What the platform provides (the system allowlist of docs/contracts/interception.md) and
+      # the tools a developer has: never a library the index could build.
+      - name: Prepare the machine (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison flex pkg-config ninja-build \
+            libgl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+          # The large projects need the room.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Prepare the machine (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: df -h /
+
+      - name: Prepare the machine (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          # The scanner reads every file a build writes; it doubles build times on the runner.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Get-PSDrive C
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-${{ matrix.system }}
+          path: mud-bin
+
+      - name: Sweep
+        shell: bash
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          set -euo pipefail
+          if [[ "${RUNNER_OS}" == Windows ]]; then
+            # A short root: the store's and the builds' paths must stay under 260 characters.
+            root="C:/s"; python=python; mud=mud-bin/mud.exe
+          else
+            root="${RUNNER_TEMP}/s"; python=python3; mud=mud-bin/mud
+            chmod +x "${mud}"
+          fi
+          rm -rf "${root}"
+          mkdir -p "${root}/h" "${root}/w"
+          export MUD_HOME="${root}/h"
+          "${mud}" --version
+          "${python}" -u tests/sweep/run.py --mud "${mud}" --system "${SYSTEM}" \
+            --work "${root}/w" --out sweep-out ${PROJECTS//,/ }
+          cat sweep-out/summary/results.md >> "${GITHUB_STEP_SUMMARY}"
+          df -h . || true
+          rm -rf "${root}"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: sweep-${{ matrix.id }}
+          path: sweep-out
+          if-no-files-found: warn
+          retention-days: 30
+
+  merge:
+    name: Merge
+    needs: [plan, sweep]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sweep-*
+          path: shards
+      - name: Merge the results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/sweep/run.py --merge shards --out merged > /dev/null
+          cat merged/results.md >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-results
+          path: merged
+          retention-days: 90
