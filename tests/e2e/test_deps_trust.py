@@ -4,6 +4,7 @@
 
 import os
 import re
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -224,3 +225,63 @@ class SharedSourcesTest(MudTestCase):
         self.assertFalse((source / "config.mk").exists())
         self.assertTrue(Path(str(source) + ".writes").exists())
 
+
+LEAF_MAIN = (
+    "#include <cstdio>\n"
+    '#include "basic_leaf.hpp"\n'
+    'int main() { std::printf("leaf=%d\\n", basic_leaf_value()); return 0; }\n'
+)
+
+
+def building(completed, name):
+    prefix = f"{'Building':>12} {name}"
+    return any(line == prefix or line.startswith(prefix + " ") for line in completed.err.splitlines())
+
+
+class CompilerIdentityTest(MudTestCase):
+    """toolchain.md, "Build profile": two compilers that report the same id and version do not
+    share store entries or a toolchain file."""
+
+    @unittest.skipIf(sys.platform == "win32", "a shell script cannot be the compiler on Windows")
+    def test_a_wrapper_script_gets_its_own_entries_and_toolchain_file(self):
+        url, rev = self.lib_repo("basic-leaf")
+        proj = self.make_project(
+            "app",
+            {
+                "mud.toml": manifest(f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", rev = "{rev}" }}\n'),
+                "src/main.cpp": LEAF_MAIN,
+            },
+        )
+        first = self.mud("build", cwd=proj)
+        self.assertOk(first)
+        self.assertTrue(building(first, "basic-leaf"), msg=repr(first))
+
+        # A wrapper that passes everything on, as ccache or a sanitizer wrapper would: it reports
+        # the same compiler id, version and macros.
+        wrap = self.tmp / "wrap"
+        wrap.mkdir()
+        for name, real in (("cc", "cc"), ("c++", "c++")):
+            script = wrap / name
+            script.write_text(f'#!/bin/sh\nexec "{shutil.which(real)}" "$@"\n', encoding="utf-8")
+            script.chmod(0o755)
+        # CMake looks for the archiver only beside the compiler.
+        for tool in ("ar", "ranlib"):
+            (wrap / tool).symlink_to(shutil.which(tool))
+        env = self.env()
+        env["CC"] = str(wrap / "cc")
+        env["CXX"] = str(wrap / "c++")
+        shutil.rmtree(proj / ".mud")
+        second = self.mud("build", cwd=proj, env=env)
+        self.assertOk(second)
+        self.assertTrue(building(second, "basic-leaf"), msg=repr(second))
+        self.assertEqual(len(self.entries("basic-leaf")), 2)
+
+        texts = [path.read_text(encoding="utf-8") for path in (self.home / "toolchain").glob("*.cmake")]
+        self.assertEqual(len(texts), 2, msg=texts)
+        self.assertEqual(sum(str(wrap / "c++") in text for text in texts), 1, msg=texts)
+
+        # The first compiler again: its entry and its toolchain file are as they were.
+        shutil.rmtree(proj / ".mud")
+        third = self.mud("build", cwd=proj)
+        self.assertOk(third)
+        self.assertFalse(building(third, "basic-leaf"), msg=repr(third))

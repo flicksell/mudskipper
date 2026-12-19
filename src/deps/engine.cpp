@@ -345,6 +345,7 @@ private:
     }
   }
   Result<void> use_private_source(Build& build) const;
+  Result<void> write_toolchain(Build& build, const std::string& text) const;
   bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
@@ -549,10 +550,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(project_cpp_), true);
   const std::string profile_id = profile_key(profile);
-  build.toolchain = layout_.toolchain_file(profile_id);
   build.build_type = profile.build_type;
   build.profile = profile;
-  if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
+  if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
   std::map<std::string, std::string> options = dependency_default_options(tools_.python);
@@ -876,6 +876,18 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     return finish(build, std::move(*meta));
   }
+}
+
+// toolchain.md, "Toolchain file": the file is named by the hash of its text, so that one name
+// never holds two texts. Two compilers with one profile key (the same compiler at two paths)
+// get two files; two processes that write one file write the same bytes, each atomically.
+Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
+  build.toolchain = layout_.toolchain_file(sha256_hex(text));
+  std::error_code error;
+  if (fs::is_regular_file(build.toolchain, error)) {
+    return {};
+  }
+  return write_file(build.toolchain, text);
 }
 
 // store.md, "Sources": a build that writes into its source gets a copy of it, under the build

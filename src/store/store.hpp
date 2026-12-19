@@ -54,9 +54,10 @@ struct Layout {
   std::filesystem::path log_file(std::string_view name, std::string_view key) const {
     return build() / (std::string(name) + "-" + short_key(key) + ".log");
   }
-  // toolchain/<profile key16>.cmake: the toolchain file for dependencies built with a profile.
-  std::filesystem::path toolchain_file(std::string_view profile_key) const {
-    return toolchains() / (short_key(profile_key) + ".cmake");
+  // toolchain/<hash16>.cmake: a toolchain file for dependencies, named by the SHA-256 of its
+  // text.
+  std::filesystem::path toolchain_file(std::string_view text_hash) const {
+    return toolchains() / (short_key(text_hash) + ".cmake");
   }
 };
 

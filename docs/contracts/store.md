@@ -20,7 +20,8 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   store/<name>-<key16>/         install prefixes, one per built dependency: the entries
   locks/                        lock files
   resolved/                     recorded resolutions (interception.md)
-  toolchain/<profile key16>.cmake   toolchain files for dependency builds
+  toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
+  toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
 ```
