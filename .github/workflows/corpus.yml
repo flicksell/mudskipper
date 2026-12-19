@@ -15,7 +15,7 @@ on:
         type: choice
         options: [top50, with-consumer]
       mode:
-        description: "Comma-separated: default (the index), bare (no settings), both, overrides (the index with tests/corpus/windows-overrides.toml)"
+        description: "Comma-separated: default (the index), bare (no settings), both, overrides (Windows only: the index with tests/corpus/windows-overrides.toml)"
         required: false
         default: default
         type: string
@@ -96,6 +96,8 @@ jobs:
           include = []
           for profile in profiles:
               for m in modes:
+                  if m == "overrides" and profile != "windows":
+                      continue  # the overrides file holds Windows settings only
                   for shard in range(1, shard_count + 1):
                       include.append({"profile": profile, "mode": m, "shard": shard,
                                       "shard_count": shard_count, **machines[profile]})

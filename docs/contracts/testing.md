@@ -139,7 +139,7 @@ The libraries are ranks 1 to `--top` of `corpus/libraries.toml`; with `--with-co
 - Output: `results.json` and `results.md` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
 - Exit code 0 when the run finished, whatever the count. 1 when the runner itself could not run.
 
-The manual corpus workflow (`.github/workflows/corpus.yml`) takes the libraries (`only`, else `select`: ranks 1 to 50 or every entry with a consumer), the modes (`mode`: a comma list of `default`, `bare`, `both` and `overrides`, the last with `--entry-overrides tests/corpus/windows-overrides.toml` and the libraries in `overrides_only`), the machine kinds (`platforms`) and the number of shards per machine kind and mode (`shards`). The Linux ones run in `ubuntu:24.04` containers:
+The manual corpus workflow (`.github/workflows/corpus.yml`) takes the libraries (`only`, else `select`: ranks 1 to 50 or every entry with a consumer), the modes (`mode`: a comma list of `default`, `bare`, `both` and `overrides`, the last on Windows only, with `--entry-overrides tests/corpus/windows-overrides.toml` and the libraries in `overrides_only`), the machine kinds (`platforms`) and the number of shards per machine kind and mode (`shards`). The Linux ones run in `ubuntu:24.04` containers:
 
 - `minimal` (`ubuntu-24.04`, x86-64): build toolchain and allowlisted platform development packages only;
 - `loaded` (`ubuntu-24.04`, x86-64): the same, plus the distribution `-dev` packages of the corpus libraries installed in `/usr`;
