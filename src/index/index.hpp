@@ -20,7 +20,7 @@ struct IndexEntry {
   std::string version; // satisfies is_version
   Pin source;          // complete: a git entry carries its commit, a url entry its hash
   std::vector<std::string> repositories; // other URLs that mean this library
-  Settings settings;   // `cpp` is never set
+  Settings settings;   // those that apply on one system; `cpp` is never set
   // The file's text with `\n` line ends: what a lockfile records of the entry (lockfile.md,
   // "Index entries"). Set by load_index and read_index_entry, not by parse_index_entry.
   std::string text = {};
@@ -33,8 +33,10 @@ struct Index {
 };
 
 // Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
-// and used in error messages.
-Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name);
+// and used in error messages. Every system's settings are checked; the entry holds those that
+// apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
+Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
+                                     std::string_view system = host_system());
 
 // parse_index_entry, keeping the text in `text` with each `\r\n` turned into `\n`.
 Result<IndexEntry> read_index_entry(std::string_view toml_text, std::string_view file_name);

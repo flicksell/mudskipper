@@ -115,6 +115,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 ```
 
 - `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built. That invalidates every entry.
+- The settings in the key are those that apply on the system the build runs on: the entry's table for that system laid over its top level ([index.md](index.md), "Settings by system"). A change to another system's table changes no key here, so it builds nothing new.
 - `source` is the source identity, which includes the fetched submodules ("Submodules" above). `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
 - `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
 - `find` and `module_only` are sorted. They are in the key because target discovery depends on them.

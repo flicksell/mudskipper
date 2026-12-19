@@ -68,6 +68,9 @@ aliases = { png = "PNG::PNG" }
 find-variables = {}
 vendor = {}
 submodules = []                 # or true; git sources only
+
+[windows]                       # optional, also [linux] and [macos]: settings on that system only
+options = { PNG_HARDWARE_OPTIMIZATIONS = false }
 ```
 
 ### Identity and source
@@ -102,11 +105,13 @@ Each one exists because the spike met a library that does not work without it. T
 
 `cpp` is not an index key. It belongs to a manifest entry.
 
+`linux`, `macos` and `windows` are tables of settings that apply on that system only: "Settings by system", below.
+
 What each setting does during a build is specified in [interception.md](interception.md).
 
 ### Rules
 
-- An unknown key, a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
+- An unknown key (a system other than `linux`, `macos` and `windows` among them), a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Character rules:
   - `options` and `find-variables` keys match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
   - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
@@ -114,6 +119,33 @@ What each setting does during a build is specified in [interception.md](intercep
   - `vendor` request names are lower-case package names matching `^[a-z0-9][a-z0-9_.+-]*$`.
 - No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
 - No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`, unless their tags or branches tell them apart ("Shared repositories", below).
+
+## Settings by system
+
+An index entry, and a manifest dependency entry ([manifest.md](manifest.md)), may have the tables `[linux]`, `[macos]` and `[windows]`. Each holds settings with the keys, types and rules they have at the top level; they are read by the same code.
+
+```toml
+[options]
+BUILD_DOC = false
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"   # for GCC, where trantor builds with -Werror
+
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true } }   # given to cl, it replaces CMake's default flags
+```
+
+- **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
+- **Unsetting an option.** TOML has no null, so an option is removed with the inline table `{ unset = true }` as its value: `CMAKE_CXX_FLAGS = { unset = true }`. It removes the option from every layer under it: in a system table, the entry's top level and, for a manifest entry, the index entry's; in a manifest entry's top level, the index entry's. An option set again by a layer above is set. It is allowed in `options` only, not in `find-variables`, and not at the top level of an index entry, where nothing lies under it (an error). It does not remove an option `mud` passes to every dependency by default ([interception.md](interception.md)); set that option's value instead. Any other table as an option's value (`{ unset = false }`, `{}`) is an error.
+- **Refused in a system table** (an error whose help says why):
+  - `name`, `version`, `git`, `tag`, `rev`, `branch`, `url`, `sha256`, `repositories`, `path`: the source and the version are the same on every system, so `mud.lock` is too.
+  - `find`: what a CMake package name means is the same on every system. The name map and the rule that no two entries claim one name ("Name map") hold for the index as a whole, not per system.
+  - `linux`, `macos`, `windows`: system tables do not nest.
+  - In a `sources` recipe inside a system table, its own `linux`, `macos` and `windows` parts: the recipe already applies on that system only; its `files`, `defines` and `links` go in the recipe itself.
+  - `cpp` stays a manifest key: refused in an index entry's system table as at its top level.
+- **A recipe on one system.** `build` with its `sources` or `commands` table may be given in a system table, so a library whose CMake build works on two systems can be built from a recipe on the third (enet on Windows). Since a recipe set by the top level cannot be removed, the reverse (a recipe everywhere but CMake on one system) cannot be said.
+- **`[sources.windows]` and `[windows]`.** A `sources` recipe's own part for a system ([backends.md](backends.md)) is added to the recipe's lists on that system; a `sources` table inside `[windows]` replaces the recipe whole, as a manifest entry's does. Both are applied when the entry is read: the settings a build sees, and its build key, hold the recipe as it is on that system, with no part for another.
+- **Checked on every system.** When an entry is read, its settings on each of the three systems are checked as a whole (the `build` rules of [backends.md](backends.md), `module-only`, `submodules` with a `git` source), whichever system `mud` runs on, so an entry that is wrong on Windows is an error on Linux too. The message names the system (``on windows: `build = "sources"` needs a `sources` table``). Only the settings of the system `mud` runs on are kept. A manifest entry laid over an index entry is checked once more after combining, for that system only.
+- **The build key** holds the settings that apply on the system the build runs on, and nothing of another's ([store.md](store.md), "Build key"): changing `[windows]` builds nothing new on Linux.
+- **No compiler tables.** There are no `[msvc]`, `[gcc]` or `[clang]` tables. The one compiler-specific setting the index has met (trantor's GCC flag, which Clang accepts) differs between systems because `mud` uses one compiler family per system: MSVC on Windows, GCC or Clang elsewhere. A table per compiler waits for an entry that needs one setting for GCC and another for Clang on the same system.
 
 ## How a manifest entry and an index entry combine
 
@@ -123,7 +155,7 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
 | **Version** | `I`'s, when the source is `I`'s. Otherwise none |
-| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins, and an option `M` sets to `{ unset = true }` is removed; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing. Each of `I` and `M` is first taken as it is on the system `mud` runs on: its table for that system laid over its top level ("Settings by system") |
 
 So:
 

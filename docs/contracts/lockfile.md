@@ -76,7 +76,7 @@ It does **not** record which package depends on which. That is learned from each
 
 The index changes after a project is locked: an entry's `options` or `targets` can change without a new release, and the index is fetched ([index.md](index.md), "Where it comes from"). So the lockfile records the entry each package's settings came from, whole, and a build uses it **in place of** the index's entry of that name:
 
-- Its settings and its `find` names and `repositories` are those of the recorded entry. An index entry that claims a CMake package name or URL that a recorded entry claims is left out of that build's name map.
+- Its settings and its `find` names and `repositories` are those of the recorded entry. The text holds every system's tables ([index.md](index.md), "Settings by system"), so one lockfile still serves every machine. An index entry that claims a CMake package name or URL that a recorded entry claims is left out of that build's name map.
 - It stands while the lockfile entry is kept (below): until `mud update` names the package, or the manifest asks for a higher version than the recorded entry has; then the index's entry is recorded with the new pin.
 - A package the index no longer has still builds from its recorded entry.
 - **With `MUD_REGISTRY` set**, its folder answers instead of the recorded entries: it is for trying an entry out, so an edit to it takes effect at the next build. A kept package's recorded entry is then rewritten from the folder when the folder has the release that is pinned.

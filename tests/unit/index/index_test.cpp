@@ -964,3 +964,196 @@ TEST_CASE("index: when a refresh is due") {
   CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now - 24h, now));
   CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now + 1h, now)); // a clock that was wrong
 }
+
+// ------------------------------------------------------------------- settings by system
+
+namespace {
+
+mud::IndexEntry parse_on(std::string_view toml, std::string_view system) {
+  const auto result = mud::parse_index_entry(toml, "lib.toml", system);
+  if (!result) {
+    FAIL_CHECK("unexpected error: " << result.error().message);
+  }
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+mud::Error error_on(std::string_view toml, std::string_view system = "linux") {
+  const auto result = mud::parse_index_entry(toml, "lib.toml", system);
+  REQUIRE_FALSE(result.has_value());
+  return result.error();
+}
+
+} // namespace
+
+TEST_CASE("index: each system's table is laid over the top level on that system only") {
+  const std::string toml = git_toml("lib", "https://github.com/org/lib", R"(
+targets = ["lib::lib"]
+
+[options]
+BUILD_DOC = false
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+USE_OPENSSL = true
+
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true }, USE_OPENSSL = false, USE_SCHANNEL = true }
+targets = ["lib::lib_static"]
+find-variables = { LIB_STATIC = true }
+
+[linux]
+aliases = { libalias = "lib::lib" }
+submodules = ["third_party/wayland"]
+subdir = "cmake"
+components = ["core"]
+
+[macos]
+module-only = ["lib"]
+vendor.imgui = { git = "https://github.com/ocornut/imgui", rev = ")" + rev_b + R"(" }
+)");
+
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.options == std::map<std::string, std::string>{
+                                        {"BUILD_DOC", "OFF"},
+                                        {"USE_OPENSSL", "OFF"},
+                                        {"USE_SCHANNEL", "ON"},
+                                    });
+  CHECK(windows.settings.targets == std::vector<std::string>{"lib::lib_static"});
+  CHECK(windows.settings.find_variables ==
+        std::map<std::string, std::string>{{"LIB_STATIC", "ON"}});
+  CHECK(windows.settings.aliases.empty());
+  CHECK(windows.settings.submodules.empty());
+
+  const mud::IndexEntry on_linux = parse_on(toml, "linux");
+  CHECK(on_linux.settings.options == std::map<std::string, std::string>{
+                                         {"BUILD_DOC", "OFF"},
+                                         {"CMAKE_CXX_FLAGS", "-Wno-error=unused-result"},
+                                         {"USE_OPENSSL", "ON"},
+                                     });
+  CHECK(on_linux.settings.unset_options.empty());
+  CHECK(on_linux.settings.targets == std::vector<std::string>{"lib::lib"});
+  CHECK(on_linux.settings.aliases == std::map<std::string, std::string>{{"libalias", "lib::lib"}});
+  CHECK(on_linux.settings.submodules.paths == std::vector<std::string>{"third_party/wayland"});
+  CHECK(on_linux.settings.subdir == "cmake");
+  CHECK(on_linux.settings.components == std::vector<std::string>{"core"});
+  CHECK(on_linux.settings.find_variables.empty());
+
+  const mud::IndexEntry macos = parse_on(toml, "macos");
+  CHECK(macos.settings.options == on_linux.settings.options);
+  CHECK(macos.settings.module_only == std::vector<std::string>{"lib"});
+  CHECK(macos.settings.vendor.at("imgui").commit == rev_b);
+  CHECK(macos.settings.subdir.empty());
+
+  // Without the tables, the entry is the same on every system.
+  const std::string plain = git_toml("lib", "https://github.com/org/lib", "targets = [\"a\"]\n");
+  CHECK(parse_on(plain, "windows").settings == parse_on(plain, "linux").settings);
+}
+
+TEST_CASE("index: a recipe can replace the CMake build on one system") {
+  const std::string toml = git_toml("lib", "https://github.com/lsalzman/enet", R"(
+[windows]
+build = "sources"
+sources = { files = ["*.c"], include = ["include"], links = ["ws2_32", "winmm"] }
+)");
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.build == "sources");
+  REQUIRE(windows.settings.sources.has_value());
+  CHECK(windows.settings.sources->all.links == std::vector<std::string>{"ws2_32", "winmm"});
+  const mud::IndexEntry macos = parse_on(toml, "macos");
+  CHECK(macos.settings.build.empty());
+  CHECK_FALSE(macos.settings.sources.has_value());
+}
+
+TEST_CASE("index: a recipe's own system parts are folded in on that system") {
+  const std::string toml = git_toml("lib", "https://github.com/lua/lua", R"(
+build = "sources"
+
+[sources]
+files = ["*.c"]
+include = ["."]
+
+[sources.linux]
+links = ["m"]
+)");
+  const mud::IndexEntry on_linux = parse_on(toml, "linux");
+  CHECK(on_linux.settings.sources->all.links == std::vector<std::string>{"m"});
+  CHECK(on_linux.settings.sources->platform.empty());
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.sources->all.links.empty());
+  CHECK(windows.settings.sources->platform.empty());
+}
+
+TEST_CASE("index: system tables are checked on every system, whichever is asked for") {
+  // An unknown system is an unknown key.
+  mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib",
+                                       "[freebsd]\noptions = { A = 1 }\n"));
+  CHECK(error.message == "lib.toml:5: unknown key `freebsd`");
+
+  // A key that is the same on every system.
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[windows]\nfind = [\"Lib\"]\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `windows.find`");
+  CHECK(error.help ==
+        "`find` says what a CMake package name means, which is the same on every system");
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[linux]\nrev = \"" + rev_b + "\"\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `linux.rev`");
+  CHECK(error.help.find("the same on every system") != std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[linux.windows]\n"));
+  CHECK(error.message == "lib.toml:5: unknown key `linux.windows`");
+  CHECK(error.help == "system tables do not nest");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[macos]\ncpp = 17\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `macos.cpp`");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "windows = 1\n"));
+  CHECK(error.message == "lib.toml:5: `windows` must be a table, found an integer");
+
+  // The ordinary rules hold inside, named by the table.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\noptions = { CMAKE_INSTALL_PREFIX = \"/x\" }\n"));
+  CHECK(error.message.find("`windows.options.CMAKE_INSTALL_PREFIX` is reserved") !=
+        std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nmodule-only = [\"Other\"]\n"));
+  CHECK(error.message.find("`windows.module-only` entry `Other`") != std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nsources = { include = [\".\"], linux = { links = [\"m\"] } }\n"
+                            "build = \"sources\"\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `windows.sources.linux`");
+
+  // The settings on each system must be complete, though only one system's are kept.
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[windows]\nbuild = \"sources\"\n"),
+                   "linux");
+  CHECK(error.message == "lib.toml:5: on windows: `build = \"sources\"` needs a `sources` table");
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "options = { A = 1 }\n[linux]\nbuild = \"commands\"\n"
+                            "commands = { build = [[\"make\"]], install = [[\"make\"]], tools = [\"make\"] }\n"),
+                   "macos");
+  CHECK(error.message.find("on linux: `options` cannot be used with `build = \"commands\"`") !=
+        std::string::npos);
+  const std::string archive = "name = \"lib\"\nversion = \"1.0\"\n"
+                              "url = \"https://example.org/lib.tar.xz\"\nsha256 = \"" +
+                              hash_a + "\"\n[linux]\nsubmodules = true\n";
+  error = error_on(archive, "windows");
+  CHECK(error.message == "lib.toml:5: `linux.submodules` needs a `git` source");
+}
+
+TEST_CASE("index: an option is unset with { unset = true }, in a system table only") {
+  const std::string top = "options = { A = { unset = true } }\n";
+  mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib", top));
+  CHECK(error.message ==
+        "lib.toml:5: `options` unsets `A`, but nothing lies under an index entry's top-level "
+        "settings");
+  for (const char* wrong : {"{ unset = false }", "{ unset = 1 }", "{}", "{ unset = true, x = 1 }",
+                            "{ remove = true }"}) {
+    CAPTURE(wrong);
+    error = error_on(git_toml("lib", "https://github.com/org/lib",
+                              "options = { A = 1 }\n[windows]\noptions = { A = " +
+                                  std::string(wrong) + " }\n"));
+    CHECK(error.message ==
+          "lib.toml:7: `windows.options.A` must be a string, a boolean, an integer or "
+          "`{ unset = true }`, found a table");
+  }
+  // find-variables take no unset form.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nfind-variables = { A = { unset = true } }\n"));
+  CHECK(error.message == "lib.toml:6: `windows.find-variables.A` must be a string, a boolean or "
+                         "an integer, found a table");
+}
