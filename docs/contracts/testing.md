@@ -132,17 +132,19 @@ For each library, in rank order:
 - By default the runner exports `MUD_REGISTRY` pointing at `--registry`, else the caller's `MUD_REGISTRY`, else the repository's `registry/` folder, so index edits take effect without rebuilding `mud`. Pass `--embedded-index` to unset `MUD_REGISTRY` and test the index compiled into the binary (cannot be combined with `--registry` or `--bare`).
 - `--shard I/N` runs 1-based shard `I` of `N` over the selected libraries (round-robin: index `% N == I - 1`). `--merge` combines shard `results.json` files (and any shard `logs/` folders) into one `results.json`, `results.md` and `logs/` under `--out`.
 - `--bare` measures the no-recipe case as the spike did: `MUD_REGISTRY` points at a copy of `registry/` in which every entry keeps only `name`, `version`, its source, `find` and `repositories`, and the library under test is written as a git dependency with no settings.
-- A library with no CMake build, or with no consumer program yet, is not attempted and is reported as such; it counts as not working.
+- A library with no CMake build runs when the index has an entry for it, whatever its build (`sources`, `commands`); without one it is reported as having no index entry, and with `--bare` (which strips the `build` setting) as having no CMake build. A library with no consumer program yet is not attempted either. Neither counts as working.
+- `--timeout` (default 1800 seconds) bounds each command; a library's `timeout` in `consumers.toml` raises it for that library (Qt, gRPC).
 - Output: `results.json` and `results.md` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
 - Exit code 0 when the run finished, whatever the count. 1 when the runner itself could not run.
 
-The manual Linux corpus workflow (`.github/workflows/corpus.yml`) plans up to 6 shards and runs them in `ubuntu:24.04` containers across three machine kinds:
+The manual corpus workflow (`.github/workflows/corpus.yml`) plans up to 6 shards and runs them on four machine kinds, the Linux ones in `ubuntu:24.04` containers:
 
 - `minimal` (`ubuntu-24.04`, x86-64): build toolchain and allowlisted platform development packages only;
 - `loaded` (`ubuntu-24.04`, x86-64): the same, plus the distribution `-dev` packages of the corpus libraries installed in `/usr`;
-- `minimal-arm` (`ubuntu-24.04-arm`, arm64): the minimal package set on arm64.
+- `minimal-arm` (`ubuntu-24.04-arm`, arm64): the minimal package set on arm64;
+- `macos` (`macos-15`, arm64): the runner as it is, with the many libraries its Homebrew holds, which a build must not pick up.
 
-Its `compare` job downloads and merges each machine kind's shards (`tests/corpus/run.py --merge`), uploads the merged artifacts (`corpus-minimal`, `corpus-loaded`, `corpus-minimal-arm`), and runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
+Its `compare` job downloads and merges each machine kind's shards (`tests/corpus/run.py --merge`), uploads the merged artifacts (`corpus-minimal`, `corpus-loaded`, `corpus-minimal-arm`, `corpus-macos`), and runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
 
 Before milestone 1 was called done, results were recorded in `docs/notes/m1-corpus-*.md`. The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
 
