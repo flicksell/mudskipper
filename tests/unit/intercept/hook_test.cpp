@@ -330,6 +330,68 @@ TEST_CASE("FetchContent of a URL that matches nothing stops, whatever its name")
   CHECK(run.requests[0].required);
 }
 
+// The project's own configure: declarations the store does not answer stand in as populated
+// until the end of the top-level directory, so that one configure logs all of them.
+TEST_CASE("the project's declarations are all logged, with their sources, before it stops") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.project = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  state.known[0].urls = {"github.com/example/alpha"};
+
+  SUBCASE("an entry built for the same declaration answers it") {
+    state.known[0].declared = mud::KnownPackage::Declared{"https://github.com/example/alpha", "v2", ""};
+    const itest::Run run = configure(temp.path, "fetch_declared", state);
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(printed(run, "alpha_lib 1 " + state.known[0].source_dir.generic_string() + " " +
+                           state.known[0].prefix.generic_string()));
+    CHECK(contains(run.output, "-- R other 1 "));
+    CHECK(contains(run.output, "mud: FetchContent declarations that are not built yet: other"));
+    REQUIRE(run.requests.size() == 2);
+    CHECK(run.requests[0].answer == Answer::store);
+    CHECK(run.requests[0].package == "alpha");
+    CHECK(run.requests[0].git);
+    CHECK(run.requests[0].ref == "v2");
+    CHECK(run.requests[1].name == "other");
+    CHECK(run.requests[1].answer == Answer::not_found);
+    CHECK_FALSE(run.requests[1].git);
+    CHECK(run.requests[1].url == "https://example.com/other-1.0.tar.gz");
+    CHECK(run.requests[1].hash ==
+          "SHA256=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
+    CHECK(run.requests[1].package.empty());
+  }
+
+  SUBCASE("an entry built for another GIT_TAG does not") {
+    state.known[0].declared = mud::KnownPackage::Declared{"https://github.com/example/alpha", "v1", ""};
+    const itest::Run run = configure(temp.path, "fetch_declared", state);
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "-- R other 1 "));
+    CHECK(contains(run.output, "not built yet: alpha_lib, other"));
+    REQUIRE(run.requests.size() == 2);
+    CHECK(run.requests[0].answer == Answer::not_found);
+    CHECK(run.requests[0].ref == "v2");
+    CHECK(run.requests[0].from == (itest::case_dir("fetch_declared") / "CMakeLists.txt").generic_string());
+  }
+
+  SUBCASE("a mud.toml entry answers whatever was declared") {
+    const itest::Run run = configure(temp.path, "fetch_declared", state);
+    INFO(run.output);
+    REQUIRE(run.requests.size() == 2);
+    CHECK(run.requests[0].answer == Answer::store);
+  }
+
+  SUBCASE("in a dependency's configure the first unknown one stops it") {
+    state.project = false;
+    const itest::Run run = configure(temp.path, "fetch_declared", state);
+    INFO(run.output);
+    CHECK(run.exit_code != 0);
+    CHECK(contains(run.output, "mud: FetchContent request other"));
+    CHECK_FALSE(contains(run.output, "-- R other"));
+  }
+}
+
 TEST_CASE("a vendored request named on the command line never reaches the hook" * test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path vendored = temp.path / "src" / "imgui";

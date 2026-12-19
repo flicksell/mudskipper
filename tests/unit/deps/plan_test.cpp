@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <cctype>
 #include <optional>
 #include <string>
 #include <utility>
@@ -428,6 +429,116 @@ TEST_CASE("update: a name only the lockfile has is dropped; an unknown name is a
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "`nosuch` is neither a dependency nor in mud.lock");
   CHECK(unknown.error().exit_code == mud::exit_usage);
+}
+
+TEST_CASE("update: an entry of a declaration is resolved again, never dropped") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt")};
+  mud::Lockfile lockfile;
+  mud::LockedPackage gtest = locked("googletest", "", git("https://e/gtest", "branch", "main",
+                                                          commit_a));
+  gtest.declared = true;
+  mud::deps::put_locked(lockfile, gtest);
+  mud::deps::put_locked(lockfile, locked("zlib", "1.3", archive("u", hash_a)));
+  const auto all = mud::deps::plan_update({}, manifest, lockfile);
+  REQUIRE(all);
+  CHECK(all->drop == std::vector<std::string>{"zlib"});
+  CHECK(all->redeclare == std::vector<std::string>{"googletest"});
+  const auto named = mud::deps::plan_update({"googletest"}, manifest, lockfile);
+  REQUIRE(named);
+  CHECK(named->drop.empty());
+  CHECK(named->redeclare == std::vector<std::string>{"googletest"});
+}
+
+// ---------------------------------------------------------------------------- declarations
+
+namespace {
+
+mud::Declaration declared_git(std::string name, std::string url, std::string ref) {
+  return mud::Declaration{std::move(name), std::move(url), true, std::move(ref), "",
+                          "CMakeLists.txt:7"};
+}
+
+mud::NameMap names_of(const mud::Index& index, std::vector<mud::NameSource> roots = {}) {
+  auto map = mud::make_name_map(index, roots);
+  REQUIRE(map);
+  return *map;
+}
+
+} // namespace
+
+TEST_CASE("declarations: the package a declaration means") {
+  const mud::Index index = index_of({index_entry("googletest", "1.17.0", {"GTest"}),
+                                     index_entry("zlib", "1.3.2", {"ZLIB"})});
+  const mud::NameMap map = names_of(index);
+
+  // By URL, whatever the name; else under its own name in lower case.
+  auto known = mud::deps::declared_package(
+      declared_git("gtest", "https://Example.com/googletest.git", "v1.17.0"), map, {});
+  REQUIRE(known);
+  CHECK(*known == std::optional<std::string>("googletest"));
+  auto unknown = mud::deps::declared_package(
+      declared_git("MyLib", "https://example.org/me/mylib", "v1"), map, {});
+  REQUIRE(unknown);
+  CHECK(*unknown == std::optional<std::string>("mylib"));
+
+  // mud.toml names the package the URL means: it takes the place of the declaration.
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("googletest")};
+  auto listed = mud::deps::declared_package(
+      declared_git("gtest", "https://example.com/googletest", "main"), map, manifest);
+  REQUIRE(listed);
+  CHECK_FALSE(listed->has_value());
+
+  // Another project under the name of an index package, or of one of its CMake names.
+  for (const char* name : {"zlib", "ZLIB", "gtest"}) {
+    auto taken = mud::deps::declared_package(
+        declared_git(name, "https://example.org/other/zlib-ng", "v2"), map, {});
+    REQUIRE_FALSE(taken);
+    CHECK(taken.error().exit_code == mud::exit_failure);
+    CHECK(taken.error().message.find("CMakeLists.txt:7") != std::string::npos);
+    CHECK(taken.error().help.find("mud add <another name> --git "
+                                  "https://example.org/other/zlib-ng") != std::string::npos);
+  }
+  auto bad = mud::deps::declared_package(
+      declared_git("my lib", "https://example.org/me/mylib", "v1"), map, {});
+  REQUIRE_FALSE(bad);
+  auto clash = mud::deps::declared_package(
+      declared_git("mylib", "https://example.org/me/mylib", "v1"), map,
+      {with_source("mylib", git("https://example.org/fork/mylib"))});
+  REQUIRE_FALSE(clash);
+}
+
+TEST_CASE("declarations: a recorded pin stands while the declaration asks for the same") {
+  mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
+  pinned.declared = true;
+  CHECK(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v1"), pinned));
+  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v2"), pinned));
+  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib.git", "v1"), pinned));
+  mud::LockedPackage manifest_pin = pinned;
+  manifest_pin.declared = false;
+  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v1"), manifest_pin));
+
+  // An archive declared without a hash keeps the hash it was pinned with; one declared with a
+  // hash must match it.
+  mud::LockedPackage tarball = locked("arc", "", archive("https://e/arc.tgz", hash_a));
+  tarball.declared = true;
+  mud::Declaration plain{"arc", "https://e/arc.tgz", false, "", "", ""};
+  CHECK(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "SHA256=" + hash_a;
+  CHECK(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "SHA256=" + hash_b;
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "MD5=0123";
+  CHECK(mud::deps::declaration_pinned(plain, tarball));
+
+  CHECK(mud::deps::declared_sha256("SHA256=" + hash_a) == hash_a);
+  std::string upper = hash_a;
+  for (char& c : upper) {
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  CHECK(mud::deps::declared_sha256("sha256=" + upper) == hash_a);
+  CHECK(mud::deps::declared_sha256("SHA512=" + hash_a).empty());
+  CHECK(mud::deps::declared_sha256("SHA256=abc").empty());
+  CHECK(mud::deps::declared_sha256("").empty());
 }
 
 TEST_CASE("combine: `submodules` needs a git source, the manifest's or the index's") {

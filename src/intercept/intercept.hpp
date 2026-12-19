@@ -7,6 +7,7 @@
 #pragma once
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,10 +35,23 @@ struct KnownPackage {
   std::vector<std::string> urls; // normalised URLs that mean this package (index.md)
   std::map<std::string, std::string> aliases;        // alias -> exported target
   std::map<std::string, std::string> find_variables; // set before the entry is looked up
+  // Set when the entry was built for a FetchContent declaration of the project's own CMake:
+  // what that declaration named. A request for the package that declares another repository,
+  // GIT_TAG or archive is a new declaration, and is not answered from this entry.
+  struct Declared {
+    std::string url;    // GIT_REPOSITORY or URL, as written
+    std::string ref;    // git: GIT_TAG as written, empty when none was given
+    std::string sha256; // archive: the hash it was pinned with
+  };
+  std::optional<Declared> declared;
 };
 
 // Everything the hook is told for one configure.
 struct HookState {
+  // The project's own configure, not a dependency's or a probe's. There a FetchContent request
+  // with a declared source that no entry answers is logged and stands in as populated, so that
+  // the configure goes on to the end and every such declaration of the pass is logged.
+  bool project = false;
   std::vector<KnownPackage> known;          // dependencies before dependents
   std::vector<std::string> system_allowlist; // CMake package names passed to the machine
   std::vector<std::string> tool_allowlist;   // the same, for build tools
@@ -81,10 +95,15 @@ struct Request {
   std::string version;  // the version asked for, or empty
   std::vector<std::string> components; // the components required, in the order written
   std::string url;      // FetchContent: the declared repository or archive URL, or empty
+  bool git = false;     // FetchContent: the URL was declared as GIT_REPOSITORY
+  std::string ref;      // FetchContent: the declared GIT_TAG, or empty
+  std::string hash;     // FetchContent: the declared URL_HASH ("SHA256=<hex>"), or empty
+  std::string package;  // FetchContent answered from the store: the mud package that answered
   Answer answer = Answer::not_found;
   bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
   std::vector<std::string> targets; // imported targets this lookup created, nested lookups excluded
-  std::string from;     // the file that asked
+  std::string from;     // the file that asked; for FetchContent, the CMakeLists.txt of the
+                        // directory that asked (the provider cannot see an included file)
   std::string reason;   // why the hook refused or rejected it, when it says; else empty
 };
 
@@ -101,6 +120,10 @@ Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookS
 // stopped with an error. A missing log is an empty list: the configure failed before the hook
 // was read. A log that does not parse is an error, never an empty list.
 Result<std::vector<Request>> read_requests(const std::filesystem::path& hook_dir);
+
+// Whether a configure wrote a request log into `hook_dir` since write_hook_state removed the
+// last one.
+bool has_requests(const std::filesystem::path& hook_dir);
 
 // The arguments that put the hook into a configure:
 //   -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook_file>

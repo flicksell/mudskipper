@@ -25,7 +25,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 
 - Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`. When neither is found, the help mentions `mud init`, `mud new <name>`, and running in a folder with a `CMakeLists.txt`.
 - Without a manifest, `mud init` writes a wrapped manifest (`[package]` with `--name`, else the first `project()` call when it is a valid package name, else the folder name, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
-- Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. `remove` and `update` still need `mud.toml` and give the usual error.
+- Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. It also moves `.mud/mud.lock` ("FetchContent declarations" below) to `mud.lock`. `remove` and `update` still need `mud.toml` and give the usual error.
 - The mixed case is an error and not a silent choice, because either guess builds something other than what the user may expect. Message: `` `CMakeLists.txt` is beside mud.toml, which has no `cmake.root` ``. Help: ``add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone``.
 
 ### Without a manifest
@@ -34,7 +34,7 @@ The project behaves as a manifest with only `[package]` and `[cmake] root = "CMa
 
 - Its name, in status lines and messages, is the project root's folder name; it has no version. The title of status lines is `<name> (<profile>)`.
 - `cpp` is 20, the manifest's default, for the dependencies' profile. The project's toolchain file sets no `CMAKE_CXX_STANDARD`, as with a manifest that has no `package.cpp` (below).
-- No dependencies, no targets of `mud`'s, and no `build.cmake`: a file of that name belongs to the project.
+- No dependencies but those its CMake declares with `FetchContent` ("FetchContent declarations" below), no targets of `mud`'s, and no `build.cmake`: a file of that name belongs to the project.
 
 ## Manifest
 
@@ -53,7 +53,7 @@ Errors, exit 2:
 | `conventions` without `root` | ``mud.toml:<line>: `cmake.conventions` needs `cmake.root` `` |
 | `root` names no file | ``the file named by `cmake.root` does not exist: `<path>` `` |
 
-Everything else in the manifest means what it means in native mode. `[cmake].options` are passed as `-D` on the project's configure. `[dependencies]` are fetched, built and pinned as usual, and the project's own `find_package` calls for them are answered from the store by the hook, so the project's CMake needs no change and whatever it used before (a submodule, `FetchContent`, a system package) can be removed by its owner.
+Everything else in the manifest means what it means in native mode. `[cmake].options` are passed as `-D` on the project's configure. `[dependencies]` are fetched, built and pinned as usual, and the project's own `find_package` calls for them are answered from the store by the hook, so the project's CMake needs no change and whatever it used before (a submodule, a system package) can be removed by its owner. A `FetchContent` declaration needs no line in `mud.toml` at all ("FetchContent declarations" below); a line for the same library takes its place.
 
 ### Targets
 
@@ -141,7 +141,37 @@ As in [toolchain.md](toolchain.md), "Configure command", with `[cmake].options` 
 - Before configuring, `mud` writes an empty file `.mud/build/<profile>/.cmake/api/v1/query/client-mud/codemodel-v2`, its CMake File API query. A build directory whose reply is missing is configured again.
 - A build directory configured for another source folder (switching between native and wrapped, or changing `root`) is started afresh, as after a move.
 - The input hash of [generated-cmake.md](generated-cmake.md), "Regeneration", also covers the bytes of the top-level `CMakeLists.txt` (in addition to the CMake path and version and Ninja's path). Changes to the project's other CMake files are noticed by CMake itself, which re-runs its configure during the build; `mud` refreshes the root `compile_commands.json` after the build as well.
-- When a project configure fails because a required `find_package` or `FetchContent_MakeAvailable` lookup was not provided, `mud` reads the hook's request log and replaces CMake's output with a one-line error (exit 1): when the name or declared URL maps to a library in the index, the error names it and gives `mud add <name>`; when it maps to nothing, the error says so and suggests `mud add <name> --git <url>` (or `--url <url>` for an archive). When a `FetchContent` dependency has already been added, the hook answers it from the store without downloading.
+- When a project configure fails because a required `find_package` lookup was not provided, or a `FetchContent_MakeAvailable` with no declared URL that no dependency answers by name, `mud` reads the hook's request log and replaces CMake's output with a one-line error (exit 1): when the name maps to a library in the index, the error names it and gives `mud add <name>`; when it maps to nothing, the error says so and suggests `mud add <name> --git <url>`. A `FetchContent_MakeAvailable` whose declaration names a source is a dependency in its own right: "FetchContent declarations" below.
+
+## FetchContent declarations
+
+A `FetchContent_Declare` in the project's own CMake (the top-level `CMakeLists.txt`, what it includes and its subdirectories, or `build.cmake` in native mode) declares a dependency with its source and version. `mud` builds what it declares through the store, with every rule of [interception.md](interception.md) and [store.md](store.md), and creates or edits no file of the project's: no `mud.toml` line is needed. A `FetchContent` request inside a dependency's own build is not the project's declaration and is answered as [interception.md](interception.md) says.
+
+**Which package.** For a `FetchContent_MakeAvailable(<name>)` that no dependency answers, by its declared URL (`GIT_REPOSITORY`, else the first `URL`):
+
+| The URL is | Package | Source | Settings |
+|---|---|---|---|
+| that of a dependency in `mud.toml` (`[dependencies]` or `[dev-dependencies]`) | That dependency: `mud.toml` wins, and the declared ref is ignored | `mud.toml`'s | `mud.toml`'s |
+| that of a package in `mud.toml`'s `[overrides]`, or a declared name that `[overrides]` has | The overridden package, which the declaration makes needed: it is built, and answers the request, without becoming a dependency | The override's, else the index entry's | The override's over the index entry's |
+| that of an index package | The index package | The declared repository at the declared `GIT_TAG`, or the declared archive; not the index's version | The index entry's |
+| anything else | `<name>` in lower case | The same | None: a plain CMake library |
+
+A declaration without a URL (`SOURCE_DIR` alone, or no declaration) is answered as before. Errors (exit 1), naming the file and line of the declaration: a `<name>` that is not a package name, or that is the name or a CMake package name of an index package or a `mud.toml` dependency of another source (the help gives `mud add <another name> --git <url>`); one package declared twice with different sources; a source that cannot be pinned or fetched (the help names the declaration and `mud.toml`).
+
+**Pinning.** A `GIT_TAG` of 40 hexadecimal characters is a commit. Any other `GIT_TAG` is looked up once with `git ls-remote`: a tag of that name, else a branch; none at all is the remote's default branch. A tag or branch is resolved to a commit when it is first pinned, and that commit is used until `mud update`, or until the declaration names another URL or `GIT_TAG`. An archive with `URL_HASH SHA256=<hash>` is pinned by that hash; without one, or with another algorithm, it is downloaded once and pinned by the SHA-256 of what was downloaded, which every later fetch is verified against.
+
+**Where it is recorded.** Once its package is built, a declaration is recorded in the lockfile ([lockfile.md](lockfile.md)), in an entry marked `declared = true` whose source string keeps the ref as declared (`?tag=v1.17.0`, `?branch=main`, `?rev=<commit>`). With `mud.toml` that is `mud.lock`; without one it is `.mud/mud.lock`, in the same format: `mud` never writes `mud.lock` or `mud.toml` into a project that has no manifest. A declared entry does not put the lockfile out of step with `mud.toml`, and `mud remove` does not touch it. After a build whose last configure, `mud`'s own or one Ninja ran during the build, went to the end, every declared entry is deleted that no `FetchContent` request of that configure was answered with and whose source URL no `FetchContent_Declare` in the project's CMake files (every `CMakeLists.txt` and `.cmake` file outside `.mud/`, `.git/` and build folders) still names as its `GIT_REPOSITORY` or `URL`. The second test keeps the entry of a declaration that sits behind a `find_package` fallback (`find_package(GTest)`, then `FetchContent` only when it is not found): once the package is built, the store answers the `find_package` and the configure never reaches the declaration. A declaration that could not be built is not recorded. `mud clean` keeps `.mud/mud.lock`, as it keeps `mud.lock`.
+
+**How.** The hook cannot build anything during a configure. In the project's configure only, a request with a declared URL that no entry answers, or that an entry built for another declaration of the same package would answer, is logged with its URL, `GIT_TAG` and `URL_HASH` and stands in as populated by an empty folder, so that the configure goes on and logs the declarations after it in the same pass; at the end of the top-level directory the configure stops. `mud` reads the log, pins each declaration, prints one status line per package, `Using <label>, declared at <file>:<line>` (the file relative to the project root, found by reading the project's CMake files), builds it like any dependency, tells the hook about it, and configures again. A declaration the configure stops at again after it was built is an error. When Ninja re-runs the configure during the build and it stops at a new declaration, `mud` does the same and builds again.
+
+**What the project sees.** After `FetchContent_MakeAvailable(<name>)`: the entry's targets, imported `GLOBAL`, with a short alias `x` for each `ns::x` that does not exist (`gtest`, `gtest_main` and `GTest::gtest` for googletest) and the index entry's `aliases`; `<name>_POPULATED` true, `<name>_SOURCE_DIR` the entry's source folder in the store, `<name>_BINARY_DIR` the entry's install prefix ([interception.md](interception.md), "Answering `FetchContent_MakeAvailable`").
+
+**Known differences from FetchContent.**
+
+- Variables and cache entries the project sets before the call (`set(BUILD_GMOCK OFF)`, `set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)`) do not reach the library's build, and `mud` says nothing about them: the library is built as a store entry, with the default options of [interception.md](interception.md) and the index entry's `options`. A library listed in `mud.toml` takes the `options` given there.
+- `SOURCE_SUBDIR`, `GIT_SUBMODULES` and the declaration's other details are not used; `subdir` and `submodules` in `mud.toml` are.
+- The library is not built inside the project: the project links what it installs. One without install rules, or whose install has no CMake package `mud` can use or generate ([interception.md](interception.md), "Target discovery"), is an error whose help says to add it to `mud.toml` with the settings it needs.
+- `FetchContent_Populate` and `ExternalProject` are unchanged ("Offline configure and isolation").
 
 ### Offline configure and isolation
 
@@ -165,4 +195,4 @@ Project configures in both native and wrapped mode run with the same download-bl
 
 **`mud test`** builds, then runs CTest in the build directory as in native mode. The tests are what CTest lists: the project's and those of `mud.toml`. Names are matched exactly against them, after building; an unknown name is the usual usage error. With no tests at all it prints `Testing no tests` and exits 0. The project's tests run in the folder their `add_test` gives; `mud`'s in the project root.
 
-**`mud clean`** works without a manifest too: it empties `.mud/` and removes the root `compile_commands.json`, as in native mode.
+**`mud clean`** works without a manifest too: it empties `.mud/`, keeping `.mud/mud.lock`, and removes the root `compile_commands.json`, as in native mode.

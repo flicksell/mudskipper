@@ -204,12 +204,15 @@ class WrappedUxTest(MudTestCase):
             },
         )
 
-        # Before adding: offline hook stops FetchContent and names the index package + command.
+        # Before adding: the declaration is a dependency of its own, ix-base by its URL, from the
+        # source it names, which cannot be reached; the error says where it is declared.
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         message, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`ix-base`", message, msg=repr(failed))
-        self.assertIn("mud add ix-base", help_line, msg=repr(failed))
+        self.assertIn(remote_url, message, msg=repr(failed))
+        self.assertIn("CMakeLists.txt:4", help_line, msg=repr(failed))
+        self.assertIn("mud.toml", help_line, msg=repr(failed))
 
         # After adding: the hook answers FetchContent from the store without downloading.
         self.assertOk(self.mud("add", "ix-base", cwd=proj))
@@ -224,7 +227,7 @@ class WrappedUxTest(MudTestCase):
         self.assertTrue(fc_records, msg=repr(requests))
         self.assertEqual(fc_records[-1]["answer"], "store", msg=repr(fc_records))
 
-        # Unmapped FetchContent URL suggests `mud add <name> --git <url>`.
+        # An unmapped URL is a dependency under the name the project gave it.
         unmapped = self.make_project(
             "wrapped-fc-unmapped",
             {
@@ -245,7 +248,8 @@ class WrappedUxTest(MudTestCase):
         self.assertExit(res, 1)
         message, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertIn("`otherlib`", message, msg=repr(res))
-        self.assertIn("mud add otherlib --git https://example.invalid/org/otherlib.git", help_line)
+        self.assertIn("https://example.invalid/org/otherlib.git", message, msg=repr(res))
+        self.assertIn("CMakeLists.txt:4", help_line, msg=repr(res))
 
     def test_root_discovery_from_subfolders_and_no_project_message(self):
         # Native project: walks up from a nested folder with neither mud.toml nor CMakeLists.txt.
@@ -324,8 +328,9 @@ class WrappedUxTest(MudTestCase):
             self.assertErrorFormat(dl)
             self.assertIn("download blocked", dl.err, msg=repr(dl))
 
-            # Native mode: build.cmake FetchContent_MakeAvailable gets the `mud add` diagnostic,
-            # and FetchContent_Populate / file(DOWNLOAD) are blocked offline with zero requests.
+            # Native mode: a build.cmake FetchContent declaration is fetched from the source it
+            # names, here unreachable, and FetchContent_Populate / file(DOWNLOAD) are blocked
+            # offline with zero requests.
             base_url, base_rev = self.lib_repo("ix-base", tag="v1")
             remote_url = "https://example.invalid/org/ix-base.git"
             self.registry(
@@ -356,7 +361,8 @@ class WrappedUxTest(MudTestCase):
             self.assertExit(fc_res, 1)
             message, help_line = self.assertErrorFormat(fc_res, require_help=True)
             self.assertIn("`ix-base`", message, msg=repr(fc_res))
-            self.assertIn("mud add ix-base", help_line, msg=repr(fc_res))
+            self.assertIn(remote_url, message, msg=repr(fc_res))
+            self.assertIn("build.cmake:2", help_line, msg=repr(fc_res))
 
             native_dl = self.make_project(
                 "native-download",

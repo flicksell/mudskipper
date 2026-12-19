@@ -1091,13 +1091,45 @@ function(_mud_detail out keyword)
   set(${out} "${value}" PARENT_SCOPE)
 endfunction()
 
+# Adds what a FetchContent request declared to record `index` of the log: whether its URL is a
+# git repository, its GIT_TAG, its URL_HASH and, when the store answered it, the package that did.
+function(_mud_fetch_details index git ref hash package)
+  _mud_json_bool(git "${git}")
+  foreach(field ref hash package)
+    _mud_json(${field} "${${field}}")
+  endforeach()
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD
+    ",\"git\":${git},\"ref\":${ref},\"hash\":${hash},\"package\":${package}")
+endfunction()
+
+# Deferred to the end of the top-level directory by the first declaration that stood in as
+# populated: the configure has logged every declaration it reached, and stops here.
+function(_mud_declared_stop)
+  get_property(pending GLOBAL PROPERTY _MUD_DECLARED_PENDING)
+  list(JOIN pending ", " pending)
+  message(FATAL_ERROR "mud: FetchContent declarations that are not built yet: ${pending}")
+endfunction()
+
 # FetchContent_MakeAvailable(<name>), with the details of its FetchContent_Declare as ARGN.
 function(_mud_fetchcontent name)
   _mud_state()
   _mud_check_name("${name}" "FetchContent name")
+  set(ref "")
+  set(hash "")
+  set(git TRUE)
   _mud_detail(url GIT_REPOSITORY ${ARGN})
   if(url STREQUAL "")
+    set(git FALSE)
     _mud_detail(url URL ${ARGN})
+    _mud_detail(hash URL_HASH ${ARGN})
+    if(hash STREQUAL "")
+      _mud_detail(md5 URL_MD5 ${ARGN})
+      if(NOT md5 STREQUAL "")
+        set(hash "MD5=${md5}")
+      endif()
+    endif()
+  else()
+    _mud_detail(ref GIT_TAG ${ARGN})
   endif()
   # By URL. By name only when no URL was declared: a URL that matches nothing means a different
   # project, whatever its name.
@@ -1118,15 +1150,55 @@ function(_mud_fetchcontent name)
     endif()
   endif()
 
-  if(pkg EQUAL -1)
-    _mud_begin(FetchContent "${name}" not-found TRUE FALSE "" "" "${url}" "${CMAKE_CURRENT_LIST_FILE}")
+  # An entry built for one declaration of the project's does not answer another one: another
+  # repository, GIT_TAG or archive is a new declaration.
+  set(redeclared FALSE)
+  if(MUD_PROJECT AND pkg GREATER -1 AND MUD_PKG_${pkg}_DECLARED)
+    string(TOLOWER "${hash}" lower_hash)
+    if(NOT "${url}" STREQUAL "${MUD_PKG_${pkg}_DECLARED_URL}")
+      set(redeclared TRUE)
+    elseif("${MUD_PKG_${pkg}_DECLARED_SHA256}" STREQUAL "")
+      if(NOT "${ref}" STREQUAL "${MUD_PKG_${pkg}_DECLARED_REF}")
+        set(redeclared TRUE)
+      endif()
+    elseif(NOT lower_hash STREQUAL "" AND
+           NOT lower_hash STREQUAL "sha256=${MUD_PKG_${pkg}_DECLARED_SHA256}")
+      set(redeclared TRUE)
+    endif()
+  endif()
+
+  if(pkg EQUAL -1 OR redeclared)
+    set(from "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+    _mud_begin(FetchContent "${name}" not-found TRUE FALSE "" "" "${url}" "${from}")
+    get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+    math(EXPR index "${index} - 1")
+    _mud_fetch_details(${index} ${git} "${ref}" "${hash}" "")
     _mud_finish(targets not-found FALSE)
+    # The project's own declaration of a source: mud builds it between configures. Until then
+    # it stands in as populated by an empty folder, so that the configure goes on and logs the
+    # declarations after it; it stops at the end of the top-level directory.
+    if(MUD_PROJECT AND NOT url STREQUAL "")
+      string(TOLOWER "${name}" lower)
+      set(placeholder "${MUD_HOOK_DIR}/declared/${lower}")
+      file(MAKE_DIRECTORY "${placeholder}")
+      FetchContent_SetPopulated("${name}" SOURCE_DIR "${placeholder}" BINARY_DIR "${placeholder}")
+      get_property(pending GLOBAL PROPERTY _MUD_DECLARED_PENDING)
+      if("${pending}" STREQUAL "")
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_declared_stop)
+      endif()
+      set_property(GLOBAL APPEND PROPERTY _MUD_DECLARED_PENDING "${name}")
+      return()
+    endif()
     message(FATAL_ERROR "mud: FetchContent request ${name} (${url}) is not a dependency of this build")
   endif()
 
   # FetchContent targets are visible everywhere; imported targets only where they were found.
   set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)
-  _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${CMAKE_CURRENT_LIST_FILE}")
+  _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+  get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+  math(EXPR index "${index} - 1")
+  _mud_fetch_details(${index} ${git} "${ref}" "${hash}" "${MUD_PKG_${pkg}_NAME}")
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   math(EXPR depth "${depth} - 1")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${pkg})
@@ -1232,8 +1304,10 @@ function(_mud_fetchcontent name)
     endif()
   endforeach()
 
-  # ${<name>_SOURCE_DIR} still leads to the library's files.
-  FetchContent_SetPopulated("${name}" SOURCE_DIR "${MUD_PKG_${pkg}_SOURCE}")
+  # ${<name>_SOURCE_DIR} still leads to the library's files, ${<name>_BINARY_DIR} to what was
+  # built from them: the entry's install prefix.
+  FetchContent_SetPopulated("${name}" SOURCE_DIR "${MUD_PKG_${pkg}_SOURCE}"
+    BINARY_DIR "${MUD_PKG_${pkg}_PREFIX}")
 endfunction()
 
 # --- The provider -----------------------------------------------------------------------------

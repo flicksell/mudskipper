@@ -35,6 +35,9 @@ struct ManifestDep {
   std::optional<Pin> source;
   std::string version; // index entries only: the lowest version accepted; empty or "*" = any
   Settings settings;
+  // Not in mud.toml: declared with FetchContent by the project's CMake. `source` is then the
+  // complete pin, and the package is linked by the project, not by mud's targets.
+  bool declared = false;
 };
 
 // What one package is built from: a manifest entry laid over an index entry (index.md, "How a
@@ -100,13 +103,39 @@ Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,
                                          const std::vector<ManifestDep>& manifest);
 
 struct UpdatePlan {
-  std::vector<std::string> repin; // manifest dependencies to pin afresh, sorted
-  std::vector<std::string> drop;  // lockfile entries to delete, sorted
+  std::vector<std::string> repin;     // manifest dependencies to pin afresh, sorted
+  std::vector<std::string> drop;      // lockfile entries to delete, sorted
+  std::vector<std::string> redeclare; // entries of FetchContent declarations to resolve again
 };
-// Errors (exit_usage): a name that is neither a dependency nor in the lockfile.
+// Errors (exit_usage): a name that is neither a dependency nor in the lockfile. An entry of a
+// FetchContent declaration that mud.toml does not name is resolved again, never dropped.
 Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
                                const std::vector<ManifestDep>& manifest,
                                const Lockfile& lockfile);
+
+// ---------------------------------------------------------------------------- declarations
+
+// The package a FetchContent declaration of the project means, under `map` (index and
+// mud.toml): the package its URL belongs to, else its own name in lower case. Empty when
+// mud.toml names that package, which then takes the place of the declaration. Errors (exit
+// failure): a name that is not a valid package name, or one that an index package or a
+// mud.toml dependency of another source already has.
+Result<std::optional<std::string>> declared_package(const Declaration& declaration,
+                                                    const NameMap& map,
+                                                    const std::vector<ManifestDep>& manifest);
+
+// The entry of mud.toml that a declaration names, by its URL's index package or by its own
+// name; null when mud.toml names neither.
+const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
+                                  const std::vector<ManifestDep>& manifest);
+
+// Whether `locked`, recorded for a declaration, still pins what `declaration` asks for: the
+// same URL, and the same GIT_TAG, or an archive whose declared hash, if any, is the pinned one.
+bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
+
+// The SHA-256 a URL_HASH declares, in lower case; empty when it declares none or another
+// algorithm.
+std::string declared_sha256(std::string_view hash);
 
 // ---------------------------------------------------------------------------- the discovery loop
 

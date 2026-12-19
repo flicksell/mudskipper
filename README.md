@@ -102,6 +102,8 @@ Test project .../cmark/.mud/build/dev
 100% tests passed, 0 tests failed out of 5
 ```
 
+A `FetchContent_Declare` in the project's own CMake counts as a dependency declaration: `mud` builds the named source at the declared tag or archive through the store, pins it in `.mud/mud.lock` (or `mud.lock` beside a `mud.toml`), and answers `FetchContent_MakeAvailable` with it. A library listed in `mud.toml` takes the place of the declaration.
+
 When a CMake project calls `find_package` for third-party libraries (or needs cache options), add a small `mud.toml` with `[cmake] root`, `options`, and `[dependencies]`. `mud` fetches and builds the declared dependencies into `~/.mud/store/` and answers the project's own `find_package` calls from the store without editing `CMakeLists.txt`. For example, in a checkout of `libpng` (`v1.6.59`), which calls `find_package(ZLIB REQUIRED)`:
 
 ```toml

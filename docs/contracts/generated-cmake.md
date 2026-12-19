@@ -16,8 +16,11 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   build/<profile>/.mud-hook/  what the dependency hook reads and writes (see interception.md)
   state.json                input hash, used to skip regeneration
   lock                      the project lock (see store.md)
+  mud.lock                  wrapped mode without a manifest: the lockfile, when the project's
+                            CMake declares dependencies with FetchContent (see wrapped.md)
 compile_commands.json       copied from the profile that was built last
-mud.lock                    written when the project has dependencies (see lockfile.md)
+mud.lock                    written when the project has dependencies, or declares them with
+                            FetchContent (see lockfile.md, wrapped.md)
 ```
 
 Nothing else is written in the project, apart from the edits `mud add` and `mud remove` make to `mud.toml`.

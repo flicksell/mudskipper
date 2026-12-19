@@ -120,7 +120,7 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                                     const std::string& help, std::set<std::string>& seen_names) {
   for (auto&& [key, _] : table) {
     const std::string_view k = key.str();
-    if (k != "name" && k != "version" && k != "source") {
+    if (k != "name" && k != "version" && k != "source" && k != "declared") {
       return parse_fail(file_name, key.source(), "unknown key " + ticked(k) + " in [[package]]",
                         help);
     }
@@ -182,6 +182,16 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
   }
   package.source = std::move(*pin);
 
+  if (const toml::node* declared_node = table.get("declared")) {
+    const auto* declared_value = declared_node->as_boolean();
+    if (!declared_value) {
+      return parse_fail(file_name, declared_node->source(),
+                        "`package.declared` must be a boolean, found " +
+                            std::string(describe(*declared_node)),
+                        help);
+    }
+    package.declared = declared_value->get();
+  }
   return package;
 }
 
@@ -332,12 +342,18 @@ std::string serialize_lockfile(const Lockfile& lockfile) {
     out += "source = ";
     out += toml_string(to_source_string(package->source));
     out += '\n';
+    if (package->declared) {
+      out += "declared = true\n";
+    }
   }
   return out;
 }
 
 Result<Lockfile> load_lockfile(const std::filesystem::path& project_root) {
-  const std::filesystem::path path = project_root / names::lockfile;
+  return load_lockfile_at(project_root / names::lockfile);
+}
+
+Result<Lockfile> load_lockfile_at(const std::filesystem::path& path) {
   std::error_code ec;
   if (!std::filesystem::exists(path, ec) && !ec) {
     return Lockfile{};
@@ -350,7 +366,10 @@ Result<Lockfile> load_lockfile(const std::filesystem::path& project_root) {
 }
 
 Result<bool> save_lockfile(const std::filesystem::path& project_root, const Lockfile& lockfile) {
-  const std::filesystem::path path = project_root / names::lockfile;
+  return save_lockfile_at(project_root / names::lockfile, lockfile);
+}
+
+Result<bool> save_lockfile_at(const std::filesystem::path& path, const Lockfile& lockfile) {
   if (lockfile.packages.empty()) {
     std::error_code ec;
     const bool removed = std::filesystem::remove(path, ec);

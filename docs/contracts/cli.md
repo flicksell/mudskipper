@@ -11,7 +11,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
-| `mud clean` | Empties `.mud/` (keeping the folder and `.mud/lock`) and removes the root `compile_commands.json`. |
+| `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock` and `.mud/mud.lock`) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
@@ -81,7 +81,7 @@ Before the project is configured, `mud` makes every dependency exist in the stor
 
 When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry the last build used still has its `.mud-meta.json`, none of this runs.
 
-- **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin, and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
+- **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin (also one a `FetchContent` declaration of the project names, [wrapped.md](wrapped.md)), and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
 - **`-j`** applies to each dependency's build as well. Dependencies are built one after another.
 - **Output.** CMake's and the compiler's output for a dependency is written to a log file and not shown. With `-v` it is streamed to stderr as it arrives and also written to its log file. When a step fails, that step's output is printed to stderr (unless `-v` already showed it), and the error's help names the log file.
 - **Two `mud` processes** never build the same thing twice and never work in the same project folder at once: the second waits, prints one `Waiting` line, and carries on when the first is done ([store.md](store.md), "Locks").
@@ -153,8 +153,9 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
      Running .mud/build/dev/bin/game
 ```
 
-- Verbs in use: `Creating`, `Downloading`, `Fetching`, `Resolving`, `Waiting`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`.
+- Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Waiting`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else nothing (an archive).
+- `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
 - `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.

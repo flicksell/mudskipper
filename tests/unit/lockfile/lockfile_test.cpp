@@ -395,3 +395,42 @@ TEST_CASE("lockfile: writing the same content twice gives identical bytes") {
                git_pin("https://example.com/repo", "tag", "v\"1\\2", std::string(commit_a))});
   CHECK(parse_ok(mud::serialize_lockfile(escaped)) == escaped);
 }
+
+TEST_CASE("lockfile: an entry pinned for a FetchContent declaration is marked") {
+  mud::Lockfile lockfile;
+  lockfile.set(mud::LockedPackage{"fmt", "12.2.1",
+                                  git_pin("https://github.com/fmtlib/fmt", "tag", "12.2.1",
+                                          std::string(commit_a))});
+  mud::LockedPackage declared{"googletest", "",
+                              git_pin("https://github.com/google/googletest.git", "branch",
+                                      "main", std::string(commit_b))};
+  declared.declared = true;
+  lockfile.set(declared);
+  const std::string text = mud::serialize_lockfile(lockfile);
+  CHECK(has(text, "[[package]]\nname = \"googletest\"\nsource = "
+                  "\"git+https://github.com/google/googletest.git?branch=main#" +
+                      std::string(commit_b) + "\"\ndeclared = true\n"));
+  CHECK_FALSE(has(text, "declared = false"));
+  const mud::Lockfile back = parse_ok(text);
+  CHECK(back == lockfile);
+  CHECK(back.find("googletest")->declared);
+  CHECK_FALSE(back.find("fmt")->declared);
+
+  const std::string wrong = "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" +
+                            std::string(sha256_a) + "\"\ndeclared = \"yes\"\n";
+  const mud::Error error = parse_err(wrong, 6);
+  CHECK(has(error.message, "`package.declared` must be a boolean"));
+}
+
+TEST_CASE("lockfile: a lockfile at a path of its own") {
+  test::TempDir temp;
+  const std::filesystem::path path = temp.path / ".mud" / "mud.lock";
+  mud::Lockfile lockfile;
+  lockfile.set(mud::LockedPackage{"x", "", url_pin("https://e/x.tgz", std::string(sha256_a))});
+  REQUIRE(mud::save_lockfile_at(path, lockfile).value());
+  CHECK_FALSE(std::filesystem::exists(temp.path / "mud.lock"));
+  CHECK(mud::load_lockfile_at(path).value() == lockfile);
+  REQUIRE(mud::save_lockfile_at(path, mud::Lockfile{}).value());
+  CHECK_FALSE(std::filesystem::exists(path));
+  CHECK(mud::load_lockfile_at(path).value().packages.empty());
+}

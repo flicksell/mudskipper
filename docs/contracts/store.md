@@ -39,7 +39,7 @@ Pinning turns what a manifest or an index entry asks for into exact content:
 
 - A `tag` or `branch`, or no ref at all (the remote's default branch), is resolved to a commit with `git ls-remote`. An annotated tag resolves to the commit it points at.
 - A `rev` is the commit and must be the full 40 characters.
-- This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)).
+- This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)), or when a `FetchContent` declaration of the project names another ref ([wrapped.md](wrapped.md)).
 
 The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it.
 

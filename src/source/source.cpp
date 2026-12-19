@@ -910,6 +910,64 @@ Result<Pin> resolve_git(const GitRequest& request) {
               format_available("tags", names));
 }
 
+Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
+  if (ref.empty()) {
+    return resolve_git(GitRequest{url, "", ""});
+  }
+  if (is_hex(ref, commit_length)) {
+    return resolve_git(GitRequest{url, "rev", ref});
+  }
+  if (url.empty()) {
+    return fail("cannot resolve git source: URL is empty");
+  }
+  auto git = find_git(url, "resolve");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+  auto listed = capture(make_git_command(*git, {"ls-remote", "--tags", "--heads", "--", url}));
+  if (!listed) {
+    return fail("cannot resolve " + url + ": " + listed.error().message);
+  }
+  if (listed->exit_code != 0) {
+    return fail("cannot resolve " + url + ": " + git_error_reason(listed->err, listed->exit_code));
+  }
+  const std::string tag = "refs/tags/" + ref;
+  std::string tag_commit;
+  bool peeled = false;
+  std::string branch_commit;
+  std::vector<std::string> tags;
+  for (const LsRemoteEntry& entry : parse_ls_remote(listed->out)) {
+    if (entry.ref == tag + "^{}") {
+      tag_commit = entry.sha;
+      peeled = true;
+    } else if (entry.ref == tag && !peeled) {
+      tag_commit = entry.sha;
+    } else if (entry.ref == "refs/heads/" + ref) {
+      branch_commit = entry.sha;
+    }
+    if (entry.ref.starts_with("refs/tags/") && !entry.ref.ends_with("^{}")) {
+      tags.push_back(entry.ref.substr(std::string_view("refs/tags/").size()));
+    }
+  }
+  Pin pin;
+  pin.kind = Pin::Kind::git;
+  pin.url = url;
+  pin.ref = ref;
+  if (!tag_commit.empty()) {
+    pin.ref_kind = "tag";
+    pin.commit = tag_commit;
+    return pin;
+  }
+  if (!branch_commit.empty()) {
+    pin.ref_kind = "branch";
+    pin.commit = branch_commit;
+    return pin;
+  }
+  std::sort(tags.begin(), tags.end());
+  return fail("`" + ref + "` is neither a tag nor a branch of " + url,
+              format_available("tags", tags));
+}
+
 Result<Pin> pin_archive(const std::string& url) {
   if (url.empty()) {
     return fail("cannot download archive: URL is empty");

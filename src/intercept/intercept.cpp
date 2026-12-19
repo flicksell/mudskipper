@@ -188,7 +188,14 @@ Result<std::string> state_text(const HookState& state) {
       ++i;
     }
     out.set(prefix + "VARIABLES", joined(indexes(package.find_variables.size()), ";"));
+    out.set(prefix + "DECLARED", package.declared ? "TRUE" : "FALSE");
+    if (package.declared) {
+      out.set(prefix + "DECLARED_URL", package.declared->url);
+      out.set(prefix + "DECLARED_REF", package.declared->ref);
+      out.set(prefix + "DECLARED_SHA256", package.declared->sha256);
+    }
   }
+  out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
 
   const std::pair<const char*, const std::vector<std::string>*> lists[] = {
       {"MUD_PACKAGES", &packages},           {"MUD_NAMES_LOWER", &names_lower},
@@ -326,6 +333,23 @@ Result<Request> parse_request(const nlohmann::json& json) {
     }
     request.reason = reason->get<std::string>();
   }
+  // FetchContent only, and absent from a log written by an older hook.
+  for (const auto& [key, field] : {std::pair<const char*, std::string*>{"ref", &request.ref},
+                                   {"hash", &request.hash},
+                                   {"package", &request.package}}) {
+    if (const auto it = json.find(key); it != json.end()) {
+      if (!it->is_string()) {
+        return fail(std::string("field '") + key + "' is not a string");
+      }
+      *field = it->get<std::string>();
+    }
+  }
+  if (const auto it = json.find("git"); it != json.end()) {
+    if (!it->is_boolean()) {
+      return fail("field 'git' is not a boolean");
+    }
+    request.git = it->get<bool>();
+  }
   request.url = *url;
   request.from = *from;
   request.answer = *answer;
@@ -452,6 +476,11 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
     return std::unexpected(written.error());
   }
   return {};
+}
+
+bool has_requests(const fs::path& hook_dir) {
+  std::error_code error;
+  return fs::is_regular_file(hook_dir / log_file, error);
 }
 
 Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {
