@@ -282,10 +282,19 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(consumers, dict):
         raise RunnerError(f"{consumers_path} must define a [consumers.*] table")
     for name, entry in consumers.items():
-        own = entry.get("timeout") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        own = entry.get("timeout")
         if own is not None and (not isinstance(own, int) or isinstance(own, bool) or own < 1):
             raise RunnerError(
                 f"{consumers_path}: consumers.{name}.timeout must be a positive number of seconds"
+            )
+        deps = entry.get("deps")
+        if deps is not None and (
+            not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps)
+        ):
+            raise RunnerError(
+                f"{consumers_path}: consumers.{name}.deps must be an array of package names"
             )
     return consumers
 
@@ -1707,6 +1716,13 @@ def main(argv: list[str] | None = None) -> int:
             add_cmd, dep_mode = build_add_command(
                 mud_bin, lib, bare=args.bare, index_packages=index_packages
             )
+            consumer_entry = consumers_data.get(name)
+            extra_deps = (
+                list(consumer_entry.get("deps", []))
+                if isinstance(consumer_entry, dict)
+                else []
+            )
+            extra_add_cmds = [[mud_bin, "add", dep] for dep in extra_deps]
             build_cmd = [mud_bin, "build"]
             if args.jobs is not None:
                 build_cmd.extend(["-j", str(args.jobs)])
@@ -1715,6 +1731,7 @@ def main(argv: list[str] | None = None) -> int:
             base_record["mode"] = dep_mode
             base_record["commands"] = [
                 shlex.join(init_cmd),
+                *[shlex.join(cmd) for cmd in extra_add_cmds],
                 shlex.join(add_cmd),
                 shlex.join(build_cmd),
                 shlex.join(run_cmd),
@@ -1740,8 +1757,12 @@ def main(argv: list[str] | None = None) -> int:
                     starter_cpp = proj_dir / "src" / "main.cpp"
                     if starter_cpp.exists():
                         starter_cpp.unlink()
+                stages = (
+                    [("add", cmd) for cmd in extra_add_cmds]
+                    + [("add", add_cmd), ("build", build_cmd), ("run", run_cmd)]
+                )
                 rest = run_stages(
-                    [("add", add_cmd), ("build", build_cmd), ("run", run_cmd)],
+                    stages,
                     proj_dir,
                     mud_env,
                     timeout,
