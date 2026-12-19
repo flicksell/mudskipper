@@ -1468,7 +1468,8 @@ def attribute_settings(
     In order, each a rebuild of the project with the library's manifest entry changed:
     1. its entry's `targets`, or the consumer's target when it has none and mud said it
        cannot choose one: `target` when that is enough;
-    2. its entry's settings, with the index still stripped; when that works, each kind of
+    2. its entry's settings as written, then with that target added, with the index still
+       stripped; when that works, each kind of
        setting is removed in turn, and the kinds whose removal breaks it are the ones needed:
        `own_entry`;
     3. the same with the whole index but its own entry stripped, so that its dependencies have
@@ -1530,14 +1531,18 @@ def attribute_settings(
     if targets and trial({"targets": targets}, "bare"):
         return done("target", ["targets"])
 
-    full = dict(own)
-    if targets:
-        full["targets"] = targets
-    if full and trial(full, "bare"):
-        return done("own_entry", needed_kinds(full, "bare"))
-    if trial(full, "deps"):
-        own_needed = [] if not full or trial({}, "deps") else needed_kinds(full, "deps")
-        return done("dependencies", ["dependencies"] + own_needed)
+    # The entry as written, then with the consumer's target where mud could not choose one: a
+    # find name can bring a target of its own (FindTIFF's TIFF::TIFF) that the build does not export.
+    candidates = [dict(own)]
+    if targets and own.get("targets") != targets:
+        candidates.append({**own, "targets": targets})
+    for index in ("bare", "deps"):
+        for full in candidates:
+            if index == "bare" and full and trial(full, "bare"):
+                return done("own_entry", needed_kinds(full, "bare"))
+            if index == "deps" and trial(full, "deps"):
+                own_needed = [] if not full or trial({}, "deps") else needed_kinds(full, "deps")
+                return done("dependencies", ["dependencies"] + own_needed)
     return done("fails", [])
 
 
