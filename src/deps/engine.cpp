@@ -1679,9 +1679,11 @@ Result<Added> add_dependency(const AddRequest& request) {
   }
   lockfile->set(*locked);
   // Adoption: the names the package answers to leave [cmake] from-machine in the same step, so
-  // that the dependency, not the machine, answers them now (docs/adopting.md).
+  // that the dependency, not the machine, answers them now (docs/adopting.md). The lists are
+  // read from the manifest as it was: with the new line, a name both listed and a dependency
+  // would not parse.
   std::vector<std::pair<std::string, std::string>> moved;
-  if (auto manifest = parse_manifest(text, names::manifest); manifest) {
+  if (auto manifest = parse_manifest(files->text, names::manifest); manifest) {
     std::vector<std::string> claims = {dep->name};
     claims.insert(claims.end(), dep->settings.find.begin(), dep->settings.find.end());
     if (const IndexEntry* entry = index->find(dep->name); entry && !dep->source) {

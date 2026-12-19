@@ -76,12 +76,20 @@ class AdoptionTest(MudTestCase):
         self.assertIn("not isolated", row)
         self.assertIn("mud add basic-find", row)
 
-        # Moving it: one step, and the machine's copy is no longer used.
+        # Moving it: one step, and the machine's copy is no longer used. An entry that is the
+        # dependency's own name goes too.
+        manifest_path = proj / "mud.toml"
+        manifest_path.write_text(
+            manifest_path.read_text(encoding="utf-8").replace(
+                'from-machine = ["custompkg"]', 'from-machine = ["custompkg", "basic-find"]'),
+            encoding="utf-8")
         added = self.mud("add", "basic-find", cwd=proj, env=machine)
         self.assertOk(added)
         self.assertStatusLine(added, "Removing")
         text = (proj / "mud.toml").read_text(encoding="utf-8")
         self.assertNotIn('"custompkg"', text)
+        self.assertNotIn('from-machine = ["basic-find"]', text)
+        self.assertEqual(added.err.count("Removing"), 2, msg=repr(added))
         self.assertIn("basic-find", text)
         ran = self.mud("run", cwd=proj, env=machine)
         self.assertOk(ran)
