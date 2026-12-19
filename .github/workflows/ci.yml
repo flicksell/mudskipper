@@ -19,7 +19,8 @@ jobs:
       matrix:
         include:
           # The slower machines split the end-to-end tests across jobs (`shard`); one job of
-          # each machine runs the unit tests (`units`).
+          # each machine runs the unit tests. `units` and `e2e` are 'no' where a job leaves them
+          # out: text, because an absent value compares equal to false in a step's `if`.
           - name: macOS arm64 (Apple Clang) 1/2
             os: macos-15
             cc: clang
@@ -30,7 +31,7 @@ jobs:
             cc: clang
             cxx: clang++
             shard: 2/2
-            units: false
+            units: 'no'
           - name: macOS Intel (Apple Clang) 1/3
             os: macos-15-intel
             cc: clang
@@ -41,13 +42,13 @@ jobs:
             cc: clang
             cxx: clang++
             shard: 2/3
-            units: false
+            units: 'no'
           - name: macOS Intel (Apple Clang) 3/3
             os: macos-15-intel
             cc: clang
             cxx: clang++
             shard: 3/3
-            units: false
+            units: 'no'
           - name: Ubuntu (GCC)
             os: ubuntu-24.04
             cc: gcc
@@ -67,7 +68,7 @@ jobs:
             cxx: cl
             python: python
             mud: build/mud.exe
-            e2e: false
+            e2e: 'no'
           - name: Windows (MSVC) 1/4
             os: windows-latest
             cc: cl
@@ -75,7 +76,7 @@ jobs:
             python: python
             mud: build/mud.exe
             shard: 1/4
-            units: false
+            units: 'no'
           - name: Windows (MSVC) 2/4
             os: windows-latest
             cc: cl
@@ -83,7 +84,7 @@ jobs:
             python: python
             mud: build/mud.exe
             shard: 2/4
-            units: false
+            units: 'no'
           - name: Windows (MSVC) 3/4
             os: windows-latest
             cc: cl
@@ -91,7 +92,7 @@ jobs:
             python: python
             mud: build/mud.exe
             shard: 3/4
-            units: false
+            units: 'no'
           - name: Windows (MSVC) 4/4
             os: windows-latest
             cc: cl
@@ -99,7 +100,7 @@ jobs:
             python: python
             mud: build/mud.exe
             shard: 4/4
-            units: false
+            units: 'no'
 
     env:
       CC: ${{ matrix.cc }}
@@ -148,7 +149,7 @@ jobs:
         run: cmake --build build -- -k 0
 
       - name: Unit tests
-        if: (success() || failure()) && steps.build.outcome == 'success' && matrix.units != false
+        if: (success() || failure()) && steps.build.outcome == 'success' && matrix.units != 'no'
         shell: bash
         working-directory: build
         run: |
@@ -161,12 +162,12 @@ jobs:
           exit $code
 
       - name: End-to-end tests
-        if: (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != false
+        if: (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
         run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
-        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e == false
+        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e == 'no'
         env:
           MUD_TEST_NETWORK: "1"
         run: python tests/e2e/run.py --mud build/mud.exe --file test_network.py
