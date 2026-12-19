@@ -1,0 +1,185 @@
+# Existing CMake projects
+
+Wrapped mode drives a project that already has its own `CMakeLists.txt`, without modifying that file. The project's `CMakeLists.txt` stays the real CMake root. `mud` adds its toolchain file, its dependency hook, and a small generated file (`.mud/gen/mud-targets.cmake`) included right after the first `project()` call.
+
+You can adopt `mud` in stages and stop at any stage:
+
+1. No `mud.toml` at all: run `mud build`, `mud run`, `mud test`, and `mud clean` directly.
+2. Add a small `mud.toml` with `[cmake] root = "CMakeLists.txt"` for `[dependencies]` and `[cmake] options`.
+3. Optionally define additional targets in `mud.toml` alongside your CMake targets.
+
+A project that takes its libraries from the system, vcpkg or Conan today can keep them while it moves to `mud` one library at a time: `mud init` writes a `mud.toml` that builds it as before, and `mud add <name>` moves one library. See [Adopting mud in an existing project](adopting.md).
+
+## What works with no `mud.toml`
+
+Run `mud build`, `mud run`, `mud test`, or `mud clean` from the folder containing the project's top-level `CMakeLists.txt`:
+
+```mud
+$ mud build
+ Configuring wordcount (dev)
+    Building wordcount (dev)
+[1/4] Building CXX object CMakeFiles/test_wordcount.dir/test.cpp.o
+[2/4] Linking CXX executable test_wordcount
+[3/4] Building CXX object CMakeFiles/wordcount.dir/main.cpp.o
+[4/4] Linking CXX executable wordcount
+    Finished dev in 0.91s
+$ printf 'one two three\n' | mud run
+    Building wordcount (dev)
+ninja: no work to do.
+    Finished dev in 0.02s
+     Running .mud/build/dev/wordcount
+3
+$ mud test
+    Building wordcount (dev)
+ninja: no work to do.
+    Finished dev in 0.02s
+     Testing 1 test
+Test project .../wordcount/.mud/build/dev
+    Start 1: basic
+1/1 Test #1: basic ............................   Passed    0.25 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.26 sec
+$ mud clean
+    Removing .mud/build
+    Removing .mud/gen
+    Removing .mud/state.json
+    Removing .mud/toolchain
+    Removing compile_commands.json
+```
+
+How each command behaves without a manifest:
+
+- **Starting folder only:** without a `mud.toml`, `mud` does not walk upward looking for `CMakeLists.txt`. Run it in the folder holding the top-level `CMakeLists.txt`.
+- **No project files modified:** `mud` writes only `.mud/` and `compile_commands.json` (and `.mud/mud.lock` if `FetchContent` declarations are pinned). It does not create `mud.toml` or `mud.lock`.
+- **Compiler standard untouched:** `mud` does not force `CMAKE_CXX_STANDARD` on the project; the project's `CMakeLists.txt` keeps its own C++ standard.
+- **Old CMake minimums:** `mud` passes `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`, so older projects still configure under CMake 4.
+- **Executable selection in `mud run`:** `mud` reads CMake's File API reply for `EXECUTABLE` targets and ignores executables registered as CTest tests (unless every executable is a test). If one remains, `mud run` runs it; if several remain, pass `--bin <target-or-filename>`. Targets marked `EXCLUDE_FROM_ALL` are built on demand when selected with `--bin`.
+- **Tests in `mud test`:** runs CTest in `.mud/build/<profile>/` over the project's tests, using each test's own working directory from `add_test`.
+- **`build.cmake` ignored:** without a manifest, any file named `build.cmake` belongs to the project and is not included by `mud`.
+
+## What `FetchContent` declarations do
+
+If the project's own CMake calls `FetchContent_Declare` followed by `FetchContent_MakeAvailable` (or uses CPM.cmake 0.40+ with CMake 3.30.3+), `mud` intercepts the declaration, builds the declared git tag/commit or archive through the shared store (`~/.mud/store/`), and answers `FetchContent_MakeAvailable` from the store — with no `mud.toml` required.
+
+Suppose `CMakeLists.txt` contains:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+  tinymath
+  GIT_REPOSITORY https://example.com/tinymath.git
+  GIT_TAG v1.0.0
+)
+FetchContent_MakeAvailable(tinymath)
+```
+
+Running `mud run` logs the declaration, builds it into the store, and pins it in `.mud/mud.lock` (or `mud.lock` when `mud.toml` exists) with `declared = true`:
+
+```mud
+$ mud run
+ Configuring fcproj (dev)
+       Using tinymath v1.0.0, declared at CMakeLists.txt:4
+ Configuring fcproj (dev)
+    Building fcproj (dev)
+[1/2] Building CXX object CMakeFiles/fcproj.dir/main.cpp.o
+[2/2] Linking CXX executable fcproj
+    Finished dev in 1.73s
+     Running .mud/build/dev/fcproj
+81
+```
+
+How `mud` picks source and settings for a `FetchContent` declaration:
+
+- If `mud.toml` lists that library in `[dependencies]` or `[dev-dependencies]`, `mud.toml` wins (source and settings).
+- If `mud.toml` lists it in `[overrides]`, the override wins without making it a direct dependency.
+- If the declared URL matches an entry in the built-in index, `mud` uses the **declared** tag/commit/archive with the **index entry's** build settings.
+- Otherwise, `mud` builds it as a plain CMake library from the declared source.
+
+`mud clean` keeps `.mud/mud.lock` so pinned declarations are not lost. If you remove the `FetchContent_Declare` from your CMake files, the next completed configure removes its `declared = true` entry from the lockfile.
+
+### Differences from plain `FetchContent`
+
+- **Variables set before `FetchContent_MakeAvailable` do not reach the library.** Because the library is built as an isolated store entry, cache variables set in your `CMakeLists.txt` before the call (such as `set(BUILD_GMOCK OFF)`) do not apply to it. To pass options to that library, list it in `mud.toml` with `options = { ... }`.
+- **`SOURCE_SUBDIR` and `GIT_SUBMODULES` are not read** from `FetchContent_Declare`; use `subdir` and `submodules` in `mud.toml` instead.
+- **Install rules are required:** the library must install a usable CMake package (or `.pc` files, headers alone, or headers plus one static library).
+- **`FetchContent_Populate` and `ExternalProject` stay blocked** by `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the offline build environment.
+
+## When `mud add` or `mud.toml` is needed
+
+Because `mud` keeps builds isolated from libraries installed on your machine, a `find_package(<Pkg> REQUIRED)` call for a third-party library fails until you add it. For example, in a CMake project named `My.App` that calls `find_package(fmt REQUIRED)`:
+
+```mud
+$ mud build
+ Configuring My.App (dev)
+error: `My.App` requires the CMake package `fmt`, which is in the index
+  help: add it with: mud add fmt
+```
+
+Running `mud add fmt` in that folder creates a wrapped `mud.toml` automatically (normalizing `My.App` to `my-app` and migrating `.mud/mud.lock` to `mud.lock` if present), adds `fmt`, and lets `mud run` build cleanly without editing `CMakeLists.txt`:
+
+```mud
+$ mud add fmt
+    Creating mud.toml for `my-app` (named after `My.App`)
+      Adding fmt 12.2.1 to dependencies
+$ mud run
+ Configuring my-app v0.1.0 (dev)
+    Building my-app v0.1.0 (dev)
+[1/2] Building CXX object CMakeFiles/myapp.dir/main.cpp.o
+[2/2] Linking CXX executable myapp
+    Finished dev in 0.82s
+     Running .mud/build/dev/myapp
+wrapped ok
+```
+
+The `mud.toml` created by `mud add` (or `mud init`):
+
+```toml
+[package]
+name = "my-app"
+version = "0.1.0"
+
+[cmake]
+root = "CMakeLists.txt"
+
+[dependencies]
+fmt = "12.2.1"
+```
+
+You also want a `mud.toml` when you need:
+
+- **CMake cache options** for the project: `[cmake] options = { MY_FEATURE = true }`.
+- **A top-level `CMakeLists.txt` in a subfolder:** `[cmake] root = "build/CMakeLists.txt"`.
+- **Dependency settings or `[overrides]`:** custom `options`, `subdir`, `submodules`, or `targets` on a library.
+- **Working from subdirectories:** once `mud.toml` exists, `mud` walks upward to find the project root from any subdirectory.
+- **`mud remove` and `mud update`:** both require a `mud.toml`.
+
+### Mixing `mud.toml` targets with existing CMake targets
+
+In wrapped mode, automatic target discovery (`src/`, `include/`, `tests/`) is **off** by default (`[cmake] conventions = false`) so existing folders never create duplicate targets by surprise.
+
+- To define targets in `mud.toml`, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables, or set `conventions = true` under `[cmake]`.
+- `mud`'s targets exist immediately after the project's first `project()` call, and can link the project's own CMake targets (and vice versa) via `target_link_libraries`.
+- `build.cmake` (or `[cmake] script`), when present alongside `mud.toml`, is deferred to the end of the top-level `CMakeLists.txt` (`cmake_language(DEFER CALL ...)`) so it sees both sets of targets.
+
+## Errors you may meet in wrapped mode
+
+`mud` checks the top-level `CMakeLists.txt` before configuring, and checks `CMAKE_TOOLCHAIN_FILE` and the dependency hook right after `project()`.
+
+| Error | Exit | Meaning and fix |
+|---|---|---|
+| `` `CMakeLists.txt` is beside mud.toml, which has no `cmake.root` `` | `2` | `mud` refuses to guess between native and wrapped mode. Add `root = "CMakeLists.txt"` under `[cmake]` for wrapped mode, or delete `CMakeLists.txt` for native mode. |
+| `` `CMakeLists.txt` has no project() call `` | `2` | The top-level `CMakeLists.txt` has no `project()` call outside functions/macros. Run `mud` from the top-level folder (not a subdirectory), or add a `project()` call. |
+| `` `CMakeLists.txt:<line>` sets CMAKE_TOOLCHAIN_FILE before project(), which would replace mud's toolchain file `` | `2` | Unconditional `set(CMAKE_TOOLCHAIN_FILE ...)` before `project()` overrides `mud`'s compiler and search restrictions. Remove it or guard it with `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`. |
+| `the project replaced mud's toolchain file with <path>` | `2` | A conditional block or included file changed `CMAKE_TOOLCHAIN_FILE` before `project()`. Guard it with `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`. |
+| `` `CMakeLists.txt:<line>` sets CMAKE_CXX_COMPILER before project(), which would replace mud's compiler `` | `2` | Same for `CMAKE_C_COMPILER`, `CMAKE_OBJC_COMPILER`, `CMAKE_OBJCXX_COMPILER`. Remove the line and select compilers with `CC` and `CXX`. |
+| `` `CMakeLists.txt:<line>` sets CMAKE_PROJECT_TOP_LEVEL_INCLUDES before project(), which would disable mud's hook or target integration `` | `2` | Same for `CMAKE_PROJECT_INCLUDE` and `CMAKE_PROJECT_INCLUDE_BEFORE`, or configure-time `the project disabled or replaced mud's dependency hook`. Remove the line that overwrites the variable. |
+| `` `CMakeLists.txt:<line>` sets CMAKE_PREFIX_PATH before project(), which would override mud's search restrictions `` | `2` | Same for `CMAKE_IGNORE_*`, `CMAKE_SYSTEM_IGNORE_*`, `CMAKE_FIND_USE_*`, `CMAKE_FIND_ROOT_PATH*`, and `CMAKE_FIND_FRAMEWORK`. Remove the line or move it after `project()`. |
+| `` `CMakeLists.txt:<line>` calls find_package() before project(), before mud's toolchain and hook are loaded `` | `2` | Same for `find_library`, `find_path`, `find_file`, `find_program`, `FetchContent_MakeAvailable`, and `FetchContent_Populate` before `project()` (allowlisted tools such as `find_package(Git)` are permitted before `project()`). Move the call after `project()`. |
+| `` `CMakeLists.txt` requires CMake <min> or newer, and mud's CMake is <version> `` | `1` | The project's `cmake_minimum_required` is newer than `mud`'s CMake. Point `MUD_CMAKE` at a newer `cmake`. |
+| `` `<proj>` requires the CMake package `<Pkg>`, which is in the index `` | `1` | Third-party library needed by `find_package`. Run the suggested `mud add <name>`. |
+| `` `<proj>` requires the CMake package `<Pkg>`, which is neither a dependency nor in the index `` | `1` | Third-party library not in the index. Add it with `mud add <name> --git <url>`, or turn off the feature in `[cmake] options`. |
+| `` `<proj>` requires `<Pkg>`, a system package that is not installed `` | `1` | Allowlisted platform package (such as `X11` or `Wayland` on Linux) is missing. Run the install command printed in `help`, or disable the feature. |
+| `` `<proj>` needs `<program>`, which is not installed `` | `1` | Allowlisted build tool (`flex`, `bison`, `pkg-config`, `perl`, `git`) is missing. Install it using the command printed in `help`. |
+| `` `<pkg>` is declared twice with different sources `` | `1` | Two `FetchContent_Declare` calls declare the same package with different URLs or refs. Align them, or pin the package once in `mud.toml`. |

@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -578,4 +579,91 @@ TEST_CASE("submodules set over another entry replace its whole; unset keeps it")
   CHECK(mud::merge_settings(base, over).submodules.paths == std::vector<std::string>{"c"});
   over.submodules = mud::Submodules{true, {}};
   CHECK(mud::merge_settings(base, over).submodules.all);
+}
+
+TEST_CASE("an unset option removes the one below, and stays unset under what is laid over it") {
+  mud::Settings top;
+  top.options = {{"BUILD_DOC", "OFF"}, {"CMAKE_CXX_FLAGS", "-Wno-error=unused-result"}};
+  mud::Settings windows;
+  windows.unset_options = {"CMAKE_CXX_FLAGS", "NOT_SET_BELOW"};
+
+  const mud::Settings merged = mud::merge_settings(top, windows);
+  CHECK(merged.options == std::map<std::string, std::string>{{"BUILD_DOC", "OFF"}});
+  CHECK(merged.unset_options == std::set<std::string>{"CMAKE_CXX_FLAGS", "NOT_SET_BELOW"});
+
+  // Laid over an index entry, the result still removes the option there: the same as laying
+  // the top level and then the system table over the index entry one after the other.
+  mud::Settings index;
+  index.options = {{"CMAKE_CXX_FLAGS", "-O1"}, {"KEEP", "ON"}};
+  CHECK(mud::merge_settings(index, merged).options ==
+        mud::merge_settings(mud::merge_settings(index, top), windows).options);
+  CHECK(mud::merge_settings(index, merged).options ==
+        std::map<std::string, std::string>{{"BUILD_DOC", "OFF"}, {"KEEP", "ON"}});
+
+  // Set again by what is laid over it, the option is no longer unset.
+  mud::Settings again;
+  again.options = {{"CMAKE_CXX_FLAGS", "/W4"}};
+  const mud::Settings reset = mud::merge_settings(merged, again);
+  CHECK(reset.options.at("CMAKE_CXX_FLAGS") == "/W4");
+  CHECK(reset.unset_options == std::set<std::string>{"NOT_SET_BELOW"});
+}
+
+TEST_CASE("the settings on a system are its table over the top level, and nothing of another") {
+  mud::Settings top;
+  top.options = {{"CURL_USE_OPENSSL", "ON"}, {"BUILD_CURL_EXE", "OFF"}};
+  top.targets = {"CURL::libcurl"};
+  mud::Settings windows;
+  windows.options = {{"CURL_USE_OPENSSL", "OFF"}, {"CURL_USE_SCHANNEL", "ON"}};
+  mud::Settings linux_table;
+  linux_table.targets = {"CURL::libcurl_static"};
+  const std::map<std::string, mud::Settings> systems = {{"windows", windows},
+                                                        {"linux", linux_table}};
+
+  const mud::Settings on_windows = mud::settings_on_system(top, systems, "windows");
+  CHECK(on_windows.options == std::map<std::string, std::string>{{"BUILD_CURL_EXE", "OFF"},
+                                                                 {"CURL_USE_OPENSSL", "OFF"},
+                                                                 {"CURL_USE_SCHANNEL", "ON"}});
+  CHECK(on_windows.targets == top.targets);
+  CHECK(mud::settings_on_system(top, systems, "linux").options == top.options);
+  CHECK(mud::settings_on_system(top, systems, "linux").targets == linux_table.targets);
+  CHECK(mud::settings_on_system(top, systems, "macos") == top);
+  CHECK(mud::settings_on_system(top, {}, "windows") == top);
+}
+
+TEST_CASE("a recipe's part for one system is added on that system and dropped on the others") {
+  mud::SourcesRecipe recipe;
+  recipe.all.files = {"*.c"};
+  recipe.all.links = {"m"};
+  recipe.include = {"include"};
+  recipe.platform["windows"].links = {"ws2_32", "winmm"};
+  recipe.platform["windows"].files = {"win32.c"};
+  recipe.platform["linux"].defines = {"HAS_EPOLL"};
+  mud::Settings top;
+  top.build = "sources";
+  top.sources = recipe;
+
+  const mud::Settings on_windows = mud::settings_on_system(top, {}, "windows");
+  REQUIRE(on_windows.sources.has_value());
+  CHECK(on_windows.sources->all.files == std::vector<std::string>{"*.c", "win32.c"});
+  CHECK(on_windows.sources->all.links == std::vector<std::string>{"m", "ws2_32", "winmm"});
+  CHECK(on_windows.sources->all.defines.empty());
+  CHECK(on_windows.sources->platform.empty());
+
+  const mud::Settings on_macos = mud::settings_on_system(top, {}, "macos");
+  CHECK(on_macos.sources->all == recipe.all);
+  CHECK(on_macos.sources->platform.empty());
+
+  // A recipe in a system table replaces the top level's whole, as a manifest entry's does.
+  mud::Settings windows;
+  windows.sources = mud::SourcesRecipe{};
+  windows.sources->all.files = {"only.c"};
+  windows.sources->include = {"."};
+  const mud::Settings replaced = mud::settings_on_system(top, {{"windows", windows}}, "windows");
+  CHECK(replaced.sources->all.files == std::vector<std::string>{"only.c"});
+  CHECK(replaced.sources->all.links.empty());
+}
+
+TEST_CASE("host_system names one of the systems a table can be given for") {
+  const std::string_view host = mud::host_system();
+  CHECK((host == "linux" || host == "macos" || host == "windows"));
 }

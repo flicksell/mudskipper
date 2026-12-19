@@ -1,0 +1,70 @@
+name: Documentation site
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # One variable for the site's base URL. Leave unset for root-relative links,
+  # or set the repository variable SITE_BASE_URL once a domain is chosen
+  # (for example https://mudskipper.dev or https://flicksell.github.io/mudskipper).
+  SITE_BASE_URL: ${{ vars.SITE_BASE_URL || '' }}
+
+jobs:
+  build:
+    name: Build and check site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build site, check internal links and mud sessions
+        run: python3 site/build.py --out _site --base-url "$SITE_BASE_URL" --check
+
+      - name: Upload built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: _site
+          retention-days: 14
+
+  # Deployment is switched off until a domain is chosen. Once ready:
+  # 1. Enable GitHub Pages (Settings -> Pages -> Source: GitHub Actions) and set your domain.
+  # 2. In Settings -> Secrets and variables -> Actions -> Variables:
+  #    - Set SITE_BASE_URL to the chosen site URL (e.g. https://mudskipper.dev).
+  #    - Set SITE_DEPLOY to true.
+  deploy:
+    name: Deploy site
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SITE_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download built site
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: _site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4

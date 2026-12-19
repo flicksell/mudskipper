@@ -1,8 +1,8 @@
-# Adopting mud in an existing CMake project
+# Adopting mud in an existing project
 
 You have a CMake project that builds today with libraries from your system's package manager, vcpkg, Conan, submodules and `FetchContent`. You want to build it with `mud` without moving everything at once. This page is the path: what is not moved yet keeps coming from where it came from before, by name, and every library you move to `mud` is as isolated as in a project that started with `mud`.
 
-The rules are in [contracts/wrapped.md](contracts/wrapped.md) ("Adoption"), [contracts/interception.md](contracts/interception.md) ("Left to the machine") and [contracts/toolchain.md](contracts/toolchain.md) ("A chained toolchain file").
+See also [Existing CMake projects](existing-cmake.md). The rules are in [contracts/wrapped.md](contracts/wrapped.md) ("Adoption"), [contracts/interception.md](contracts/interception.md) ("Left to the machine") and [contracts/toolchain.md](contracts/toolchain.md) ("A chained toolchain file").
 
 ## Five minutes
 
