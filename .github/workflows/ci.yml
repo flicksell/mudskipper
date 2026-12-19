@@ -91,16 +91,6 @@ jobs:
         name: Build
         run: cmake --build build -- -k 0
 
-      # PROFILE (temporary): where the time of the Windows job goes.
-      - name: Profile (Windows)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AMRunningMode, OnAccessProtectionEnabled | Format-List
-          Get-PSDrive -PSProvider FileSystem | Format-Table
-          python .github/scripts/profile_windows.py build/mud.exe build/mud_unit.exe
-
       - name: Unit tests
         if: (success() || failure()) && steps.build.outcome == 'success'
         shell: bash
@@ -116,4 +106,4 @@ jobs:
 
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
-        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 --durations 8
+        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0
