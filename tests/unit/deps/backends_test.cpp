@@ -433,3 +433,19 @@ TEST_CASE("backends: sources.libraries is read from an index file and a manifest
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message.find("sources.libraries.INIReader.linux") != std::string::npos);
 }
+
+TEST_CASE("backends: the help for a missing tool names an install that the search reaches") {
+  using mud::Os;
+  using mud::deps::tool_install_help;
+  // A recipe's `tools` are looked for in the user's PATH too: Homebrew's copy is found.
+  CHECK(tool_install_help("nasm", Os::macos, "", true).find("brew install nasm") !=
+        std::string::npos);
+  // A configure's lookup sees /usr/bin and /bin only: the Xcode command line tools.
+  const std::string configure = tool_install_help("flex", Os::macos, "", false);
+  CHECK(configure.find("xcode-select --install") != std::string::npos);
+  CHECK(configure.find("brew install") == std::string::npos);
+  for (const bool user_path : {true, false}) {
+    CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", user_path) ==
+          "sudo apt install flex");
+  }
+}

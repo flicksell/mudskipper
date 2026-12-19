@@ -436,9 +436,15 @@ Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& c
   return out;
 }
 
-std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release) {
+std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
+                              bool user_path) {
   const std::string name(tool);
   if (os == Os::macos) {
+    if (!user_path) {
+      return "install the Xcode command line tools, which put it in /usr/bin: xcode-select "
+             "--install (builds see only /usr/bin and /bin, so a copy from Homebrew is not "
+             "used)";
+    }
     return "install it, for example with `brew install " + name +
            "`, or the Xcode command line tools: xcode-select --install";
   }

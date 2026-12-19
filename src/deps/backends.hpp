@@ -63,8 +63,11 @@ CompilerFlags profile_flags(const Profile& profile);
 Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
                                                 const std::map<std::string, std::string>& values);
 
-// The help for a missing tool: the command that installs it.
-std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release);
+// The help for a missing tool: the command that installs it. `user_path`: the tool is looked
+// for in the user's PATH too (a `commands` recipe's `tools`), not only in the build
+// environment's, which on macOS holds no Homebrew folder.
+std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
+                              bool user_path);
 
 // ---------------------------------------------------------------------------- the key
 

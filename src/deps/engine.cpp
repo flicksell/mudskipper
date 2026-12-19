@@ -207,7 +207,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     }
     if (!found.contains(tool)) {
       return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
-                  deps::tool_install_help(tool, current_os(), os_release()));
+                  deps::tool_install_help(tool, current_os(), os_release(), true));
     }
   }
   return found;
