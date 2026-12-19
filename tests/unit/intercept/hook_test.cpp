@@ -1217,3 +1217,97 @@ TEST_CASE("a stub left for one spelling of a name is not read for another") {
   CHECK(run.requests[1].answer == Answer::system);
   CHECK(run.requests[1].found);
 }
+
+namespace {
+
+// The "-- R " lines of a configure's output, in order.
+std::vector<std::string> result_lines(const std::string& output) {
+  std::vector<std::string> lines;
+  std::size_t start = 0;
+  while (start < output.size()) {
+    std::size_t end = output.find('\n', start);
+    if (end == std::string::npos) {
+      end = output.size();
+    }
+    const std::string line = output.substr(start, end - start);
+    if (line.starts_with("-- R ")) {
+      lines.push_back(line);
+    }
+    start = end + 1;
+  }
+  return lines;
+}
+
+} // namespace
+
+// The provider is a function, so arguments reach it as written; a macro's would be read again,
+// and C:\Users would hold the escape \U. What the lookup sets reaches the caller as it would
+// without the hook, which the same project configured without it shows.
+TEST_CASE("arguments pass through the hook as written, and results reach the caller") {
+  test::TempDir temp;
+  const itest::Run run = configure(temp.path, "arguments", mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "components=<C:\\Users\\nobody\\sdk><a><b><><x\"y><$<CONFIG:Debug>>"
+                     "<${NOT_EXPANDED}><]=];[[><%5C%25><trailing\\>"));
+  CHECK(printed(run, "OwnArgs_PATH=C:\\Users\\nobody\\sdk"));
+  CHECK(printed(run, "OwnArgs_LIST=x;y\\;z (2)"));
+  CHECK(printed(run, "OwnArgs_EMPTY is defined"));
+  CHECK(printed(run, "OwnArgs_CHANGED=after"));
+  CHECK(printed(run, "OwnArgs_GONE is unset"));
+  CHECK(printed(run, "OwnArgs_CACHED after FORCE=forced"));
+  CHECK(printed(run, "hello from the module"));
+  CHECK(printed(run, "OwnConfig_VALUE=D:\\sdk\\$<CONFIG>"));
+  CHECK(printed(run, "in a function: look_up ARGC=2 ARGV0=given ARGN=extra first=given"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::library);
+  // Logged as written, one item per argument.
+  CHECK(run.requests[0].components ==
+        std::vector<std::string>{"C:\\Users\\nobody\\sdk", "a;b", "", "x\"y", "$<CONFIG:Debug>",
+                                 "${NOT_EXPANDED}", "]=]", "[[", "%5C%25", "trailing\\"});
+  CHECK(run.requests[1].answer == Answer::library);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[2].components == std::vector<std::string>{"D:\\x"});
+
+  mud::Command plain;
+  plain.program = MUD_TEST_CMAKE;
+  plain.args = {"-S", itest::case_dir("arguments").string(), "-B", (temp.path / "plain").string(),
+                "-G", "Ninja", std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA};
+  const auto without = mud::capture(plain);
+  REQUIRE(without.has_value());
+  REQUIRE(without->exit_code == 0);
+  CHECK(result_lines(run.output) == result_lines(without->out + without->err));
+}
+
+TEST_CASE("arguments with backslashes reach store, refused and FetchContent requests") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "alpha";
+  mud::HookState state;
+  state.known.push_back(known(
+      "alpha", prefix, "Alpha",
+      config_package(prefix, "Alpha", "1.2.0",
+                     "foreach(c IN LISTS ${CMAKE_FIND_PACKAGE_NAME}_FIND_COMPONENTS)\n"
+                     "  message(STATUS \"R component <${c}>\")\n"
+                     "endforeach()\n" +
+                         defines("Alpha::alpha"))));
+
+  const itest::Run run = configure(temp.path, "arguments_store", state);
+  INFO(run.output);
+  CHECK(run.exit_code != 0);
+  CHECK(printed(run, "component <C:\\Program Files\\x>"));
+  CHECK(printed(run, "component <$<CONFIG:Debug>>"));
+  CHECK(printed(run, "alpha_FOUND=1"));
+  CHECK(printed(run, "Nothing_FOUND=0"));
+  CHECK_FALSE(contains(run.output, "R not reached"));
+  CHECK_FALSE(contains(run.output, "Invalid character escape"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[0].version == "1.0");
+  CHECK(run.requests[0].components ==
+        std::vector<std::string>{"C:\\Program Files\\x", "$<CONFIG:Debug>"});
+  CHECK(run.requests[1].answer == Answer::not_found);
+  CHECK(run.requests[2].kind == Kind::fetch_content);
+  CHECK(run.requests[2].url == "C:\\Users\\nobody\\gamma.zip");
+  CHECK(run.requests[2].answer == Answer::not_found);
+}

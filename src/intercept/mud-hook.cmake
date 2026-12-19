@@ -118,6 +118,72 @@ function(_mud_quoted out value)
   set(${out} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
+# --- Arguments as written ---------------------------------------------------------------------
+
+# The arguments of a lookup travel through the hook as a list of encoded items, so that a value
+# holding a backslash, a semicolon, a bracket or a '$', or an empty one, comes out as it went in:
+# '%' and those characters become %XX, and the empty string a lone '%'. Keywords, and the names
+# the hook accepts, are their own encoding. Every value the hook reads is decoded first.
+function(_mud_encode out value)
+  if(value STREQUAL "")
+    set(${out} "%" PARENT_SCOPE)
+    return()
+  endif()
+  string(REPLACE "%" "%25" value "${value}")
+  string(REPLACE "\\" "%5C" value "${value}")
+  string(REPLACE ";" "%3B" value "${value}")
+  string(REPLACE "[" "%5B" value "${value}")
+  string(REPLACE "]" "%5D" value "${value}")
+  string(REPLACE "$" "%24" value "${value}")
+  set(${out} "${value}" PARENT_SCOPE)
+endfunction()
+
+# Every '%' of an encoded item starts an escape, so each can be replaced on its own, as long as
+# %25 comes last.
+function(_mud_decode out value)
+  if(value STREQUAL "%")
+    set(${out} "" PARENT_SCOPE)
+    return()
+  endif()
+  string(REPLACE "%5C" "\\" value "${value}")
+  string(REPLACE "%3B" ";" value "${value}")
+  string(REPLACE "%5B" "[" value "${value}")
+  string(REPLACE "%5D" "]" value "${value}")
+  string(REPLACE "%24" "$" value "${value}")
+  string(REPLACE "%25" "%" value "${value}")
+  set(${out} "${value}" PARENT_SCOPE)
+endfunction()
+
+# The encoded items in ARGN, decoded into a list: for reading them, not for passing them on.
+function(_mud_decode_list out)
+  set(values "")
+  foreach(arg IN LISTS ARGN)
+    _mud_decode(arg "${arg}")
+    list(APPEND values "${arg}")
+  endforeach()
+  set(${out} "${values}" PARENT_SCOPE)
+endfunction()
+
+# The CMake code that calls `command` with the encoded items in ARGN, each as a bracket argument
+# that holds its value exactly: its brackets have more '=' than any ']' in the value is followed
+# by, and the newline after the opening bracket is not part of the value.
+function(_mud_call_code out command)
+  set(code "${command}(")
+  foreach(arg IN LISTS ARGN)
+    _mud_decode(arg "${arg}")
+    set(eq "")
+    while(TRUE)
+      string(FIND "${arg}" "]${eq}" at)
+      if(at EQUAL -1)
+        break()
+      endif()
+      string(APPEND eq "=")
+    endwhile()
+    string(APPEND code " [${eq}[\n${arg}]${eq}]")
+  endforeach()
+  set(${out} "${code})" PARENT_SCOPE)
+endfunction()
+
 # --- Arguments of find_package ----------------------------------------------------------------
 
 # Every keyword of find_package. A keyword ends the values of the one before it.
@@ -136,10 +202,10 @@ set_property(GLOBAL PROPERTY _MUD_CONFIG_KEYWORDS
   NO_CMAKE_SYSTEM_PACKAGE_REGISTRY CMAKE_FIND_ROOT_PATH_BOTH ONLY_CMAKE_FIND_ROOT_PATH
   NO_CMAKE_FIND_ROOT_PATH)
 
-# The values that follow `keyword` in a find_package call, up to the next keyword.
-function(_mud_keyword_values out keyword)
+# The items that follow `keyword` in a find_package call, up to the next keyword, encoded.
+function(_mud_keyword_items out keyword)
   get_property(keywords GLOBAL PROPERTY _MUD_FIND_KEYWORDS)
-  set(values "")
+  set(items "")
   set(inside FALSE)
   foreach(arg IN LISTS ARGN)
     if(arg IN_LIST keywords)
@@ -148,9 +214,16 @@ function(_mud_keyword_values out keyword)
         set(inside TRUE)
       endif()
     elseif(inside)
-      list(APPEND values "${arg}")
+      list(APPEND items "${arg}")
     endif()
   endforeach()
+  set(${out} "${items}" PARENT_SCOPE)
+endfunction()
+
+# The same, decoded.
+function(_mud_keyword_values out keyword)
+  _mud_keyword_items(items ${keyword} ${ARGN})
+  _mud_decode_list(values ${items})
   set(${out} "${values}" PARENT_SCOPE)
 endfunction()
 
@@ -447,7 +520,7 @@ endfunction()
 # Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
 # a lookup that stops the configure is logged as it stood. Also starts the frame that collects
 # the imported targets the lookup creates in this directory. Any further arguments are the
-# components the lookup requires.
+# components the lookup requires, encoded.
 function(_mud_begin kind name answer required quiet mode version url ref from)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
@@ -458,11 +531,13 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   _mud_json_bool(required "${required}")
   _mud_json_bool(quiet "${quiet}")
   set(components "")
+  set(separator "")
   foreach(component IN LISTS ARGN)
+    _mud_decode(component "${component}")
     _mud_json(component "${component}")
-    list(APPEND components "${component}")
+    string(APPEND components "${separator}${component}")
+    set(separator ",")
   endforeach()
-  list(JOIN components "," components)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD
     "\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"ref\":${ref},\"from\":${from}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
@@ -912,12 +987,15 @@ function(_mud_find_begin name)
   endif()
   _mud_mode(mode ${ARGN})
   set(version "")
-  if(ARGC GREATER 1 AND ARGV1 MATCHES "^[0-9]")
-    set(version "${ARGV1}")
+  if(ARGC GREATER 1)
+    _mud_decode(first "${ARGV1}")
+    if(first MATCHES "^[0-9]")
+      set(version "${first}")
+    endif()
   endif()
   # Required components: those after COMPONENTS, and those after REQUIRED.
-  _mud_keyword_values(components COMPONENTS ${ARGN})
-  _mud_keyword_values(required_components REQUIRED ${ARGN})
+  _mud_keyword_items(components COMPONENTS ${ARGN})
+  _mud_keyword_items(required_components REQUIRED ${ARGN})
   list(APPEND components ${required_components})
 
   string(TOLOWER "${name}" lower)
@@ -1009,7 +1087,11 @@ function(_mud_find_begin name)
       # Its own config file, searched for in the folders of its trees that hold it and nowhere
       # else, those not re-rooted.
       _mud_without(args "HINTS;PATHS;PATH_SUFFIXES;CMAKE_FIND_ROOT_PATH_BOTH;ONLY_CMAKE_FIND_ROOT_PATH;NO_DEFAULT_PATH;NO_CMAKE_FIND_ROOT_PATH;CONFIG;NO_MODULE" ${args})
-      list(APPEND args CONFIG NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH PATHS ${own_dirs})
+      list(APPEND args CONFIG NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH PATHS)
+      foreach(dir IN LISTS own_dirs)
+        _mud_encode(dir "${dir}")
+        list(APPEND args "${dir}")
+      endforeach()
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND TRUE)
       # A config file of a store entry's: part of loading that entry, checked as its answers are.
@@ -1085,6 +1167,7 @@ function(_mud_find_end name)
       endif()
     else()
       get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
+      _mud_decode_list(args ${args})
       string(JOIN " " call "${name}" ${args})
       set(reason "${copy} does not satisfy find_package(${call})")
     endif()
@@ -1213,7 +1296,8 @@ function(_mud_ref_prefix out ref)
   set(${out} "${prefix}" PARENT_SCOPE)
 endfunction()
 
-# The value after `keyword` in the declared details, or empty.
+# The value after `keyword` in the declared details (encoded, as the provider passes them), or
+# empty.
 function(_mud_detail out keyword)
   set(value "")
   list(FIND ARGN "${keyword}" i)
@@ -1222,6 +1306,7 @@ function(_mud_detail out keyword)
     list(LENGTH ARGN n)
     if(i LESS n)
       list(GET ARGN ${i} value)
+      _mud_decode(value "${value}")
     endif()
   endif()
   set(${out} "${value}" PARENT_SCOPE)
@@ -1543,28 +1628,83 @@ endfunction()
 
 # --- The provider -----------------------------------------------------------------------------
 
-# A macro, because find_package results are variables in the caller's scope. Nested lookups
-# re-enter it and overwrite its variables: `_mud_lookup` and `_mud_args` are read before CMake's
-# search starts, and nothing after the search reads a variable set before it.
-macro(_mud_provide_dependency method dep_name)
-  if("${method}" STREQUAL "FIND_PACKAGE")
-    _mud_find_begin("${dep_name}" ${ARGN})
-    if(_mud_search AND _mud_lookup STREQUAL "PythonInterp")
-      # The hook's policies remove FindPythonInterp (CMP0148), and CMake's own search would then
-      # look for a config file. The library asked for the deprecated module, so it gets it.
-      cmake_policy(PUSH)
-      cmake_policy(SET CMP0148 OLD)
-      find_package("${_mud_lookup}" ${_mud_args} BYPASS_PROVIDER)
-      cmake_policy(POP)
-      _mud_find_end("${dep_name}")
-    elseif(_mud_search)
-      find_package("${_mud_lookup}" ${_mud_args} BYPASS_PROVIDER)
-      _mud_find_end("${dep_name}")
-    endif()
-  else()
-    _mud_fetchcontent("${dep_name}" ${ARGN})
-  endif()
+# Variables of the provider's own scope that are never the lookup's results: the hook's, and
+# those CMake sets for any function call.
+set_property(GLOBAL PROPERTY _MUD_OWN_VARIABLES
+  "^(_mud_|ARGC$|ARGN$|ARGV[0-9]*$|CMAKE_CURRENT_FUNCTION)")
+
+# Records every variable of the provider's scope and its value, before the lookup.
+macro(_mud_snapshot)
+  get_cmake_property(_mud_before VARIABLES)
+  get_property(_mud_own GLOBAL PROPERTY _MUD_OWN_VARIABLES)
+  list(FILTER _mud_before EXCLUDE REGEX "${_mud_own}")
+  foreach(_mud_v IN LISTS _mud_before)
+    set("_mud_was_${_mud_v}" "${${_mud_v}}")
+  endforeach()
 endmacro()
+
+# Gives the caller what the lookup left in the provider's scope: every variable it set or
+# changed, and none it unset. A variable whose value is now its cache entry's is unset in the
+# caller rather than set, so that the caller reads the cache entry, as it would have.
+macro(_mud_propagate)
+  get_cmake_property(_mud_after VARIABLES)
+  list(FILTER _mud_after EXCLUDE REGEX "${_mud_own}")
+  foreach(_mud_v IN LISTS _mud_after)
+    if(DEFINED "_mud_was_${_mud_v}" AND "${${_mud_v}}" STREQUAL "${_mud_was_${_mud_v}}")
+      continue()
+    endif()
+    if(DEFINED "CACHE{${_mud_v}}" AND "${${_mud_v}}" STREQUAL "$CACHE{${_mud_v}}")
+      if(DEFINED "_mud_was_${_mud_v}")
+        unset("${_mud_v}" PARENT_SCOPE)
+      endif()
+    else()
+      set("${_mud_v}" "${${_mud_v}}" PARENT_SCOPE)
+    endif()
+  endforeach()
+  list(REMOVE_ITEM _mud_before ${_mud_after})
+  foreach(_mud_v IN LISTS _mud_before)
+    unset("${_mud_v}" PARENT_SCOPE)
+  endforeach()
+endmacro()
+
+# A function, so that the arguments reach the hook exactly as written: a macro's arguments are
+# substituted as text and read again, and a backslash in them (C:\Users) starts an escape
+# sequence unless the calling project sets CMP0219 (CMake 4.4), which the hook cannot do for it.
+# find_package results are variables in the caller's scope, so what the lookup changed in the
+# function's scope is copied back to the caller (_mud_propagate). Functions, macros and targets
+# a Find module or config file defines are not scoped and need nothing.
+function(_mud_provide_dependency _mud_method _mud_name)
+  set(_mud_given "")
+  if(ARGC GREATER 2)
+    math(EXPR _mud_last "${ARGC} - 1")
+    foreach(_mud_i RANGE 2 ${_mud_last})
+      _mud_encode(_mud_arg "${ARGV${_mud_i}}")
+      list(APPEND _mud_given "${_mud_arg}")
+    endforeach()
+  endif()
+  if(NOT _mud_method STREQUAL "FIND_PACKAGE")
+    _mud_fetchcontent("${_mud_name}" ${_mud_given})
+    return()
+  endif()
+  _mud_snapshot()
+  _mud_find_begin("${_mud_name}" ${_mud_given})
+  if(NOT _mud_search)
+    return()
+  endif()
+  _mud_call_code(_mud_code find_package "${_mud_lookup}" ${_mud_args} BYPASS_PROVIDER)
+  if(_mud_lookup STREQUAL "PythonInterp")
+    # The hook's policies remove FindPythonInterp (CMP0148), and CMake's own search would then
+    # look for a config file. The library asked for the deprecated module, so it gets it.
+    cmake_policy(PUSH)
+    cmake_policy(SET CMP0148 OLD)
+    cmake_language(EVAL CODE "${_mud_code}")
+    cmake_policy(POP)
+  else()
+    cmake_language(EVAL CODE "${_mud_code}")
+  endif()
+  _mud_find_end("${_mud_name}")
+  _mud_propagate()
+endfunction()
 
 cmake_language(SET_DEPENDENCY_PROVIDER _mud_provide_dependency
   SUPPORTED_METHODS FIND_PACKAGE FETCHCONTENT_MAKEAVAILABLE_SERIAL)

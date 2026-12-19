@@ -49,7 +49,8 @@ Collected from the milestone 0 work and its code review. Each item is a place wh
   - `git` is the one on `PATH` (Git for Windows); `tar` is `System32\tar.exe`.
   - MSVC leaves `__cplusplus` at `199711L` without `/Zc:__cplusplus`; `mud` does not add the flag, so code that checks the standard must read `_MSVC_LANG` (the `basic-cpp` fixture does).
   - CMake's `file(WRITE)` ends lines with `\r\n` on Windows: the hook's stubs and `requests.json` have them, and mud's readers accept both.
-- **Known: a `find_package` argument holding a backslash fails inside the hook** when the calling project's `CMP0219` (CMake 4.4) is not `NEW`. The dependency provider is a macro, so CMake substitutes its arguments as text and reads `\U` in `C:\Users` as an escape (`Invalid character escape '\U'`). The policy is read where the provider is called, in the project, so the hook cannot set it. Paths CMake makes use forward slashes, so this needs a path from the environment or the command line, such as `PATHS $ENV{SOME_SDK}`. Fixing it means a function provider that copies the variables `find_package` changed back to the caller's scope.
+- **[done] A `find_package` argument holding a backslash failed inside the hook** when the calling project's `CMP0219` (CMake 4.4) was not `NEW`. The dependency provider was a macro, so CMake substituted its arguments as text and read `\U` in `C:\Users` as an escape (`Invalid character escape '\U'`); the policy is read where the provider is called, in the project, so the hook could not set it. Paths CMake makes use forward slashes, so this needed a path from the environment or the command line, such as `PATHS $ENV{SOME_SDK}`.
+  - The provider is now a function that copies the variables the lookup changed back to the caller ([interception.md](../contracts/interception.md), "The hook"). The hook tests pass backslashes, semicolons, quotes, generator expressions and empty strings on every platform.
 
 ## What the port learned
 
