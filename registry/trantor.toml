@@ -11,3 +11,8 @@ find = ["Trantor"]
 BUILD_DOC = false
 CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
 TRANTOR_USE_TLS = "none"
+
+# The flag is for GCC, where trantor builds with -Werror. Given to cl it replaces CMake's
+# default flags and is not a valid option.
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true } }

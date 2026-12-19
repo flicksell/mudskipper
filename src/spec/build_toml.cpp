@@ -26,6 +26,7 @@ std::string_view describe(const toml::node& node) {
 
 struct Reader {
   std::optional<TomlProblem> problem;
+  std::string prefix; // "windows." in a system table, else empty
 
   void fail(const toml::node& at, std::string message, std::string help = {}) {
     if (!problem) {
@@ -33,7 +34,7 @@ struct Reader {
     }
   }
   void wrong(const toml::node& at, std::string_view path, std::string_view expected) {
-    fail(at, ticked(path) + " must be " + std::string(expected) + ", found " +
+    fail(at, ticked(prefix + std::string(path)) + " must be " + std::string(expected) + ", found " +
                  std::string(describe(at)));
   }
 
@@ -44,8 +45,14 @@ struct Reader {
         found = found || name == key.str();
       }
       if (!found) {
-        fail(value, "unknown key " + ticked(std::string(path) + "." + std::string(key.str())),
-             "the keys of " + ticked(path) + " are in docs/contracts/backends.md");
+        const std::string name = prefix + std::string(path) + "." + std::string(key.str());
+        const bool nested = !prefix.empty() && path == "sources" &&
+                            (key.str() == "linux" || key.str() == "macos" || key.str() == "windows");
+        fail(value, "unknown key " + ticked(name),
+             nested ? "a recipe in " + ticked(prefix.substr(0, prefix.size() - 1)) +
+                          " applies on that system only: put these files, defines and links in " +
+                          ticked(prefix + "sources") + " itself"
+                    : "the keys of " + ticked(path) + " are in docs/contracts/backends.md");
       }
     }
   }
@@ -125,8 +132,12 @@ struct Reader {
 
 } // namespace
 
-std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings) {
+std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings,
+                                               std::string_view system) {
   Reader reader;
+  if (!system.empty()) {
+    reader.prefix = std::string(system) + ".";
+  }
   if (const toml::node* node = table.get("build")) {
     if (const auto* text = node->as_string()) {
       settings.build = text->get();
@@ -135,9 +146,13 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
     }
   }
   if (const toml::table* sources = reader.table_at(table, "sources", "sources")) {
-    reader.check_keys(*sources, "sources",
-                      {"files", "include", "headers", "defines", "links", "linux", "macos",
-                       "windows"});
+    if (system.empty()) {
+      reader.check_keys(*sources, "sources",
+                        {"files", "include", "headers", "defines", "links", "linux", "macos",
+                         "windows"});
+    } else {
+      reader.check_keys(*sources, "sources", {"files", "include", "headers", "defines", "links"});
+    }
     SourcesRecipe recipe;
     recipe.all = reader.part(*sources, "sources");
     recipe.include = reader.strings(*sources, "include", "sources");
@@ -162,6 +177,23 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
     settings.commands = std::move(recipe);
   }
   return reader.problem;
+}
+
+std::string system_table_refusal(std::string_view key) {
+  for (const std::string_view source : {"name", "version", "git", "tag", "rev", "branch", "url",
+                                        "sha256", "repositories", "path"}) {
+    if (key == source) {
+      return "the source and the version are the same on every system; a system table holds "
+             "settings only";
+    }
+  }
+  if (key == "find") {
+    return "`find` says what a CMake package name means, which is the same on every system";
+  }
+  if (key == "linux" || key == "macos" || key == "windows") {
+    return "system tables do not nest";
+  }
+  return {};
 }
 
 } // namespace mud
