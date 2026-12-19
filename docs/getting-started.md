@@ -42,7 +42,7 @@ Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile on macOS or Lin
 
 ```mud
 $ mud --version
-mud 0.0.1
+mud 0.0.1 (9645c699ca8f aarch64-apple-darwin)
 ```
 
 On first use, `mud` downloads its pinned CMake (4.5.1) and Ninja (1.13.2) into `~/.mud/tools/` (`%LOCALAPPDATA%\mud\tools\` on Windows) and verifies their SHA-256 checksums. If you want to use copies already installed on your machine instead, set `MUD_CMAKE` and `MUD_NINJA`:

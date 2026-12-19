@@ -62,6 +62,22 @@ The second run skips dependency resolution and CMake configure, and any other pr
 - **No prebuilt release binaries yet:** build `mud` from source using the commands below.
 - **Not yet implemented:** local `path` dependencies, version ranges, library `features`, `[profile.*]` tables, and using a `mud` project as a dependency of another `mud` project.
 
+## Install
+
+No release has been published yet, so there is nothing to install: build `mud` from source (next section). Once a release exists, these install the latest one into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), verifying its checksum, with no root or administrator:
+
+```sh
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
+```
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+How releases are built and tested: [`docs/notes/release.md`](docs/notes/release.md).
+
 ## Building from source
 
 You need a C++23 compiler (Apple Clang 16+, GCC 13+, Clang 19+ on Linux, or MSVC 19.38+), CMake 3.28 or newer, and Ninja.
