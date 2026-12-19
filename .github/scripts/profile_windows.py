@@ -102,12 +102,28 @@ def main():
     timed("vcvarsall, mud's environment", line, env=base, repeat=2)
     timed("vcvarsall, mud's environment and the job's PATH", line,
           env=dict(base, PATH=os.environ["PATH"]))
-    for name in ("PSModulePath", "LOCALAPPDATA", "TEMP"):
-        if name in os.environ:
-            timed(f"vcvarsall, mud's environment and the job's {name}", line,
-                  env=dict(base, **{name: os.environ[name]}))
-    timed("vcvarsall, mud's environment, VSCMD_DEBUG=1",
-          f'cmd /d /s /c ""{vcvars}" x64"', env=dict(base, VSCMD_DEBUG="1"), stream=True)
+    print("job's PSModulePath:", os.environ.get("PSModulePath"))
+    ext = Path(install) / "Common7" / "Tools" / "vsdevcmd" / "ext" / "vcpkg.bat"
+    print(f"--- {ext}")
+    print(ext.read_text(errors="replace"))
+    print("---")
+    system_modules = (f"{os.environ['ProgramFiles']}\\WindowsPowerShell\\Modules;"
+                      f"{root}\\system32\\WindowsPowerShell\\v1.0\\Modules")
+    for label, extra in (
+        ("the job's PSModulePath", {"PSModulePath": os.environ.get("PSModulePath", "")}),
+        ("the system's PSModulePath", {"PSModulePath": system_modules}),
+        ("VSCMD_SKIP_VCPKG=1", {"VSCMD_SKIP_VCPKG": "1"}),
+        ("VCPKG_DISABLE_METRICS=1", {"VCPKG_DISABLE_METRICS": "1"}),
+        ("POWERSHELL_TELEMETRY_OPTOUT=1", {"POWERSHELL_TELEMETRY_OPTOUT": "1"}),
+    ):
+        timed(f"vcvarsall, mud's environment and {label}", line, env=dict(base, **extra), repeat=2)
+    timed("powershell -NoProfile exit, mud's environment",
+          "powershell -NoLogo -NoProfile -Command exit", env=base, repeat=2)
+    timed("powershell -NoProfile exit, the system's PSModulePath",
+          "powershell -NoLogo -NoProfile -Command exit",
+          env=dict(base, PSModulePath=system_modules), repeat=2)
+    timed("vcvarsall, mud's environment, VSCMD_DEBUG=2",
+          f'cmd /d /s /c ""{vcvars}" x64"', env=dict(base, VSCMD_DEBUG="2"), stream=True)
     probe = scratch / "probe.c"
     probe.write_text("int x = _MSC_VER;\n")
     timed("cl /EP x3", ["cl", "/nologo", "/EP", "/TP", str(probe)], repeat=3)
