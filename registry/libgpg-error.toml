@@ -1,0 +1,18 @@
+name = "libgpg-error"
+version = "1.62"
+
+url = "https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"
+sha256 = "d83366a8b18ed79fcd8225bf5711bf7091edde40728b6a490b8ad0a7c012efd7"
+
+find = ["gpg-error"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "-ec",
+  "sr=''; prev=''; for w in $CFLAGS; do if [ \"$prev\" = -isysroot ]; then sr=\"-isysroot $w\"; prev=''; continue; fi; case \"$w\" in -isysroot) prev=-isysroot ;; esac; done; if [ -n \"$sr\" ]; then export CPPFLAGS=\"$sr\" CC_FOR_BUILD=\"{cc} $sr\" CPP=\"{cc} -E $sr\"; fi; exec sh \"{source}/configure\" --prefix=\"{prefix}\" --disable-shared --enable-static --with-pic --disable-dependency-tracking --disable-doc --disable-tests --disable-nls --disable-languages --disable-rpath --without-libiconv-prefix --without-libintl-prefix",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]

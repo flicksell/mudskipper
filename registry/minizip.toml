@@ -1,0 +1,17 @@
+name = "minizip"
+version = "4.2.2"
+
+git = "https://github.com/zlib-ng/minizip-ng"
+tag = "4.2.2"
+rev = "7b2387161c542fa9f427352dcdef76097d0d692b"
+
+find = ["minizip-ng"]
+
+[options]
+MZ_BUILD_FUZZ_TESTS = false
+MZ_BUILD_TESTS = false
+MZ_BUILD_UNIT_TESTS = false
+MZ_FETCH_LIBS = false
+MZ_FORCE_FETCH_LIBS = false
+MZ_LIBBSD = false
+MZ_PPMD = false

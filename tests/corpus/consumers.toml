@@ -474,3 +474,216 @@ return rc == 0 ? 0 : 1;
 target = "ncurses::ncursesw"
 includes = ["<curses.h>"]
 use = "return curses_version() != nullptr ? 0 : 1;"
+
+[consumers.cjson]
+target = "cjson"
+includes = ["<cjson/cJSON.h>"]
+use = """
+cJSON *root = cJSON_Parse("{\\"ok\\":true}");
+if (!root) return 1;
+cJSON *ok = cJSON_GetObjectItemCaseSensitive(root, "ok");
+int rc = cJSON_IsTrue(ok) ? 0 : 1;
+cJSON_Delete(root);
+return rc;
+"""
+
+[consumers.libzip]
+target = "libzip::zip"
+includes = ["<zip.h>"]
+use = "return zip_libzip_version() != nullptr ? 0 : 1;"
+
+[consumers.minizip]
+target = "MINIZIP::minizip"
+includes = ["<mz.h>", "<mz_strm_mem.h>"]
+use = """
+void *mem = mz_stream_mem_create();
+if (!mem) return 1;
+mz_stream_mem_delete(&mem);
+return 0;
+"""
+
+[consumers.libavif]
+target = "libavif::libavif"
+includes = ["<avif/avif.h>"]
+use = "return avifVersion() != nullptr ? 0 : 1;"
+
+[consumers.capstone]
+target = "capstone::capstone_static"
+includes = ["<capstone/capstone.h>"]
+use = """
+int major = 0, minor = 0;
+unsigned int ver = cs_version(&major, &minor);
+return ver > 0 ? 0 : 1;
+"""
+
+[consumers.md4c]
+target = "md4c::md4c"
+includes = ["<md4c.h>"]
+use = """
+MD_PARSER p{};
+p.enter_block = [](MD_BLOCKTYPE, void *, void *) { return 0; };
+p.leave_block = [](MD_BLOCKTYPE, void *, void *) { return 0; };
+p.enter_span = [](MD_SPANTYPE, void *, void *) { return 0; };
+p.leave_span = [](MD_SPANTYPE, void *, void *) { return 0; };
+p.text = [](MD_TEXTTYPE, const MD_CHAR *, MD_SIZE, void *) { return 0; };
+const char *src = "# hi\\n";
+return md_parse(src, 5, &p, nullptr) == 0 ? 0 : 1;
+"""
+
+[consumers.base64]
+target = "aklomp::base64"
+includes = ["<cstring>", "<libbase64.h>"]
+use = """
+char out[16]{};
+size_t outlen = 0;
+base64_encode("hi", 2, out, &outlen, 0);
+return (outlen == 4 && std::memcmp(out, "aGk=", 4) == 0) ? 0 : 1;
+"""
+
+[consumers.tidy-html5]
+target = "tidy-html5::tidy"
+includes = ["<tidy.h>"]
+use = """
+TidyDoc doc = tidyCreate();
+if (!doc) return 1;
+const char *ver = tidyLibraryVersion();
+tidyRelease(doc);
+return ver != nullptr ? 0 : 1;
+"""
+
+[consumers.cpptrace]
+target = "cpptrace::cpptrace"
+includes = ["<cpptrace/cpptrace.hpp>"]
+use = """
+auto trace = cpptrace::generate_trace();
+return trace.frames.empty() ? 1 : 0;
+"""
+
+[consumers.nativefiledialog-extended]
+target = "nfd::nfd"
+includes = ["<nfd.h>"]
+use = """
+NFD_ClearError();
+return NFD_GetError() == nullptr ? 0 : 1;
+"""
+
+[consumers.asio]
+target = "asio::asio"
+includes = ["<asio.hpp>"]
+use = """
+asio::io_context io;
+int ran = 0;
+asio::post(io, [&] { ran = 1; });
+io.run();
+return ran == 1 ? 0 : 1;
+"""
+
+[consumers.simpleini]
+target = "SimpleIni::SimpleIni"
+includes = ["<SimpleIni.h>"]
+use = """
+CSimpleIniA ini;
+if (ini.LoadData("[s]\\nk=42\\n") < 0) return 1;
+return ini.GetLongValue("s", "k", 0) == 42 ? 0 : 1;
+"""
+
+[consumers.portaudio]
+target = "portaudio_static"
+includes = ["<portaudio.h>"]
+use = "return Pa_GetVersion() > 0 && Pa_GetVersionText() != nullptr ? 0 : 1;"
+
+[consumers.hwloc]
+target = "hwloc::hwloc"
+includes = ["<hwloc.h>"]
+use = "return hwloc_get_api_version() > 0 ? 0 : 1;"
+
+[consumers.libexif]
+target = "libexif::libexif"
+includes = ["<libexif/exif-data.h>"]
+use = """
+ExifData *ed = exif_data_new();
+if (!ed) return 1;
+exif_data_unref(ed);
+return 0;
+"""
+
+[consumers.libsixel]
+target = "libsixel::libsixel"
+includes = ["<sixel.h>"]
+use = """
+sixel_dither_t *dither = nullptr;
+SIXELSTATUS st = sixel_dither_new(&dither, 16, nullptr);
+if (SIXEL_FAILED(st) || !dither) return 1;
+sixel_dither_unref(dither);
+return 0;
+"""
+
+[consumers.check]
+target = "check::check"
+includes = ["<check.h>"]
+use = """
+Suite *s = suite_create("smoke");
+if (!s) return 1;
+SRunner *sr = srunner_create(s);
+srunner_run_all(sr, CK_SILENT);
+int failed = srunner_ntests_failed(sr);
+srunner_free(sr);
+return failed == 0 ? 0 : 1;
+"""
+
+[consumers.argon2]
+target = "argon2::argon2"
+includes = ["<argon2.h>", "<cstdint>"]
+use = """
+uint8_t hash[32]{};
+const char *pwd = "password";
+const char *salt = "somesalt";
+int rc = argon2id_hash_raw(1, 1 << 10, 1, pwd, 8, salt, 8, hash, sizeof(hash));
+return rc == ARGON2_OK ? 0 : 1;
+"""
+
+[consumers.luv]
+target = "luv::luv"
+includes = ["<lua.hpp>"]
+extern_c_includes = ["<luv/luv.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+luaL_requiref(L, "luv", luaopen_luv, 1);
+lua_pop(L, 1);
+int rc = luaL_dostring(L, "assert(type(luv.version_string()) == 'string')");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.luafilesystem]
+target = "luafilesystem::luafilesystem"
+includes = ["<lua.hpp>"]
+extern_c_includes = ["<lfs.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+luaL_requiref(L, "lfs", luaopen_lfs, 1);
+lua_pop(L, 1);
+int rc = luaL_dostring(L, "assert(type(lfs.currentdir()) == 'string')");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.tre]
+target = "tre::tre"
+includes = ["<tre/tre.h>"]
+use = """
+regex_t rx;
+if (tre_regcomp(&rx, "h.llo", REG_EXTENDED) != 0) return 1;
+int rc = tre_regexec(&rx, "hello", 0, nullptr, 0);
+tre_regfree(&rx);
+return rc == 0 ? 0 : 1;
+"""
+
+[consumers.libgpg-error]
+target = "libgpg-error::gpg-error"
+includes = ["<gpg-error.h>"]
+use = "return gpg_error_check_version(nullptr) != nullptr ? 0 : 1;"
