@@ -562,3 +562,58 @@ CSimpleIniA ini;
 if (ini.LoadData("[s]\\nk=42\\n") < 0) return 1;
 return ini.GetLongValue("s", "k", 0) == 42 ? 0 : 1;
 """
+
+[consumers.portaudio]
+target = "portaudio_static"
+includes = ["<portaudio.h>"]
+use = "return Pa_GetVersion() > 0 && Pa_GetVersionText() != nullptr ? 0 : 1;"
+
+[consumers.hwloc]
+target = "hwloc::hwloc"
+includes = ["<hwloc.h>"]
+use = "return hwloc_get_api_version() > 0 ? 0 : 1;"
+
+[consumers.libexif]
+target = "libexif::libexif"
+includes = ["<libexif/exif-data.h>"]
+use = """
+ExifData *ed = exif_data_new();
+if (!ed) return 1;
+exif_data_unref(ed);
+return 0;
+"""
+
+[consumers.libsixel]
+target = "libsixel::libsixel"
+includes = ["<sixel.h>"]
+use = """
+sixel_dither_t *dither = nullptr;
+SIXELSTATUS st = sixel_dither_new(&dither, 16, nullptr);
+if (SIXEL_FAILED(st) || !dither) return 1;
+sixel_dither_unref(dither);
+return 0;
+"""
+
+[consumers.check]
+target = "check::check"
+includes = ["<check.h>"]
+use = """
+Suite *s = suite_create("smoke");
+if (!s) return 1;
+SRunner *sr = srunner_create(s);
+srunner_run_all(sr, CK_SILENT);
+int failed = srunner_ntests_failed(sr);
+srunner_free(sr);
+return failed == 0 ? 0 : 1;
+"""
+
+[consumers.argon2]
+target = "argon2::argon2"
+includes = ["<argon2.h>", "<cstdint>"]
+use = """
+uint8_t hash[32]{};
+const char *pwd = "password";
+const char *salt = "somesalt";
+int rc = argon2id_hash_raw(1, 1 << 10, 1, pwd, 8, salt, 8, hash, sizeof(hash));
+return rc == ARGON2_OK ? 0 : 1;
+"""

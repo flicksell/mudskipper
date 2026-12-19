@@ -1,0 +1,20 @@
+name = "check"
+version = "0.15.2"
+
+url = "https://github.com/libcheck/check/releases/download/0.15.2/check-0.15.2.tar.gz"
+sha256 = "a8de4e0bacfb4d76dd1c618ded263523b53b85d92a146d8835eb1a52932fa20a"
+
+find = ["Check"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-build-docs",
+  "--disable-subunit", "--disable-timeout-tests",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]
