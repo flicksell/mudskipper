@@ -48,8 +48,11 @@ A project without dependencies has no lockfile: `mud` does not create an empty o
 |---|---|
 | git | `git+<url>?tag=<tag>#<commit>`, `git+<url>?branch=<branch>#<commit>`, `git+<url>?rev=<commit>#<commit>`, or `git+<url>#<commit>` when the manifest names no ref |
 | url | `url+<url>#sha256=<hash>` |
+| path | `path+<path>` |
 
 `<commit>` is the full 40-character SHA and `<hash>` 64 hexadecimal characters, both in lower case. A git source string never names submodules: the commit pins them ([store.md](store.md), "Submodules"), and which ones are fetched is a setting. The URL is written as the manifest or the index has it. The part before `#` is what was asked for; the part after it is what was pinned.
+
+A path source string pins nothing: `<path>` is the folder as the manifest gives it, relative to the project's folder (a library's `path` entry is rewritten relative to the project), and what is built is whatever the folder holds at the time. A lockfile with a `path` entry does not reproduce the build on another machine. When the folder is outside the repository the project is in (the nearest folder above the project that holds `.git`, or the project itself when there is none), the build that pins it and `mud add` print ``warning: `<name>` is the folder <path>, outside this project's repository: mud.lock records only its path, so it does not make the build reproducible elsewhere``.
 
 ## What is in it
 
@@ -68,6 +71,7 @@ It does **not** record which package depends on which. That is learned from each
 | From the index (`"1.3"`, or a table without a source) | it has a `version`, and that version is not lower than the one the manifest asks for | It is replaced by the index's package: its version and its pinned source. No network |
 | `git` | its source string has the same URL and the same ref | The ref is resolved again (`git ls-remote`) |
 | `url` | its source string has the same URL and hash | It is replaced. No network |
+| `path` | its source string has the same path | It is replaced. No network |
 
 - A package the discovery loop needs and the manifest does not name uses its lockfile entry when there is one with a `version`. Otherwise it is pinned from the index and added.
 - A package the graph needs that `[overrides]` names follows the table above, as the manifest entry of that name: a changed override changes the pin at the next build, and removing it pins the package from the index again. An override the graph does not need is not pinned.

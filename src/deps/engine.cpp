@@ -229,6 +229,9 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
       pin.ref_kind = "rev";
       pin.ref = git->rev;
     }
+  } else if (const auto* path = std::get_if<PathSource>(&*dep.source)) {
+    pin.kind = Pin::Kind::path;
+    pin.url = path->path;
   } else {
     const auto& url = std::get<UrlSource>(*dep.source);
     pin.kind = Pin::Kind::url;
@@ -255,6 +258,37 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   std::sort(out.begin(), out.end(),
             [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
   return out;
+}
+
+// The folder a path source names, absolute with `/`: `path` as written, relative to `base`.
+std::string path_folder(const fs::path& base, std::string_view path) {
+  std::error_code error;
+  const fs::path folder = fs::weakly_canonical(base / fs::path(path), error);
+  return (error ? (base / fs::path(path)).lexically_normal() : folder).generic_string();
+}
+
+// The warning for a path source outside the project's repository (the nearest folder above the
+// project, itself included, with a `.git`; the project itself when there is none), or nothing.
+std::optional<std::string> outside_repository(const fs::path& project_root, std::string_view name,
+                                              const Pin& pin) {
+  std::error_code error;
+  fs::path root = fs::weakly_canonical(project_root, error);
+  for (fs::path at = root; !at.empty(); at = at.parent_path()) {
+    if (fs::exists(at / ".git", error)) {
+      root = at;
+      break;
+    }
+    if (at == at.parent_path()) {
+      break;
+    }
+  }
+  const fs::path inside = fs::path(pin.dir).lexically_relative(root);
+  if ((!inside.empty() && *inside.begin() != "..") || !fs::is_directory(pin.dir, error)) {
+    return std::nullopt; // inside, or missing: the build stops on that with its own error
+  }
+  return ticked(name) + " is the folder " + pin.url +
+         ", outside this project's repository: mud.lock records only its path, so it does not "
+         "make the build reproducible elsewhere";
 }
 
 // The warning for an [overrides] entry that nothing in the graph uses (manifest.md).
@@ -345,7 +379,8 @@ private:
     }
     return deps::combine(name, own, index_.find(name));
   }
-  Result<void> add_library_entries(const std::string& library, const Manifest& manifest);
+  Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
+                                   const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
@@ -467,13 +502,21 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
   }
   if (plan.action != deps::PinPlan::Action::keep) {
     lockfile_.set(plan.package);
+    if (plan.package.source.kind == Pin::Kind::path) {
+      Pin folder = plan.package.source;
+      folder.dir = path_folder(request_.project_root, folder.url);
+      if (const auto outside = outside_repository(request_.project_root, spec.name, folder)) {
+        warning(*outside);
+      }
+    }
   }
   return plan.package;
 }
 
 // The [dependencies] of `library`, a mud project, join the graph as entries of their packages
 // (manifest.md, "A mud project as a dependency"). Its [dev-dependencies] and [overrides] do not.
-Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest) {
+Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest,
+                                         const Pin& library_pin, const fs::path& library_dir) {
   for (const Dependency& dependency : manifest.dependencies) {
     ManifestDep dep = to_manifest_dep(dependency, false);
     if (entry(dep.name) != nullptr) {
@@ -481,6 +524,17 @@ Result<void> Engine::add_library_entries(const std::string& library, const Manif
     }
     const std::string settle = "settle it in the project's mud.toml: an entry for " +
                                ticked(dep.name) + " in [overrides] takes the place of both";
+    if (dep.source && dep.source->kind == Pin::Kind::path) {
+      // Relative to the library's folder; the project's entries are relative to the project.
+      if (library_pin.kind != Pin::Kind::path) {
+        return fail(ticked(library) + " depends on " + ticked(dep.name) + " by path, which only a "
+                    "library that is itself a path dependency can",
+                    "give " + ticked(dep.name) + " a source in the project's [overrides]");
+      }
+      const fs::path folder(path_folder(library_dir, dep.source->url));
+      const fs::path relative = folder.lexically_relative(request_.project_root);
+      dep.source->url = (relative.empty() ? folder : relative).generic_string();
+    }
     const auto known = library_entries_.find(dep.name);
     if (known != library_entries_.end()) {
       ManifestDep& other = known->second.dep;
@@ -576,9 +630,19 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // The commit pins them; which ones are fetched is a setting (store.md, "Submodules").
   build.pin.submodules = settings.submodules;
 
-  // The source and the vendored sources.
+  // The source and the vendored sources. A folder is not fetched: what it holds now is the
+  // source, known by its fingerprint (store.md, "Path sources").
   std::error_code error;
-  if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
+  if (build.pin.kind == Pin::Kind::path) {
+    build.pin.dir = path_folder(request_.project_root, build.pin.url);
+    if (fs::is_directory(build.pin.dir, error)) {
+      auto fingerprint = path_fingerprint(build.pin.dir);
+      if (!fingerprint) {
+        return std::unexpected(about(name, fingerprint.error()));
+      }
+      build.pin.fingerprint = std::move(*fingerprint);
+    }
+  } else if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
     status("Fetching", build.label);
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
@@ -618,7 +682,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(loaded.error());
     }
     project = std::move(*loaded);
-    if (auto added = add_library_entries(name, project->manifest); !added) {
+    if (auto added = add_library_entries(name, project->manifest, build.pin, build.work_dir);
+        !added) {
       return std::unexpected(added.error());
     }
     if (!project->package) {
@@ -1111,6 +1176,9 @@ Roots Engine::leak_roots(const Build& build) const {
                    hook_file_,
                    tools_.cmake,
                    tools_.ninja};
+  if (build.pin.kind == Pin::Kind::path) {
+    roots.allowed.push_back(build.source_dir); // a path source is read where it is
+  }
   for (fs::path& root : compiler_roots(compiler_)) {
     roots.allowed.push_back(std::move(root));
   }
@@ -1841,6 +1909,17 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!dep) {
     return std::unexpected(dep.error());
   }
+  std::optional<std::string> outside;
+  if (dep->source && dep->source->kind == Pin::Kind::path) {
+    Pin folder = *dep->source;
+    folder.dir = path_folder(request.project_root, folder.url);
+    std::error_code error;
+    if (!fs::is_directory(folder.dir, error)) {
+      return fail("`--path` names " + request.path.string() + ", which is not a folder", {},
+                  exit_usage);
+    }
+    outside = outside_repository(request.project_root, dep->name, folder);
+  }
   // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
   const fs::path old_lockfile = lockfile_path(request.project_root);
   auto lockfile = load_lockfile_at(old_lockfile);
@@ -1883,6 +1962,9 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (old_lockfile != request.project_root / names::lockfile) {
     std::error_code ignored;
     fs::remove(old_lockfile, ignored);
+  }
+  if (outside) {
+    warning(*outside);
   }
   return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
                created_manifest};

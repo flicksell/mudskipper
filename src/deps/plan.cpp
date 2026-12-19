@@ -263,6 +263,9 @@ std::string label(const LockedPackage& package) {
   if (!package.version.empty()) {
     return package.name + " " + package.version;
   }
+  if (package.source.kind == Pin::Kind::path) {
+    return package.name + " (" + package.source.url + ")";
+  }
   if (package.source.kind == Pin::Kind::git) {
     if (package.source.ref_kind == "tag") {
       return package.name + " " + package.source.ref;
@@ -306,8 +309,8 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
                 "digit",
                 exit_usage);
   }
-  if (!request.git.empty() && !request.url.empty()) {
-    return fail("`--git` and `--url` cannot be used together", {}, exit_usage);
+  if (!request.git.empty() + !request.url.empty() + !request.path.empty() > 1) {
+    return fail("only one of `--git`, `--url` and `--path` may be used", {}, exit_usage);
   }
   if (!request.ref_kind.empty() && request.ref_kind != "tag" && request.ref_kind != "branch" &&
       request.ref_kind != "rev") {
@@ -342,6 +345,15 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
   ManifestDep dep;
   dep.name = name;
   dep.dev = request.dev;
+  if (!request.path.empty()) {
+    // Written relative to the project when it can be, as `mud.toml` should hold it.
+    const std::filesystem::path relative = request.path.lexically_relative(request.project_root);
+    Pin source;
+    source.kind = Pin::Kind::path;
+    source.url = (relative.empty() ? request.path : relative).generic_string();
+    dep.source = std::move(source);
+    return dep;
+  }
   if (request.git.empty() && request.url.empty()) {
     const IndexEntry* entry = find_entry(index, name);
     if (entry == nullptr) {

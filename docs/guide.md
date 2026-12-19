@@ -383,6 +383,28 @@ $ mud run
 - A `mud` project with only executables cannot be a dependency.
 - A CMake library with a wrapped `mud.toml` (`[cmake] root`) is built by its own `CMakeLists.txt`, with the dependencies its `mud.toml` lists provided to its `find_package` calls.
 
+### Depending on a folder (`path`)
+
+While you work on a library and an application side by side, depend on the library's folder:
+
+```console
+$ mud add greet --path ../greet
+$ mud run
+```
+
+```toml
+[dependencies]
+greet = { path = "../greet" }
+```
+
+- The path is relative to the folder of the `mud.toml` that names it, written with `/`. `mud add --path` takes it relative to where you run it and writes it relative to the project.
+- The folder can be a `mud` library (above) or a CMake library with install rules, like any dependency.
+- It is built where it is, never copied, into a store entry like any other dependency. Nothing is written into the folder.
+- Edit a file in it and the next `mud build` rebuilds it and your project. `mud` notices a change by the names, sizes and modification times of the files in the folder, skipping hidden files and folders and any build folder with a `CMakeCache.txt`; it never reads their contents. On a folder of 10,000 files that adds about 0.2 seconds to a build that has nothing to do.
+- `path` works in `[overrides]` too: use a local checkout of a library deep in your graph.
+- `mud.lock` records only the path (`source = "path+../greet"`), so it does not reproduce the build on another machine. When the folder is outside your project's git repository, `mud` warns you when it pins it.
+- A library fetched by `git` or `url` cannot depend on a folder; a library that is itself a `path` dependency can.
+
 ### First build, second build, and reuse
 
 On the first build, `mud` processes each dependency in name order:
@@ -659,7 +681,6 @@ The built-in index currently contains 56 entries:
 ### Current limits
 
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change. Windows is in progress.
-- **No `path` dependencies:** depending on a local directory (`path = "..."`) is rejected as not supported yet.
 - **Git submodules only when asked for:** `mud` fetches a git dependency without its submodules unless its `submodules` setting lists the paths it needs (`submodules = ["third_party/proto"]`) or is `true` (all of them, recursively). Each is checked out at the commit the dependency's own commit records for it.
 - **CMake builds and `mud` projects:** a dependency must have a `CMakeLists.txt` with install rules, or a `mud.toml` of its own, and install static libraries only. A library without a CMake package (or whose CMake package defines no targets) is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the CMake package itself). Libraries with no CMake build at all (Meson, Autotools, Make, or bare source repositories) are not supported yet.
 - **One version per package:** the built-in index has one version per library, and a build graph holds at most one copy of each package. Version ranges and library features (`features`, `default-features`) are not supported yet.
@@ -821,9 +842,10 @@ Each entry is `<name> = "<version>"` (from the built-in index: `"*"` or one to f
 
 | Key | Type | Meaning |
 |---|---|---|
-| `version` | string | Lowest version accepted from the built-in index (`"*"` or one to four dot-separated numbers). Cannot be combined with `git` or `url`. |
+| `version` | string | Lowest version accepted from the built-in index (`"*"` or one to four dot-separated numbers). Cannot be combined with `git`, `url` or `path`. |
 | `git` | string | Git repository URL. Optional `tag`, `branch`, or `rev` (40-character hexadecimal commit); at most one ref key. |
 | `url` | string | Archive URL (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). Requires `sha256` (64-character hexadecimal hash). |
+| `path` | string | A folder on this machine, relative to this `mud.toml`, with `/`. See [Depending on a folder](#depending-on-a-folder-path). Only one of `git`, `url` and `path`. |
 | `options`, `targets`, `cpp`, `subdir`, `find`, `module-only`, `aliases`, `find-variables`, `vendor` | various | Per-dependency settings. See [Per-dependency settings](#per-dependency-settings). |
 
 ### `[overrides]` (optional)
@@ -832,7 +854,7 @@ Entries of the same form as `[dependencies]` for libraries your dependencies pul
 
 ### Reserved keys (not yet supported)
 
-- `path`, `features`, and `default-features` inside a dependency or override table are reserved and rejected with `"is not supported yet"`.
+- `features` and `default-features` inside a dependency or override table are reserved and rejected with `"is not supported yet"`.
 - `[profile.*]` is reserved for a later milestone and rejected with `"is not supported yet"`.
 
 ---
@@ -959,6 +981,7 @@ Command-specific flags come after the command name:
 | `--dev` | `add` | Add the dependency to `[dev-dependencies]`. |
 | `--git <url>` | `add` | Git repository source. Optional `--tag <tag>`, `--branch <branch>`, or `--rev <commit>` (at most one). |
 | `--url <url>` | `add` | Archive source. Optional `--sha256 <hash>` (downloaded and hashed if omitted). |
+| `--path <folder>` | `add` | A folder on this machine, relative to the current folder. |
 
 Long flags accept both `--flag value` and `--flag=value`. `-j` also accepts `-j4`. Passing `-q` and `-v` together is an error:
 
@@ -1191,13 +1214,14 @@ mud clean
     Removing compile_commands.json
 ```
 
-### `mud add <name> [--git <url> [--tag <t> | --branch <b> | --rev <c>]] [--url <url> [--sha256 <h>]] [--dev]`
+### `mud add <name> [--git <url> [--tag <t> | --branch <b> | --rev <c>]] [--url <url> [--sha256 <h>]] [--path <folder>] [--dev]`
 
 Adds one entry to `[dependencies]` (or `[dev-dependencies]` with `--dev`) in `mud.toml`, preserving every other byte and comment, and writes its pinned entry to `mud.lock`. Fetches and builds nothing.
 
-- Without `--git` or `--url`, looks `<name>` up in the built-in index (no network needed).
+- Without `--git`, `--url` or `--path`, looks `<name>` up in the built-in index (no network needed).
 - With `--git`, resolves `--tag`, `--branch`, or the default branch using `git ls-remote`, or records `--rev` directly.
 - With `--url`, uses `--sha256` if given, otherwise downloads the archive once to compute its SHA-256.
+- With `--path`, writes `{ path = "..." }` relative to the project, and warns when the folder is outside the project's git repository.
 
 ### `mud remove <name>...`
 

@@ -781,21 +781,23 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules"},
-                  {"path", "features", "default-features"});
+                   "build", "sources", "commands", "submodules", "path"},
+                  {"features", "default-features"});
 
   const bool has_git = spec.has("git");
   const bool has_url = spec.has("url");
-  if (has_git && has_url) {
-    ctx.fail(value.source(), parent.name_of(dep.name) + " cannot have both `git` and `url`");
+  const bool has_path = spec.has("path");
+  if (has_git + has_url + has_path > 1) {
+    ctx.fail(value.source(),
+             parent.name_of(dep.name) + " takes only one of `git`, `url` and `path`");
     return dep;
   }
 
   if (spec.has("version")) {
-    if (has_git || has_url) {
+    if (has_git || has_url || has_path) {
       ctx.fail(spec.at("version"),
                spec.name_of("version") + " cannot be used with `" +
-                   std::string(has_git ? "git" : "url") + "`");
+                   std::string(has_git ? "git" : has_url ? "url" : "path") + "`");
     } else if (const auto version = spec.string("version")) {
       check_dependency_version(ctx, spec.at("version"), spec.name_of("version"), *version,
                                dep.version);
@@ -828,6 +830,22 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     if (url) dep.source = UrlSource{*url, sha256};
   } else if (spec.has("sha256")) {
     ctx.fail(spec.at("sha256"), spec.name_of("sha256") + " needs a `url` source");
+  }
+  if (has_path) {
+    // Relative to the manifest's folder, and free to leave it (manifest.md, "path").
+    if (const auto path = spec.text("path")) {
+      if (path->find('\\') != std::string::npos) {
+        ctx.fail(spec.at("path"), spec.name_of("path") + " must use `/` as the separator: " +
+                                      ticked(one_line(*path)));
+      } else if (path->find("$<") != std::string::npos) {
+        ctx.fail(spec.at("path"),
+                 spec.name_of("path") +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(*path)));
+      } else {
+        dep.source = PathSource{*path};
+      }
+    }
   }
 
   dep.settings.options =

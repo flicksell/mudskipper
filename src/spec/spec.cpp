@@ -14,6 +14,7 @@ namespace {
 
 constexpr std::string_view git_prefix = "git+";
 constexpr std::string_view url_prefix = "url+";
+constexpr std::string_view path_prefix = "path+";
 constexpr std::string_view sha256_prefix = "sha256=";
 constexpr std::size_t commit_length = 40;
 constexpr std::size_t sha256_length = 64;
@@ -330,6 +331,9 @@ Result<std::string> expand_placeholders(std::string_view argument,
 }
 
 std::string to_source_string(const Pin& pin) {
+  if (pin.kind == Pin::Kind::path) {
+    return std::string(path_prefix).append(pin.url);
+  }
   if (pin.kind == Pin::Kind::url) {
     return source_identity(pin);
   }
@@ -349,12 +353,21 @@ Result<Pin> parse_source_string(std::string_view text) {
   };
 
   Pin pin;
+  if (text.starts_with(path_prefix)) {
+    // A folder is pinned to nothing: what follows is the path as written.
+    pin.kind = Pin::Kind::path;
+    pin.url = text.substr(path_prefix.size());
+    if (pin.url.empty()) {
+      return invalid("it has no path");
+    }
+    return pin;
+  }
   if (text.starts_with(git_prefix)) {
     pin.kind = Pin::Kind::git;
   } else if (text.starts_with(url_prefix)) {
     pin.kind = Pin::Kind::url;
   } else {
-    return invalid("it must start with \"git+\" or \"url+\"");
+    return invalid("it must start with \"git+\", \"url+\" or \"path+\"");
   }
   text.remove_prefix(git_prefix.size()); // both prefixes have the same length
 
@@ -409,6 +422,9 @@ Result<Pin> parse_source_string(std::string_view text) {
 }
 
 std::string source_identity(const Pin& pin) {
+  if (pin.kind == Pin::Kind::path) {
+    return std::string(path_prefix).append(pin.dir).append("#").append(pin.fingerprint);
+  }
   if (pin.kind == Pin::Kind::url) {
     return std::string(url_prefix).append(pin.url).append("#").append(sha256_prefix).append(
         pin.sha256);

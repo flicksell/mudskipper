@@ -89,6 +89,7 @@ const std::vector<Flag>& flags() {
       {"--rev", true, {"add"}},
       {"--url", true, {"add"}},
       {"--sha256", true, {"add"}},
+      {"--path", true, {"add"}},
   };
   return all;
 }
@@ -112,6 +113,7 @@ struct Args {
   std::optional<std::string> rev;
   std::optional<std::string> url;
   std::optional<std::string> sha256;
+  std::optional<std::string> path;
   int ref_flags = 0;
   std::vector<std::string> positional;   // what follows the command and is not a flag
   std::vector<std::string> program_args; // `run`: what follows `--`
@@ -231,6 +233,8 @@ Result<Args> parse(int argc, char** argv) {
       args.url = value;
     } else if (name == "--sha256") {
       args.sha256 = value;
+    } else if (name == "--path") {
+      args.path = value;
     }
   }
 
@@ -289,7 +293,8 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " add <name> [--dev]\n"
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
-           "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n\n"
+           "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
+           "       " + tool + " add <name> --path <folder> [--dev]\n\n"
            "Adds a dependency to " + manifest_name + " and pins it in " + lockfile_name + ".\n"
            "Fetches and builds nothing.\n\n"
            "Options:\n"
@@ -299,7 +304,8 @@ std::string usage(std::string_view command) {
            "      --branch <branch>  Git branch to resolve (with --git)\n"
            "      --rev <commit>     Full 40-character git commit (with --git)\n"
            "      --url <url>        Archive source\n"
-           "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n";
+           "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
+           "      --path <folder>    A folder on disk, relative to the current folder\n";
   }
   if (command == "remove") {
     return "Usage: " + tool + " remove <name>...\n\n"
@@ -634,8 +640,8 @@ Result<int> execute(const Args& args) {
       return usage_error(ticked(tool + " add") + " needs a dependency name",
                          "for example: " + tool + " add fmt");
     }
-    if (args.git && args.url) {
-      return usage_error("`--git` and `--url` cannot be used together");
+    if ((args.git ? 1 : 0) + (args.url ? 1 : 0) + (args.path ? 1 : 0) > 1) {
+      return usage_error("only one of `--git`, `--url` and `--path` may be used");
     }
     if (args.ref_flags > 1) {
       return usage_error("at most one of `--tag`, `--branch` and `--rev` may be used");
@@ -725,6 +731,11 @@ Result<int> execute(const Args& args) {
       if (args.sha256) {
         request.sha256 = *args.sha256;
       }
+    } else if (args.path) {
+      if (args.path->empty()) {
+        return usage_error("`--path` needs a folder");
+      }
+      request.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
     }
     auto added = add_dependency(request);
     if (!added) {

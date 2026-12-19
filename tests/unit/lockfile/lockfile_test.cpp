@@ -434,3 +434,20 @@ TEST_CASE("lockfile: a lockfile at a path of its own") {
   CHECK_FALSE(std::filesystem::exists(path));
   CHECK(mud::load_lockfile_at(path).value().packages.empty());
 }
+
+TEST_CASE("lockfile: a path entry records the path and nothing else") {
+  mud::Lockfile lockfile;
+  mud::Pin folder;
+  folder.kind = mud::Pin::Kind::path;
+  folder.url = "../mylib";
+  folder.dir = "/somewhere/mylib"; // never written: it differs between machines
+  folder.fingerprint = "f";
+  lockfile.set(mud::LockedPackage{"mylib", "", folder});
+  const std::string text = mud::serialize_lockfile(lockfile);
+  CHECK(has(text, "[[package]]\nname = \"mylib\"\nsource = \"path+../mylib\"\n"));
+  CHECK_FALSE(has(text, "somewhere"));
+  const mud::Lockfile back = parse_ok(text);
+  REQUIRE(back.find("mylib") != nullptr);
+  CHECK(back.find("mylib")->source.kind == mud::Pin::Kind::path);
+  CHECK(back.find("mylib")->source.url == "../mylib");
+}

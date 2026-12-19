@@ -34,6 +34,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
 | `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
+| `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
 
@@ -77,6 +78,16 @@ The `submodules` setting of a manifest dependency or an index entry ([manifest.m
 - Each submodule is fetched like the parent: the commit alone at depth 1, falling back to a fetch of all branches and tags when the remote does not serve an unadvertised commit; into the same staging folder, under the same source lock. Its `.git` folder is removed.
 - Its URL is the one `.gitmodules` of the pinned commit gives. A relative URL (`./x`, `../x`) is resolved against the parent's URL as git does: each `../` drops one path part. A URL with a `::` transport is refused, and so is a local path or `file:` URL under a parent fetched from a host.
 - A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
+
+### Path sources
+
+A `path` dependency ([manifest.md](manifest.md)) is a folder on this machine. It is not fetched and not copied: nothing goes into `src/`, and the build reads the folder where it is. Its entry is built into the store like any other, under a key whose source identity is `path+<absolute folder>#<fingerprint>`, so two projects that name the same folder share one entry, and a change to the folder builds a new one beside the old.
+
+- **The fingerprint** is the SHA-256 of one line per file under the folder, sorted: its path relative to the folder, its size and its modification time (a symbolic link: its target, not followed). Folders and files whose name starts with `.` (`.git`, `.mud`, editor files) are skipped, and so is every subfolder holding a `CMakeCache.txt` (a build folder of the library's own). Contents are not read and `.gitignore` is not consulted: a build folder that is neither hidden nor holds a CMake cache, or a file the library's build writes into its own tree, makes it rebuild every time.
+- **When it is computed.** At each build that resolves the graph, and at each `mud build` before the fast path: the project's `.mud/state.json` holds the fingerprint of each path source, and a change is a regeneration ([generated-cmake.md](generated-cmake.md), "Regeneration"). Metadata only, so the cost is one walk of the folder: on a 10,000-file folder, a build with nothing to do took 0.25 s against 0.06 s without it (an Apple laptop, warm file cache). Hashing contents would read every file at every build.
+- **Where it builds.** The build folder is `build/<name>-<key16>/` as for any source; only the sources are the folder itself. The folder receives nothing: a native `mud` project's generated files go to `build/<name>-<key16>.src/`.
+- **What it does not notice.** A file rewritten with the same size and its old modification time, and a file outside the folder that the library reaches through `../`.
+- The leak check ([interception.md](interception.md), "Leak checks") treats the folder as the package's source folder.
 
 ## Locks
 
@@ -206,7 +217,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `unresolved_requires`: present only when not empty. Each module a `.pc` file of the entry requires that nothing in the build provides, with that file relative to the prefix ([interception.md](interception.md), "Leak checks"): gRPC's holds `{ "file": "lib/pkgconfig/grpc++.pc", "module": "openssl" }`.
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
-- `source` names the source folder: `src/<name>-<source id>/`. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
+- `source` names the source folder: `src/<name>-<source id>/`, or for a `path` source the folder itself. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
 - All paths inside the prefix are relative, with `/`. The entry itself cannot be moved: its own files hold its absolute path.
 
 Exported targets live here and not in the lockfile, because they vary by platform and options while the lockfile must be identical on every machine. The same holds for what a package was built against.

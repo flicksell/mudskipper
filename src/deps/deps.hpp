@@ -124,12 +124,14 @@ struct AddRequest {
   std::filesystem::path project_root;
   std::string name;
   bool dev = false;
-  // At most one of `git` and `url` is set. With neither, the package comes from the index.
+  // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;
   std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`
   std::string ref;
   std::string url;
   std::string sha256;   // only with `url`; empty = download the archive and compute it
+  // A folder: absolute, or relative to the current folder. Written relative to the project.
+  std::filesystem::path path;
   // When non-empty and mud.toml does not exist, start from this manifest text and create
   // mud.toml only when the whole add succeeds.
   std::string initial_manifest;

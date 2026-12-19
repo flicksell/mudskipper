@@ -21,6 +21,7 @@
 #include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "nlohmann/json.hpp"
+#include "source/source.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -68,6 +69,9 @@ struct State {
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
   std::map<std::string, std::vector<std::string>> pkgconfig;
+  // The folder of each path source of the graph -> its fingerprint when it was last built
+  // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
+  std::map<std::string, std::string> paths;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -132,6 +136,13 @@ State read_state(const fs::path& path) {
   }
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
+  if (const auto all = json.find("paths"); all != json.end() && all->is_object()) {
+    for (const auto& [folder, fingerprint] : all->items()) {
+      if (fingerprint.is_string()) {
+        state.paths[folder] = fingerprint.get<std::string>();
+      }
+    }
+  }
   return state;
 }
 
@@ -143,6 +154,7 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["roots"] = state.roots;
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
+  json["paths"] = state.paths;
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
 }
@@ -839,6 +851,25 @@ Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
   return detect_compiler();
 }
 
+// The path sources of the graph, as the build used them.
+std::map<std::string, std::string> path_sources(const Graph& graph) {
+  std::map<std::string, std::string> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    if (package.pin.kind == Pin::Kind::path) {
+      out[package.pin.dir] = package.pin.fingerprint;
+    }
+  }
+  return out;
+}
+
+// Whether every path source the last build used still has the fingerprint it had.
+bool paths_unchanged(const State& state) {
+  return std::all_of(state.paths.begin(), state.paths.end(), [](const auto& recorded) {
+    const auto now = path_fingerprint(recorded.first);
+    return now && *now == recorded.second;
+  });
+}
+
 // Whether every store entry the last build of `profile` used is still there. An entry exists
 // only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
@@ -868,7 +899,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::error_code ignored;
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
-                       prefixes_exist(state, profile_name) &&
+                       prefixes_exist(state, profile_name) && paths_unchanged(state) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          !foreign_toolchain(build_dir,
@@ -928,6 +959,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(graph.error());
       }
       hash = input_hash(options, package, tools);
+      state.paths = path_sources(*graph);
       std::vector<Request> pending;
       auto done =
           regenerate(options, package, tools, compiler, *graph, title, hash, state, pending);
