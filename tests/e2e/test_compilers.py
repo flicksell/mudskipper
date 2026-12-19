@@ -215,8 +215,9 @@ class CompilerSubset(MudTestCase):
         self.assertEqual(len(self.entries("basic-leaf")), 2)
 
     def test_newest_language_standard(self):
-        """Builds C++23 and C++26. A compiler without them must fail with CMake's message
-        about the standard, not something else; which ones it has goes into the report."""
+        """Builds C++23 and C++26. A compiler without them must fail with mud's message about
+        the standard, not with CMake's configure output; which ones it has goes into the
+        report."""
         supported = {}
         for cpp in (23, 26):
             proj = self.make_project(
@@ -229,8 +230,9 @@ class CompilerSubset(MudTestCase):
             built = self.mud("build", cwd=proj)
             supported[cpp] = built.code == 0
             if built.code != 0:
-                self.assertRegex(built.err, rf"CXX{cpp}|C\+\+{cpp}|c\+\+{cpp}", msg=repr(built))
-                self.assertErrorFormat(built)
+                error, help_line = self.assertErrorFormat(built, require_help=True)
+                self.assertIn(f"`cpp = {cpp}` in mud.toml asks for C++{cpp}", error, msg=repr(built))
+                self.assertNotIn("CMake Error", built.err, msg=repr(built))
         write_report("standards.json", supported)
 
     @mudtest.network

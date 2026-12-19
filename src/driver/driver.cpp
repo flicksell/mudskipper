@@ -577,6 +577,36 @@ Result<int> run_tool(Command command, bool show) {
   return run(command);
 }
 
+// The error for a configure that stopped because the compiler cannot build the standard that
+// mud.toml asks for, which CMake reports as `Target "bin_app" requires the language dialect
+// "CXX26" ...` amid the rest of its output. Nothing when the output says something else, or
+// names a standard that is not mud.toml's (one a build.cmake asked for).
+std::optional<Error> missing_standard(std::string_view output, const Manifest& manifest,
+                                      const Compiler& compiler, const Tools& tools) {
+  constexpr std::string_view marker = "requires the language dialect \"";
+  const std::size_t at = output.find(marker);
+  if (at == std::string_view::npos) {
+    return std::nullopt;
+  }
+  std::string_view dialect = output.substr(at + marker.size());
+  dialect = dialect.substr(0, dialect.find('"'));
+  const bool cxx = dialect.starts_with("CXX");
+  const std::string number(dialect.substr(cxx ? 3 : 1));
+  const std::optional<int> wanted = cxx ? std::optional<int>(manifest.cpp) : manifest.c;
+  if ((!cxx && !dialect.starts_with('C')) || !wanted || number != std::to_string(*wanted)) {
+    return std::nullopt;
+  }
+  const std::string key = cxx ? "cpp" : "c";
+  const std::string language = (cxx ? "C++" : "C") + number;
+  const std::string identity = cxx ? compiler.id + " " + compiler.version
+                                   : compiler.c_id + " " + compiler.c_version;
+  return Error{"`" + key + " = " + number + "` in " + std::string(names::manifest) +
+                   " asks for " + language + ", which " + identity +
+                   " cannot build (or CMake " + tools.cmake_version + " does not know how)",
+               "lower `" + key + "` in " + std::string(names::manifest) + ", or set " +
+                   (cxx ? "CXX" : "CC") + " to a compiler that has " + language};
+}
+
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
@@ -808,6 +838,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
         return std::unexpected(std::move(*diagnosed));
+      }
+      if (captured && !wrapped) {
+        if (auto standard =
+                missing_standard(captured->out + captured->err, package.manifest, compiler, tools)) {
+          return std::unexpected(std::move(*standard));
+        }
       }
       if (captured) {
         std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
