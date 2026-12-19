@@ -58,9 +58,11 @@ class CompilerSeedTest(MudTestCase):
         leaf_url, _ = self.lib_repo("basic-leaf")
         proj = self.app(leaf_url)
 
-        seeded = self.mud("run", cwd=proj)
+        seeded = self.mud("-v", "run", cwd=proj)
         self.assertOk(seeded)
-        self.assertEqual(seeded.out, "43\n")
+        self.assertTrue(seeded.out.endswith("43\n"), msg=seeded.out)
+        # No configure refused the seed, and the check made CMake say nothing.
+        self.assertNotIn("mud-seed.cmake", seeded.out + seeded.err)
         # The dependency, its probe and the project share one seed: the same compilers, CMake
         # and toolchain text.
         self.assertEqual(len(self.seeds()), 1, msg=self.seeds())

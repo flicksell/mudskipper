@@ -4,7 +4,8 @@
 # mud copies it into CMakeFiles/<version>/ of a build folder it seeds with an earlier compiler
 # detection, and every seeded CMake<LANG>Compiler.cmake includes it first. The seed applies only
 # while every variable compiler detection could read (every CMAKE_ variable but the ones below,
-# which name this build's folders, project or install) has the value it had where the seed was
+# which name this build's folders, project, install or toolchain file, whose text is in the seed's
+# key, or which CMake warns about when read) has the value it had where the seed was
 # made, in an empty project with the same CMake, compilers, toolchain file and environment.
 # Otherwise this configure stops at once and mud runs it again without the seed.
 #
@@ -29,7 +30,8 @@ if(NOT _mud_seed_in_try_compile)
     get_cmake_property(_mud_seed_cached CACHE_VARIABLES)
     list(APPEND _mud_seed_names ${_mud_seed_cached})
     list(FILTER _mud_seed_names INCLUDE REGEX "^_?CMAKE_")
-    list(FILTER _mud_seed_names EXCLUDE REGEX "^CMAKE_(BINARY_DIR|SOURCE_DIR|HOME_DIRECTORY|CACHEFILE_DIR|PLATFORM_INFO_DIR|FIND_PACKAGE_REDIRECTS_DIR|CURRENT_[A-Z_]+|PARENT_LIST_FILE|PROJECT_[A-Z_]+|MINIMUM_REQUIRED_VERSION|BUILD_TYPE|INSTALL_[A-Z_]+|EXPORT_[A-Z_]+|PREFIX_PATH|TOOLCHAIN_FILE|POLICY_VERSION_MINIMUM|MATCH_[0-9]+|MATCH_COUNT)$")
+    list(FILTER _mud_seed_names EXCLUDE REGEX "^CMAKE_(BINARY_DIR|SOURCE_DIR|HOME_DIRECTORY|CACHEFILE_DIR|PLATFORM_INFO_DIR|FIND_PACKAGE_REDIRECTS_DIR|CURRENT_[A-Z_]+|PARENT_LIST_FILE|PROJECT_[A-Z_]+|MINIMUM_REQUIRED_VERSION|BUILD_TYPE|INSTALL_[A-Z_]+|EXPORT_[A-Z_]+|PREFIX_PATH|TOOLCHAIN_FILE|POLICY_VERSION_MINIMUM|MATCH_[0-9]+|MATCH_COUNT|WARN_DEPRECATED|ERROR_DEPRECATED)$")
+    list(FILTER _mud_seed_names EXCLUDE REGEX "^_CMAKE_(INPUT|SYSTEM)_TOOLCHAIN_FILE$")
     list(REMOVE_DUPLICATES _mud_seed_names)
     list(SORT _mud_seed_names)
     set(_mud_seed_text "")
@@ -45,6 +47,8 @@ if(NOT _mud_seed_in_try_compile)
       string(REPLACE ";" "\;" _mud_seed_expected "${_mud_seed_expected}")
       string(REPLACE "\n" ";" _mud_seed_text "${_mud_seed_text}")
       string(REPLACE "\n" ";" _mud_seed_expected "${_mud_seed_expected}")
+      list(REMOVE_ITEM _mud_seed_text "")
+      list(REMOVE_ITEM _mud_seed_expected "")
       set(_mud_seed_refused "${_mud_seed_text}")
       list(REMOVE_ITEM _mud_seed_refused ${_mud_seed_expected})
       list(REMOVE_ITEM _mud_seed_expected ${_mud_seed_text})
