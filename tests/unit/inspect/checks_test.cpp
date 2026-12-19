@@ -486,6 +486,62 @@ TEST_CASE("check_installed_files reads the places an installed CMake file search
   CHECK((*leaks)[2].path == decoy / "include");
 }
 
+TEST_CASE("check_installed_files does not report a file installed as a copy of a source file" *
+          test::needs_dependencies_on_windows) {
+  test::TempDir temp;
+  const fs::path sources = temp.path / "src/pkg";
+  const fs::path prefix = temp.path / "store/pkg";
+  const fs::path decoy = temp.path / "decoy";
+  fs::create_directories(decoy);
+  Roots roots;
+  roots.allowed = {prefix};
+
+  // A default install prefix the authors wrote, installed unchanged.
+  const std::string helpers = "if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)\n"
+                              "  set(default_prefix \"" + decoy.string() + "/\")\n"
+                              "endif()\n";
+  test::put(sources / "cmake/PkgHelpers.cmake", helpers);
+  test::put(prefix / "lib/cmake/Pkg/PkgHelpers.cmake", helpers);
+  // The same text under another name, and a file of that name with other text, are not copies.
+  test::put(prefix / "lib/cmake/Pkg/PkgOther.cmake", helpers);
+  test::put(prefix / "lib/cmake/Pkg/sub/PkgHelpers.cmake", helpers + "set(x 1)\n");
+
+  const auto leaks = mud::check_installed_files(prefix, roots, {}, sources);
+  REQUIRE(leaks.has_value());
+  REQUIRE(leaks->size() == 2);
+  CHECK((*leaks)[0].where == "lib/cmake/Pkg/PkgOther.cmake");
+  CHECK((*leaks)[1].where == "lib/cmake/Pkg/sub/PkgHelpers.cmake");
+
+  // Without the sources every file is read.
+  const auto unread = mud::check_installed_files(prefix, roots);
+  REQUIRE(unread.has_value());
+  CHECK(unread->size() == 3);
+
+  SUBCASE("Qt's QtBuildPathsHelpers.cmake, which names /usr/local/ as a default prefix") {
+    if (fs::exists("/usr/local")) {
+      const std::string qt =
+          test::get(fs::path(MUD_TEST_DATA_DIR) / "unit/inspect/data/QtBuildPathsHelpers.cmake");
+      const fs::path qt_sources = temp.path / "src/qt";
+      const fs::path qt_prefix = temp.path / "store/qt";
+      test::put(qt_sources / "cmake/QtBuildPathsHelpers.cmake", qt);
+      test::put(qt_prefix / "lib/cmake/Qt6/QtBuildPathsHelpers.cmake", qt);
+      Roots linux_roots;
+      linux_roots.allowed = {qt_prefix};
+      linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
+
+      const auto reported = mud::check_installed_files(qt_prefix, linux_roots);
+      REQUIRE(reported.has_value());
+      REQUIRE(reported->size() == 1);
+      CHECK((*reported)[0].where == "lib/cmake/Qt6/QtBuildPathsHelpers.cmake");
+      CHECK((*reported)[0].path == "/usr/local/");
+
+      const auto copied = mud::check_installed_files(qt_prefix, linux_roots, {}, qt_sources);
+      REQUIRE(copied.has_value());
+      CHECK(copied->empty());
+    }
+  }
+}
+
 TEST_CASE("find_shared_libraries lists shared files and frameworks, skips symlinks and static libs") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "prefix";

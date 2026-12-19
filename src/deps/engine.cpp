@@ -1024,7 +1024,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   };
 
   // 9. Installed-files check, target discovery, shared-library check.
-  auto installed_leaks = check_installed_files(prefix, roots, built_against);
+  auto installed_leaks = check_installed_files(prefix, roots, built_against, build.source_dir);
   if (!installed_leaks) {
     return discard(installed_leaks.error());
   }

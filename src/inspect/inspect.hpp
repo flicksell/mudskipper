@@ -255,10 +255,13 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
 // files under `prefix`, and under the platform roots those that are not the platform's. With
 // `roots.platform_contents` set, a `.pc` file's `-l` flags must also name a library of `prefix`
 // or of `built_against` (install prefixes) or of the platform, and its Requires a `.pc` file of
-// one of those.
+// one of those. A file that is a copy of a file of the same name under `sources` (the package's
+// source folder) is not reported: it holds what the package's authors wrote, not what the build
+// found on this machine.
 Result<std::vector<Leak>> check_installed_files(
     const std::filesystem::path& prefix, const Roots& roots,
-    const std::vector<std::filesystem::path>& built_against = {});
+    const std::vector<std::filesystem::path>& built_against = {},
+    const std::filesystem::path& sources = {});
 
 // The link check: the items in `links` that bring a library from the machine that is not the
 // platform's. A `-l` flag or a bare name is resolved by the linker on the machine, so it must
