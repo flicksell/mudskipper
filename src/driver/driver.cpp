@@ -770,23 +770,28 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     status("Configuring", title);
     // CMake's own output is noise unless something is wrong or it was asked for.
     const bool verbose = verbosity() == Verbosity::verbose;
-    detail(display(configure));
+    const bool seeded =
+        seed_configure(configure, build_dir, *home, tools, compiler, toolchain_path);
     int exit_code = 0;
     std::optional<Captured> captured;
-    if (verbose) {
-      configure.stdout_to_stderr = true;
-      auto code = run(configure);
-      if (!code) {
-        return std::unexpected(code.error());
+    for (bool again = true; again;) {
+      detail(display(configure));
+      if (verbose) {
+        configure.stdout_to_stderr = true;
+        auto code = run(configure);
+        if (!code) {
+          return std::unexpected(code.error());
+        }
+        exit_code = *code;
+      } else {
+        auto result = capture(configure);
+        if (!result) {
+          return std::unexpected(result.error());
+        }
+        exit_code = result->exit_code;
+        captured = std::move(*result);
       }
-      exit_code = *code;
-    } else {
-      auto result = capture(configure);
-      if (!result) {
-        return std::unexpected(result.error());
-      }
-      exit_code = result->exit_code;
-      captured = std::move(*result);
+      again = seeded && seed_refused(configure, build_dir);
     }
     if (exit_code != 0) {
       // The toolchain and hook checks of wrapped.md say what went wrong themselves.

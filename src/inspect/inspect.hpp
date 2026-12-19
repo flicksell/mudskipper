@@ -22,6 +22,9 @@ namespace mud {
 // hook like any other, that looks the entry's packages up and reports what they define.
 struct ProbeRequest {
   Tools tools;
+  // For the compiler seed (toolchain.md): what the toolchain file names, and the store's home.
+  Compiler compiler;
+  std::filesystem::path home;
   std::filesystem::path toolchain_file;
   std::string build_type;
   std::map<std::string, std::string> environment; // the whole environment of the configure

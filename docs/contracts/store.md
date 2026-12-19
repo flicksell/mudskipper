@@ -19,6 +19,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   locks/                        lock files
   resolved/                     recorded resolutions (interception.md)
   toolchain/<profile key16>.cmake   toolchain files for dependency builds
+  seeds/<key16>/                compiler seeds (toolchain.md, "Compiler seeds")
   hook/mud-hook-<id>.cmake      the hook, written from the binary
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
 ```
@@ -86,6 +87,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 |---|---|
 | `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
+| `<home>/locks/seed-<key16>.lock` | While that compiler seed is made ([toolchain.md](toolchain.md), "Compiler seeds") |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.

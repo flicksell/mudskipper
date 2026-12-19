@@ -53,17 +53,7 @@ std::vector<std::string> sorted(std::vector<std::string> values) {
   return values;
 }
 
-// `text` as a CMake quoted argument.
-std::string cmake_quoted(std::string_view text) {
-  std::string result = "\"";
-  for (const char c : text) {
-    if (c == '\\' || c == '"' || c == '$') {
-      result += '\\';
-    }
-    result += c;
-  }
-  return result + '"';
-}
+using internal::cmake_quoted;
 
 // "MD" | "MDd" | "MT" | "MTd" as a value of CMAKE_MSVC_RUNTIME_LIBRARY.
 std::string msvc_runtime_library(std::string_view runtime) {
@@ -125,6 +115,17 @@ bool is_disallowed_compiler_root(const fs::path& candidate,
 }
 
 } // namespace
+
+std::string internal::cmake_quoted(std::string_view text) {
+  std::string result = "\"";
+  for (const char c : text) {
+    if (c == '\\' || c == '"' || c == '$') {
+      result += '\\';
+    }
+    result += c;
+  }
+  return result + '"';
+}
 
 Os internal::host_os() {
 #if defined(__APPLE__)

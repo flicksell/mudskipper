@@ -185,6 +185,8 @@ struct Fixture {
   ScopedEnv home{"MUD_HOME", (temp.path / "home").string()};
   ScopedEnv no_cmake{"MUD_CMAKE", std::nullopt};
   ScopedEnv no_ninja{"MUD_NINJA", std::nullopt};
+  // These tests check each CMake call; the compiler seed's own are tested in toolchain/.
+  ScopedEnv no_seed{"MUD_NO_SEED", "1"};
   SilentStderr silent;
 
   Fixture() {

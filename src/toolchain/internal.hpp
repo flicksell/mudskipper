@@ -85,4 +85,31 @@ std::string install_help(Os os, std::string_view os_release);
 std::vector<std::filesystem::path> compiler_roots_for(Os os, const Compiler& compiler);
 std::vector<std::filesystem::path> platform_roots_for(Os os, const Compiler& compiler);
 
+// `text` as a CMake quoted argument.
+std::string cmake_quoted(std::string_view text);
+
+// Compiler seeds (toolchain.md, "Compiler seeds").
+
+// The JSON a seed's key is the SHA-256 of: everything compiler detection depends on, with each
+// executable given by its resolved path, size and modification time.
+std::string seed_key_json(const Tools& tools, const Compiler& compiler, std::string_view toolchain,
+                          const std::map<std::string, std::string>& environment);
+
+// One entry of a CMakeCache.txt.
+struct CacheEntry {
+  std::string name;
+  std::string type;
+  std::string value;
+  std::string help;
+};
+std::vector<CacheEntry> parse_cmake_cache(std::string_view text);
+
+// The CMake code that creates, for `language`, the cache entries that detection made in
+// `detected` (a configure that detected the compilers of `languages`) and that are missing from
+// `seeded` (the same configure, seeded): those named CMAKE_<language>_..., and those named after
+// none of `languages`.
+std::string seed_cache_code(const std::vector<CacheEntry>& detected,
+                            const std::vector<CacheEntry>& seeded, std::string_view language,
+                            const std::vector<std::string>& languages);
+
 } // namespace mud::internal

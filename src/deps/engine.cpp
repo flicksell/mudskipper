@@ -707,7 +707,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     for (const auto& [key, value] : options) {
       configure.args.push_back("-D" + key + "=" + value);
     }
+    const bool seeded =
+        seed_configure(configure, build_dir, layout_.home, tools_, compiler_, build.toolchain);
     auto configured = run_logged(configure, log);
+    if (configured && seeded && seed_refused(configure, build_dir)) {
+      configured = run_logged(configure, log);
+    }
     if (!configured) {
       return std::unexpected(configured.error());
     }
@@ -1079,6 +1084,8 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   }
   ProbeRequest probe;
   probe.tools = tools_;
+  probe.compiler = compiler_;
+  probe.home = layout_.home;
   probe.toolchain_file = build.toolchain;
   probe.build_type = build.build_type;
   probe.environment = env;

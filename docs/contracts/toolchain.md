@@ -20,6 +20,7 @@ Overrides, for tests, offline use and unusual machines:
 | `MUD_CMAKE` | Path to a `cmake` executable to use. Nothing is downloaded for CMake. |
 | `MUD_NINJA` | Path to a `ninja` executable to use. Nothing is downloaded for Ninja. |
 | `MUD_HOME` | Replaces `~/.mud` (`%LOCALAPPDATA%\mud` on Windows). |
+| `MUD_NO_SEED` | When set to anything but the empty string, no configure is seeded with an earlier compiler detection ("Compiler seeds"). |
 
 ## Compiler detection
 
@@ -186,3 +187,35 @@ For the project:
 - The command for a dependency is in [interception.md](interception.md).
 
 Paths on the real command line are absolute. `--no-warn-unused-cli` is there because a project that never reads `MUD_PROFILE` or one of its own `[cmake].options` would otherwise get a CMake warning the user cannot act on.
+
+## Compiler seeds
+
+The first configure of a build folder makes CMake detect the C and C++ compilers: identify them, then compile and run small programs for their ABI and features (about 0.3 seconds on a fast machine, several times that on a slow one). `mud` makes many fresh build folders: one or more for each dependency, one or two for its probe ([interception.md](interception.md), "Target discovery"), and the project's. A **compiler seed** is CMake's own result of one detection, given to every fresh build folder that would repeat it. CMake still does every detection; `mud` writes no compiler fact itself.
+
+**What a seed holds.** For the languages `C` and `CXX`: the files CMake writes into `CMakeFiles/<CMake's version>/` after detecting a compiler, `CMake<LANG>Compiler.cmake`, each with two additions at its top: an `include()` of the check below, and the cache entries detection made (`CMAKE_AR`, `CMAKE_STRIP`, `CMAKE_EXECUTABLE_FORMAT` and the like), which a configure that skips detection would otherwise lack. `CMakeSystem.cmake` is not in the seed: CMake writes it again in every configure, cheaply, with the path of that configure's toolchain file and the running system's version.
+
+**How CMake takes it.** CMake loads `CMake<LANG>Compiler.cmake` from the build folder when it is there, and then neither detects nor tests that compiler. It deletes that folder when the cache lacks `CMAKE_PLATFORM_INFO_INITIALIZED`, which a new build folder's cache does, so a seeded configure also gets `-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1`, the value CMake itself stores there. A language the seed does not hold (Objective-C, assembly, RC) is detected as usual.
+
+**The key.** A seed is kept in `<home>/seeds/<first 16 characters of its key>/` ([store.md](store.md)); its key is the SHA-256 of:
+
+- the CMake executable (its path with symbolic links resolved, size and modification time) and its version, the generator and the Ninja executable;
+- the C and C++ compilers: each executable as above, and the identity, version, frontend, standard library, SDK path and SDK version of [Compiler detection](#compiler-detection);
+- the toolchain file's text;
+- the configure's whole environment, except `PKG_CONFIG_LIBDIR` and `PKG_CONFIG_PATH`, which differ between the configures of one profile and are not read by detection;
+- the system and architecture, the seed format and the check's text.
+
+The build type is not in it: detection does not read it. The full key is stored in the seed and compared when the seed is read, and a seed is never used under another key.
+
+**The check.** What a project sets before its first `project()` call (`CMAKE_CXX_FLAGS`, `CMAKE_OSX_ARCHITECTURES`, its own toolchain file) and what a configure command adds can change what detection finds. The check, `mud-seed.cmake`, runs when the first seeded language is loaded and compares every variable whose name starts with `CMAKE_` or `_CMAKE_`, from the cache or not, with its value where the seed was made, except the ones that name the build's folders, project, install, build type, prefix path or toolchain file path, and `CMAKE_MATCH_*`. When one differs, or a seeded language is enabled by a later `project()` or `enable_language()` call, the check stops the configure at once and says which variables differ; `mud` removes what that configure wrote (`CMakeCache.txt` and the seeded folder) and runs it again unseeded. A `try_compile()` project reads the same files and is not checked.
+
+**Making a seed.** When a first configure finds no seed for its key, `mud` takes the lock `locks/seed-<key16>.lock`, and in `seeds/<key16>.tmp-<pid>/` configures an empty project (`project(mud_detect LANGUAGES C CXX)` and one `try_compile()`) with the same CMake, toolchain file and environment three times:
+
+1. unseeded: CMake detects the compilers. A compiler file that names the folder it was made in is refused.
+2. seeded with those files and the check, which records the variables it compares instead of comparing them. The cache entries the first configure has and this one lacks are the ones detection made.
+3. seeded with the finished seed. It must detect nothing, and give exactly the first configure's `CMakeCache.txt`, the build folder's path aside.
+
+The seed folder is then renamed into place. A seed that fails a step is recorded as refused, with the reason and CMake's output, and not tried again; a configure under its key is not seeded. Whatever else goes wrong (an unreadable seed, a full disk) costs the seed and nothing else.
+
+**After a seeded configure.** The seeded files of languages the configure did not enable are removed, so that a later configure of that folder detects them. The check stays: CMake read it, and Ninja would configure again were it gone. In a later configure of the same folder it compares nothing, as CMake reuses the detection a build folder holds whatever changed since.
+
+**Where.** The configure of a dependency ([store.md](store.md), "Building an entry", step 2), every probe configure, and the project's configure when its build folder has no `CMakeCache.txt`. A seeded configure gives the same `CMakeCache.txt`, compile commands, store entry key and probe result as an unseeded one; the tests check this with `MUD_NO_SEED`.

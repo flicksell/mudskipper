@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "util/process.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -90,5 +91,19 @@ std::map<std::string, std::string> build_environment(const Compiler& compiler);
 // toolchain.md, "Roots".
 std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);
 std::vector<std::filesystem::path> platform_roots(const Compiler& compiler);
+
+// toolchain.md, "Compiler seeds". Called before the first configure of `build_dir`, which holds
+// no CMakeCache.txt yet: fills it with the compiler detection of an earlier configure made with
+// the same CMake, compilers, toolchain file and environment (making one first, in `home`, when
+// there is none) and adds to `configure` the argument that makes CMake keep it. Returns whether
+// it did. Never fails: whatever goes wrong costs the seed and nothing else.
+bool seed_configure(Command& configure, const std::filesystem::path& build_dir,
+                    const std::filesystem::path& home, const Tools& tools,
+                    const Compiler& compiler, const std::filesystem::path& toolchain_file);
+
+// Called after a configure that seed_configure() seeded, whatever its outcome. Returns true when
+// the seed did not apply to it: `configure` then has the argument taken out and the build folder
+// is back to what it was before, so the caller runs `configure` again.
+bool seed_refused(Command& configure, const std::filesystem::path& build_dir);
 
 } // namespace mud
