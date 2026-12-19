@@ -246,15 +246,17 @@ includes = ["<GLFW/glfw3.h>"]
 use = "return glfwGetVersionString() != nullptr ? 0 : 1;"
 
 [consumers.qt]
-# Seconds per command: qtbase alone builds for about 25 minutes on a 4-core runner.
-timeout = 3600
+# Seconds per command: qtbase alone builds for about 25 minutes on a 4-core runner, and
+# about twice that with MSVC.
+timeout = 7200
 target = "Qt6::Core"
 includes = ["<QtGlobal>"]
 use = "return qVersion() != nullptr ? 0 : 1;"
 
 [consumers.grpc]
-# Seconds per command: gRPC builds abseil, protobuf, re2, c-ares and its own BoringSSL first.
-timeout = 5400
+# Seconds per command: gRPC builds abseil, protobuf, re2, c-ares and its own BoringSSL first,
+# for about 40 minutes on a 4-core runner and about twice that with MSVC.
+timeout = 10800
 target = "gRPC::grpc++"
 includes = ["<grpcpp/grpcpp.h>"]
 use = """
