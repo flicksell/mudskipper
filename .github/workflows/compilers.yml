@@ -47,7 +47,7 @@ jobs:
           wanted = [w.strip() for w in os.environ.get("ONLY", "").split(",") if w.strip()]
           if os.environ["EVENT"] == "push":
               wanted = doc.get("trial", [])
-              entries = [e for e in entries if e["id"] in wanted]
+              entries = [e for e in entries if "all" in wanted or e["id"] in wanted]
           elif wanted:
               entries = [e for e in entries if any(w in e["id"] for w in wanted)]
           for e in entries:

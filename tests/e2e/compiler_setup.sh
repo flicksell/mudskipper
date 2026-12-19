@@ -89,8 +89,9 @@ case "$kind" in
     esac
     ;;
   alpine)
-    apk add --no-cache build-base clang cmake samurai python3 git
-    say MUD_NINJA "$(command -v ninja || command -v samu)"
+    # Ninja itself: samurai, Alpine's default `ninja`, has no `-t deps`, which mud's header
+    # check runs. mud's own CMake and Ninja downloads are glibc programs, so the system's are used.
+    apk add --no-cache build-base clang cmake ninja-is-really-ninja python3 git
     case "$1" in
       gcc) compilers gcc g++; other clang clang++ ;;
       clang) compilers clang clang++; other gcc g++ ;;

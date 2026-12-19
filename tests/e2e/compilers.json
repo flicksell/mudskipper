@@ -1,17 +1,6 @@
 {
   "trial": [
-    "ubuntu22-gcc-9",
-    "ubuntu24-clang-newest-libcxx",
-    "arch-clang",
-    "alpine-gcc",
-    "gcc-image",
-    "mac15-brew-llvm",
-    "mac15-xcode-oldest",
-    "mac26-apple-clang",
-    "win25-clang-gnu",
-    "win25-msys2-ucrt64",
-    "win22-msvc-older-toolset",
-    "win25-mingw64"
+    "all"
   ],
   "entries": [
     {
