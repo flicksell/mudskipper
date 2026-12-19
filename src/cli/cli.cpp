@@ -408,21 +408,69 @@ bool present(const fs::path& path) {
   return fs::exists(fs::symlink_status(path, ignored)); // a dangling link exists too
 }
 
-// Picks the package name for a wrapped CMake project in `folder`: `--name` when given,
-// else the first project() call in CMakeLists.txt when it is a valid package name, else the
-// folder name.
-std::string wrapped_init_name(const fs::path& folder,
-                              const std::optional<std::string>& explicit_name) {
-  if (explicit_name) {
-    return *explicit_name;
-  }
-  if (const auto text = read_file(folder / "CMakeLists.txt")) {
-    const wrapped::Scan scanned = wrapped::scan(*text);
-    if (scanned.project_name && valid_package_name(*scanned.project_name)) {
-      return *scanned.project_name;
+// `text` made into a package name: lower-cased, with each run of characters a package name may
+// not contain (and of `-`) made one `-`, and none at either end. Empty when that is not a valid
+// package name.
+std::string derived_package_name(std::string_view text) {
+  std::string name;
+  bool separator = false;
+  for (const char c : text) {
+    const char l = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    if ((l >= 'a' && l <= 'z') || (l >= '0' && l <= '9') || l == '_') {
+      if (separator && !name.empty()) {
+        name += '-';
+      }
+      separator = false;
+      name += l;
+    } else {
+      separator = true;
     }
   }
-  return folder.filename().string();
+  return valid_package_name(name) ? name : std::string();
+}
+
+// The package name of a wrapped manifest, and the name it was made from when it differs.
+struct WrappedName {
+  std::string name;
+  std::string from; // empty when `name` was taken as it is
+};
+
+// Picks the package name for a wrapped CMake project in `folder`, where it is only a label:
+// `--name` when given, else the first project() call in CMakeLists.txt when it is a valid
+// package name, else the folder name when it is one, else the first of the two that can be made
+// into one. Else the folder name, which is not valid.
+WrappedName wrapped_init_name(const fs::path& folder,
+                              const std::optional<std::string>& explicit_name) {
+  if (explicit_name) {
+    return {*explicit_name, ""};
+  }
+  std::vector<std::string> candidates;
+  if (const auto text = read_file(folder / "CMakeLists.txt")) {
+    if (const wrapped::Scan scanned = wrapped::scan(*text); scanned.project_name) {
+      candidates.push_back(*scanned.project_name);
+    }
+  }
+  candidates.push_back(folder.filename().string());
+  for (const std::string& candidate : candidates) {
+    if (valid_package_name(candidate)) {
+      return {candidate, ""};
+    }
+  }
+  for (const std::string& candidate : candidates) {
+    if (std::string derived = derived_package_name(candidate); !derived.empty()) {
+      return {std::move(derived), candidate};
+    }
+  }
+  return {candidates.back(), ""};
+}
+
+// The subject of the `Creating` line of a wrapped manifest.
+std::string wrapped_manifest_label(const WrappedName& name) {
+  std::string label = manifest_name + " for " + ticked(name.name);
+  if (!name.from.empty()) {
+    label += " (named after " + ticked(name.from) + ")";
+  }
+  return label;
 }
 
 // No `cpp`: the project keeps the C++ standard its own CMake chooses (wrapped.md).
@@ -433,12 +481,12 @@ std::string wrapped_manifest_text(std::string_view name) {
 
 // Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
 // files. Files that are already there are left alone.
-Result<int> create_wrapped(const fs::path& folder, const std::string& name) {
+Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
   const std::vector<std::pair<std::string, std::string>> files = {
-      {manifest_name, wrapped_manifest_text(name)},
+      {manifest_name, wrapped_manifest_text(name.name)},
       {".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n"},
   };
-  status("Creating", manifest_name + " for " + ticked(name));
+  status("Creating", wrapped_manifest_label(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
@@ -561,9 +609,9 @@ Result<int> execute(const Args& args) {
   if (command == "init") {
     std::error_code cmake_error;
     if (fs::is_regular_file(cwd / "CMakeLists.txt", cmake_error)) {
-      const std::string name = wrapped_init_name(cwd, args.name);
-      if (!valid_package_name(name)) {
-        return usage_error("invalid package name " + ticked(name),
+      const WrappedName name = wrapped_init_name(cwd, args.name);
+      if (!valid_package_name(name.name)) {
+        return usage_error("invalid package name " + ticked(name.name),
                            "choose one with `--name <name>`: " + name_rule);
       }
       return create_wrapped(cwd, name);
@@ -650,15 +698,15 @@ Result<int> execute(const Args& args) {
     request.project_root = *root;
     request.name = args.positional.front();
     request.dev = args.dev;
-    std::string wrapped_name;
+    WrappedName wrapped_name;
     if (wrapped_no_manifest) {
       wrapped_name = wrapped_init_name(*root, std::nullopt);
-      if (!valid_package_name(wrapped_name)) {
+      if (!valid_package_name(wrapped_name.name)) {
         return usage_error("cannot create " + manifest_name + ": invalid package name " +
-                               ticked(wrapped_name),
+                               ticked(wrapped_name.name),
                            "run " + ticked(tool + " init --name <name>") + " first: " + name_rule);
       }
-      request.initial_manifest = wrapped_manifest_text(wrapped_name);
+      request.initial_manifest = wrapped_manifest_text(wrapped_name.name);
     }
     if (args.git) {
       request.git = *args.git;
@@ -683,7 +731,7 @@ Result<int> execute(const Args& args) {
       return std::unexpected(added.error());
     }
     if (added->created_manifest) {
-      status("Creating", manifest_name + " for " + ticked(wrapped_name));
+      status("Creating", wrapped_manifest_label(wrapped_name));
     }
     status("Adding", added->label + " to " + added->table);
     return 0;

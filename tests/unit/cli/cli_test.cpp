@@ -2,6 +2,7 @@
 // the business of the end-to-end tests.
 #include "doctest/doctest.h"
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -621,11 +622,36 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
     REQUIRE(manifest.has_value());
     CHECK(manifest->name == "from_cmake");
   }
-  SUBCASE("fails with --name help when neither project() nor folder name is valid") {
-    const fs::path folder = temp.path / "My Folder";
-    test::put(folder / "CMakeLists.txt", "project(AlsoInvalid)\n");
+  SUBCASE("makes a package name when neither project() nor folder name is one") {
+    // devilutionX, llama.cpp: the first that can be made into one, said in the status line.
+    for (const auto& [dir, project, expected, from] :
+         std::vector<std::array<std::string, 4>>{
+             {"devilutionX", "DevilutionX", "devilutionx", "DevilutionX"},
+             {"llama.cpp", "\"llama.cpp\"", "llama-cpp", "llama.cpp"},
+             {"My Folder", "42", "my-folder", "My Folder"},
+             {"Odd!", "\"..Foo -- Bar++\"", "foo-bar", "..Foo -- Bar++"}}) {
+      const fs::path folder = temp.path / "derived" / dir;
+      test::put(folder / "CMakeLists.txt", "project(" + project + " LANGUAGES C)\n");
+      const Outcome outcome = mud_in(folder, {"init"});
+      CHECK(outcome.code == 0);
+      CHECK(outcome.err == "    Creating mud.toml for `" + expected + "` (named after `" + from +
+                               "`)\n");
+      const auto manifest = mud::load_manifest(folder / "mud.toml");
+      REQUIRE(manifest.has_value());
+      CHECK(manifest->name == expected);
+    }
+    // An invalid --name stays an error.
+    const fs::path named = temp.path / "derived" / "named";
+    test::put(named / "CMakeLists.txt", "project(named)\n");
+    CHECK(contains(usage_error(named, {"init", "--name", "Bad.Name"}),
+                   "invalid package name `Bad.Name`"));
+    CHECK_FALSE(fs::exists(named / "mud.toml"));
+  }
+  SUBCASE("fails with --name help when neither project() nor folder name makes a name") {
+    const fs::path folder = temp.path / "9 Folder";
+    test::put(folder / "CMakeLists.txt", "project(77)\n");
     const std::string err = usage_error(folder, {"init"});
-    CHECK(contains(err, "invalid package name `My Folder`"));
+    CHECK(contains(err, "invalid package name `9 Folder`"));
     CHECK(contains(err, "--name"));
     CHECK_FALSE(fs::exists(folder / "mud.toml"));
   }

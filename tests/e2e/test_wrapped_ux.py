@@ -3,6 +3,7 @@ FetchContent diagnostics, and root discovery."""
 
 import http.server
 import json
+import shutil
 import threading
 
 from mudtest import MudTestCase
@@ -110,6 +111,33 @@ class WrappedUxTest(MudTestCase):
         self.assertTrue((proj / "mud.lock").is_file())
         self.assertFalse((proj / "src").exists())
 
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "alpha_value() = 11\n", msg=repr(ran))
+
+    def test_add_names_the_manifest_when_project_and_folder_names_are_no_package_names(self):
+        # devilutionX, llama.cpp: the `mud add` the build error suggests works as it is.
+        url, rev = self.lib_repo("alpha", tag="v1")
+        self.registry({"alpha": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        fixture = self.project("wrapped/find-package")
+        proj = self.tmp / "Foo.Bar"
+        shutil.copytree(fixture, proj)
+        cmake = proj / "CMakeLists.txt"
+        cmake.write_text(
+            cmake.read_text(encoding="utf-8").replace("project(uses_alpha", 'project("Foo.Bar"'),
+            encoding="utf-8",
+        )
+
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertIn("add it with: mud add alpha", failed.err, msg=repr(failed))
+
+        res = self.mud("add", "alpha", cwd=proj)
+        self.assertOk(res)
+        self.assertIn(
+            "Creating mud.toml for `foo-bar` (named after `Foo.Bar`)", res.err, msg=repr(res)
+        )
+        self.assertIn('name = "foo-bar"', (proj / "mud.toml").read_text(encoding="utf-8"))
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "alpha_value() = 11\n", msg=repr(ran))

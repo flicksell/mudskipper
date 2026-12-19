@@ -7,6 +7,7 @@
 #include <system_error>
 #include <utility>
 
+#include "deps/backends.hpp"
 #include "deps/plan.hpp"
 #include "nlohmann/json.hpp"
 #include "spec/spec.hpp"
@@ -585,7 +586,7 @@ bool looks_like_archive_url(std::string_view url) {
 
 std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
-                                                const NameMap& map,
+                                                const NameMap& map, Os os,
                                                 std::string_view os_release) {
   const Request* failed = nullptr;
   for (auto it = requests.rbegin(); it != requests.rend(); ++it) {
@@ -607,7 +608,12 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                  deps::system_install_help(failed->name, os_release), exit_failure};
   }
   if (failed->answer == Request::Answer::tool) {
-    return std::nullopt;
+    // The program the tool's Find module looks for, which is also its package's name.
+    const std::string program = failed->name == "PkgConfig" ? "pkg-config"
+                                : failed->name.starts_with("Python") ? "python3"
+                                                                     : lower(failed->name);
+    return Error{self + " needs " + ticked(program) + ", which is not installed",
+                 deps::tool_install_help(program, os, os_release), exit_failure};
   }
 
   const std::optional<std::string> mapped =

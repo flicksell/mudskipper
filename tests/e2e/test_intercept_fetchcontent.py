@@ -77,6 +77,53 @@ class InterceptFetchContent(MudTestCase):
         self.assertEqual(fc_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
         self.assertEqual(fc_metas[0]["vendored"], [])
 
+    def test_short_names_take_properties(self):
+        # slang: set_property and target_compile_options on the short name of a target that
+        # FetchContent_MakeAvailable got from the store, as on the library's own target.
+        base_url, base_rev = self.lib_repo("ix-base")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                    "aliases": {"ixbase_legacy": "IxBase::ix-base"},
+                },
+            }
+        )
+        proj = self.make_project(
+            "fc-short-props",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fc-short-props"\nversion = "0.1.0"\n\n'
+                    '[cmake]\nroot = "CMakeLists.txt"\n\n'
+                    '[dependencies]\nix-base = "1.2.0"\n'
+                ),
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    "project(repro LANGUAGES CXX)\n"
+                    "include(FetchContent)\n"
+                    f"FetchContent_Declare(ixbase GIT_REPOSITORY {base_url} GIT_TAG v1)\n"
+                    "FetchContent_MakeAvailable(ixbase)\n"
+                    "set_property(TARGET ix-base PROPERTY INTERFACE_COMPILE_DEFINITIONS)\n"
+                    "set_property(TARGET ix-base APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS SHORT=7)\n"
+                    "target_compile_options(ix-base INTERFACE -DOPTION=5)\n"
+                    "set_target_properties(ixbase_legacy PROPERTIES INTERFACE_COMPILE_DEFINITIONS LEGACY=3)\n"
+                    "add_executable(app main.cpp)\n"
+                    "target_link_libraries(app PRIVATE ix-base ixbase_legacy)\n"
+                ),
+                "main.cpp": (
+                    "#include <cstdio>\n"
+                    '#include "ix_base.hpp"\n'
+                    'int main() { std::printf("%d\\n", ix_base_value() + SHORT + OPTION + LEGACY); }\n'
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "116\n", msg=repr(run))
+
     def test_fetchcontent_namespaced_target_and_url_normalisation(self):
         base_url, base_rev = self.lib_repo("ix-base")
         fc_url, fc_rev = self.lib_repo("ix-fc-consumer")

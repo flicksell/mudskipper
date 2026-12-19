@@ -339,3 +339,127 @@ class WrappedNoManifest(MudTestCase):
         )
         self.assertOk(self.mud("build", cwd=proj))
         self.assertIn("++17", self._command_of(proj, "main.cpp"))
+
+    def test_own_find_module_without_found_runs_once(self):
+        # transmission: a Find module that defines a target and sets no <Name>_FOUND ran a second
+        # time behind the provider and failed on its add_library.
+        for required in ("", " REQUIRED"):
+            with self.subTest(required=required):
+                proj = self.make_project(
+                    "own-find" + required.strip().lower(),
+                    {
+                        "cmake/FindFoo.cmake": (
+                            'set_property(GLOBAL APPEND PROPERTY FOO_RUNS x)\n'
+                            "add_library(foo::foo INTERFACE IMPORTED)\n"
+                        ),
+                        "cmake/FindBar.cmake": (
+                            'set_property(GLOBAL APPEND PROPERTY BAR_RUNS x)\n'
+                            "include(FindPackageHandleStandardArgs)\n"
+                            "set(BAR_INCLUDE_DIR BAR_INCLUDE_DIR-NOTFOUND)\n"
+                            "find_package_handle_standard_args(Bar REQUIRED_VARS BAR_INCLUDE_DIR)\n"
+                        ),
+                        "CMakeLists.txt": (
+                            "cmake_minimum_required(VERSION 3.15)\n"
+                            "project(repro LANGUAGES C)\n"
+                            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                            f"find_package(Foo{required})\n"
+                            "find_package(Bar QUIET)\n"
+                            "get_property(foo GLOBAL PROPERTY FOO_RUNS)\n"
+                            "get_property(bar GLOBAL PROPERTY BAR_RUNS)\n"
+                            'if(NOT foo STREQUAL "x" OR NOT bar STREQUAL "x")\n'
+                            '  message(FATAL_ERROR "Find modules ran ${foo} and ${bar}")\n'
+                            "endif()\n"
+                            # As without mud: what the modules set, and nothing more.
+                            'if(DEFINED Foo_FOUND OR NOT "${Bar_FOUND}" STREQUAL "FALSE"\n'
+                            "   OR NOT TARGET foo::foo)\n"
+                            '  message(FATAL_ERROR "unexpected answer")\n'
+                            "endif()\n"
+                            'if(NOT CMAKE_MODULE_PATH STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                            '  message(FATAL_ERROR "module path ${CMAKE_MODULE_PATH}")\n'
+                            "endif()\n"
+                            "add_executable(app main.c)\n"
+                            "target_link_libraries(app PRIVATE foo::foo)\n"
+                        ),
+                        "main.c": "int main(void) { return 0; }\n",
+                    },
+                )
+                self.assertOk(self.mud("build", cwd=proj))
+
+    def test_flex_and_bison_are_build_tools(self):
+        # doxygen: find_package(FLEX) and find_package(BISON) find the system's programs.
+        if not all(shutil.which(tool, path="/usr/bin") for tool in ("flex", "bison")):
+            self.skipTest("no flex and bison under /usr/bin")
+        proj = self.make_project(
+            "flex-bison",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(FLEX REQUIRED)\n"
+                    "find_package(BISON REQUIRED)\n"
+                    "FLEX_TARGET(lexer lexer.l ${CMAKE_CURRENT_BINARY_DIR}/lexer.c)\n"
+                    "BISON_TARGET(parser parser.y ${CMAKE_CURRENT_BINARY_DIR}/parser.c)\n"
+                    "add_executable(app main.c ${FLEX_lexer_OUTPUTS} ${BISON_parser_OUTPUTS})\n"
+                ),
+                "lexer.l": "%option noyywrap\n%option noinput\n%option nounput\n%%\n.|\\n ;\n%%\n",
+                "parser.y": "%{\nint yylex(void);\nvoid yyerror(const char *s);\n%}\n%%\nstart: ;\n%%\n",
+                "main.c": (
+                    "#include <stdio.h>\n"
+                    "int yyparse(void);\n"
+                    "void yyerror(const char *s) { (void)s; }\n"
+                    'int main(void) { puts(yyparse() == 0 ? "parsed" : "failed"); return 0; }\n'
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj, stdin="")
+        self.assertOk(res)
+        self.assertEqual(res.out, "parsed\n", msg=repr(res))
+
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS SDK's Accelerate provides BLAS")
+    def test_blas_and_lapack_come_from_accelerate_on_macos(self):
+        # llama.cpp: find_package(BLAS) is answered by the SDK, in the project and in a
+        # dependency whose installed package links Accelerate, which the leak checks accept.
+        url, _ = self.lib_repo("alpha", tag="v1")
+        cmake = (self.tmp / "libs" / "alpha" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit(
+            "alpha",
+            {
+                "CMakeLists.txt": cmake.replace(
+                    "add_library(alpha::alpha ALIAS alpha)\n",
+                    "add_library(alpha::alpha ALIAS alpha)\n"
+                    "find_package(BLAS REQUIRED)\n"
+                    "target_link_libraries(alpha PUBLIC ${BLAS_LIBRARIES})\n",
+                )
+            },
+        )
+        proj = self.make_project(
+            "blas",
+            {
+                "mud.toml": (
+                    '[package]\nname = "blas"\nversion = "0.1.0"\n\n'
+                    '[cmake]\nroot = "CMakeLists.txt"\n\n'
+                    f'[dependencies]\nalpha = {{ git = "{url}", rev = "{rev}" }}\n'
+                ),
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(BLAS REQUIRED)\n"
+                    "find_package(LAPACK REQUIRED)\n"
+                    "find_package(alpha CONFIG REQUIRED)\n"
+                    "add_executable(app main.c)\n"
+                    "target_link_libraries(app PRIVATE alpha::alpha ${LAPACK_LIBRARIES})\n"
+                ),
+                "main.c": (
+                    "#include <stdio.h>\n"
+                    "double cblas_ddot(int n, const double *x, int incx, const double *y, int incy);\n"
+                    "int main(void) {\n"
+                    "  const double x[] = {1, 2, 3}, y[] = {4, 5, 6};\n"
+                    '  printf("%g\\n", cblas_ddot(3, x, 1, y, 1));\n'
+                    "  return 0;\n"
+                    "}\n"
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "32\n", msg=repr(res))
