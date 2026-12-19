@@ -1,7 +1,11 @@
 """End-to-end tests for build, clean, --release, source regeneration, defines, warnings, and build.cmake."""
 
 import json
+import os
+import shutil
+import subprocess
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -198,3 +202,34 @@ class BuildAndCleanTest(MudTestCase):
         self.assertTrue((proj / "compile_commands.json").is_file())
         self.assertFalse((subdir / ".mud").exists())
         self.assertFalse((subdir / "compile_commands.json").exists())
+
+    def test_rebuilt_mud_regenerates_with_the_same_version(self):
+        # A copy of mud that can be "rebuilt" in place: same path, same version.
+        program = self.tmp / "bin" / mudtest.MUD_BINARY.name
+        program.parent.mkdir()
+        shutil.copy2(mudtest.MUD_BINARY, program)
+
+        def build():
+            result = subprocess.run(
+                [str(program), "build"], cwd=str(proj), env=self.env(),
+                capture_output=True, text=True, timeout=600,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+        proj = self.project("exe-only")
+        build()
+        generated = proj / ".mud" / "gen" / "CMakeLists.txt"
+        wanted = generated.read_text(encoding="utf-8")
+
+        # What an earlier build of mud with the same version wrote, at the time it wrote it, so
+        # that neither mud's input hash nor CMake sees anything new.
+        stat = generated.stat()
+        generated.write_text(wanted + "# written by an older mud\n", encoding="utf-8")
+        os.utime(generated, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        build()
+        self.assertIn("older mud", generated.read_text(encoding="utf-8"))
+
+        # The program is rebuilt: it writes what it generates again.
+        os.utime(program, ns=(program.stat().st_atime_ns, program.stat().st_mtime_ns + 10**9))
+        build()
+        self.assertEqual(generated.read_text(encoding="utf-8"), wanted)
