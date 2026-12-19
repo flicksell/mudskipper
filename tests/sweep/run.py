@@ -273,6 +273,8 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
             return done("mud", f"index package `{names[name.lower()]}` not found by the "
                                f"project's own Find{name}")
         return done("index", name)
+    if re.search(r'unable to find a build program corresponding to "Ninja"', first):
+        return done("mud", "a nested CMake (ExternalProject) cannot find mud's Ninja")
     if DOWNLOAD.search(first):
         return done("mud", "downloads during configure, which mud blocks")
     if UNSUPPORTED.search(first):
@@ -404,7 +406,8 @@ def write_manifest(folder: Path, project: dict) -> None:
 def ctest_counts(text: str) -> dict:
     m = re.search(r"(\d+)% tests passed, (\d+) tests? failed out of (\d+)", text)
     if not m:
-        return {}
+        m = re.search(r"Testing (\d+) tests?", text)
+        return {"total": int(m.group(1))} if m else {}
     total, failed = int(m.group(3)), int(m.group(2))
     return {"passed": total - failed, "total": total}
 
@@ -434,7 +437,7 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"{name}-{system}.log"
     log.unlink(missing_ok=True)
-    src = home / "src"
+    src = home / name  # mud names a project without a manifest after its folder
     say = lambda text: print(f"[{name} {system}] {text}", flush=True)
 
     say("cloning")
@@ -506,10 +509,10 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         if project.get("run"):
             say("mud run " + " ".join(project["run"]))
             mark = log.stat().st_size
-            ran = run([mud, "run", *release, *project["run"]], folder, log, RUN_CAP_S, env)
+            # Quiet: what remains is the program's output, or an error.
+            ran = run([mud, "-q", "run", *release, *project["run"]], folder, log, RUN_CAP_S, env)
             text = read(log, mark)
-            lines = [l for l in text.splitlines()[1:-1]
-                     if l.strip() and not re.match(r"^\s{0,12}[A-Z][a-z]+ ", l)]
+            lines = [l for l in text.splitlines()[1:-1] if l.strip()]
             error, _ = mud_error(text)
             passed = ran["exit"] in project.get("run_ok", [0]) and not (error and ran["exit"] in (1, 2))
             result["run"] = {"result": "timeout" if ran["timed_out"] else
@@ -596,7 +599,8 @@ def table(results: list[dict]) -> str:
         if r["status"] == "unsupported":
             continue
         test = r["test"]
-        test_text = test["result"] + (f" {test['passed']}/{test['total']}" if "total" in test else "")
+        test_text = test["result"] + (f" {test['passed']}/{test['total']}" if "passed" in test else
+                                      f" ({test['total']})" if "total" in test else "")
         run_ = r["run"]
         run_text = run_["result"] + (f" (exit {run_['exit']})" if run_.get("exit") not in (None, 0)
                                      else "")
@@ -689,10 +693,7 @@ def main() -> int:
         (args.out / f"{project['name']}-{args.system}.json").write_text(
             json.dumps(r, indent=1) + "\n", encoding="utf-8")
         log = args.out / "logs" / f"{project['name']}-{args.system}.log"
-        if r["status"] == "built" and r["test"]["result"] in ("pass", "no tests", "skipped") \
-                and r["run"]["result"] != "fail" and log.exists():
-            log.unlink()  # keep the logs worth reading
-        elif log.exists() and log.stat().st_size > 4_000_000:
+        if log.exists() and log.stat().st_size > 4_000_000:
             data = log.read_bytes()
             log.write_bytes(data[:1_000_000] + b"\n[...]\n" + data[-3_000_000:])
         results.append(r)

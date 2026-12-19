@@ -34,6 +34,7 @@ CASES = {
     "vulkan-header.txt": ("index", "vulkan"),
     "compile-unknown.txt": ("unknown", ""),
     "unsupported.txt": ("system", "Unsupported platform"),
+    "nested-ninja.txt": ("mud", "Ninja"),
 }
 
 
