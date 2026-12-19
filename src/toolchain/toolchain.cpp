@@ -296,12 +296,6 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard) {
     text += "set(CMAKE_OSX_DEPLOYMENT_TARGET " + cmake_quoted(*profile.macos_deployment_target) +
             " CACHE STRING \"\" FORCE)\n";
   }
-  if (profile.os == Os::macos && profile.compiler.id == "Clang") {
-    // CMake looks for the archiver only beside the compiler once PATH is out of the search, and
-    // on macOS it does not take LLVM's llvm-ar, whose symbol table Apple's linker rejects. An
-    // LLVM install (Homebrew's) has no plain `ar`, so Apple's is named, through its launcher.
-    text += "set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n";
-  }
   if (profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
     // CMake 4 leaves CMAKE_OSX_SYSROOT empty; without it, Apple's compilers search /usr/local
     // and /Library/Frameworks on their own.
@@ -332,6 +326,13 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard) {
   text += "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n";
   text += "set(CMAKE_IGNORE_PREFIX_PATH "
           "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n";
+  if (profile.os != Os::windows) {
+    // CMake looks for the archiver and the other binary tools beside the compiler, then on PATH,
+    // which the line above takes out of every search. A compiler whose folder has no `ar`
+    // (Homebrew's LLVM and GCC, GCC in /usr/local, a wrapper script) would get none. The folders
+    // of the build environment's PATH take its place.
+    text += "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n";
+  }
   if (profile.os == Os::macos) {
     text += "set(CMAKE_IGNORE_PATH "
             "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";

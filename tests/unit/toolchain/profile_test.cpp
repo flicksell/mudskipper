@@ -271,6 +271,7 @@ TEST_CASE("toolchain_file on macOS") {
       "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
       "set(CMAKE_IGNORE_PREFIX_PATH "
       "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
+      "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n"
       "set(CMAKE_IGNORE_PATH "
       "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
   CHECK(mud::toolchain_file(macos_profile()) == expected);
@@ -279,13 +280,6 @@ TEST_CASE("toolchain_file on macOS") {
   test::ScopedEnv home("HOME", "/some/other/home");
   CHECK(mud::toolchain_file(macos_profile()) == expected);
 
-  CHECK(expected.find("CMAKE_AR") == std::string::npos);
-
-  // An LLVM Clang has no plain `ar` beside it, and CMake takes no llvm-ar on macOS.
-  Profile llvm = macos_profile();
-  llvm.compiler.id = "Clang";
-  CHECK(mud::toolchain_file(llvm).find("set(CMAKE_AR \"/usr/bin/ar\" CACHE FILEPATH \"\")\n") !=
-        std::string::npos);
 }
 
 TEST_CASE("toolchain_file without a C++ standard sets no CMAKE_CXX_STANDARD") {
@@ -318,7 +312,8 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n"
         "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
         "set(CMAKE_IGNORE_PREFIX_PATH "
-        "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n");
+        "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
+        "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n");
 }
 
 TEST_CASE("toolchain_file leaves module scanning on with MSVC") {

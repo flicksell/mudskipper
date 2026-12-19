@@ -30,7 +30,14 @@ In order:
 3. Linux: `c++` and `cc` on `PATH`.
 4. Windows (M2): MSVC through `vswhere`, with the environment captured from `vcvarsall.bat` and cached per Visual Studio install.
 
-Both the C++ and C compilers' identities and versions are read by running them in the clean build environment below (with `SDKROOT` set to the detected SDK on macOS, and working directory set to the compiler's own folder), not guessed from their file names.
+Both the C++ and C compilers' identities and versions are read by running them in the clean build environment below (with `SDKROOT` set to the detected SDK on macOS, and working directory set to the compiler's own folder), not guessed from their file names. `mud -v` prints what was detected (the format of that line is not part of this contract).
+
+**Windows.** A compiler is first asked with `cl`'s command line (`cl.exe`, `clang-cl`); one that rejects it is asked the GCC way, as on Linux (MinGW-w64 GCC, Clang's own driver). Then:
+
+- A compiler whose standard library is MSVC's (`cl.exe`, `clang-cl`, and Clang's own driver targeting MSVC) runs in Visual Studio's captured environment. A GCC-style compiler that targets MinGW needs no Visual Studio and runs in the base environment (`windows_base_environment`).
+- A GCC-style compiler's own folder is added at the end of `PATH`, because it runs programs and loads DLLs from there.
+- With `CXX` naming a GCC-style compiler and `CC` unset, the C compiler is the driver beside it (`gcc.exe` beside `g++.exe`, `clang.exe` beside `clang++.exe`).
+- A `cl.exe` that `CXX` or `CC` names inside a Visual Studio install (`<install>\VC\Tools\MSVC\<version>\bin\...`) runs in the environment of that install and toolset (`vcvarsall.bat x64 -vcvars_ver=<version>`, cached separately), so that an older toolset gets its own headers and libraries.
 
 **The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
 
@@ -121,6 +128,7 @@ In every toolchain file, on every platform:
 | `CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH` | `OFF` | Everything reachable through `PATH` |
 | `CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH` | `OFF` | `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_PROGRAM_PATH` and `<Name>_DIR` from the environment |
 | `CMAKE_IGNORE_PREFIX_PATH` | `/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew` | Homebrew, MacPorts and hand-installed libraries. Called the *ignored prefixes* below |
+| `CMAKE_SYSTEM_PROGRAM_PATH` (macOS and Linux) | `/usr/bin;/bin` | Nothing: it puts back the folders of the build environment's `PATH` for `find_program`. CMake looks for the archiver and the other binary tools beside the compiler and then on `PATH`, before any other search path is set up; a compiler whose folder has no `ar` (Homebrew's LLVM and GCC, GCC in `/usr/local`, a wrapper script) would otherwise get `CMAKE_AR-NOTFOUND` |
 | `CMAKE_IGNORE_PATH` (macOS only) | `/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks` | Frameworks outside the SDK, which the row above does not cover |
 
 - `CMAKE_FIND_FRAMEWORK NEVER` is not an option: glfw, SDL and curl look up SDK frameworks with `find_library`.
