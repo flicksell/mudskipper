@@ -65,6 +65,8 @@ def run_module_subprocess(binary, module_name, options):
         cmd.append("-v")
     if options.deps:
         cmd.append("--deps")
+    if options.durations:
+        cmd.extend(["--durations", str(options.durations)])
 
     started = time.monotonic()
     proc = subprocess.run(
@@ -110,7 +112,7 @@ def run_parallel(binary, module_counts, jobs, options):
             )
             if rc != 0:
                 failures.append((mod_name, rc, output))
-            elif options.verbose and output:
+            elif (options.verbose or options.durations) and output:
                 sys.stderr.write(output)
                 sys.stderr.flush()
 
@@ -163,6 +165,13 @@ def main():
         action="store_true",
         help="also run the tests of `mud add`, `remove` and `update` (test_deps_cli)",
     )
+    parser.add_argument(
+        "--durations",
+        type=int,
+        default=0,
+        metavar="N",
+        help="print the N slowest tests of each file",
+    )
     options = parser.parse_args()
 
     if options.jobs < 0:
@@ -193,8 +202,32 @@ def main():
         ):
             return run_parallel(binary, module_counts, jobs, options)
 
-    result = unittest.TextTestRunner(verbosity=2 if options.verbose else 1).run(suite)
+    runner = unittest.TextTestRunner(verbosity=2 if options.verbose else 1)
+    if options.durations:
+        runner.resultclass = TimedResult
+    result = runner.run(suite)
+    if options.durations:
+        slowest = sorted(result.timings, key=lambda pair: -pair[1])[: options.durations]
+        print("Slowest tests:", file=sys.stderr)
+        for test_id, seconds in slowest:
+            print(f"  {seconds:7.2f}s {test_id}", file=sys.stderr)
     return 0 if result.wasSuccessful() else 1
+
+
+class TimedResult(unittest.TextTestResult):
+    """Records how long each test took, setUp and tearDown included."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.timings = []
+
+    def startTest(self, test):
+        self._started = time.monotonic()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        self.timings.append((test.id(), time.monotonic() - self._started))
 
 
 if __name__ == "__main__":
