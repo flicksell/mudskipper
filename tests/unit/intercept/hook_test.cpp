@@ -1392,7 +1392,12 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
     CHECK(printed(run, "FREETYPE_FOUND=TRUE"));
     CHECK(contains(run.output, "R FREETYPE_INCLUDE_DIRS=" +
                                    (prefix / "include" / "freetype2").generic_string()));
-    CHECK(printed(run, "FREETYPE_LIBRARIES=" + (prefix / "lib" / "libfreetype.a").generic_string()));
+#ifdef _WIN32
+    const char* const library = "freetype.lib";
+#else
+    const char* const library = "libfreetype.a";
+#endif
+    CHECK(printed(run, "FREETYPE_LIBRARIES=" + (prefix / "lib" / library).generic_string()));
     CHECK(printed(run, "target=yes"));
     CHECK(printed(run, "helper=yes"));
     CHECK(printed(run, "pkg-config module=yes"));
