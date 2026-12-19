@@ -201,6 +201,35 @@ TEST_CASE("every input changes the build key; only deps leave the resolution id 
   CHECK(mud::resolution_id(deps) == id);
 }
 
+TEST_CASE("trimming: what it switched is in the key, found like deps; whether it is on is in "
+          "the resolution id") {
+  const KeyInput off = libpng_input(); // `trim = false`: the key of before
+  KeyInput nothing = off;
+  nothing.trimmed.emplace(); // on, and nothing to switch: the same build
+  CHECK(mud::build_key(nothing) == mud::build_key(off));
+  CHECK(mud::resolution_id(nothing) != mud::resolution_id(off));
+
+  KeyInput tests = nothing;
+  tests.trimmed = std::map<std::string, std::string>{{"PNG_TESTS", "OFF"}};
+  CHECK(mud::build_key(tests) != mud::build_key(nothing));
+  CHECK(mud::build_key_json(tests).find(R"("trimmed":{"PNG_TESTS":"OFF"})") != std::string::npos);
+  CHECK(mud::resolution_id(tests) == mud::resolution_id(nothing));
+
+  // Stable: the same options in another order give the same key.
+  KeyInput both = nothing;
+  both.trimmed = std::map<std::string, std::string>{{"PNG_TOOLS", "OFF"}, {"PNG_TESTS", "OFF"}};
+  KeyInput again = nothing;
+  again.trimmed = std::map<std::string, std::string>{{"PNG_TESTS", "OFF"}};
+  (*again.trimmed)["PNG_TOOLS"] = "OFF";
+  CHECK(mud::build_key(both) == mud::build_key(again));
+  CHECK(mud::build_key(both) != mud::build_key(tests));
+
+  // The same option passed by the user is an option, not a trimmed one: another key.
+  KeyInput user = off;
+  user.options["PNG_TESTS"] = "OFF";
+  CHECK(mud::build_key(user) != mud::build_key(tests));
+}
+
 // ---------------------------------------------------------------------------- metadata
 
 TEST_CASE("metadata round trip") {

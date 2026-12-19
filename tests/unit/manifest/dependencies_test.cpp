@@ -615,6 +615,16 @@ fmt = "12"
   CHECK(has(error.help, "[dependencies]"));
 }
 
+TEST_CASE("manifest: trim is a boolean, not set unless written") {
+  CHECK(dep(R"(fmt = { git = "https://github.com/fmtlib/fmt", trim = false })").settings.trim ==
+        false);
+  CHECK(dep(R"(fmt = { git = "https://github.com/fmtlib/fmt", trim = true })").settings.trim ==
+        true);
+  CHECK_FALSE(dep(R"(fmt = { git = "https://github.com/fmtlib/fmt" })").settings.trim);
+  CHECK(has(message(with_dep(R"(fmt = { git = "https://github.com/fmtlib/fmt", trim = "no" })")),
+            "`dependencies.fmt.trim` must be a boolean"));
+}
+
 TEST_CASE("manifest: submodules is true or a sorted list of paths, never with a url source") {
   mud::Dependency d =
       dep(R"(grpc = { submodules = ["third_party/xds", "third_party/grpc-proto"] })");

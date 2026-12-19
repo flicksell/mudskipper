@@ -583,7 +583,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
                   "module-only", "components", "options", "targets", "subdir", "aliases",
                   "find-variables",
-                  "vendor", "build", "sources", "commands", "submodules"},
+                  "vendor", "build", "sources", "commands", "submodules", "trim"},
                  /*top_level=*/true);
 
   IndexEntry entry;
@@ -704,6 +704,13 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   entry.settings.find_variables =
       top.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
   entry.settings.vendor = read_vendor(top);
+  if (const toml::node* trim = root.get("trim")) {
+    if (const auto* flag = trim->as_boolean()) {
+      entry.settings.trim = flag->get();
+    } else {
+      top.wrong_type("trim", *trim, "a boolean");
+    }
+  }
   entry.settings.submodules = top.submodules("submodules");
   if (!entry.settings.submodules.empty() && entry.source.kind != Pin::Kind::git) {
     ctx.fail(top.at("submodules"), "`submodules` needs a `git` source");

@@ -781,7 +781,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules"},
+                   "build", "sources", "commands", "submodules", "trim"},
                   {"path", "features", "default-features"});
 
   const bool has_git = spec.has("git");
@@ -977,6 +977,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   dep.settings.find_variables =
       spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
   dep.settings.vendor = read_vendor(spec);
+  dep.settings.trim = spec.boolean("trim");
   dep.settings.submodules = spec.submodules("submodules");
   if (!dep.settings.submodules.empty() && has_url) {
     ctx.fail(spec.at("submodules"), spec.name_of("submodules") + " needs a `git` source");

@@ -351,6 +351,18 @@ TEST_CASE("resolution: the file round-trips, and one that does not parse is no r
   CHECK(mud::deps::parse_resolutions(R"([{"deps": 3}])").empty());
 }
 
+TEST_CASE("resolution: what trimming switched round-trips; a record without it switched none") {
+  mud::deps::Resolution trimmed = recorded_png();
+  trimmed.trimmed = {{"PNG_TESTS", "OFF"}, {"PNG_TOOLS", "OFF"}};
+  std::vector<mud::deps::Resolution> records;
+  mud::deps::add_resolution(records, trimmed);
+  CHECK(mud::deps::parse_resolutions(mud::deps::resolutions_json(records)) == records);
+
+  const auto old = mud::deps::parse_resolutions(R"([{"deps": ["zlib"], "lookups": []}])");
+  REQUIRE(old.size() == 1);
+  CHECK(old[0].trimmed.empty());
+}
+
 TEST_CASE("resolution: a record for the same set replaces the old one, duplicates go") {
   std::vector<mud::deps::Resolution> records;
   mud::deps::Resolution first = recorded_png();

@@ -816,6 +816,14 @@ TEST_CASE("index: make_name_map conflict rules return exit_usage") {
   CHECK(repo_conflict.error().help.find("zlib") != std::string::npos);
 }
 
+TEST_CASE("index: trim is a boolean, not set unless written") {
+  CHECK(parse_ok(git_toml("qt", "https://github.com/qt/qt5", "trim = false\n"), "qt.toml")
+            .settings.trim == false);
+  CHECK_FALSE(parse_ok(git_toml("qt"), "qt.toml").settings.trim);
+  check_err_names(parse_err(git_toml("qt", "https://github.com/qt/qt5", "trim = 0\n"), "qt.toml"),
+                  "qt.toml", "`trim` must be a boolean");
+}
+
 TEST_CASE("index: submodules is true or a sorted list of paths, with a git source only") {
   mud::IndexEntry entry = parse_ok(
       git_toml("grpc", "https://github.com/grpc/grpc",
