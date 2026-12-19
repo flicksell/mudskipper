@@ -11,6 +11,7 @@ import argparse
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ PROJECTS = {
         "repo": "https://github.com/weechat/weechat", "ref": "v4.10.6",
         "apt": ["pkgconf", "gettext", "zlib1g-dev", "libgcrypt20-dev", "libgnutls28-dev",
                 "libzstd-dev", "libcjson-dev", "libcurl4-gnutls-dev", "libncurses-dev",
+                "libsodium-dev", "libargon2-dev",
                 "libaspell-dev", "libperl-dev", "python3-dev", "ruby-dev", "liblua5.4-dev",
                 "tcl8.6-dev", "guile-3.0-dev", "php-dev", "libphp-embed"],
         "brew": ["pkg-config", "aspell", "cjson", "guile", "lua", "ruby", "php", "gnutls",
@@ -50,9 +52,9 @@ PROJECTS = {
         "repo": "https://github.com/eclipse-mosquitto/mosquitto", "ref": "v2.1.4",
         "apt": ["pkgconf", "libssl-dev", "libcjson-dev", "libsqlite3-dev", "libgmock-dev",
                 "xsltproc", "docbook-xsl", "libedit-dev", "libargon2-dev",
-                "libmicrohttpd-dev"],
+                "libmicrohttpd-dev", "libcunit1-dev"],
         "brew": ["cjson", "googletest", "libedit", "libmicrohttpd", "openssl@3", "argon2",
-                 "sqlite", "docbook-xsl"],
+                 "sqlite", "docbook-xsl", "cunit"],
         "env_commands": {"brew": {"OPENSSL_ROOT_DIR": "brew --prefix openssl@3"}},
         # Its own vcpkg.json lists the ports: vcpkg's manifest mode installs them.
         "vcpkg": [], "vcpkg_toolchain": True,
@@ -92,6 +94,14 @@ PROJECTS = {
 PLATFORM = {"Linux": "apt", "Darwin": "brew", "Windows": "vcpkg"}[platform.system()]
 
 
+def remove_tree(path):
+    """shutil.rmtree, also of the read-only files git leaves on Windows."""
+    def writable(function, name, _):
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+    shutil.rmtree(path, onerror=writable)
+
+
 def run(args, cwd, env=None, check=False, quiet=False):
     print(f"$ {' '.join(map(str, args))}   (in {cwd})", flush=True)
     started = time.monotonic()
@@ -123,6 +133,18 @@ def summary(project, result, detail):
     if path:
         with open(path, "a", encoding="utf-8") as out:
             out.write("| project | platform | result | detail |\n|---|---|---|---|\n" + line)
+
+
+def show_lookups(source):
+    """The hook's log of the failed configure, one line per lookup."""
+    log = source / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json"
+    if not log.exists():
+        return
+    import json
+    for request in json.loads(log.read_text(encoding="utf-8")):
+        print(f"lookup {request.get('name')} depth={request.get('depth')} "
+              f"answer={request.get('answer')} found={request.get('found')} "
+              f"from={request.get('from')} where={request.get('where', '')}")
 
 
 def install(spec, env):
@@ -158,7 +180,7 @@ def main():
     mud = Path(args.mud).resolve()
     work = Path(args.work).resolve()
     if work.exists():
-        shutil.rmtree(work)
+        remove_tree(work)
     work.mkdir(parents=True)
     env = dict(os.environ)
     started = time.monotonic()
@@ -186,7 +208,7 @@ def main():
     if code != 0:
         summary(args.project, "plain CMake fails", last_error(output))
         sys.exit(2)
-    shutil.rmtree(plain)
+    remove_tree(plain)
 
     # mud: init, then build, with nothing else.
     code, output, init_time = run([mud, "init"], source, env=env)
@@ -198,6 +220,7 @@ def main():
     code, output, build_time = run([mud, "build"], source, env=env, quiet=True)
     run([mud, "status"], source, env=env)
     if code != 0:
+        show_lookups(source)
         summary(args.project, "mud build fails", last_error(output))
         sys.exit(1)
     detail = (f"plain {plain_configure + plain_build:.0f}s; mud init {init_time:.0f}s + "

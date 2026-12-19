@@ -10,6 +10,7 @@ fails, after printing what it ran."""
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -17,6 +18,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EXPECTED = 'json {"a":1}'
+
+
+def remove_tree(path):
+    """shutil.rmtree, also of the read-only files git leaves on Windows."""
+    def writable(function, name, _):
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+    shutil.rmtree(path, onerror=writable)
 
 
 def run(args, cwd, check=True):
@@ -53,7 +62,7 @@ def main():
     mud = Path(args.mud).resolve()
     work = Path(args.work).resolve()
     if work.exists():
-        shutil.rmtree(work)
+        remove_tree(work)
     proj = work / "proj"
     shutil.copytree(HERE / args.manager, proj)
     exe = "pmdemo.exe" if os.name == "nt" else "pmdemo"
@@ -75,7 +84,7 @@ def main():
          f"-DCMAKE_TOOLCHAIN_FILE={toolchain}"], work)
     run(["cmake", "--build", plain], work)
     expect(EXPECTED in run([plain / exe], work).stdout, "plain CMake's program runs")
-    shutil.rmtree(plain)
+    remove_tree(plain)
 
     started = time.monotonic()
     init = run([mud, "init"], proj)
