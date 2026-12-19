@@ -1,0 +1,220 @@
+name: Compilers
+
+# The compilers a project is built with: tests/e2e/test_compilers.py once per compiler in
+# tests/e2e/compilers.json, and the table of docs/compilers.md from the results.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated entry ids or parts of them, from tests/e2e/compilers.json (empty: all)"
+        required: false
+        default: ""
+        type: string
+  schedule:
+    - cron: "23 5 * * 1" # Mondays
+  push:
+    branches: [compilers]
+    paths: [tests/e2e/compilers.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compilers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      entries: ${{ steps.plan.outputs.entries }}
+      builds: ${{ steps.plan.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        name: Choose the entries
+        env:
+          ONLY: ${{ inputs.only }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          doc = json.load(open("tests/e2e/compilers.json"))
+          entries = doc["entries"]
+          wanted = [w.strip() for w in os.environ.get("ONLY", "").split(",") if w.strip()]
+          if os.environ["EVENT"] == "push":
+              wanted = doc.get("trial", [])
+              entries = [e for e in entries if e["id"] in wanted]
+          elif wanted:
+              entries = [e for e in entries if any(w in e["id"] for w in wanted)]
+          for e in entries:
+              e["mud"] = "linux" if e["runner"].startswith("ubuntu") else "macos" if e["runner"].startswith("macos") else "windows"
+          runners = {"linux": "ubuntu-24.04", "macos": "macos-15", "windows": "windows-2025"}
+          builds = [{"mud": m, "runner": runners[m]} for m in sorted({e["mud"] for e in entries})]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"entries={json.dumps(entries)}\n")
+              out.write(f"builds={json.dumps(builds)}\n")
+          print("\n".join(e["id"] for e in entries))
+          PY
+
+  # mud itself, once per system, with the compiler that normally builds it. On Linux a static
+  # binary built against musl, so that one file runs on every distribution and container.
+  mud:
+    name: Build mud (${{ matrix.mud }})
+    needs: plan
+    if: needs.plan.outputs.builds != '[]'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (Linux, static)
+        if: matrix.mud == 'linux'
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w alpine:3.22 sh -euxc '
+            apk add --no-cache build-base cmake samurai linux-headers
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static
+            cmake --build build --target mud
+            ./build/mud --version'
+
+      - name: Build (macOS, universal)
+        if: matrix.mud == 'macos'
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+          cmake --build build --target mud
+          lipo -info build/mud
+
+      - name: Set up MSVC (Windows)
+        if: matrix.mud == 'windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+
+      - name: Build (Windows)
+        if: matrix.mud == 'windows'
+        env:
+          CC: cl
+          CXX: cl
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target mud
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mud-${{ matrix.mud }}
+          path: build/mud${{ matrix.mud == 'windows' && '.exe' || '' }}
+          retention-days: 7
+
+  test:
+    name: ${{ matrix.id }}
+    needs: [plan, mud]
+    if: ${{ !cancelled() && needs.plan.outputs.entries != '[]' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.entries) }}
+    env:
+      MUD_TEST_NETWORK: "1"
+      MUD_TEST_EXPECT: ${{ matrix.expect }}
+      MUD_SYSTEM: ${{ matrix.system }}
+      MUD_LABEL: ${{ matrix.label }}
+      SETUP: ${{ matrix.setup }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-${{ matrix.mud }}
+          path: mud-bin
+
+      - name: Tools
+        run: |
+          case "$RUNNER_OS" in
+            Linux) chmod +x mud-bin/mud
+                   [ -n "${{ matrix.container }}" ] || command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq ninja-build; } ;;
+            macOS) chmod +x mud-bin/mud; command -v ninja >/dev/null || brew install ninja ;;
+            Windows) command -v ninja >/dev/null || choco install ninja --no-progress -y ;;
+          esac
+
+      - id: msys2
+        if: matrix.msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+          update: false
+
+      - name: Set up the compiler
+        if: ${{ !matrix.container }}
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: eval "bash tests/e2e/compiler_setup.sh $SETUP"
+
+      - name: Run the compiler subset
+        if: ${{ !matrix.container }}
+        run: |
+          mud=mud-bin/mud; python=python3
+          if [ "$RUNNER_OS" = Windows ]; then mud=mud-bin/mud.exe; python=python; fi
+          $python tests/e2e/compilers.py run --mud "$mud" --system "$MUD_SYSTEM" --label "$MUD_LABEL" \
+            --notes "${{ matrix.notes }}" --out "results/${{ matrix.id }}"
+
+      - name: Set up the compiler and run the compiler subset (container)
+        if: ${{ matrix.container }}
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w \
+            -e SETUP -e MUD_TEST_NETWORK -e MUD_TEST_EXPECT -e MUD_SYSTEM -e MUD_LABEL -e GITHUB_RUN_ID \
+            -e NOTES="${{ matrix.notes }}" -e ID="${{ matrix.id }}" -e GITHUB_ENV=/tmp/setup.env \
+            "${{ matrix.container }}" sh -euc '
+              command -v bash >/dev/null || { command -v apk >/dev/null && apk add --no-cache bash; }
+              eval "bash tests/e2e/compiler_setup.sh $SETUP"
+              set -a; . /tmp/setup.env; set +a
+              python3 tests/e2e/compilers.py run --mud mud-bin/mud --system "$MUD_SYSTEM" --label "$MUD_LABEL" \
+                --notes "$NOTES" --out "results/$ID"'
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.id }}
+          path: results/${{ matrix.id }}/result.json
+          retention-days: 90
+
+  table:
+    name: Table
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: results
+      - name: Write the table
+        run: |
+          python3 tests/e2e/compilers.py table results docs/compilers.md
+          sed -n '/results:begin/,/results:end/p' docs/compilers.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compilers-page
+          path: docs/compilers.md
