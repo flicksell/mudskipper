@@ -1311,3 +1311,39 @@ TEST_CASE("arguments with backslashes reach store, refused and FetchContent requ
   CHECK(run.requests[2].url == "C:\\Users\\nobody\\gamma.zip");
   CHECK(run.requests[2].answer == Answer::not_found);
 }
+
+// With platform roots the hook replaces find_library, find_path and find_file. Their arguments
+// reach CMake's own commands as written and are never read as code, as the same project
+// configured without the hook shows.
+TEST_CASE("arguments of the replaced find commands are passed on, never run") {
+  test::TempDir temp;
+  const fs::path usr = temp.path / "usr";
+  test::put(usr / "include" / "found.h", "/* */");
+  test::put(usr / "lib" / "keep", "");
+  mud::HookState state;
+  state.platform_roots = {usr};
+  state.platform_headers = {"found.h"};
+  const std::string root = "-DROOT=" + usr.generic_string();
+
+  const itest::Run run = configure(temp.path, "platform_arguments", state, {root});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK_FALSE(contains(run.output, "INJECTED"));
+  CHECK(printed(run, "FOUND_H=found"));
+  CHECK(printed(run, "FOUND_DIR=found"));
+  CHECK(printed(run, "NOSUCH_LIB=not found"));
+  CHECK_FALSE(printed(run, "FOUND_DIR is cached"));
+  CHECK(printed(run, "doc=doc ]==] ${NOT_EXPANDED} $<CONFIG> \"q\" C:\\U ;"));
+
+  mud::Command plain;
+  plain.program = MUD_TEST_CMAKE;
+  plain.args = {"-S", itest::case_dir("platform_arguments").string(),
+                "-B", (temp.path / "plain").string(),
+                "-G", "Ninja",
+                std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
+                root};
+  const auto without = mud::capture(plain);
+  REQUIRE(without.has_value());
+  REQUIRE(without->exit_code == 0);
+  CHECK(result_lines(run.output) == result_lines(without->out + without->err));
+}
