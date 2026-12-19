@@ -12,6 +12,16 @@ MUD = str(Path(sys.argv[1]).resolve())
 UNIT = str(Path(sys.argv[2]).resolve())
 
 
+# The environment mud runs vcvarsall.bat in (internal::windows_base_environment).
+BASE_NAMES = ["SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS", "TEMP", "TMP",
+              "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "APPDATA",
+              "LOCALAPPDATA", "ProgramData", "ALLUSERSPROFILE", "PUBLIC", "ProgramFiles",
+              "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
+              "CommonProgramFiles(x86)", "CommonProgramW6432", "NUMBER_OF_PROCESSORS",
+              "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL",
+              "PROCESSOR_REVISION", "COMPUTERNAME"]
+
+
 def timed(label, cmd, env=None, cwd=None, stream=False, repeat=1):
     times = []
     for _ in range(repeat):
@@ -82,7 +92,22 @@ def main():
     install = subprocess.run([vswhere, "-latest", "-property", "installationPath"],
                              capture_output=True, text=True).stdout.strip()
     vcvars = Path(install) / "VC" / "Auxiliary" / "Build" / "vcvarsall.bat"
-    timed("vcvarsall x2", ["cmd", "/d", "/s", "/c", f'""{vcvars}" x64 >nul && set"'], repeat=2)
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    base = {k: os.environ[k] for k in BASE_NAMES if os.environ.get(k)}
+    base["PATH"] = (f"{root}\\System32;{root};{root}\\System32\\Wbem;"
+                    f"{root}\\System32\\WindowsPowerShell\\v1.0\\")
+    base["VSCMD_SKIP_SENDTELEMETRY"] = "1"
+    line = f'cmd /d /s /u /c ""{vcvars}" x64 >nul && set"'
+    timed("vcvarsall, the job's environment", line, repeat=2)
+    timed("vcvarsall, mud's environment", line, env=base, repeat=2)
+    timed("vcvarsall, mud's environment and the job's PATH", line,
+          env=dict(base, PATH=os.environ["PATH"]))
+    for name in ("PSModulePath", "LOCALAPPDATA", "TEMP"):
+        if name in os.environ:
+            timed(f"vcvarsall, mud's environment and the job's {name}", line,
+                  env=dict(base, **{name: os.environ[name]}))
+    timed("vcvarsall, mud's environment, VSCMD_DEBUG=1",
+          f'cmd /d /s /c ""{vcvars}" x64"', env=dict(base, VSCMD_DEBUG="1"), stream=True)
     probe = scratch / "probe.c"
     probe.write_text("int x = _MSC_VER;\n")
     timed("cl /EP x3", ["cl", "/nologo", "/EP", "/TP", str(probe)], repeat=3)
