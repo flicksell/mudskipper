@@ -1,0 +1,276 @@
+name: Release
+
+# Builds the release binaries, tests each one from its archive alone, and, for a tag v*, makes a
+# DRAFT release with them. Run by hand (workflow_dispatch) it only uploads the archives as
+# artifacts of the run. How to cut a release: docs/notes/release.md.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: universal-apple-darwin
+            os: macos-15
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    env:
+      ARCHIVE_BASE: mud-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Commit
+        shell: bash
+        run: echo "MUD_COMMIT=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+
+      # Linux: one fully static binary, linked against musl in Alpine, which runs on any
+      # distribution and loads nothing at run time. Threads get glibc's 8 MiB stack, not
+      # musl's 128 KiB (musl takes the size from the PT_GNU_STACK header).
+      - name: Build (Linux, static musl)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src" -w /src -e MUD_COMMIT alpine:3.22 sh -euxc '
+            apk add --no-cache build-base cmake samurai linux-headers
+            cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_MAKE_PROGRAM="$(command -v samu)" -DMUD_COMMIT="$MUD_COMMIT" \
+              -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,-z,stack-size=8388608"
+            cmake --build /tmp/build --target mud
+            strip /tmp/build/mud
+            if readelf -lW /tmp/build/mud | grep INTERP || readelf -dW /tmp/build/mud | grep NEEDED; then
+              echo "mud is not static"; exit 1
+            fi
+            readelf -lW /tmp/build/mud | grep GNU_STACK
+            cp /tmp/build/mud out/mud'
+          # Runs on the runner's glibc system as it is.
+          ./out/mud --version
+          file out/mud
+
+      # macOS: one universal binary for Apple Silicon and Intel, for macOS 11 (Big Sur, the first
+      # release on Apple Silicon) and later.
+      - name: Build (macOS, universal)
+        if: runner.os == 'macOS'
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUD_COMMIT="$MUD_COMMIT" \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build --target mud
+          mkdir -p out
+          cp build/mud out/mud
+          strip out/mud
+          lipo -info out/mud
+          otool -l out/mud | grep -A4 LC_BUILD_VERSION | grep minos
+          otool -L out/mud
+          if otool -L out/mud | tail -n +2 | grep -v -E '^\s*/usr/lib/|^out/mud'; then
+            echo "mud links a library outside /usr/lib"; exit 1
+          fi
+          ./out/mud --version
+
+      # The environment of a Visual Studio developer prompt, for every later step.
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+
+      # Windows: the C and C++ runtime linked in (/MT), so that no Visual C++ Redistributable is
+      # needed. A release build without /DEBUG carries no symbols and no PDB.
+      - name: Build (Windows, static runtime)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUD_COMMIT="$env:MUD_COMMIT" `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --target mud
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build\mud.exe out\mud.exe
+          $dependents = dumpbin /nologo /dependents out\mud.exe | Out-String
+          Write-Host $dependents
+          if ($dependents -match '(?i)vcruntime|msvcp|api-ms-win-crt|ucrtbase') {
+            throw 'mud.exe needs the Visual C++ runtime'
+          }
+          mt.exe -nologo "-inputresource:out\mud.exe;#1" -out:embedded.manifest
+          if ($LASTEXITCODE) { throw 'mud.exe has no manifest' }
+          $manifest = Get-Content -Raw embedded.manifest
+          Write-Host $manifest
+          if ($manifest -notmatch 'activeCodePage[^>]*>UTF-8<' -or $manifest -notmatch 'longPathAware[^>]*>true<') {
+            throw 'the UTF-8 and long-path manifest is not embedded'
+          }
+          out\mud.exe --version
+
+      # The archive holds the binary (and LICENSE, once the repository has one); the .sha256
+      # next to it is in the format of `sha256sum -c`.
+      - name: Package
+        shell: bash
+        env:
+          COPYFILE_DISABLE: '1' # no AppleDouble ._ files in a macOS tar
+        run: |
+          mkdir -p dist
+          [ -f LICENSE ] && cp LICENSE out/
+          if [ "$RUNNER_OS" = Windows ]; then
+            archive=$ARCHIVE_BASE.zip
+            (cd out && 7z a -tzip "../dist/$archive" ./* > /dev/null)
+            hash=$(sha256sum "dist/$archive" | cut -d' ' -f1)
+          else
+            archive=$ARCHIVE_BASE.tar.gz
+            tar -czf "dist/$archive" -C out .
+            hash=$( (sha256sum "dist/$archive" 2>/dev/null || shasum -a 256 "dist/$archive") | cut -d' ' -f1)
+          fi
+          echo "$hash  $archive" > "dist/$archive.sha256"
+          binary=$(ls out | grep -v LICENSE)
+          {
+            echo "| | bytes |"
+            echo "|---|---|"
+            echo "| $binary (stripped) | $(wc -c < "out/$binary") |"
+            echo "| $archive | $(wc -c < "dist/$archive") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -l out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE_BASE }}
+          path: dist/*
+          if-no-files-found: error
+
+  # Each Linux binary on an old LTS, a current release, and a musl distribution. Alpine has no
+  # glibc for the CMake and Ninja that mud downloads (official builds, linked against glibc),
+  # so there mud is pointed at Alpine's own.
+  smoke-linux:
+    name: Smoke ${{ matrix.target }} on ${{ matrix.image }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+        image: ['ubuntu:20.04', 'ubuntu:26.04', 'alpine:3.22']
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - image: 'ubuntu:20.04'
+            prepare: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl git g++ > /dev/null
+          - image: 'ubuntu:26.04'
+            prepare: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl git g++ > /dev/null
+          - image: 'alpine:3.22'
+            prepare: apk add --no-cache build-base curl git cmake samurai > /dev/null && export MUD_CMAKE=/usr/bin/cmake MUD_NINJA=/usr/bin/samu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-${{ matrix.target }}
+          path: dist
+      - name: Install and first project
+        run: |
+          docker run --rm -v "$PWD:/work:ro" ${{ matrix.image }} sh -euc '
+            ${{ matrix.prepare }}
+            if command -v ldd > /dev/null; then ldd --version 2>&1 | head -1 || true; fi
+            sh /work/.github/release/smoke.sh /work/dist'
+
+  smoke-macos:
+    name: Smoke universal-apple-darwin on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-universal-apple-darwin
+          path: dist
+      - name: Install and first project
+        run: |
+          sw_vers
+          uname -m
+          sh .github/release/smoke.sh dist
+
+  smoke-windows:
+    name: Smoke x86_64-pc-windows-msvc on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-x86_64-pc-windows-msvc
+          path: dist
+      - name: Install and first project
+        shell: pwsh
+        run: .github/release/smoke.ps1 -Dist dist
+
+  # The sizes of every archive and, for a tag, the draft release. Never a published one: a
+  # person reads the draft and publishes it (docs/notes/release.md).
+  release:
+    name: Sizes and draft release
+    needs: [build, smoke-linux, smoke-macos, smoke-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mud-*
+          path: dist
+          merge-multiple: true
+      - name: Sizes
+        run: |
+          {
+            echo "| archive | archive bytes | binary bytes |"
+            echo "|---|---|---|"
+            for archive in dist/*.tar.gz dist/*.zip; do
+              case $archive in
+                *.zip) binary=$(unzip -Z -t "$archive" | grep -o '[0-9]* bytes uncompressed' | cut -d' ' -f1) ;;
+                *) binary=$(tar -xzOf "$archive" ./mud | wc -c) ;;
+              esac
+              echo "| $(basename "$archive") | $(wc -c < "$archive") | $binary |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          cd dist && sha256sum -c *.sha256
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^project(mudskipper VERSION \([^ ]*\) .*/\1/p' CMakeLists.txt)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "the tag $GITHUB_REF_NAME does not match the version $version in CMakeLists.txt"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "mud $version" --generate-notes dist/*
