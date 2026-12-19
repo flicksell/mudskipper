@@ -33,7 +33,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 | Source | Pinned by | Fetched with |
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
-| `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
+| `url` | The SHA-256 of the archive | `curl`, then `tar` (on Windows `cmake -E tar`) or the built-in zip reader |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
 

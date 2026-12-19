@@ -666,7 +666,7 @@ std::string strip_unpack_prefix(std::string_view message, const fs::path& archiv
 }
 
 Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
-                                  std::string_view expected_sha) {
+                                  std::string_view expected_sha, const fs::path& cmake) {
   const fs::path archive_path = staging / archive_filename(pin.url);
   if (auto downloaded = download(pin.url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
@@ -686,7 +686,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   }
 
   const fs::path unpacked = staging / "unpacked";
-  auto extracted = extract(archive_path, unpacked);
+  auto extracted = extract(archive_path, unpacked, cmake);
   std::error_code ignored;
   fs::remove(archive_path, ignored);
   if (!extracted) {
@@ -994,7 +994,7 @@ Result<Pin> pin_archive(const std::string& url) {
 }
 
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait) {
+                             const std::function<void()>& on_wait, const fs::path& cmake) {
   if (pin.url.empty()) {
     return fail("cannot fetch source: URL is empty");
   }
@@ -1065,7 +1065,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     }
     ready_root = staging;
   } else {
-    auto fetched = fetch_url_source(staging, pin, expected_id_hex);
+    auto fetched = fetch_url_source(staging, pin, expected_id_hex, cmake);
     if (!fetched) {
       return std::unexpected(fetched.error());
     }
