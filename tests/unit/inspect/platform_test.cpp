@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -219,6 +220,44 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
   CHECK(unrestricted->unresolved ==
         std::vector<UnresolvedRequire>{{"lib/pkgconfig/foo.pc", "libbrotlidec"},
                                        {"lib/pkgconfig/foo.pc", "x11"}});
+}
+
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("a .pc flag that holds a CMake list is reported, not refused, on every machine" *
+          test::unix_only) {
+  // As assimp writes assimp.pc on Linux: FindZLIB's `optimized;<lib>;debug;<lib>` after `-l`.
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "assimp";
+  const fs::path zlib = temp.path / "store" / "zlib";
+  test::put(prefix / "lib/libassimp.a", "archive");
+  test::put(zlib / "lib/libz.a", "archive");
+  test::put(zlib / "lib/pkgconfig/zlib.pc", "Name: zlib\n");
+  const std::string list = "-loptimized;" + (zlib / "lib/libz.a").string() + ";debug;" +
+                           (zlib / "lib/libz.a").string();
+  test::put(prefix / "lib/pkgconfig/assimp.pc",
+            "prefix=" + prefix.string() +
+                "\nlibdir=${prefix}/lib\nName: assimp\nLibs: -L${libdir} -lassimp\n"
+                "Libs.private: " + list + "\n");
+
+  Roots open = usr.roots;
+  open.platform_contents.reset();
+  for (const Roots* roots : std::initializer_list<const Roots*>{&usr.roots, &open}) {
+    const auto found = mud::check_installed_files(prefix, *roots, {zlib});
+    REQUIRE(found.has_value());
+    CHECK(found->leaks.empty());
+    REQUIRE(found->list_flags.size() == 1);
+    CHECK(found->list_flags.front().file == "lib/pkgconfig/assimp.pc");
+    CHECK(found->list_flags.front().flag == list);
+  }
+
+  // A path from the machine inside such a list is still a leak.
+  test::put(prefix / "lib/pkgconfig/assimp.pc",
+            "prefix=" + prefix.string() + "\nName: assimp\nLibs: -L${prefix}/lib -lassimp\n"
+            "Libs.private: -loptimized;" + (usr.lib / "libbrotlidec.so").string() + "\n");
+  const auto machine = mud::check_installed_files(prefix, usr.roots, {zlib});
+  REQUIRE(machine.has_value());
+  CHECK(leaked(machine->leaks, "lib/pkgconfig/assimp.pc", usr.lib / "libbrotlidec.so"));
 }
 
 // Windows: a Linux platform root, with `.so` names and POSIX paths.

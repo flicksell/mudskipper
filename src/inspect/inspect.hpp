@@ -254,9 +254,17 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 std::vector<Leak> check_headers(std::string_view ninja_deps_text,
                                 const std::filesystem::path& build_dir, const Roots& roots);
 
+// A flag of a `.pc` file that holds a `;`: a CMake list the library wrote where pkg-config wants
+// words (assimp's `-loptimized;<zlib>;debug;<zlib>`).
+struct ListFlag {
+  std::string file; // the `.pc` file, relative to the prefix
+  std::string flag;
+};
+
 struct InstalledFindings {
   std::vector<Leak> leaks;
   std::vector<UnresolvedRequire> unresolved;
+  std::vector<ListFlag> list_flags;
 };
 
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`

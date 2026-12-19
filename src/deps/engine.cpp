@@ -1117,6 +1117,12 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
     warning(ticked(name) + ": " + fs::path(require.file).filename().generic_string() +
             " requires " + ticked(require.module) + ", which nothing in this build provides");
   }
+  for (const ListFlag& list : installed->list_flags) {
+    warning(ticked(name) + ": " + fs::path(list.file).filename().generic_string() + " has " +
+            ticked(list.flag) +
+            ", a CMake list that pkg-config passes on as one word; a project that reads it "
+            "with pkg-config gets a flag no compiler or linker takes");
+  }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
     return discard(shared.error());
