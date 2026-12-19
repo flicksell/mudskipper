@@ -219,6 +219,17 @@ TEST_CASE("metadata round trip") {
   CHECK(*parsed_empty == empty);
 }
 
+TEST_CASE("metadata round trip of unresolved .pc requirements, written only where there are any") {
+  EntryMeta meta = libpng_meta(std::string(64, 'e'));
+  CHECK(mud::meta_json(meta).find("unresolved_requires") == std::string::npos);
+  meta.unresolved_requires = {{"lib/pkgconfig/grpc++.pc", "openssl"}};
+  const std::string text = mud::meta_json(meta);
+  CHECK(text.find(R"("module": "openssl")") != std::string::npos);
+  const auto parsed = mud::parse_meta(text);
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+}
+
 TEST_CASE("metadata round trip of targets with components") {
   EntryMeta meta = libpng_meta(std::string(64, 'd'));
   meta.packages = {{"SFML", false, "lib/cmake/SFML",

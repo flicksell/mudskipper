@@ -943,18 +943,13 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
   return false;
 }
 
-// The `.pc` file checks of check_installed_files: each `-l` names a library mud built or the
-// platform's, and each required module is a `.pc` file mud built or the system .pc folder's.
-void check_pc_names(std::string_view content, const fs::path& file,
-                    const std::vector<fs::path>& prefixes, const PlatformJudge& judge,
-                    const Roots& roots, std::vector<Leak>& leaks) {
-  auto parsed = parse_pkgconfig(content, {{"pcfiledir", file.parent_path().generic_string()}});
-  if (!parsed) {
-    return;
-  }
-  const std::string where = generic_relative(file, prefixes.front());
+// The `-l` check of check_installed_files: each `-l` of a `.pc` file names a library mud built
+// or the platform's.
+void check_pc_libraries(const PkgConfigFile& parsed, const std::string& where,
+                        const std::vector<fs::path>& prefixes, const PlatformJudge& judge,
+                        std::vector<Leak>& leaks) {
   std::vector<fs::path> dirs;
-  for (const std::vector<std::string>* list : {&parsed->libs, &parsed->libs_private}) {
+  for (const std::vector<std::string>* list : {&parsed.libs, &parsed.libs_private}) {
     for (const std::string& arg : *list) {
       if (arg.starts_with("-L") && arg.size() > 2) {
         dirs.emplace_back(arg.substr(2));
@@ -962,7 +957,7 @@ void check_pc_names(std::string_view content, const fs::path& file,
     }
   }
   std::set<std::string> seen;
-  for (const std::vector<std::string>* list : {&parsed->libs, &parsed->libs_private}) {
+  for (const std::vector<std::string>* list : {&parsed.libs, &parsed.libs_private}) {
     for (const std::string& arg : *list) {
       if (arg.starts_with("-l") && arg.size() > 2 && seen.insert(arg).second &&
           !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
@@ -970,30 +965,41 @@ void check_pc_names(std::string_view content, const fs::path& file,
       }
     }
   }
-  const std::vector<std::string>& system_pc = roots.platform_contents->pc_names;
-  for (const std::vector<std::string>* list :
-       {&parsed->requires_public, &parsed->requires_private}) {
+}
+
+// The modules a `.pc` file requires that neither `prefixes` (the entry and what it was built
+// against) nor the platform's `.pc` files provide. Not a leak: nothing of the machine went into
+// the build, and the pkg-config mud gives consumers reads the store only. The machine is not
+// looked at, so the answer is the same on every machine.
+void unresolved_pc_requires(const PkgConfigFile& parsed, const std::string& where,
+                            const std::vector<fs::path>& prefixes, const Roots& roots,
+                            std::vector<UnresolvedRequire>& unresolved) {
+  const std::vector<std::string> none;
+  const std::vector<std::string>& system_pc =
+      roots.platform_contents ? roots.platform_contents->pc_names : none;
+  std::set<std::string> seen;
+  for (const std::vector<std::string>* list : {&parsed.requires_public, &parsed.requires_private}) {
     for (const std::string& module : *list) {
       if (!seen.insert(module).second ||
           std::ranges::find(system_pc, module) != system_pc.end()) {
         continue;
       }
-      bool built = false;
+      bool provided = false;
       for (const fs::path& prefix : prefixes) {
         std::error_code error;
         for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
              it.increment(error)) {
           if (it->path().filename() == module + ".pc") {
-            built = true;
+            provided = true;
             break;
           }
         }
-        if (built) {
+        if (provided) {
           break;
         }
       }
-      if (!built) {
-        leaks.push_back(Leak{where, fs::path(module + ".pc")});
+      if (!provided) {
+        unresolved.push_back(UnresolvedRequire{where, module});
       }
     }
   }
@@ -1312,7 +1318,7 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
   return leaks;
 }
 
-Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& prefix,
+Result<InstalledFindings> check_installed_files(const std::filesystem::path& prefix,
                                                 const Roots& roots,
                                                 const std::vector<fs::path>& built_against,
                                                 const std::filesystem::path& sources) {
@@ -1345,7 +1351,7 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
 
   const RootMatcher matcher(roots);
   const PlatformJudge judge(roots, matcher);
-  std::vector<Leak> leaks;
+  InstalledFindings findings;
   std::vector<fs::path> prefixes = {*root};
   prefixes.insert(prefixes.end(), built_against.begin(), built_against.end());
   SourceCopies copies(sources);
@@ -1390,16 +1396,22 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
         }
       }
     }
-    if (ext == ".pc" && judge.restricted()) {
-      check_pc_names(*content, file, prefixes, judge, roots, found);
+    if (ext == ".pc") {
+      if (auto parsed =
+              parse_pkgconfig(*content, {{"pcfiledir", file.parent_path().generic_string()}})) {
+        if (judge.restricted()) {
+          check_pc_libraries(*parsed, where, prefixes, judge, found);
+        }
+        unresolved_pc_requires(*parsed, where, prefixes, roots, findings.unresolved);
+      }
     }
     // A copy of a source file names what its authors wrote, not what the build found here.
     if (!found.empty() && !copies.copied(file, *content)) {
-      leaks.insert(leaks.end(), found.begin(), found.end());
+      findings.leaks.insert(findings.leaks.end(), found.begin(), found.end());
     }
   }
 
-  return leaks;
+  return findings;
 }
 
 namespace {

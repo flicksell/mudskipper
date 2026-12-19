@@ -409,23 +409,23 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
 
   const auto leaks = mud::check_installed_files(prefix, roots);
   REQUIRE(leaks.has_value());
-  REQUIRE(leaks->size() == 6);
+  REQUIRE(leaks->leaks.size() == 6);
 
   // Sorted by relative file path: lib/cmake/Pkg/PkgTargets.cmake, lib/cps/pkg.cps, lib/pkgconfig/pkg.pc
-  CHECK((*leaks)[0].where == "lib/cmake/Pkg/PkgTargets.cmake");
-  CHECK((*leaks)[0].path == decoy / "lib/libbad.a");
-  CHECK((*leaks)[1].where == "lib/cmake/Pkg/PkgTargets.cmake");
-  CHECK((*leaks)[1].path == spaced_decoy);
+  CHECK(leaks->leaks[0].where == "lib/cmake/Pkg/PkgTargets.cmake");
+  CHECK(leaks->leaks[0].path == decoy / "lib/libbad.a");
+  CHECK(leaks->leaks[1].where == "lib/cmake/Pkg/PkgTargets.cmake");
+  CHECK(leaks->leaks[1].path == spaced_decoy);
 
-  CHECK((*leaks)[2].where == "lib/cps/pkg.cps");
-  CHECK((*leaks)[2].path == decoy / "include");
-  CHECK((*leaks)[3].where == "lib/cps/pkg.cps");
-  CHECK((*leaks)[3].path == decoy / "lib");
+  CHECK(leaks->leaks[2].where == "lib/cps/pkg.cps");
+  CHECK(leaks->leaks[2].path == decoy / "include");
+  CHECK(leaks->leaks[3].where == "lib/cps/pkg.cps");
+  CHECK(leaks->leaks[3].path == decoy / "lib");
 
-  CHECK((*leaks)[4].where == "lib/pkgconfig/pkg.pc");
-  CHECK((*leaks)[4].path == decoy / "lib");
-  CHECK((*leaks)[5].where == "lib/pkgconfig/pkg.pc");
-  CHECK((*leaks)[5].path == decoy / "include");
+  CHECK(leaks->leaks[4].where == "lib/pkgconfig/pkg.pc");
+  CHECK(leaks->leaks[4].path == decoy / "lib");
+  CHECK(leaks->leaks[5].where == "lib/pkgconfig/pkg.pc");
+  CHECK(leaks->leaks[5].path == decoy / "include");
 
   SUBCASE("ignored prefix under platform root is reported as a leak") {
     if (fs::exists("/usr/local")) {
@@ -436,9 +436,9 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
       linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
       const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
       REQUIRE(linux_leaks.has_value());
-      REQUIRE(linux_leaks->size() == 1);
-      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
-      CHECK((*linux_leaks)[0].path == "/usr/local");
+      REQUIRE(linux_leaks->leaks.size() == 1);
+      CHECK(linux_leaks->leaks[0].where == "lib/pkgconfig/linux.pc");
+      CHECK(linux_leaks->leaks[0].path == "/usr/local");
     }
   }
 
@@ -483,13 +483,13 @@ TEST_CASE("check_installed_files reads the places an installed CMake file search
   roots.allowed = {prefix};
   const auto leaks = mud::check_installed_files(prefix, roots);
   REQUIRE(leaks.has_value());
-  REQUIRE(leaks->size() == 3);
-  CHECK((*leaks)[0].where == "lib/cmake/Pkg/FindUUID.cmake");
-  CHECK((*leaks)[0].path == decoy / "lib/libuuid.a");
-  CHECK((*leaks)[1].where == "lib/cmake/Pkg/FindUUID.cmake");
-  CHECK((*leaks)[1].path == decoy / "include");
-  CHECK((*leaks)[2].where == "lib/cmake/Pkg/PkgConfig.cmake");
-  CHECK((*leaks)[2].path == decoy / "include");
+  REQUIRE(leaks->leaks.size() == 3);
+  CHECK(leaks->leaks[0].where == "lib/cmake/Pkg/FindUUID.cmake");
+  CHECK(leaks->leaks[0].path == decoy / "lib/libuuid.a");
+  CHECK(leaks->leaks[1].where == "lib/cmake/Pkg/FindUUID.cmake");
+  CHECK(leaks->leaks[1].path == decoy / "include");
+  CHECK(leaks->leaks[2].where == "lib/cmake/Pkg/PkgConfig.cmake");
+  CHECK(leaks->leaks[2].path == decoy / "include");
 }
 
 TEST_CASE("check_installed_files does not report a file installed as a copy of a source file") {
@@ -513,14 +513,14 @@ TEST_CASE("check_installed_files does not report a file installed as a copy of a
 
   const auto leaks = mud::check_installed_files(prefix, roots, {}, sources);
   REQUIRE(leaks.has_value());
-  REQUIRE(leaks->size() == 2);
-  CHECK((*leaks)[0].where == "lib/cmake/Pkg/PkgOther.cmake");
-  CHECK((*leaks)[1].where == "lib/cmake/Pkg/sub/PkgHelpers.cmake");
+  REQUIRE(leaks->leaks.size() == 2);
+  CHECK(leaks->leaks[0].where == "lib/cmake/Pkg/PkgOther.cmake");
+  CHECK(leaks->leaks[1].where == "lib/cmake/Pkg/sub/PkgHelpers.cmake");
 
   // Without the sources every file is read.
   const auto unread = mud::check_installed_files(prefix, roots);
   REQUIRE(unread.has_value());
-  CHECK(unread->size() == 3);
+  CHECK(unread->leaks.size() == 3);
 
   SUBCASE("Qt's QtBuildPathsHelpers.cmake, which names /usr/local/ as a default prefix") {
     if (fs::exists("/usr/local")) {
@@ -536,13 +536,13 @@ TEST_CASE("check_installed_files does not report a file installed as a copy of a
 
       const auto reported = mud::check_installed_files(qt_prefix, linux_roots);
       REQUIRE(reported.has_value());
-      REQUIRE(reported->size() == 1);
-      CHECK((*reported)[0].where == "lib/cmake/Qt6/QtBuildPathsHelpers.cmake");
-      CHECK((*reported)[0].path == "/usr/local/");
+      REQUIRE(reported->leaks.size() == 1);
+      CHECK(reported->leaks[0].where == "lib/cmake/Qt6/QtBuildPathsHelpers.cmake");
+      CHECK(reported->leaks[0].path == "/usr/local/");
 
       const auto copied = mud::check_installed_files(qt_prefix, linux_roots, {}, qt_sources);
       REQUIRE(copied.has_value());
-      CHECK(copied->empty());
+      CHECK(copied->leaks.empty());
     }
   }
 }
@@ -599,9 +599,9 @@ TEST_CASE("find_shared_libraries lists shared files and frameworks, skips symlin
       linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
       const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
       REQUIRE(linux_leaks.has_value());
-      REQUIRE(linux_leaks->size() == 1);
-      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
-      CHECK((*linux_leaks)[0].path == "/usr/local");
+      REQUIRE(linux_leaks->leaks.size() == 1);
+      CHECK(linux_leaks->leaks[0].where == "lib/pkgconfig/linux.pc");
+      CHECK(linux_leaks->leaks[0].path == "/usr/local");
     }
   }
 
@@ -649,9 +649,9 @@ TEST_CASE("find_pkgconfig_dirs returns sorted unique folders holding .pc files")
       linux_roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
       const auto linux_leaks = mud::check_installed_files(linux_prefix, linux_roots);
       REQUIRE(linux_leaks.has_value());
-      REQUIRE(linux_leaks->size() == 1);
-      CHECK((*linux_leaks)[0].where == "lib/pkgconfig/linux.pc");
-      CHECK((*linux_leaks)[0].path == "/usr/local");
+      REQUIRE(linux_leaks->leaks.size() == 1);
+      CHECK(linux_leaks->leaks[0].where == "lib/pkgconfig/linux.pc");
+      CHECK(linux_leaks->leaks[0].path == "/usr/local");
     }
   }
 
@@ -732,7 +732,7 @@ TEST_CASE("include flags joined to a folder are checked like -I") {
   roots.allowed = {temp.path / "store"};
   const auto leaks = mud::check_installed_files(prefix, roots);
   REQUIRE(leaks.has_value());
-  CHECK(leaks->size() == 4);
+  CHECK(leaks->leaks.size() == 4);
 }
 
 TEST_CASE("the link check refuses a library file from the machine on every platform") {

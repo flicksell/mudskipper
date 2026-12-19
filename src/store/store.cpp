@@ -183,9 +183,9 @@ public:
 
   // The objects of an array field, each read by `read`.
   template <class T, class Read>
-  std::vector<T> objects(const Json& object, const char* key, Read read) {
+  std::vector<T> objects(const Json& object, const char* key, Read read, bool required = true) {
     std::vector<T> out;
-    if (const Json* list = field(object, key, Json::value_t::array)) {
+    if (const Json* list = field(object, key, Json::value_t::array, required)) {
       for (const Json& item : *list) {
         if (!item.is_object()) {
           note(std::string("field `") + key + "` must hold objects");
@@ -308,6 +308,13 @@ std::string meta_json(const EntryMeta& meta) {
       {"system_paths", path_notes_json(meta.system_paths)},
       {"pkgconfig_dirs", meta.pkgconfig_dirs},
   };
+  if (!meta.unresolved_requires.empty()) {
+    Json unresolved = Json::array();
+    for (const UnresolvedRequire& require : meta.unresolved_requires) {
+      unresolved.push_back(Json{{"file", require.file}, {"module", require.module}});
+    }
+    json["unresolved_requires"] = std::move(unresolved);
+  }
   if (meta.generated) {
     json["generated"] = Json{{"find", meta.generated->find},
                              {"from", meta.generated->from},
@@ -361,6 +368,12 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   meta.tools_used = read.objects<PathNote>(json, "tools_used", path_note);
   meta.system_paths = read.objects<PathNote>(json, "system_paths", path_note);
   meta.pkgconfig_dirs = read.strings(json, "pkgconfig_dirs");
+  meta.unresolved_requires = read.objects<UnresolvedRequire>(
+      json, "unresolved_requires",
+      [&](const Json& item) {
+        return UnresolvedRequire{read.string(item, "file"), read.string(item, "module")};
+      },
+      false);
   if (const Json* generated = read.field(json, "generated", Json::value_t::object, false)) {
     meta.generated = GeneratedPackage{read.string(*generated, "find"),
                                       read.string(*generated, "from"),

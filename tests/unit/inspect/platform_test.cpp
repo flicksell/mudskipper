@@ -19,6 +19,7 @@ using mud::LinkItem;
 using mud::PathNote;
 using mud::PlatformContents;
 using mud::Roots;
+using mud::UnresolvedRequire;
 
 namespace {
 
@@ -201,17 +202,64 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
 
   const auto leaks = mud::check_installed_files(prefix, usr.roots, {zlib});
   REQUIRE(leaks.has_value());
-  CHECK(leaks->size() == 3);
-  CHECK(leaked(*leaks, "lib/cmake/Foo/FooTargets.cmake", usr.lib / "libbrotlidec.so"));
-  CHECK(leaked(*leaks, "lib/pkgconfig/foo.pc", "-lbrotlidec"));
-  CHECK(leaked(*leaks, "lib/pkgconfig/foo.pc", "libbrotlidec.pc"));
+  CHECK(leaks->leaks.size() == 2);
+  CHECK(leaked(leaks->leaks, "lib/cmake/Foo/FooTargets.cmake", usr.lib / "libbrotlidec.so"));
+  CHECK(leaked(leaks->leaks, "lib/pkgconfig/foo.pc", "-lbrotlidec"));
+  // A required module nothing provides is recorded, not refused.
+  CHECK(leaks->unresolved ==
+        std::vector<UnresolvedRequire>{UnresolvedRequire{"lib/pkgconfig/foo.pc", "libbrotlidec"}});
 
   // Unrestricted, as on macOS: nothing under the platform root is refused.
   Roots open = usr.roots;
   open.platform_contents.reset();
   const auto unrestricted = mud::check_installed_files(prefix, open, {zlib});
   REQUIRE(unrestricted.has_value());
-  CHECK(unrestricted->empty());
+  CHECK(unrestricted->leaks.empty());
+  // Without the platform's .pc files, x11 is provided by nothing either.
+  CHECK(unrestricted->unresolved ==
+        std::vector<UnresolvedRequire>{{"lib/pkgconfig/foo.pc", "libbrotlidec"},
+                                       {"lib/pkgconfig/foo.pc", "x11"}});
+}
+
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("a required module nothing provides gets the same answer with and without the "
+          "machine's .pc file" * test::unix_only) {
+  // As gRPC installs grpc++.pc: `openssl` is required whatever its SSL provider is, and it is
+  // built with its own copy. A loaded machine has an openssl.pc under /usr, a minimal one not.
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "grpc";
+  const fs::path zlib = temp.path / "store" / "zlib";
+  test::put(prefix / "lib/libgrpc++.a", "archive");
+  test::put(zlib / "lib/pkgconfig/zlib.pc", "Name: zlib\n");
+  test::put(prefix / "lib/pkgconfig/grpc++.pc",
+            "prefix=" + prefix.string() +
+                "\nName: gRPC++\nLibs: -L${prefix}/lib -lgrpc++\n"
+                "Requires: x11\n"
+                "Requires.private: openssl, zlib\n");
+
+  const auto minimal = mud::check_installed_files(prefix, usr.roots, {zlib});
+  test::put(usr.lib / "pkgconfig/openssl.pc", "Name: OpenSSL\nLibs: -lssl\n");
+  test::put(usr.usr / "lib/pkgconfig/openssl.pc", "Name: OpenSSL\nLibs: -lssl\n");
+  const auto loaded = mud::check_installed_files(prefix, usr.roots, {zlib});
+  REQUIRE(minimal.has_value());
+  REQUIRE(loaded.has_value());
+  CHECK(minimal->leaks.empty());
+  CHECK(loaded->leaks.empty());
+  const std::vector<UnresolvedRequire> expected = {{"lib/pkgconfig/grpc++.pc", "openssl"}};
+  CHECK(minimal->unresolved == expected);
+  CHECK(loaded->unresolved == expected);
+
+  // A path from the machine inside a .pc file stays a leak.
+  const fs::path opt = temp.path / "opt/lib";
+  fs::create_directories(opt);
+  test::put(prefix / "lib/pkgconfig/grpc.pc",
+            "Name: gRPC\nLibs: -L" + opt.string() + " -L${pcfiledir}/.. -lgrpc\n");
+  test::put(prefix / "lib/libgrpc.a", "archive");
+  const auto leaking = mud::check_installed_files(prefix, usr.roots, {zlib});
+  REQUIRE(leaking.has_value());
+  CHECK(leaking->leaks.size() == 1);
+  CHECK(leaked(leaking->leaks, "lib/pkgconfig/grpc.pc", opt));
 }
 
 // Windows: a Linux platform root, with `.so` names and POSIX paths.

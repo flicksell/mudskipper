@@ -1061,12 +1061,16 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   };
 
   // 9. Installed-files check, target discovery, shared-library check.
-  auto installed_leaks = check_installed_files(prefix, roots, built_against, build.source_dir);
-  if (!installed_leaks) {
-    return discard(installed_leaks.error());
+  auto installed = check_installed_files(prefix, roots, built_against, build.source_dir);
+  if (!installed) {
+    return discard(installed.error());
   }
-  if (!installed_leaks->empty()) {
-    return discard(leak_error(*installed_leaks));
+  if (!installed->leaks.empty()) {
+    return discard(leak_error(installed->leaks));
+  }
+  for (const UnresolvedRequire& require : installed->unresolved) {
+    warning(ticked(name) + ": " + fs::path(require.file).filename().generic_string() +
+            " requires " + ticked(require.module) + ", which nothing in this build provides");
   }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
@@ -1177,6 +1181,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;
   meta.pkgconfig_dirs = *pc_dirs;
+  meta.unresolved_requires = std::move(installed->unresolved);
   meta.generated = std::move(generated);
   if (auto committed = commit_entry(layout_, meta); !committed) {
     return discard(committed.error());
