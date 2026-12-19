@@ -1,0 +1,31 @@
+name = "glib"
+version = "2.90.3"
+
+url = "https://download.gnome.org/sources/glib/2.90/glib-2.90.3.tar.xz"
+sha256 = "03210c169b2e5f122fd7e12070c7423f4fbf9139cecdeb9c6a11ef4d46773574"
+
+repositories = [
+  "https://gitlab.gnome.org/GNOME/glib",
+  "https://github.com/GNOME/glib",
+]
+
+find = ["GLIB"]
+targets = ["glib::glib-2.0", "glib::gobject-2.0", "glib::gio-2.0"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "meson", "ninja", "python3"]
+deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
+configure = [[
+  "sh", "-ec",
+  "if [ \"$(uname -s)\" = Darwin ]; then export OBJC=\"{cc}\" OBJCFLAGS=\"{cflags}\" CFLAGS=\"$CFLAGS -I{deps.proxy-libintl}/include\" LDFLAGS=\"$LDFLAGS -L{deps.proxy-libintl}/lib\"; fi; exec meson setup . \"{source}\" --prefix=\"{prefix}\" --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload -Dtests=false -Dinstalled_tests=false -Ddocumentation=false -Dman-pages=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dlibelf=disabled -Dsysprof=disabled -Dintrospection=disabled -Ddtrace=disabled -Dsystemtap=disabled",
+]]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [
+  ["meson", "install", "--destdir={destdir}"],
+  [
+    "sh", "-ec",
+    "if [ \"$(uname -s)\" = Darwin ]; then pc=\"{destdir}{prefix}/lib/pkgconfig/glib-2.0.pc\"; sed -e \"s|-L{deps.proxy-libintl}/lib||g\" -e \"s|-lintl|{deps.proxy-libintl}/lib/libintl.a|g\" \"$pc\" > glib-2.0.pc.tmp && mv glib-2.0.pc.tmp \"$pc\"; fi",
+  ],
+]
