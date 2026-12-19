@@ -34,7 +34,7 @@ struct Dependency {
   std::optional<std::variant<GitSource, UrlSource>> source;
   // Index dependencies only: the lowest version accepted. Empty = any ("*").
   std::string version;
-  Settings settings; // replaces `options`, `targets` and `cpp`
+  Settings settings; // those that apply on one system: its `[<system>]` table laid over the rest
 };
 
 enum class LibType { static_lib, shared_lib, header_only };
@@ -87,8 +87,10 @@ struct Manifest {
   bool conventions = false;
 };
 
-// `file_name` is used in error messages only. Errors carry exit_usage.
-Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name);
+// `file_name` is used in error messages only. Errors carry exit_usage. Every system's settings
+// of a dependency are checked; it holds those that apply on `system`.
+Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
+                                std::string_view system = host_system());
 Result<Manifest> load_manifest(const std::filesystem::path& path);
 
 // The manifest text with one entry added to [dependencies] ([dev-dependencies] when `dev`),
