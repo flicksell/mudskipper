@@ -102,32 +102,33 @@ def main():
     timed("vcvarsall, mud's environment", line, env=base, repeat=2)
     timed("vcvarsall, mud's environment and the job's PATH", line,
           env=dict(base, PATH=os.environ["PATH"]))
-    print("job's PSModulePath:", os.environ.get("PSModulePath"))
-    ext = Path(install) / "Common7" / "Tools" / "vsdevcmd" / "ext" / "vcpkg.bat"
-    print(f"--- {ext}")
-    print(ext.read_text(errors="replace"))
+    init = Path(install) / "VC" / "vcpkg" / "vcpkg-init.cmd"
+    print(f"--- {init}")
+    print(init.read_text(errors="replace")[:12000])
     print("---")
-    system_modules = (f"{os.environ['ProgramFiles']}\\WindowsPowerShell\\Modules;"
-                      f"{root}\\system32\\WindowsPowerShell\\v1.0\\Modules")
+    for entry in sorted((Path(install) / "VC" / "vcpkg").iterdir()):
+        print("  ", entry.name)
+    pwsh = shutil.which("pwsh")
+    job_modules = os.environ.get("PSModulePath", "")
     for label, extra in (
-        ("the job's PSModulePath", {"PSModulePath": os.environ.get("PSModulePath", "")}),
-        ("the system's PSModulePath", {"PSModulePath": system_modules}),
-        ("VSCMD_SKIP_VCPKG=1", {"VSCMD_SKIP_VCPKG": "1"}),
-        ("VCPKG_DISABLE_METRICS=1", {"VCPKG_DISABLE_METRICS": "1"}),
-        ("POWERSHELL_TELEMETRY_OPTOUT=1", {"POWERSHELL_TELEMETRY_OPTOUT": "1"}),
+        ("VCPKG_ROOT=VS's vcpkg", {"VCPKG_ROOT": str(init.parent)}),
+        ("pwsh on PATH", {"PATH": base["PATH"] + ";" + str(Path(pwsh).parent)} if pwsh else {}),
+        ("the job's PSModulePath without its first three entries",
+         {"PSModulePath": ";".join(job_modules.split(";")[3:])}),
+        ("the job's PSModulePath's first three entries",
+         {"PSModulePath": ";".join(job_modules.split(";")[:3])}),
+        ("VCPKG_DISABLE_REGISTRY_UPDATE and no network", {"VCPKG_DISABLE_REGISTRY_UPDATE": "1",
+                                                           "VCPKG_NO_NETWORK": "1"}),
     ):
-        timed(f"vcvarsall, mud's environment and {label}", line, env=dict(base, **extra), repeat=2)
-    timed("powershell -NoProfile exit, mud's environment",
-          "powershell -NoLogo -NoProfile -Command exit", env=base, repeat=2)
-    timed("powershell -NoProfile exit, the system's PSModulePath",
-          "powershell -NoLogo -NoProfile -Command exit",
-          env=dict(base, PSModulePath=system_modules), repeat=2)
-    timed("vcvarsall, mud's environment, VSCMD_DEBUG=2",
-          f'cmd /d /s /c ""{vcvars}" x64"', env=dict(base, VSCMD_DEBUG="2"), stream=True)
+        timed(f"vcvarsall, mud's environment and {label}", line, env=dict(base, **extra))
+    timed("vcpkg-init.cmd alone, mud's environment",
+          f'cmd /d /s /c ""{init}""', env=base, stream=True)
     probe = scratch / "probe.c"
     probe.write_text("int x = _MSC_VER;\n")
     timed("cl /EP x3", ["cl", "/nologo", "/EP", "/TP", str(probe)], repeat=3)
 
+    if os.environ.get("PROFILE_ONLY_VCVARS"):
+        return
     mud_session(scratch, "C: temp")
     if os.environ.get("RUNNER_TEMP"):
         other = Path(tempfile.mkdtemp(prefix="mudprof-", dir=os.environ["RUNNER_TEMP"]))
