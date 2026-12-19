@@ -1026,6 +1026,7 @@ return gladLoadGLLoader(loader) == 0 ? 0 : 1;
 
 [consumers.glew]
 target = "GLEW::glew_s"
+defines = ["GLEW_NO_GLU"]
 includes = ["<GL/glew.h>"]
 use = "return glewGetString(GLEW_VERSION) != nullptr ? 0 : 1;"
 
