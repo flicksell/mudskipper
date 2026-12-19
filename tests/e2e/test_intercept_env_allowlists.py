@@ -139,7 +139,7 @@ class InterceptEnvAndAllowlists(MudTestCase):
         self.assertEqual(prov_metas[0]["pkgconfig_dirs"], ["lib/pkgconfig"])
         self.assertEqual(cons_metas[0]["deps"], {"ix-pc-provider": prov_metas[0]["key"]})
 
-    def test_system_allowlist_threads_and_exact_case(self):
+    def test_system_allowlist_threads_in_any_case(self):
         url, rev = self.lib_repo("ix-sys-threads")
         self.registry({})
         proj = self.make_project(
@@ -167,7 +167,8 @@ class InterceptEnvAndAllowlists(MudTestCase):
         self.assertEqual(metas[0]["deps"], {})
         self.assertIsInstance(metas[0]["system_paths"], list)
 
-        # System allowlist is case-sensitive: lowercase 'threads' is not allowlisted.
+        # The system allowlist is compared without regard to case: lowercase 'threads' is
+        # searched for as Threads, on every machine.
         (proj / "mud.toml").write_text(
             '[package]\nname = "sys-threads"\nversion = "0.1.0"\n\n'
             "[dependencies]\n"
@@ -175,11 +176,9 @@ class InterceptEnvAndAllowlists(MudTestCase):
             "options = { IX_WRONG_CASE = true } }\n",
             encoding="utf-8",
         )
-        failed = self.mud("build", cwd=proj)
-        self.assertExit(failed, 1)
-        err, _ = self.assertErrorFormat(failed, require_help=True)
-        self.assertIn("`ix-sys-threads`", err, msg=repr(failed))
-        self.assertIn("threads", err, msg=repr(failed))
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "4401", msg=repr(run))
 
     def test_tool_allowlist_git_records_tools_used_and_exact_case(self):
         url, rev = self.lib_repo("ix-tool-git")

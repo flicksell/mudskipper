@@ -678,7 +678,7 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
   text += "set(_mud_system_packages";
   for (const std::string& name : system_packages) {
     text += ' ';
-    text += cmake_quoted(name);
+    text += cmake_quoted(ascii_lower(name));
   }
   text += ")\n";
   text += R"(set(_mud_links_out "")
@@ -701,7 +701,8 @@ foreach(_mud_t IN LISTS _mud_imported)
     endif()
     set(_mud_ns "${CMAKE_MATCH_1}")
     set(_mud_kind "undefined")
-    if(_mud_ns IN_LIST _mud_system_packages)
+    string(TOLOWER "${_mud_ns}" _mud_ns_lower)
+    if(_mud_ns_lower IN_LIST _mud_system_packages)
       find_package(${_mud_ns} QUIET)
       if(TARGET "${_mud_l}")
         continue()

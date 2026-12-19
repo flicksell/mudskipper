@@ -377,7 +377,10 @@ constexpr SystemPackage system_packages[] = {
 std::string system_install_help(std::string_view cmake_name, std::string_view os_release) {
   const Family family = linux_family(os_release);
   for (const SystemPackage& package : system_packages) {
-    if (package.cmake_name != cmake_name) {
+    if (!std::ranges::equal(package.cmake_name, cmake_name, [](char a, char b) {
+          return std::tolower(static_cast<unsigned char>(a)) ==
+                 std::tolower(static_cast<unsigned char>(b));
+        })) {
       continue;
     }
     switch (family) {
