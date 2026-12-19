@@ -48,7 +48,7 @@ A project without dependencies has no lockfile: `mud` does not create an empty o
 ## What is in it
 
 - One entry for every dependency in `[dependencies]` and `[dev-dependencies]`.
-- One entry for every other package a build needed: the ones the discovery loop found ([interception.md](interception.md)). Those always come from the index, so they always have a `version`.
+- One entry for every other package a build needed: the ones the discovery loop found ([interception.md](interception.md)). Those come from the index, so they have a `version`, unless the manifest's `[overrides]` gives the package a source of its own ([manifest.md](manifest.md), "Overrides"); its entry is then written as a `git` or `url` dependency's is, without a `version`.
 
 It does **not** record which package depends on which. That is learned from each library's configure step, and it differs between platforms and options; it is recorded per build in the store ([store.md](store.md)).
 
@@ -63,6 +63,7 @@ It does **not** record which package depends on which. That is learned from each
 | `url` | its source string has the same URL and hash | It is replaced. No network |
 
 - A package the discovery loop needs and the manifest does not name uses its lockfile entry when there is one with a `version`. Otherwise it is pinned from the index and added.
+- A package the graph needs that `[overrides]` names follows the table above, as the manifest entry of that name: a changed override changes the pin at the next build, and removing it pins the package from the index again. An override the graph does not need is not pinned.
 - **A build never removes an entry** it did not need: another platform's build may need it. So the lockfile only grows between updates, and a build on a second platform may add entries to a lockfile written on the first.
 - The file is rewritten only when its bytes change.
 - A manifest that asks for a higher version than the index has is an error (exit 2) that names both versions.
@@ -73,7 +74,7 @@ It does **not** record which package depends on which. That is learned from each
 
 - a `git` dependency with a tag, a branch or no ref is resolved again;
 - a dependency from the index takes the version and source of the index in the running `mud`;
-- an entry for a package the manifest does not name is deleted. The next build pins it again from the index if it is still needed.
+- an entry for a package the manifest does not name as a dependency is deleted, including one that `[overrides]` names. The next build pins it again, from the index or through the override, if it is still needed.
 
 Without names it therefore leaves exactly the manifest's dependencies in the file.
 

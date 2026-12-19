@@ -74,6 +74,9 @@ struct Manifest {
 
   std::vector<Dependency> dependencies;     // sorted by name
   std::vector<Dependency> dev_dependencies; // sorted by name
+  // [overrides]: entries of the same form that settle a package wherever the dependency graph
+  // needs it, without making it a dependency. Sorted by name; no name is also in the two above.
+  std::vector<Dependency> overrides;
 
   // [cmake]
   std::map<std::string, OptionValue> cmake_options;

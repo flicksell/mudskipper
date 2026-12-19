@@ -236,7 +236,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   return out;
 }
 
-// Both tables, sorted by name.
+// The three tables, sorted by name.
 std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   std::vector<ManifestDep> out;
   for (const Dependency& dep : manifest.dependencies) {
@@ -245,9 +245,18 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   for (const Dependency& dep : manifest.dev_dependencies) {
     out.push_back(to_manifest_dep(dep, true));
   }
+  for (const Dependency& dep : manifest.overrides) {
+    out.push_back(to_manifest_dep(dep, false));
+    out.back().is_override = true;
+  }
   std::sort(out.begin(), out.end(),
             [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
   return out;
+}
+
+// The warning for an [overrides] entry that nothing in the graph uses (manifest.md).
+std::string unused_override(std::string_view name) {
+  return ticked(name) + " is in [overrides], but nothing in the dependency graph uses it";
 }
 
 // ---------------------------------------------------------------------------- one run
@@ -263,9 +272,7 @@ public:
 
 private:
   const ManifestDep* entry(std::string_view name) const {
-    const auto it = std::find_if(entries_.begin(), entries_.end(),
-                                 [&](const ManifestDep& dep) { return dep.name == name; });
-    return it == entries_.end() ? nullptr : &*it;
+    return deps::manifest_entry(entries_, name);
   }
   Result<PackageSpec> spec_for(const std::string& name) const {
     return deps::combine(name, entry(name), index_.find(name));
@@ -1159,8 +1166,9 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.source_dir = build.source_dir;
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
+  const ManifestDep* own = entry(build.name);
   auto targets = deps::link_targets(build.name, package.settings, meta,
-                                    entry(build.name) != nullptr);
+                                    own != nullptr && !own->is_override);
   if (!targets) {
     return std::unexpected(targets.error());
   }
@@ -1182,7 +1190,7 @@ Result<Graph> Engine::run() {
       source.urls.push_back(dep.source->url);
     }
     sources.push_back(std::move(source));
-    if (!dep.dev) {
+    if (!dep.dev && !dep.is_override) {
       roots_.insert(dep.name);
     }
   }
@@ -1220,7 +1228,11 @@ Result<Graph> Engine::run() {
   // Bring mud.lock in line with mud.toml, then build. The lockfile is saved whatever
   // happens: what was pinned stays pinned.
   const auto work = [&]() -> Result<void> {
+    // An override is pinned, fetched and built only when something in the graph needs it.
     for (const ManifestDep& dep : entries_) {
+      if (dep.is_override) {
+        continue;
+      }
       auto spec = spec_for(dep.name);
       if (!spec) {
         return std::unexpected(spec.error());
@@ -1230,8 +1242,16 @@ Result<Graph> Engine::run() {
       }
     }
     for (const ManifestDep& dep : entries_) { // name order
+      if (dep.is_override) {
+        continue;
+      }
       if (auto ensured = ensure(dep.name); !ensured) {
         return std::unexpected(ensured.error());
+      }
+    }
+    for (const ManifestDep& dep : entries_) {
+      if (dep.is_override && !built_.contains(dep.name)) {
+        warning(unused_override(dep.name));
       }
     }
     std::set<std::string> graph;
@@ -1259,6 +1279,9 @@ Result<Graph> Engine::run() {
   }
   std::vector<std::string> all;
   for (const ManifestDep& dep : entries_) {
+    if (dep.is_override) {
+      continue;
+    }
     all.push_back(dep.name);
     (dep.dev ? graph.dev_roots : graph.roots).push_back(dep.name);
   }
@@ -1325,7 +1348,14 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   if (!index) {
     return std::unexpected(index.error());
   }
-  if (entries.empty()) {
+  if (std::all_of(entries.begin(), entries.end(),
+                  [](const ManifestDep& dep) { return dep.is_override; })) {
+    for (const ManifestDep& dep : entries) {
+      if (auto spec = deps::combine(dep.name, &dep, index->find(dep.name)); !spec) {
+        return std::unexpected(spec.error());
+      }
+      warning(unused_override(dep.name));
+    }
     return Graph{};
   }
   Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp);

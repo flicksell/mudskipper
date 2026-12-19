@@ -454,3 +454,107 @@ TEST_CASE("combine: `submodules` needs a git source, the manifest's or the index
   REQUIRE_FALSE(spec);
   CHECK(spec.error().exit_code == mud::exit_usage);
 }
+
+// ---------------------------------------------------------------------------- overrides
+
+namespace {
+
+mud::deps::ManifestDep overriding(mud::deps::ManifestDep dep) {
+  dep.is_override = true;
+  return dep;
+}
+
+} // namespace
+
+TEST_CASE("overrides: the manifest's entry of a name is found in any of its three tables") {
+  const std::vector<mud::deps::ManifestDep> manifest{
+      from_index("catch2", "*", true), from_index("fmt"),
+      overriding(with_source("zlib", git("https://e/my-zlib", "rev", commit_a)))};
+  CHECK(mud::deps::manifest_entry(manifest, "catch2") == &manifest[0]);
+  CHECK(mud::deps::manifest_entry(manifest, "fmt") == &manifest[1]);
+  CHECK(mud::deps::manifest_entry(manifest, "zlib") == &manifest[2]);
+  CHECK(mud::deps::manifest_entry(manifest, "libpng") == nullptr);
+}
+
+TEST_CASE("overrides: an override is laid over the index entry as a dependency's entry is") {
+  mud::IndexEntry curl = index_entry("curl", "8.20", {"CURL"});
+  curl.settings.options = {{"CURL_USE_LIBSSH2", "ON"}, {"BUILD_CURL_EXE", "OFF"}};
+  mud::deps::ManifestDep settings_only = overriding(from_index("curl"));
+  settings_only.settings.options = {{"CURL_USE_LIBSSH2", "OFF"}};
+  mud::deps::ManifestDep as_dependency = settings_only;
+  as_dependency.is_override = false;
+  const auto spec = spec_of(&settings_only, &curl, "curl");
+  CHECK(spec.from_index);
+  CHECK(spec.source == curl.source);
+  CHECK(spec.settings.options.at("CURL_USE_LIBSSH2") == "OFF");
+  CHECK(spec.settings.options.at("BUILD_CURL_EXE") == "OFF");
+  CHECK(spec.settings.find == std::vector<std::string>{"CURL"});
+  const auto same = spec_of(&as_dependency, &curl, "curl");
+  CHECK(spec.source == same.source);
+  CHECK(spec.settings == same.settings);
+
+  // A fork replaces the index's source and keeps its settings; the pin follows the fork.
+  const mud::IndexEntry zlib = index_entry("zlib", "1.3.2", {"ZLIB"});
+  const mud::deps::ManifestDep fork =
+      overriding(with_source("zlib", git("https://e/my-zlib", "branch", "fix")));
+  const auto forked = spec_of(&fork, &zlib, "zlib");
+  CHECK_FALSE(forked.from_index);
+  CHECK(forked.source.url == "https://e/my-zlib");
+  CHECK(forked.settings.find == std::vector<std::string>{"ZLIB"});
+  const mud::LockedPackage from_index_pin = locked("zlib", "1.3.2", zlib.source);
+  const PinPlan plan = mud::deps::plan_pin(forked, &from_index_pin);
+  CHECK(plan.action == PinPlan::Action::resolve);
+  CHECK(plan.package.version.empty());
+
+  // A version asks for at least that version of the index's package.
+  const mud::deps::ManifestDep newer = overriding(from_index("zlib", "1.4"));
+  const auto too_new = mud::deps::combine("zlib", &newer, &zlib);
+  REQUIRE_FALSE(too_new);
+  CHECK(too_new.error().message == "`zlib` asks for version 1.4 or higher, but the index has 1.3.2");
+}
+
+TEST_CASE("overrides: `add` of an overridden name says to move the entry") {
+  const std::vector<mud::deps::ManifestDep> manifest{overriding(from_index("zlib"))};
+  const auto added = mud::deps::plan_add(add_request("zlib"), manifest,
+                                         index_of({index_entry("zlib", "1.3.2")}), std::nullopt);
+  REQUIRE_FALSE(added);
+  CHECK(added.error().message == "`zlib` is in [overrides]");
+  CHECK(added.error().help == "move its entry from [overrides] to [dependencies] in mud.toml");
+  CHECK(added.error().exit_code == mud::exit_usage);
+}
+
+TEST_CASE("overrides: an override is not a dependency to `remove`") {
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt"),
+                                                     overriding(from_index("zlib"))};
+  const auto removed = mud::deps::plan_remove({"fmt", "zlib"}, manifest);
+  REQUIRE_FALSE(removed);
+  CHECK(removed.error().message == "`zlib` is not a dependency");
+  CHECK(removed.error().help == "it is in [overrides]; delete its entry there in mud.toml");
+}
+
+TEST_CASE("overrides: `update` treats an overridden package as one the graph needs") {
+  const std::vector<mud::deps::ManifestDep> manifest{
+      from_index("fmt"), overriding(with_source("zlib", git("https://e/my-zlib", "branch", "fix")))};
+  mud::Lockfile lockfile;
+  mud::deps::put_locked(lockfile, locked("fmt", "12.0", archive("u", hash_a)));
+  mud::deps::put_locked(lockfile,
+                        locked("zlib", "", git("https://e/my-zlib", "branch", "fix", commit_a)));
+
+  // Without names: the dependencies are pinned again; the overridden entry is dropped, and the
+  // next build pins it again through the override.
+  auto plan = mud::deps::plan_update({}, manifest, lockfile);
+  REQUIRE(plan);
+  CHECK(plan->repin == std::vector<std::string>{"fmt"});
+  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+
+  plan = mud::deps::plan_update({"zlib"}, manifest, lockfile);
+  REQUIRE(plan);
+  CHECK(plan->repin.empty());
+  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+
+  // An override the lockfile does not have is unknown to `update`, as any indirect package is.
+  mud::deps::erase_locked(lockfile, "zlib");
+  const auto unknown = mud::deps::plan_update({"zlib"}, manifest, lockfile);
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message == "`zlib` is neither a dependency nor in mud.lock");
+}

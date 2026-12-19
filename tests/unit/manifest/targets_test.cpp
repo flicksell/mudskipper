@@ -313,9 +313,6 @@ TEST_CASE("manifest: reserved keys and tables are rejected as not supported yet"
         "mud.toml:4: [profile] is not supported yet");
   CHECK(message(package + "[profile.dev]\n\n[profile.release]\n") ==
         "mud.toml:4: [profile] is not supported yet");
-  CHECK(message(package + "[overrides]\nfmt = { path = \"../fmt\" }\n") ==
-        "mud.toml:4: [overrides] is not supported yet");
-  CHECK(message(package + "[overrides]\n") == "mud.toml:4: [overrides] is not supported yet");
 }
 
 TEST_CASE("manifest: [cmake] root and conventions (wrapped.md)") {

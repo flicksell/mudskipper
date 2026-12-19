@@ -3,5 +3,5 @@ name = "bad_reserved"
 version = "0.1.0"
 cpp = 20
 
-[overrides]
-fmt = "1"
+[profile.release]
+opt-level = 3

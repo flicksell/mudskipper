@@ -84,12 +84,8 @@ class ManifestTest(MudTestCase):
         self.assertErrorFormat(res)
         self.assertIn("not supported yet", res.err.lower(), msg=repr(res))
 
-    def test_reserved_overrides_and_profile_tables_exit_2(self):
+    def test_reserved_profile_table_exits_2(self):
         cases = {
-            "overrides": (
-                '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
-                "[overrides]\nx = 1\n"
-            ),
             "profile": (
                 '[package]\nname = "demo"\nversion = "0.1.0"\n\n'
                 "[profile.release]\nx = 1\n"

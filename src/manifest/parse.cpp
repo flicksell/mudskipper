@@ -981,7 +981,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   return dep;
 }
 
-// [dependencies] or [dev-dependencies], sorted by name.
+// [dependencies], [dev-dependencies] or [overrides], sorted by name.
 std::vector<Dependency> read_dependencies(const Section& top, std::string_view key) {
   std::vector<Dependency> deps;
   const auto section = top.child(key);
@@ -997,8 +997,9 @@ std::vector<Dependency> read_dependencies(const Section& top, std::string_view k
 Manifest read_manifest(Context& ctx, const toml::table& root) {
   const Section top{ctx, root, "", ""};
   top.check_keys(
-      {"package", "build", "lib", "bin", "test", "dependencies", "dev-dependencies", "cmake"},
-      {"profile", "overrides"});
+      {"package", "build", "lib", "bin", "test", "dependencies", "dev-dependencies", "overrides",
+       "cmake"},
+      {"profile"});
 
   Manifest manifest;
   if (!top.has("package")) ctx.fail(Region{}, "missing required table [package]");
@@ -1017,6 +1018,18 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
           dev->at(dep.name),
           "dependency " + ticked(dep.name) + " is in both [dependencies] and [dev-dependencies]",
           "keep it in [dependencies] only: tests link those too");
+    }
+  }
+  manifest.overrides = read_dependencies(top, "overrides");
+  if (const auto overrides = top.child("overrides")) {
+    for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+      for (const Dependency& dep : *deps) {
+        if (!overrides->has(dep.name)) continue;
+        ctx.fail(overrides->at(dep.name),
+                 ticked(dep.name) + " is in both [overrides] and [" +
+                     (deps == &manifest.dependencies ? "dependencies" : "dev-dependencies") + "]",
+                 "put its settings on the dependency itself and remove it from [overrides]");
+      }
     }
   }
 
@@ -1056,6 +1069,7 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
     };
     check_claims("dependencies", manifest.dependencies);
     check_claims("dev-dependencies", manifest.dev_dependencies);
+    check_claims("overrides", manifest.overrides);
   }
 
   if (const auto cmake = top.child("cmake")) {

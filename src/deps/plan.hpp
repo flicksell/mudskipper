@@ -22,10 +22,14 @@ namespace mud::deps {
 
 // ---------------------------------------------------------------------------- manifest and index
 
-// One entry of [dependencies] or [dev-dependencies], independent of how manifest spells it.
+// One entry of [dependencies], [dev-dependencies] or [overrides], independent of how manifest
+// spells it.
 struct ManifestDep {
   std::string name;
   bool dev = false;
+  // An entry of [overrides]: it settles the package wherever the graph needs it, as a
+  // dependency's entry does, but makes it neither a dependency nor a root (manifest.md).
+  bool is_override = false;
   // The manifest's own source, as asked for: git without a commit, url with its hash (which
   // `mud add --url` without --sha256 leaves empty until the archive is hashed). Unset: the index.
   std::optional<Pin> source;
@@ -43,6 +47,11 @@ struct PackageSpec {
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
   Settings settings;
 };
+
+// The entry the manifest gives for package `name`: its [dependencies], [dev-dependencies] or
+// [overrides] entry, or null. Wherever the graph needs `name`, this entry is laid over the index
+// entry, and it wins over anything else that would say where the package comes from.
+const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::string_view name);
 
 // Errors carry exit_usage: a name with no source that the index lacks, a version higher than
 // the index has, a `module-only` name that is neither the package's name nor in `find` once the

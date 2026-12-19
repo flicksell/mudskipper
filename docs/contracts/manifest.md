@@ -52,6 +52,7 @@ main = "tests/parse.cpp"
 
 [dependencies]                  # optional. See "Dependencies"
 [dev-dependencies]              # optional. The same form. Linked into tests only
+[overrides]                     # optional. The same form. Settles packages of the graph. See "Overrides"
 
 [cmake]
 options = { MYAPP_GPU = true }  # CMake cache variables for the project's own configure
@@ -60,7 +61,7 @@ root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMak
 conventions = false             # wrapped mode only: apply the layout conventions
 ```
 
-`[profile.*]` and `[overrides]` are *reserved*.
+`[profile.*]` is *reserved*.
 
 ### Dependencies
 
@@ -113,6 +114,24 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 - A dependency whose URL belongs to an index package of another name is an error (exit 2) found when the project is built ([index.md](index.md), "Name map").
 
 What these do during a build is specified in [interception.md](interception.md). Most dependencies need none of them.
+
+### Overrides
+
+`[overrides]` steers a package that the project does not depend on itself but that its graph contains: one a dependency pulls in, whether the package's index entry, the discovery loop ([interception.md](interception.md)) or a `commands` recipe's `deps` put it there. It plays the part of Cargo's `[patch]`, Go's `replace` and npm's `overrides`; there is no patch-file mechanism.
+
+```toml
+[overrides]
+openssl = "3.5.4"                                             # as a [dependencies] string
+zlib    = { git = "https://github.com/me/zlib", rev = "..." } # a fork
+curl    = { options = { CURL_USE_LIBSSH2 = false } }          # settings only
+```
+
+- **One form.** An entry is `name = <spec>` with exactly the form, keys, meaning and errors of a `[dependencies]` entry; the messages name the `overrides` table instead. Whatever a dependency entry can say, an override can say, and nothing more. When `path` stops being *reserved* for dependencies it is valid here too (a local checkout); until then it is rejected the same way.
+- **What it does.** Wherever the graph needs the package of that name, however it got there, the override is the package's manifest entry: it is laid over the index entry, or replaces its source, exactly as a `[dependencies]` entry of that name would be. The package is pinned in `mud.lock` and built into the store like any other; its build key, and through the dependency keys the key of everything built against it, follow from the result ([store.md](store.md)), so changing or removing an override builds new entries and leaves the old ones in place. Its CMake package names (own name and `find`) are claimed as a dependency's are, and two entries of any of the three tables that claim the same name is an error.
+- **It adds nothing.** An overridden package is not a dependency: it is not linked into the project's targets other than as part of what a dependency was built against ([What links what](#what-links-what)), it does not offer itself to optional lookups (a root does), and it is neither pinned, fetched nor built unless something in the graph needs it. An override that nothing in the graph uses is a warning that names it, at every build: ``warning: `<name>` is in [overrides], but nothing in the dependency graph uses it``. The rules of an entry are still checked (a name with no source that the index lacks is an error).
+- **Not with a dependency.** A name in `[overrides]` and in `[dependencies]` or `[dev-dependencies]` is an error (exit 2): ``mud.toml:<line>: `<name>` is in both [overrides] and [dependencies]``, whose help says to put the settings on the dependency itself.
+- **Root only, permanently.** Only the project's own `[overrides]` counts. `mud` reads no other `mud.toml` today; when it reads a dependency's own manifest (a library that is a `mud` project, M4), an `[overrides]` table there is ignored without a message. This does not change in a later version: a library cannot steer the graph of the project that uses it.
+- `mud add` never writes `[overrides]`; `mud add` of an overridden name is an error whose help says to move the entry. `mud remove` and `mud update` treat an overridden package as one the graph needs, not as a dependency ([cli.md](cli.md), [lockfile.md](lockfile.md)).
 
 ## Layout conventions
 

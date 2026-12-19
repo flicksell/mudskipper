@@ -3,7 +3,7 @@
 This guide documents what `mud` does today.
 
 - **Existing CMake projects:** `mud build`, `mud run`, `mud test`, and `mud clean` drive an existing `CMakeLists.txt` unchanged, with or without a `mud.toml`. See [Existing CMake projects](#existing-cmake-projects).
-- **Dependencies work for CMake libraries.** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `mud.lock`, and shared builds under `~/.mud/` are implemented. See [Dependencies](#dependencies) and [Current limits](#current-limits).
+- **Dependencies work for CMake libraries.** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, `mud.lock`, and shared builds under `~/.mud/` are implemented. See [Dependencies](#dependencies) and [Current limits](#current-limits).
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change (see [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)). Windows is in progress.
 
 ## Contents
@@ -595,6 +595,29 @@ box2d = { version = "3.2.0", options = { BOX2D_SAMPLES = true }, vendor = { imgu
 
 `mud` sets a small set of defaults on every dependency configure (`BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`). You can override any of those in `options`. Variables controlled by `mud` itself (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, and `FETCHCONTENT_SOURCE_DIR_*`) are rejected in `options`.
 
+### Overriding a library your dependencies use
+
+Your dependencies pull in libraries of their own: curl pulls in OpenSSL and zlib, drogon pulls in trantor and jsoncpp. To change one of those (use your fork, another version, other options) without depending on it yourself, give it an entry in `[overrides]`:
+
+```toml
+[dependencies]
+cpr = "1"    # pulls in curl, which pulls in OpenSSL and zlib
+
+[overrides]
+openssl = "3.5.4"                                             # as a [dependencies] string
+zlib    = { git = "https://github.com/me/zlib", rev = "..." } # a fork
+curl    = { options = { CURL_USE_LIBSSH2 = false } }          # settings only
+```
+
+- An entry is written exactly as a `[dependencies]` entry, with the same keys and the same errors.
+- It applies to the package of that name wherever it turns up in the graph, however it got there, just as a `[dependencies]` entry of that name would. Everything built against it is rebuilt to match, and `mud.lock` records what it resolved to.
+- It does not make the package a dependency: the package is not linked into your targets other than through the libraries that use it, and it is not fetched or built unless something needs it. An override that nothing uses prints a warning naming it.
+- A library listed in both `[overrides]` and `[dependencies]` (or `[dev-dependencies]`) is an error: put the settings on the dependency itself.
+- Only your project's own `[overrides]` counts; a library's own `mud.toml` never steers your graph.
+- `mud add` does not write `[overrides]`, and `mud remove` does not remove from it: edit `mud.toml`. `mud update <name>` works for an overridden package as for any package your dependencies pull in: it drops the `mud.lock` entry, and the next build pins it again through the override.
+
+Delete the entry to go back to the index's package.
+
 ### The built-in index
 
 "From the index" means a library has a TOML entry in `registry/` compiled directly into the `mud` binary. Each entry holds one pinned version and commit (or archive hash), alternate CMake `find_package` names and repository URLs (so transitive lookups from other libraries resolve automatically), and any default build settings the library needs.
@@ -775,10 +798,14 @@ Each entry is `<name> = "<version>"` (from the built-in index: `"*"` or one to f
 | `url` | string | Archive URL (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). Requires `sha256` (64-character hexadecimal hash). |
 | `options`, `targets`, `cpp`, `subdir`, `find`, `module-only`, `aliases`, `find-variables`, `vendor` | various | Per-dependency settings. See [Per-dependency settings](#per-dependency-settings). |
 
+### `[overrides]` (optional)
+
+Entries of the same form as `[dependencies]` for libraries your dependencies pull in. Each settles the package of that name wherever the graph needs it, without linking it into your targets. A name cannot appear in `[overrides]` and in either dependency table. See [Overriding a library your dependencies use](#overriding-a-library-your-dependencies-use).
+
 ### Reserved keys (not yet supported)
 
-- `path`, `features`, and `default-features` inside a dependency table are reserved and rejected with `"is not supported yet"`.
-- `[profile.*]` and `[overrides]` are reserved for later milestones and rejected with `"is not supported yet"`.
+- `path`, `features`, and `default-features` inside a dependency or override table are reserved and rejected with `"is not supported yet"`.
+- `[profile.*]` is reserved for a later milestone and rejected with `"is not supported yet"`.
 
 ---
 

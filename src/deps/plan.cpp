@@ -34,10 +34,11 @@ bool is_hex(std::string_view text, std::size_t length) {
 
 std::string table_of(bool dev) { return dev ? "dev-dependencies" : "dependencies"; }
 
+// The [dependencies] or [dev-dependencies] entry of `name`, or null: an [overrides] entry is not
+// a dependency.
 const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::string_view name) {
-  const auto it = std::find_if(manifest.begin(), manifest.end(),
-                               [&](const ManifestDep& dep) { return dep.name == name; });
-  return it == manifest.end() ? nullptr : &*it;
+  const ManifestDep* entry = manifest_entry(manifest, name);
+  return entry != nullptr && !entry->is_override ? entry : nullptr;
 }
 
 const IndexEntry* find_entry(const Index& index, std::string_view name) {
@@ -132,6 +133,12 @@ Result<void> check_submodules(std::string_view name, const PackageSpec& spec) {
 }
 
 } // namespace
+
+const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::string_view name) {
+  const auto it = std::find_if(entries.begin(), entries.end(),
+                               [&](const ManifestDep& dep) { return dep.name == name; });
+  return it == entries.end() ? nullptr : &*it;
+}
 
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index) {
@@ -321,7 +328,13 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
   if (!request.sha256.empty() && !is_hex(request.sha256, 64)) {
     return fail("`--sha256` must be 64 hexadecimal characters", {}, exit_usage);
   }
-  if (const ManifestDep* existing = find_dep(manifest, name)) {
+  if (const ManifestDep* existing = manifest_entry(manifest, name)) {
+    if (existing->is_override) {
+      return fail(ticked(name) + " is in [overrides]",
+                  "move its entry from [overrides] to [" + table_of(request.dev) +
+                      "] in mud.toml",
+                  exit_usage);
+    }
     return fail(ticked(name) + " is already in [" + table_of(existing->dev) + "]",
                 "edit its entry in mud.toml", exit_usage);
   }
@@ -365,7 +378,11 @@ Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,
   for (const std::string& name : names) {
     const ManifestDep* dep = find_dep(manifest, name);
     if (dep == nullptr) {
-      return fail(ticked(name) + " is not a dependency", {}, exit_usage);
+      return fail(ticked(name) + " is not a dependency",
+                  manifest_entry(manifest, name) != nullptr
+                      ? "it is in [overrides]; delete its entry there in mud.toml"
+                      : std::string(),
+                  exit_usage);
     }
     if (seen.insert(name).second) {
       removed.push_back(Removed{name, table_of(dep->dev)});
@@ -381,7 +398,9 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
   std::set<std::string> drop;
   if (names.empty()) {
     for (const ManifestDep& dep : manifest) {
-      repin.insert(dep.name);
+      if (!dep.is_override) {
+        repin.insert(dep.name);
+      }
     }
     for (const LockedPackage& package : lockfile.packages) {
       if (find_dep(manifest, package.name) == nullptr) {

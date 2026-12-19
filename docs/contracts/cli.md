@@ -113,6 +113,7 @@ Usage errors (exit 2), with nothing changed:
 
 - no dependency name is given;
 - the name is already in either table. The help says to edit `mud.toml`;
+- the name is in `[overrides]`. The help says to move its entry to the table it was added to;
 - the name is not a valid dependency name;
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise the `--git` form;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
@@ -122,13 +123,13 @@ Usage errors (exit 2), with nothing changed:
 
 - Removes each named dependency from whichever table holds it, and its entry from `mud.lock`. Duplicate names are ignored.
 - Removes exactly the lines that define the entry: its `name = ...` line, or its `[dependencies.<name>]` table up to the next table header. Every other byte of `mud.toml` is left as it was. Any other form is an error whose help says to edit the file by hand.
-- No name given, or a name that is not a dependency, is a usage error (exit 2); nothing is changed, even when other names given were valid.
+- No name given, or a name that is not a dependency, is a usage error (exit 2); nothing is changed, even when other names given were valid. A name in `[overrides]` is not a dependency; the help says to delete its entry there by hand.
 - Prints `Removing <name> from dependencies` (or `from dev-dependencies`) for each.
 - Deletes nothing from the store, and leaves the lockfile entries of packages that only the removed one needed. `mud update` clears those.
 
 ### `mud update`
 
-- Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2).
+- Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2). A package named in `[overrides]` is updated as any package only the graph needs: its entry is dropped and the next build pins it again.
 - What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md).
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
