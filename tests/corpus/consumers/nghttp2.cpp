@@ -1,3 +1,8 @@
+// nghttp2.h uses ssize_t, which MSVC does not define: its users define it.
+#ifdef _MSC_VER
+#include <BaseTsd.h>
+typedef SSIZE_T ssize_t;
+#endif
 #include <nghttp2/nghttp2.h>
 
 int main() {
