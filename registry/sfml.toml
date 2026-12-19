@@ -21,6 +21,8 @@ SFML_BUILD_GRAPHICS = false
 # 4.x where SFML pins 3.6.
 SFML_BUILD_NETWORK = false
 SFML_CONFIGURE_EXTRAS = false
+# The .pc files (installed on Linux) name -lsfml-audio where the static library is sfml-audio-s.
+SFML_INSTALL_PKGCONFIG_FILES = false
 SFML_USE_SYSTEM_DEPS = true
 
 [vendor.sheenbidi]

@@ -11,6 +11,8 @@ find = ["minizip-ng"]
 MZ_BUILD_FUZZ_TESTS = false
 MZ_BUILD_TESTS = false
 MZ_BUILD_UNIT_TESTS = false
+# The compatibility layer compiles a zip.h shim that picks up the system zlib.h on Linux.
+MZ_COMPAT = false
 MZ_FETCH_LIBS = false
 MZ_FORCE_FETCH_LIBS = false
 MZ_LIBBSD = false

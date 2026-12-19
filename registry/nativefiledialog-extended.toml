@@ -5,6 +5,8 @@ git = "https://github.com/btzy/nativefiledialog-extended"
 tag = "v1.4.1"
 rev = "65b2f070a0fcfee0d453a64e770a217ab0b6ff4f"
 
+# The Wayland backend (on by default on Linux) generates code from this submodule.
+submodules = ["3ps/wayland-protocols"]
 find = ["nfd"]
 
 [options]

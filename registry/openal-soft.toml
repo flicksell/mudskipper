@@ -11,6 +11,8 @@ find = ["OpenAL"]
 ALSOFT_EXAMPLES = false
 ALSOFT_INSTALL_EXAMPLES = false
 ALSOFT_INSTALL_UTILS = false
+# OSS is probed through a header path outside the build's roots on Linux; the other backends remain.
+ALSOFT_BACKEND_OSS = false
 ALSOFT_TESTS = false
 ALSOFT_UTILS = false
 HAVE_WFUNCTION_EFFECTS = false

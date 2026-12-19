@@ -821,7 +821,7 @@ return context.run();
 [consumers.drogon]
 target = "Drogon::Drogon"
 includes = ["<drogon/drogon.h>"]
-use = "return drogon::getVersion() != nullptr ? 0 : 1;"
+use = "return std::string(drogon::getVersion()).empty() ? 1 : 0;"
 
 [consumers.enet]
 target = "enet::enet"
