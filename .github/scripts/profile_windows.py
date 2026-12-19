@@ -29,6 +29,26 @@ def timed(label, cmd, env=None, cwd=None, stream=False, repeat=1):
     print(f"{label}: exit {code}, " + ", ".join(f"{t:.2f}s" for t in times), flush=True)
 
 
+def mud_session(scratch, where):
+    print(f"--- mud on {where}: {scratch}", flush=True)
+    home = scratch / "home"
+    env = dict(os.environ, MUD_HOME=str(home), NO_COLOR="1",
+               MUD_CMAKE=shutil.which("cmake"), MUD_NINJA=shutil.which("ninja"))
+    timed("mud new", [MUD, "new", "hello"], env=env, cwd=scratch)
+    project = scratch / "hello"
+    timed("mud -v build, cold home", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
+    timed("mud build, nothing changed x3", [MUD, "build"], env=env, cwd=project, repeat=3)
+    timed("mud -v build, nothing changed", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
+    (project / "src" / "main.cpp").write_text((project / "src" / "main.cpp").read_text() + "\n// x\n")
+    timed("mud -v build, one file changed", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
+    timed("mud new second", [MUD, "new", "second"], env=env, cwd=scratch)
+    timed("mud -v build, warm home, new project", [MUD, "-v", "build"], env=env,
+          cwd=scratch / "second", stream=True)
+    timed("mud run", [MUD, "run"], env=env, cwd=scratch / "second")
+    timed("mud clean", [MUD, "clean"], env=env, cwd=scratch / "second")
+
+
+
 def main():
     print("cpu", os.cpu_count(), "TEMP", tempfile.gettempdir(), "cwd", os.getcwd())
     for drive in "CD":
@@ -48,9 +68,12 @@ def main():
         copied = time.monotonic() - started
         timed(f"fresh copy {i} of mud_unit (copy {copied:.2f}s) --version", [str(copy), "--version"])
         timed(f"same copy {i} again", [str(copy), "--version"])
-    link = scratch / "link.exe"
-    os.link(UNIT, link)
-    timed("hard link to mud_unit --version", [str(link), "--version"])
+    link = Path(UNIT).parent / "profile-link.exe"
+    try:
+        os.link(UNIT, link)
+        timed("hard link to mud_unit --version", [str(link), "--version"])
+    finally:
+        link.unlink(missing_ok=True)
 
     vswhere = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe")
     timed("vswhere x3", [vswhere, "-latest", "-products", "*", "-requires",
@@ -64,22 +87,11 @@ def main():
     probe.write_text("int x = _MSC_VER;\n")
     timed("cl /EP x3", ["cl", "/nologo", "/EP", "/TP", str(probe)], repeat=3)
 
-    home = scratch / "home"
-    env = dict(os.environ, MUD_HOME=str(home), NO_COLOR="1",
-               MUD_CMAKE=shutil.which("cmake"), MUD_NINJA=shutil.which("ninja"))
-    timed("mud new", [MUD, "new", "hello"], env=env, cwd=scratch)
-    project = scratch / "hello"
-    timed("mud -v build, cold home", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
-    timed("mud build, nothing changed x3", [MUD, "build"], env=env, cwd=project, repeat=3)
-    timed("mud -v build, nothing changed", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
-    (project / "src" / "main.cpp").write_text((project / "src" / "main.cpp").read_text() + "\n// x\n")
-    timed("mud -v build, one file changed", [MUD, "-v", "build"], env=env, cwd=project, stream=True)
-    timed("mud new second", [MUD, "new", "second"], env=env, cwd=scratch)
-    timed("mud -v build, warm home, new project", [MUD, "-v", "build"], env=env,
-          cwd=scratch / "second", stream=True)
-    timed("mud run", [MUD, "run"], env=env, cwd=scratch / "second")
-    timed("mud clean", [MUD, "clean"], env=env, cwd=scratch / "second")
-
+    mud_session(scratch, "C: temp")
+    if os.environ.get("RUNNER_TEMP"):
+        other = Path(tempfile.mkdtemp(prefix="mudprof-", dir=os.environ["RUNNER_TEMP"]))
+        mud_session(other, "D: runner temp")
+        shutil.rmtree(other, ignore_errors=True)
     plain = scratch / "plain"
     plain.mkdir()
     (plain / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\nproject(p CXX)\n"

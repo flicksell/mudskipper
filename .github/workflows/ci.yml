@@ -94,6 +94,7 @@ jobs:
       # PROFILE (temporary): where the time of the Windows job goes.
       - name: Profile (Windows)
         if: runner.os == 'Windows'
+        continue-on-error: true
         shell: pwsh
         run: |
           Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AMRunningMode, OnAccessProtectionEnabled | Format-List
@@ -101,14 +102,17 @@ jobs:
           python .github/scripts/profile_windows.py build/mud.exe build/mud_unit.exe
 
       - name: Unit tests
+        if: (success() || failure()) && steps.build.outcome == 'success'
         shell: bash
         working-directory: build
         run: |
           started=$SECONDS
-          ./mud_unit -d=true > unit.log 2>&1 || { cat unit.log; exit 1; }
-          tail -4 unit.log
+          code=0
+          ./mud_unit -d=true > unit.log 2>&1 || code=$?
+          if [ "$code" != 0 ]; then grep -vE '^[0-9.]+ s: ' unit.log; else tail -4 unit.log; fi
           echo "unit tests took $((SECONDS - started)) s; slowest:"
-          grep -E '^[0-9.]+ s: ' unit.log | sort -rn | head -60
+          { grep -E '^[0-9.]+ s: ' unit.log || true; } | sort -rn | sed -n '1,60p'
+          exit $code
 
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
