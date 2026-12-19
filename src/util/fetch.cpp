@@ -1,6 +1,7 @@
 #include "util/fetch.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <random>
 #include <string_view>
 #include <system_error>
@@ -33,40 +34,39 @@ std::string first_line(std::string_view text, int exit_code) {
   return "exit code " + std::to_string(exit_code);
 }
 
-// True for an archive entry name that would be written outside the folder being unpacked into.
-// Read byte by byte, never as a std::filesystem::path: on Windows that conversion throws for a
-// name that is not valid UTF-8, and Windows' tar lists names in the system's code page.
-bool escapes(std::string_view entry_name) {
-#ifdef _WIN32
-  const auto is_separator = [](char c) { return c == '/' || c == '\\'; };
-  if (entry_name.size() >= 2 && entry_name[1] == ':') {
-    return true; // a drive, as in C:/x or C:x
+// Whether `part`, its trailing dots and spaces dropped, is one of the names Windows gives
+// devices in every folder: CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9 (also with the
+// digits 1 to 3 written as superscripts), CONIN$ and CONOUT$, alone or before an extension.
+bool is_windows_device(std::string_view part) {
+  std::string base(part.substr(0, part.find('.')));
+  base.erase(base.find_last_not_of(' ') + 1);
+  for (char& c : base) {
+    c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
   }
-#else
-  const auto is_separator = [](char c) { return c == '/'; };
-#endif
-  if (entry_name.find('\0') != std::string_view::npos ||
-      (!entry_name.empty() && is_separator(entry_name.front()))) {
+  if (base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CONIN$" ||
+      base == "CONOUT$") {
     return true;
   }
-  while (!entry_name.empty()) {
-    const auto end = std::find_if(entry_name.begin(), entry_name.end(), is_separator);
-    const auto length = static_cast<std::size_t>(end - entry_name.begin());
-    if (entry_name.substr(0, length) == "..") {
-      return true;
-    }
-    entry_name.remove_prefix(std::min(length + 1, entry_name.size()));
+  if (!base.starts_with("COM") && !base.starts_with("LPT")) {
+    return false;
   }
-  return false;
+  const std::string_view digit = std::string_view(base).substr(3);
+  return (digit.size() == 1 && digit[0] >= '0' && digit[0] <= '9') || digit == "\xC2\xB9" ||
+         digit == "\xC2\xB2" || digit == "\xC2\xB3";
 }
 
 Error unpack_error(const std::filesystem::path& archive, const std::string& reason) {
   return Error{"cannot unpack " + archive.string() + ": " + reason, {}, exit_failure};
 }
 
-Error escape_error(const std::filesystem::path& archive, std::string_view entry_name) {
-  return unpack_error(archive, "entry " + std::string(entry_name) +
-                                   " would be written outside the destination");
+// Why `entry_name` is refused, as an error, or nullopt.
+std::optional<Error> entry_error(const std::filesystem::path& archive,
+                                 std::string_view entry_name) {
+  const std::string problem = archive_entry_problem(entry_name);
+  if (problem.empty()) {
+    return std::nullopt;
+  }
+  return unpack_error(archive, "entry " + std::string(entry_name) + " " + problem);
 }
 
 // On Windows the system's own tar, in System32 since Windows 10: a GNU tar from Git or MSYS
@@ -114,8 +114,8 @@ Result<void> extract_tar(const std::filesystem::path& archive,
       name.remove_suffix(1);
     }
 #endif
-    if (escapes(name)) {
-      return std::unexpected(escape_error(archive, name));
+    if (auto refused = entry_error(archive, name)) {
+      return std::unexpected(std::move(*refused));
     }
   }
 
@@ -162,8 +162,8 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     }
     mz_zip_reader_get_filename(&zip, index, name.data(), static_cast<mz_uint>(name.size()));
     name.pop_back(); // the terminating zero
-    if (escapes(name)) {
-      return std::unexpected(escape_error(archive, name));
+    if (auto refused = entry_error(archive, name)) {
+      return std::unexpected(std::move(*refused));
     }
 
     // Both store Unix mode bits in the upper half of the external attributes.
@@ -315,6 +315,39 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
 }
 
 } // namespace
+
+std::string archive_entry_problem(std::string_view entry_name) {
+  // Read byte by byte, never as a std::filesystem::path: on Windows that conversion throws for a
+  // name that is not valid UTF-8, and Windows' tar lists names in the system's code page.
+  const auto is_separator = [](char c) { return c == '/' || c == '\\'; };
+  if (entry_name.find('\0') != std::string_view::npos) {
+    return "has a zero byte in its name";
+  }
+  if (!entry_name.empty() && is_separator(entry_name.front())) {
+    return "would be written outside the destination: its path is absolute";
+  }
+  while (!entry_name.empty()) {
+    const auto end = std::find_if(entry_name.begin(), entry_name.end(), is_separator);
+    const std::string_view part =
+        entry_name.substr(0, static_cast<std::size_t>(end - entry_name.begin()));
+    entry_name.remove_prefix(std::min(part.size() + 1, entry_name.size()));
+    if (part.find(':') != std::string_view::npos) {
+      return "has `:` in its path, which Windows reads as a drive or a data stream";
+    }
+    // Windows drops the dots and spaces that end a part: `.. ` and `...` are read as `..` or
+    // as nothing.
+    const std::string_view trimmed = part.substr(0, part.find_last_not_of(". ") + 1);
+    if (trimmed.empty() && !part.empty() && part != ".") {
+      return part == ".." ? "would be written outside the destination"
+                          : "has a part of dots and spaces only, which Windows reads as `..` "
+                            "or `.`";
+    }
+    if (is_windows_device(trimmed)) {
+      return "is named after a Windows device (" + std::string(trimmed) + ")";
+    }
+  }
+  return {};
+}
 
 Result<void> download(const std::string& url, const std::filesystem::path& dest) {
   std::error_code error;

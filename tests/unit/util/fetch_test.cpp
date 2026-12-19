@@ -188,13 +188,14 @@ TEST_CASE("extract rejects tar entries that would escape the destination") {
   REQUIRE_FALSE(rejected.has_value());
   CHECK_FALSE(fs::exists(absolute));
 
-#ifdef _WIN32
-  for (const char* name : {"..\\escaped.txt", "inside\\..\\..\\escaped.txt", "C:escaped.txt"}) {
+  // Names Windows reads as `..` or as a drive are refused on every platform.
+  for (const char* name : {"..\\escaped.txt", "inside\\..\\..\\escaped.txt", "C:escaped.txt",
+                           ".. /escaped.txt", ".../escaped.txt"}) {
     CAPTURE(name);
     test::put(temp.path / "windows.tar", make_tar(name, "bad"));
     CHECK_FALSE(mud::extract(temp.path / "windows.tar", out).has_value());
+    CHECK_FALSE(fs::exists(out));
   }
-#endif
 
   // The same writer with a harmless name unpacks, so the rejections above are about the names.
   test::put(temp.path / "fine.tar", make_tar("inside/fine.txt", "good"));
@@ -396,7 +397,9 @@ TEST_CASE("extract rejects zip entries that would escape the destination") {
   const fs::path absolute = temp.path / "absolute.txt"; // still inside this test's own folder
 
   const std::vector<std::string> bad_names = {"../escaped.txt", "inside/../../escaped.txt", "..",
-                                              absolute.string()};
+                                              absolute.string(), ".. /escaped.txt",
+                                              "inside/.. ./.. /escaped.txt", "..\\escaped.txt",
+                                              ".../escaped.txt", "inside/NUL", "c:escaped.txt"};
   for (const std::string& bad_name : bad_names) {
     CAPTURE(bad_name);
     test::put(temp.path / "bad.zip",
@@ -410,6 +413,40 @@ TEST_CASE("extract rejects zip entries that would escape the destination") {
     CHECK_FALSE(fs::exists(absolute));
     CHECK_FALSE(fs::exists(out)); // nothing is unpacked from an archive with a bad entry
   }
+}
+
+TEST_CASE("archive_entry_problem reads a name as Windows does, on every platform") {
+  for (const char* name : {"x", "./x", "a/./b", "a/", "top/", "a//b", "..x", "x..", "a.b/c",
+                           "x. /y", "CONSOLE.h", "com10.c", "lpt", "auxiliary.c", "nullx",
+                           "a/ b", "caf\xc3\xa9/x"}) {
+    CAPTURE(name);
+    CHECK(mud::archive_entry_problem(name).empty());
+  }
+  const auto refused = [](std::string_view name, std::string_view part) {
+    CAPTURE(name);
+    const std::string problem = mud::archive_entry_problem(name);
+    CHECK(problem.find(part) != std::string::npos);
+  };
+  // Leading out of the folder: `..`, also with the dots and spaces Windows drops after it.
+  for (const char* name : {"..", "../x", "a/../../x", "..\\x", "a\\..\\..\\x", "x/.."}) {
+    refused(name, "would be written outside the destination");
+  }
+  for (const char* name : {".. /x", ".../x", "a/.. ./x", "x/.. ", ". /x", " /x",
+                           "a/ . /b"}) {
+    refused(name, "dots and spaces only");
+  }
+  // Absolute: a root, a UNC share, a drive, with either separator.
+  for (const char* name : {"/x", "\\x", "\\\\server\\share\\x", "//server/x"}) {
+    refused(name, "its path is absolute");
+  }
+  for (const char* name : {"C:x", "C:/x", "c:\\x", "file.txt:stream", "a/b:c", "a/b::$DATA"}) {
+    refused(name, "`:`");
+  }
+  for (const char* name : {"NUL", "nul.txt", "a/CON", "Com1.h", "lpt9", "COM0", "COM\xc2\xb9",
+                           "AUX .c", "con.", "PRN ", "CONIN$", "conout$.x", "a/nul/b"}) {
+    refused(name, "Windows device");
+  }
+  refused(std::string_view("a\0b", 3), "zero byte");
 }
 
 TEST_CASE("extract rejects a symbolic link in a zip") {

@@ -2,6 +2,7 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 #include "util/result.hpp"
 
@@ -15,9 +16,18 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
 //   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`
 //   .zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
 //           in the zip (notably the executable bit) are restored on macOS and Linux.
-// Entries that would escape `dest_dir` (absolute paths, "..", symbolic links that lead outside
-// it) are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
+// Entries that archive_entry_problem refuses and symbolic links that lead outside `dest_dir`
+// are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
 // unpacked behind.
 Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir);
+
+// Why an archive entry is refused, said after its name ("would be written outside the
+// destination"), or empty. The name is read as Windows reads a path, on every platform, so that
+// an archive is refused everywhere or nowhere: `/` and `\` both separate parts, and a part
+// ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\\server\x`),
+// a zero byte, `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a
+// part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows
+// device (`NUL`, `com1.txt`).
+std::string archive_entry_problem(std::string_view entry_name);
 
 } // namespace mud
