@@ -9,14 +9,9 @@ find = ["SFML"]
 # SFMLConfig.cmake looks for the shared libraries unless told otherwise.
 find-variables = { SFML_STATIC_LIBRARIES = true }
 # SFML::Audio is built too; a project that wants it names it in its own `targets`.
-targets = ["SFML::Window", "SFML::System"]
+targets = ["SFML::Graphics", "SFML::Window", "SFML::System"]
 
 [options]
-# Graphics includes hb-ft.h, which the index's harfbuzz does not install: it is built without
-# HB_HAVE_FREETYPE, and with it harfbuzz finds FreeType through include(FindFreetype), which the
-# hook does not see, so its configure fails ("HB_HAVE_FREETYPE was set, but we failed to find
-# it") instead of asking for freetype.
-SFML_BUILD_GRAPHICS = false
 # Network looks up MbedTLS and Libssh2 (required): the index has no libssh2, and its Mbed TLS is
 # 4.x where SFML pins 3.6.
 SFML_BUILD_NETWORK = false

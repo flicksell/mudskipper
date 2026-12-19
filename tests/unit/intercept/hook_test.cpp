@@ -562,7 +562,9 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(printed(run, "Sys_DIR=" + (decoy / "lib" / "cmake" / "Sys").generic_string()));
   CHECK(printed(run, "CMAKE_FIND_ROOT_PATH="));
 
-  REQUIRE(run.requests.size() == 5);
+  // Omega's own Find module answers it, so Alpha is not loaded before: Omega's search reaches
+  // Alpha's prefix all the same.
+  REQUIRE(run.requests.size() == 4);
   CHECK(run.requests[0].name == "Bzz");
   CHECK(run.requests[0].answer == Answer::store_rejected);
   CHECK_FALSE(run.requests[0].found);
@@ -576,10 +578,9 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(run.requests[2].name == "Omega");
   CHECK(run.requests[2].answer == Answer::store);
   CHECK(run.requests[2].found);
-  CHECK(run.requests[3].name == "Alpha");
-  CHECK(run.requests[4].name == "Sys");
-  CHECK(run.requests[4].answer == Answer::system);
-  CHECK(run.requests[4].found);
+  CHECK(run.requests[3].name == "Sys");
+  CHECK(run.requests[3].answer == Answer::system);
+  CHECK(run.requests[3].found);
 
   // Asked again, with the rejected target still defined: refused without a search.
   fs::remove_all(run.build);
@@ -589,10 +590,10 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(required.exit_code != 0);
   CHECK(contains(required.output, "mud: the store's copy of escape does not provide Escape"));
   CHECK_FALSE(contains(required.output, "R not reached"));
-  REQUIRE(required.requests.size() == 6);
-  CHECK(required.requests[5].answer == Answer::store_rejected);
-  CHECK(required.requests[5].required);
-  CHECK(required.requests[5].reason == run.requests[1].reason);
+  REQUIRE(required.requests.size() == 5);
+  CHECK(required.requests[4].answer == Answer::store_rejected);
+  CHECK(required.requests[4].required);
+  CHECK(required.requests[4].reason == run.requests[1].reason);
 }
 
 TEST_CASE("a name that could reach a file name or a command is refused") {
@@ -785,7 +786,10 @@ TEST_CASE("a config package nested in a store entry's loading is answered from i
   }
 }
 
-TEST_CASE("the library's own Find module for an entry with dependencies gives way to its config") {
+// As SFML's FindVorbis, which defines Ogg::ogg, and FindHarfBuzz, whose HarfBuzz::HarfBuzz the
+// installed config file does not define: the library's own module answers, and the entry's
+// dependencies are not loaded before it.
+TEST_CASE("the library's own Find module answers for an entry with dependencies, loaded after") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
   const mud::KnownPackage ogg =
@@ -804,16 +808,19 @@ TEST_CASE("the library's own Find module for an entry with dependencies gives wa
   const itest::Run run = configure(temp.path, "store_own_module", state);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "Vorbis=1 module="));
+  CHECK(printed(run, "Vorbis=TRUE module=TRUE"));
   CHECK(printed(run, "Shaper=TRUE module=TRUE"));
+  CHECK(printed(run, "Ogg=1"));
   REQUIRE(run.requests.size() == 3);
   CHECK(run.requests[0].name == "Vorbis");
   CHECK(run.requests[0].answer == Answer::store);
-  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Vorbis::vorbis"});
-  CHECK(run.requests[1].name == "Ogg");
-  CHECK(run.requests[2].name == "Shaper");
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Ogg::ogg", "Vorbis::vorbis"});
+  CHECK(run.requests[1].name == "Shaper");
+  CHECK(run.requests[1].answer == Answer::store);
+  CHECK(targets(run.requests[1]) == std::vector<std::string>{"Shaper::Shaper"});
+  CHECK(run.requests[2].name == "Ogg");
   CHECK(run.requests[2].answer == Answer::store);
-  CHECK(targets(run.requests[2]) == std::vector<std::string>{"Shaper::Shaper"});
+  CHECK(run.requests[2].found);
 }
 
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
@@ -1050,8 +1057,9 @@ TEST_CASE("a library's own Find module is its tree's, and stays confined inside 
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "OwnMod_WHERE=tree"));
-  // The module path is the library's again after the lookup.
-  CHECK(printed(run, "CMAKE_MODULE_PATH=" + (decoy / "cmake").generic_string() + ";" +
+  // The module path is the library's again after the lookup, behind the hook's own folder.
+  CHECK(printed(run, "CMAKE_MODULE_PATH=" + (temp.path / "hook" / "modules").generic_string() +
+                         ";" + (decoy / "cmake").generic_string() + ";" +
                          (itest::case_dir("library_module_confined") / "cmake").generic_string()));
   CHECK(printed(run, "LibOnly_FOUND=FALSE"));
   CHECK(printed(run, "LibOnly_INCLUDE_DIR=LibOnly_INCLUDE_DIR-NOTFOUND"));
@@ -1346,4 +1354,78 @@ TEST_CASE("arguments of the replaced find commands are passed on, never run") {
   REQUIRE(without.has_value());
   REQUIRE(without->exit_code == 0);
   CHECK(result_lines(run.output) == result_lines(without->out + without->err));
+}
+
+namespace {
+
+// A stand-in FreeType under `prefix`, as CMake's FindFreetype looks for it.
+void freetype_files(const fs::path& prefix, const std::string& minor) {
+  test::put(prefix / "include" / "freetype2" / "ft2build.h", "");
+  test::put(prefix / "include" / "freetype2" / "freetype" / "config" / "ftheader.h", "");
+  test::put(prefix / "include" / "freetype2" / "freetype" / "freetype.h",
+            "#define FREETYPE_MAJOR 2\n#define FREETYPE_MINOR " + minor +
+                "\n#define FREETYPE_PATCH 0\n");
+  test::put(prefix / "lib" / "libfreetype.a", "");
+  test::put(prefix / "lib" / "freetype.lib", "");
+}
+
+} // namespace
+
+// include(FindFreetype) bypasses the provider. The hook's folder, first on CMAKE_MODULE_PATH,
+// answers it as find_package(Freetype) would be answered.
+TEST_CASE("a Find module included by name is answered as find_package would be") {
+  test::TempDir temp;
+  freetype_files(temp.path / "decoy", "1");
+  mud::HookState state;
+  state.tool_allowlist = {"PkgConfig"};
+  state.system_allowlist = {"Pike"};
+  const fs::path cases = itest::case_dir("include_find") / "CMakeLists.txt";
+
+  SUBCASE("a package of this build, from the store") {
+    const fs::path prefix = temp.path / "store" / "freetype";
+    freetype_files(prefix, "13");
+    state.known.push_back(known("freetype", prefix, "Freetype"));
+
+    const itest::Run run = configure(temp.path, "include_find", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "FREETYPE_FOUND=TRUE"));
+    CHECK(contains(run.output, "R FREETYPE_INCLUDE_DIRS=" +
+                                   (prefix / "include" / "freetype2").generic_string()));
+    CHECK(printed(run, "FREETYPE_LIBRARIES=" + (prefix / "lib" / "libfreetype.a").generic_string()));
+    CHECK(printed(run, "target=yes"));
+    CHECK(printed(run, "helper=yes"));
+    CHECK(printed(run, "pkg-config module=yes"));
+    CHECK(printed(run, "PIKE_FOUND="));
+    CHECK(printed(run, "PIKE_FOUND after include="));
+    REQUIRE(run.requests.size() == 4);
+    for (std::size_t i : {2, 3}) {
+      CHECK(run.requests[i].name == "Pike");
+      CHECK(run.requests[i].answer == Answer::system);
+      CHECK_FALSE(run.requests[i].found);
+    }
+    CHECK(run.requests[0].name == "Freetype");
+    CHECK(run.requests[0].answer == Answer::store);
+    CHECK(run.requests[0].found);
+    CHECK_FALSE(run.requests[0].required);
+    CHECK(run.requests[0].from == cases.generic_string());
+    CHECK(targets(run.requests[0]) == std::vector<std::string>{"Freetype::Freetype"});
+    CHECK(run.requests[1].name == "PkgConfig");
+    CHECK(run.requests[1].answer == Answer::tool);
+  }
+
+  SUBCASE("a name that means nothing in this build is refused, and logged for mud") {
+    const itest::Run run = configure(temp.path, "include_find", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "FREETYPE_FOUND="));
+    CHECK_FALSE(contains(run.output, "decoy"));
+    CHECK(printed(run, "helper=yes"));
+    CHECK(printed(run, "pkg-config module=yes"));
+    REQUIRE(run.requests.size() == 4);
+    CHECK(run.requests[0].name == "Freetype");
+    CHECK(run.requests[0].answer == Answer::not_found);
+    CHECK_FALSE(run.requests[0].required);
+    CHECK(run.requests[0].from == cases.generic_string());
+  }
 }

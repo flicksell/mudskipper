@@ -7,4 +7,6 @@ rev = "ed51d202cfd0c29372d3ee056eb0dc715688a410"
 
 repositories = ["https://github.com/behdad/harfbuzz"]
 
-options = { CMAKE_INSTALL_INCLUDEDIR = "include", CMAKE_DISABLE_FIND_PACKAGE_Threads = true }
+# FreeType support installs hb-ft.h, which SFML's Graphics module includes. harfbuzz finds FreeType
+# with include(FindFreetype), which the hook answers as find_package(Freetype).
+options = { CMAKE_INSTALL_INCLUDEDIR = "include", CMAKE_DISABLE_FIND_PACKAGE_Threads = true, HB_HAVE_FREETYPE = true }

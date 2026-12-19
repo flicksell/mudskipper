@@ -66,7 +66,7 @@ Both are logged `library`. Once the entry is loaded the same names are answered 
 **From the store.** The hook:
 
 1. looks `Threads` up once per directory before loading a store package, when `Threads` is on the system allowlist, `Threads::Threads` does not exist yet, and `C` or `CXX` is an enabled language (installed config files of static libraries such as `harfbuzz` and `lcms2` link `Threads::Threads` without calling `find_package(Threads)`);
-2. loads the packages of the entry's closure, dependencies first, once per directory, asking a package that loads only with components for all of its components. Installed config files of static libraries often name targets of their dependencies without looking them up (`SDL3_image` names `SDL3::Headers`; freetype names `ZLIB::ZLIB`);
+2. loads the packages of the entry's closure, dependencies first, once per directory, asking a package that loads only with components for all of its components. Installed config files of static libraries often name targets of their dependencies without looking them up (`SDL3_image` names `SDL3::Headers`; freetype names `ZLIB::ZLIB`). Not when a Find module on the library's `CMAKE_MODULE_PATH` answers the lookup: it makes its targets from the files it finds and may define a dependency's target itself (SFML's `FindVorbis` defines `Ogg::ogg`), which a config file loaded first would already have defined. The confined search still reaches the dependencies' prefixes, and a later lookup of a dependency is answered as any other;
 3. sets the entry's `find-variables`;
 4. sets `<Name>_ROOT` to the entry's prefix and, when the entry has a usable config file for that name, `<Name>_DIR` to its folder, under both the caller's spelling and the entry's own spelling. `<Name>_DIR` alone is not enough: a Find module that ships with CMake ignores it;
 5. confines CMake's search to the entry's prefix and its dependencies' prefixes by saving `CMAKE_FIND_ROOT_PATH` and `CMAKE_FIND_ROOT_PATH_MODE_{INCLUDE,LIBRARY,PACKAGE}`, setting `CMAKE_FIND_ROOT_PATH` to those prefixes and all three modes to `ONLY`, and restoring the saved values after the lookup (and temporarily for any nested non-store lookup);
@@ -81,6 +81,19 @@ When the lookup does not find the package (a version or a component the store's 
 `CMAKE_DISABLE_FIND_PACKAGE_<Name>` must not be used. Set inside a provider it has no effect on the lookup in progress, which then finds the machine's copy.
 
 CMake empties the redirects folder at the start of every configure, so no stub outlives the configure that wrote it.
+
+## Find modules included by name
+
+`include(Find<Name>)` loads a Find module without `find_package`, so the provider never sees it: harfbuzz loads FreeType so when `HB_HAVE_FREETYPE` is on. When it is loaded, the hook puts a folder of its own, `<hook folder>/modules`, first on `CMAKE_MODULE_PATH`. It holds a `Find<Name>.cmake` for every Find module of the CMake that runs, except the helpers CMake ships under such names (`FindPackageHandleStandardArgs`, `FindPackageMessage`, `Findosg_functions`), and for every CMake package name the hook is told of. Each of them:
+
+- reached by `include(Find<Name>)`, looks `<Name>` up with `find_package(<Name>)` through the provider, with the version, `EXACT`, `QUIET`, `REQUIRED` and components that `<Name>_FIND_*` ask for when the includer set them. The lookup is answered and logged as any other, with the including file as the file that asked: from the store, by CMake's own module for an allowlisted name, or "not found";
+- reached by a search the hook itself handed to CMake (`BYPASS_PROVIDER`) for the same name, reads the module CMake would have read without the folder: the first `Find<Name>.cmake` on the rest of `CMAKE_MODULE_PATH`, else CMake's own.
+
+The hook never counts its own folder as holding a Find module of the library's or of CMake's.
+
+A name that means nothing in the build is refused, not left to CMake's module: that module would search the machine within the toolchain's search restrictions, which on Linux reach `/usr`, and `mud` would not learn that the library wants the package. Refused and logged, the lookup reaches the discovery loop like an optional `find_package`: harfbuzz's first configure refuses `Freetype` and stops with its own error, and the loop promotes the lookup and adds `freetype` (step 4 below).
+
+Known limits: a library that replaces `CMAKE_MODULE_PATH` (`set(CMAKE_MODULE_PATH <folder>)` rather than `list(APPEND ...)`) drops the folder for the rest of that scope, and an `include(Find<Name>)` there loads the module as it would without the hook. Under `CMP0017`, CMake's own modules include others by name from CMake's own folder; the only ones they include so are the helpers above, which the folder leaves alone.
 
 ## Answering `FetchContent_MakeAvailable(<name>)`
 
