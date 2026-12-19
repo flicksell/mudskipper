@@ -140,6 +140,10 @@ Result<std::string> state_text(const HookState& state) {
       out.set(name_prefix + "FIND", name.find);
       out.set(name_prefix + "DIR", name.config_dir.empty() ? "" : path_text(name.config_dir));
       out.set(name_prefix + "MODULE_ONLY", name.module_only ? "TRUE" : "FALSE");
+      if (auto ok = out.set_list(name_prefix + "COMPONENTS", name.components, "component");
+          !ok) {
+        return std::unexpected(ok.error());
+      }
       spelled.push_back(name.find);
       names_lower.push_back(lower(name.find));
       name_packages.push_back(std::to_string(p));

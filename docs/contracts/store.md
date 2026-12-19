@@ -116,6 +116,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `source` is the source identity, which includes the fetched submodules ("Submodules" above). `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
 - `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
 - `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
+- `components`, sorted, for the same reason; the member is there only when the package's `components` setting is set, so that every other key is what it was before the setting existed.
 - `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
@@ -199,7 +200,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 ```
 
 - `version` is the index's version, or empty.
-- `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`.
+- `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`. A target of a package that defines no target unless asked for components has `component`: the component that brings it ([interception.md](interception.md), "Target discovery").
 - `broken_configs`: config packages that failed to load, or packages whose targets are unusable. Each object has `find` and `error`; when the package loaded but had an unusable target, it also holds `targets` (omitted when empty).
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.

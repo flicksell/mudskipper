@@ -20,6 +20,10 @@ struct KnownName {
   std::string find;                 // as the entry's own files spell it: "PNG", "fmt"
   std::filesystem::path config_dir; // absolute folder of its config file; empty when none is usable
   bool module_only = false;         // never answer this name from a config file
+  // The components its config file must be asked for to define any target (SFML's); empty for
+  // a package that loads without. The hook asks for all of them when it loads the package for
+  // something built against it, or for a FetchContent request.
+  std::vector<std::string> components = {};
 };
 
 // One store entry the hook may answer from.

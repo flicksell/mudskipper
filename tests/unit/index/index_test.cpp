@@ -268,6 +268,16 @@ TEST_CASE("index: validates git and url source fields") {
                   "a.toml", "tag");
 }
 
+TEST_CASE("index: the components setting") {
+  const mud::IndexEntry entry =
+      parse_ok(git_toml("sfml", "https://github.com/SFML/SFML", "components = [\"Window\"]\n"),
+               "sfml.toml");
+  CHECK(entry.settings.components == std::vector<std::string>{"Window"});
+  check_err_names(
+      parse_err(git_toml("a", "https://x/y/z", "components = [\"a b\"]\n"), "a.toml"), "a.toml",
+      "components");
+}
+
 TEST_CASE("index: validates repositories, find, module-only, targets and subdir") {
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "repositories = \"x\"\n"), "a.toml"),
                   "a.toml", "repositories");

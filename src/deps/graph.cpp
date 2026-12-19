@@ -188,6 +188,17 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
               help);
 }
 
+std::vector<std::string> components_of(const ExportedPackage& exported,
+                                       const std::set<std::string>& targets) {
+  std::set<std::string> components;
+  for (const ExportedTarget& target : exported.targets) {
+    if (!target.component.empty() && (targets.empty() || targets.contains(target.name))) {
+      components.insert(target.component);
+    }
+  }
+  return std::vector<std::string>(components.begin(), components.end());
+}
+
 std::vector<KnownName> known_names(const ResolvedPackage& package) {
   std::set<std::string> module_only;
   for (const std::string& name : package.settings.module_only) {
@@ -208,6 +219,7 @@ std::vector<KnownName> known_names(const ResolvedPackage& package) {
     if (name.module_only) {
       name.config_dir.clear();
     }
+    name.components = components_of(exported, {});
     names.push_back(std::move(name));
   }
   // `find` names before the package's own: when the two differ only in case, the spelling in
@@ -315,7 +327,8 @@ LinkPlan link_plan(const Graph& graph) {
             std::any_of(exported.targets.begin(), exported.targets.end(),
                         [&](const ExportedTarget& t) { return t.name == target; });
         if (owns && found.insert(exported.find).second) {
-          plan.finds.push_back(LinkPlan::Find{exported.find, exported.module_mode});
+          plan.finds.push_back(LinkPlan::Find{exported.find, exported.module_mode,
+                                              deps::components_of(exported, linked)});
         }
       }
     }

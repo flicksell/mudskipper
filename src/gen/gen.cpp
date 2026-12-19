@@ -85,7 +85,11 @@ std::string deps_text(const DependencyLinks& links) {
   std::string out = header_line();
   for (const auto& find : links.finds) {
     out += "find_package(\"" + escape(find.name, false) + "\"" +
-           (find.module_mode ? " MODULE" : " CONFIG") + " REQUIRED)\n";
+           (find.module_mode ? " MODULE" : " CONFIG") + " REQUIRED";
+    if (!find.components.empty()) {
+      out += " COMPONENTS" + joined(find.components, cmake_quoted);
+    }
+    out += ")\n";
   }
   auto list = [](const std::vector<std::string>& targets) {
     const std::string items = joined(targets, cmake_quoted);

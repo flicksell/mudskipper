@@ -182,6 +182,7 @@ TEST_CASE("every input changes the build key; only deps leave the resolution id 
       {"module_only", [](KeyInput& in) { in.module_only.push_back("PNG"); }},
       {"find_variables", [](KeyInput& in) { in.find_variables["ZLIB_ROOT"] = "/x"; }},
       {"vendor", [](KeyInput& in) { in.vendor["fmt"] = "git+u#c"; }},
+      {"components", [](KeyInput& in) { in.components = {"Window"}; }},
       {"profile", [](KeyInput& in) { in.profile = "other"; }},
   };
   for (const auto& [what, change] : changes) {
@@ -216,6 +217,20 @@ TEST_CASE("metadata round trip") {
   const auto parsed_empty = mud::parse_meta(mud::meta_json(empty));
   REQUIRE(parsed_empty.has_value());
   CHECK(*parsed_empty == empty);
+}
+
+TEST_CASE("metadata round trip of targets with components") {
+  EntryMeta meta = libpng_meta(std::string(64, 'd'));
+  meta.packages = {{"SFML", false, "lib/cmake/SFML",
+                    {{"SFML::System", "STATIC_LIBRARY", "", "System"},
+                     {"SFML::Window", "STATIC_LIBRARY", "", "Window"}}}};
+  const std::string text = mud::meta_json(meta);
+  CHECK(text.find(R"("component": "Window")") != std::string::npos);
+  const auto parsed = mud::parse_meta(text);
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+  // Written only where set.
+  CHECK(mud::meta_json(libpng_meta(std::string(64, 'd'))).find("component") == std::string::npos);
 }
 
 TEST_CASE("metadata round trip of a generated package and a broken one's targets") {

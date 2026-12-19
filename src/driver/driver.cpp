@@ -377,7 +377,7 @@ DependencyLinks dependency_links(const Graph& graph) {
   const LinkPlan plan = link_plan(graph);
   DependencyLinks links;
   for (const LinkPlan::Find& find : plan.finds) {
-    links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode});
+    links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
   }
   links.targets = plan.targets;
   links.dev_targets = plan.dev_targets;

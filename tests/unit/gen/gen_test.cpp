@@ -131,6 +131,18 @@ TEST_CASE("a dev-dependency alone brings in mud-deps.cmake") {
         "set(MUD_DEV_DEP_TARGETS \"\")\n");
 }
 
+TEST_CASE("a package found with components asks for them") {
+  mud::Package package = header_only_package();
+  package.manifest.dependencies = {dependency("sfml")};
+  mud::DependencyLinks links;
+  links.finds = {{"Ogg", false, {}}, {"SFML", false, {"System", "Window"}}};
+  links.targets = {"SFML::Window", "SFML::System", "Ogg::ogg"};
+  const mud::Generated generated = mud::generate(package, links);
+  CHECK(contains(generated.files.at("mud-deps.cmake"),
+                 "find_package(\"Ogg\" CONFIG REQUIRED)\n"
+                 "find_package(\"SFML\" CONFIG REQUIRED COMPONENTS \"System\" \"Window\")\n"));
+}
+
 TEST_CASE("names in mud-deps.cmake are escaped for CMake") {
   mud::Package package = header_only_package();
   package.manifest.dependencies = {dependency("odd")};

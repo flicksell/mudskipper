@@ -65,6 +65,8 @@ struct LinkPlan {
   struct Find {
     std::string name;         // the CMake package name
     bool module_mode = false; // MODULE instead of CONFIG
+    // The components of the linked targets, for a package that loads none without them
+    std::vector<std::string> components = {};
   };
   std::vector<Find> finds;              // dependencies first
   std::vector<std::string> targets;     // the closure of [dependencies], dependents first

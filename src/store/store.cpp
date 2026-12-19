@@ -235,6 +235,10 @@ nlohmann::json key_object(const KeyInput& input) {
   if (!input.recipe.empty()) {
     object["build"] = nlohmann::json::parse(input.recipe, nullptr, false);
   }
+  // Only when set, so that the key of every entry without it stays what it was.
+  if (!input.components.empty()) {
+    object["components"] = sorted(input.components);
+  }
   return object;
 }
 
@@ -262,6 +266,9 @@ Json targets_json(const std::vector<ExportedTarget>& targets) {
     Json item{{"name", target.name}, {"type", target.type}};
     if (!target.alias_of.empty()) {
       item["alias_of"] = target.alias_of;
+    }
+    if (!target.component.empty()) {
+      item["component"] = target.component;
     }
     list.push_back(std::move(item));
   }
@@ -323,7 +330,8 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   meta.deps = read.string_map(json, "deps");
   const auto read_target = [&](const Json& target) {
     return ExportedTarget{read.string(target, "name"), read.string(target, "type"),
-                          read.string(target, "alias_of", false)};
+                          read.string(target, "alias_of", false),
+                          read.string(target, "component", false)};
   };
   meta.packages = read.objects<ExportedPackage>(json, "packages", [&](const Json& item) {
     ExportedPackage package;

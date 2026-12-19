@@ -581,7 +581,8 @@ std::map<std::string, Pin> read_vendor(const Section& top) {
 IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name) {
   const Section top{ctx, root, ""};
   top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
-                  "module-only", "options", "targets", "subdir", "aliases", "find-variables",
+                  "module-only", "components", "options", "targets", "subdir", "aliases",
+                  "find-variables",
                   "vendor", "build", "sources", "commands", "submodules"},
                  /*top_level=*/true);
 
@@ -635,6 +636,15 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
                "letters, digits, `_`, `.`, `+` or `-`");
     }
   });
+
+  entry.settings.components =
+      top.strings("components", [&](const Region& where, std::string& item) {
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where, "`components` has an invalid component name: " + ticked(one_line(item)),
+                   "a component name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
+        }
+      });
 
   entry.settings.module_only =
       top.strings("module-only", [&](const Region& where, std::string& item) {

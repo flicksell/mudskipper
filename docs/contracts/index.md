@@ -38,6 +38,7 @@ repositories = [                # optional. Other URLs that mean this library
 # Settings. All optional. The same keys, with the same meaning, as in a manifest entry.
 find = ["PNG"]
 module-only = []
+components = []
 options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
 targets = []
 subdir = ""
@@ -67,6 +68,7 @@ Each one exists because the spike met a library that does not work without it. T
 |---|---|---|---|
 | `find` | array of strings | CMake package names that mean this library, besides its own name. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module and never by the library's config file. Each must be the library's name or in `find` | `ZLIB`: zlib built static-only installs a config file that stops with an error |
+| `components` | array of strings | The components its CMake packages are looked up with when one defines no target without components and its installed files do not name them ([interception.md](interception.md), "Target discovery") | none in the index yet: SFML's files name its components |
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
 | `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root | expat (`expat`), lz4 (`build/cmake`) |
@@ -85,7 +87,7 @@ What each setting does during a build is specified in [interception.md](intercep
 - An unknown key, a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Character rules:
   - `options` and `find-variables` keys match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
-  - `find` and `module-only` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
+  - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
   - `targets` entries, and both the alias keys and target values in `aliases`, match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$` (and reject `$<`).
   - `vendor` request names are lower-case package names matching `^[a-z0-9][a-z0-9_.+-]*$`.
 - No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
@@ -99,7 +101,7 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
 | **Version** | `I`'s, when the source is `I`'s. Otherwise none |
-| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources` and `commands` included. An empty array or string in `M` sets nothing |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing |
 
 So:
 

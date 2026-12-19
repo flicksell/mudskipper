@@ -60,7 +60,7 @@ How dependencies reach the project. Two things have to arrive: where each packag
 
 | Field | Contents |
 |---|---|
-| `finds` | The CMake packages to look up, in order: for each, its name and whether it is looked up in Module mode |
+| `finds` | The CMake packages to look up, in order: for each, its name, whether it is looked up in Module mode, and the components to ask for |
 | `targets` | The targets every target of the project links |
 | `dev_targets` | The targets only tests link, in addition |
 
@@ -70,7 +70,7 @@ How dependencies reach the project. Two things have to arrive: where each packag
 - `targets` is the link targets of every package in the **closure** of `[dependencies]`: the dependencies themselves and everything they were built against, all the way down. An installed static library does not reliably carry its own dependencies, so naming only what the manifest names fails at generate or link time (`SDL3_image` alone: "target not found", then undefined SDL symbols).
 - `dev_targets` is the same for the closure of `[dev-dependencies]`, without what is already in `targets`.
 - Both lists are in **link order**: a package comes before the packages it was built against; packages with no such relation are in name order. A static link needs that order where the exported targets do not state it.
-- `finds` has one entry for every CMake package that owns a target in either list, **dependencies first**, in Config or Module mode as the entry's metadata says ([store.md](store.md)).
+- `finds` has one entry for every CMake package that owns a target in either list, **dependencies first**, in Config or Module mode as the entry's metadata says ([store.md](store.md)). For a package that loads only with components ([interception.md](interception.md), "Target discovery"), its components are those of its targets in either list, sorted, and the lookup ends with `COMPONENTS` and them: `find_package("SFML" CONFIG REQUIRED COMPONENTS "System" "Window")`.
 
 The file:
 
@@ -86,7 +86,7 @@ set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
 
 - Package and target names come from files a library installed, so they are quoted and escaped like any free-form value (rules 5 and 7).
 - An empty list is written as `""`.
-- Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`.
+- Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`. Of a package looked up with components, only the targets those components bring are; a target of another component is named in the dependency's `targets`.
 - A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library.
 
 *To be re-proven on Linux in milestone 1:* link order. The spike linked through the macOS linker, which does not care.

@@ -63,6 +63,13 @@ if(_mud_count GREATER 0)
     foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES MUD_PKG_${_mud_p}_BUILT_AGAINST)
       _mud_check_name("${_mud_name}" "CMake package name")
     endforeach()
+    foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
+      string(TOLOWER "${_mud_name}" _mud_i)
+      list(FIND MUD_NAMES_LOWER "${_mud_i}" _mud_i)
+      foreach(_mud_c IN LISTS MUD_NAME_${_mud_i}_COMPONENTS)
+        _mud_check_name("${_mud_c}" "component")
+      endforeach()
+    endforeach()
     foreach(_mud_i IN LISTS MUD_PKG_${_mud_p}_ALIASES)
       _mud_check_target("${MUD_PKG_${_mud_p}_ALIAS_${_mud_i}_NAME}" "alias")
       _mud_check_target("${MUD_PKG_${_mud_p}_ALIAS_${_mud_i}_TARGET}" "alias target")
@@ -92,6 +99,7 @@ unset(_mud_name)
 unset(_mud_count)
 unset(_mud_p)
 unset(_mud_i)
+unset(_mud_c)
 
 # Sets the hook's state in the scope of the function that calls it, over anything of the same
 # name the library or a find-variable set.
@@ -530,7 +538,8 @@ endfunction()
 
 # Loads the packages store entry `pkg` was built against, dependencies first, once per
 # directory: installed config files of static libraries name their dependencies' targets
-# without looking them up. ARGN is added to each lookup (GLOBAL).
+# without looking them up. ARGN is added to each lookup (GLOBAL). A package that loads nothing
+# without components is asked for all of them.
 function(_mud_load_closure pkg)
   foreach(dep IN LISTS MUD_PKG_${pkg}_BUILT_AGAINST)
     string(TOLOWER "${dep}" lower)
@@ -538,9 +547,21 @@ function(_mud_load_closure pkg)
     if(NOT done)
       set_property(DIRECTORY PROPERTY "_MUD_LOADED_${lower}" TRUE)
       set(_mud_from_hook TRUE)
-      find_package("${dep}" QUIET ${ARGN})
+      _mud_components(components "${dep}")
+      find_package("${dep}" QUIET ${components} ${ARGN})
     endif()
   endforeach()
+endfunction()
+
+# `COMPONENTS` and the components known name `name` must be asked for, or nothing.
+function(_mud_components out name)
+  string(TOLOWER "${name}" lower)
+  list(FIND MUD_NAMES_LOWER "${lower}" k)
+  set(result "")
+  if(k GREATER -1 AND NOT "${MUD_NAME_${k}_COMPONENTS}" STREQUAL "")
+    set(result COMPONENTS ${MUD_NAME_${k}_COMPONENTS})
+  endif()
+  set(${out} "${result}" PARENT_SCOPE)
 endfunction()
 
 # Looks Threads up once in this directory before a store package is loaded, when a language
@@ -1145,10 +1166,11 @@ function(_mud_fetchcontent name)
     string(TOLOWER "${find}" lower)
     list(FIND MUD_NAMES_LOWER "${lower}" k)
     _mud_point_at_store("${find}" ${k} "")
+    _mud_components(components "${find}")
     set(config_found FALSE)
     if(NOT MUD_NAME_${k}_MODULE_ONLY AND NOT "${MUD_NAME_${k}_DIR}" STREQUAL "")
-      find_package("${find}" CONFIG QUIET GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
-        NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
+      find_package("${find}" CONFIG QUIET ${components} GLOBAL BYPASS_PROVIDER
+        NO_CMAKE_ENVIRONMENT_PATH NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
         NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
       set(config_found ${${find}_FOUND})
     endif()
@@ -1158,7 +1180,7 @@ function(_mud_fetchcontent name)
     elseif(has_module)
       find_package("${find}" QUIET GLOBAL BYPASS_PROVIDER)
     elseif(NOT config_found)
-      find_package("${find}" QUIET GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
+      find_package("${find}" QUIET ${components} GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
         NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
         NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
     endif()

@@ -397,6 +397,9 @@ struct ProbeLookup {
   bool module_mode = false;
   std::string config_dir_rel;
   fs::path config_dir_abs;
+  // Set for a package that loads nothing without components: each is looked up in turn, and
+  // once more alone in a directory of its own, to learn which targets it brings.
+  std::vector<std::string> components = {};
 };
 
 // Returns the CMake package name before `Config.cmake`, `-config.cmake` or `.cps`, or nullopt.
@@ -507,6 +510,38 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
   return unique;
 }
 
+// The components a config package's folder names: `<find><Component>Targets.cmake` and the
+// `-targets`, `StaticTargets` and `SharedTargets` forms of it, the longest ending first
+// (SFMLWindowStaticTargets.cmake gives Window). Sorted, each once.
+std::vector<std::string> component_candidates(const fs::path& config_dir, std::string_view find) {
+  static constexpr std::array<std::string_view, 6> endings = {
+      "StaticTargets.cmake",    "SharedTargets.cmake",    "-static-targets.cmake",
+      "-shared-targets.cmake", "Targets.cmake",          "-targets.cmake"};
+  std::set<std::string> out;
+  std::error_code error;
+  for (fs::directory_iterator it(config_dir, error), end; !error && it != end;
+       it.increment(error)) {
+    const std::string filename = it->path().filename().string();
+    if (!filename.starts_with(find)) {
+      continue;
+    }
+    for (const std::string_view ending : endings) {
+      if (filename.size() > find.size() + ending.size() && filename.ends_with(ending)) {
+        std::string_view middle = std::string_view(filename).substr(
+            find.size(), filename.size() - find.size() - ending.size());
+        if (middle.starts_with('-') || middle.starts_with('_')) {
+          middle.remove_prefix(1);
+        }
+        if (is_valid_package_name(middle)) {
+          out.insert(std::string(middle));
+        }
+        break;
+      }
+    }
+  }
+  return std::vector<std::string>(out.begin(), out.end());
+}
+
 std::vector<std::string> build_alias_candidates(const KnownPackage& entry,
                                                 const fs::path& abs_prefix,
                                                 const std::vector<DiscoveredConfig>& configs) {
@@ -533,9 +568,12 @@ std::vector<std::string> build_alias_candidates(const KnownPackage& entry,
   return std::vector<std::string>(candidates.begin(), candidates.end());
 }
 
-std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
-                                   const std::vector<std::string>& alias_candidates,
-                                   const std::vector<std::string>& system_packages) {
+// The probe project: file name relative to its source folder -> text.
+std::map<std::string, std::string>
+build_probe_files(const std::vector<ProbeLookup>& lookups,
+                  const std::vector<std::string>& alias_candidates,
+                  const std::vector<std::string>& system_packages) {
+  std::map<std::string, std::string> files;
   std::string text;
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(mudprobe LANGUAGES C CXX)\n";
@@ -556,10 +594,37 @@ std::string build_probe_cmakelists(const std::vector<ProbeLookup>& lookups,
   // include folders its package gives in variables.
   text += "set(_mud_spans_out \"\")\n";
   text += "set(_mud_vars_out \"\")\n";
+  // Each component alone, in a directory of its own, so that what it brings is not hidden by
+  // what an earlier one brought: `<component>\t<target>` lines in components.tsv.
+  text += "set_property(GLOBAL PROPERTY _MUD_COMPONENT_TARGETS \"\")\n";
+  std::size_t subdirs = 0;
+  for (const ProbeLookup& lk : lookups) {
+    for (const std::string& component : lk.components) {
+      const std::string dir = "c" + std::to_string(subdirs++);
+      std::string sub = "find_package(" + cmake_quoted(lk.find) + " CONFIG QUIET COMPONENTS " +
+                        cmake_quoted(component) + ")\n";
+      sub += "set(_mud_c " + cmake_quoted(component) + ")\n";
+      sub += "get_directory_property(_mud_sub IMPORTED_TARGETS)\n";
+      sub += "foreach(_mud_t IN LISTS _mud_sub)\n";
+      sub += "  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_COMPONENT_TARGETS "
+             "\"${_mud_c}\\t${_mud_t}\\n\")\n";
+      sub += "endforeach()\n";
+      files[dir + "/CMakeLists.txt"] = std::move(sub);
+      text += "add_subdirectory(" + dir + ")\n";
+    }
+  }
+  text += "get_property(_mud_component_targets GLOBAL PROPERTY _MUD_COMPONENT_TARGETS)\n";
+  text += "file(WRITE \"${CMAKE_BINARY_DIR}/components.tsv\" \"${_mud_component_targets}\")\n";
   for (const ProbeLookup& lk : lookups) {
     const std::string name = cmake_quoted(lk.find);
     text += "get_property(_mud_before GLOBAL PROPERTY _MUD_REQUEST_COUNT)\n";
-    text += "find_package(" + name + (lk.module_mode ? " MODULE QUIET)\n" : " CONFIG QUIET)\n");
+    if (lk.components.empty()) {
+      text += "find_package(" + name + (lk.module_mode ? " MODULE QUIET)\n" : " CONFIG QUIET)\n");
+    }
+    for (const std::string& component : lk.components) {
+      text += "find_package(" + name + " CONFIG QUIET COMPONENTS " + cmake_quoted(component) +
+              ")\n";
+    }
     text += "get_property(_mud_after GLOBAL PROPERTY _MUD_REQUEST_COUNT)\n";
     text += "string(APPEND _mud_spans_out " + name + " \"\\t${_mud_before}\\t${_mud_after}\\n\")\n";
     text += "foreach(_mud_v IN ITEMS";
@@ -723,7 +788,8 @@ file(WRITE "${CMAKE_BINARY_DIR}/link_items.tsv" "${_mud_walk_out}")
   text += "  endforeach()\n";
   text += "endif()\n";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/aliases.tsv\" \"${_mud_aliases_out}\")\n";
-  return text;
+  files["CMakeLists.txt"] = std::move(text);
+  return files;
 }
 
 struct AliasInfo {
@@ -974,6 +1040,37 @@ std::vector<KnownName> preferred_entry_names(std::string_view pkg_name,
   return out;
 }
 
+// The component of each of `targets`, a package found with components: of the components whose
+// lookup alone brought the target, the one that brought the fewest of the package's targets
+// (`owned`), so that SFML::System belongs to System and not to Window, which loads it too. An
+// alias belongs to the component of the target it names.
+void assign_components(std::vector<ExportedTarget>& targets, const std::set<std::string>& owned,
+                       const std::vector<std::string>& components,
+                       const std::map<std::string, std::vector<std::string>>& brought) {
+  std::map<std::string, std::set<std::string>> sets;
+  for (const std::string& component : components) {
+    std::set<std::string>& set = sets[component];
+    if (const auto it = brought.find(component); it != brought.end()) {
+      for (const std::string& target : it->second) {
+        if (owned.contains(target)) {
+          set.insert(target);
+        }
+      }
+    }
+  }
+  for (ExportedTarget& target : targets) {
+    const std::string& name = target.alias_of.empty() ? target.name : target.alias_of;
+    const std::set<std::string>* best = nullptr;
+    for (const std::string& component : components) {
+      const std::set<std::string>& set = sets.at(component);
+      if (set.contains(name) && (best == nullptr || set.size() < best->size())) {
+        best = &set;
+        target.component = component;
+      }
+    }
+  }
+}
+
 // Runs one probe configure for `lookups` under `pass_dir`.
 Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& abs_prefix,
                                   const fs::path& pass_dir,
@@ -987,11 +1084,11 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   const fs::path build_dir = pass_dir / "build";
   const fs::path hook_dir = pass_dir / "hook";
 
-  if (auto written = write_file(src_dir / "CMakeLists.txt",
-                                build_probe_cmakelists(lookups, alias_candidates,
-                                                       request.visible.system_allowlist));
-      !written) {
-    return std::unexpected(written.error());
+  for (const auto& [file, text] :
+       build_probe_files(lookups, alias_candidates, request.visible.system_allowlist)) {
+    if (auto written = write_file(src_dir / file, text); !written) {
+      return std::unexpected(written.error());
+    }
   }
 
   // Build HookState: what the entry was built against, plus the entry itself.
@@ -1151,6 +1248,10 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto vtsv = read_file(build_dir / "include_vars.tsv")) {
     include_vars = parse_link_items_tsv(*vtsv);
   }
+  std::map<std::string, std::vector<std::string>> component_targets;
+  if (auto ctsv = read_file(build_dir / "components.tsv")) {
+    component_targets = parse_link_items_tsv(*ctsv);
+  }
   const auto add_links = [&](const std::set<std::string>& targets) {
     for (const std::string& target : targets) {
       if (const auto it = link_items.find(target); it != link_items.end()) {
@@ -1284,6 +1385,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 
     std::sort(pkg.targets.begin(), pkg.targets.end(),
               [](const ExportedTarget& a, const ExportedTarget& b) { return a.name < b.name; });
+    if (!lk.components.empty()) {
+      assign_components(pkg.targets, owned_targets, lk.components, component_targets);
+    }
 
     // The packages this lookup loaded itself: a target it links that another package of this
     // prefix defines must come from one of them, or a consumer that loads only this package
@@ -1558,7 +1662,77 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
   }
 
-  // Step 5: probe `find` names that no config file answered, in Module mode.
+  // Step 5: a config package that fails or is not found when looked up alone may need
+  // components (SFML stops without any): look it up with those the setting names, else those
+  // its folder names.
+  const auto merge_pass = [&](PassResult& pass) {
+    append_links(discovery, pass);
+    for (ExportedPackage& pkg : pass.packages) {
+      discovery.packages.push_back(std::move(pkg));
+    }
+    for (BrokenConfig& brk : pass.broken) {
+      add_broken(std::move(brk));
+    }
+  };
+  for (std::size_t i = 0; i < config_lookups.size(); ++i) {
+    ProbeLookup lookup = config_lookups[i];
+    const std::string lower = ascii_lower(lookup.find);
+    const auto same = [&](const auto& item) { return ascii_lower(item.find) == lower; };
+    const bool loaded =
+        std::any_of(discovery.packages.begin(), discovery.packages.end(), same) ||
+        std::any_of(discovery.broken.begin(), discovery.broken.end(),
+                    [&](const BrokenConfig& b) { return same(b) && !b.targets.empty(); });
+    lookup.components = request.components.empty()
+                            ? component_candidates(lookup.config_dir_abs, lookup.find)
+                            : request.components;
+    if (loaded || lookup.components.empty()) {
+      continue;
+    }
+    const fs::path dir = request.work_dir / ("components-" + std::to_string(i));
+    auto pass = run_probe_pass(request, abs_prefix, dir, {lookup}, *configs, module_only_lower,
+                               entry_names, alias_candidates, /*module_pass=*/false);
+    if (!pass) {
+      return std::unexpected(pass.error());
+    }
+    if (pass->exit_code != 0 && lookup.components.size() > 1) {
+      // One of them stops the configure: keep those that load alone, and try those together.
+      std::vector<std::string> usable;
+      for (std::size_t c = 0; c < lookup.components.size(); ++c) {
+        ProbeLookup one = lookup;
+        one.components = {lookup.components[c]};
+        auto alone = run_probe_pass(request, abs_prefix, dir.string() + "-" + std::to_string(c),
+                                    {one}, *configs, module_only_lower, entry_names,
+                                    alias_candidates, /*module_pass=*/false);
+        if (!alone) {
+          return std::unexpected(alone.error());
+        }
+        if (alone->exit_code == 0) {
+          usable.push_back(lookup.components[c]);
+        }
+      }
+      if (usable.empty()) {
+        continue;
+      }
+      lookup.components = std::move(usable);
+      pass = run_probe_pass(request, abs_prefix, dir.string() + "-usable", {lookup}, *configs,
+                            module_only_lower, entry_names, alias_candidates,
+                            /*module_pass=*/false);
+      if (!pass) {
+        return std::unexpected(pass.error());
+      }
+    }
+    const auto with_targets = [&](const auto& item) { return same(item) && !item.targets.empty(); };
+    const bool found =
+        pass->exit_code == 0 &&
+        (std::any_of(pass->packages.begin(), pass->packages.end(), with_targets) ||
+         std::any_of(pass->broken.begin(), pass->broken.end(), with_targets));
+    if (found) {
+      std::erase_if(discovery.broken, same);
+      merge_pass(*pass);
+    }
+  }
+
+  // Step 6: probe `find` names that no config file answered, in Module mode.
   std::unordered_set<std::string> answered_lower;
   for (const ExportedPackage& pkg : discovery.packages) {
     answered_lower.insert(ascii_lower(pkg.find));

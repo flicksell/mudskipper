@@ -510,6 +510,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   input.options = options;
   input.find = settings.find;
   input.module_only = settings.module_only;
+  input.components = settings.components;
   input.find_variables = settings.find_variables;
   input.vendor = vendor_ids;
   input.profile = profile_id;
@@ -1056,6 +1057,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   self.urls = urls_of(name);
   probe.entry = deps::known_package(self, closure, self.urls);
   probe.visible = hook_state_for(closure);
+  probe.components = build.spec.settings.components;
   auto discovery = discover_targets(probe);
   // An entry whose packages define no target gets one written by mud, which the probe then
   // reads like any other.
@@ -1113,7 +1115,8 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
     return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
                              ": " + broken.error.substr(0, broken.error.find('\n')),
                          "set the library's own option that leaves the broken part out, in "
-                         "`options`",
+                         "`options`; a package that loads only with components needs them "
+                         "named in `components`",
                          exit_failure});
   }
   auto pc_dirs = find_pkgconfig_dirs(prefix);

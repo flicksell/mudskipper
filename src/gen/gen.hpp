@@ -20,6 +20,7 @@ struct DependencyLinks {
   struct Find {
     std::string name;
     bool module_mode = false;
+    std::vector<std::string> components = {}; // asked for with COMPONENTS when not empty
   };
   std::vector<Find> finds;
   std::vector<std::string> targets;

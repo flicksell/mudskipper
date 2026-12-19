@@ -779,7 +779,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   if (!found) return dep;
   const Section& spec = *found;
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
-                   "cpp", "subdir", "find", "module-only", "aliases", "find-variables", "vendor",
+                   "cpp", "subdir", "find", "module-only", "components", "aliases",
+                   "find-variables", "vendor",
                    "build", "sources", "commands", "submodules"},
                   {"path", "features", "default-features"});
 
@@ -881,6 +882,17 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     }
   });
   if (find) dep.settings.find = *find;
+
+  const auto components = spec.strings("components", [&](const Region& where, std::string& item) {
+    if (!valid_cmake_package_name(item)) {
+      ctx.fail(where,
+               spec.name_of("components") + " has an invalid component name: " +
+                   ticked(one_line(item)),
+               "a component name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  });
+  if (components) dep.settings.components = *components;
 
   const auto module_only =
       spec.strings("module-only", [&](const Region& where, std::string& item) {

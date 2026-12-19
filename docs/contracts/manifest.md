@@ -13,7 +13,7 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
 - The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
 - Option names, in `[cmake].options`, in a dependency's `options`, and in `find-variables`, must match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
-- CMake package names in `find` and `module-only`, and `vendor` request names, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$` (`vendor` keys are normalised to lower case, and two keys that collide after lower-casing are an error).
+- CMake package names in `find` and `module-only`, component names in `components`, and `vendor` request names, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$` (`vendor` keys are normalised to lower case, and two keys that collide after lower-casing are an error).
 - Target names in `targets`, and both the alias keys and target values in `aliases`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$`.
 - Manifest errors exit with code 2.
 
@@ -100,6 +100,7 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 | `subdir` | string | The folder that holds its `CMakeLists.txt`, relative to the source root. A relative path with `/` and no `..` |
 | `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]`. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module, never by its config file. Each must be the dependency's name or in `find` (compared without regard to case; for an index dependency that sets no `find` in `mud.toml`, checked after merging with the index) |
+| `components` | array of strings | The components to look its CMake package up with when the package defines no target unless asked for components and its installed files do not name them ([interception.md](interception.md), "Target discovery"). Default: the components its files name |
 | `aliases` | table: string values | Further target names for libraries that take it through `FetchContent`: alias → exported target |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |

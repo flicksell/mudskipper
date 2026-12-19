@@ -351,6 +351,11 @@ const SDL_version *v = IMG_Linked_Version();
 return v != nullptr && v->major == 2 ? 0 : 1;
 """
 
+[consumers.sfml]
+target = "SFML::Window"
+includes = ["<SFML/Window/VideoMode.hpp>"]
+use = "return sf::VideoMode({640, 480}).size.x == 640 ? 0 : 1;"
+
 [consumers.sdl2_mixer]
 target = "SDL2_mixer::SDL2_mixer-static"
 defines = ["SDL_MAIN_HANDLED"]

@@ -207,6 +207,11 @@ std::vector<std::string> link_order(const std::map<std::string, std::vector<std:
 Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
                                               const EntryMeta& meta, bool root);
 
+// The components of `exported`'s targets that are in `targets`, or of all of them when `targets`
+// is empty; sorted, each once. Empty for a package that loads without components.
+std::vector<std::string> components_of(const ExportedPackage& exported,
+                                       const std::set<std::string>& targets);
+
 // The CMake package names an entry answers to: its exported packages, then its own name and
 // `find` names that none of those spells.
 std::vector<KnownName> known_names(const ResolvedPackage& package);
