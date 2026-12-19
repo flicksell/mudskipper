@@ -19,3 +19,7 @@ CURL_ENABLE_SSL = true
 CURL_USE_OPENSSL = true
 CURL_USE_LIBPSL = false
 ENABLE_CURL_MANUAL = false
+
+# OpenSSL is built with `commands`, which Windows does not support: Windows' own TLS instead.
+[windows]
+options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
