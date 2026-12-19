@@ -20,7 +20,7 @@ mud::NameMap name_map() {
   mud::NameMap map;
   map.by_find = {{"zlib", "zlib"}, {"png", "libpng"}, {"libpng", "libpng"}, {"curl", "curl"},
                  {"fmt", "fmt"},   {"cpr", "cpr"}};
-  map.by_url = {{"github.com/madler/zlib", "zlib"}, {"github.com/curl/curl", "curl"}};
+  map.by_url = {{"github.com/madler/zlib", {{"zlib", ""}}}, {"github.com/curl/curl", {{"curl", ""}}}};
   return map;
 }
 

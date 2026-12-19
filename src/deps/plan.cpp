@@ -454,7 +454,7 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
 
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest) {
-  const auto owner = map.package_for_url(declaration.url);
+  const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name);
   return manifest_entry(manifest, owner ? *owner : lower(declaration.name));
 }
 
@@ -466,7 +466,7 @@ Result<std::optional<std::string>> declared_package(const Declaration& declarati
                            " from " + declaration.url + ",";
   const std::string add = "mud add <another name> " +
                           std::string(declaration.git ? "--git " : "--url ") + declaration.url;
-  if (const auto owner = map.package_for_url(declaration.url)) {
+  if (const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name)) {
     // A dependency or an override of that name takes the place of the declaration.
     if (manifest_entry(manifest, *owner) != nullptr) {
       return std::optional<std::string>();

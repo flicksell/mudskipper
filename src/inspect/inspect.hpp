@@ -34,6 +34,9 @@ struct ProbeRequest {
   KnownPackage entry;
   // What the entry was built against, and the allowlists.
   HookState visible;
+  // The `components` setting: what a package that loads nothing without components is looked up
+  // with, instead of the components its installed files name.
+  std::vector<std::string> components = {};
 };
 
 // One thing an imported target gives to what links it, following its link interface through

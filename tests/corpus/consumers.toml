@@ -351,6 +351,30 @@ const SDL_version *v = IMG_Linked_Version();
 return v != nullptr && v->major == 2 ? 0 : 1;
 """
 
+[consumers.sfml]
+target = "SFML::Window"
+includes = ["<SFML/Window/VideoMode.hpp>"]
+use = "return sf::VideoMode({640, 480}).size.x == 640 ? 0 : 1;"
+
+[consumers.msgpack-c]
+target = "msgpack-c"
+includes = ["<msgpack.h>"]
+use = """
+msgpack_sbuffer buffer;
+msgpack_sbuffer_init(&buffer);
+msgpack_packer packer;
+msgpack_packer_init(&packer, &buffer, msgpack_sbuffer_write);
+msgpack_pack_int(&packer, 42);
+msgpack_unpacked result;
+msgpack_unpacked_init(&result);
+const bool ok = msgpack_unpack_next(&result, buffer.data, buffer.size, nullptr) ==
+                    MSGPACK_UNPACK_SUCCESS &&
+                result.data.via.i64 == 42;
+msgpack_unpacked_destroy(&result);
+msgpack_sbuffer_destroy(&buffer);
+return ok ? 0 : 1;
+"""
+
 [consumers.sdl2_mixer]
 target = "SDL2_mixer::SDL2_mixer-static"
 defines = ["SDL_MAIN_HANDLED"]

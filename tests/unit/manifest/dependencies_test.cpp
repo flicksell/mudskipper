@@ -324,6 +324,15 @@ sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
   CHECK(dep(R"(a = { subdir = "." })").settings.subdir == ".");
 }
 
+TEST_CASE("manifest: the components setting") {
+  CHECK(dep(R"(sfml = { components = ["Window", "System"] })").settings.components ==
+        std::vector<std::string>{"Window", "System"});
+  CHECK(message(with_dep(R"(a = { components = ["two words"] })")) ==
+        "mud.toml:5: `dependencies.a.components` has an invalid component name: `two words`");
+  CHECK(message(with_dep(R"(a = { components = "Window" })")).find("must be an array of strings") !=
+        std::string::npos);
+}
+
 TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables errors") {
   CHECK(message(with_dep(R"(a = { subdir = "../cmake" })")) ==
         "mud.toml:5: `dependencies.a.subdir` must not contain `..`: `../cmake`");

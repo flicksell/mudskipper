@@ -140,6 +140,10 @@ Result<std::string> state_text(const HookState& state) {
       out.set(name_prefix + "FIND", name.find);
       out.set(name_prefix + "DIR", name.config_dir.empty() ? "" : path_text(name.config_dir));
       out.set(name_prefix + "MODULE_ONLY", name.module_only ? "TRUE" : "FALSE");
+      if (auto ok = out.set_list(name_prefix + "COMPONENTS", name.components, "component");
+          !ok) {
+        return std::unexpected(ok.error());
+      }
       spelled.push_back(name.find);
       names_lower.push_back(lower(name.find));
       name_packages.push_back(std::to_string(p));
@@ -169,8 +173,9 @@ Result<std::string> state_text(const HookState& state) {
     if (auto ok = out.set_list(prefix + "ROOTS", roots, "install prefix"); !ok) {
       return std::unexpected(ok.error());
     }
-    for (const std::string& url : package.urls) {
-      url_keys.push_back(url);
+    for (const KnownUrl& url : package.urls) {
+      out.set("MUD_URL_" + std::to_string(url_keys.size()) + "_REF", url.ref_prefix);
+      url_keys.push_back(url.key);
       url_packages.push_back(std::to_string(p));
     }
 
@@ -325,6 +330,13 @@ Result<Request> parse_request(const nlohmann::json& json) {
       }
       request.components.push_back(component.get<std::string>());
     }
+  }
+  // Absent from the record of a find_package, and from a log written by an older hook.
+  if (const auto ref = json.find("ref"); ref != json.end()) {
+    if (!ref->is_string()) {
+      return fail("field 'ref' is not a string");
+    }
+    request.ref = ref->get<std::string>();
   }
   // Absent from a log written by an older hook.
   if (const auto reason = json.find("reason"); reason != json.end()) {

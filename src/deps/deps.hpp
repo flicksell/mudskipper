@@ -52,7 +52,7 @@ struct ResolvedPackage {
   std::string key;      // the full build key
   std::filesystem::path prefix;     // its store entry
   std::filesystem::path source_dir; // its source checkout
-  std::vector<std::string> urls;    // the normalised URLs that mean it (index.md)
+  std::vector<KnownUrl> urls;       // the normalised URLs that mean it (index.md)
   EntryMeta meta;
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
@@ -98,6 +98,8 @@ struct LinkPlan {
   struct Find {
     std::string name;         // the CMake package name
     bool module_mode = false; // MODULE instead of CONFIG
+    // The components of the linked targets, for a package that loads none without them
+    std::vector<std::string> components = {};
   };
   std::vector<Find> finds;              // dependencies first
   std::vector<std::string> targets;     // the closure of [dependencies], dependents first

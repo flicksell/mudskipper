@@ -112,6 +112,9 @@ struct Settings {
   // Those of its names that are answered in Module mode only. Each is also a name of the
   // library: its own, or one in `find`.
   std::vector<std::string> module_only;
+  // The components its CMake packages are looked up with when one loads no target without
+  // components, instead of those its installed files name. Empty = discovered.
+  std::vector<std::string> components;
   // Further target names for projects that take the library through FetchContent:
   // alias -> exported target.
   std::map<std::string, std::string> aliases;

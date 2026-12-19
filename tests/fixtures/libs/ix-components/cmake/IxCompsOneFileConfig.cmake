@@ -1,0 +1,5 @@
+if(NOT IxComps_FIND_COMPONENTS)
+  message(FATAL_ERROR "find_package(IxComps) called with no component")
+endif()
+set(IxComps_FOUND TRUE)
+include("${CMAKE_CURRENT_LIST_DIR}/IxCompsTargets.cmake")

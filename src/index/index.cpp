@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -15,12 +16,19 @@
 
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
+#include "util/hash.hpp"
 #include "util/names.hpp"
 
 namespace mud {
 namespace {
 
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+// The ref_prefix of an entry's tag or branch; empty for one pinned by commit only.
+std::string entry_ref_prefix(const Pin& source) {
+  return source.ref_kind == "tag" || source.ref_kind == "branch" ? ref_prefix(source.ref)
+                                                                 : std::string();
+}
 
 std::string ascii_lower(std::string_view text) {
   std::string lower(text);
@@ -44,14 +52,20 @@ bool is_url_scheme(std::string_view text) {
   });
 }
 
-Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
+// One file of the index in effect: its name as errors give it, and its bytes.
+struct IndexFile {
+  std::string name;
+  std::string text;
+};
+
+Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec) || ec) {
     return fail("the index folder " + std::string(names::env_registry) + " names is not a folder: " +
                 dir.string());
   }
 
-  std::vector<std::filesystem::path> files;
+  std::vector<std::filesystem::path> paths;
   std::filesystem::directory_iterator it(dir, ec);
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
@@ -67,50 +81,45 @@ Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
     if (!file_name.ends_with(".toml")) {
       continue;
     }
-    files.push_back(it->path());
+    paths.push_back(it->path());
   }
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
                 ": " + os_message(ec));
   }
-  std::sort(files.begin(), files.end());
+  std::sort(paths.begin(), paths.end());
 
-  std::vector<IndexEntry> entries;
-  entries.reserve(files.size());
-  for (const std::filesystem::path& path : files) {
+  std::vector<IndexFile> files;
+  files.reserve(paths.size());
+  for (const std::filesystem::path& path : paths) {
     auto text = read_file(path);
     if (!text) {
       return std::unexpected(text.error());
     }
-    auto entry = parse_index_entry(*text, path.string());
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
+    files.push_back(IndexFile{path.string(), std::move(*text)});
   }
-  return make_index(std::move(entries));
+  return files;
 }
 
-Result<Index> load_embedded_index() {
+std::vector<IndexFile> embedded_index_files() {
   constexpr std::string_view prefix = "registry/";
-  const std::vector<std::string_view> names = embedded_files(prefix);
-  std::vector<IndexEntry> entries;
-  for (const std::string_view name : names) {
+  std::vector<IndexFile> files;
+  for (const std::string_view name : embedded_files(prefix)) {
     const std::string_view relative = name.substr(prefix.size());
     if (relative.find('/') != std::string_view::npos || !relative.ends_with(".toml")) {
       continue;
     }
-    const std::optional<std::string_view> content = embedded_file(name);
-    if (!content) {
-      return fail("missing embedded index file: " + std::string(name));
-    }
-    auto entry = parse_index_entry(*content, name);
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
+    files.push_back(IndexFile{std::string(name), std::string(embedded_file(name).value_or(""))});
   }
-  return make_index(std::move(entries));
+  return files;
+}
+
+// The files of the index this process uses: MUD_REGISTRY's folder, or the embedded ones.
+Result<std::vector<IndexFile>> index_files() {
+  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
+    return read_index_dir(*env);
+  }
+  return embedded_index_files();
 }
 
 } // namespace
@@ -136,7 +145,7 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
   }
 
   std::map<std::string, std::string> owner_by_find;
-  std::map<std::string, std::string> owner_by_url;
+  std::map<std::string, std::vector<UrlClaim>> owners_by_url;
 
   for (const IndexEntry& entry : entries) {
     const auto claim_find = [&](std::string_view cmake_name) -> Result<void> {
@@ -166,11 +175,22 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
         return {};
       }
       const std::string key = normalize_url(url);
-      const auto [it, inserted] = owner_by_url.emplace(key, entry.name);
-      if (!inserted && it->second != entry.name) {
-        return fail("index entries " + ticked(it->second) + " and " + ticked(entry.name) +
-                    " both claim URL " + ticked(key));
+      std::vector<UrlClaim>& owners = owners_by_url[key];
+      const UrlClaim claim{entry.name, entry_ref_prefix(entry.source)};
+      for (const UrlClaim& owner : owners) {
+        if (owner.package == entry.name) {
+          return {};
+        }
+        // Told apart only by what their refs start with (index.md, "Shared repositories").
+        if (owner.ref_prefix.empty() || claim.ref_prefix.empty() ||
+            owner.ref_prefix == claim.ref_prefix) {
+          return fail("index entries " + ticked(owner.package) + " and " + ticked(entry.name) +
+                          " both claim URL " + ticked(key),
+                      "entries may share a repository only when their tags or branches start "
+                      "differently before the first digit, as `c-7.0.2` and `cpp-9.0.0` do");
+        }
       }
+      owners.push_back(claim);
       return {};
     };
 
@@ -188,10 +208,47 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
 }
 
 Result<Index> load_index() {
-  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return load_index_from_dir(*env);
+  auto files = index_files();
+  if (!files) {
+    return std::unexpected(files.error());
   }
-  return load_embedded_index();
+  std::vector<IndexEntry> entries;
+  entries.reserve(files->size());
+  for (const IndexFile& file : *files) {
+    auto entry = parse_index_entry(file.text, file.name);
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    entries.push_back(std::move(*entry));
+  }
+  return make_index(std::move(entries));
+}
+
+Result<std::string> load_index_digest() {
+  auto files = index_files();
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  std::string input;
+  for (const IndexFile& file : *files) {
+    const std::string name = std::filesystem::path(file.name).filename().string();
+    for (const std::string_view field : {std::string_view(name), std::string_view(file.text)}) {
+      input += std::to_string(field.size()) + ':';
+      input += field;
+    }
+  }
+  return sha256_hex(input);
+}
+
+std::string ref_prefix(std::string_view ref) {
+  const bool commit = ref.size() >= 7 && ref.size() <= 40 &&
+                      std::all_of(ref.begin(), ref.end(), [](char c) {
+                        return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                      });
+  if (commit) {
+    return {};
+  }
+  return std::string(ref.begin(), std::find_if(ref.begin(), ref.end(), is_digit));
 }
 
 std::string normalize_url(std::string_view url) {
@@ -285,17 +342,36 @@ std::optional<std::string> NameMap::package_for_find(std::string_view cmake_name
   return it->second;
 }
 
-std::optional<std::string> NameMap::package_for_url(std::string_view url) const {
+std::optional<std::string> NameMap::package_for_url(std::string_view url, std::string_view ref,
+                                                    std::string_view name) const {
   const auto it = by_url.find(normalize_url(url));
-  if (it == by_url.end()) {
+  if (it == by_url.end() || it->second.empty()) {
     return std::nullopt;
   }
-  return it->second;
+  const std::vector<UrlClaim>& claims = it->second;
+  if (claims.size() == 1) {
+    return claims.front().package;
+  }
+  if (const std::string prefix = ref_prefix(ref); !prefix.empty()) {
+    for (const UrlClaim& claim : claims) {
+      if (claim.ref_prefix == prefix) {
+        return claim.package;
+      }
+    }
+    return std::nullopt;
+  }
+  if (const auto named = package_for_find(name)) {
+    for (const UrlClaim& claim : claims) {
+      if (claim.package == *named) {
+        return claim.package;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>& roots) {
   NameMap map;
-  std::map<std::string, std::string> index_by_url;
 
   for (const IndexEntry& entry : index.entries) {
     if (!entry.name.empty()) {
@@ -310,14 +386,21 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
       if (url.empty()) {
         return;
       }
-      const std::string key = normalize_url(url);
-      map.by_url.insert_or_assign(key, entry.name);
-      index_by_url.insert_or_assign(key, entry.name);
+      std::vector<UrlClaim>& claims = map.by_url[normalize_url(url)];
+      if (std::ranges::none_of(claims,
+                               [&](const UrlClaim& claim) { return claim.package == entry.name; })) {
+        claims.push_back({entry.name, entry_ref_prefix(entry.source)});
+      }
     };
     add_index_url(entry.source.url);
     for (const std::string& repo : entry.repositories) {
       add_index_url(repo);
     }
+  }
+
+  std::set<std::string> index_keys;
+  for (const auto& [key, claims] : map.by_url) {
+    index_keys.insert(key);
   }
 
   // Track which root index claimed each lower-cased CMake package name so that a dependency
@@ -357,16 +440,26 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
         continue;
       }
       const std::string key = normalize_url(url);
-      if (const auto it = index_by_url.find(key);
-          it != index_by_url.end() && it->second != root.name) {
+      // The index's claims, or an earlier root dependency's, which this one replaces.
+      std::vector<UrlClaim>& claims = map.by_url[key];
+      const bool indexed = index_keys.contains(key);
+      if (indexed && std::ranges::none_of(claims, [&](const UrlClaim& claim) {
+            return claim.package == root.name;
+          })) {
+        std::string owners;
+        for (std::size_t c = 0; c < claims.size(); ++c) {
+          owners += (c == 0 ? "" : c + 1 == claims.size() ? " or " : ", ") +
+                    ticked(claims[c].package);
+        }
         return fail("dependency " + ticked(root.name) + " uses a URL that belongs to index "
                     "package " +
-                        ticked(it->second),
-                    "declare it under the name " + ticked(it->second) + " instead of " +
-                        ticked(root.name),
+                        owners,
+                    "declare it under the name " + owners + " instead of " + ticked(root.name),
                     exit_usage);
       }
-      map.by_url.insert_or_assign(key, root.name);
+      if (!indexed) {
+        claims = {{root.name, ""}};
+      }
     }
   }
 

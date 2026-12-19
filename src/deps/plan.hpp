@@ -149,7 +149,15 @@ struct Lookup {
   Request request;
   std::string url_key; // normalize_url(request.url), or empty
   std::optional<std::string> package;
+  // When `package` is empty because packages share `url_key` and nothing in the request says
+  // which it means: those packages (index.md, "Shared repositories").
+  std::vector<UrlClaim> shared = {};
 };
+
+// The error for a FetchContent request of `self` whose URL the packages of `shared` share,
+// when nothing in it says which it means.
+Error shared_url_error(std::string_view self, const Request& request,
+                       const std::vector<UrlClaim>& shared);
 
 // How a lookup was decided, as a recorded resolution keeps it.
 struct RecordedLookup {
@@ -245,15 +253,19 @@ std::vector<std::string> link_order(const std::map<std::string, std::vector<std:
 Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
                                               const EntryMeta& meta, bool root);
 
+// The components of `exported`'s targets that are in `targets`, or of all of them when `targets`
+// is empty; sorted, each once. Empty for a package that loads without components.
+std::vector<std::string> components_of(const ExportedPackage& exported,
+                                       const std::set<std::string>& targets);
+
 // The CMake package names an entry answers to: its exported packages, then its own name and
 // `find` names that none of those spells.
 std::vector<KnownName> known_names(const ResolvedPackage& package);
 
 // What the hook is told about one package. `closure` holds everything it was built against,
-// dependencies first; `urls` the normalised URLs that mean it.
+// dependencies first.
 KnownPackage known_package(const ResolvedPackage& package,
-                           const std::vector<const ResolvedPackage*>& closure,
-                           std::vector<std::string> urls);
+                           const std::vector<const ResolvedPackage*>& closure);
 
 // What the hook is told about `packages`, each with the closure of what it was built against,
 // found among `all`. A CMake package name that one of `packages` owns (its own name or a `find`

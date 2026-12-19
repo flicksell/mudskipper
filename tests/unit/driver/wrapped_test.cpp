@@ -18,6 +18,9 @@ const fs::path data = fs::path(MUD_TEST_DATA_DIR) / "unit" / "driver" / "data" /
 
 using Strings = std::vector<std::string>;
 
+// The tool allowlist without an interpreter (interception.md, "Allowlists").
+const Strings tools = {"PkgConfig", "Git", "Perl"};
+
 } // namespace
 
 TEST_CASE("wrapped scan: project(), the minimum version and what is set before project()") {
@@ -53,10 +56,9 @@ TEST_CASE("wrapped scan: what is inside a block or a definition does not count")
   CHECK_FALSE(found.min_version);
   CHECK(found.set_before_project.empty());
 
-  CHECK_FALSE(scan("if(A)\n  project(a)\nelse()\n  project(b)\nendif()\n").has_project);
 }
 
-TEST_CASE("wrapped scan: block() is not a condition and only top-level project() counts") {
+TEST_CASE("wrapped scan: block() is not a condition, and a project() call in a branch counts") {
   const Scan in_block = scan("block()\n"
                              "  set(CMAKE_TOOLCHAIN_FILE vcpkg.cmake)\n"
                              "endblock()\n"
@@ -73,6 +75,48 @@ TEST_CASE("wrapped scan: block() is not a condition and only top-level project()
   CHECK(after_fake_project.has_project);
   CHECK(after_fake_project.project_name == "real");
   CHECK(after_fake_project.set_before_project == Strings{"CMAKE_CXX_COMPILER"});
+
+  // SkyEmu calls project() only in the branches of an if.
+  const Scan branches = scan("cmake_minimum_required(VERSION 3.15)\n"
+                             "if(MACOS OR IOS)\n"
+                             "  project(SkyEmu OBJC C CXX)\n"
+                             "  if(IOS)\n    set(CMAKE_C_FLAGS x)\n  endif()\n"
+                             "else()\n"
+                             "  project(SkyEmu C CXX)\n"
+                             "endif()\n"
+                             "if(NOT IOS)\n  find_package(OpenGL)\nendif()\n");
+  CHECK(branches.has_project);
+  CHECK(branches.project_name == "SkyEmu");
+  CHECK(branches.before_project.empty());
+}
+
+TEST_CASE("wrapped scan: what runs before project() when project() is in a branch") {
+  const auto before = [](const std::string& text) {
+    Strings names;
+    for (const BeforeProject& item : scan(text).before_project) {
+      names.push_back(item.name + ":" + std::to_string(item.line));
+    }
+    return names;
+  };
+  // Every branch, with an else, calls project(): what follows the if runs after it.
+  CHECK(before("if(A)\n  project(a)\nelseif(B)\n  project(b)\nelse()\n  project(c)\nendif()\n"
+               "find_package(ZLIB)\n")
+            .empty());
+  // In a branch, what comes before that branch's project() call runs before it.
+  CHECK(before("if(A)\n  find_package(ZLIB)\n  project(a)\n  find_library(L z)\nelse()\n"
+               "  project(b)\nendif()\n") == Strings{"find_package:2"});
+  // Without an else, or with a branch that does not call it, project() may not have run.
+  CHECK(before("if(A)\n  project(a)\nendif()\nfind_package(ZLIB)\nproject(b)\n") ==
+        Strings{"find_package:4"});
+  CHECK(before("if(A)\n  project(a)\nelseif(B)\n  message(b)\nelse()\n  project(c)\nendif()\n"
+               "find_path(P z.h)\n") == Strings{"find_path:8"});
+  // A loop may run no times.
+  CHECK(before("foreach(x IN LISTS L)\n  project(a)\nendforeach()\nfind_file(F z.h)\n") ==
+        Strings{"find_file:4"});
+  // Nested: the inner if decides for the outer branch it is in.
+  CHECK(before("if(A)\n  if(B)\n    project(a)\n  else()\n    project(b)\n  endif()\nelse()\n"
+               "  project(c)\nendif()\nfind_package(ZLIB)\n")
+            .empty());
 }
 
 TEST_CASE("wrapped: newer compares huge version numbers without overflow") {
@@ -84,7 +128,7 @@ TEST_CASE("wrapped: newer compares huge version numbers without overflow") {
   CHECK_FALSE(newer("000000000000000000000000000004.1", "4.1.0"));
   const auto huge = check("cmake_minimum_required(VERSION 999999999999999999999999999999.0)\n"
                           "project(x)\n",
-                          "CMakeLists.txt", "4.1.2");
+                          "CMakeLists.txt", "4.1.2", tools);
   REQUIRE_FALSE(huge.has_value());
   CHECK(huge.error().exit_code == mud::exit_failure);
 }
@@ -99,11 +143,11 @@ TEST_CASE("wrapped: versions compare by number") {
 
 TEST_CASE("wrapped check: the errors of wrapped.md") {
   const auto error = [](const std::string& text, const std::string& version = "4.1.2") {
-    auto result = check(text, "CMakeLists.txt", version);
+    auto result = check(text, "CMakeLists.txt", version, tools);
     REQUIRE_FALSE(result.has_value());
     return result.error();
   };
-  CHECK(check("cmake_minimum_required(VERSION 3.20)\nproject(x)\n", "CMakeLists.txt", "4.1.2"));
+  CHECK(check("cmake_minimum_required(VERSION 3.20)\nproject(x)\n", "CMakeLists.txt", "4.1.2", tools));
 
   const mud::Error none = error("add_executable(x main.cpp)\n");
   CHECK(none.message == "`CMakeLists.txt` has no project() call");
@@ -129,7 +173,7 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
   const auto must_reject = [](const std::string& body, const std::string& expected_loc,
                               const std::string& expected_part) {
     CAPTURE(body);
-    const auto result = check(body, "CMakeLists.txt", "4.1.2");
+    const auto result = check(body, "CMakeLists.txt", "4.1.2", tools);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().exit_code == mud::exit_usage);
     CHECK(result.error().message.find(expected_loc) != std::string::npos);
@@ -158,7 +202,7 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
               "include(FetchContent)\n"
               "project(x)\n"
               "FetchContent_MakeAvailable(foo)\n",
-              "CMakeLists.txt", "4.1.2"));
+              "CMakeLists.txt", "4.1.2", tools));
 
   for (const char* var :
        {"CMAKE_PROJECT_TOP_LEVEL_INCLUDES", "CMAKE_PROJECT_INCLUDE",
@@ -175,6 +219,27 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
               "`CMakeLists.txt:2`", "CMAKE_TOOLCHAIN_FILE");
   must_reject("if(FALSE)\n  project(fake)\nendif()\nfind_package(ZLIB)\nproject(real)\n",
               "`CMakeLists.txt:4`", "find_package");
+
+  // A library looked up in a condition escapes as much as one outside it.
+  must_reject("if(USE_ZLIB)\n  find_package(ZLIB)\nendif()\nproject(x)\n", "`CMakeLists.txt:2`",
+              "find_package");
+  // A tool may be looked up before project(), by find_package only: upx looks Git up in an if.
+  CHECK(check("cmake_minimum_required(VERSION 3.10)\n"
+              "if(IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/.git\")\n"
+              "  find_package(Git)\n"
+              "  if(GIT_FOUND)\n    execute_process(COMMAND \"${GIT_EXECUTABLE}\" describe)\n"
+              "  endif()\n"
+              "endif()\n"
+              "project(upx VERSION 5.0 LANGUAGES C CXX)\n",
+              "CMakeLists.txt", "4.1.2", tools));
+  must_reject("find_package(Git)\nfind_package(ZLIB)\nproject(x)\n", "`CMakeLists.txt:2`",
+              "find_package");
+  must_reject("find_program(GIT git)\nproject(x)\n", "`CMakeLists.txt:1`", "find_program");
+  // Compared exactly, as the hook compares the allowlist; Python only with an interpreter.
+  must_reject("find_package(git)\nproject(x)\n", "`CMakeLists.txt:1`", "find_package");
+  must_reject("find_package(Python3)\nproject(x)\n", "`CMakeLists.txt:1`", "find_package");
+  CHECK(check("find_package(Python3)\nproject(x)\n", "CMakeLists.txt", "4.1.2",
+              Strings{"Git", "Python3"}));
 }
 
 TEST_CASE("wrapped: the executables of a captured File API reply") {
@@ -222,7 +287,7 @@ TEST_CASE("wrapped: the tests of a captured CTest list") {
 TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and FetchContent") {
   mud::NameMap map;
   map.by_find = {{"fmt", "fmt"}, {"png", "libpng"}, {"libpng", "libpng"}};
-  map.by_url = {{"github.com/fmtlib/fmt", "fmt"}};
+  map.by_url = {{"github.com/fmtlib/fmt", {{"fmt", ""}}}};
 
   const auto make_find = [](std::string name, bool required,
                             mud::Request::Answer answer = mud::Request::Answer::not_found,
@@ -289,6 +354,24 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(fc_fork->message == "`app` fetches `fmt` from https://example.invalid/fork/fmt.git, "
                             "which is neither a dependency nor in the index");
   CHECK(fc_fork->help == "add it with: mud add fmt --git https://example.invalid/fork/fmt.git");
+
+  // FetchContent of a repository index packages share, told apart by tag or name.
+  map.by_url["github.com/msgpack/msgpack-c"] = {{"msgpack-c", "c-"}, {"msgpack-cxx", "cpp-"}};
+  map.by_find["msgpack-cxx"] = "msgpack-cxx";
+  mud::Request by_tag = make_fetch("msgpack", "https://github.com/msgpack/msgpack-c.git");
+  by_tag.ref = "cpp-6.1.0";
+  const auto fc_tag = diagnose_configure_failure("app", {by_tag}, map);
+  REQUIRE(fc_tag);
+  CHECK(fc_tag->message == "`app` fetches `msgpack` from https://github.com/msgpack/msgpack-c.git, "
+                           "which is in the index as `msgpack-cxx`");
+  by_tag.ref = "v6.1.0";
+  const auto fc_neither = diagnose_configure_failure("app", {by_tag}, map);
+  REQUIRE(fc_neither);
+  CHECK(fc_neither->message ==
+        "`app` fetches `msgpack` from https://github.com/msgpack/msgpack-c.git at `v6.1.0`, a "
+        "repository that index packages `msgpack-c` and `msgpack-cxx` share; neither its GIT_TAG "
+        "nor its name says which it means");
+  CHECK(fc_neither->help.find("`cpp-` for `msgpack-cxx`") != std::string::npos);
 
   // FetchContent with an archive URL suggests --url.
   const auto fc_arch = diagnose_configure_failure(

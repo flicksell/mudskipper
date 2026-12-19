@@ -38,6 +38,7 @@ repositories = [                # optional. Other URLs that mean this library
 # Settings. All optional. The same keys, with the same meaning, as in a manifest entry.
 find = ["PNG"]
 module-only = []
+components = []
 options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
 targets = []
 subdir = ""
@@ -67,6 +68,7 @@ Each one exists because the spike met a library that does not work without it. T
 |---|---|---|---|
 | `find` | array of strings | CMake package names that mean this library, besides its own name. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module and never by the library's config file. Each must be the library's name or in `find` | `ZLIB`: zlib built static-only installs a config file that stops with an error |
+| `components` | array of strings | The components its CMake packages are looked up with when one defines no target without components and its installed files do not name them ([interception.md](interception.md), "Target discovery") | none in the index yet: SFML's files name its components |
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
 | `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root | expat (`expat`), lz4 (`build/cmake`) |
@@ -85,11 +87,11 @@ What each setting does during a build is specified in [interception.md](intercep
 - An unknown key, a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Character rules:
   - `options` and `find-variables` keys match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
-  - `find` and `module-only` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
+  - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
   - `targets` entries, and both the alias keys and target values in `aliases`, match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$` (and reject `$<`).
   - `vendor` request names are lower-case package names matching `^[a-z0-9][a-z0-9_.+-]*$`.
 - No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
-- No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`.
+- No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`, unless their tags or branches tell them apart ("Shared repositories", below).
 
 ## How a manifest entry and an index entry combine
 
@@ -99,7 +101,7 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
 | **Version** | `I`'s, when the source is `I`'s. Otherwise none |
-| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources` and `commands` included. An empty array or string in `M` sets nothing |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing |
 
 So:
 
@@ -114,16 +116,26 @@ Two tables, built once per run from the index and the root manifest (both depend
 
 **CMake package name → package.** For every package of the index, and then for every dependency of the root manifest: its own name and each name in its effective `find` list, lower-cased, map to it. Lookups ignore case: `find_package(fmt)`, `find_package(Fmt)` and `find_package(FMT)` all map to `fmt`.
 
-**URL → package.** For every package of the index: the normalised `git` or `url`, and each of `repositories`. For every dependency of the root manifest that gives its own source: that URL, normalised.
+**URL → package.** For every package of the index: the normalised `git` or `url`, and each of `repositories`. For every dependency of the root manifest that gives its own source: that URL, normalised. A URL that index packages share means each of them ("Shared repositories").
 
 Where the manifest and the index disagree, **the manifest's dependency gets the name or the URL**. A user who writes `myz = { git = "...", find = ["ZLIB"] }` has said what `ZLIB` means in this project.
 
 Errors (exit 2), found before anything is fetched:
 
 - two dependencies of the root manifest claim the same CMake package name;
-- a dependency of the root manifest gives a URL that belongs to an index package of a **different name**. The help names that package. One library must not be in the graph under two names.
+- a dependency of the root manifest gives a URL that belongs to an index package of a **different name** (to none of the packages that share it). The help names that package, or those packages. One library must not be in the graph under two names.
 
 A lookup that maps to nothing is handled by the discovery loop ([interception.md](interception.md)).
+
+### Shared repositories
+
+One repository can hold two libraries released under different tags: msgpack-c's C library is tagged `c-7.0.2`, its C++ library `cpp-9.0.0`. A tag's or branch's **prefix** is its text before the first digit (`c-`, `cpp-`; all of it when it has no digit). A ref of 7 to 40 hexadecimal digits is a commit and has no prefix.
+
+- Index entries may claim the same normalised URL only when each is pinned by `tag` or `branch` and their prefixes all differ. An entry pinned by `rev` alone, or two prefixes that are equal (`v1.0` and `v2.0`), tell nothing apart, and the index is an error.
+- A `FetchContent` request with such a URL means the entry whose prefix is that of its `GIT_TAG`. When the `GIT_TAG` has no prefix (a commit, or none declared), it means the entry that its name means in the name map, if that is one of them. Otherwise it means none: the request is an error that names the packages and their prefixes.
+- A prefix is compared only between packages that share a URL. A URL that one package claims is answered by that package whatever the tag.
+
+The rule is implemented twice, in C++ (`ref_prefix`, `NameMap::package_for_url`) and in the hook.
 
 ### URL normalisation
 

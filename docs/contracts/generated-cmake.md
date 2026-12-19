@@ -63,7 +63,7 @@ How dependencies reach the project. Two things have to arrive: where each packag
 
 | Field | Contents |
 |---|---|
-| `finds` | The CMake packages to look up, in order: for each, its name and whether it is looked up in Module mode |
+| `finds` | The CMake packages to look up, in order: for each, its name, whether it is looked up in Module mode, and the components to ask for |
 | `targets` | The targets every target of the project links |
 | `dev_targets` | The targets only tests link, in addition |
 
@@ -73,7 +73,7 @@ How dependencies reach the project. Two things have to arrive: where each packag
 - `targets` is the link targets of every package in the **closure** of `[dependencies]`: the dependencies themselves and everything they were built against, all the way down. An installed static library does not reliably carry its own dependencies, so naming only what the manifest names fails at generate or link time (`SDL3_image` alone: "target not found", then undefined SDL symbols).
 - `dev_targets` is the same for the closure of `[dev-dependencies]`, without what is already in `targets`.
 - Both lists are in **link order**: a package comes before the packages it was built against; packages with no such relation are in name order. A static link needs that order where the exported targets do not state it.
-- `finds` has one entry for every CMake package that owns a target in either list, **dependencies first**, in Config or Module mode as the entry's metadata says ([store.md](store.md)).
+- `finds` has one entry for every CMake package that owns a target in either list, **dependencies first**, in Config or Module mode as the entry's metadata says ([store.md](store.md)). For a package that loads only with components ([interception.md](interception.md), "Target discovery"), its components are those of its targets in either list, sorted, and the lookup ends with `COMPONENTS` and them: `find_package("SFML" CONFIG REQUIRED COMPONENTS "System" "Window")`.
 
 The file:
 
@@ -89,7 +89,7 @@ set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
 
 - Package and target names come from files a library installed, so they are quoted and escaped like any free-form value (rules 5 and 7).
 - An empty list is written as `""`.
-- Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`.
+- Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`. Of a package looked up with components, only the targets those components bring are; a target of another component is named in the dependency's `targets`.
 - A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library.
 
 *To be re-proven on Linux in milestone 1:* link order. The spike linked through the macOS linker, which does not care.
@@ -192,10 +192,10 @@ The golden tests, not this example, are the byte-exact reference. If the two dis
 
 ## Regeneration
 
-`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`), the CMake executable's path and version, the Ninja executable's path, and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used.
+`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, the profile name, the `mud` version, the running `mud` program's path, size and modification time (a rebuilt `mud` keeps its version and may write other files), the environment variables that choose the compiler and the index (`CC`, `CXX`, `MUD_REGISTRY`), the names and bytes of the files of the index in use (the `*.toml` files of `MUD_REGISTRY`'s folder, or the embedded ones; read, not parsed), the CMake executable's path and version, the Ninja executable's path, and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used.
 
 - Hash unchanged, the build directory has `build.ninja` (and a File API reply in wrapped mode), and every one of those store entries still has its `.mud-meta.json`: skip dependencies and generation and go straight to the build.
-- Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure.
+- Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure. The profile is configured again when its completed-configure stamp, the SHA-256 of the configure command (which names the hook file by its content), the CMake version, the toolchain file's text and the generated files' text, differs from the one recorded.
 - Before configuring, `driver` forgets both the profile's completed-configure stamp and its recorded store prefixes, and removes `CMakeCache.txt` from the build directory (leaving compiled object files intact) whenever the set of store entries behind the dependencies changes or there is no completed configure on record (whether or not the project has dependencies now), so CMake does not reuse cached paths from old store entries or an interrupted configure. A toolchain change, a moved project folder, or a removed `[cmake].options` entry that cannot be unset with `-U` resets the whole build directory instead.
 
 The whole of this runs under the project lock.

@@ -245,6 +245,26 @@ std::set<std::string> option_names(const std::map<std::string, OptionValue>& opt
   return names;
 }
 
+// The running program as a file: its path, size and modification time. What mud generates (the
+// hook, the generated files, the toolchain file) is decided by the program, and a rebuilt mud
+// keeps its version; a stat is what the fast path can afford on every build, and whether the
+// output changed is then the configure stamp's to decide.
+std::string program_identity() {
+  auto program = current_executable();
+  if (!program) {
+    return "unknown program";
+  }
+  std::error_code error;
+  const auto size = fs::file_size(*program, error);
+  const auto time = fs::last_write_time(*program, error);
+  if (error) {
+    return "unknown program";
+  }
+  return program->string() + '\n' + std::to_string(size) + '\n' +
+         std::to_string(
+             std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count());
+}
+
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
 // directories, so that a new include/ folder is noticed like a new source file, CC and CXX
@@ -277,9 +297,14 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   add(package.script ? "script" : "");
   add(to_string(options.profile));
   add(MUD_VERSION);
+  add(program_identity());
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
   add(get_env(names::env_registry).value_or(""));
+  // The index: a changed entry can change the graph or what is linked. A folder that cannot be
+  // read gives a hash no build has, so the slow path runs and reports it.
+  const auto index = load_index_digest();
+  add(index ? *index : "unreadable index: " + index.error().message);
   add(tools.cmake.string());
   add(tools.cmake_version);
   add(tools.ninja.string());
@@ -378,7 +403,7 @@ DependencyLinks dependency_links(const Graph& graph) {
   const LinkPlan plan = link_plan(graph);
   DependencyLinks links;
   for (const LinkPlan::Find& find : plan.finds) {
-    links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode});
+    links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
   }
   links.targets = plan.targets;
   links.dev_targets = plan.dev_targets;
@@ -847,7 +872,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (!text) {
       return std::unexpected(text.error());
     }
-    if (auto checked = wrapped::check(*text, root, tools.cmake_version); !checked) {
+    if (auto checked = wrapped::check(*text, root, tools.cmake_version,
+                                      tool_allowlist(!tools.python.empty()));
+        !checked) {
       return std::unexpected(checked.error());
     }
   }

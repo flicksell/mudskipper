@@ -73,6 +73,7 @@ struct KeyInput {
   std::map<std::string, std::string> options;        // every option passed: defaults and settings
   std::vector<std::string> find;                     // any order; sorted for the key
   std::vector<std::string> module_only;              // the same
+  std::vector<std::string> components;               // the same
   std::map<std::string, std::string> find_variables;
   std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
   std::string profile;                               // the full profile key
@@ -97,6 +98,9 @@ struct ExportedTarget {
   std::string name;     // "PNG::PNG"
   std::string type;     // CMake's TYPE property; for an alias, that of the target it names
   std::string alias_of; // empty unless the target is an ALIAS
+  // The component to ask find_package for, for a package that loads no target without one
+  // (interception.md, "Components"); empty otherwise.
+  std::string component = {};
 
   bool operator==(const ExportedTarget&) const = default;
 };

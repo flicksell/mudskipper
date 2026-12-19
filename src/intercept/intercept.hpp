@@ -21,6 +21,19 @@ struct KnownName {
   std::string find;                 // as the entry's own files spell it: "PNG", "fmt"
   std::filesystem::path config_dir; // absolute folder of its config file; empty when none is usable
   bool module_only = false;         // never answer this name from a config file
+  // The components its config file must be asked for to define any target (SFML's); empty for
+  // a package that loads without. The hook asks for all of them when it loads the package for
+  // something built against it, or for a FetchContent request.
+  std::vector<std::string> components = {};
+};
+
+// A normalised URL that means a package (index.md, "URL normalisation").
+struct KnownUrl {
+  std::string key;
+  // Set when other packages share the URL: what a FetchContent GIT_TAG must start with, before
+  // its first digit, to mean this one (index.md, "Shared repositories"). Empty otherwise.
+  std::string ref_prefix = {};
+  bool operator==(const KnownUrl&) const = default;
 };
 
 // One store entry the hook may answer from.
@@ -32,7 +45,7 @@ struct KnownPackage {
   // CMake package names of everything the entry was built against, transitively,
   // dependencies first. The hook loads these before it answers for the entry.
   std::vector<std::string> built_against;
-  std::vector<std::string> urls; // normalised URLs that mean this package (index.md)
+  std::vector<KnownUrl> urls;
   std::map<std::string, std::string> aliases;        // alias -> exported target
   std::map<std::string, std::string> find_variables; // set before the entry is looked up
   // Set when the entry was built for a FetchContent declaration of the project's own CMake:

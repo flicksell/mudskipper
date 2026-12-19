@@ -63,6 +63,13 @@ if(_mud_count GREATER 0)
     foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES MUD_PKG_${_mud_p}_BUILT_AGAINST)
       _mud_check_name("${_mud_name}" "CMake package name")
     endforeach()
+    foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
+      string(TOLOWER "${_mud_name}" _mud_i)
+      list(FIND MUD_NAMES_LOWER "${_mud_i}" _mud_i)
+      foreach(_mud_c IN LISTS MUD_NAME_${_mud_i}_COMPONENTS)
+        _mud_check_name("${_mud_c}" "component")
+      endforeach()
+    endforeach()
     foreach(_mud_i IN LISTS MUD_PKG_${_mud_p}_ALIASES)
       _mud_check_target("${MUD_PKG_${_mud_p}_ALIAS_${_mud_i}_NAME}" "alias")
       _mud_check_target("${MUD_PKG_${_mud_p}_ALIAS_${_mud_i}_TARGET}" "alias target")
@@ -92,6 +99,7 @@ unset(_mud_name)
 unset(_mud_count)
 unset(_mud_p)
 unset(_mud_i)
+unset(_mud_c)
 
 # Sets the hook's state in the scope of the function that calls it, over anything of the same
 # name the library or a find-variable set.
@@ -390,11 +398,11 @@ endfunction()
 # a lookup that stops the configure is logged as it stood. Also starts the frame that collects
 # the imported targets the lookup creates in this directory. Any further arguments are the
 # components the lookup requires.
-function(_mud_begin kind name answer required quiet mode version url from)
+function(_mud_begin kind name answer required quiet mode version url ref from)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT ${count})
-  foreach(field kind name mode version url from)
+  foreach(field kind name mode version url ref from)
     _mud_json(${field} "${${field}}")
   endforeach()
   _mud_json_bool(required "${required}")
@@ -406,7 +414,7 @@ function(_mud_begin kind name answer required quiet mode version url from)
   endforeach()
   list(JOIN components "," components)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD
-    "\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"from\":${from}")
+    "\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"ref\":${ref},\"from\":${from}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_FOUND FALSE)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_TARGETS "")
@@ -530,7 +538,8 @@ endfunction()
 
 # Loads the packages store entry `pkg` was built against, dependencies first, once per
 # directory: installed config files of static libraries name their dependencies' targets
-# without looking them up. ARGN is added to each lookup (GLOBAL).
+# without looking them up. ARGN is added to each lookup (GLOBAL). A package that loads nothing
+# without components is asked for all of them.
 function(_mud_load_closure pkg)
   foreach(dep IN LISTS MUD_PKG_${pkg}_BUILT_AGAINST)
     string(TOLOWER "${dep}" lower)
@@ -538,9 +547,21 @@ function(_mud_load_closure pkg)
     if(NOT done)
       set_property(DIRECTORY PROPERTY "_MUD_LOADED_${lower}" TRUE)
       set(_mud_from_hook TRUE)
-      find_package("${dep}" QUIET ${ARGN})
+      _mud_components(components "${dep}")
+      find_package("${dep}" QUIET ${components} ${ARGN})
     endif()
   endforeach()
+endfunction()
+
+# `COMPONENTS` and the components known name `name` must be asked for, or nothing.
+function(_mud_components out name)
+  string(TOLOWER "${name}" lower)
+  list(FIND MUD_NAMES_LOWER "${lower}" k)
+  set(result "")
+  if(k GREATER -1 AND NOT "${MUD_NAME_${k}_COMPONENTS}" STREQUAL "")
+    set(result COMPONENTS ${MUD_NAME_${k}_COMPONENTS})
+  endif()
+  set(${out} "${result}" PARENT_SCOPE)
 endfunction()
 
 # Looks Threads up once in this directory before a store package is loaded, when a language
@@ -883,14 +904,14 @@ function(_mud_find_begin name)
     get_property(outside GLOBAL PROPERTY _MUD_OUTSIDE_${k})
   endif()
   if(answer STREQUAL "store" AND outside)
-    _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "${from}" ${components})
+    _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     _mud_write_stubs("${name}" "mud: ${outside}" ${ARGN})
     _mud_finish(targets store-rejected FALSE "${outside}")
     set(search FALSE)
   elseif(answer STREQUAL "store")
     # Until the search says otherwise: a REQUIRED search the store's copy fails stops the
     # configure inside it.
-    _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "${from}" ${components})
+    _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_KNOWN ${k})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
     list(GET MUD_NAME_PKG ${k} pkg)
@@ -909,12 +930,12 @@ function(_mud_find_begin name)
       set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY PARENT_SCOPE)
     endforeach()
   elseif(answer STREQUAL "not-found")
-    _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "${from}" ${components})
+    _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})
     _mud_finish(targets not-found FALSE)
     set(search FALSE)
   else()
-    _mud_begin(find_package "${name}" ${answer} ${required} ${quiet} "${mode}" "${version}" "" "${from}" ${components})
+    _mud_begin(find_package "${name}" ${answer} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     # A stub left by an earlier refusal of the name would win over what CMake's search finds.
     _mud_remove_stubs("${name}" ${ARGN})
     if(answer STREQUAL "library" AND own)
@@ -1077,6 +1098,18 @@ function(_mud_normalize_url out url)
   set(${out} "${u}" PARENT_SCOPE)
 endfunction()
 
+# What a tag or branch starts with, by which packages that share a repository are told apart
+# (index.md, "Shared repositories"): the text before its first digit. Empty for a commit.
+function(_mud_ref_prefix out ref)
+  string(LENGTH "${ref}" n)
+  if(ref MATCHES "^[0-9a-fA-F]+$" AND n GREATER_EQUAL 7 AND n LESS_EQUAL 40)
+    set(${out} "" PARENT_SCOPE)
+    return()
+  endif()
+  string(REGEX REPLACE "[0-9].*$" "" prefix "${ref}")
+  set(${out} "${prefix}" PARENT_SCOPE)
+endfunction()
+
 # The value after `keyword` in the declared details, or empty.
 function(_mud_detail out keyword)
   set(value "")
@@ -1092,14 +1125,14 @@ function(_mud_detail out keyword)
 endfunction()
 
 # Adds what a FetchContent request declared to record `index` of the log: whether its URL is a
-# git repository, its GIT_TAG, its URL_HASH and, when the store answered it, the package that did.
-function(_mud_fetch_details index git ref hash package)
+# git repository, its URL_HASH and, when the store answered it, the package that did.
+function(_mud_fetch_details index git hash package)
   _mud_json_bool(git "${git}")
-  foreach(field ref hash package)
+  foreach(field hash package)
     _mud_json(${field} "${${field}}")
   endforeach()
   set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD
-    ",\"git\":${git},\"ref\":${ref},\"hash\":${hash},\"package\":${package}")
+    ",\"git\":${git},\"hash\":${hash},\"package\":${package}")
 endfunction()
 
 # Deferred to the end of the top-level directory by the first declaration that stood in as
@@ -1131,23 +1164,40 @@ function(_mud_fetchcontent name)
   else()
     _mud_detail(ref GIT_TAG ${ARGN})
   endif()
-  # By URL. By name only when no URL was declared: a URL that matches nothing means a different
-  # project, whatever its name.
+  # By URL. By name only when no URL was declared, or when packages share the URL and GIT_TAG
+  # has no prefix to tell them apart by: a URL that matches nothing means a different project,
+  # whatever its name.
+  string(TOLOWER "${name}" lower)
+  list(FIND MUD_NAMES_LOWER "${lower}" k)
+  if(k GREATER -1)
+    list(GET MUD_NAME_PKG ${k} named)
+  else()
+    list(FIND MUD_PACKAGES "${lower}" named)
+  endif()
   set(pkg -1)
+  set(shared FALSE)
   if(NOT url STREQUAL "")
     _mud_normalize_url(key "${url}")
-    list(FIND MUD_URL_KEYS "${key}" i)
-    if(i GREATER -1)
-      list(GET MUD_URL_PKGS ${i} pkg)
-    endif()
+    _mud_ref_prefix(prefix "${ref}")
+    set(i 0)
+    foreach(candidate IN LISTS MUD_URL_KEYS)
+      if(candidate STREQUAL key)
+        list(GET MUD_URL_PKGS ${i} p)
+        if("${MUD_URL_${i}_REF}" STREQUAL "")
+          set(pkg ${p})
+        else()
+          set(shared TRUE)
+          if(prefix STREQUAL "" AND p EQUAL named)
+            set(pkg ${p})
+          elseif(NOT prefix STREQUAL "" AND "${prefix}" STREQUAL "${MUD_URL_${i}_REF}")
+            set(pkg ${p})
+          endif()
+        endif()
+      endif()
+      math(EXPR i "${i} + 1")
+    endforeach()
   else()
-    string(TOLOWER "${name}" lower)
-    list(FIND MUD_NAMES_LOWER "${lower}" k)
-    if(k GREATER -1)
-      list(GET MUD_NAME_PKG ${k} pkg)
-    else()
-      list(FIND MUD_PACKAGES "${lower}" pkg)
-    endif()
+    set(pkg ${named})
   endif()
 
   # An entry built for one declaration of the project's does not answer another one: another
@@ -1169,11 +1219,16 @@ function(_mud_fetchcontent name)
 
   if(pkg EQUAL -1 OR redeclared)
     set(from "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
-    _mud_begin(FetchContent "${name}" not-found TRUE FALSE "" "" "${url}" "${from}")
+    _mud_begin(FetchContent "${name}" not-found TRUE FALSE "" "" "${url}" "${ref}" "${from}")
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")
-    _mud_fetch_details(${index} ${git} "${ref}" "${hash}" "")
-    _mud_finish(targets not-found FALSE)
+    _mud_fetch_details(${index} ${git} "${hash}" "")
+    if(shared AND pkg EQUAL -1)
+      set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
+    else()
+      set(reason "")
+    endif()
+    _mud_finish(targets not-found FALSE "${reason}")
     # The project's own declaration of a source: mud builds it between configures. Until then
     # it stands in as populated by an empty folder, so that the configure goes on and logs the
     # declarations after it; it stops at the end of the top-level directory.
@@ -1194,11 +1249,11 @@ function(_mud_fetchcontent name)
 
   # FetchContent targets are visible everywhere; imported targets only where they were found.
   set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)
-  _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}"
+  _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${ref}"
     "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR index "${index} - 1")
-  _mud_fetch_details(${index} ${git} "${ref}" "${hash}" "${MUD_PKG_${pkg}_NAME}")
+  _mud_fetch_details(${index} ${git} "${hash}" "${MUD_PKG_${pkg}_NAME}")
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   math(EXPR depth "${depth} - 1")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${pkg})
@@ -1217,10 +1272,11 @@ function(_mud_fetchcontent name)
     string(TOLOWER "${find}" lower)
     list(FIND MUD_NAMES_LOWER "${lower}" k)
     _mud_point_at_store("${find}" ${k} "")
+    _mud_components(components "${find}")
     set(config_found FALSE)
     if(NOT MUD_NAME_${k}_MODULE_ONLY AND NOT "${MUD_NAME_${k}_DIR}" STREQUAL "")
-      find_package("${find}" CONFIG QUIET GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
-        NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
+      find_package("${find}" CONFIG QUIET ${components} GLOBAL BYPASS_PROVIDER
+        NO_CMAKE_ENVIRONMENT_PATH NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
         NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
       set(config_found ${${find}_FOUND})
     endif()
@@ -1230,7 +1286,7 @@ function(_mud_fetchcontent name)
     elseif(has_module)
       find_package("${find}" QUIET GLOBAL BYPASS_PROVIDER)
     elseif(NOT config_found)
-      find_package("${find}" QUIET GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
+      find_package("${find}" QUIET ${components} GLOBAL BYPASS_PROVIDER NO_CMAKE_ENVIRONMENT_PATH
         NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PATH
         NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
     endif()

@@ -476,6 +476,9 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   if (!over.module_only.empty()) {
     merged.module_only = over.module_only;
   }
+  if (!over.components.empty()) {
+    merged.components = over.components;
+  }
   if (!over.submodules.empty()) {
     merged.submodules = over.submodules;
   }
