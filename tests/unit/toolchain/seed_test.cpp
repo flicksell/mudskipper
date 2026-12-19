@@ -202,7 +202,7 @@ TEST_CASE("seed_configure: only a first configure is seeded") {
   test::put(dir.path / "build" / "CMakeCache.txt", "");
   test::put(dir.path / "toolchain.cmake", "");
   CHECK_FALSE(mud::seed_configure(configure, dir.path / "build", dir.path / "home", tools,
-                                  compiler, dir.path / "toolchain.cmake"));
+                                  compiler, dir.path / "toolchain.cmake", mud::SeedMaking::make));
   CHECK(configure.args.empty());
   CHECK_FALSE(fs::exists(dir.path / "build" / "CMakeFiles"));
 }

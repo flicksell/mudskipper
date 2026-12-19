@@ -771,7 +771,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     // CMake's own output is noise unless something is wrong or it was asked for.
     const bool verbose = verbosity() == Verbosity::verbose;
     const bool seeded =
-        seed_configure(configure, build_dir, *home, tools, compiler, toolchain_path);
+        seed_configure(configure, build_dir, *home, tools, compiler, toolchain_path,
+                       SeedMaking::existing_only);
     int exit_code = 0;
     std::optional<Captured> captured;
     for (bool again = true; again;) {

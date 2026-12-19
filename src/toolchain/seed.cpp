@@ -316,14 +316,14 @@ void make_seed(const Command& configure, const Tools& tools, const fs::path& too
   fs::remove_all(work, error);
 }
 
-// The seed for `key`, making it under its lock when there is none.
+// The seed for `key`, making it under its lock when there is none and `making` says so.
 std::optional<Seed> find_seed(const Command& configure, const Tools& tools,
                               const fs::path& toolchain_file, const fs::path& home,
-                              const std::string& key) {
+                              const std::string& key, SeedMaking making) {
   const std::string key16 = key.substr(0, 16);
   const fs::path dir = home / "seeds" / key16;
   std::error_code error;
-  if (!fs::exists(dir / seed_file, error)) {
+  if (making == SeedMaking::make && !fs::exists(dir / seed_file, error)) {
     auto lock = lock_file(home / "locks" / ("seed-" + key16 + ".lock"));
     if (!lock) {
       return std::nullopt;
@@ -503,7 +503,8 @@ std::string internal::seed_cache_code(const std::vector<CacheEntry>& detected,
 }
 
 bool seed_configure(Command& configure, const fs::path& build_dir, const fs::path& home,
-                    const Tools& tools, const Compiler& compiler, const fs::path& toolchain_file) {
+                    const Tools& tools, const Compiler& compiler, const fs::path& toolchain_file,
+                    SeedMaking making) {
   if (!get_env("MUD_NO_SEED").value_or("").empty() || !configure.base_env ||
       guard_template().empty()) {
     return false;
@@ -522,7 +523,7 @@ bool seed_configure(Command& configure, const fs::path& build_dir, const fs::pat
   }
   const std::string key =
       sha256_hex(internal::seed_key_json(tools, compiler, *toolchain, environment));
-  const std::optional<Seed> seed = find_seed(configure, tools, toolchain_file, home, key);
+  const std::optional<Seed> seed = find_seed(configure, tools, toolchain_file, home, key, making);
   if (!seed) {
     return false;
   }

@@ -708,7 +708,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       configure.args.push_back("-D" + key + "=" + value);
     }
     const bool seeded =
-        seed_configure(configure, build_dir, layout_.home, tools_, compiler_, build.toolchain);
+        seed_configure(configure, build_dir, layout_.home, tools_, compiler_,
+                       build.toolchain, SeedMaking::make);
     auto configured = run_logged(configure, log);
     if (configured && seeded && seed_refused(configure, build_dir)) {
       configured = run_logged(configure, log);

@@ -41,6 +41,19 @@ class CompilerSeedTest(MudTestCase):
     def usable(self, home=None):
         return [seed for seed in self.seeds(home) if "refused" not in seed]
 
+    def test_a_project_without_dependencies_makes_no_seed(self):
+        # Making a seed costs more than the one configure it would save.
+        proj = self.make_project(
+            "solo",
+            {
+                "mud.toml": '[package]\nname = "solo"\nversion = "0.1.0"\ncpp = 20\n',
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(self.seeds(), [])
+        self.assertEqual(list((proj / ".mud").rglob("mud-seed*")), [])
+
     def test_seeded_and_unseeded_builds_give_the_same_results(self):
         leaf_url, _ = self.lib_repo("basic-leaf")
         proj = self.app(leaf_url)
@@ -53,6 +66,14 @@ class CompilerSeedTest(MudTestCase):
         self.assertEqual(len(self.seeds()), 1, msg=self.seeds())
         self.assertEqual(len(self.usable()), 1, msg=self.seeds())
         build = proj / ".mud" / "build" / "dev"
+        # The project's configure took it: CMake loaded the seeded C++ compiler file, the one
+        # language the project enables.
+        loaded = list(build.glob("CMakeFiles/*/mud-seed-loaded.txt"))
+        self.assertEqual(len(loaded), 1, msg=loaded)
+        self.assertEqual(
+            sorted(loaded[0].read_text(encoding="utf-8").split()),
+            ["CMakeCXXCompiler.cmake"],
+        )
         seeded_cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
         seeded_commands = (build / "compile_commands.json").read_text(encoding="utf-8")
         seeded_entries = [

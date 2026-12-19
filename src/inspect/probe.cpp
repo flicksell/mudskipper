@@ -1190,7 +1190,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 
   const bool seeded = !request.toolchain_file.empty() &&
                       seed_configure(cmd, build_dir, request.home, request.tools,
-                                     request.compiler, request.toolchain_file);
+                                     request.compiler, request.toolchain_file,
+                                     SeedMaking::existing_only);
   auto ran = capture(cmd);
   if (ran && seeded && seed_refused(cmd, build_dir)) {
     ran = capture(cmd);
