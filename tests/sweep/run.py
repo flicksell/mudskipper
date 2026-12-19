@@ -142,7 +142,8 @@ PLATFORM_HEADER = re.compile(
 DOWNLOAD = re.compile(
     r"file DOWNLOAD|Failed to download|download failed|error downloading|"
     r"Could not resolve (host|proxy)|127\.0\.0\.1:9|unable to access 'https?:|"
-    r"ExternalProject|Failed to connect to", re.I)
+    r"ExternalProject|Failed to connect to|Could not connect to server|"
+    r"Downloading\s+https?://\S+\s+failed", re.I)
 UNSUPPORTED = re.compile(
     r"(platform|system|compiler|operating system|OS) (is )?(not|un)supported|"
     r"unsupported (platform|system|compiler|operating system|OS)|not supported on|"
@@ -227,6 +228,13 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
         return done("timeout", "")
 
     # mud's own one-line errors.
+    if m := re.search(r"requires the CMake package `(Python\w*)`, which is neither", error):
+        return done("mud", f"mud chose no Python interpreter, so `{m.group(1)}` is refused")
+    if m := re.search(r"`([^`]+)` is built with `commands`, which Windows does not support", error):
+        return done("mud", f"index package `{m.group(1)}` is built with `commands`, not on Windows")
+    if m := re.search(r"has the name of the index package `([^`]+)`, whose source is another",
+                      error):
+        return done("mud", f"a FetchContent declaration named `{m.group(1)}` from another source")
     if m := re.search(r"requires the CMake package `([^`]+)`, which is neither", error):
         return done("index", m.group(1))
     if m := re.search(r"fetches `([^`]+)`(?: from (\S+))?, which is neither", error):
@@ -277,6 +285,8 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
         return done("mud", "a nested CMake (ExternalProject) cannot find mud's Ninja")
     if DOWNLOAD.search(first):
         return done("mud", "downloads during configure, which mud blocks")
+    if re.search(r"\bPandoc\b", first):
+        return done("system", "tool pandoc")
     if UNSUPPORTED.search(first):
         return done("system", next(l.strip() for l in first.splitlines() if UNSUPPORTED.search(l)))
     header = re.search(r"(?:fatal error: |error: |Cannot open include file: )'([^']+)'(?: file)? "
@@ -623,15 +633,29 @@ def write_reports(results: list[dict], out: Path) -> str:
 
 
 def merge(folders: list[Path]) -> list[dict]:
+    """Every result under the folders, failures classified again from their logs, so that a
+    better classifier applies to earlier runs."""
+    names = index_names()
     results = {}
     for folder in folders:
         for path in sorted(folder.rglob("*.json")):
             if path.name == "results.json":
                 continue
             r = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(r, dict) and "system" in r:
-                results[(r["name"], r["system"])] = r  # a later folder (a rerun) wins
+            if not (isinstance(r, dict) and "system" in r):
+                continue
+            log = path.parent / "logs" / f"{r['name']}-{r['system']}.log"
+            if r["status"] == "failed" and r["class"] not in ("timeout", "runner") and \
+                    log.exists() and not r["detail"].startswith("`mud add"):
+                r.update(classify(last_build(read(log)), r["system"], names))
+            results[(r["name"], r["system"])] = r  # a later folder (a rerun) wins
     return list(results.values())
+
+
+def last_build(text: str) -> str:
+    """The output of the last `mud build` of a log."""
+    starts = [m.start() for m in re.finditer(r"^\$ \S*mud(\.exe)? build", text, re.M)]
+    return text[starts[-1]:] if starts else text
 
 
 # ---------------------------------------------------------------------------------------------
