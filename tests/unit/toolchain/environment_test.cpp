@@ -275,7 +275,20 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
       const fs::path expected_cxx_root = fs::canonical(detected->cxx).parent_path().parent_path();
       CHECK(c_roots == std::vector<fs::path>{expected_cxx_root});
     } else if (mud::internal::host_os() == Os::windows) {
-      CHECK(p_roots.empty());
+      // The toolset is the compiler's; the SDK and the system folder are the platform's, and
+      // neither list reaches into the other.
+      CHECK_FALSE(c_roots.empty());
+      CHECK_FALSE(p_roots.empty());
+      const auto under = [](const fs::path& path, const fs::path& root) {
+        const fs::path inside = path.lexically_relative(root);
+        return !inside.empty() && *inside.begin() != "..";
+      };
+      for (const fs::path& c_root : c_roots) {
+        for (const fs::path& p_root : p_roots) {
+          CHECK_FALSE(under(c_root, p_root));
+          CHECK_FALSE(under(p_root, c_root));
+        }
+      }
     } else {
       CHECK(p_roots == std::vector<fs::path>{"/usr", "/lib", "/lib32", "/lib64"});
       for (const fs::path& root : c_roots) {
