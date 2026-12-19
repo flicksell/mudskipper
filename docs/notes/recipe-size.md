@@ -492,3 +492,31 @@ Several other settings were written for one platform but are harmless on the oth
 | 163 | utf8proc | cmake | pass (5s) | pass (2s) | pass (2s) |
 | 164 | xsimd | cmake | pass (7s) | pass (2s) | pass (3s) |
 
+
+## (e) Bare, with trimming
+
+Trimming ([interception.md](../contracts/interception.md), "Trimming") switches off each dependency's own tests, examples, benchmarks, docs, fuzzers and tools after its first configure pass. The bare measurement of part (b) again, with the same libraries and the same way of counting, on branch `quiet-defaults`: run [50527236650](https://github.com/flicksell/mudskipper/actions/runs/50527236650) (`select = with-consumer`, `mode = bare`, `platforms = minimal,macos,windows`, `shards = 10`).
+
+| Outcome | Windows | Linux x86-64 minimal | macOS |
+|---|---:|---:|---:|
+| No settings needed | 51 → **59** | 53 → **64** | 56 → **65** |
+| One line: a target or a find name | 8 → 10 | 10 → 10 | 10 → 10 |
+| Options needed (with a target or find name at most) | 33 → **23** | 31 → **22** | 31 → **22** |
+| Does not work without more | 23 → 23 | 23 → 21 | 20 → 20 |
+| … other settings of its own | 4 → 5 | 5 → 5 | 4 → 4 |
+| … its dependencies' entries | 12 → 11 | 15 → 13 | 15 → 15 |
+| … fails even with its entry | 7 → 7 | 3 → 3 | 1 → 1 |
+| Tried | 115 | 117 | 117 |
+
+No library moved to a worse row on any system, and the libraries that fail even with their entry are the same.
+
+Moved:
+
+- Windows: benchmark, box2d, fmt, ms-gsl, msgpack-cxx, range-v3, snappy and uriparser now need nothing; nlohmann-json and pcre2 only a target; cpp-lazy no longer needs its dependencies' entries.
+- Linux: benchmark, box2d, ms-gsl, rapidjson, raylib, sdl3, snappy, tesseract and uriparser now need nothing, and so do sdl3-ttf and sdl3_image, which needed their dependencies' entries (SDL3's tests).
+- macOS: benchmark, box2d, ms-gsl, range-v3, rapidjson, sdl3-ttf, snappy, tesseract and uriparser now need nothing.
+- In the same row, flac (everywhere) and sdl2_ttf (Linux, macOS) no longer need options of their own once their dependencies have their entries.
+
+What the "options needed" row still holds, on Linux (22): a library-specific switch for its shared build in 12 (`ZLIB_BUILD_SHARED`, `LIBDEFLATE_BUILD_SHARED_LIB`, `MI_BUILD_SHARED`, zstd, libuv, c-ares, lcms2, libjpeg-turbo, portaudio, zeromq, tidy-html5, and eigen's BLAS), OpenSSL behind a feature in 2 (libevent, nghttp2), and one each of a build error (bullet3, cereal), an install switch (entt's `ENTT_INSTALL`), a missing codec (libavif) and a header from the machine (openal-soft). Windows is similar, with 9 shared-build switches.
+
+Of the 414 `options` lines of the CMake entries in `registry/`, 198 (in 94 entries) are what the rule itself would pass: the same option at the same value. For 118 of them the library's default is on (or on when it is the top-level project), so trimming is what makes them redundant; 58 were already the default, and for 22 the default is set through a macro or the library is one of the slow ones not fetched for this count. They are left in the index.
