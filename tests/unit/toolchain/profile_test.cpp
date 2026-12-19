@@ -313,6 +313,13 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n");
 }
 
+TEST_CASE("toolchain_file leaves module scanning on with MSVC") {
+  CHECK(mud::toolchain_file(linux_profile()).find("CMAKE_CXX_SCAN_FOR_MODULES") !=
+        std::string::npos);
+  CHECK(mud::toolchain_file(windows_profile()).find("CMAKE_CXX_SCAN_FOR_MODULES") ==
+        std::string::npos);
+}
+
 TEST_CASE("toolchain_file names the MSVC runtime on Windows") {
   Profile profile = windows_profile();
   const auto runtime_line = [&](const std::string& runtime) {

@@ -260,10 +260,13 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard) {
     text += "endif()\n";
   }
   // Scanning C++20 sources for modules needs clang-scan-deps, which a plain Clang install
-  // lacks. Without this every compiler check a library makes fails with such a Clang.
-  text += "if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)\n";
-  text += "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
-  text += "endif()\n";
+  // lacks. Without this every compiler check a library makes fails with such a Clang. MSVC
+  // scans with cl itself, and a library that uses modules there (openal-soft) needs it.
+  if (profile.compiler.id != "MSVC") {
+    text += "if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)\n";
+    text += "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
+    text += "endif()\n";
+  }
   text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
   if (profile.msvc_runtime) {
     text += "set(CMAKE_MSVC_RUNTIME_LIBRARY " +
@@ -419,9 +422,12 @@ std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compil
 
 std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compiler) {
   if (os == Os::windows) {
-    // MSVC's toolset folder, and for another compiler (clang-cl) the folder above its bin.
+    // MSVC's toolset folder and the runtime it redistributes (InstallRequiredSystemLibraries
+    // caches it as MSVC_REDIST_DIR), and for another compiler (clang-cl) the folder above its
+    // bin.
     std::vector<fs::path> roots;
     add_root(roots, environment_value(compiler, "VCToolsInstallDir"));
+    add_root(roots, environment_value(compiler, "VCToolsRedistDir"));
     for (const fs::path* path : {&compiler.cc, &compiler.cxx}) {
       if (!path->empty() && !under_any(resolve_path(*path), roots)) {
         add_root(roots, resolve_path(*path).parent_path().parent_path());

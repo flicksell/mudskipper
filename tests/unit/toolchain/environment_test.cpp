@@ -248,6 +248,15 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     }
   }
 
+  SUBCASE("on Windows the MSVC toolset and its redistributable runtime") {
+    Compiler msvc;
+    msvc.environment = {{"VCToolsInstallDir", "/mud-no-such-vs/VC/Tools/MSVC/14.52/"},
+                        {"VCToolsRedistDir", "/mud-no-such-vs/VC/Redist/MSVC/14.52/"}};
+    const std::vector<fs::path> roots = compiler_roots_for(Os::windows, msvc);
+    REQUIRE(roots.size() == 2);
+    CHECK(roots[1].generic_string().find("Redist/MSVC/14.52") != std::string::npos);
+  }
+
   SUBCASE("empty paths and filesystem root are never returned") {
     Compiler empty;
     CHECK(compiler_roots_for(Os::macos, empty).empty());

@@ -98,7 +98,7 @@ It sets only:
 - `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER`, as absolute paths.
 - `CMAKE_OBJC_COMPILER` and `CMAKE_OBJCXX_COMPILER` on macOS: the same two compilers, because with `PATH` out of the search CMake cannot find one for a project that enables `OBJC` or `OBJCXX`.
 - `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it). Not in the toolchain file of a wrapped project whose manifest has no `package.cpp` (or that has no manifest): its own CMake chooses its standard ([wrapped.md](wrapped.md)).
-- `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks.
+- `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks. Not with MSVC, which scans with `cl` itself: a library that uses modules there (openal-soft) needs the scan.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows.
 - `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
@@ -157,7 +157,7 @@ Used by the leak checks ([interception.md](interception.md)). A path is under a 
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) | The MSVC toolset (`VCToolsInstallDir` of the captured environment), and for a compiler outside it (`clang-cl`) the parent of its folder |
+| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
 | **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
 
 ## Configure command
