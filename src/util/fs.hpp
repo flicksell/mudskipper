@@ -56,6 +56,22 @@ std::optional<std::string> get_env(std::string_view name);
 void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
                  std::error_code& error);
 
+// Takes write permission from everyone on `root` and everything under it (on Windows: sets the
+// read-only attribute). Symbolic links are left alone. Undone by whoever deletes the tree.
+Result<void> make_read_only(const std::filesystem::path& root);
+
+// Whether the owner may not write to `path`. False when it cannot be read.
+bool is_read_only(const std::filesystem::path& path);
+
+// Whether a missing write permission stops this process: false for root on POSIX, which may write
+// anywhere.
+bool read_only_binds();
+
+// Copies the folder `from` to `to`, which must not exist, with every copy writable by the owner
+// whatever `from` allows. Symbolic links are copied as links. Files are cloned where the file
+// system can share their blocks (clonefile on macOS, FICLONE on Linux), else copied.
+Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to);
+
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.
 std::string os_message(const std::error_code& error);

@@ -587,6 +587,13 @@ def extract_refused_lookups_from_output(stderr: str) -> list[str]:
     return dedupe_preserve_order(found)
 
 
+def extract_copied_sources(stderr: str) -> list[str]:
+    """The packages whose build wrote into its read-only source and was run again in a copy
+    (store.md, "Builds that write into their source"), as their status lines label them."""
+    found = re.findall(r"Copying the source of (.+?), which its build writes into", strip_ansi(stderr))
+    return dedupe_preserve_order(found)
+
+
 def inspect_hook_dirs_for_refusals(hook_dirs: list[Path]) -> list[str]:
     refusals: list[str] = []
     for hook_dir in sorted(hook_dirs):
@@ -1033,6 +1040,8 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
         notes_parts: list[str] = []
         if rec["refused_lookups"]:
             notes_parts.append("refused: " + "; ".join(rec["refused_lookups"][:3]))
+        if rec.get("writes_into_source"):
+            notes_parts.append("writes into its source: " + ", ".join(rec["writes_into_source"]))
         if rec["error_line"]:
             notes_parts.append(rec["error_line"])
         notes = escape_md_cell(" | ".join(notes_parts)) if notes_parts else "-"
@@ -1687,6 +1696,7 @@ def main(argv: list[str] | None = None) -> int:
                 "error_line": "",
                 "error_lines": [],
                 "refused_lookups": [],
+                "writes_into_source": [],
                 "seconds": 0.0,
                 "stage_seconds": {},
                 "pulled_packages": [],
@@ -1825,6 +1835,7 @@ def main(argv: list[str] | None = None) -> int:
                     "error_line": error_line,
                     "error_lines": error_lines,
                     "refused_lookups": refused_lookups,
+                    "writes_into_source": extract_copied_sources("\n".join(first["stderr"])),
                     "seconds": total_seconds,
                     "stage_seconds": first["seconds"],
                     "pulled_packages": pulled_packages,

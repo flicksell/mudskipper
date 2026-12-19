@@ -37,6 +37,10 @@ struct DepsRequest {
   // Declarations the last configure of the project stopped at. Each is pinned, built, and
   // recorded in the lockfile once built.
   std::vector<Declaration> declared;
+  // Every FetchContent_Declare as the project's CMake files write it, variables not expanded:
+  // a declaration the lockfile records is used before the configure makes it only when one of
+  // these names its source.
+  std::vector<Declaration> written = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
@@ -57,6 +61,7 @@ struct ResolvedPackage {
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
+  std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
 };
 
 struct Graph {

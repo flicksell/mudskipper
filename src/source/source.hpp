@@ -40,8 +40,11 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
 Result<std::string> resolve_submodule_url(std::string_view parent, std::string_view url);
 
 // Downloads the archive once and returns a pin with its SHA-256. For `mud add --url` without
-// `--sha256`. Leaves nothing in the store.
-Result<Pin> pin_archive(const std::string& url);
+// `--sha256`, and for a FetchContent declaration without a SHA-256. `check`, when given, is
+// called with the downloaded file before it is hashed, and its failure is the result. Leaves
+// nothing in the store.
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check = {});
 
 // What a path source's content is taken to be (store.md, "Path sources"): the SHA-256 of the
 // path, size and modification time of every file under `dir`, and of the target of every
@@ -56,7 +59,8 @@ struct Source {
 };
 
 // Makes sure the pinned source is unpacked at layout.source_dir(name, pin). The folder
-// appears complete or not at all, and is never changed afterwards. Two processes that want
+// appears complete or not at all, and is made read-only: it is never changed afterwards. A
+// folder there that is not read-only is deleted and fetched again (store.md, "Sources"). Two processes that want
 // the same source fetch it once: the second waits (`on_wait` as in lock_file) and reuses it.
 //
 // git: the tree of exactly `pin.commit`, without a `.git` folder, with end-of-line conversion

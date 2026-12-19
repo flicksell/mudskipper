@@ -522,6 +522,19 @@ std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
   return out;
 }
 
+// Every FetchContent_Declare the project's own CMake files write, as written.
+std::vector<Declaration> written_declarations_of(const fs::path& project_root) {
+  std::vector<Declaration> out;
+  for (const fs::path& file : project_cmake_files(project_root)) {
+    if (auto text = read_file(file)) {
+      for (Declaration& declaration : wrapped::written_declarations(*text)) {
+        out.push_back(std::move(declaration));
+      }
+    }
+  }
+  return out;
+}
+
 std::string declaration_place(const fs::path& project_root, const Request& request) {
   const auto place = [&](const fs::path& file) -> std::optional<std::string> {
     auto text = read_file(file);
@@ -921,6 +934,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // "FetchContent declarations").
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<Declaration> declared;
+  std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
     declared = declarations_of(options.project_root, pending);
@@ -945,10 +959,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         compiler = std::move(*found);
         have_compiler = true;
       }
+      if (!written_declarations) {
+        written_declarations = written_declarations_of(options.project_root);
+      }
       auto graph = ensure_dependencies(
           package.manifest,
-          DepsRequest{options.project_root, options.profile, options.jobs, declared}, compiler,
-          tools);
+          DepsRequest{options.project_root, options.profile, options.jobs, declared,
+                      *written_declarations},
+          compiler, tools);
       if (!graph) {
         return std::unexpected(graph.error());
       }

@@ -420,6 +420,18 @@ TEST_CASE("lockfile: an entry pinned for a FetchContent declaration is marked") 
                             std::string(sha256_a) + "\"\ndeclared = \"yes\"\n";
   const mud::Error error = parse_err(wrong, 6);
   CHECK(has(error.message, "`package.declared` must be a boolean"));
+
+  // An archive checked against a declared hash of another algorithm records it.
+  mud::LockedPackage archive{"arc", "", url_pin("https://e/arc.tgz", std::string(sha256_a))};
+  archive.declared = true;
+  archive.url_hash = "md5=0123456789abcdef0123456789abcdef";
+  lockfile.set(archive);
+  const std::string with_hash = mud::serialize_lockfile(lockfile);
+  CHECK(has(with_hash, "declared = true\nurl-hash = \"md5=0123456789abcdef0123456789abcdef\"\n"));
+  CHECK(parse_ok(with_hash) == lockfile);
+  const std::string undeclared = "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" +
+                                 std::string(sha256_a) + "\"\nurl-hash = \"md5=00\"\n";
+  CHECK(has(parse_err(undeclared, 6).message, "`package.url-hash` must be"));
 }
 
 TEST_CASE("lockfile: a lockfile at a path of its own") {

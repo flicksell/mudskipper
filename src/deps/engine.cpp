@@ -434,6 +434,10 @@ private:
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
     bool recipe_from_own = false; // the `commands` recipe is the library's own file's
+    // Built in a private copy of its source, because the build writes into its source, which
+    // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
+    // the shared folder.
+    bool private_source = false;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -442,14 +446,30 @@ private:
   fs::path tools_dir(const Build& build) const {
     return layout_.build() / (build.name + "-" + short_key(build.key) + ".tools");
   }
+  // build/<name>-<key16>.source: the private copy of a source the build writes into.
+  fs::path private_source_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".source");
+  }
+  // src/<name>-<source id>.writes: says that a build of the source wrote into it, so that later
+  // builds of it start in a private copy.
+  static fs::path writes_marker(const Build& build) {
+    fs::path marker = build.source_dir;
+    marker += ".writes";
+    return marker;
+  }
   // What only one build needed: removed when it succeeds or starts again, kept when it fails.
   void remove_scratch(const Build& build) const {
     for (const fs::path& path :
          {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
-          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build)}) {
+          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build),
+          private_source_dir(build)}) {
       remove_quietly(path);
     }
   }
+  Result<void> use_private_source(Build& build) const;
+  Result<void> write_toolchain(Build& build, const std::string& text) const;
+  Result<std::pair<Pin, std::string>> pin_declared_archive(const Declaration& declaration) const;
+  bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
@@ -493,6 +513,8 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  // Set when a step of the build at hand failed because it writes into its read-only source.
+  bool copy_wanted_ = false;
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
   // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
   std::optional<PlatformContents> platform_;
@@ -510,6 +532,9 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     locked = nullptr;
   }
   deps::PinPlan plan = deps::plan_pin(spec, locked);
+  if (!plan.warning.empty()) {
+    warning(plan.warning);
+  }
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
@@ -747,6 +772,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.work_dir = project->cmake_dir;
     }
   }
+  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
+  // stopped by a read-only source, so it never builds in the shared one.
+  build.private_source =
+      backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
+  bool denied = false; // a step failed writing into the source, and the build was copied
+  std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {
     auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
                                        build.work_dir, list_files(build.work_dir));
@@ -781,10 +812,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true);
   const std::string profile_id = profile_key(profile);
-  build.toolchain = layout_.toolchain_file(profile_id);
   build.build_type = profile.build_type;
   build.profile = profile;
-  if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
+  if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
   // A wrapped mud project's [cmake].options, under mud's defaults and the entry's options.
@@ -904,7 +934,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!lock) {
       return std::unexpected(lock.error());
     }
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -915,10 +945,30 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(reset.error());
     }
     remove_scratch(build);
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+    }
     auto meta = build_commands(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      remove_scratch(build);
+      if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+        return std::unexpected(reset.error());
+      }
+      build.private_source = true;
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+      meta = build_commands(build);
+      denied = true;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
+    }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
     }
     return finish(build, std::move(*meta));
   }
@@ -947,7 +997,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.deps.insert(dep);
     }
     build.key = key_for(build.deps);
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -992,6 +1042,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     std::vector<fs::path> closure_prefixes;
     for (const ResolvedPackage* package : closure) {
       closure_prefixes.push_back(package->prefix);
+    }
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
     }
     Command configure;
     configure.program = tools_.cmake;
@@ -1097,6 +1152,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       continue;
     }
     if (decision->configure_error) {
+      if (wants_private_source(build)) {
+        // Configured again in a copy of the source; this pass's lookups are seen again.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        build.private_source = true;
+        denied = true;
+        continue;
+      }
       print_output(*configured);
       return fail("configuring " + ticked(name) + " failed",
                   failure_help(log, source->dir, build.pin.submodules));
@@ -1108,7 +1172,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
     }
     build.optional_not_found = optional_not_found;
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -1118,12 +1182,114 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return finish(build, std::move(**existing));
     }
     auto meta = build_entry(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      // Configured and built again in a copy of the source.
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      denied = true;
+      continue;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
     }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
+    }
     return finish(build, std::move(*meta));
   }
+}
+
+// toolchain.md, "Toolchain file": the file is named by the hash of its text, so that one name
+// never holds two texts. Two compilers with one profile key (the same compiler at two paths)
+// get two files; two processes that write one file write the same bytes, each atomically.
+// lockfile.md, "Declared entries": an archive declared without a SHA-256 is pinned by the
+// SHA-256 of what is downloaded now, after it is checked against the hash the declaration gives
+// in another algorithm. CMake computes that hash, as FetchContent itself would. Returns the pin
+// and the hash to record, empty when none was declared.
+Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
+    const Declaration& declaration) const {
+  if (declaration.hash.empty()) {
+    auto archive = pin_archive(declaration.url);
+    if (!archive) {
+      return std::unexpected(archive.error());
+    }
+    return std::pair{std::move(*archive), std::string()};
+  }
+  const auto hash = deps::parse_url_hash(declaration.hash);
+  if (!hash) {
+    return fail("URL_HASH `" + declaration.hash + "` is not a hash CMake can check",
+                "give `<algorithm>=<hash>` with one of MD5, SHA1, SHA224, SHA256, SHA384, SHA512, "
+                "SHA3_224, SHA3_256, SHA3_384 or SHA3_512, and the hash in hexadecimal");
+  }
+  const auto check = [&](const fs::path& file) -> Result<void> {
+    const fs::path script = file.parent_path() / "url-hash.cmake";
+    if (auto written = write_file(script, "file(${ALGORITHM} \"${FILE}\" hash)\n"
+                                          "message(\"${hash}\")\n");
+        !written) {
+      return std::unexpected(written.error());
+    }
+    Command command;
+    command.program = tools_.cmake;
+    command.args = {"-DALGORITHM=" + hash->algorithm, "-DFILE=" + file.generic_string(), "-P",
+                    script.string()};
+    auto computed = capture(command);
+    if (!computed) {
+      return std::unexpected(computed.error());
+    }
+    std::string actual = computed->err;
+    while (!actual.empty() && (actual.back() == '\n' || actual.back() == '\r')) {
+      actual.pop_back();
+    }
+    if (computed->exit_code != 0 || deps::UrlHash{hash->algorithm, actual}.recorded() !=
+                                        hash->recorded()) {
+      return fail("the archive at " + declaration.url + " does not have the " + hash->algorithm +
+                      " its URL_HASH gives: expected " + hash->hex + ", found " +
+                      (computed->exit_code == 0 ? actual : computed->err),
+                  "check the URL and URL_HASH the declaration gives");
+    }
+    return {};
+  };
+  auto archive = pin_archive(declaration.url, check);
+  if (!archive) {
+    return std::unexpected(archive.error());
+  }
+  return std::pair{std::move(*archive), hash->recorded()};
+}
+
+Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
+  build.toolchain = layout_.toolchain_file(sha256_hex(text));
+  std::error_code error;
+  if (fs::is_regular_file(build.toolchain, error)) {
+    return {};
+  }
+  return write_file(build.toolchain, text);
+}
+
+// store.md, "Sources": a build that writes into its source gets a copy of it, under the build
+// folder, and works there; the shared folder stays as it was unpacked. Called with the entry's
+// lock held, before each configure.
+Result<void> Engine::use_private_source(Build& build) const {
+  const fs::path copy = private_source_dir(build);
+  remove_quietly(copy);
+  if (auto copied = copy_tree(build.source_dir, copy); !copied) {
+    return std::unexpected(about(build.name, copied.error()));
+  }
+  const std::string& subdir = build.spec.settings.subdir;
+  build.work_dir = subdir.empty() ? copy : copy / subdir;
+  return {};
+}
+
+// Whether the step of `build` that just failed failed because it writes into its read-only
+// source, with the source not copied yet: then the build starts again in a copy, once.
+bool Engine::wants_private_source(const Build& build) {
+  copy_wanted_ = !build.private_source && build.spec.settings.build != "sources" &&
+                 deps::denied_write(read_file(layout_.log_file(build.name, build.key)).value_or(""));
+  if (copy_wanted_) {
+    status("Copying", "the source of " + build.label + ", which its build writes into");
+  }
+  return copy_wanted_;
 }
 
 // Adds `resolution` to the record file `record_id`, under a lock of that name, so that two
@@ -1181,6 +1347,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(compiled.error());
   }
   if (compiled->exit_code != 0) {
+    if (wants_private_source(build)) {
+      return fail("building " + ticked(name) + " failed", see_log);
+    }
     print_output(*compiled);
     return fail("building " + ticked(name) + " failed", see_log);
   }
@@ -1212,8 +1381,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(installed.error());
   }
   if (installed->exit_code != 0) {
-    print_output(*installed);
     remove_quietly(stage_dir(layout_, name, build.key));
+    if (wants_private_source(build)) {
+      return fail("installing " + ticked(name) + " failed", see_log);
+    }
+    print_output(*installed);
     return fail("installing " + ticked(name) + " failed", see_log);
   }
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
@@ -1227,6 +1399,7 @@ Roots Engine::leak_roots(const Build& build) const {
   Roots roots;
   roots.allowed = {layout_.store(),
                    layout_.src(),
+                   private_source_dir(build),
                    layout_.build_dir(build.name, build.key),
                    layout_.hook_dir(build.name, build.key),
                    generated_dir(build),
@@ -1349,8 +1522,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         return std::unexpected(about(name, ran.error()));
       }
       if (ran->exit_code != 0) {
-        print_output(*ran);
         remove_quietly(stage);
+        if (wants_private_source(build)) {
+          return fail(std::string(verb) + " " + ticked(name) + " failed", see_log);
+        }
+        print_output(*ran);
         std::string shown;
         for (const std::string& word : *expanded) {
           shown += (shown.empty() ? "" : " ") + word;
@@ -1542,6 +1718,9 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
   package.declared = is_declared(build.name);
+  if (package.declared) {
+    package.url_hash = declared_.at(build.name).url_hash;
+  }
   const ManifestDep* own = entry(build.name);
   // A declared package is linked by the project's own CMake, by the names it chooses.
   auto targets = deps::link_targets(build.name, package.settings, meta,
@@ -1555,9 +1734,19 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
 }
 
 Result<void> Engine::pin_declarations(const NameMap& map) {
-  // What the lockfile records for a declaration stands until mud.toml names the package.
+  // What the lockfile records for a declaration stands until mud.toml names the package. It is
+  // used before the configure makes the declaration only when a file of the project writes it,
+  // and otherwise once the configure has made it: never for a source the project does not name.
+  std::map<std::string, LockedPackage> recorded;
   for (const LockedPackage& locked : lockfile_.packages) {
-    if (locked.declared && entry(locked.name) == nullptr) {
+    if (!locked.declared || entry(locked.name) != nullptr) {
+      continue;
+    }
+    recorded[locked.name] = locked;
+    if (std::any_of(request_.written.begin(), request_.written.end(),
+                    [&](const Declaration& written) {
+                      return deps::declaration_written(written, locked);
+                    })) {
       declared_[locked.name] = locked;
     }
   }
@@ -1589,8 +1778,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     seen[name] = &declaration;
-    const auto recorded = declared_.find(name);
-    if (recorded != declared_.end() && deps::declaration_pinned(declaration, recorded->second)) {
+    if (const auto it = recorded.find(name);
+        it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
+      declared_[name] = it->second;
       continue;
     }
     LockedPackage pinned;
@@ -1617,12 +1807,12 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       pinned.source.url = declaration.url;
       pinned.source.sha256 = sha256;
     } else {
-      // No hash, or one of another algorithm: the archive is pinned by what it is now.
-      auto archive = pin_archive(declaration.url);
+      auto archive = pin_declared_archive(declaration);
       if (!archive) {
         return cannot_pin(archive.error());
       }
-      pinned.source = std::move(*archive);
+      pinned.source = std::move(archive->first);
+      pinned.url_hash = std::move(archive->second);
     }
     declared_[name] = std::move(pinned);
     announced_[name] = declaration.where;

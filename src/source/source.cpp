@@ -195,6 +195,10 @@ std::error_code remove_tree(const fs::path& path) {
     if (!stat_err && st.type() == fs::file_type::directory) {
       std::error_code perm_err;
       fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_err);
+    } else if (!stat_err && st.type() != fs::file_type::symlink) {
+      // A read-only file of a source (Windows does not delete one).
+      std::error_code perm_err;
+      fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, perm_err);
     }
   }
   error.clear();
@@ -982,7 +986,8 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
-Result<Pin> pin_archive(const std::string& url) {
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check) {
   if (url.empty()) {
     return fail("cannot download archive: URL is empty");
   }
@@ -995,6 +1000,11 @@ Result<Pin> pin_archive(const std::string& url) {
   const fs::path archive_path = *temp_dir / archive_filename(url);
   if (auto downloaded = download(url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
+  }
+  if (check) {
+    if (auto checked = check(archive_path); !checked) {
+      return std::unexpected(checked.error());
+    }
   }
   auto hash = sha256_file(archive_path);
   if (!hash) {
@@ -1095,9 +1105,12 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     expected_id_hex = ascii_lower(pin.sha256);
   }
 
+  // A source folder is read-only from the moment it is complete (store.md, "Sources"). One that
+  // is not was unpacked by an older mud, or changed since: it is fetched again.
   const fs::path dest = layout.source_dir(name, pin);
   std::error_code stat_err;
-  if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err) {
+  if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err &&
+      is_read_only(dest)) {
     return Source{dest, false};
   }
 
@@ -1112,9 +1125,14 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   stat_err.clear();
   const fs::file_status dest_status = fs::symlink_status(dest, stat_err);
   if (!stat_err && dest_status.type() == fs::file_type::directory) {
-    return Source{dest, false};
-  }
-  if (!stat_err && fs::exists(dest_status)) {
+    if (is_read_only(dest)) {
+      return Source{dest, false};
+    }
+    if (const std::error_code rm_err = remove_tree(dest); rm_err) {
+      return fail("cannot fetch " + pin.url + ": cannot remove " + dest.string() +
+                  ", which is not read-only: " + os_message(rm_err));
+    }
+  } else if (!stat_err && fs::exists(dest_status)) {
     return fail("cannot fetch " + pin.url + ": " + dest.string() + " exists and is not a folder");
   }
 
@@ -1159,6 +1177,10 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   }
   if (ready_root == staging) {
     cleanup.dismiss();
+  }
+  // Shared by every build of this source, so no build may change it.
+  if (auto locked = make_read_only(dest); !locked) {
+    return fail("cannot fetch " + pin.url + ": " + locked.error().message);
   }
   return Source{dest, true};
 }
