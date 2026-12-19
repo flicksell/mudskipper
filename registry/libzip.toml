@@ -1,0 +1,14 @@
+name = "libzip"
+version = "1.12.1"
+
+git = "https://github.com/nih-at/libzip"
+tag = "v1.12.1"
+rev = "8e037534ccd62f444abbe4ce265443ee74bbfeb3"
+
+[options]
+BUILD_DOC = false
+BUILD_EXAMPLES = false
+BUILD_OSSFUZZ = false
+BUILD_REGRESS = false
+BUILD_TOOLS = false
+ENABLE_GNUTLS = false

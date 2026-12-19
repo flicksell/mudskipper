@@ -450,3 +450,35 @@ return rc == 0 ? 0 : 1;
 target = "ncurses::ncursesw"
 includes = ["<curses.h>"]
 use = "return curses_version() != nullptr ? 0 : 1;"
+
+[consumers.cjson]
+target = "cjson"
+includes = ["<cjson/cJSON.h>"]
+use = """
+cJSON *root = cJSON_Parse("{\\"ok\\":true}");
+if (!root) return 1;
+cJSON *ok = cJSON_GetObjectItemCaseSensitive(root, "ok");
+int rc = cJSON_IsTrue(ok) ? 0 : 1;
+cJSON_Delete(root);
+return rc;
+"""
+
+[consumers.libzip]
+target = "libzip::zip"
+includes = ["<zip.h>"]
+use = "return zip_libzip_version() != nullptr ? 0 : 1;"
+
+[consumers.minizip]
+target = "MINIZIP::minizip"
+includes = ["<mz.h>", "<mz_strm_mem.h>"]
+use = """
+void *mem = mz_stream_mem_create();
+if (!mem) return 1;
+mz_stream_mem_delete(&mem);
+return 0;
+"""
+
+[consumers.libavif]
+target = "libavif::libavif"
+includes = ["<avif/avif.h>"]
+use = "return avifVersion() != nullptr ? 0 : 1;"
