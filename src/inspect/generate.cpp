@@ -161,13 +161,15 @@ public:
   std::string text(const std::vector<TargetDef>& targets) const {
     std::string out;
     out += "# Written by mud: the entry installs no CMake package that defines a target.\n";
-    out += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
+    // Dependencies first: find_dependency() is a macro, so a package of mud's that it loads
+    // sets and unsets _mud_prefix in this file's scope.
     if (!finds_.empty()) {
       out += "include(CMakeFindDependencyMacro)\n";
       for (const std::string& find : finds_) {
         out += "find_dependency(" + cmake_quoted(find) + ")\n";
       }
     }
+    out += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
     for (const TargetDef& target : targets) {
       const std::string name = cmake_quoted(target.name);
       out += "if(NOT TARGET " + name + ")\n";

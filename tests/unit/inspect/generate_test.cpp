@@ -152,4 +152,6 @@ TEST_CASE("generate_package links what a package of headers was built against") 
   const std::string config = config_of(prefix, "h");
   CHECK(contains(config, "find_dependency(\"Base\")"));
   CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"Base::base\""));
+  // A package of mud's that find_dependency() loads sets and unsets _mud_prefix in this scope.
+  CHECK(config.find("find_dependency(") < config.find("get_filename_component(_mud_prefix"));
 }
