@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -54,9 +55,9 @@ class CompletionsTest(MudTestCase):
     @unittest.skipIf(not (shutil.which("pwsh") or shutil.which("powershell")),
                      "needs PowerShell")
     def test_powershell_completes_commands_and_flags(self):
-        script = self._script("powershell")
+        # Loaded the way cli.md says, from the mud under test.
         probe = (
-            f". '{script}'\n"
+            f"& '{mudtest.MUD_BINARY}' completions powershell | Out-String | Invoke-Expression\n"
             "foreach ($line in @('mud bu', 'mud help exist', 'mud tree --w')) {\n"
             "  $found = TabExpansion2 -inputScript $line -cursorColumn $line.Length\n"
             "  ($found.CompletionMatches | ForEach-Object { $_.CompletionText }) -join ' '\n"
@@ -64,7 +65,8 @@ class CompletionsTest(MudTestCase):
         )
         shell = shutil.which("pwsh") or shutil.which("powershell")
         out = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", probe],
-                             capture_output=True, text=True, timeout=120)
+                             cwd=self.tmp, env=self.env(), capture_output=True, text=True,
+                             timeout=120)
         self.assertEqual(out.returncode, 0, msg=out.stderr)
         self.assertEqual(out.stdout.split(), ["build", "existing-cmake", "--why"], msg=out.stdout)
 
