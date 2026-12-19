@@ -932,6 +932,7 @@ function(_mud_find_begin name)
         set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SET FALSE)
       endif()
       set(CMAKE_MODULE_PATH "${module_dirs}" PARENT_SCOPE)
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
     elseif(answer STREQUAL "library")
       # Its own config file, searched for in the folders of its trees that hold it and nowhere
       # else, those not re-rooted.
@@ -1024,6 +1025,24 @@ function(_mud_find_end name)
   if(stub AND NOT found)
     get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${args})
+  endif()
+
+  # Its own Find module ran. CMake goes on with its own search unless <Name>_FOUND is true, and
+  # would run the module a second time, so the lookup ends here: found when the module says so
+  # under either spelling, else "not found". Without a provider a Find module decides alone
+  # whether a REQUIRED lookup fails, and a "not found" here would fail it, so a REQUIRED lookup
+  # its module let through is found.
+  get_property(own_module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SAVED)
+  if(own_module)
+    get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
+    if("REQUIRED" IN_LIST args)
+      set(found TRUE)
+    endif()
+    if(found AND NOT ${name}_FOUND)
+      set(${name}_FOUND TRUE PARENT_SCOPE)
+    elseif(NOT found)
+      _mud_write_stubs("${name}" "mud: the project's Find${name}.cmake did not find ${name}" ${args})
+    endif()
   endif()
 
   get_property(saved GLOBAL PROPERTY _MUD_FRAME_SAVED_${depth})

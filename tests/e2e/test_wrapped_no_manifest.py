@@ -339,3 +339,43 @@ class WrappedNoManifest(MudTestCase):
         )
         self.assertOk(self.mud("build", cwd=proj))
         self.assertIn("++17", self._command_of(proj, "main.cpp"))
+
+    def test_own_find_module_without_found_runs_once(self):
+        # transmission: a Find module that defines a target and sets no <Name>_FOUND ran a second
+        # time behind the provider and failed on its add_library.
+        for required in ("", " REQUIRED"):
+            with self.subTest(required=required):
+                proj = self.make_project(
+                    "own-find" + required.strip().lower(),
+                    {
+                        "cmake/FindFoo.cmake": (
+                            'set_property(GLOBAL APPEND PROPERTY FOO_RUNS x)\n'
+                            "add_library(foo::foo INTERFACE IMPORTED)\n"
+                        ),
+                        "cmake/FindBar.cmake": (
+                            'set_property(GLOBAL APPEND PROPERTY BAR_RUNS x)\n'
+                            "include(FindPackageHandleStandardArgs)\n"
+                            "set(BAR_INCLUDE_DIR BAR_INCLUDE_DIR-NOTFOUND)\n"
+                            "find_package_handle_standard_args(Bar REQUIRED_VARS BAR_INCLUDE_DIR)\n"
+                        ),
+                        "CMakeLists.txt": (
+                            "cmake_minimum_required(VERSION 3.15)\n"
+                            "project(repro LANGUAGES C)\n"
+                            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                            f"find_package(Foo{required})\n"
+                            "find_package(Bar QUIET)\n"
+                            "get_property(foo GLOBAL PROPERTY FOO_RUNS)\n"
+                            "get_property(bar GLOBAL PROPERTY BAR_RUNS)\n"
+                            'if(NOT foo STREQUAL "x" OR NOT bar STREQUAL "x")\n'
+                            '  message(FATAL_ERROR "Find modules ran ${foo} and ${bar}")\n'
+                            "endif()\n"
+                            "if(Bar_FOUND OR NOT TARGET foo::foo)\n"
+                            '  message(FATAL_ERROR "unexpected answer")\n'
+                            "endif()\n"
+                            "add_executable(app main.c)\n"
+                            "target_link_libraries(app PRIVATE foo::foo)\n"
+                        ),
+                        "main.c": "int main(void) { return 0; }\n",
+                    },
+                )
+                self.assertOk(self.mud("build", cwd=proj))
