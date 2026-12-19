@@ -542,3 +542,23 @@ use = """
 NFD_ClearError();
 return NFD_GetError() == nullptr ? 0 : 1;
 """
+
+[consumers.asio]
+target = "asio::asio"
+includes = ["<asio.hpp>"]
+use = """
+asio::io_context io;
+int ran = 0;
+asio::post(io, [&] { ran = 1; });
+io.run();
+return ran == 1 ? 0 : 1;
+"""
+
+[consumers.simpleini]
+target = "SimpleIni::SimpleIni"
+includes = ["<SimpleIni.h>"]
+use = """
+CSimpleIniA ini;
+if (ini.LoadData("[s]\\nk=42\\n") < 0) return 1;
+return ini.GetLongValue("s", "k", 0) == 42 ? 0 : 1;
+"""
