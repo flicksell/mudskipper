@@ -4,6 +4,7 @@
 #include <random>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "miniz/miniz.h"
@@ -33,15 +34,28 @@ std::string first_line(std::string_view text, int exit_code) {
 }
 
 // True for an archive entry name that would be written outside the folder being unpacked into.
+// Read byte by byte, never as a std::filesystem::path: on Windows that conversion throws for a
+// name that is not valid UTF-8, and Windows' tar lists names in the system's code page.
 bool escapes(std::string_view entry_name) {
-  const std::filesystem::path path(entry_name);
-  if (path.has_root_path() || entry_name.find('\0') != std::string_view::npos) {
+#ifdef _WIN32
+  const auto is_separator = [](char c) { return c == '/' || c == '\\'; };
+  if (entry_name.size() >= 2 && entry_name[1] == ':') {
+    return true; // a drive, as in C:/x or C:x
+  }
+#else
+  const auto is_separator = [](char c) { return c == '/'; };
+#endif
+  if (entry_name.find('\0') != std::string_view::npos ||
+      (!entry_name.empty() && is_separator(entry_name.front()))) {
     return true;
   }
-  for (const std::filesystem::path& part : path) {
-    if (part == "..") {
+  while (!entry_name.empty()) {
+    const auto end = std::find_if(entry_name.begin(), entry_name.end(), is_separator);
+    const auto length = static_cast<std::size_t>(end - entry_name.begin());
+    if (entry_name.substr(0, length) == "..") {
       return true;
     }
+    entry_name.remove_prefix(std::min(length + 1, entry_name.size()));
   }
   return false;
 }
@@ -165,8 +179,14 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
           unpack_error(archive, "entry " + name +
                                     " is a symbolic link, which is not supported in zip archives"));
     }
+    std::filesystem::path path;
+    try {
+      path = std::filesystem::path(name);
+    } catch (const std::system_error&) { // on Windows, a name that is not valid UTF-8
+      return std::unexpected(unpack_error(archive, "entry " + name + " has a name that is not UTF-8"));
+    }
     // Never writable by group or others, whatever the archive says.
-    entries.push_back({index, name, stat.m_is_directory != 0, unix_mode & 0755});
+    entries.push_back({index, std::move(path), stat.m_is_directory != 0, unix_mode & 0755});
   }
 
   std::error_code error;

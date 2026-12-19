@@ -188,10 +188,37 @@ TEST_CASE("extract rejects tar entries that would escape the destination") {
   REQUIRE_FALSE(rejected.has_value());
   CHECK_FALSE(fs::exists(absolute));
 
+#ifdef _WIN32
+  for (const char* name : {"..\\escaped.txt", "inside\\..\\..\\escaped.txt", "C:escaped.txt"}) {
+    CAPTURE(name);
+    test::put(temp.path / "windows.tar", make_tar(name, "bad"));
+    CHECK_FALSE(mud::extract(temp.path / "windows.tar", out).has_value());
+  }
+#endif
+
   // The same writer with a harmless name unpacks, so the rejections above are about the names.
   test::put(temp.path / "fine.tar", make_tar("inside/fine.txt", "good"));
   REQUIRE(mud::extract(temp.path / "fine.tar", out).has_value());
   CHECK(test::get(out / "inside" / "fine.txt") == "good");
+}
+
+TEST_CASE("extract does not throw for entry names that are not UTF-8") {
+  // Windows' tar lists names in the system's code page, and a std::filesystem::path made from
+  // bytes that are not UTF-8 throws there. Whether the entry unpacks depends on the file system
+  // (APFS refuses such names); either way the answer is a result.
+  test::TempDir temp;
+  const std::string latin1 = "caf\xe9.txt";
+
+  test::put(temp.path / "latin1.tar", make_tar(latin1, "x"));
+  CHECK_NOTHROW((void)mud::extract(temp.path / "latin1.tar", temp.path / "tar-out"));
+
+  test::put(temp.path / "latin1.zip", make_zip({{latin1, "x"}}));
+  CHECK_NOTHROW((void)mud::extract(temp.path / "latin1.zip", temp.path / "zip-out"));
+
+  // A UTF-8 name unpacks everywhere.
+  test::put(temp.path / "utf8.tar", make_tar("caf\xc3\xa9/fine.txt", "good"));
+  REQUIRE(mud::extract(temp.path / "utf8.tar", temp.path / "utf8-out").has_value());
+  CHECK(fs::exists(temp.path / "utf8-out" / fs::path(u8"caf\u00e9") / "fine.txt"));
 }
 
 TEST_CASE("extract rejects tar symbolic links that lead outside the destination") {
