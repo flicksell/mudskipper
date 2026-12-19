@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 
 #include <map>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,7 @@
 #include "index/index.hpp"
 #include "manifest/manifest.hpp"
 #include "spec/spec.hpp"
+#include "store/store.hpp"
 
 namespace {
 
@@ -448,4 +450,51 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
     CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", user_path) ==
           "sudo apt install flex");
   }
+}
+
+namespace {
+
+// The build key of an entry's settings on one system, as the engine fills it in.
+std::string key_on(const std::string& toml, std::string_view system) {
+  const auto entry = mud::parse_index_entry(toml, "lib.toml", system);
+  REQUIRE_MESSAGE(entry.has_value(), (entry ? std::string() : entry.error().message));
+  const Settings& settings = entry->settings;
+  mud::KeyInput input;
+  input.name = entry->name;
+  input.source = mud::source_identity(entry->source);
+  input.subdir = settings.subdir;
+  input.options = settings.options;
+  input.find = settings.find;
+  input.module_only = settings.module_only;
+  input.components = settings.components;
+  input.find_variables = settings.find_variables;
+  input.profile = "profile";
+  input.recipe = mud::deps::recipe_json(settings, {});
+  return mud::build_key(input);
+}
+
+} // namespace
+
+TEST_CASE("build key: a system table changes the key on that system only") {
+  const std::string top = "name = \"lib\"\nversion = \"1\"\ngit = \"https://e.com/lib\"\n"
+                          "rev = \"78e480f5e138acdc05f76c55a2716718cd846364\"\n"
+                          "options = { A = 1, FLAGS = \"-Wno-x\" }\n";
+  const std::string windows_a = top + "[windows]\noptions = { FLAGS = { unset = true } }\n";
+  const std::string windows_b = top + "[windows]\noptions = { B = true }\nsubdir = \"cmake\"\n";
+  for (const std::string_view other : {"linux", "macos"}) {
+    CAPTURE(other);
+    CHECK(key_on(windows_a, other) == key_on(top, other));
+    CHECK(key_on(windows_b, other) == key_on(top, other));
+  }
+  CHECK(key_on(windows_a, "windows") != key_on(top, "windows"));
+  CHECK(key_on(windows_b, "windows") != key_on(windows_a, "windows"));
+
+  // The same holds for a recipe's own part for one system.
+  const std::string recipe = "name = \"lib\"\nversion = \"1\"\ngit = \"https://e.com/lib\"\n"
+                             "rev = \"78e480f5e138acdc05f76c55a2716718cd846364\"\n"
+                             "build = \"sources\"\n[sources]\nfiles = [\"*.c\"]\n"
+                             "include = [\".\"]\n";
+  const std::string with_windows = recipe + "[sources.windows]\nlinks = [\"ws2_32\"]\n";
+  CHECK(key_on(with_windows, "linux") == key_on(recipe, "linux"));
+  CHECK(key_on(with_windows, "windows") != key_on(recipe, "windows"));
 }

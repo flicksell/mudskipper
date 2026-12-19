@@ -12,9 +12,9 @@ A dependency is built by its own CMake build ([store.md](store.md), "Building an
 | `sources` | table | The recipe for `build = "sources"`. Required with it, an error without it |
 | `commands` | table | The recipe for `build = "commands"`. Required with it, an error without it |
 
-They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file and a manifest entry take the same keys, and a manifest entry that sets one of them replaces the index's whole (the tables are not merged key by key). `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
+They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file and a manifest entry take the same keys, and a manifest entry that sets one of them replaces the index's whole (the tables are not merged key by key). The same holds for an entry's system tables ([index.md](index.md), "Settings by system"): `[windows]` may set `build` and its recipe, which replace the top level's on Windows, so a library can be built with CMake on two systems and from a recipe on the third. `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
 
-With `build = "commands"`, `options` and `vendor` are errors: there is no CMake configure for them to reach. The rules above are checked when the index loads and again on the settings a manifest entry lays over it (exit 2).
+With `build = "commands"`, `options` and `vendor` are errors: there is no CMake configure for them to reach. The rules above are checked when the index loads, on the entry as it is on each of the three systems, and again on the settings a manifest entry lays over it (exit 2).
 
 ## `sources`
 
@@ -36,6 +36,8 @@ files = ["cpp/INIReader.cpp"]
 include = ["cpp"]
 headers = ["cpp/INIReader.h"]
 ```
+
+- `[sources.linux]` adds to the recipe's lists on Linux; a `sources` table in the entry's `[linux]` table replaces the recipe whole there, `libraries` included, and has no parts of its own for a system. Both are applied when the entry is read: on Linux the recipe a build sees, and its key, are its lists with the Linux part added, and hold nothing of the macOS or Windows parts.
 
 - A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
 - A header is one of `.h .hh .hpp .hxx .inl .ipp`. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.
@@ -96,7 +98,7 @@ For `cmake` the key is unchanged. For the other two the key object of [store.md]
 ```
 
 - `libraries` is there only when the recipe has the table, so that the key of every other entry is what it was before the table existed.
-- The recipe as written: placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`.
+- The recipe as written, as it is on the system it is built on: placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`. A `sources` recipe's part for that system is already added to `files`, `defines` and `links`, so `platform` is always empty, and changing another system's part does not change the key.
 - A tool is identified by its resolved path and the hash of its file. A different `perl` is a different entry.
 - `deps` of `commands` are the key's `deps`, as for any entry.
 - `options` stay in the key for `sources`, which passes them to its configure.
