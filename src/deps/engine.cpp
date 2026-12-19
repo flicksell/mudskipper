@@ -35,6 +35,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -193,12 +194,6 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     }
   }
   return found;
-}
-
-Result<FileLock> lock_project(const fs::path& project_root) {
-  return lock_file(project_root / names::project_dir / names::project_lock, [] {
-    status("Waiting", "for another mud process to finish with this project");
-  });
 }
 
 // ---------------------------------------------------------------------------- the manifest

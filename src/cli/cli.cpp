@@ -491,6 +491,10 @@ Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
     if (present(folder / path)) {
       continue;
     }
+    // `src` or `include` may already be there: a link would take the file out of the folder.
+    if (auto checked = check_no_links(folder, path, PathKind::file); !checked) {
+      return std::unexpected(checked.error());
+    }
     if (auto written = write_file(folder / path, content); !written) {
       return std::unexpected(written.error());
     }
@@ -531,6 +535,10 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
+    }
+    // `src` or `include` may already be there: a link would take the file out of the folder.
+    if (auto checked = check_no_links(folder, path, PathKind::file); !checked) {
+      return std::unexpected(checked.error());
     }
     if (auto written = write_file(folder / path, content); !written) {
       return std::unexpected(written.error());

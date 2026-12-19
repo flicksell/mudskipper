@@ -90,6 +90,61 @@ TEST_CASE("write_file replaces the file by renaming, never by writing into it") 
   CHECK(names_in(temp.path) == std::vector<std::string>{"file.txt", "other-name.txt"});
 }
 
+TEST_CASE("write_file replaces a symbolic link, never writing through it") {
+  test::TempDir temp;
+  fs::create_directory(temp.path / "outside");
+  const fs::path target = temp.path / "outside" / "target.txt";
+  test::put(target, "theirs");
+  fs::create_directory(temp.path / "project");
+  const fs::path link = temp.path / "project" / "mud.toml";
+  fs::create_symlink(target, link);
+
+  REQUIRE(mud::write_file(link, "ours").has_value());
+  CHECK(test::get(target) == "theirs");
+  CHECK(fs::is_regular_file(fs::symlink_status(link)));
+  CHECK(test::get(link) == "ours");
+
+  // A link to nothing is replaced too, and nothing is made where it pointed.
+  const fs::path dangling = temp.path / "project" / "compile_commands.json";
+  fs::create_symlink(temp.path / "outside" / "missing.json", dangling);
+  REQUIRE(mud::write_file_if_changed(dangling, "[]").has_value());
+  CHECK(fs::is_regular_file(fs::symlink_status(dangling)));
+  CHECK_FALSE(fs::exists(temp.path / "outside" / "missing.json"));
+}
+
+TEST_CASE("check_no_links names the first part that is a link or of the wrong kind") {
+  test::TempDir temp;
+  const fs::path root = temp.path / "project";
+  fs::create_directories(root / ".mud" / "build" / "dev");
+  fs::create_directory(temp.path / "outside");
+  test::put(root / ".mud" / "state.json", "{}");
+  fs::create_directory_symlink(temp.path / "outside", root / ".mud" / "gen");
+  fs::create_symlink(temp.path / "outside" / "x", root / ".mud" / "lock");
+
+  using mud::PathKind;
+  CHECK(mud::check_no_links(root, ".mud/build/dev", PathKind::folder).has_value());
+  CHECK(mud::check_no_links(root, ".mud/build/release/.mud-hook", PathKind::folder).has_value());
+  CHECK(mud::check_no_links(root, ".mud/state.json", PathKind::file).has_value());
+  CHECK(mud::check_no_links(root, ".mud/missing.json", PathKind::file).has_value());
+
+  const auto gen = mud::check_no_links(root, ".mud/gen/CMakeLists.txt", PathKind::file);
+  REQUIRE_FALSE(gen.has_value());
+  CHECK(gen.error().message.starts_with("`.mud/gen` in " + root.string() +
+                                        " is a symbolic link to "));
+  CHECK_FALSE(gen.error().help.empty());
+  const auto lock = mud::check_no_links(root, ".mud/lock", PathKind::file);
+  REQUIRE_FALSE(lock.has_value());
+  CHECK(lock.error().message.starts_with("`.mud/lock` in " + root.string() +
+                                         " is a symbolic link"));
+
+  const auto not_folder = mud::check_no_links(root, ".mud/state.json/x", PathKind::file);
+  REQUIRE_FALSE(not_folder.has_value());
+  CHECK(not_folder.error().message == "`.mud/state.json` in " + root.string() + " is not a folder");
+  const auto not_file = mud::check_no_links(root, ".mud/build", PathKind::file);
+  REQUIRE_FALSE(not_file.has_value());
+  CHECK(not_file.error().message == "`.mud/build` in " + root.string() + " is not a file");
+}
+
 TEST_CASE("write_file fails cleanly when the file cannot be put in place") {
   test::TempDir temp;
   const fs::path occupied = temp.path / "occupied";
