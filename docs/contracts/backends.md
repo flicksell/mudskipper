@@ -50,7 +50,7 @@ build = [["make", "-j{jobs}"]]
 install = [["make", "install_sw", "DESTDIR={destdir}"]]
 ```
 
-`configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script).
+`configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script). What follows `{source}/` or `{build}/` is a relative path with `/` and no `..`, `\`, placeholder or leading `/`; checked with the other settings. When the command runs, the expanded path is resolved, symbolic links followed, and must be inside the library's source folder (the whole fetched source, not only `subdir`) or its build folder: a link in the source to another program is an error that names the program, and nothing runs.
 
 ### Placeholders
 

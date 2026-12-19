@@ -243,6 +243,21 @@ class DepsBackends(MudTestCase):
         self._git(repo, "commit", "--quiet", "--message", f"link {name}")
         return self._git(repo, "rev-parse", "HEAD")
 
+    @posix_commands
+    def test_commands_script_must_stay_in_the_library(self):
+        # `{source}/escape` reads as the library's own script; it is a link to a program that
+        # is not in `tools`.
+        rev = self.commit_link("be-commands", "escape", "/bin/sh")
+        recipe = commands(configure=[["{source}/escape", "-c", "echo ran > ran.txt"]])
+        self.registry({"be-commands": self.commands_entry(rev=rev, commands=recipe)})
+        proj = self.project("escape", 'be-commands = "1"', "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("the program `{source}/escape`", err)
+        self.assertIn("not in its source or build folder once links are followed", err)
+        self.assertEqual(list(self.home.rglob("ran.txt")), [])
+
     @unittest.skipIf(sys.platform == "win32", "git checks links out as files on Windows")
     def test_subdir_must_not_lead_out_through_a_link(self):
         rev = self.commit_link("be-sources", "up", "..")

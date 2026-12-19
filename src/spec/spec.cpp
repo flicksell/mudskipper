@@ -189,6 +189,17 @@ std::string check_commands(const CommandsRecipe& recipe) {
                " is not in `commands.tools`; a command starts with a tool or with "
                "`{source}/` or `{build}/`";
       }
+      // The library's own script stays inside its folder: `{source}/../x` is any program.
+      if (own_script) {
+        const std::string_view script = std::string_view(program).substr(program.find('/') + 1);
+        std::string problem = path_problem(script);
+        if (problem.empty() && script.find_first_of("{}") != std::string_view::npos) {
+          problem = "has a placeholder after `{source}/` or `{build}/`";
+        }
+        if (!problem.empty()) {
+          return where + ": the program " + ticked(program) + " " + problem;
+        }
+      }
       for (const std::string& argument : command) {
         auto names = placeholders_in(argument);
         if (!names) {

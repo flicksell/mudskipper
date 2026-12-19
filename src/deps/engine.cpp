@@ -1001,6 +1001,16 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
       Command command;
       const auto tool = build.tools.find(words.front());
       command.program = tool != build.tools.end() ? tool->second : fs::path(expanded->front());
+      // Not a listed tool: the library's own script, which must be in its source or build
+      // folder once links are followed (backends.md, "commands").
+      if (tool == build.tools.end() && !resolves_inside(command.program, build.source_dir) &&
+          !resolves_inside(command.program, build_dir)) {
+        return fail(ticked(name) + ": the program " + ticked(words.front()) + " of its `commands` "
+                        "is " + command.program.string() + ", which is not in its source or "
+                        "build folder once links are followed",
+                    "a command starts with a tool in `commands.tools` or with the library's own "
+                    "script");
+      }
       command.args.assign(expanded->begin() + 1, expanded->end());
       command.cwd = build_dir;
       command.base_env = *env;
