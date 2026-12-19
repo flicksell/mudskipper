@@ -81,6 +81,9 @@ struct Discovery {
   // Library targets of `packages` that have no include folder, with those their config gives in
   // variables.
   std::vector<TargetIncludes> target_includes = {};
+  // A package looked up Python's development files: a FindPython `Development` component, or
+  // PythonLibs. mud builds no Python and takes none from the machine.
+  bool python_development = false;
 };
 
 // Writes `lib/cmake/mud-generated/mud-includes.cmake` into the entry at `prefix`, which adds

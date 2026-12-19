@@ -284,6 +284,28 @@ class InterceptEnvAndAllowlists(MudTestCase):
             msg=f"must use pinned system python3, not decoy {py_exe!r}",
         )
 
+    def test_package_that_needs_python_development_files_says_what_to_do(self):
+        # As pybind11: its package looks up Python's development files, which mud has none of.
+        url, rev = self.lib_repo("ix-python-dev")
+        self.registry({})
+        proj = self.make_project(
+            "python-dev",
+            {
+                "mud.toml": (
+                    '[package]\nname = "python-dev"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f'ix-python-dev = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n'
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_text = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-python-dev` installs no usable CMake package", err, msg=repr(failed))
+        self.assertIn("Python's development files", err, msg=repr(failed))
+        self.assertIn("scikit-build-core", help_text, msg=repr(failed))
+
     def test_very_old_cmake_minimum_required(self):
         base_url, base_rev = self.lib_repo("ix-base")
         leaf_url, leaf_rev = self.lib_repo("basic-leaf")

@@ -1203,6 +1203,16 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
                            exit_failure});
     }
     const BrokenConfig& broken = discovery->broken.front();
+    if (discovery->python_development) {
+      return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
+                               " looks up Python's development files, which mud does not "
+                               "provide: it builds no Python and takes none from the machine (" +
+                               broken.error.substr(0, broken.error.find('\n')) + ")",
+                           "build a Python module with Python's own build tools (pip with "
+                           "scikit-build-core or setuptools), which give CMake the Python the "
+                           "module is for",
+                           exit_failure});
+    }
     return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
                              ": " + broken.error.substr(0, broken.error.find('\n')),
                          "set the library's own option that leaves the broken part out, in "

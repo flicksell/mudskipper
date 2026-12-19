@@ -211,6 +211,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A wrapped project's required lookup of an allowlisted tool finds nothing | `needs <program>, which is not installed` (`flex` for `FLEX`, `pkg-config` for `PkgConfig`) | The platform's install command | 1 |
 | It installs no CMake package (and no `.pc` file, headers alone, or headers plus one static library to generate one from) | `installs no CMake package`, or `defines no target` | What headers and static libraries it installed, and what `mud` generates a package from | 1 |
 | Every installed CMake package failed to load or is broken | `installs no usable CMake package` | Set the library's option that leaves the broken part out, or name the components its package needs in `components` | 1 |
+| The same, and a package looked up Python's development files (pybind11) | `installs no usable CMake package: <package> looks up Python's development files, which mud does not provide` | Build a Python module with Python's own build tools (pip with scikit-build-core or setuptools) | 1 |
 | A chosen or default target belongs to a broken package | `cannot link <target>: its CMake package <find> is broken` | Choose another target, install the missing platform package, set an option, or add the missing dependency | 1 |
 | No default target, or an unknown name in `targets` | Its exported library targets | The `targets = [...]` line | 1 |
 

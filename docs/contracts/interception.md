@@ -273,7 +273,7 @@ After `D` is installed in its final place:
    - else when it installs header files under `include/` and no static libraries (`from = "headers"`): one `INTERFACE IMPORTED` target `<name>::<name>` with `include`;
    - else when it installs header files under `include/` and exactly one static library (`from = "library"`): one `STATIC IMPORTED` target `<name>::<name>` with `include` and that static library;
    - otherwise `D` is rejected with an error reporting how many headers and static libraries it installed and that it has no `.pc` file.
-   If no usable package (and no broken package with targets) remains after probing, `D` is rejected ("installs no CMake package" or "installs no usable CMake package").
+   If no usable package (and no broken package with targets) remains after probing, `D` is rejected ("installs no CMake package" or "installs no usable CMake package"). When a probe lookup asked for Python's development files (a `Development` component of `FindPython` or `FindPython3`, or `PythonLibs`), the error says so: `mud` builds no Python, and the chosen interpreter's headers and library are outside the store, which a store answer may not reach (pybind11's `pybind11::python_headers`). Where the machine has no such files, or no interpreter was chosen, the lookup fails instead; the error is the same.
 9. The result goes into the entry's metadata (including `generated` when step 7 wrote a package).
 
 Boost took one probe of 0.7 seconds for 172 packages.
