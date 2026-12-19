@@ -2,10 +2,14 @@
 // text, called by the dispatch in cli.cpp. Rules: docs/contracts/cli.md. No other module
 // includes this.
 #pragma once
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "spec/spec.hpp"
+#include "util/result.hpp"
 
 namespace mud::cli {
 
@@ -29,5 +33,13 @@ std::optional<std::string_view> help_page(std::string_view name);
 std::string all_help_pages();
 // One line per topic, "  <topic>  <summary>", for `mud help`.
 std::string help_topic_list();
+
+// How a library is built, as `mud search` and `mud info` show it: "cmake", "sources" or
+// "commands".
+std::string build_kind(const Settings& settings);
+
+// `mud search [<text>]` and `mud info <name>`, printing on stdout. Return the exit code.
+Result<int> search_command(std::string_view text);
+Result<int> info_command(std::string_view name, const std::filesystem::path& cwd);
 
 } // namespace mud::cli

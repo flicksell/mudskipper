@@ -58,8 +58,9 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 // --- Arguments ----------------------------------------------------------------------------
 
-constexpr std::string_view commands[] = {"new",   "init",   "build",  "run",    "test",
-                                         "clean", "add",    "remove", "update", "help"};
+constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
+                                         "test",   "clean",  "add",    "remove",
+                                         "update", "search", "info",   "help"};
 
 struct Flag {
   std::string_view name;
@@ -321,6 +322,19 @@ std::string usage(std::string_view command) {
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
+  if (command == "search") {
+    return "Usage: " + tool + " search [<text>]\n\n"
+           "Lists the libraries of the index whose name, CMake package names or repository\n"
+           "URL contain <text>, case ignored; every library without it. One line each: name,\n"
+           "version, how it is built, and its source.\n";
+  }
+  if (command == "info") {
+    return "Usage: " + tool + " info <name>\n\n"
+           "Shows a library of the index: where the index comes from, its source, the CMake\n"
+           "package names that mean it, the targets it links and its settings; and, in a\n"
+           "project, its table in " + manifest_name + " and what " + lockfile_name +
+           " pins for it.\n";
+  }
   if (command == "help") {
     return "Usage: " + tool + " help [<command> | <topic>]\n"
            "       " + tool + " help --all\n\n"
@@ -341,6 +355,8 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
+         "  search [<text>]     Look for a library in the index\n"
+         "  info <name>         Show a library of the index, and what the project pins\n"
          "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
@@ -586,8 +602,10 @@ Result<int> execute(const Args& args) {
   const std::size_t accepted =
       command == "test" || command == "remove" || command == "update"
           ? args.positional.max_size()
-          : command == "new" || command == "add" || command == "help" ? 1
-                                                                      : 0;
+          : command == "new" || command == "add" || command == "help" ||
+                    command == "search" || command == "info"
+                ? 1
+                : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`"
@@ -668,6 +686,17 @@ Result<int> execute(const Args& args) {
       }
     }
     return create(cwd, name, args.lib, write_agents(args));
+  }
+
+  if (command == "search") {
+    return cli::search_command(args.positional.empty() ? "" : args.positional.front());
+  }
+  if (command == "info") {
+    if (args.positional.empty()) {
+      return usage_error(ticked(tool + " info") + " needs a library name",
+                         "for example: " + tool + " info fmt");
+    }
+    return cli::info_command(args.positional.front(), cwd);
   }
 
   if (command == "add") {

@@ -781,3 +781,122 @@ TEST_CASE("cli: help <topic> prints a page of the reference, and --all prints ev
   CHECK(contains(usage_error(temp.path, {"build", "--all"}), "`--all`"));
   CHECK(contains(usage_error(temp.path, {"help", "manifest", "errors"}), "`errors`"));
 }
+
+namespace {
+
+// An index of three libraries in `folder`, for MUD_REGISTRY.
+void three_library_index(const fs::path& folder) {
+  test::put(folder / "alpha.toml",
+            "name = \"alpha\"\nversion = \"1.2.0\"\n"
+            "git = \"https://example.org/team/alpha\"\ntag = \"v1.2.0\"\n"
+            "rev = \"0123456789abcdef0123456789abcdef01234567\"\n"
+            "repositories = [\"https://mirror.example.net/old/alpha-lib\"]\n"
+            "find = [\"AlphaLib\"]\noptions = { ALPHA_TESTS = false }\n"
+            "targets = [\"alpha::core\"]\n");
+  test::put(folder / "beta.toml",
+            "name = \"beta\"\nversion = \"2.0\"\n"
+            "url = \"https://example.org/beta-2.0.tar.gz\"\n"
+            "sha256 = \"" + std::string(64, 'a') + "\"\n");
+  test::put(folder / "gamma.toml",
+            "name = \"gamma\"\nversion = \"3\"\n"
+            "git = \"https://example.org/team/gamma\"\n"
+            "rev = \"89abcdef0123456789abcdef0123456789abcdef\"\n"
+            "build = \"sources\"\n[sources]\ninclude = [\".\"]\n");
+}
+
+} // namespace
+
+TEST_CASE("cli: search lists the libraries of the index that match, one line each") {
+  test::TempDir temp;
+  three_library_index(temp.path / "index");
+  test::ScopedEnv registry("MUD_REGISTRY", (temp.path / "index").string());
+
+  const Outcome all = mud_in(temp.path, {"search"});
+  CHECK(all.code == 0);
+  CHECK(all.err == "");
+  CHECK(all.out == "alpha  1.2.0  cmake     https://example.org/team/alpha\n"
+                   "beta   2.0    cmake     https://example.org/beta-2.0.tar.gz\n"
+                   "gamma  3      sources   https://example.org/team/gamma\n");
+  // By name, by a CMake package name, by source URL and by a further URL, case ignored.
+  for (const auto& [text, expected] : std::vector<std::pair<std::string, std::string>>{
+           {"GAM", "gamma"}, {"alphalib", "alpha"}, {"beta-2.0.tar", "beta"},
+           {"mirror.example", "alpha"}}) {
+    CAPTURE(text);
+    const Outcome outcome = mud_in(temp.path, {"search", text});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.out.starts_with(expected + "  "));
+    CHECK(outcome.out.find('\n') == outcome.out.size() - 1);
+  }
+  CHECK(mud_in(temp.path, {"search", "team"}).out.find("beta") == std::string::npos);
+
+  const Outcome none = mud_in(temp.path, {"search", "nothing"});
+  CHECK(none.code == 0);
+  CHECK(none.out == "");
+  CHECK(none.err == "warning: no library in the index matches `nothing`\n");
+  CHECK(mud_in(temp.path, {"-q", "search", "nothing"}).err == "");
+  CHECK(contains(usage_error(temp.path, {"search", "a", "b"}), "unexpected argument `b`"));
+}
+
+TEST_CASE("cli: info shows an index entry, and what the project pins for it") {
+  test::TempDir temp;
+  three_library_index(temp.path / "index");
+  test::ScopedEnv registry("MUD_REGISTRY", (temp.path / "index").string());
+
+  const Outcome alpha = mud_in(temp.path, {"info", "alpha"});
+  CHECK(alpha.code == 0);
+  CHECK(alpha.err == "");
+  CHECK(alpha.out == "alpha 1.2.0\n"
+                     "  from      the index in " + (temp.path / "index").string() +
+                         " (MUD_REGISTRY)\n"
+                         "  source    git https://example.org/team/alpha, tag v1.2.0\n"
+                         "  commit    0123456789abcdef0123456789abcdef01234567\n"
+                         "  also      https://mirror.example.net/old/alpha-lib\n"
+                         "  find      alpha, AlphaLib\n"
+                         "  targets   alpha::core\n"
+                         "  build     cmake\n"
+                         "  options   ALPHA_TESTS=OFF\n");
+  const std::string beta = mud_in(temp.path, {"info", "beta"}).out;
+  CHECK(contains(beta, "  source    url https://example.org/beta-2.0.tar.gz\n"));
+  CHECK(contains(beta, "  sha256    " + std::string(64, 'a') + "\n"));
+  CHECK(contains(beta, "  targets   chosen from what its build exports"));
+  CHECK(contains(mud_in(temp.path, {"info", "gamma"}).out, "  build     sources\n"));
+
+  SUBCASE("a name the index lacks is a usage error with a guess") {
+    CHECK(contains(usage_error(temp.path, {"info", "alphalib"}),
+                   "`alphalib` is not in the index\n"
+                   "  help: the package is called `alpha`: mud info alpha\n"));
+    CHECK(contains(usage_error(temp.path, {"info", "betta"}), "did you mean `beta`?"));
+    CHECK(contains(usage_error(temp.path, {"info", "zzzzzz"}), "mud search <text>"));
+    CHECK(contains(usage_error(temp.path, {"info"}), "needs a library name"));
+  }
+  SUBCASE("in a project, its table and its pin") {
+    const fs::path project = temp.path / "project";
+    test::put(project / "mud.toml",
+              "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dev-dependencies]\nalpha = \"1\"\n"
+              "own = { git = \"https://example.org/own.git\", branch = \"main\" }\n");
+    test::put(project / "mud.lock",
+              "# Generated by mud. Do not edit.\nversion = 1\n\n"
+              "[[package]]\nname = \"alpha\"\nversion = \"1.2.0\"\n"
+              "source = \"git+https://example.org/team/alpha?tag=v1.2.0#"
+              "0123456789abcdef0123456789abcdef01234567\"\n\n"
+              "[[package]]\nname = \"own\"\n"
+              "source = \"git+https://example.org/own.git?branch=main#"
+              "fedcba9876543210fedcba9876543210fedcba98\"\n");
+    fs::create_directories(project / "sub");
+    const std::string in_project = mud_in(project / "sub", {"info", "alpha"}).out;
+    CHECK(contains(in_project, "\nIn this project (" + project.string() + "):\n"
+                               "  table     [dev-dependencies] of mud.toml\n"
+                               "  pinned    1.2.0, in mud.lock\n"
+                               "  source    git https://example.org/team/alpha, tag v1.2.0\n"));
+    const Outcome own = mud_in(project, {"info", "own"});
+    CHECK(own.code == 0);
+    CHECK(own.out.starts_with("own\n  from      not in the index\n"));
+    CHECK(contains(own.out, "  commit    fedcba9876543210fedcba9876543210fedcba98\n"));
+    // Named in mud.toml, not pinned yet.
+    test::put(project / "mud.lock", "# Generated by mud. Do not edit.\nversion = 1\n");
+    CHECK(contains(mud_in(project, {"info", "alpha"}).out,
+                   "  pinned    not yet: the next build pins it\n"));
+    // The project says nothing about a package it does not name.
+    CHECK_FALSE(contains(mud_in(project, {"info", "beta"}).out, "In this project"));
+  }
+}

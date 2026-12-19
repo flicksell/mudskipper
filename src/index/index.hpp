@@ -27,6 +27,15 @@ struct Index {
   const IndexEntry* find(std::string_view name) const; // null when absent
 };
 
+// The package a name that is not in the index most likely means, for the help of an error:
+// the entry that has it among its `find` names (case ignored), else the entry whose name is
+// closest to it, within two edits. Nullopt when neither exists.
+struct PackageGuess {
+  std::string name;
+  bool by_find = false; // `name` is a CMake package name of the entry
+};
+std::optional<PackageGuess> guess_package(const Index& index, std::string_view name);
+
 // Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
 // and used in error messages.
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name);

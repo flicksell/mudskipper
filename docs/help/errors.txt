@@ -17,8 +17,9 @@ no C++ compiler found
   in mud help manifest.
 
 `png` is not in the index
-  The help names the package meant (libpng) or a close name. A library the
-  index lacks needs its source: mud add <name> --git <url>.
+  The help names the package meant (libpng) or a close name; mud search png
+  looks. A library the index lacks needs its source: mud add <name> --git
+  <url>.
 
 the URL given for `myfmt` belongs to the index package `fmt`
   One library cannot be in the build under two names: use the index name,

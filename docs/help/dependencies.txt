@@ -2,7 +2,9 @@ dependencies: adding libraries, their settings, overrides and mud.lock
 
 Add a library with a command, or by writing its line in mud.toml:
 
-  mud add fmt                     from the index built into mud
+  mud search json                 look for one in the index built into mud
+  mud info nlohmann-json          its source, names, settings and pin
+  mud add fmt                     from the index
   mud add mylib --git https://example.com/mylib.git --tag v1.2
   mud add arch --url https://example.com/arch-1.0.tar.gz
   mud add catch2 --dev            to [dev-dependencies]: for the tests only

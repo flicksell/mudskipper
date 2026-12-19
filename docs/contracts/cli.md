@@ -15,6 +15,8 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
+| `mud search [<text>]` | Lists the libraries of the index that match. |
+| `mud info <name>` | Shows one library of the index, and what the project pins for it. |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
 | `mud --version` | Prints `mud <version>`. |
 
@@ -146,9 +148,23 @@ Usage errors (exit 2), with nothing changed:
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
+### `mud search` and `mud info`
+
+Both read the index through the function every command loads it with ([index.md](index.md)), so `MUD_REGISTRY` applies. They need no network and no project, write nothing, and print on stdout.
+
+`mud search [<text>]` lists every library of the index whose name, one of its `find` names, or its source or `repositories` URL contains `<text>`, case ignored; without `<text>`, every library. One line each, sorted by name, in aligned columns: name, version, how it is built (`cmake`, `sources` or `commands`), source URL:
+
+```
+nlohmann-json  3.12.0  cmake     https://github.com/nlohmann/json
+```
+
+When nothing matches, stdout is empty, a warning says so (``no library in the index matches `<text>` ``), and the exit code is 0.
+
+`mud info <name>` prints the entry: a first line `<name> <version>`, then one `<label>  <value>` line each, indented two spaces with the label padded to ten columns: `from` (the index built into `mud`, or the folder `MUD_REGISTRY` names), `source` (`git <url>, tag <tag>` or `url <url>`), `commit` or `sha256`, `also` for each further repository URL, `find` (its own name and its `find` names: what `find_package` calls it by), `targets` (the index's `targets`, else that the default-target rule chooses them when it is built), `build`, and each other setting the entry sets. In a project (found as for `build`, wrapped mode included) that names the package in `mud.toml` or pins it in its lockfile, a section `In this project (<root>):` follows: `table` (the table of `mud.toml` that names it), `pinned` (the version when it has one, and the lockfile's path; or that the next build pins it), and the pinned `source` and `commit` or `sha256`. A name the index lacks that the project pins is shown with `from  not in the index` and that section. A name neither has is a usage error (exit 2), ``` `<name>` is not in the index ```, whose help is the package the name means as a CMake package name (``the package is called `libpng`: mud info libpng``), else an index name within two edits, else `mud search`. A project whose `mud.toml` or lockfile does not load is ignored, not an error.
+
 ## Output
 
-- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version` and `help`.
+- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `search` and `info`.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
 - **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program.
 
@@ -243,6 +259,7 @@ Exit code 2 covers everything the user fixes by changing the command or the proj
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
 - `mud run` with several executables and no `--bin` (the help lists them), an unknown `--bin`, or no executable at all;
 - `mud test` with an unknown test name;
+- `mud info` of a name that is neither in the index nor in the project;
 - `mud new` on an existing folder, or an invalid package name;
 - the usage errors of `add`, `remove` and `update`;
 - a dependency problem that is found before anything is fetched or built: the rows marked 2 under "Dependency errors".
