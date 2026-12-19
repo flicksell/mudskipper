@@ -40,6 +40,11 @@ Result<Index> make_index(std::vector<IndexEntry> entries);
 // parse is an error; nothing is skipped.
 Result<Index> load_index();
 
+// The SHA-256 of the files of the index load_index uses, by name and bytes, read but not parsed:
+// what a project's input hash takes to notice a changed index entry (generated-cmake.md,
+// "Regeneration"). Fails as load_index does on a MUD_REGISTRY that is not a readable folder.
+Result<std::string> load_index_digest();
+
 // The key under which a repository or archive URL is compared (index.md, "URL
 // normalisation"). Never fails: text that is not a URL comes back lower-cased.
 std::string normalize_url(std::string_view url);

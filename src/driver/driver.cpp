@@ -279,6 +279,10 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
   add(get_env(names::env_registry).value_or(""));
+  // The index: a changed entry can change the graph or what is linked. A folder that cannot be
+  // read gives a hash no build has, so the slow path runs and reports it.
+  const auto index = load_index_digest();
+  add(index ? *index : "unreadable index: " + index.error().message);
   add(tools.cmake.string());
   add(tools.cmake_version);
   add(tools.ninja.string());

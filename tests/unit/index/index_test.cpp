@@ -595,6 +595,41 @@ TEST_CASE("index: load_index reads only direct *.toml files from MUD_REGISTRY") 
   CHECK(empty->entries.empty());
 }
 
+TEST_CASE("index: the digest changes with the index's files and nothing else") {
+  test::TempDir dir;
+  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
+  test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
+  const auto first = mud::load_index_digest();
+  REQUIRE(first.has_value());
+  CHECK(first->size() == 64);
+  CHECK(mud::load_index_digest().value_or("") == *first);
+
+  // Files that are not the index's leave it alone.
+  test::put(dir.path / "README.md", "notes");
+  test::put(dir.path / "sub" / "nested.toml", "broken = [");
+  CHECK(mud::load_index_digest().value_or("") == *first);
+
+  // A changed setting, an added entry and a renamed file each change it, without parsing.
+  test::put(dir.path / "fmt.toml",
+            git_toml("fmt", "https://github.com/fmtlib/fmt", "targets = [\"fmt::fmt\"]\n"));
+  const auto changed = mud::load_index_digest();
+  REQUIRE(changed.has_value());
+  CHECK(*changed != *first);
+  test::put(dir.path / "zlib.toml", "not parsed = [");
+  const auto added = mud::load_index_digest();
+  REQUIRE(added.has_value());
+  CHECK(*added != *changed);
+  std::filesystem::rename(dir.path / "zlib.toml", dir.path / "zlib2.toml");
+  CHECK(mud::load_index_digest().value_or("") != *added);
+
+  test::ScopedEnv missing(std::string(mud::names::env_registry), (dir.path / "nope").string());
+  CHECK_FALSE(mud::load_index_digest().has_value());
+  test::ScopedEnv builtin(std::string(mud::names::env_registry), std::nullopt);
+  const auto embedded = mud::load_index_digest();
+  REQUIRE(embedded.has_value());
+  CHECK(*embedded != *first);
+}
+
 TEST_CASE("index: load_index fails on bad MUD_REGISTRY path or invalid entry") {
   test::TempDir dir;
   const std::filesystem::path missing = dir.path / "does-not-exist";

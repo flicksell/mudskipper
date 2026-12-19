@@ -15,6 +15,7 @@
 
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
+#include "util/hash.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -44,14 +45,20 @@ bool is_url_scheme(std::string_view text) {
   });
 }
 
-Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
+// One file of the index in effect: its name as errors give it, and its bytes.
+struct IndexFile {
+  std::string name;
+  std::string text;
+};
+
+Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec) || ec) {
     return fail("the index folder " + std::string(names::env_registry) + " names is not a folder: " +
                 dir.string());
   }
 
-  std::vector<std::filesystem::path> files;
+  std::vector<std::filesystem::path> paths;
   std::filesystem::directory_iterator it(dir, ec);
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
@@ -67,50 +74,45 @@ Result<Index> load_index_from_dir(const std::filesystem::path& dir) {
     if (!file_name.ends_with(".toml")) {
       continue;
     }
-    files.push_back(it->path());
+    paths.push_back(it->path());
   }
   if (ec) {
     return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
                 ": " + os_message(ec));
   }
-  std::sort(files.begin(), files.end());
+  std::sort(paths.begin(), paths.end());
 
-  std::vector<IndexEntry> entries;
-  entries.reserve(files.size());
-  for (const std::filesystem::path& path : files) {
+  std::vector<IndexFile> files;
+  files.reserve(paths.size());
+  for (const std::filesystem::path& path : paths) {
     auto text = read_file(path);
     if (!text) {
       return std::unexpected(text.error());
     }
-    auto entry = parse_index_entry(*text, path.string());
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
+    files.push_back(IndexFile{path.string(), std::move(*text)});
   }
-  return make_index(std::move(entries));
+  return files;
 }
 
-Result<Index> load_embedded_index() {
+std::vector<IndexFile> embedded_index_files() {
   constexpr std::string_view prefix = "registry/";
-  const std::vector<std::string_view> names = embedded_files(prefix);
-  std::vector<IndexEntry> entries;
-  for (const std::string_view name : names) {
+  std::vector<IndexFile> files;
+  for (const std::string_view name : embedded_files(prefix)) {
     const std::string_view relative = name.substr(prefix.size());
     if (relative.find('/') != std::string_view::npos || !relative.ends_with(".toml")) {
       continue;
     }
-    const std::optional<std::string_view> content = embedded_file(name);
-    if (!content) {
-      return fail("missing embedded index file: " + std::string(name));
-    }
-    auto entry = parse_index_entry(*content, name);
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
+    files.push_back(IndexFile{std::string(name), std::string(embedded_file(name).value_or(""))});
   }
-  return make_index(std::move(entries));
+  return files;
+}
+
+// The files of the index this process uses: MUD_REGISTRY's folder, or the embedded ones.
+Result<std::vector<IndexFile>> index_files() {
+  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
+    return read_index_dir(*env);
+  }
+  return embedded_index_files();
 }
 
 } // namespace
@@ -188,10 +190,36 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
 }
 
 Result<Index> load_index() {
-  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return load_index_from_dir(*env);
+  auto files = index_files();
+  if (!files) {
+    return std::unexpected(files.error());
   }
-  return load_embedded_index();
+  std::vector<IndexEntry> entries;
+  entries.reserve(files->size());
+  for (const IndexFile& file : *files) {
+    auto entry = parse_index_entry(file.text, file.name);
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    entries.push_back(std::move(*entry));
+  }
+  return make_index(std::move(entries));
+}
+
+Result<std::string> load_index_digest() {
+  auto files = index_files();
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  std::string input;
+  for (const IndexFile& file : *files) {
+    const std::string name = std::filesystem::path(file.name).filename().string();
+    for (const std::string_view field : {std::string_view(name), std::string_view(file.text)}) {
+      input += std::to_string(field.size()) + ':';
+      input += field;
+    }
+  }
+  return sha256_hex(input);
 }
 
 std::string normalize_url(std::string_view url) {

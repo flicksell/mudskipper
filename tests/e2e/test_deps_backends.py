@@ -118,12 +118,10 @@ class DepsBackends(MudTestCase):
         self.assertEqual(sorted(t["entry"] for t in entry.meta["tools_used"]), ["make", "sh"])
         self.assertEqual(list((self.home / "build").glob("be-commands-*")), [])
 
-        # A changed command is a different build. The project's own state follows mud.toml.
+        # A changed command is a different build, which the project notices with mud.toml unchanged.
         self.registry(
             {"be-commands": self.commands_entry(commands=commands(build=[["make", "-f", "{source}/Makefile"]]))}
         )
-        with open(proj / "mud.toml", "a", encoding="utf-8") as manifest:
-            manifest.write("# the index changed\n")
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "30", msg=repr(run))
