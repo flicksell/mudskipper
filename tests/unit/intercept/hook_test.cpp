@@ -216,9 +216,7 @@ TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
   CHECK(run.requests[4].answer == Answer::not_found);
 }
 
-// Windows: the stub CMake reads for GhostA is not the one the hook wrote; not known why yet.
-TEST_CASE("an unknown name is not found in every mode, with a copy within reach" *
-          test::needs_dependencies_on_windows) {
+TEST_CASE("an unknown name is not found in every mode, with a copy within reach") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";
   test::put(decoy / "cmake" / "FindGhostMod.cmake", "set(GhostMod_FOUND TRUE)\n");
@@ -236,10 +234,11 @@ TEST_CASE("an unknown name is not found in every mode, with a copy within reach"
   const fs::path redirects = run.build / "CMakeFiles" / "pkgRedirects";
   CHECK(fs::exists(redirects / "GhostAConfig.cmake"));
   CHECK(fs::exists(redirects / "GhostBConfigVersion.cmake"));
-  // The variables of the name looked up, whatever spelling found the file.
-  INFO(test::get(redirects / "GhostAConfig.cmake"));
-  CHECK(contains(test::get(redirects / "GhostAConfig.cmake"),
-                 "set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)\n"));
+  // The variables of the name looked up, whatever spelling found the file. (CMake's
+  // file(WRITE) ends lines with \r\n on Windows.)
+  std::string stub = test::get(redirects / "GhostAConfig.cmake");
+  std::erase(stub, '\r');
+  CHECK(contains(stub, "set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)\n"));
 
   REQUIRE(run.requests.size() == 5);
   const std::vector<std::string> modes = {"default", "default", "config", "module", "config"};

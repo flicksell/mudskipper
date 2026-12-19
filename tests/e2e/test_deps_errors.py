@@ -3,7 +3,6 @@
 from pathlib import Path
 import sys
 
-import mudtest
 from mudtest import MudTestCase
 
 
@@ -57,7 +56,6 @@ def has_src_prefix(mud_home, dep_name):
     return any(p.name.startswith(f"{dep_name}-") for p in src_dir.iterdir())
 
 
-@mudtest.without_dependencies_on_windows
 class PreFetchDependencyErrorsTest(MudTestCase):
     """cli.md: dependency errors found before fetching or building exit 2."""
 
@@ -158,7 +156,6 @@ class PreFetchDependencyErrorsTest(MudTestCase):
                 self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), content)
 
 
-@mudtest.without_dependencies_on_windows
 class FetchAndBuildDependencyErrorsTest(MudTestCase):
     """cli.md: fetch, hash, configure, build, install, package and target errors exit 1."""
 

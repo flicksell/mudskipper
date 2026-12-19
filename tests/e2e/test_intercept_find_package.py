@@ -4,7 +4,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import FIXTURES, MudTestCase
 
 
@@ -53,7 +52,6 @@ def _parse_lock_packages(lock_path):
         return packages
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptFindPackage(MudTestCase):
     def _build_decoy(self, version="1.2.0"):
         env = self.env()

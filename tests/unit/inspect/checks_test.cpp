@@ -44,8 +44,10 @@ TEST_CASE("check_cache classifies paths by the four-row rule and skips false pos
   const fs::path linked_to_store = outside / "link_to_store.a";
   fs::create_symlink(store_lib, linked_to_store);
 
-  const fs::path tool_prog = make_executable(outside / "bin/my-awk");
-  const fs::path platform_tool = make_executable(platform / "usr/bin/awk");
+  // Windows knows a program by its extension.
+  const std::string exe = test::on_windows ? ".exe" : "";
+  const fs::path tool_prog = make_executable(outside / ("bin/my-awk" + exe));
+  const fs::path platform_tool = make_executable(platform / ("usr/bin/awk" + exe));
   const fs::path platform_lib = platform / "usr/lib/libz.tbd";
   test::put(platform_lib, "tbd");
   const fs::path platform_so_exec = make_executable(platform / "usr/lib/libm.so.6", "elf");

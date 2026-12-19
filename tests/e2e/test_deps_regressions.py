@@ -5,7 +5,6 @@ import json
 import shutil
 import sys
 
-import mudtest
 from mudtest import MudTestCase
 
 
@@ -23,7 +22,6 @@ def _manifest(name, dependencies, dev_dependencies=""):
 MAIN = "int main() { return 0; }\n"
 
 
-@mudtest.without_dependencies_on_windows
 class DepsRegressionTests(MudTestCase):
     def _cycle_registry(self):
         a_url, a_rev = self.lib_repo("ix-cycle-a")

@@ -5,7 +5,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import FIXTURES, MudTestCase
 
 
@@ -32,7 +31,6 @@ def _entry_metas(entries):
     return metas
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptIsolationAndLeaks(MudTestCase):
     def _install_decoy(self):
         env = self.env()
