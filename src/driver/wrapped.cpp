@@ -295,6 +295,34 @@ Scan scan(std::string_view cmakelists) {
   return result;
 }
 
+std::optional<std::size_t> declaration_line(std::string_view cmake_text, std::string_view name) {
+  Reader reader(cmake_text);
+  const std::string wanted = lower(name);
+  while (auto command = reader.next()) {
+    if (command->name == "fetchcontent_declare" && !command->args.empty() &&
+        lower(command->args.front()) == wanted) {
+      return command->line;
+    }
+  }
+  return std::nullopt;
+}
+
+std::vector<std::string> declared_sources(std::string_view cmake_text) {
+  Reader reader(cmake_text);
+  std::vector<std::string> out;
+  while (auto command = reader.next()) {
+    if (command->name != "fetchcontent_declare") {
+      continue;
+    }
+    for (std::size_t i = 1; i + 1 < command->args.size(); ++i) {
+      if (command->args[i] == "GIT_REPOSITORY" || command->args[i] == "URL") {
+        out.push_back(command->args[i + 1]);
+      }
+    }
+  }
+  return out;
+}
+
 bool newer(std::string_view a, std::string_view b) {
   const std::vector<std::string_view> left = version_parts(a);
   const std::vector<std::string_view> right = version_parts(b);

@@ -379,26 +379,89 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
                                const Lockfile& lockfile) {
   std::set<std::string> repin;
   std::set<std::string> drop;
+  std::set<std::string> redeclare;
+  const auto declared = [&](std::string_view name) {
+    const LockedPackage* locked = find_locked(lockfile, name);
+    return locked != nullptr && locked->declared;
+  };
   if (names.empty()) {
     for (const ManifestDep& dep : manifest) {
       repin.insert(dep.name);
     }
     for (const LockedPackage& package : lockfile.packages) {
       if (find_dep(manifest, package.name) == nullptr) {
-        drop.insert(package.name);
+        (package.declared ? redeclare : drop).insert(package.name);
       }
     }
   }
   for (const std::string& name : names) {
     if (find_dep(manifest, name) != nullptr) {
       repin.insert(name);
+    } else if (declared(name)) {
+      redeclare.insert(name);
     } else if (find_locked(lockfile, name) != nullptr) {
       drop.insert(name);
     } else {
       return fail(ticked(name) + " is neither a dependency nor in mud.lock", {}, exit_usage);
     }
   }
-  return UpdatePlan{{repin.begin(), repin.end()}, {drop.begin(), drop.end()}};
+  return UpdatePlan{{repin.begin(), repin.end()},
+                    {drop.begin(), drop.end()},
+                    {redeclare.begin(), redeclare.end()}};
+}
+
+// ---------------------------------------------------------------------------- declarations
+
+std::string declared_sha256(std::string_view hash) {
+  const std::size_t equals = hash.find('=');
+  if (equals == std::string_view::npos || lower(hash.substr(0, equals)) != "sha256") {
+    return {};
+  }
+  const std::string_view value = hash.substr(equals + 1);
+  return is_hex(value, 64) ? lower(value) : std::string();
+}
+
+bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked) {
+  if (!locked.declared || locked.source.url != declaration.url) {
+    return false;
+  }
+  if (declaration.git) {
+    return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref;
+  }
+  const std::string sha256 = declared_sha256(declaration.hash);
+  return locked.source.kind == Pin::Kind::url &&
+         (sha256.empty() || sha256 == locked.source.sha256);
+}
+
+Result<std::optional<std::string>> declared_package(const Declaration& declaration,
+                                                    const NameMap& map,
+                                                    const std::vector<ManifestDep>& manifest) {
+  const std::string what = ticked(declaration.name) + ", declared" +
+                           (declaration.where.empty() ? "" : " at " + declaration.where) +
+                           " from " + declaration.url + ",";
+  const std::string add = "mud add <another name> " +
+                          std::string(declaration.git ? "--git " : "--url ") + declaration.url;
+  if (const auto owner = map.package_for_url(declaration.url)) {
+    if (find_dep(manifest, *owner) != nullptr) {
+      return std::optional<std::string>();
+    }
+    return owner;
+  }
+  const std::string name = lower(declaration.name);
+  if (!is_package_name(name)) {
+    return fail(what + " has a name that is not a package name",
+                "add it to mud.toml under a package name: " + add);
+  }
+  if (find_dep(manifest, name) != nullptr) {
+    return fail(what + " has the name of a dependency in mud.toml with another source",
+                "give both the same source, or add it to mud.toml under another name: " + add);
+  }
+  if (const auto taken = map.package_for_find(name)) {
+    return fail(what + " has the name of the index package " + ticked(*taken) +
+                    ", whose source is another",
+                "add it to mud.toml under another name: " + add);
+  }
+  return std::optional<std::string>(name);
 }
 
 } // namespace mud::deps

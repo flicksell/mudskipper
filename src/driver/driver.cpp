@@ -259,6 +259,7 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   };
   add(read_file(options.project_root / names::manifest).value_or(""));
   add(read_file(options.project_root / names::lockfile).value_or(""));
+  add(read_file(options.project_root / names::project_dir / names::lockfile).value_or(""));
   const auto add_target = [&](const Target& target) {
     add(target.cmake_name);
     for (const auto* paths : {&target.sources, &target.public_includes}) {
@@ -437,6 +438,86 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
                                              os_release());
 }
 
+// The FetchContent declarations of the project that the last configure stopped at: requests
+// with a declared source that no store entry answered (wrapped.md, "FetchContent
+// declarations"). The hook let the configure go on past each of them, so all are here.
+std::vector<Request> pending_declarations(const fs::path& hook_dir) {
+  std::vector<Request> pending;
+  auto requests = read_requests(hook_dir);
+  if (!requests) {
+    return pending;
+  }
+  for (Request& request : *requests) {
+    if (request.kind == Request::Kind::fetch_content &&
+        request.answer == Request::Answer::not_found && !request.url.empty()) {
+      pending.push_back(std::move(request));
+    }
+  }
+  return pending;
+}
+
+// "<file>:<line>" of the FetchContent_Declare of `request`, the file relative to the project
+// root: looked for in the CMakeLists.txt of the directory that made the request, then in the
+// project's other CMake files outside .mud/, .git/ and CMake build folders. Empty when none
+// is found.
+// The project's own CMake files: every CMakeLists.txt and .cmake file under its root, outside
+// .mud, .git and build folders.
+std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
+  std::vector<fs::path> out;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::path& path = it->path();
+    std::error_code ignored;
+    if (it->is_directory(ignored)) {
+      const std::string folder = path.filename().string();
+      if (folder == names::project_dir || folder == ".git" ||
+          fs::exists(path / "CMakeCache.txt", ignored)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (path.filename() == "CMakeLists.txt" || path.extension() == ".cmake") {
+      out.push_back(path);
+    }
+  }
+  return out;
+}
+
+std::string declaration_place(const fs::path& project_root, const Request& request) {
+  const auto place = [&](const fs::path& file) -> std::optional<std::string> {
+    auto text = read_file(file);
+    if (!text) {
+      return std::nullopt;
+    }
+    const auto line = wrapped::declaration_line(*text, request.name);
+    if (!line) {
+      return std::nullopt;
+    }
+    return file.lexically_relative(project_root).generic_string() + ":" +
+           std::to_string(*line);
+  };
+  if (auto found = place(fs::path(request.from))) {
+    return *found;
+  }
+  for (const fs::path& file : project_cmake_files(project_root)) {
+    if (auto found = place(file)) {
+      return *found;
+    }
+  }
+  return {};
+}
+
+std::vector<Declaration> declarations_of(const fs::path& project_root,
+                                         const std::vector<Request>& pending) {
+  std::vector<Declaration> out;
+  for (const Request& request : pending) {
+    out.push_back(Declaration{request.name, request.url, request.git, request.ref, request.hash,
+                              declaration_place(project_root, request)});
+  }
+  return out;
+}
+
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
 // and its stderr to stderr.
 Result<int> run_hidden(const Command& command, std::FILE* out) {
@@ -465,10 +546,12 @@ Result<int> run_tool(Command command, bool show) {
 }
 
 // Writes the generated files and the toolchain file, and configures the build directory:
-// each only when what is there differs from what is wanted.
+// each only when what is there differs from what is wanted. When the configure stopped at
+// FetchContent declarations of the project that the store does not answer yet, they are
+// put in `pending` and the result is success: the caller builds them and comes back.
 Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
                         const Compiler& compiler, const Graph& graph, const std::string& title,
-                        const std::string& hash, State state) {
+                        const std::string& hash, State state, std::vector<Request>& pending) {
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
@@ -687,6 +770,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           return std::unexpected(std::move(*wrapped_error));
         }
       }
+      pending = pending_declarations(hook_dir);
+      if (!pending.empty()) {
+        return {};
+      }
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
         return std::unexpected(std::move(*diagnosed));
       }
@@ -747,7 +834,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::string hash = input_hash(options, package, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
-  const bool current = state.hash == hash &&
+  bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
                        prefixes_exist(state, profile_name) &&
                        (!is_wrapped(package) ||
@@ -768,61 +855,146 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   if (!detected) {
     return std::unexpected(detected.error());
   }
-  const Compiler compiler = std::move(*detected);
-  if (!current) {
-    auto graph = ensure_dependencies(package.manifest,
-                                     DepsRequest{options.project_root, options.profile, options.jobs},
-                                     compiler, tools);
-    if (!graph) {
-      return std::unexpected(graph.error());
-    }
-    hash = input_hash(options, package, tools);
-    auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state);
-    if (!done) {
-      return std::unexpected(done.error());
-    }
-    state = read_state(dir / "state.json");
-  }
-
-  // The root copy follows the profile that was built last.
-  if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
-    return std::unexpected(copied.error());
-  }
-
-  // Remove any stale error file before building: Ninja may re-run CMake during the build step.
-  if (is_wrapped(package)) {
-    fs::remove(build_dir / wrapped_error_file, ignored);
-  }
-  status("Building", title);
-  auto env = cmake_environment(compiler, state.pkgconfig[profile_name]);
-  if (!env) {
-    return std::unexpected(env.error());
-  }
-  Command build;
-  build.program = tools.cmake;
-  build.base_env = std::move(*env);
-  build.args = {"--build", build_dir.string()};
-  if (options.jobs) {
-    build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
-  }
-  if (verbosity() == Verbosity::verbose) {
-    build.args.push_back("--verbose");
-  }
-  auto code = run_tool(build, verbosity() != Verbosity::quiet);
-  if (!code) {
-    return std::unexpected(code.error());
-  }
-  if (*code != 0) {
-    if (is_wrapped(package)) {
-      if (auto wrapped_error = read_wrapped_error(build_dir)) {
-        return std::unexpected(std::move(*wrapped_error));
+  Compiler compiler = std::move(*detected);
+  bool have_compiler = !current;
+  // FetchContent declarations of the project that a configure stopped at are built, and the
+  // project is configured again, as long as configures find new ones (wrapped.md,
+  // "FetchContent declarations").
+  const fs::path hook_dir = build_dir / names::project_hook_dir;
+  std::vector<Declaration> declared;
+  std::set<std::string> handled;
+  const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
+    declared = declarations_of(options.project_root, pending);
+    for (const Declaration& declaration : declared) {
+      const std::string id = declaration.name + '\n' + declaration.url + '\n' +
+                             declaration.ref + '\n' + declaration.hash;
+      if (!handled.insert(id).second) {
+        return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
+                        (declaration.where.empty() ? "" : " at " + declaration.where) +
+                        " with FetchContent, and its configure did not take what mud built");
       }
     }
-    (void)refresh_compile_commands(options.project_root, build_dir);
-    return fail("building " + ticked(package.manifest.name) + " failed");
+    return {};
+  };
+  for (;;) {
+    if (!current) {
+      if (!have_compiler) {
+        auto found = compiler_for(true);
+        if (!found) {
+          return std::unexpected(found.error());
+        }
+        compiler = std::move(*found);
+        have_compiler = true;
+      }
+      auto graph = ensure_dependencies(
+          package.manifest,
+          DepsRequest{options.project_root, options.profile, options.jobs, declared}, compiler,
+          tools);
+      if (!graph) {
+        return std::unexpected(graph.error());
+      }
+      hash = input_hash(options, package, tools);
+      std::vector<Request> pending;
+      auto done =
+          regenerate(options, package, tools, compiler, *graph, title, hash, state, pending);
+      if (!done) {
+        return std::unexpected(done.error());
+      }
+      state = read_state(dir / "state.json");
+      if (!pending.empty()) {
+        if (auto taken = take(pending); !taken) {
+          return std::unexpected(taken.error());
+        }
+        continue;
+      }
+    }
+
+    // The root copy follows the profile that was built last.
+    if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+      return std::unexpected(copied.error());
+    }
+
+    // Remove any stale error file before building: Ninja may re-run CMake during the build step.
+    if (is_wrapped(package)) {
+      fs::remove(build_dir / wrapped_error_file, ignored);
+    }
+    status("Building", title);
+    auto env = cmake_environment(compiler, state.pkgconfig[profile_name]);
+    if (!env) {
+      return std::unexpected(env.error());
+    }
+    Command build;
+    build.program = tools.cmake;
+    build.base_env = std::move(*env);
+    build.args = {"--build", build_dir.string()};
+    if (options.jobs) {
+      build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
+    }
+    if (verbosity() == Verbosity::verbose) {
+      build.args.push_back("--verbose");
+    }
+    auto code = run_tool(build, verbosity() != Verbosity::quiet);
+    if (!code) {
+      return std::unexpected(code.error());
+    }
+    if (*code != 0) {
+      if (is_wrapped(package)) {
+        if (auto wrapped_error = read_wrapped_error(build_dir)) {
+          return std::unexpected(std::move(*wrapped_error));
+        }
+      }
+      // Ninja ran the configure again, and it stopped at a new declaration.
+      if (auto pending = pending_declarations(hook_dir); !pending.empty()) {
+        if (auto taken = take(pending); !taken) {
+          return std::unexpected(taken.error());
+        }
+        current = false;
+        continue;
+      }
+      (void)refresh_compile_commands(options.project_root, build_dir);
+      return fail("building " + ticked(package.manifest.name) + " failed");
+    }
+    if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+      return std::unexpected(copied.error());
+    }
+    break;
   }
-  if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
-    return std::unexpected(copied.error());
+
+  // The last configure, mud's or the one Ninja ran, went to the end: a recorded declaration is
+  // gone when that configure did not make it and no FetchContent_Declare in the project's files
+  // still names its source (a find_package the store answered can stand in for the
+  // FetchContent call behind it). No log means no configure since the hook was last told
+  // anything.
+  if (has_requests(hook_dir)) {
+    std::set<std::string> made;
+    std::set<std::string> sources;
+    for (const fs::path& file : project_cmake_files(options.project_root)) {
+      if (auto text = read_file(file)) {
+        for (std::string& source : wrapped::declared_sources(*text)) {
+          sources.insert(std::move(source));
+        }
+      }
+    }
+    auto requests = read_requests(hook_dir);
+    if (!requests) {
+      return std::unexpected(requests.error());
+    }
+    for (const Request& request : *requests) {
+      if (request.kind == Request::Kind::fetch_content &&
+          request.answer == Request::Answer::store && !request.package.empty()) {
+        made.insert(request.package);
+      }
+    }
+    auto kept = keep_declared(options.project_root, made, sources);
+    if (!kept) {
+      return std::unexpected(kept.error());
+    }
+    if (*kept && state.hash == hash) {
+      state.hash = input_hash(options, package, tools);
+      if (auto written = write_state(dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
+      }
+    }
   }
 
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
@@ -1181,7 +1353,9 @@ Result<void> clean(const std::filesystem::path& project_root) {
     std::error_code iter_error;
     for (fs::directory_iterator it(mud_dir, iter_error), end; !iter_error && it != end;
          it.increment(iter_error)) {
-      if (it->path().filename() != names::project_lock) {
+      // Without mud.toml, .mud/mud.lock is the project's lockfile, and is kept like mud.lock.
+      if (it->path().filename() != names::project_lock &&
+          it->path().filename() != names::lockfile) {
         entries.push_back(it->path());
       }
     }

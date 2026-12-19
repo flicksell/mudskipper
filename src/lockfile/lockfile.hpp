@@ -14,6 +14,9 @@ struct LockedPackage {
   std::string name;
   std::string version; // set exactly when the package was resolved from the index
   Pin source;
+  // Pinned for a FetchContent declaration of the project's own CMake, not for mud.toml. Its
+  // source holds what was declared: the repository and GIT_TAG as written, or the archive.
+  bool declared = false;
 
   bool operator==(const LockedPackage&) const = default;
 };
@@ -43,10 +46,14 @@ std::string serialize_lockfile(const Lockfile& lockfile);
 
 // Reads `<project_root>/mud.lock`. A missing file is an empty lockfile, not an error.
 Result<Lockfile> load_lockfile(const std::filesystem::path& project_root);
+// The same for a lockfile at `path`: `.mud/mud.lock` in a project without mud.toml.
+Result<Lockfile> load_lockfile_at(const std::filesystem::path& path);
 
 // Writes `<project_root>/mud.lock` atomically, unless it already holds these bytes. A
 // lockfile without packages is no file: none is written, and one that exists is deleted.
 // Returns true when the file changed.
 Result<bool> save_lockfile(const std::filesystem::path& project_root, const Lockfile& lockfile);
+// The same for a lockfile at `path`, whose folder is created when it is missing.
+Result<bool> save_lockfile_at(const std::filesystem::path& path, const Lockfile& lockfile);
 
 } // namespace mud

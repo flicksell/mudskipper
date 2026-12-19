@@ -313,3 +313,32 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(sys_err->message == "`app` requires `X11`, a system package that is not installed");
   CHECK(sys_err->help == "sudo apt install libx11-dev");
 }
+
+TEST_CASE("wrapped: the line of a FetchContent declaration") {
+  const std::string text = "# FetchContent_Declare(googletest URL x)\n"
+                           "include(FetchContent)\n"
+                           "set(s \"FetchContent_Declare(googletest\")\n"
+                           "fetchcontent_declare(other GIT_REPOSITORY y)\n"
+                           "FetchContent_Declare(\n"
+                           "  GoogleTest\n"
+                           "  GIT_REPOSITORY https://github.com/google/googletest\n"
+                           ")\n"
+                           "FetchContent_Declare(googletest URL z)\n";
+  CHECK(declaration_line(text, "googletest") == 5u);
+  CHECK(declaration_line(text, "OTHER") == 4u);
+  CHECK_FALSE(declaration_line(text, "fmt").has_value());
+}
+
+TEST_CASE("wrapped: the sources FetchContent declarations name") {
+  const std::string text = "# FetchContent_Declare(a URL https://commented.example/a.tar.gz)\n"
+                           "FetchContent_Declare(\n"
+                           "  GoogleTest\n"
+                           "  GIT_REPOSITORY \"https://github.com/google/googletest\"\n"
+                           "  GIT_TAG v1.17.0\n"
+                           ")\n"
+                           "FetchContent_Declare(b URL https://example.com/b.tar.gz URL_HASH SHA256=00)\n"
+                           "FetchContent_Declare(c GIT_TAG main)\n"
+                           "ExternalProject_Add(d URL https://example.com/d.tar.gz)\n";
+  CHECK(declared_sources(text) == std::vector<std::string>{"https://github.com/google/googletest",
+                                                           "https://example.com/b.tar.gz"});
+}

@@ -46,6 +46,14 @@ struct Scan {
 };
 Scan scan(std::string_view cmakelists);
 
+// The line of the first FetchContent_Declare call in `cmake_text` whose name is `name`,
+// compared without regard to case, outside comments; nothing when there is none.
+std::optional<std::size_t> declaration_line(std::string_view cmake_text, std::string_view name);
+
+// The sources the FetchContent_Declare calls in `cmake_text` name, outside comments: the values
+// after GIT_REPOSITORY and URL, as written.
+std::vector<std::string> declared_sources(std::string_view cmake_text);
+
 // True when the dotted version `a` is newer than `b`. Missing parts count as 0; anything
 // after the numbers ("-rc1") is ignored.
 bool newer(std::string_view a, std::string_view b);

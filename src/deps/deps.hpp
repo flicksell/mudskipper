@@ -5,6 +5,7 @@
 #pragma once
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,11 +19,29 @@
 
 namespace mud {
 
+// A FetchContent declaration of the project's own CMake that the store did not answer, as the
+// hook logged it (wrapped.md, "FetchContent declarations").
+struct Declaration {
+  std::string name;  // the FetchContent name, as written
+  std::string url;   // GIT_REPOSITORY, or the archive's URL
+  bool git = true;   // declared with GIT_REPOSITORY
+  std::string ref;   // GIT_TAG as written, or empty
+  std::string hash;  // URL_HASH as written ("SHA256=<hex>"), or empty
+  std::string where; // "<file>:<line>" of its FetchContent_Declare, for messages; may be empty
+};
+
 struct DepsRequest {
   std::filesystem::path project_root;
   ProfileName profile = ProfileName::dev;
   std::optional<int> jobs; // passed to each dependency's build
+  // Declarations the last configure of the project stopped at. Each is pinned, built, and
+  // recorded in the lockfile once built.
+  std::vector<Declaration> declared;
 };
+
+// The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
+// mud.toml, so that mud writes none of the project's own files.
+std::filesystem::path lockfile_path(const std::filesystem::path& project_root);
 
 // One package of the graph: fetched, built and in the store.
 struct ResolvedPackage {
@@ -37,10 +56,13 @@ struct ResolvedPackage {
   EntryMeta meta;
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
+  bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
 };
 
 struct Graph {
-  std::vector<ResolvedPackage> packages; // dependencies before dependents, ties by name
+  // Dependencies before dependents, ties by name. Packages the project's CMake declares are
+  // here too, though in neither list below: the project links them itself.
+  std::vector<ResolvedPackage> packages;
   std::vector<std::string> roots;        // the names in [dependencies], sorted
   std::vector<std::string> dev_roots;    // the names in [dev-dependencies], sorted
 
@@ -59,6 +81,14 @@ struct Graph {
 // built carry exit_usage; all others exit_failure.
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools);
+
+// After a configure of the project that ran to the end: drops from the lockfile every entry
+// pinned for a FetchContent declaration that is neither in `declared`, the packages that
+// answered the configure's declarations, nor pinned from one of `sources`, the URLs the
+// project's FetchContent_Declare calls name. Returns true when the lockfile changed.
+Result<bool> keep_declared(const std::filesystem::path& project_root,
+                           const std::set<std::string>& declared,
+                           const std::set<std::string>& sources);
 
 // What the generated project needs: the fields of gen's DependencyLinks.
 struct LinkPlan {

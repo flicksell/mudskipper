@@ -26,6 +26,13 @@ struct GitRequest {
 // reached; the tag or branch does not exist (the help lists up to ten that do).
 Result<Pin> resolve_git(const GitRequest& request);
 
+// What a FetchContent GIT_TAG means: a full 40-character commit is a `rev` and is returned
+// without asking; empty is the default branch; anything else is a tag of that name, else a
+// branch of that name, asked with one `git ls-remote`. The pin's `ref` is `ref` as written and
+// its `ref_kind` says which it was. Errors as resolve_git; when it is neither a tag nor a
+// branch, the help lists up to ten tags.
+Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
+
 // The URL of a submodule whose `.gitmodules` URL is `url`, in a repository fetched from
 // `parent`. A relative URL (`./x`, `../x`) is resolved against `parent` as git does: each `../`
 // drops one path part of it. Any other URL is returned as it is. Fails when `../` goes above

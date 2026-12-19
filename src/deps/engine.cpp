@@ -329,7 +329,16 @@ private:
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
 
-  std::vector<ManifestDep> entries_;
+  // FetchContent declarations of the project's CMake, pinned: those the lockfile records, and
+  // those of `request_.declared`, which go into the lockfile once built.
+  Result<void> pin_declarations(const NameMap& map);
+  Error declared_error(const std::string& name, Error error) const;
+  bool is_declared(std::string_view name) const {
+    const ManifestDep* dep = entry(name);
+    return dep != nullptr && dep->declared;
+  }
+
+  std::vector<ManifestDep> entries_; // mud.toml's dependencies, then the declared packages
   Index index_;
   const Compiler& compiler_;
   const Tools& tools_;
@@ -340,6 +349,9 @@ private:
   std::map<std::string, std::vector<std::string>> urls_of_; // package -> normalised URLs
   std::set<std::string> roots_;
   Lockfile lockfile_;
+  fs::path lock_path_;
+  std::map<std::string, LockedPackage> declared_; // package -> its pin, for a declaration
+  std::map<std::string, std::string> announced_;  // new declarations: package -> where
   Layout layout_;
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
@@ -350,7 +362,17 @@ private:
 };
 
 Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
-  deps::PinPlan plan = deps::plan_pin(spec, lockfile_.find(spec.name));
+  // A declaration is pinned already, and recorded once it is built.
+  if (is_declared(spec.name)) {
+    return declared_.at(spec.name);
+  }
+  // mud.toml, or the index for a package the discovery loop found, takes the place of what
+  // was recorded for a declaration.
+  const LockedPackage* locked = lockfile_.find(spec.name);
+  if (locked != nullptr && locked->declared) {
+    locked = nullptr;
+  }
+  deps::PinPlan plan = deps::plan_pin(spec, locked);
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
@@ -1159,14 +1181,117 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.source_dir = build.source_dir;
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
+  package.declared = is_declared(build.name);
+  // A declared package is linked by the project's own CMake, by the names it chooses.
   auto targets = deps::link_targets(build.name, package.settings, meta,
-                                    entry(build.name) != nullptr);
+                                    entry(build.name) != nullptr && !package.declared);
   if (!targets) {
     return std::unexpected(targets.error());
   }
   package.link_targets = std::move(*targets);
   package.meta = std::move(meta);
   return &built_.insert_or_assign(build.name, std::move(package)).first->second;
+}
+
+Result<void> Engine::pin_declarations(const NameMap& map) {
+  // What the lockfile records for a declaration stands until mud.toml names the package.
+  for (const LockedPackage& locked : lockfile_.packages) {
+    if (locked.declared && entry(locked.name) == nullptr) {
+      declared_[locked.name] = locked;
+    }
+  }
+  std::map<std::string, const Declaration*> seen;
+  for (const Declaration& declaration : request_.declared) {
+    auto package = deps::declared_package(declaration, map, entries_);
+    if (!package) {
+      return std::unexpected(package.error());
+    }
+    if (!*package) {
+      continue; // mud.toml names it
+    }
+    const std::string& name = **package;
+    if (const auto it = seen.find(name); it != seen.end()) {
+      const Declaration& first = *it->second;
+      if (first.url != declaration.url || first.ref != declaration.ref ||
+          first.hash != declaration.hash) {
+        return fail(ticked(name) + " is declared twice with different sources, at " +
+                        (first.where.empty() ? first.name : first.where) + " and " +
+                        (declaration.where.empty() ? declaration.name : declaration.where),
+                    "declare it once, or add it to mud.toml, which takes the place of both");
+      }
+      continue;
+    }
+    seen[name] = &declaration;
+    const auto recorded = declared_.find(name);
+    if (recorded != declared_.end() && deps::declaration_pinned(declaration, recorded->second)) {
+      continue;
+    }
+    LockedPackage pinned;
+    pinned.name = name;
+    pinned.declared = true;
+    const auto cannot_pin = [&](Error error) {
+      if (error.help.empty()) {
+        error.help = (declaration.where.empty() ? std::string("the project's CMake")
+                                                : declaration.where) +
+                     " declares it with FetchContent: check the source it names there, or add "
+                     "it to mud.toml, which takes the place of the declaration";
+      }
+      return std::unexpected(about(name, std::move(error)));
+    };
+    if (declaration.git) {
+      auto resolved = resolve_git_ref(declaration.url, declaration.ref);
+      if (!resolved) {
+        return cannot_pin(resolved.error());
+      }
+      pinned.source = std::move(*resolved);
+    } else if (const std::string sha256 = deps::declared_sha256(declaration.hash);
+               !sha256.empty()) {
+      pinned.source.kind = Pin::Kind::url;
+      pinned.source.url = declaration.url;
+      pinned.source.sha256 = sha256;
+    } else {
+      // No hash, or one of another algorithm: the archive is pinned by what it is now.
+      auto archive = pin_archive(declaration.url);
+      if (!archive) {
+        return cannot_pin(archive.error());
+      }
+      pinned.source = std::move(*archive);
+    }
+    declared_[name] = std::move(pinned);
+    announced_[name] = declaration.where;
+  }
+  for (const auto& [name, locked] : declared_) {
+    ManifestDep dep;
+    dep.name = name;
+    dep.source = locked.source;
+    dep.declared = true;
+    entries_.push_back(std::move(dep));
+  }
+  std::sort(entries_.begin(), entries_.end(),
+            [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
+  return {};
+}
+
+// A declared package that mud cannot build or link: the way out is mud.toml, which takes the
+// place of the declaration.
+Error Engine::declared_error(const std::string& name, Error error) const {
+  for (const std::string_view cannot :
+       {"installs no CMake package", "installs no usable CMake package", "defines no target",
+        "installs nothing", "has no CMakeLists.txt"}) {
+    if (error.message.find(cannot) == std::string::npos) {
+      continue;
+    }
+    const auto where = announced_.find(name);
+    const std::string declaration = where == announced_.end() || where->second.empty()
+                                        ? "the project's FetchContent declaration"
+                                        : "the FetchContent declaration at " + where->second;
+    error.help = "mud builds and installs a declared library on its own, and the project links "
+                 "what it installs; add " + ticked(name) + " to mud.toml with the settings it "
+                 "needs (`subdir`, `options`, `targets`, `build`), which takes the place of " +
+                 declaration;
+    break;
+  }
+  return error;
 }
 
 Result<Graph> Engine::run() {
@@ -1190,15 +1315,34 @@ Result<Graph> Engine::run() {
   if (!names) {
     return std::unexpected(names.error());
   }
-  names_ = std::move(*names);
-  for (const auto& [url, package] : names_.by_url) {
-    urls_of_[package].push_back(url);
-  }
-  auto lockfile = load_lockfile(request_.project_root);
+  lock_path_ = lockfile_path(request_.project_root);
+  auto lockfile = load_lockfile_at(lock_path_);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
   }
   lockfile_ = std::move(*lockfile);
+  // The packages the project's CMake declares answer to their names and URLs as well.
+  if (auto pinned = pin_declarations(*names); !pinned) {
+    return std::unexpected(pinned.error());
+  }
+  if (!declared_.empty()) {
+    for (const auto& [name, locked] : declared_) {
+      auto spec = spec_for(name);
+      if (!spec) {
+        return std::unexpected(spec.error());
+      }
+      sources.push_back(NameSource{name, spec->settings.find, {locked.source.url}});
+      roots_.insert(name);
+    }
+    names = make_name_map(index_, sources);
+    if (!names) {
+      return std::unexpected(names.error());
+    }
+  }
+  names_ = std::move(*names);
+  for (const auto& [url, package] : names_.by_url) {
+    urls_of_[package].push_back(url);
+  }
 
   auto home = home_dir();
   if (!home) {
@@ -1230,8 +1374,18 @@ Result<Graph> Engine::run() {
       }
     }
     for (const ManifestDep& dep : entries_) { // name order
+      if (const auto it = announced_.find(dep.name); it != announced_.end()) {
+        status("Using", deps::label(declared_.at(dep.name)) + ", declared " +
+                            (it->second.empty() ? "with FetchContent" : "at " + it->second));
+      }
       if (auto ensured = ensure(dep.name); !ensured) {
-        return std::unexpected(ensured.error());
+        return std::unexpected(dep.declared ? declared_error(dep.name, ensured.error())
+                                            : ensured.error());
+      }
+      // Recorded once it is built, so that a declaration that cannot be built leaves nothing
+      // behind once it is gone.
+      if (dep.declared) {
+        lockfile_.set(declared_.at(dep.name));
       }
     }
     std::set<std::string> graph;
@@ -1244,7 +1398,7 @@ Result<Graph> Engine::run() {
     return {};
   };
   const Result<void> worked = work();
-  auto saved = save_lockfile(request_.project_root, lockfile_);
+  auto saved = save_lockfile_at(lock_path_, lockfile_);
   if (!worked) {
     return std::unexpected(worked.error());
   }
@@ -1260,7 +1414,9 @@ Result<Graph> Engine::run() {
   std::vector<std::string> all;
   for (const ManifestDep& dep : entries_) {
     all.push_back(dep.name);
-    (dep.dev ? graph.dev_roots : graph.roots).push_back(dep.name);
+    if (!dep.declared) {
+      (dep.dev ? graph.dev_roots : graph.roots).push_back(dep.name);
+    }
   }
   for (const std::string& name : deps::build_order(edges, all)) {
     graph.packages.push_back(built_.at(name));
@@ -1316,20 +1472,53 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools) {
   std::vector<ManifestDep> entries = manifest_deps(manifest);
+  // The project's CMake may declare packages too: new ones, or those the lockfile records.
+  std::error_code ignored;
+  const bool nothing = entries.empty() && request.declared.empty() &&
+                       !fs::exists(lockfile_path(request.project_root), ignored);
   // MUD_REGISTRY is checked whenever it is set, with dependencies or without.
   const auto registry = get_env(names::env_registry);
-  if (entries.empty() && !(registry && !registry->empty())) {
+  if (nothing && !(registry && !registry->empty())) {
     return Graph{};
   }
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
   }
-  if (entries.empty()) {
+  if (nothing) {
     return Graph{};
   }
   Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp);
   return engine.run();
+}
+
+fs::path lockfile_path(const fs::path& project_root) {
+  std::error_code ignored;
+  if (fs::is_regular_file(project_root / names::manifest, ignored)) {
+    return project_root / names::lockfile;
+  }
+  return project_root / names::project_dir / names::lockfile;
+}
+
+Result<bool> keep_declared(const fs::path& project_root, const std::set<std::string>& declared,
+                           const std::set<std::string>& sources) {
+  const fs::path path = lockfile_path(project_root);
+  std::error_code ignored;
+  if (!fs::exists(path, ignored)) {
+    return false;
+  }
+  auto lockfile = load_lockfile_at(path);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  const std::size_t erased = std::erase_if(lockfile->packages, [&](const LockedPackage& package) {
+    return package.declared && !declared.contains(package.name) &&
+           !sources.contains(package.source.url);
+  });
+  if (erased == 0) {
+    return false;
+  }
+  return save_lockfile_at(path, *lockfile);
 }
 
 Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compiler& compiler) {
@@ -1340,6 +1529,7 @@ Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compi
     all[package.name] = &package;
   }
   HookState state = make_hook_state(packages, all, !tools.python.empty());
+  state.project = true;
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -1398,7 +1588,9 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!dep) {
     return std::unexpected(dep.error());
   }
-  auto lockfile = load_lockfile(request.project_root);
+  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
+  const fs::path old_lockfile = lockfile_path(request.project_root);
+  auto lockfile = load_lockfile_at(old_lockfile);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
   }
@@ -1434,6 +1626,10 @@ Result<Added> add_dependency(const AddRequest& request) {
   }
   if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());
+  }
+  if (old_lockfile != request.project_root / names::lockfile) {
+    std::error_code ignored;
+    fs::remove(old_lockfile, ignored);
   }
   return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
                created_manifest};
@@ -1509,6 +1705,21 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   }
   for (const std::string& name : plan->drop) {
     lockfile->erase(name);
+  }
+  // A declared tag, branch or default branch is asked for again; the declaration still says
+  // which.
+  for (const std::string& name : plan->redeclare) {
+    LockedPackage locked = *lockfile->find(name);
+    if (locked.source.kind != Pin::Kind::git || locked.source.ref_kind == "rev") {
+      continue;
+    }
+    auto resolved =
+        resolve_git(GitRequest{locked.source.url, locked.source.ref_kind, locked.source.ref});
+    if (!resolved) {
+      return std::unexpected(deps::qualify_dep_error(name, resolved.error()));
+    }
+    locked.source = std::move(*resolved);
+    lockfile->set(std::move(locked));
   }
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());

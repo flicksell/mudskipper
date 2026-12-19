@@ -242,6 +242,12 @@ KnownPackage known_package(const ResolvedPackage& package,
   known.urls = std::move(urls);
   known.aliases = package.settings.aliases;
   known.find_variables = package.settings.find_variables;
+  if (package.declared) {
+    const Pin& pin = package.pin;
+    known.declared = KnownPackage::Declared{
+        pin.url, pin.kind == Pin::Kind::git ? pin.ref : std::string(),
+        pin.kind == Pin::Kind::url ? pin.sha256 : std::string()};
+  }
   return known;
 }
 
