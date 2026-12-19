@@ -1027,21 +1027,13 @@ function(_mud_find_end name)
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${args})
   endif()
 
-  # Its own Find module ran. CMake goes on with its own search unless <Name>_FOUND is true, and
-  # would run the module a second time, so the lookup ends here: found when the module says so
-  # under either spelling, else "not found". Without a provider a Find module decides alone
-  # whether a REQUIRED lookup fails, and a "not found" here would fail it, so a REQUIRED lookup
-  # its module let through is found.
+  # Its own Find module ran. A REQUIRED lookup it let through is one the project goes on from,
+  # whatever <Name>_FOUND says: a Find module alone decides whether it fails.
   get_property(own_module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SAVED)
-  if(own_module)
+  if(own_module AND NOT found)
     get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
     if("REQUIRED" IN_LIST args)
       set(found TRUE)
-    endif()
-    if(found AND NOT ${name}_FOUND)
-      set(${name}_FOUND TRUE PARENT_SCOPE)
-    elseif(NOT found)
-      _mud_write_stubs("${name}" "mud: the project's Find${name}.cmake did not find ${name}" ${args})
     endif()
   endif()
 
@@ -1052,11 +1044,29 @@ function(_mud_find_end name)
   get_property(module_path_saved GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SAVED)
   if(module_path_saved)
     get_property(module_path_set GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SET)
-    if(module_path_set)
-      get_property(module_path GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH)
-      set(CMAKE_MODULE_PATH "${module_path}" PARENT_SCOPE)
+    get_property(module_path GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH)
+    if(${name}_FOUND)
+      if(module_path_set)
+        set(CMAKE_MODULE_PATH "${module_path}" PARENT_SCOPE)
+      else()
+        unset(CMAKE_MODULE_PATH PARENT_SCOPE)
+      endif()
     else()
-      unset(CMAKE_MODULE_PATH PARENT_SCOPE)
+      # CMake goes on with its own search when <Name>_FOUND is not true, and would run the
+      # project's module a second time. That search first finds a module of the hook's that only
+      # puts the module path back, so the lookup ends as the project's module left it.
+      if(module_path_set)
+        _mud_quoted(quoted "${module_path}")
+        set(restore "set(CMAKE_MODULE_PATH ${quoted})\n")
+      else()
+        set(restore "unset(CMAKE_MODULE_PATH)\n")
+      endif()
+      if(CMAKE_FIND_PACKAGE_PREFER_CONFIG)
+        set(CMAKE_FIND_PACKAGE_PREFER_CONFIG FALSE PARENT_SCOPE)
+        string(APPEND restore "set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)\n")
+      endif()
+      file(WRITE "${MUD_HOOK_DIR}/once/Find${name}.cmake" "${restore}")
+      set(CMAKE_MODULE_PATH "${MUD_HOOK_DIR}/once" ${module_path} PARENT_SCOPE)
     endif()
   endif()
   get_property(confines GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES)

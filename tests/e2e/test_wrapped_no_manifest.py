@@ -369,8 +369,13 @@ class WrappedNoManifest(MudTestCase):
                             'if(NOT foo STREQUAL "x" OR NOT bar STREQUAL "x")\n'
                             '  message(FATAL_ERROR "Find modules ran ${foo} and ${bar}")\n'
                             "endif()\n"
-                            "if(Bar_FOUND OR NOT TARGET foo::foo)\n"
+                            # As without mud: what the modules set, and nothing more.
+                            'if(DEFINED Foo_FOUND OR NOT "${Bar_FOUND}" STREQUAL "FALSE"\n'
+                            "   OR NOT TARGET foo::foo)\n"
                             '  message(FATAL_ERROR "unexpected answer")\n'
+                            "endif()\n"
+                            'if(NOT CMAKE_MODULE_PATH STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                            '  message(FATAL_ERROR "module path ${CMAKE_MODULE_PATH}")\n'
                             "endif()\n"
                             "add_executable(app main.c)\n"
                             "target_link_libraries(app PRIVATE foo::foo)\n"
