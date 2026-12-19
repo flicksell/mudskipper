@@ -323,6 +323,26 @@ def entry_build(entry: dict[str, Any] | None) -> str:
     return str(entry.get("build", "cmake")) if entry else "cmake"
 
 
+def prepare_override_registry(source_registry: Path | None, overrides_file: Path, dest_dir: Path) -> list[str]:
+    """A copy of the index in which each entry named in `overrides_file` (a TOML table per
+    entry) has the keys given there replaced whole. Returns the names overridden."""
+    overrides = load_toml_file(overrides_file)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    entries = load_registry_index(source_registry)
+    unknown = sorted(set(overrides) - set(entries))
+    if unknown:
+        raise RunnerError(f"{overrides_file} names entries the index does not have: {', '.join(unknown)}")
+    if source_registry is not None:
+        for toml_path in sorted(source_registry.rglob("*.toml")):
+            shutil.copy2(toml_path, dest_dir / toml_path.relative_to(source_registry))
+    for name, keys in overrides.items():
+        if not isinstance(keys, dict):
+            raise RunnerError(f"{overrides_file}: `{name}` must be a table")
+        entry = {**entries[name], **keys}
+        (dest_dir / f"{name}.toml").write_text(dump_toml(entry), encoding="utf-8")
+    return sorted(overrides)
+
+
 def prepare_bare_registry(source_registry: Path | None, dest_dir: Path) -> int:
     dest_dir.mkdir(parents=True, exist_ok=True)
     if source_registry is None or not source_registry.is_dir():
@@ -1247,6 +1267,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Run every library that has both an index entry and a consumer (instead of --top).",
     )
     parser.add_argument(
+        "--entry-overrides",
+        type=Path,
+        default=None,
+        help="A TOML file of `[entry]` tables whose keys replace those of the index's entries.",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="Print the libraries the selection (and --shard) would run, one per line, and stop.",
@@ -1535,6 +1561,13 @@ def main(argv: list[str] | None = None) -> int:
             registry_dir = DEFAULT_REGISTRY.resolve() if DEFAULT_REGISTRY.is_dir() else None
         else:
             registry_dir = resolve_registry_dir(args.registry)
+        overridden: list[str] = []
+        if args.entry_overrides is not None:
+            if args.bare or args.embedded_index:
+                raise RunnerError("--entry-overrides cannot be combined with --bare or --embedded-index")
+            override_dir = Path(tempfile.mkdtemp(prefix="mud-corpus-overrides-"))
+            overridden = prepare_override_registry(registry_dir, args.entry_overrides, override_dir)
+            registry_dir = override_dir
         index_packages = load_registry_index(registry_dir)
         all_libs = with_index_entries(load_corpus(args.corpus), index_packages)
         consumers_data = load_consumers(args.consumers)
@@ -1806,7 +1839,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.out is not None:
             payload = {
-                "mode": "bare" if args.bare else "default",
+                "mode": "bare" if args.bare else "overrides" if overridden else "default",
+                "overridden": overridden,
                 "dry_run": args.dry_run,
                 "platform": sys.platform,
                 "total": len(records),
@@ -1831,6 +1865,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"kept temporary workspace: {tmp_root}\n")
         else:
             shutil.rmtree(tmp_root, ignore_errors=True)
+            if overridden:
+                shutil.rmtree(registry_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

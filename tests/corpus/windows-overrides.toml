@@ -1,0 +1,19 @@
+# Index entries as they would have to be on Windows, where the index has no way to say so.
+# Each table's keys replace the entry's keys whole. Used by `tests/corpus/run.py
+# --entry-overrides` to check that these are all Windows needs; recipe-size.md lists them.
+
+# The entry's CMAKE_CXX_FLAGS = "-Wno-error=unused-result" is for GCC, where trantor builds
+# with -Werror. Given to cl it replaces CMake's default flags and is an invalid option.
+[trantor]
+options = { BUILD_DOC = false, TRANTOR_USE_TLS = "none" }
+
+# OpenSSL is built with `commands`, which Windows does not support: Windows' own TLS instead.
+[curl]
+options = { BUILD_CURL_EXE = false, BUILD_EXAMPLES = false, BUILD_LIBCURL_DOCS = false, BUILD_MISC_DOCS = false, CURL_DISABLE_LDAP = true, CURL_DISABLE_LDAPS = true, CURL_ENABLE_SSL = true, CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true, CURL_USE_LIBPSL = false, ENABLE_CURL_MANUAL = false }
+
+# enet installs a static library and no CMake package, so the package mud writes links
+# nothing else; on Windows the library needs ws2_32 and winmm. Only a `sources` recipe can
+# say that today.
+[enet]
+build = "sources"
+sources = { files = ["*.c"], include = ["include"], windows = { links = ["ws2_32", "winmm"] } }

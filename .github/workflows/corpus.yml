@@ -15,11 +15,15 @@ on:
         type: choice
         options: [top50, with-consumer]
       mode:
-        description: "default (the index), bare (no settings), or both"
+        description: "Comma-separated: default (the index), bare (no settings), both, overrides (the index with tests/corpus/windows-overrides.toml)"
         required: false
         default: default
-        type: choice
-        options: [default, bare, both]
+        type: string
+      overrides_only:
+        description: "With the overrides mode: the libraries it runs (empty: as for the other modes)"
+        required: false
+        default: ""
+        type: string
       platforms:
         description: "Comma-separated machine kinds: minimal, loaded, minimal-arm, macos, windows"
         required: false
@@ -71,8 +75,14 @@ jobs:
           unknown = [p for p in profiles if p not in machines]
           if unknown or not profiles:
               raise SystemExit(f"unknown or no machine kinds: {unknown}")
-          mode = os.environ["INPUT_MODE"]
-          modes = ["default", "bare"] if mode == "both" else [mode]
+          modes = []
+          for m in os.environ["INPUT_MODE"].split(","):
+              m = m.strip()
+              for one in (["default", "bare"] if m == "both" else [m]):
+                  if one not in ("default", "bare", "overrides"):
+                      raise SystemExit(f"unknown mode: {one}")
+                  if one not in modes:
+                      modes.append(one)
 
           args = ["python3", "tests/corpus/run.py", "--list"]
           only = os.environ["INPUT_ONLY"].strip()
@@ -245,6 +255,7 @@ jobs:
           MUD_REGISTRY: ${{ github.workspace }}/registry
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_SELECT: ${{ inputs.select }}
+          INPUT_OVERRIDES_ONLY: ${{ inputs.overrides_only }}
           MODE: ${{ matrix.mode }}
           PROFILE: ${{ matrix.profile }}
           SHARD: ${{ matrix.shard }}
@@ -269,6 +280,9 @@ jobs:
           trap 'rm -rf "${tmp_parent}"' EXIT
 
           args=(--mud "${mud}" --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
+          if [[ "${MODE}" == "overrides" && -n "${INPUT_OVERRIDES_ONLY// /}" ]]; then
+            INPUT_ONLY="${INPUT_OVERRIDES_ONLY}"
+          fi
           only_trimmed="${INPUT_ONLY#"${INPUT_ONLY%%[![:space:]]*}"}"
           only_trimmed="${only_trimmed%"${only_trimmed##*[![:space:]]}"}"
           if [[ -n "${only_trimmed}" ]]; then
@@ -278,6 +292,8 @@ jobs:
           fi
           if [[ "${MODE}" == "bare" ]]; then
             args+=(--bare)
+          elif [[ "${MODE}" == "overrides" ]]; then
+            args+=(--entry-overrides tests/corpus/windows-overrides.toml)
           fi
 
           TMPDIR="${tmp_parent}" "${python}" tests/corpus/run.py "${args[@]}"
