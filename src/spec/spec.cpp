@@ -460,7 +460,16 @@ std::string source_id(const Pin& pin) { return sha256_hex(source_identity(pin)).
 
 Settings merge_settings(const Settings& base, const Settings& over) {
   Settings merged = base;
+  for (const std::string& key : over.unset_options) {
+    merged.options.erase(key);
+  }
   lay_over(merged.options, over.options);
+  // What `over` unsets stays unset under whatever is laid over the result; what it sets is no
+  // longer unset.
+  for (const auto& entry : over.options) {
+    merged.unset_options.erase(entry.first);
+  }
+  merged.unset_options.insert(over.unset_options.begin(), over.unset_options.end());
   lay_over(merged.aliases, over.aliases);
   lay_over(merged.find_variables, over.find_variables);
   lay_over(merged.vendor, over.vendor);
@@ -495,6 +504,36 @@ Settings merge_settings(const Settings& base, const Settings& over) {
     merged.commands = over.commands;
   }
   return merged;
+}
+
+std::string_view host_system() {
+#if defined(_WIN32)
+  return "windows";
+#elif defined(__APPLE__)
+  return "macos";
+#else
+  return "linux";
+#endif
+}
+
+Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
+                            std::string_view system) {
+  const auto table = systems.find(std::string(system));
+  Settings settings = table == systems.end() ? top : merge_settings(top, table->second);
+  if (settings.sources) {
+    SourcesRecipe& recipe = *settings.sources;
+    if (const auto part = recipe.platform.find(std::string(system));
+        part != recipe.platform.end()) {
+      const auto append = [](std::vector<std::string>& onto, const std::vector<std::string>& from) {
+        onto.insert(onto.end(), from.begin(), from.end());
+      };
+      append(recipe.all.files, part->second.files);
+      append(recipe.all.defines, part->second.defines);
+      append(recipe.all.links, part->second.links);
+    }
+    recipe.platform.clear();
+  }
+  return settings;
 }
 
 bool is_package_name(std::string_view name) {
