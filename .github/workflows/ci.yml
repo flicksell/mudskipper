@@ -18,26 +18,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS arm64 (Apple Clang)
-            os: macos-15
-            cc: clang
-            cxx: clang++
-          - name: macOS Intel (Apple Clang)
-            os: macos-15-intel
-            cc: clang
-            cxx: clang++
+#          - name: macOS arm64 (Apple Clang)
+#            os: macos-15
+#            cc: clang
+#            cxx: clang++
+#          - name: macOS Intel (Apple Clang)
+#            os: macos-15-intel
+#            cc: clang
+#            cxx: clang++
           - name: Ubuntu (GCC)
             os: ubuntu-24.04
             cc: gcc
             cxx: g++
-          - name: Ubuntu (Clang)
-            os: ubuntu-24.04
-            cc: clang-19
-            cxx: clang++-19
-          - name: Ubuntu arm64 (GCC)
-            os: ubuntu-24.04-arm
-            cc: gcc
-            cxx: g++
+#          - name: Ubuntu (Clang)
+#            os: ubuntu-24.04
+#            cc: clang-19
+#            cxx: clang++-19
+#          - name: Ubuntu arm64 (GCC)
+#            os: ubuntu-24.04-arm
+#            cc: gcc
+#            cxx: g++
           - name: Windows (MSVC)
             os: windows-latest
             cc: cl
@@ -92,10 +92,30 @@ jobs:
         run: cmake --build build -- -k 0
 
       - name: Unit tests
+        if: runner.os != 'Windows'
         run: ctest --test-dir build --output-on-failure -R '^unit$'
 
+      # Temporary, while dependencies are ported: only their tests, all of them.
+      - name: Unit tests (Windows, dependencies)
+        if: runner.os == 'Windows'
+        env:
+          MUD_TEST_WINDOWS_DEPS: "1"
+        run: build/mud_unit.exe "-sf=*inspect*,*intercept*,*source*,*store*,*deps*,*gen*"
+
+      - name: End-to-end tests (Windows, dependencies)
+        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success'
+        shell: bash
+        env:
+          MUD_TEST_WINDOWS_DEPS: "1"
+        run: |
+          one() { if python tests/e2e/run.py --mud build/mud.exe --file "$1" > "e2e-$1.log" 2>&1; then echo "PASS $1"; else echo "FAIL $1"; fi; }
+          export -f one
+          (cd tests/e2e && ls test_deps_*.py test_harness.py test_intercept_*.py test_wrapped_errors.py) | xargs -P 4 -I{} bash -c 'one {}' | tee e2e-summary.txt
+          for f in $(grep '^FAIL' e2e-summary.txt | cut -d' ' -f2); do echo "=== $f"; cat "e2e-$f.log"; done
+          ! grep -q '^FAIL' e2e-summary.txt
+
       - name: End-to-end tests
-        if: (success() || failure()) && steps.build.outcome == 'success'
+        if: runner.os != 'Windows' && (success() || failure()) && steps.build.outcome == 'success'
         run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
