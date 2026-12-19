@@ -7,6 +7,10 @@ on:
     paths:
       - .github/workflows/adoption.yml
       - tests/adoption/**
+      - docs/adopting.md
+      - src/cli/adopt.cpp
+      - src/driver/adopt.cpp
+      - src/intercept/mud-hook.cmake
   workflow_dispatch:
 
 concurrency:
