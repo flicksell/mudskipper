@@ -3,6 +3,7 @@ libraries built with plain CMake. See docs/contracts/testing.md."""
 
 import hashlib
 import subprocess
+import sys
 import tarfile
 from unittest import mock
 
@@ -377,7 +378,7 @@ class FixtureLibrariesTest(MudTestCase):
         alpha_prefix = self.build_and_install(alpha)
         self.assertTrue((alpha_prefix / "include" / "alpha" / "alpha.h").is_file())
         for installed in ("cmake/alpha/alphaConfig.cmake", "cmake/alpha/alphaConfigVersion.cmake",
-                          "libalpha.a"):
+                          "alpha.lib" if sys.platform == "win32" else "libalpha.a"):
             self.assertEqual(len(list(alpha_prefix.glob(f"lib*/{installed}"))), 1, msg=installed)
 
         # beta requires alpha: without alpha's prefix its configure fails, with it it works.

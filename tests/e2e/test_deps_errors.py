@@ -354,7 +354,7 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         self.assertExit(fail, 1)
         err_line, _ = self.assertErrorFormat(fail, require_help=True)
         self.assertIn("`basic-shared`", err_line, msg=repr(fail))
-        shared_ext = ".dylib" if sys.platform == "darwin" else ".so"
+        shared_ext = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
         self.assertIn(shared_ext, err_line, msg=repr(fail))
         self.assertFalse(has_store_prefix(mud_home, "basic-shared"))
 

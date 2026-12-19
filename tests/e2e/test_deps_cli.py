@@ -3,7 +3,8 @@ manifest edits, lockfile updates, status lines and usage errors."""
 
 import subprocess
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import mudtest
 from mudtest import MudTestCase
@@ -45,7 +46,7 @@ def has_status_exact(res, verb, text):
 
 
 def file_url_path(url):
-    return Path(unquote(urlparse(url).path))
+    return Path(url2pathname(urlparse(url).path))
 
 
 LEAF_MAIN = (
@@ -562,10 +563,10 @@ class RemoveCommandTest(MudTestCase):
             "rm-inline",
             {
                 "mud.toml": inline_toml,
-                "mud.lock": before_lock.decode("utf-8"),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
         )
+        (inline_proj / "mud.lock").write_bytes(before_lock)
         res = self.mud("remove", "basic-leaf", cwd=inline_proj)
         self.assertExit(res, 2)
         self.assertErrorFormat(res, require_help=True)

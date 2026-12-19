@@ -3,6 +3,7 @@ MUD_HOME, what a build leaves under <home>/build, and its error messages."""
 
 import json
 import shutil
+import sys
 
 import mudtest
 from mudtest import MudTestCase
@@ -214,6 +215,7 @@ class DepsRegressionTests(MudTestCase):
     def test_a_dependency_builds_with_cc_and_cxx_set_to_bare_names(self):
         # CI sets CC and CXX. On macOS the bare names are launchers in /usr/bin, and the real
         # compiler's own headers must not be taken for something picked up from the machine.
+        # On Windows the bare name is MSVC's cl, found on the PATH of the developer prompt.
         url, _ = self.lib_repo("alpha")
         proj = self.make_project(
             "bare-names",
@@ -223,8 +225,8 @@ class DepsRegressionTests(MudTestCase):
             },
         )
         env = self.env()
-        env["CC"] = "cc"
-        env["CXX"] = "c++"
+        env["CC"] = "cl" if sys.platform == "win32" else "cc"
+        env["CXX"] = "cl" if sys.platform == "win32" else "c++"
         self.assertOk(self.mud("build", cwd=proj, env=env))
 
     def test_stale_cmake_cache_is_dropped_after_failed_configure(self):

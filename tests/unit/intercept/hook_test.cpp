@@ -36,7 +36,7 @@ mud::KnownPackage alpha(const fs::path& store) {
 
 } // namespace
 
-TEST_CASE("a known name is answered from its config file, without regard to case" * test::needs_dependencies_on_windows) {
+TEST_CASE("a known name is answered from its config file, without regard to case") {
   test::TempDir temp;
   mud::HookState state;
   state.known.push_back(alpha(temp.path / "store"));
@@ -61,7 +61,7 @@ TEST_CASE("a known name is answered from its config file, without regard to case
   CHECK(request.answer == Answer::store);
   CHECK(request.found);
   CHECK(targets(request) == std::vector<std::string>{"Alpha::alpha"});
-  CHECK(request.from == (itest::case_dir("store_config") / "CMakeLists.txt").string());
+  CHECK(request.from == (itest::case_dir("store_config") / "CMakeLists.txt").generic_string());
 }
 
 TEST_CASE("a Find module is pointed at the store by <Name>_ROOT") {
@@ -160,7 +160,7 @@ TEST_CASE("a Module-only name skips the config file; find-variables are set firs
   CHECK(run.requests[2].found);
 }
 
-TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's" * test::needs_dependencies_on_windows) {
+TEST_CASE("a version the store's copy does not satisfy is not found, never the machine's") {
   test::TempDir temp;
   mud::HookState state;
   state.known.push_back(alpha(temp.path / "store"));
@@ -237,6 +237,7 @@ TEST_CASE("an unknown name is not found in every mode, with a copy within reach"
   CHECK(fs::exists(redirects / "GhostAConfig.cmake"));
   CHECK(fs::exists(redirects / "GhostBConfigVersion.cmake"));
   // The variables of the name looked up, whatever spelling found the file.
+  INFO(test::get(redirects / "GhostAConfig.cmake"));
   CHECK(contains(test::get(redirects / "GhostAConfig.cmake"),
                  "set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)\n"));
 
@@ -332,16 +333,16 @@ TEST_CASE("FetchContent of a URL that matches nothing stops, whatever its name")
   CHECK(run.requests[0].required);
 }
 
-TEST_CASE("a vendored request named on the command line never reaches the hook" * test::needs_dependencies_on_windows) {
+TEST_CASE("a vendored request named on the command line never reaches the hook") {
   test::TempDir temp;
   const fs::path vendored = temp.path / "src" / "imgui";
   test::put(vendored / "CMakeLists.txt", "add_library(imgui INTERFACE)\n");
 
   const itest::Run run = configure(temp.path, "fetch_vendored", mud::HookState{},
-                                   {"-DFETCHCONTENT_SOURCE_DIR_IMGUI=" + vendored.string()});
+                                   {"-DFETCHCONTENT_SOURCE_DIR_IMGUI=" + vendored.generic_string()});
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "imgui_SOURCE_DIR=" + vendored.string()));
+  CHECK(printed(run, "imgui_SOURCE_DIR=" + vendored.generic_string()));
   CHECK(run.requests.empty());
 }
 
@@ -700,7 +701,7 @@ TEST_CASE("a find command that finds what is not the platform's under a platform
   CHECK(printed(unrestricted, "ZLIB_H=found"));
 }
 
-TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only" * test::needs_dependencies_on_windows) {
+TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";
   config_package(decoy, "Both", "1.0", "set(Both_WHERE decoy)\n");

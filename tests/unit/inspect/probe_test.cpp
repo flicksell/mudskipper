@@ -48,7 +48,7 @@ ProbeEnv make_env(const fs::path& root) {
   env.toolchain_file = root / "toolchain.cmake";
   test::put(env.toolchain_file, mud::toolchain_file(profile));
   env.build_type = profile.build_type;
-  env.environment = mud::build_environment();
+  env.environment = mud::build_environment(compiler);
   for (const auto& [k, v] : mud::offline_environment(root / "home")) {
     env.environment[k] = v;
   }
@@ -120,7 +120,7 @@ bool contains(const std::string& text, const std::string& part) {
 
 } // namespace
 
-TEST_CASE("probe discovers a single config package with one target" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe discovers a single config package with one target") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -148,7 +148,7 @@ TEST_CASE("probe discovers a single config package with one target" * test::need
                            mud::ExportedTarget{"Alpha::alpha", "STATIC_LIBRARY", ""}});
 }
 
-TEST_CASE("probe keeps packages whose names end in \"version\"" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe keeps packages whose names end in \"version\"") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -168,7 +168,7 @@ TEST_CASE("probe keeps packages whose names end in \"version\"" * test::needs_de
   CHECK(result->packages[0].find == "boost_conversion");
 }
 
-TEST_CASE("probe discovers several targets and an ALIAS target" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe discovers several targets and an ALIAS target") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -209,7 +209,7 @@ TEST_CASE("probe discovers several targets and an ALIAS target" * test::needs_de
         });
 }
 
-TEST_CASE("probe discovers two packages in one prefix and assigns aliases to the owner" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe discovers two packages in one prefix and assigns aliases to the owner") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -253,7 +253,7 @@ TEST_CASE("probe discovers two packages in one prefix and assigns aliases to the
             mud::ExportedTarget{"ExtraPkg::extra", "INTERFACE_LIBRARY", ""}});
 }
 
-TEST_CASE("probe skips a broken config for a Module-only name and probes via Find module" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe skips a broken config for a Module-only name and probes via Find module") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -287,7 +287,7 @@ TEST_CASE("probe skips a broken config for a Module-only name and probes via Fin
   CHECK(contains(cache, (prefix / "lib" / "libz.a").generic_string()));
 }
 
-TEST_CASE("probe preserves module_only flag when another config calls find_dependency on it" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe preserves module_only flag when another config calls find_dependency on it") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -325,7 +325,7 @@ TEST_CASE("probe preserves module_only flag when another config calls find_depen
             mud::ExportedTarget{"ZLIB::ZLIB", "UNKNOWN_LIBRARY", ""}});
 }
 
-TEST_CASE("probe loads a package's dependencies before probing its config" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe loads a package's dependencies before probing its config") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -369,7 +369,7 @@ TEST_CASE("probe loads a package's dependencies before probing its config" * tes
                            mud::ExportedTarget{"Consumer::consumer", "STATIC_LIBRARY", ""}});
 }
 
-TEST_CASE("probe records a broken config and still probes the other packages" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe records a broken config and still probes the other packages") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -397,7 +397,7 @@ TEST_CASE("probe records a broken config and still probes the other packages" * 
   CHECK(contains(result->broken[0].error, "missing required artifact"));
 }
 
-TEST_CASE("probe passes find_variables, ignores system targets, and handles empty or failing runs" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe passes find_variables, ignores system targets, and handles empty or failing runs") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -483,7 +483,7 @@ TEST_CASE("probe passes find_variables, ignores system targets, and handles empt
   }
 }
 
-TEST_CASE("probe rejects targets whose library or include locations are outside allowed prefixes" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe rejects targets whose library or include locations are outside allowed prefixes") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -633,7 +633,7 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
   }
 }
 
-TEST_CASE("probe discovers arbitrary ALIAS targets defined in installed config files" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe discovers arbitrary ALIAS targets defined in installed config files") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -700,7 +700,7 @@ TEST_CASE("probe discovers arbitrary ALIAS targets defined in installed config f
   CHECK(*selected_pcre == std::vector<std::string>{"PCRE2::8BIT", "PCRE2::16BIT"});
 }
 
-TEST_CASE("probe skips a config file whose name is already owned by a dependency" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe skips a config file whose name is already owned by a dependency") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -746,7 +746,7 @@ TEST_CASE("probe skips a config file whose name is already owned by a dependency
             mud::ExportedTarget{"Consumer::consumer", "STATIC_LIBRARY", ""}});
 }
 
-TEST_CASE("probe reports what each target links, followed through the targets it names" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe reports what each target links, followed through the targets it names") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -782,7 +782,7 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   CHECK_FALSE(has("Alpha::alpha", "Alpha::core"));
 }
 
-TEST_CASE("probe skips a config file whose package name is not a valid one" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe skips a config file whose package name is not a valid one") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -805,7 +805,7 @@ TEST_CASE("probe skips a config file whose package name is not a valid one" * te
   CHECK(result->skipped[0].path == "lib/cmake/Good/bad nameConfig.cmake");
 }
 
-TEST_CASE("probe records a package that links another package of the prefix without loading it" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe records a package that links another package of the prefix without loading it") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -850,7 +850,7 @@ TEST_CASE("probe records a package that links another package of the prefix with
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
 }
 
-TEST_CASE("probe records an unusable target alone when its package has usable ones" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe records an unusable target alone when its package has usable ones") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
@@ -885,7 +885,7 @@ TEST_CASE("probe records an unusable target alone when its package has usable on
                                          {"Arrow::extra_alias", "STATIC_LIBRARY", "Arrow::extra"}});
 }
 
-TEST_CASE("probe records include folders a config gives in variables for a target with none" * test::needs_dependencies_on_windows) {
+TEST_CASE("probe records include folders a config gives in variables for a target with none") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 

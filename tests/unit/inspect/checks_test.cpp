@@ -124,7 +124,9 @@ TEST_CASE("check_cache classifies paths by the four-row rule and skips false pos
   CHECK(findings.leaks[8].path == leaked_fw_dir);
 }
 
-TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored prefixes" * test::needs_dependencies_on_windows) {
+// Windows: the POSIX platform roots /usr and /lib, and /usr/bin/env.
+TEST_CASE("check_cache does not flag programs in /usr/bin and subtracts ignored prefixes" *
+          test::unix_only) {
   Roots roots;
   roots.platform = {"/usr", "/lib", "/lib32", "/lib64"};
 
@@ -278,7 +280,9 @@ TEST_CASE("check_headers rejects ignored prefixes even under broader allowed roo
   CHECK(leaks[3].path == "/home/linuxbrew/.linuxbrew/include/mud-no-such.h");
 }
 
-TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes" * test::needs_dependencies_on_windows) {
+// Windows: POSIX header paths under the platform roots /usr and /lib.
+TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes" *
+          test::unix_only) {
   test::TempDir temp;
   const fs::path allowed = temp.path / "store";
   const fs::path src_dir = temp.path / "src";
@@ -341,7 +345,7 @@ TEST_CASE("check_headers validates ninja -t deps output against roots and ignore
   CHECK(leaks[7].path == "/somewhere/include/escaped.h");
 }
 
-TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives" * test::needs_dependencies_on_windows) {
+TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids false positives") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/pkg";
   const fs::path platform = temp.path / "sdk";
@@ -356,27 +360,27 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
 
   // .cmake with allowed, platform, non-existent, variable-prefixed, bare "/", comment, and leaked paths
   test::put(prefix / "lib/cmake/Pkg/PkgTargets.cmake",
-            "# Comment mentioning " + (decoy / "lib/libbad.a").string() + "\n"
+            "# Comment mentioning " + (decoy / "lib/libbad.a").generic_string() + "\n"
             "set(SEP \"/\")\n"
             "set(URL \"https://example.com/bin/foo\")\n"
-            "set(_IMPORT_PREFIX \"" + prefix.string() + "\")\n"
+            "set(_IMPORT_PREFIX \"" + prefix.generic_string() + "\")\n"
             "set(PKG_BIN \"${_IMPORT_PREFIX}/bin\")\n"
             "set(PKG_MISSING \"/definitely/does/not/exist/libfoo.a\")\n"
             "set_target_properties(Pkg::Pkg PROPERTIES\n"
-            "  INTERFACE_LINK_LIBRARIES \"" + (prefix / "lib/libpkg.a").string() + ";" +
-            (platform / "usr/lib/libz.tbd").string() + ";$<LINK_ONLY:" +
-            (decoy / "lib/libbad.a").string() + ">;" + spaced_decoy.string() + ";" +
-            (decoy / "lib/libbad.a").string() + "\"\n"
+            "  INTERFACE_LINK_LIBRARIES \"" + (prefix / "lib/libpkg.a").generic_string() + ";" +
+            (platform / "usr/lib/libz.tbd").generic_string() + ";$<LINK_ONLY:" +
+            (decoy / "lib/libbad.a").generic_string() + ">;" + spaced_decoy.generic_string() + ";" +
+            (decoy / "lib/libbad.a").generic_string() + "\"\n"
             ")\n");
 
   // .pc with variable expansion, comment, flags and leaked paths
   test::put(prefix / "lib/pkgconfig/pkg.pc",
-            "# prefix=" + decoy.string() + "\n"
-            "prefix=" + prefix.string() + "\n"
+            "# prefix=" + decoy.generic_string() + "\n"
+            "prefix=" + prefix.generic_string() + "\n"
             "bindir=${prefix}/bin\n"
-            "Libs: -L" + (decoy / "lib").string() + " -Wl,-rpath," + (decoy / "lib").string() +
+            "Libs: -L" + (decoy / "lib").generic_string() + " -Wl,-rpath," + (decoy / "lib").generic_string() +
             " -lpkg\n"
-            "Cflags: -I" + (decoy / "include").string() + "\n");
+            "Cflags: -I" + (decoy / "include").generic_string() + "\n");
 
   // .cps JSON file
   test::put(prefix / "lib/cps/pkg.cps",
@@ -384,18 +388,18 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
             "  \"name\": \"pkg\",\n"
             "  \"components\": {\n"
             "    \"pkg\": {\n"
-            "      \"location\": \"" + (prefix / "lib/libpkg.a").string() + "\",\n"
-            "      \"includes\": [\"" + (decoy / "include").string() + "\"],\n"
-            "      \"link_flags\": [\"-L" + (decoy / "lib").string() + "\"]\n"
+            "      \"location\": \"" + (prefix / "lib/libpkg.a").generic_string() + "\",\n"
+            "      \"includes\": [\"" + (decoy / "include").generic_string() + "\"],\n"
+            "      \"link_flags\": [\"-L" + (decoy / "lib").generic_string() + "\"]\n"
             "    }\n"
             "  }\n"
             "}\n");
 
   // Unrelated files (documentation, headers) must not be scanned.
   test::put(prefix / "share/doc/README.md",
-            "Installed against " + (decoy / "lib/libbad.a").string() + "\n");
+            "Installed against " + (decoy / "lib/libbad.a").generic_string() + "\n");
   test::put(prefix / "include/pkg.h",
-            "// " + (decoy / "lib/libbad.a").string() + "\n");
+            "// " + (decoy / "lib/libbad.a").generic_string() + "\n");
 
   Roots roots;
   roots.allowed = {prefix};
@@ -442,9 +446,7 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
   }
 }
 
-// Windows: the installed-files check does not read drive-letter paths yet.
-TEST_CASE("check_installed_files reads the places an installed CMake file searches as hints" *
-          test::needs_dependencies_on_windows) {
+TEST_CASE("check_installed_files reads the places an installed CMake file searches as hints") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/pkg";
   const fs::path hint = temp.path / "frameworks";
@@ -457,21 +459,21 @@ TEST_CASE("check_installed_files reads the places an installed CMake file search
   // commented out, a nested parenthesis; then results recorded in variables and properties.
   test::put(prefix / "lib/cmake/Pkg/FindUUID.cmake",
             "find_path(\n"
-            "  UUID_INCLUDE_DIR NAMES uuid.h # (" + decoy.string() + "/include)\n"
-            "  HINTS \"$ENV{UUID_DIR}\" \"" + hint.string() + "\"\n"
+            "  UUID_INCLUDE_DIR NAMES uuid.h # (" + decoy.generic_string() + "/include)\n"
+            "  HINTS \"$ENV{UUID_DIR}\" \"" + hint.generic_string() + "\"\n"
             "  PATHS ~/Library/Frameworks\n"
-            "        " + hint.string() + " [HKEY_LOCAL_MACHINE\\\\X;Y]/include)\n"
-            "FIND_LIBRARY (UUID_LIBRARY NAMES uuid PATHS $<$<BOOL:1>:x> " + hint.string() + ")\n"
-            "set(UUID_LIBRARIES \"" + (decoy / "lib/libuuid.a").string() + "\")\n"
+            "        " + hint.generic_string() + " [HKEY_LOCAL_MACHINE\\\\X;Y]/include)\n"
+            "FIND_LIBRARY (UUID_LIBRARY NAMES uuid PATHS $<$<BOOL:1>:x> " + hint.generic_string() + ")\n"
+            "set(UUID_LIBRARIES \"" + (decoy / "lib/libuuid.a").generic_string() + "\")\n"
             "set_target_properties(UUID_lib PROPERTIES INTERFACE_INCLUDE_DIRECTORIES\n"
-            "  " + (decoy / "include").string() + ")\n");
+            "  " + (decoy / "include").generic_string() + ")\n");
   // As SFMLConfig.cmake: a list of places used only in a find_* call is a search place too; a
   // variable that also reaches another command is not.
   test::put(prefix / "lib/cmake/Pkg/PkgConfig.cmake",
             "set(FIND_PKG_PATHS\n  \"${CMAKE_CURRENT_LIST_DIR}/../../..\"\n  " +
-                hint.string() + ")\n"
+                hint.generic_string() + ")\n"
             "find_path(PKG_DOC_DIR pkg.tag PATHS ${FIND_PKG_PATHS})\n"
-            "set(PKG_ROOT " + (decoy / "include").string() + ")\n"
+            "set(PKG_ROOT " + (decoy / "include").generic_string() + ")\n"
             "find_path(PKG_INCLUDE uuid.h PATHS ${PKG_ROOT})\n"
             "message(STATUS \"${PKG_ROOT}\")\n");
 
@@ -660,9 +662,7 @@ TEST_CASE("interpreter_dirs reads the folders the interpreter reports" * test::u
   CHECK(mud::interpreter_dirs({}).empty());
 }
 
-// Windows: the installed-files check does not read drive-letter paths yet.
-TEST_CASE("include flags joined to a folder are checked like -I" *
-          test::needs_dependencies_on_windows) {
+TEST_CASE("include flags joined to a folder are checked like -I") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/e";
   const fs::path machine = temp.path / "machine/include";

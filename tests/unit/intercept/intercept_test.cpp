@@ -229,7 +229,9 @@ TEST_CASE("the system .pc folder: the allowlist's .pc files and what they requir
   CHECK(test::get(folder / "xcb.pc") == "Requires.private: xau>=0.99.2, xdmcp\n");
 }
 
-TEST_CASE("the system .pc folders are pkg-config's own, kept to the platform" * test::needs_dependencies_on_windows) {
+// Windows: pkg-config's POSIX search path, with `:` between folders.
+TEST_CASE("the system .pc folders are pkg-config's own, kept to the platform" *
+          test::unix_only) {
   CHECK(mud::system_pc_folders(std::string("/usr/local/lib/x86_64-linux-gnu/pkgconfig:"
                                            "/usr/local/share/pkgconfig:"
                                            "/usr/lib/x86_64-linux-gnu/pkgconfig:"

@@ -2,6 +2,7 @@
 probe catches, and refusals a later pass undid."""
 
 import json
+import sys
 import unittest
 
 import mudtest
@@ -82,6 +83,7 @@ class DepsGenerated(MudTestCase):
         self.assertIn("gen-pc-only::gen-pc-a", config)
         self.assertIn("GEN_PC_A=1", config)
 
+    @unittest.skipIf(sys.platform == "win32", "a Windows file name cannot hold a newline")
     def test_pc_file_name_is_not_code(self):
         url, rev = self.lib_repo("gen-pc-name")
         self.registry({})
