@@ -221,8 +221,23 @@ std::optional<std::string_view> fetch_command_name(std::string_view lower_name) 
 Scan scan(std::string_view cmakelists) {
   Scan result;
   Reader reader(cmakelists);
-  int depth = 0;      // if, foreach and while blocks (block() is unconditional)
-  int definition = 0; // function and macro bodies, which run only when called
+  // The open if, foreach and while blocks (block() is unconditional). Of an if block: whether
+  // the branch being read has called project(), whether every branch before it did, and
+  // whether it has an else, which together say whether project() has run when it ends.
+  struct Block {
+    bool is_if = false;
+    bool branch_has_project = false;
+    bool every_branch_has_project = true;
+    bool has_else = false;
+  };
+  std::vector<Block> blocks;
+  bool project_ran = false; // a project() call has certainly run by this point
+  bool top_level_name = false; // project_name is that of a call outside any block
+  int definition = 0;       // function and macro bodies, which run only when called
+  const auto after_project = [&] {
+    return project_ran || std::any_of(blocks.begin(), blocks.end(),
+                                      [](const Block& b) { return b.branch_has_project; });
+  };
   while (const auto command = reader.next()) {
     const std::string& name = command->name;
     if (name == "function" || name == "macro") {
@@ -234,19 +249,49 @@ Scan scan(std::string_view cmakelists) {
       continue;
     }
     if (definition > 0) continue;
+    const std::size_t depth = blocks.size();
     if (name == "if" || name == "foreach" || name == "while") {
-      ++depth;
+      blocks.push_back(Block{name == "if"});
+      continue;
+    }
+    if ((name == "elseif" || name == "else") && !blocks.empty() && blocks.back().is_if) {
+      Block& block = blocks.back();
+      block.every_branch_has_project = block.every_branch_has_project && block.branch_has_project;
+      block.branch_has_project = false;
+      block.has_else = block.has_else || name == "else";
       continue;
     }
     if (name == "endif" || name == "endforeach" || name == "endwhile") {
-      depth = std::max(0, depth - 1);
+      if (blocks.empty()) continue;
+      const Block block = blocks.back();
+      blocks.pop_back();
+      // An if whose every branch, else included, called project(): it has run either way. A
+      // loop may run no times.
+      if (block.is_if && block.has_else && block.every_branch_has_project &&
+          block.branch_has_project) {
+        if (blocks.empty()) {
+          project_ran = true;
+        } else {
+          blocks.back().branch_has_project = true;
+        }
+      }
       continue;
     }
-    if (depth == 0 && name == "project") {
-      if (!result.has_project && !command->args.empty()) {
+    // A project() call in a branch loads the hook when that branch runs.
+    if (name == "project") {
+      // The name: of the first call outside any block, else of the first call.
+      if ((!result.has_project || (depth == 0 && !top_level_name)) && !command->args.empty()) {
         result.project_name = command->args.front();
       }
+      if (depth == 0 && !top_level_name) {
+        top_level_name = true;
+      }
       result.has_project = true;
+      if (blocks.empty()) {
+        project_ran = true;
+      } else {
+        blocks.back().branch_has_project = true;
+      }
       continue;
     }
     if (depth == 0 && name == "cmake_minimum_required" && !result.min_version) {
@@ -258,11 +303,12 @@ Scan scan(std::string_view cmakelists) {
       }
       continue;
     }
-    if (result.has_project) continue;
+    if (after_project()) continue;
 
     if (const auto cmd = find_command_name(name)) {
       result.before_project.push_back(
-          {BeforeProject::Kind::find_command, std::string(*cmd), command->line, false});
+          {BeforeProject::Kind::find_command, std::string(*cmd), command->line, false,
+           *cmd == "find_package" && !command->args.empty() ? command->args.front() : ""});
     } else if (const auto fetch = fetch_command_name(name)) {
       result.before_project.push_back(
           {BeforeProject::Kind::fetch_content, std::string(*fetch), command->line, false});
@@ -310,7 +356,7 @@ bool newer(std::string_view a, std::string_view b) {
 }
 
 Result<void> check(std::string_view cmakelists, std::string_view file,
-                   std::string_view cmake_version) {
+                   std::string_view cmake_version, const std::vector<std::string>& tools) {
   const Scan found = scan(cmakelists);
   const std::string name = "`" + std::string(file) + "`";
   if (!found.has_project) {
@@ -319,8 +365,15 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                 "CMakeLists.txt: call project() there",
                 exit_usage);
   }
-  if (!found.before_project.empty()) {
-    const BeforeProject& item = found.before_project.front();
+  // A lookup of a tool is passed to CMake's own search after project() too: before it, it
+  // escapes nothing (upx looks Git up first).
+  const auto refused = std::find_if(
+      found.before_project.begin(), found.before_project.end(), [&](const BeforeProject& item) {
+        return item.kind != BeforeProject::Kind::find_command || item.package.empty() ||
+               std::find(tools.begin(), tools.end(), item.package) == tools.end();
+      });
+  if (refused != found.before_project.end()) {
+    const BeforeProject& item = *refused;
     const std::string where = "`" + std::string(file) + ":" + std::to_string(item.line) + "`";
     const std::string verb = item.is_unset ? "unsets " : "sets ";
     switch (item.kind) {

@@ -29,6 +29,7 @@ struct BeforeProject {
   std::string name;
   std::size_t line = 0;
   bool is_unset = false;
+  std::string package = {}; // find_package: the package it names
 };
 
 // What `mud` needs to know of a top-level CMakeLists.txt before configuring it.
@@ -37,11 +38,13 @@ struct Scan {
   // VERSION of the first cmake_minimum_required outside any block: its lower bound.
   std::optional<std::string> min_version;
   // CMAKE_TOOLCHAIN_FILE, CMAKE_C_COMPILER or CMAKE_CXX_COMPILER, each time one is set before
-  // the first top-level project() call and outside any if, foreach or while block, in order.
+  // project() has run and outside any if, foreach or while block, in order.
   std::vector<std::string> set_before_project;
-  // First argument of the first top-level project() call, if any.
+  // First argument of the first project() call, if any.
   std::optional<std::string> project_name;
-  // Every forbidden command or variable change before the first top-level project() call, in order.
+  // Every forbidden command or variable change before project() has certainly run, in order:
+  // before a project() call outside any block, or the end of an if block whose every branch,
+  // with an else, calls it; and in a branch, before that branch's own project() call.
   std::vector<BeforeProject> before_project;
 };
 Scan scan(std::string_view cmakelists);
@@ -51,9 +54,10 @@ Scan scan(std::string_view cmakelists);
 bool newer(std::string_view a, std::string_view b);
 
 // The checks of wrapped.md, "Checks before configuring". `file` is the root's path relative to
-// the project root, for messages.
+// the project root, for messages; `tools` the tool allowlist, whose packages find_package may
+// look up before project().
 Result<void> check(std::string_view cmakelists, std::string_view file,
-                   std::string_view cmake_version);
+                   std::string_view cmake_version, const std::vector<std::string>& tools);
 
 // The File API query of wrapped.md, in a build directory.
 std::filesystem::path query_file(const std::filesystem::path& build_dir);

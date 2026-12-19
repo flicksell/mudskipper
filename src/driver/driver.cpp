@@ -785,7 +785,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (!text) {
       return std::unexpected(text.error());
     }
-    if (auto checked = wrapped::check(*text, root, tools.cmake_version); !checked) {
+    if (auto checked = wrapped::check(*text, root, tools.cmake_version,
+                                      tool_allowlist(!tools.python.empty()));
+        !checked) {
       return std::unexpected(checked.error());
     }
   }

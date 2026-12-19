@@ -1,6 +1,8 @@
 """What wrapped mode detects and reports: docs/contracts/wrapped.md, "Checks before configuring"
 and "The toolchain check"."""
 
+import subprocess
+
 from mudtest import MudTestCase
 
 TOP = "cmake_minimum_required(VERSION 3.20)\n"
@@ -148,6 +150,17 @@ class WrappedErrors(MudTestCase):
                 "CMakeLists.txt:2",
                 "CMAKE_PROJECT_INCLUDE",
             ),
+            "library-in-an-if": (
+                TOP + "if(WITH_ZLIB)\n  find_package(ZLIB)\nendif()\nproject(x CXX)\n",
+                "CMakeLists.txt:3",
+                "find_package",
+            ),
+            "project-in-one-branch": (
+                TOP + "if(A)\n  project(a CXX)\nelseif(B)\n  message(b)\nelse()\n  project(c CXX)\n"
+                "endif()\nfind_package(ZLIB)\n",
+                "CMakeLists.txt:9",
+                "find_package",
+            ),
             "clear-ignore-prefix": (
                 TOP + 'set(CMAKE_IGNORE_PREFIX_PATH "")\nproject(x CXX)\n',
                 "CMakeLists.txt:2",
@@ -162,6 +175,21 @@ class WrappedErrors(MudTestCase):
                 self.assertIn(loc, message, msg=repr(res))
                 self.assertIn(token, message, msg=repr(res))
                 self.assertFalse((proj / ".mud" / "build").exists())
+
+    def test_a_tool_looked_up_before_project_is_fine(self):
+        # upx: find_package(Git) in an if, before project().
+        proj = self.project("wrapped/upx-shape")
+        subprocess.run(["git", "init", "--quiet"], cwd=proj, check=True)
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("upx-shape", res.out)
+
+    def test_project_called_only_in_the_branches_of_an_if(self):
+        # SkyEmu: project() in each branch of an if/else, lookups after it.
+        proj = self.project("wrapped/skyemu-shape")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("skyemu-shape", res.out)
 
     def test_hook_disabled_from_an_included_file_fails_configure(self):
         proj = self.make_project(
