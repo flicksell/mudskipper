@@ -176,6 +176,7 @@ Colour is used only when stderr is a terminal and `NO_COLOR` is unset.
 | `MUD_CMAKE` | Path to a `cmake` executable to use instead of the managed download (`ctest` expected beside it). |
 | `MUD_NINJA` | Path to a `ninja` executable to use instead of the managed download. |
 | `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the built-in index. |
+| `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse a `commands` recipe that comes from a library's own `mud-package.toml`. |
 | `CC`, `CXX` | C and C++ compiler executables. |
 | `NO_COLOR` | Disable ANSI colour on stderr (when set to anything, even empty). |
 

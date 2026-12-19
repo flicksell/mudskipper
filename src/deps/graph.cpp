@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "util/names.hpp"
+
 namespace mud {
 
 const ResolvedPackage* Graph::find(std::string_view name) const {
@@ -144,7 +146,9 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
   }
   const std::string example = libraries.empty() ? "<target>" : libraries.front();
   const std::string help = "choose in mud.toml: " + std::string(name) + " = { ..., targets = [\"" +
-                           example + "\"] }";
+                           example + "\"] }, or, as the library's author, in its own " +
+                           std::string(names::package_file) + ": targets = [\"" + example +
+                           "\"]";
 
   // A chosen target that the probe found unusable: the reason, and what would address it.
   const std::vector<std::string>& chosen =

@@ -705,3 +705,85 @@ TEST_CASE("combine: on one system, each entry's table for it is laid over before
     CHECK(spec.settings.options == expected);
   }
 }
+
+// ---------------------------------------------------------------------------- the library's own file
+
+TEST_CASE("combine: the library's own file is the lowest layer, laid under the index and mud.toml") {
+  mud::Settings own;
+  own.options = {{"A", "own"}, {"B", "own"}, {"C", "own"}};
+  own.targets = {"their::core"};
+  own.find = {"Their"};
+
+  // Alone, with the project's source.
+  const mud::deps::ManifestDep bare =
+      with_source("their", git("https://example.com/their", "tag", "v1"));
+  auto alone = mud::deps::combine("their", &bare, nullptr, &own);
+  REQUIRE(alone);
+  CHECK(alone->settings == own);
+  CHECK(alone->source.url == "https://example.com/their");
+
+  // The index over it, key by key: the index corrects the file.
+  mud::IndexEntry indexed = index_entry("their", "1.0");
+  indexed.settings.options = {{"B", "index"}, {"C", "index"}};
+  indexed.settings.targets = {"their::all"};
+  auto over = mud::deps::combine("their", nullptr, &indexed, &own);
+  REQUIRE(over);
+  CHECK(over->from_index);
+  CHECK(over->settings.options ==
+        std::map<std::string, std::string>{{"A", "own"}, {"B", "index"}, {"C", "index"}});
+  CHECK(over->settings.targets == std::vector<std::string>{"their::all"});
+  CHECK(over->settings.find == std::vector<std::string>{"Their"});
+
+  // mud.toml over both, and [overrides] the same way.
+  for (const bool is_override : {false, true}) {
+    mud::deps::ManifestDep dep = from_index("their");
+    dep.is_override = is_override;
+    dep.settings.options = {{"C", "project"}};
+    auto top = mud::deps::combine("their", &dep, &indexed, &own);
+    REQUIRE(top);
+    CHECK(top->settings.options ==
+          std::map<std::string, std::string>{{"A", "own"}, {"B", "index"}, {"C", "project"}});
+  }
+}
+
+TEST_CASE("combine: a recipe in mud.toml or the index replaces the library's own whole") {
+  mud::Settings own;
+  own.build = "sources";
+  own.sources = mud::SourcesRecipe{};
+  own.sources->include = {"include"};
+  own.sources->all.files = {"src/*.c"};
+
+  mud::deps::ManifestDep dep = with_source("their", git("https://example.com/their", "", ""));
+  dep.settings.build = "sources";
+  dep.settings.sources = mud::SourcesRecipe{};
+  dep.settings.sources->include = {"."};
+  auto spec = mud::deps::combine("their", &dep, nullptr, &own);
+  REQUIRE(spec);
+  REQUIRE(spec->settings.sources);
+  CHECK(spec->settings.sources->include == std::vector<std::string>{"."});
+  CHECK(spec->settings.sources->all.files.empty());
+}
+
+TEST_CASE("combine: a bad combination with the library's own file names the file") {
+  mud::Settings own;
+  own.module_only = {"Mine"}; // the file gave no `name`, so nothing checked it
+  const mud::deps::ManifestDep dep =
+      with_source("their", git("https://example.com/their", "", ""));
+  auto spec = mud::deps::combine("their", &dep, nullptr, &own);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("mud-package.toml") != std::string::npos);
+  CHECK(spec.error().message.find("`Mine`") != std::string::npos);
+
+  mud::Settings commands;
+  commands.build = "commands";
+  commands.commands = mud::CommandsRecipe{};
+  commands.commands->tools = {"make"};
+  commands.commands->build = {mud::CommandsRecipe::Command{"make"}};
+  commands.commands->install = {mud::CommandsRecipe::Command{"make", "install"}};
+  mud::deps::ManifestDep with_options = dep;
+  with_options.settings.options = {{"X", "ON"}}; // there is no CMake configure to pass it to
+  auto clash = mud::deps::combine("their", &with_options, nullptr, &commands);
+  REQUIRE_FALSE(clash);
+  CHECK(clash.error().message.find("mud-package.toml") != std::string::npos);
+  CHECK(clash.error().message.find("`options`") != std::string::npos);
+}

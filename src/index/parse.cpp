@@ -7,6 +7,7 @@
 #include <exception>
 #include <expected>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -600,8 +601,13 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
                    "letters, digits, `_`, `.`, `+` or `-`");
           return;
         }
+        // A library's own file without `name` is checked once it is combined with the name the
+        // project gives it. (An index entry without a valid name has failed already.)
+        if (entry.name.empty()) {
+          return;
+        }
         const std::string lower = ascii_lower(item);
-        bool known = !entry.name.empty() && lower == ascii_lower(entry.name);
+        bool known = lower == ascii_lower(entry.name);
         if (!known) {
           for (const std::string& find_name : top != nullptr ? top->find : settings.find) {
             if (lower == ascii_lower(find_name)) {
@@ -654,20 +660,137 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
   return settings;
 }
 
+// An index file, or a library's own file (index.md, "The library's own file"): the same
+// settings, read by the same code; the own file has no source and its identity is optional.
+// The index is reviewed with mud and the manifest is the user's own; a library's own file is
+// neither, so a few settings are narrower there ("What it may hold").
+enum class FileKind { index, own };
+
+// Whether `url` names a host: a `<scheme>://` URL other than `file://`, or git's
+// `user@host:path`. Not a local path, and not a `<transport>::<address>` remote helper.
+bool names_host(std::string_view url) {
+  if (url.find("::") != std::string_view::npos) {
+    return false;
+  }
+  const std::size_t scheme = url.find("://");
+  if (scheme != std::string_view::npos) {
+    return scheme > 0 && ascii_lower(url.substr(0, scheme)) != "file";
+  }
+  const std::size_t at = url.find('@');
+  const std::size_t colon = url.find(':');
+  return at != std::string_view::npos && colon != std::string_view::npos && at < colon &&
+         url.find('/') > colon;
+}
+
+// Whether a `find-variables` name changes how a package is searched for or what a lookup
+// answers: CMake's own variables, pkg-config's, and the hints and results of find modules and
+// config lookups (`<Name>_DIR`, `<Name>_ROOT`, `<Name>_FOUND`, `<Name>_LIBRARY`, ...), by
+// their parts between underscores, ignoring case.
+bool steers_search(std::string_view name) {
+  const std::string lower = ascii_lower(name);
+  if (lower.starts_with("cmake_") || lower.starts_with("pkg_config")) {
+    return true;
+  }
+  constexpr std::string_view parts[] = {"dir",     "dirs",      "root",    "found",
+                                        "library", "libraries", "include", "executable",
+                                        "path",    "paths",     "program", "module"};
+  for (const std::string_view part : split(lower, '_')) {
+    if (std::find(std::begin(parts), std::end(parts), part) != std::end(parts)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The keys a library's own file cannot set, and why: they say what is fetched and where the
+// file is, so they are needed before it can be read.
+std::string_view refused_in_own_file(std::string_view key) {
+  if (key == "git" || key == "url" || key == "rev" || key == "tag" || key == "sha256") {
+    return "the file is part of the source it would name";
+  }
+  if (key == "repositories") {
+    return "URLs are mapped to packages before any source is fetched";
+  }
+  if (key == "subdir") {
+    return "the file is read from the folder `subdir` names";
+  }
+  if (key == "submodules") {
+    return "submodules are fetched with the source, before the file is read";
+  }
+  return {};
+}
+
+// The keys of `in` (the file's top level or one system's table) that a library's own file
+// cannot set.
+void refuse_in_own_file(const Section& in) {
+  for (auto&& [key, value] : in.table) {
+    (void)value;
+    if (const std::string_view why = refused_in_own_file(key.str()); !why.empty()) {
+      in.ctx.fail(key.source(), in.name_of(key.str()) + " cannot be set in a library's own " +
+                                    std::string(names::package_file) + ": " + std::string(why),
+                  "set it in the index entry or in the using project's " +
+                      std::string(names::manifest));
+    }
+  }
+}
+
+// The settings that are narrower in a library's own file: no `find-variables` that steer a
+// lookup, no `vendor` source that does not name a host. `in` is where `settings` were read.
+void narrow_own_settings(const Section& in, const Settings& settings) {
+  for (const auto& [variable, value] : settings.find_variables) {
+    (void)value;
+    if (steers_search(variable)) {
+      in.ctx.fail(in.at("find-variables"),
+                  ticked((in.path.empty() ? "" : in.path + ".") + "find-variables." + variable) +
+                      " cannot be set in a library's own " + std::string(names::package_file) +
+                      ": it changes how packages are searched for or what a lookup finds",
+                  "set it in the index entry or in the using project's " +
+                      std::string(names::manifest));
+    }
+  }
+  for (const auto& [request, pin] : settings.vendor) {
+    if (!names_host(pin.url)) {
+      in.ctx.fail(in.at("vendor"),
+                  ticked((in.path.empty() ? "" : in.path + ".") + "vendor." + request) +
+                      " in a library's own " + std::string(names::package_file) +
+                      " must name a host: " + ticked(one_line(pin.url)),
+                  "a library's own file cannot fetch a local path; set `vendor` in the index "
+                  "entry or in the using project's " +
+                      std::string(names::manifest));
+    }
+  }
+}
+
 IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name,
-                      std::string_view system) {
+                      std::string_view system, FileKind kind) {
   const Section top{ctx, root, ""};
-  top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories", "find",
-                  "module-only", "components", "options", "targets", "subdir", "aliases",
-                  "find-variables",
-                  "vendor", "build", "sources", "commands", "submodules", "linux", "macos",
-                  "windows"},
-                 /*top_level=*/true);
+  const bool own = kind == FileKind::own;
+  if (own) {
+    refuse_in_own_file(top);
+    for (const std::string_view name : system_names) {
+      if (const auto table = top.child(name)) {
+        refuse_in_own_file(*table);
+      }
+    }
+    top.check_keys({"name", "version", "find", "module-only", "components", "options",
+                    "targets", "aliases", "find-variables", "vendor", "build", "sources",
+                    "commands", "linux", "macos", "windows"},
+                   /*top_level=*/true);
+  } else {
+    top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
+                    "find", "module-only", "components", "options", "targets", "subdir",
+                    "aliases", "find-variables", "vendor", "build", "sources", "commands",
+                    "submodules", "linux", "macos", "windows"},
+                   /*top_level=*/true);
+  }
 
   IndexEntry entry;
 
-  // Identity: `name` and `version`.
-  top.require("name");
+  // Identity: `name` and `version`. In a library's own file both are optional and only
+  // informative: the package is named by the project that uses it.
+  if (!own) {
+    top.require("name");
+  }
   if (auto name = top.string("name")) {
     if (!is_package_name(*name)) {
       ctx.fail(top.at("name"), "`name` is not a valid package name: " + ticked(one_line(*name)),
@@ -675,7 +798,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
                "lower-case letters, digits, `_`, `.`, `+` or `-`");
     } else {
       const std::string_view base = file_basename(file_name);
-      if (base != *name + ".toml") {
+      if (!own && base != *name + ".toml") {
         ctx.fail(top.at("name"),
                  "`name` " + ticked(*name) + " does not match file name " + ticked(base));
       } else {
@@ -684,7 +807,9 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
     }
   }
 
-  top.require("version");
+  if (!own) {
+    top.require("version");
+  }
   if (auto version = top.string("version")) {
     if (!is_version(*version)) {
       ctx.fail(top.at("version"), "`version` is not a valid version: " + ticked(one_line(*version)),
@@ -694,18 +819,24 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
     }
   }
 
-  // Source: `git` (+ `rev`, optional `tag`) or `url` (+ `sha256`).
-  entry.source = top.read_pin(/*allow_tag=*/true);
+  if (!own) {
+    // Source: `git` (+ `rev`, optional `tag`) or `url` (+ `sha256`).
+    entry.source = top.read_pin(/*allow_tag=*/true);
 
-  // Additional repository or archive URLs.
-  entry.repositories = top.strings("repositories", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, "`repositories` must not contain an empty URL");
-    }
-  });
+    // Additional repository or archive URLs.
+    entry.repositories =
+        top.strings("repositories", [&](const Region& where, std::string& item) {
+          if (item.empty()) {
+            ctx.fail(where, "`repositories` must not contain an empty URL");
+          }
+        });
+  }
 
   // Settings: the top level, then each system's table over it.
   entry.settings = read_settings(top, entry, nullptr);
+  if (own) {
+    narrow_own_settings(top, entry.settings);
+  }
   if (!entry.settings.unset_options.empty()) {
     ctx.fail(top.at("options"),
              "`options` unsets " + ticked(*entry.settings.unset_options.begin()) +
@@ -716,6 +847,9 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   for (const std::string_view name : system_names) {
     if (const auto table = top.child(name)) {
       systems[std::string(name)] = read_settings(*table, entry, &entry.settings);
+      if (own) {
+        narrow_own_settings(*table, systems[std::string(name)]);
+      }
     }
   }
   if (!entry.settings.submodules.empty() && entry.source.kind != Pin::Kind::git) {
@@ -745,12 +879,14 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
 
 } // namespace
 
-Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
-                                     std::string_view system) {
+namespace {
+
+Result<IndexEntry> parse_file(std::string_view toml_text, std::string_view file_name,
+                              std::string_view system, FileKind kind) {
   try {
     const toml::table root = toml::parse(toml_text);
     Context ctx{file_name, std::nullopt};
-    IndexEntry entry = read_entry(ctx, root, file_name, system);
+    IndexEntry entry = read_entry(ctx, root, file_name, system, kind);
     if (ctx.error) {
       return std::unexpected(*ctx.error);
     }
@@ -769,6 +905,23 @@ Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_vie
     ctx.fail(Region{}, std::string("invalid TOML: ") + one_line(error.what()));
     return std::unexpected(*ctx.error);
   }
+}
+
+} // namespace
+
+Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
+                                     std::string_view system) {
+  return parse_file(toml_text, file_name, system, FileKind::index);
+}
+
+Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
+                                       std::string_view system) {
+  auto entry = parse_file(toml_text, file_name, system, FileKind::own);
+  if (!entry) {
+    return std::unexpected(entry.error());
+  }
+  return PackageFile{std::move(entry->name), std::move(entry->version),
+                     std::move(entry->settings)};
 }
 
 } // namespace mud

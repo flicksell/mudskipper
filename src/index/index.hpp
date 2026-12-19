@@ -33,6 +33,21 @@ struct Index {
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
                                      std::string_view system = host_system());
 
+// A library's own file, `mud-package.toml` at the root of its source (index.md, "The
+// library's own file"): the settings of an index entry, without a source.
+struct PackageFile {
+  std::string name;    // optional and informative: empty when not given
+  std::string version; // the same
+  Settings settings;   // never sets `cpp`, `subdir` or `submodules`
+};
+
+// Parses a library's own file with the rules of an index file, less the source keys and the
+// keys needed before the file can be read (`subdir`, `submodules`, `repositories`), which are
+// errors that name the key. `file_name` is used in error messages. As for an index file, every
+// system's table is checked and the result holds the settings that apply on `system`.
+Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
+                                       std::string_view system = host_system());
+
 // Sorts the entries and checks the rules that span files: no two entries with the same name or
 // the same CMake package name (compared without regard to case), and no two with the same
 // normalised URL unless their tags or branches tell them apart (index.md, "Shared

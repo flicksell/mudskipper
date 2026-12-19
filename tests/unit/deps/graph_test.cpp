@@ -133,6 +133,8 @@ TEST_CASE("targets: a root without a default target is an error that shows the l
   CHECK(none.error().message.find("boost::lib120") == std::string::npos);
   CHECK(none.error().message.find("and 5 more") != std::string::npos);
   CHECK(none.error().help.find("targets = [\"boost::lib100\"]") != std::string::npos);
+  // The library's author can set it once, for every project, in the library's own file.
+  CHECK(none.error().help.find("mud-package.toml") != std::string::npos);
 
   // Any other package with no target is linked through whatever depends on it.
   const auto transitive = mud::deps::link_targets("boost", {}, meta, false);

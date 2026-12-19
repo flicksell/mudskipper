@@ -59,6 +59,8 @@ In `mud.toml`:
 tinymath = { git = "https://example.com/tinymath.git", tag = "v1.0.0" }
 ```
 
+If the library's repository has a `mud-package.toml`, its author's settings (options, targets, or a whole recipe) are used without your writing them; anything you set in `mud.toml` wins over them, key by key. See [Adding a library not in the index](adding-libraries.md#if-you-maintain-the-library-mud-packagetoml).
+
 `mud add` resolves tags, branches, and default branches once with `git ls-remote` and writes the exact 40-character commit to `mud.lock`.
 
 **Git submodules.** By default, `mud` fetches a git repository without its submodules. If the library needs submodules, list the paths it needs in `submodules` (or set `submodules = true` to fetch all submodules recursively):
