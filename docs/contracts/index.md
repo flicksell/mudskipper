@@ -1,22 +1,44 @@
-# The built-in library index
+# The library index
 
-Status: Implemented (M1).
+Status: Implemented (M1); fetched from a git repository.
 
-A small table of libraries inside the `mud` binary. It does three things:
+A small table of libraries, kept as files in a git repository that `mud` fetches, with a copy inside the `mud` binary. It does three things:
 
 1. **Maps a lookup to a package.** When some library calls `find_package(ZLIB)` or fetches `https://github.com/madler/zlib`, the index says that this is the package `zlib`, where its source is and which commit to build.
 2. **Makes `mud add zlib` work by name.**
 3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
 
-It is deliberately small. One version per library. No version ranges, no features, no remote registry. A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, so the format can change then without breaking a project.
+It is deliberately small. One version per library. No version ranges, no features, no server and no accounts: a library is added by a pull request to the repository ([CONTRIBUTING.md](../../CONTRIBUTING.md)). A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, but every `mud` version in use fetches them and lockfiles record them, so a new key must wait until the `mud` versions people use can read it: a fetched index that a `mud` cannot load is not used by it (below).
 
-## Where it lives
+## Where it comes from
 
-One TOML file per library in the `registry/` folder of this repository: `registry/<name>.toml`. The bootstrap build embeds every file of that folder into the binary ([README.md](README.md), "Code rules"). At run time the index is those embedded files.
+One TOML file per library in the `registry/` folder of this repository (github.com/flicksell/mudskipper, branch `main`): `registry/<name>.toml`. `mud` uses, in this order:
 
-`MUD_REGISTRY`, when set, names a folder whose `*.toml` files are the index **instead of** the built-in ones. It is for tests and for trying out an entry without rebuilding `mud`. If `MUD_REGISTRY` does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
+1. **`MUD_REGISTRY`**, when set: a folder whose `*.toml` files are the index **instead of** everything below, and instead of the entries a lockfile records ([lockfile.md](lockfile.md), "Index entries"). Nothing is fetched. It is for tests and for trying out an entry. If it does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
+2. **The fetched copy** in `<home>/index/` ([store.md](store.md)), fetched from the **index source**, when one has been fetched and it loads.
+3. **The built-in copy**: the bootstrap build embeds every file of `registry/` into the binary ([README.md](README.md), "Code rules"). So `mud` works on first use without the network, and in a build environment that has none.
 
-A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests.
+Loading the index never uses the network; only a refresh (below) does.
+
+**The index source** is one setting, so that the index can move to a repository of its own and a company can keep its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder of the files (default: its root). Unset, it is `https://github.com/flicksell/mudskipper#main:registry` (`names::default_index`). `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
+
+**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the folder's files (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of this repository holds far more than the index, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result.
+
+**A fetched copy that does not load** (an older `mud` after a newer one fetched it) is not used: a warning says so and the built-in copy answers.
+
+### When it is refreshed
+
+| When | Refresh |
+|---|---|
+| `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
+| `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
+| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks, or asks for a higher version than it has | Always |
+| `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
+| Any other time, including every build whose `mud.lock` pins each dependency from the index | Never |
+
+So a build of a locked project needs no network and is not changed by an index update: the lockfile records each entry it used ([lockfile.md](lockfile.md), "Index entries"). Except for `mud index update`, **a failed refresh is a warning**: the copy in use, or the built-in one, answers, and an error follows only when that cannot. A refresh prints `Updating index from <source>`.
+
+A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests, and the **Index entry check** workflow builds each entry a pull request adds or changes ([testing.md](testing.md)).
 
 ## File format
 

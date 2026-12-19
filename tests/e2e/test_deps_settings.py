@@ -1,6 +1,7 @@
 """End-to-end tests for [dev-dependencies], per-dependency manifest settings,
 manifest overrides over index entries, and manifest dependency validation."""
 
+import tomllib
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -466,7 +467,10 @@ class IndexOverrideTest(MudTestCase):
 
         # Source came from the index, so every entry keeps its index version in mud.lock.
         lock = (proj / "mud.lock").read_text(encoding="utf-8")
-        self.assertEqual(lock.count('version = "1.0.0"'), 4, msg=lock)
+        packages = tomllib.loads(lock)["package"]
+        self.assertEqual([p.get("version") for p in packages], ["1.0.0"] * 4, msg=lock)
+        # Each records the index entry its settings came from (lockfile.md, "Index entries").
+        self.assertTrue(all(p["entry"].startswith(f'name = "{p["name"]}"') for p in packages), lock)
 
         # A non-empty targets list in the manifest replaces the index's targets.
         (proj / "mud.toml").write_text(
@@ -531,7 +535,10 @@ class IndexOverrideTest(MudTestCase):
 
         lock = (proj / "mud.lock").read_text(encoding="utf-8")
         self.assertIn(f'source = "git+{opts_url}?branch=main#{rev2}"', lock)
-        self.assertNotIn('version = "1.0.0"', lock)
+        [package] = tomllib.loads(lock)["package"]
+        self.assertNotIn("version", package, msg=lock)
+        # Its settings are the index's, so it records the index's entry.
+        self.assertIn("BASIC_NUM", package["entry"], msg=lock)
 
     def test_manifest_find_overrides_index_cmake_package_name(self):
         leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")

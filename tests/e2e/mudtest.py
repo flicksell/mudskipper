@@ -122,6 +122,8 @@ class MudTestCase(unittest.TestCase):
         env["NO_COLOR"] = "1"
         # The index is the built-in one unless the test wrote its own with registry().
         env.pop("MUD_REGISTRY", None)
+        # Never the network: the built-in index unless a test names a source of its own.
+        env["MUD_INDEX"] = "builtin"
         if self._registry:
             env["MUD_REGISTRY"] = str(self._registry)
         # Use the machine's own tools when present so that tests download nothing.
@@ -229,6 +231,10 @@ class MudTestCase(unittest.TestCase):
             (folder / f"{name}.toml").write_text("".join(lines), encoding="utf-8")
         self._registry = folder
         return folder
+
+    def registry_text(self, name):
+        """The text of <name>.toml in the index registry() wrote: what mud.lock records of it."""
+        return (self._registry / f"{name}.toml").read_text(encoding="utf-8")
 
     def entries(self, name):
         """The store entries of package `name` in this test's MUD_HOME, sorted by folder name:

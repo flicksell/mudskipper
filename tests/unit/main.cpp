@@ -25,5 +25,8 @@ int main(int argc, char** argv) {
   if (argc > 0 && std::filesystem::path(argv[0]).stem() == mud::pkg_config_program_name) {
     return mud::run_cli(argc, argv);
   }
+  // The index is the one inside this program, whatever the user's MUD_HOME holds; a test that
+  // fetches one says where from.
+  const test::ScopedEnv builtin_index("MUD_INDEX", std::string("builtin"));
   return doctest::Context(argc, argv).run();
 }

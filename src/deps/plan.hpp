@@ -49,6 +49,7 @@ struct PackageSpec {
   std::string index_version; // from_index only
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
   Settings settings;
+  std::string index_entry;   // the text of the index entry the settings came from, if any
 };
 
 // The entry the manifest gives for package `name`: its [dependencies], [dev-dependencies] or
@@ -76,8 +77,17 @@ struct PinPlan {
 };
 
 // `locked` is the lockfile's entry of that name, or null. With null the package is pinned
-// afresh, which is also what `mud update` does to a name.
+// afresh, which is also what `mud update` does to a name. A new pin records
+// `spec.index_entry`; a kept one is given it when it records another (or none) and the index
+// still has the release it was pinned to.
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
+
+// Whether a build refreshes the index before it pins (index.md, "When it is refreshed"):
+// `always` when a dependency from the index names a package the index lacks or asks for a
+// higher version than it has; `if_stale` when one is not pinned by `lockfile` yet; nullopt when
+// the lockfile pins every one, so that a locked build never waits for the network.
+std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& entries,
+                                              const Lockfile& lockfile, const Index& index);
 
 // The lockfile operations, here so that the decisions are testable on their own.
 const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name);

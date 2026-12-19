@@ -18,6 +18,13 @@ inline constexpr std::string_view env_home = "MUD_HOME";
 inline constexpr std::string_view env_cmake = "MUD_CMAKE";
 inline constexpr std::string_view env_ninja = "MUD_NINJA";
 inline constexpr std::string_view env_registry = "MUD_REGISTRY";
+inline constexpr std::string_view env_index = "MUD_INDEX";
+
+// Where the index is fetched from unless MUD_INDEX names another place (index.md): a git
+// repository, then `#<branch>:<folder>`. `builtin` instead means the index inside the binary.
+inline constexpr std::string_view default_index =
+    "https://github.com/flicksell/mudskipper#main:registry";
+inline constexpr std::string_view builtin_index = "builtin";
 
 // Dependencies.
 inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen

@@ -669,3 +669,85 @@ TEST_CASE("overrides: `update` treats an overridden package as one the graph nee
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "`zlib` is neither a dependency nor in mud.lock");
 }
+
+// ---------------------------------------------------------------------------- index entries
+
+TEST_CASE("pin: a new pin records the index entry its settings came from") {
+  mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  fmt.text = "name = \"fmt\"\n";
+  const auto spec = spec_of(nullptr, &fmt, "fmt");
+  CHECK(mud::deps::plan_pin(spec, nullptr).package.entry == fmt.text);
+
+  // A fork keeps the index's settings, so it records the entry too.
+  const mud::deps::ManifestDep fork =
+      with_source("fmt", git("https://example.com/me/fmt", "rev", commit_b));
+  CHECK(mud::deps::plan_pin(spec_of(&fork, &fmt, "fmt"), nullptr).package.entry == fmt.text);
+  // Without an index entry there is nothing to record.
+  CHECK(mud::deps::plan_pin(spec_of(&fork, nullptr, "fmt"), nullptr).package.entry.empty());
+}
+
+TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's release") {
+  mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  fmt.text = "name = \"fmt\"\n";
+  const auto spec = spec_of(nullptr, &fmt, "fmt");
+
+  // The build lays the recorded entry over the index, so the spec has its text: kept.
+  mud::LockedPackage recorded = locked("fmt", "12.2.1", fmt.source);
+  recorded.entry = fmt.text;
+  const PinPlan kept = mud::deps::plan_pin(spec, &recorded);
+  CHECK(kept.action == PinPlan::Action::keep);
+  CHECK(kept.package.entry == recorded.entry);
+  // MUD_REGISTRY's entry answers instead of the recorded one, and is recorded.
+  recorded.entry = "name = \"fmt\"\n# as it was\n";
+  const PinPlan tried = mud::deps::plan_pin(spec, &recorded);
+  CHECK(tried.action == PinPlan::Action::set);
+  CHECK(tried.package.entry == fmt.text);
+
+  // A lockfile from before entries were recorded, pinned to the release the index has.
+  const mud::LockedPackage unrecorded = locked("fmt", "12.2.1", fmt.source);
+  const PinPlan filled = mud::deps::plan_pin(spec, &unrecorded);
+  CHECK(filled.action == PinPlan::Action::set);
+  CHECK(filled.package == [&] {
+    mud::LockedPackage expected = locked("fmt", "12.2.1", fmt.source);
+    expected.entry = fmt.text;
+    return expected;
+  }());
+
+  // Pinned to another release: the index's entry may not describe it, so nothing is recorded.
+  const mud::LockedPackage older = locked("fmt", "12.0.0", git("https://old/fmt", "", "", commit_b));
+  const PinPlan other = mud::deps::plan_pin(spec, &older);
+  CHECK(other.action == PinPlan::Action::keep);
+  CHECK(other.package.entry.empty());
+}
+
+TEST_CASE("refresh: a build refreshes the index only for what the lockfile does not pin") {
+  const mud::Index index{{index_entry("fmt", "12.2.1"), index_entry("zlib", "1.3.2")}};
+  mud::Lockfile lockfile;
+  lockfile.set(locked("fmt", "12.2.1", git("https://example.com/fmt", "tag", "12.2.1", commit_a)));
+  const auto refresh = [&](std::vector<mud::deps::ManifestDep> entries) {
+    return mud::deps::index_refresh_for(entries, lockfile, index);
+  };
+
+  // Everything pinned: never.
+  CHECK_FALSE(refresh({from_index("fmt", "12")}));
+  CHECK_FALSE(refresh({with_source("mine", git("https://example.com/mine", "branch", "main"))}));
+  CHECK_FALSE(refresh({}));
+  // In the index but not pinned yet, or pinned lower than now asked for: when stale.
+  CHECK(refresh({from_index("fmt"), from_index("zlib")}) == mud::IndexRefresh::if_stale);
+  CHECK(refresh({from_index("fmt", "12.2.1")}) == std::nullopt);
+  // Not in the index, or newer than it has: always.
+  CHECK(refresh({from_index("zlib"), from_index("newlib")}) == mud::IndexRefresh::always);
+  CHECK(refresh({from_index("fmt", "13")}) == mud::IndexRefresh::always);
+  // An override is pinned only when needed, so its missing pin asks for nothing.
+  mud::deps::ManifestDep override_dep = from_index("zlib");
+  override_dep.is_override = true;
+  CHECK_FALSE(refresh({override_dep}));
+
+  // A pin that records its index entry needs no index, even one that lacks the name.
+  mud::LockedPackage gone = locked("gone", "2.0", git("https://example.com/gone", "", "", commit_a));
+  CHECK(refresh({from_index("gone")}) == mud::IndexRefresh::always);
+  gone.entry = "name = \"gone\"\n";
+  lockfile.set(gone);
+  CHECK_FALSE(refresh({from_index("gone", "2")}));
+  CHECK(refresh({from_index("gone", "3")}) == mud::IndexRefresh::always);
+}

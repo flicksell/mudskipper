@@ -7,7 +7,7 @@ mudskipper is a command-line tool (`mud`) for building, running, and testing C a
 - **Existing CMake projects:** `mud build`, `mud run`, `mud test`, and `mud clean` work in a folder with a `CMakeLists.txt`, with or without a `mud.toml`.
 - **Dependencies:** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `mud.lock`, and automatic transitive dependency discovery work for CMake libraries.
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Windows is in progress.
-- **Built-in index:** 56 library entries are compiled into `mud`.
+- **Index:** the libraries `mud add <name>` knows are the files of [`registry/`](registry), which `mud` fetches from this repository; a copy is compiled into `mud` for use without the network. A library is added by pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Limits:** no `path` dependencies; no git submodules (use an archive `url` for a release that includes its submodules). A CMake library without an exported CMake package is handled when it installs `pkg-config` (`.pc`) files, headers alone, or headers plus one static library (`mud` writes the package itself). Libraries with no CMake build at all are not supported yet.
 
 ## Quick start

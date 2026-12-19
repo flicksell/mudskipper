@@ -16,6 +16,7 @@
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
+#include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
@@ -57,8 +58,9 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 // --- Arguments ----------------------------------------------------------------------------
 
-constexpr std::string_view commands[] = {"new",   "init",   "build",  "run",    "test",
-                                         "clean", "add",    "remove", "update", "help"};
+constexpr std::string_view commands[] = {"new",    "init",   "build", "run",
+                                         "test",   "clean",  "add",   "remove",
+                                         "update", "index",  "help"};
 
 struct Flag {
   std::string_view name;
@@ -310,6 +312,11 @@ std::string usage(std::string_view command) {
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
+  if (command == "index") {
+    return "Usage: " + tool + " index update\n\n"
+           "Fetches the library index now from where " + std::string(names::env_index) +
+           " says, by default\n" + std::string(names::default_index) + ".\n";
+  }
   if (command == "help") {
     return "Usage: " + tool + " help [<command>]\n\n"
            "Shows how to use " + tool + ", or one of its commands.\n";
@@ -326,6 +333,7 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
+         "  index update        Fetch the newest library index\n"
          "  help [<command>]    Show this text, or how to use one command\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
@@ -339,7 +347,10 @@ std::string usage(std::string_view command) {
          "  " + std::string(names::env_cmake) + ", " + std::string(names::env_ninja) +
          "  Use these executables instead of the managed ones\n"
          "  " + std::string(names::env_registry) +
-         "          Folder of index files to use instead of the built-in index\n"
+         "          Folder of index files to use instead of the index\n"
+         "  " + std::string(names::env_index) +
+         "             Where the index is fetched from, or `" + std::string(names::builtin_index) +
+         "`\n"
          "  CC, CXX               Choose the compiler\n"
          "  NO_COLOR              Disable colour\n";
 }
@@ -555,8 +566,9 @@ Result<int> execute(const Args& args) {
   const std::size_t accepted =
       command == "test" || command == "remove" || command == "update"
           ? args.positional.max_size()
-          : command == "new" || command == "add" || command == "help" ? 1
-                                                                      : 0;
+          : command == "new" || command == "add" || command == "help" || command == "index"
+              ? 1
+              : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`"
@@ -571,6 +583,21 @@ Result<int> execute(const Args& args) {
                          "run " + ticked(tool + " help") + " to see the commands");
     }
     return print(usage(topic));
+  }
+  if (command == "index") {
+    if (args.positional.empty() || args.positional.front() != "update") {
+      return usage_error(args.positional.empty()
+                             ? ticked(tool + " index") + " needs a subcommand"
+                             : "unknown subcommand " + ticked(args.positional.front()),
+                         "run " + ticked(tool + " index update") + " to fetch the index");
+    }
+    auto fetched = update_index();
+    if (!fetched) {
+      return std::unexpected(fetched.error());
+    }
+    status("Finished", "index at " + fetched->commit.substr(0, 10) + ", " +
+                           std::to_string(fetched->entries) + " libraries");
+    return 0;
   }
 
   std::error_code error;

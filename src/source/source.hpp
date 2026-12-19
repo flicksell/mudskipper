@@ -43,6 +43,15 @@ Result<std::string> resolve_submodule_url(std::string_view parent, std::string_v
 // `--sha256`. Leaves nothing in the store.
 Result<Pin> pin_archive(const std::string& url);
 
+// Puts `folder` of the newest commit of `branch` of the repository at `url` into `dest`, which
+// must not exist yet, without a `.git` folder; the whole tree when `folder` is empty, the
+// remote's default branch when `branch` is. A shallow clone that downloads the files of that
+// folder only, where the remote allows it. Returns the commit. Errors: git is not installed
+// (the help names the install command); the clone fails; the commit has no such folder.
+Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
+                                     const std::string& folder,
+                                     const std::filesystem::path& dest);
+
 struct Source {
   std::filesystem::path dir; // layout.source_dir(name, pin)
   bool fetched = false;      // false when the folder was already there

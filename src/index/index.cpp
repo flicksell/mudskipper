@@ -17,6 +17,7 @@
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
+#include "util/log.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -58,18 +59,18 @@ struct IndexFile {
   std::string text;
 };
 
-Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir) {
+// The `*.toml` files directly in `dir`. `what` names the folder in errors.
+Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
+                                              const std::string& what) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec) || ec) {
-    return fail("the index folder " + std::string(names::env_registry) + " names is not a folder: " +
-                dir.string());
+    return fail(what + " is not a folder: " + dir.string());
   }
 
   std::vector<std::filesystem::path> paths;
   std::filesystem::directory_iterator it(dir, ec);
   if (ec) {
-    return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
-                ": " + os_message(ec));
+    return fail("cannot read " + what + " " + dir.string() + ": " + os_message(ec));
   }
   const std::filesystem::directory_iterator end;
   for (; !ec && it != end; it.increment(ec)) {
@@ -84,8 +85,7 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir) 
     paths.push_back(it->path());
   }
   if (ec) {
-    return fail("cannot read " + std::string(names::env_registry) + " folder " + dir.string() +
-                ": " + os_message(ec));
+    return fail("cannot read " + what + " " + dir.string() + ": " + os_message(ec));
   }
   std::sort(paths.begin(), paths.end());
 
@@ -114,12 +114,50 @@ std::vector<IndexFile> embedded_index_files() {
   return files;
 }
 
-// The files of the index this process uses: MUD_REGISTRY's folder, or the embedded ones.
-Result<std::vector<IndexFile>> index_files() {
+// The files of the index this process uses: MUD_REGISTRY's folder, else the fetched copy,
+// else the embedded ones. `fetched` says that they are the fetched copy.
+Result<std::vector<IndexFile>> index_files(bool& fetched) {
+  fetched = false;
   if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return read_index_dir(*env);
+    return read_index_dir(*env, "the index folder " + std::string(names::env_registry) + " names");
+  }
+  auto source = index_source();
+  if (!source) {
+    return std::unexpected(source.error());
+  }
+  if (*source) {
+    if (const auto dir = fetched_index_dir(**source)) {
+      if (auto files = read_index_dir(*dir, "the fetched index"); files) {
+        fetched = true;
+        return files;
+      }
+    }
   }
   return embedded_index_files();
+}
+
+Result<Index> index_of(const std::vector<IndexFile>& files) {
+  std::vector<IndexEntry> entries;
+  entries.reserve(files.size());
+  for (const IndexFile& file : files) {
+    auto entry = read_index_entry(file.text, file.name);
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    entries.push_back(std::move(*entry));
+  }
+  return make_index(std::move(entries));
+}
+
+std::string without_carriage_returns(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (!(text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')) {
+      out += text[i];
+    }
+  }
+  return out;
 }
 
 } // namespace
@@ -207,25 +245,76 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
   return Index{std::move(entries)};
 }
 
-Result<Index> load_index() {
-  auto files = index_files();
-  if (!files) {
-    return std::unexpected(files.error());
+Result<IndexEntry> read_index_entry(std::string_view toml_text, std::string_view file_name) {
+  auto entry = parse_index_entry(toml_text, file_name);
+  if (entry) {
+    entry->text = without_carriage_returns(toml_text);
   }
-  std::vector<IndexEntry> entries;
-  entries.reserve(files->size());
-  for (const IndexFile& file : *files) {
-    auto entry = parse_index_entry(file.text, file.name);
-    if (!entry) {
-      return std::unexpected(entry.error());
+  return entry;
+}
+
+Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> locked) {
+  std::set<std::string> names;
+  std::set<std::string> finds;
+  std::vector<std::pair<std::string, std::string>> urls; // normalised URL, ref prefix
+  for (const IndexEntry& entry : locked) {
+    names.insert(entry.name);
+    finds.insert(ascii_lower(entry.name));
+    for (const std::string& find_name : entry.settings.find) {
+      finds.insert(ascii_lower(find_name));
     }
-    entries.push_back(std::move(*entry));
+    urls.emplace_back(normalize_url(entry.source.url), entry_ref_prefix(entry.source));
+    for (const std::string& repo : entry.repositories) {
+      urls.emplace_back(normalize_url(repo), entry_ref_prefix(entry.source));
+    }
+  }
+  // Whether an index entry claims what a recorded one claims, as make_index would refuse.
+  const auto clashes = [&](const IndexEntry& entry) {
+    if (finds.contains(ascii_lower(entry.name)) ||
+        std::ranges::any_of(entry.settings.find, [&](const std::string& find_name) {
+          return finds.contains(ascii_lower(find_name));
+        })) {
+      return true;
+    }
+    const std::string prefix = entry_ref_prefix(entry.source);
+    const auto clashes_url = [&](std::string_view url) {
+      const std::string key = normalize_url(url);
+      return std::ranges::any_of(urls, [&](const auto& claim) {
+        return claim.first == key &&
+               (claim.second.empty() || prefix.empty() || claim.second == prefix);
+      });
+    };
+    return clashes_url(entry.source.url) || std::ranges::any_of(entry.repositories, clashes_url);
+  };
+  std::vector<IndexEntry> entries = std::move(locked);
+  for (const IndexEntry& entry : index.entries) {
+    if (!names.contains(entry.name) && !clashes(entry)) {
+      entries.push_back(entry);
+    }
   }
   return make_index(std::move(entries));
 }
 
+Result<Index> load_index() {
+  bool fetched = false;
+  auto files = index_files(fetched);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  auto index = index_of(*files);
+  // A fetched copy that this mud cannot read, such as one written for a newer mud: the
+  // built-in index answers.
+  if (!index && fetched) {
+    warning("the fetched index does not load, so the built-in one is used: " +
+            index.error().message);
+    return index_of(embedded_index_files());
+  }
+  return index;
+}
+
 Result<std::string> load_index_digest() {
-  auto files = index_files();
+  bool fetched = false;
+  auto files = index_files(fetched);
   if (!files) {
     return std::unexpected(files.error());
   }

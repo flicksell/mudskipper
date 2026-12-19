@@ -17,6 +17,10 @@ struct LockedPackage {
   // Pinned for a FetchContent declaration of the project's own CMake, not for mud.toml. Its
   // source holds what was declared: the repository and GIT_TAG as written, or the archive.
   bool declared = false;
+  // The text of the index entry the package's settings were taken from, with `\n` line ends;
+  // empty when none was, and in a lockfile written before mud recorded it (lockfile.md, "Index
+  // entries"). A build uses it in place of the index's entry of that name.
+  std::string entry = {};
 
   bool operator==(const LockedPackage&) const = default;
 };
@@ -34,14 +38,16 @@ struct Lockfile {
   bool operator==(const Lockfile&) const = default;
 };
 
-inline constexpr int lockfile_version = 1; // the newest this mud reads and the one it writes
+// The newest format this mud reads. It writes 1, or 2 when a package records its index entry.
+inline constexpr int lockfile_version = 2;
 
 // Errors carry exit_usage: a `version` newer than lockfile_version, an unknown key, a
 // duplicate name, a name or source string that does not parse. `file_name` is for messages.
 Result<Lockfile> parse_lockfile(std::string_view toml_text, std::string_view file_name);
 
 // The exact bytes of the file. The same Lockfile always gives the same bytes, and
-// parse_lockfile(serialize_lockfile(x)) gives x back.
+// parse_lockfile(serialize_lockfile(x)) gives x back, except that the version written is at
+// least 2 when a package has an `entry`.
 std::string serialize_lockfile(const Lockfile& lockfile);
 
 // Reads `<project_root>/mud.lock`. A missing file is an empty lockfile, not an error.

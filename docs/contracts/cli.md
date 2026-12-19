@@ -15,6 +15,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
+| `mud index update` | Fetches the newest library index ([index.md](index.md), "Where it comes from"). |
 | `mud help [<command>]`, `mud --help`, `mud` | Usage. |
 | `mud --version` | Prints `mud <version>`. |
 
@@ -81,7 +82,7 @@ Before the project is configured, `mud` makes every dependency exist in the stor
 
 When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry the last build used still has its `.mud-meta.json`, none of this runs.
 
-- **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin (also one a `FetchContent` declaration of the project names, [wrapped.md](wrapped.md)), and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
+- **Network.** Needed to refresh the index when a dependency from it is not pinned yet ([index.md](index.md), "When it is refreshed"; a failure is a warning), to resolve a tag or branch that `mud.lock` does not pin (also one a `FetchContent` declaration of the project names, [wrapped.md](wrapped.md)), and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
 - **`-j`** applies to each dependency's build as well. Dependencies are built one after another.
 - **Output.** CMake's and the compiler's output for a dependency is written to a log file and not shown. With `-v` it is streamed to stderr as it arrives and also written to its log file. When a step fails, that step's output is printed to stderr (unless `-v` already showed it), and the error's help names the log file.
 - **Two `mud` processes** never build the same thing twice and never work in the same project folder at once: the second waits, prints one `Waiting` line, and carries on when the first is done ([store.md](store.md), "Locks").
@@ -134,6 +135,13 @@ Usage errors (exit 2), with nothing changed:
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
+### `mud index update`
+
+- Needs no project. Fetches the index from its source now, whatever the age of the local copy, and prints `Updating index from <source>`, then `Finished index at <commit, 10 characters>, <n> libraries`.
+- A failed fetch, or a fetched index that does not load with this `mud`, is an error (exit 1); the copy in use stays.
+- With `MUD_REGISTRY` set, or `MUD_INDEX=builtin`, there is nothing to fetch: a usage error (exit 2) whose help says which variable to unset.
+- `mud index` without `update`, or with another word, is a usage error.
+
 ## Output
 
 - **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version` and `help`.
@@ -177,13 +185,15 @@ The message is one line, starts lower-case and has no trailing full stop. The he
 warning: <message>
 ```
 
-On stderr, one line, same style as an error message. Hidden by `-q`. A warning never changes the exit code. Milestone 1 has three:
+On stderr, one line, same style as an error message. Hidden by `-q`. A warning never changes the exit code. They are:
 
 | When | The message names |
 |---|---|
 | The discovery loop promoted an optional lookup after a failed configure ([interception.md](interception.md)) | The dependency, the package it was given, and that this is a guess |
 | A dependency looked for a package that is in the graph only because another package requires it, and was not given it | Both dependencies and the name to add to `[dependencies]` |
 | An optional cycle was cut | The package built without the other |
+| A refresh of the index failed (outside `mud index update`) | The source's URL and git's reason, or that the fetched index does not load |
+| The fetched copy of the index does not load with this `mud` | That the built-in index is used, and why |
 
 ### Dependency errors
 
@@ -243,7 +253,8 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 |---|---|
 | `MUD_HOME` | Location of the per-user folder. Default `~/.mud`, `%LOCALAPPDATA%\mud` on Windows. |
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
-| `MUD_REGISTRY` | A folder of index files to use instead of the built-in index ([index.md](index.md)). |
+| `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
+| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper#main:registry` ([index.md](index.md)). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
 
