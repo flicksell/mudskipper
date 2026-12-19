@@ -703,6 +703,88 @@ TEST_CASE("a Find module a store entry installed answers while that entry is loa
   CHECK(run.requests[2].answer == Answer::not_found);
 }
 
+TEST_CASE("a config package nested in a store entry's loading is answered from its prefix") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "qt";
+  const fs::path decoy = temp.path / "decoy";
+  test::put(prefix / "include" / "QtZlib" / "zlib.h", "");
+  // Qt6Core's config file defines the helpers its other packages need, then looks up what it
+  // links: a Find module of its own, a config package beside it named in no place (as Qt's tool
+  // packages), one whose target reaches outside the store, and one only the machine holds.
+  const fs::path core = config_package(
+      prefix, "Qt6Core", "6.0",
+      "function(_qt_helper)\nendfunction()\n"
+      "list(APPEND CMAKE_MODULE_PATH \"${CMAKE_CURRENT_LIST_DIR}/../Qt6\")\n"
+      "find_package(WrapZLIB)\n"
+      "find_package(Qt6Tools QUIET)\n"
+      "find_package(Qt6Escape QUIET PATHS \"${CMAKE_CURRENT_LIST_DIR}/..\")\n"
+      "find_package(Qt6Decoy QUIET PATHS \"" + (decoy / "lib/cmake").generic_string() +
+          "\" NO_DEFAULT_PATH)\n" +
+          defines("Qt6::Core"));
+  test::put(prefix / "lib/cmake/Qt6/FindWrapZLIB.cmake",
+            "find_package(Qt6BundledZLIB PATHS \"${CMAKE_CURRENT_LIST_DIR}/..\" NO_DEFAULT_PATH)\n"
+            "if(TARGET Qt6::BundledZLIB)\n"
+            "  set(WrapZLIB_FOUND TRUE)\n"
+            "endif()\n");
+  test::put(prefix / "lib/cmake/Qt6BundledZLIB/Qt6BundledZLIBConfig.cmake",
+            "if(NOT COMMAND _qt_helper)\n"
+            "  message(FATAL_ERROR \"Qt6BundledZLIB cannot be loaded alone\")\n"
+            "endif()\n"
+            "add_library(Qt6::BundledZLIB INTERFACE IMPORTED)\n"
+            "set_target_properties(Qt6::BundledZLIB PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "
+            "\"${CMAKE_CURRENT_LIST_DIR}/../../../include/QtZlib\")\n");
+  test::put(prefix / "lib/cmake/Qt6Tools/Qt6ToolsConfig.cmake", defines("Qt6::Tools"));
+  test::put(decoy / "include" / "escape.h", "");
+  test::put(prefix / "lib/cmake/Qt6Escape/Qt6EscapeConfig.cmake",
+            "add_library(Qt6::Escape INTERFACE IMPORTED)\n"
+            "set_target_properties(Qt6::Escape PROPERTIES INTERFACE_INCLUDE_DIRECTORIES \"" +
+                (decoy / "include").generic_string() + "\")\n");
+  config_package(decoy, "Qt6Decoy", "1.0", "set(Qt6Decoy_WHERE decoy)\n");
+  mud::HookState state;
+  state.known.push_back(known("qt", prefix, "Qt6Core", core));
+
+  const itest::Run run = configure(temp.path, "store_nested_config", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Qt6Core_FOUND=1"));
+  CHECK(printed(run, "WrapZLIB_FOUND=TRUE"));
+  CHECK(printed(run, "Qt6BundledZLIB_FOUND=1"));
+  CHECK(printed(run, "bundled=yes"));
+  CHECK(printed(run, "Qt6Tools_FOUND=1"));
+  CHECK(printed(run, "Qt6Escape_FOUND=0"));
+  CHECK(printed(run, "Qt6Decoy_FOUND=0 "));
+  CHECK(printed(run, "top Qt6BundledZLIB_FOUND=0"));
+
+  REQUIRE(run.requests.size() == 7);
+  const std::vector<std::tuple<std::string, Answer, bool>> expected = {
+      {"Qt6Core", Answer::store, true},          {"WrapZLIB", Answer::library, true},
+      {"Qt6BundledZLIB", Answer::library, true}, {"Qt6Tools", Answer::library, true},
+      {"Qt6Escape", Answer::not_found, false},   {"Qt6Decoy", Answer::not_found, false},
+      {"Qt6BundledZLIB", Answer::not_found, false}};
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    CAPTURE(i);
+    CHECK(run.requests[i].name == std::get<0>(expected[i]));
+    CHECK(run.requests[i].answer == std::get<1>(expected[i]));
+    CHECK(run.requests[i].found == std::get<2>(expected[i]));
+  }
+  CHECK(targets(run.requests[2]) == std::vector<std::string>{"Qt6::BundledZLIB"});
+  // Looked up as the library's, confined to the store; a target outside it is refused.
+  CHECK_FALSE(contains(run.output, "Qt6BundledZLIB cannot be loaded alone"));
+  CHECK(contains(run.requests[4].reason, "the store's copy of qt does not provide Qt6Escape"));
+  CHECK(contains(run.requests[4].reason, "outside the store"));
+
+  // Configured again, with what the first configure left in the cache: the same answers.
+  const itest::Run again = configure(temp.path, "store_nested_config", state);
+  INFO(again.output);
+  REQUIRE(again.exit_code == 0);
+  REQUIRE(again.requests.size() == run.requests.size());
+  for (std::size_t i = 0; i < again.requests.size(); ++i) {
+    CAPTURE(i);
+    CHECK(again.requests[i].answer == run.requests[i].answer);
+    CHECK(again.requests[i].found == run.requests[i].found);
+  }
+}
+
 TEST_CASE("the library's own Find module for an entry with dependencies gives way to its config") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
