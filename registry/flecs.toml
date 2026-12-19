@@ -1,0 +1,9 @@
+name = "flecs"
+version = "4.2.0"
+
+git = "https://github.com/SanderMertens/flecs"
+tag = "v4.2.0"
+rev = "6566d4b7bdc597d0b74d5e0a4104d4ae6ac49402"
+
+options = { FLECS_SHARED = false, FLECS_STATIC = true, FLECS_TESTS = false }
+targets = ["flecs::flecs_static"]
