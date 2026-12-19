@@ -46,6 +46,7 @@ aliases = { png = "PNG::PNG" }
 find-variables = {}
 vendor = {}
 submodules = []                 # or true; git sources only
+trim = true                     # false keeps the library's tests, examples, docs and tools
 ```
 
 ### Identity and source
@@ -77,6 +78,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
 | `submodules` | `true` or array of strings | The git submodules fetched with the source: these paths, or `true` for all, recursively ([store.md](store.md), "Submodules"). Needs a `git` source | gRPC (`third_party/grpc-proto`) |
+| `trim` | boolean | `false` stops `mud` from switching off the library's own tests, examples, benchmarks, docs and tools ([interception.md](interception.md), "Trimming"). Default: `true`. An option in `options` wins over trimming without it | none yet |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 

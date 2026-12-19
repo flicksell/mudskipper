@@ -124,11 +124,11 @@ When an allowlisted system package is `REQUIRED` and missing on Linux, the error
         -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...
         -DFETCHCONTENT_SOURCE_DIR_<NAME>=<folder>      one per `vendor` entry
         --no-warn-unused-cli
-        -D<option>=<value> ...                          sorted by option name
+        -D<option>=<value> ...                          the options and the trimmed ones, sorted by name
 ```
 
 - `CMAKE_PREFIX_PATH` holds the prefixes of **everything the package was built against, transitively**, dependencies first. It is on the command line because it differs per package; the toolchain file is per profile. It is left out when there are none.
-- The options are the defaults below with the package's `options` laid over them. All of them are part of the build key.
+- The options are the defaults below with the package's `options` laid over them, then the options trimming switched ("Trimming", below). All of them are part of the build key.
 
 | Default option | Value | Why |
 |---|---|---|
@@ -144,6 +144,55 @@ When an allowlisted system package is `REQUIRED` and missing on Linux, the error
 A package's `options` may override any default. They may not name a variable from the command above (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`) or one starting with `FETCHCONTENT_SOURCE_DIR_`: that is a manifest error (exit 2).
 
 `CPM_LOCAL_PACKAGES_ONLY` is not set. The spike did not run it, and by CPM's documentation it makes a missing package an error before `FetchContent_MakeAvailable` is reached, which would lose the declared URL the hook maps by.
+
+### Trimming
+
+A library configured as a top-level project builds its own tests, examples, benchmarks, docs and command-line tools, each behind an option it names in its own way: `FMT_TEST`, `GLFW_BUILD_TESTS`, `SPDLOG_BUILD_EXAMPLE`, `JSON_BuildTests`, `tiff-tools`, `EVENT__DISABLE_TESTS`. `BUILD_TESTING=OFF` reaches only some of them. They are nothing a consumer links, they cost build time, and they are where many builds without settings fail: a test framework or a tool's library that is not there, a program that picks something up from the machine ([notes/recipe-size.md](../notes/recipe-size.md)). So after each configure pass `mud` reads the dependency's `CMakeCache.txt` and switches those options off, knowing nothing about the library.
+
+**The rule.** A cache entry is switched when all of these hold:
+
+- Its type is `BOOL`, it has a helpstring other than CMake's `No help, variable specified on the command line.`, and it is not advanced (`<name>-ADVANCED:INTERNAL=1`): an option the library declared for its users.
+- It is not on the command line: neither a default above nor one of the package's `options`. **An option the manifest or the index sets always wins**, whatever its value.
+- Its first word is not `CMAKE`, `FETCHCONTENT` or `CPM`.
+- The **last word** of its name is one of the table below. A name is split into words at every character that is not an ASCII letter or digit, before an upper-case letter that follows a lower-case one, and before an upper-case letter that starts a capitalised word after an acronym (`JSONBuildTests` is `JSON Build Tests`); words are compared in upper case, and `MAN PAGES` counts as one word.
+
+  | Kind | Words |
+  |---|---|
+  | Tests | `TEST` `TESTS` `TESTING` `UNITTEST` `UNITTESTS` `REGRESS` |
+  | Examples | `EXAMPLE` `EXAMPLES` `SAMPLE` `SAMPLES` `DEMO` `DEMOS` |
+  | Benchmarks | `BENCH` `BENCHMARK` `BENCHMARKS` `BENCHMARKING` |
+  | Docs | `DOC` `DOCS` `DOCUMENTATION` `MANPAGES` |
+  | Fuzzers | `FUZZ` `FUZZING` `FUZZER` `FUZZERS` |
+  | Tools | `TOOLS` `UTILS` `PROGRAMS` `APPS` `CLI` |
+
+- For a tools word, the helpstring does not contain `librar`, `generat`, `compiler`, `codegen` or `plugin`, in any case: such a tool may be a library (`ENABLE_CJSON_UTILS`, "the cJSON_Utils library") or something a consumer's build runs.
+- Its value is not already the one the rule gives.
+
+**Polarity.** The value is `OFF`, unless the word before the last is `DISABLE`, `NO`, `SKIP` or `WITHOUT`, or is `BUILD` or `INSTALL` after one of them: then it is `ON` (`EVENT__DISABLE_TESTS=ON`, `SKIP_BUILD_TESTS=ON`). A name with one of those words anywhere else (`PARSE_CATCH_TESTS_NO_HIDDEN_TESTS`) is unclear and left alone.
+
+**Why the last word.** It names what the option builds. An option whose name goes on past such a word builds something a consumer uses: `SDL_TEST_LIBRARY` (the SDL3_test library), `ABSL_BUILD_TEST_HELPERS`, `OPENEXR_TEST_LIBRARIES`, `QT_BUILD_TOOLS_BY_DEFAULT` (moc, rcc and uic). Install and package options end in other words (`FMT_INSTALL`, `INSTALL_GTEST`, `JSONCPP_WITH_CMAKE_PACKAGE`). Code generators are named for themselves and are not touched (`protobuf_BUILD_PROTOC_BINARIES`, `FLATBUFFERS_BUILD_FLATC`, `gRPC_BUILD_CODEGEN`, `XZ_TOOL_XZ`); one named with a tools word is kept by its helpstring (`LLVM_BUILD_TOOLS`, "just generate build targets"). `EXTRAS` and `CONTRIB` are not in the table: Catch2's extras are CMake scripts its users include, and yaml-cpp's contrib is library code.
+
+**When.** In the discovery loop, right after each configure and before the request log is read: when the rule finds an option to switch, it joins the package's **trimmed set**, and the pass is dropped, because its lookups were made with the tests and tools on, and the loop starts again in a fresh folder under the new key. The set only grows, so this ends. It is kept across passes that add a dependency.
+
+**Seen as.** One status line, when the loop ends with a set that is not empty ([cli.md](cli.md)):
+
+```
+    Trimming libpng 1.6.59: PNG_TESTS=OFF, PNG_TOOLS=OFF
+```
+
+**Turning it off.** `trim = false` on the package's manifest entry or index entry ([manifest.md](manifest.md), [index.md](index.md)); the manifest's wins. To keep one switched part, set its option in `options` (`"tiff-tools" = true`). A `sources` build has none of the library's options and a `commands` build no configure: neither is trimmed.
+
+**In the key.** The trimmed set is the `trimmed` member of the build key ([store.md](store.md), "Build key"), on the configure command line with the options. It is not in `options`, because like `deps` it is found by configuring: it is recorded with the dependency set ("Recorded resolutions"), whose file is named by everything else in the key plus the fact that trimming is on, so a record written without trimming is never used with it. The set follows from the source and from what is already in the key, so the same library built the same way gets the same set and the same key on every machine. A package with nothing to trim, or with `trim = false`, has the key it had before trimming existed: it is the same build.
+
+**Alternatives that were not taken.**
+
+- *A fixed list of common spellings, passed to every dependency* (`-DBUILD_EXAMPLES=OFF -DBUILD_DOCS=OFF ...`): it reaches only unprefixed names, while most libraries prefix theirs (`GLFW_BUILD_TESTS`, `FMT_TEST`, `tiff-tests`), and each name would be in the key of every library whether it has the option or not. A list long enough to matter is per-library knowledge.
+- *CMake itself*: its unused-variable warnings (`--warn-unused-cli`) say which `-D` names a project ignored, not which options it has, and `--fresh` only drops the cache. The cache is CMake's only list of a project's options, with their types, helpstrings and advanced marks; `cmake -LH` prints the same, so reading the file saves a process.
+- *Matching the word anywhere in the name*: switches the SDL3_test library and Qt's build tools off.
+
+**Cost.** One more configure, in a fresh folder, for a package with something to trim. The build that follows is smaller.
+
+*Measured in [notes/recipe-size.md](../notes/recipe-size.md), part (e).*
 
 ### Environment
 
@@ -182,7 +231,7 @@ Set in the toolchain file, for every configure. The list is in [toolchain.md](to
 Run by `mud`, outside CMake, for each package `D` it needs. `D`'s **dependency set** starts empty.
 
 1. If there is a valid recorded resolution for `D` (below), take its dependency set and make sure each package in it is built. If `D`'s entry for that set exists, stop: `D` is built.
-2. Configure `D` in an empty build folder, under the build key of its current dependency set ([store.md](store.md)), with the hook told about the closure of that set.
+2. Configure `D` in an empty build folder, under the build key of its current dependency set and trimmed set ([store.md](store.md)), with the hook told about the closure of that set. If trimming finds an option to switch ("Trimming", above), add it to the trimmed set and go back to step 2 without reading the request log.
 3. Read the request log. Look at every lookup that was not answered from the store, the system or a tool, mapping its name or URL to a package with the name map ([index.md](index.md)). A lookup that maps to `D` itself, or to a package already in the dependency set, is skipped.
 
    | Lookup | Action |
@@ -197,7 +246,7 @@ Run by `mud`, outside CMake, for each package `D` it needs. `D`'s **dependency s
 
 An entry that exists under the key of a dependency set that is **not yet known to be final** proves nothing: it was built for a project whose root manifest did not name what this one names. Only step 6, or a valid recorded resolution, may stop the loop at an existing entry.
 
-Each pass adds at least one package or ends, and there are finitely many packages, so the loop ends.
+Each pass adds at least one package or trimmed option, or ends, and there are finitely many of both, so the loop ends.
 
 - **One pass per missing required dependency.** A required lookup stops the configure, so the next one is not seen until the first is built. In the spike: 29 configurations took 1 pass, 8 took 2, 2 took 3, 1 took 5.
 - **A pass is usually under a second, but not always.** Libraries with many feature checks take 10 to 40 seconds a pass (SDL3, curl, libsndfile). Every pass uses a fresh build folder, because the key changes with the dependency set and because a configure that reuses the cache of a failed one is not the configure a clean machine would run.
@@ -208,7 +257,7 @@ Each pass adds at least one package or ends, and there are finitely many package
 
 ### Recorded resolutions
 
-The dependency set a loop ends with is recorded under `<home>/resolved/`, filed by everything in the build key except the dependencies, together with every lookup the loop saw and how it was decided. With a valid record, step 1 finds the entry without configuring anything.
+The dependency set a loop ends with is recorded under `<home>/resolved/`, filed by everything in the build key except the dependencies and the trimmed set (and by whether trimming is on), together with the trimmed set and every lookup the loop saw and how it was decided. With a valid record, step 1 finds the entry without configuring anything.
 
 A record is reused only when, under the current name map and root names, every lookup it lists maps to the same package and every optional lookup would get the same answer. So the same library resolves to different dependency sets, and different entries, in two projects whose root manifests differ on a package it optionally uses. That is intended.
 

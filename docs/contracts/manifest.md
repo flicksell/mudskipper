@@ -108,6 +108,7 @@ arch   = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hexadecima
 | `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |
 | `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |
 | `submodules` | `true` or array of strings | The git submodules fetched with its source: the submodules at these paths, or `true` for all of them, recursively. Default: none. Needs a `git` source, its own or the index's. Replaces the index's whole. See [store.md](store.md), "Submodules" |
+| `trim` | boolean | `false` keeps the dependency's own tests, examples, benchmarks, docs and command-line tools as its defaults have them; by default `mud` switches off those it has options for ([interception.md](interception.md), "Trimming"). An option in `options` wins over trimming without it. Replaces the index's |
 | `features`, `default-features` | | *Reserved* (M3) |
 
 - An option that `mud` sets itself ([interception.md](interception.md), "Configure command for a dependency") is an error.

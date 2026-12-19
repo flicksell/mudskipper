@@ -59,7 +59,7 @@ Because `tinymath` installs a static library and exports one library target (`ti
 
 ## Case 2: A CMake library that needs `options` and `targets`
 
-Many CMake libraries have their own flags that ignore `BUILD_TESTING=OFF` or `BUILD_SHARED_LIBS=OFF`, or export multiple targets so `mud` cannot guess which one to link. Walk through the errors one at a time.
+`mud` already switches off a library's own tests, examples, docs and tools when it has options for them ([Dependencies](dependencies.md)). Many CMake libraries still have features that look for something that is not there, their own flags that ignore `BUILD_SHARED_LIBS=OFF`, or several exported targets so `mud` cannot guess which one to link. Walk through the errors one at a time.
 
 ### Step 1: Add the library and try `mud build`
 
@@ -74,21 +74,21 @@ $ mud build
    Resolving greeter v1.0.0
 ...
 CMake Error at CMakeLists.txt:7 (message):
-  GREETER_EXAMPLES requires an example runner not included here
+  GREETER_WITH_ICU requires ICU, which is not installed
 
 error: configuring `greeter` failed
   help: see ~/.mud/build/greeter-83f5185a54bf6203.log
 ```
 
-The CMake output shows that `GREETER_EXAMPLES` is on by default. If you need to inspect more options, open the library's `CMakeLists.txt` in `~/.mud/src/` or read the log file named in `help`.
+The CMake output shows that `GREETER_WITH_ICU` is on by default. If you need to inspect more options, open the library's `CMakeLists.txt` in `~/.mud/src/` or read the log file named in `help`.
 
-### Step 2: Turn off the unwanted option
+### Step 2: Turn off the unwanted feature
 
-Add `options = { GREETER_EXAMPLES = false }` in `mud.toml` and build again:
+Add `options = { GREETER_WITH_ICU = false }` in `mud.toml` and build again:
 
 ```toml
 [dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_EXAMPLES = false } }
+greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false } }
 ```
 
 ```mud
@@ -107,7 +107,7 @@ Add `GREETER_SHARED = false` to `options` and build again:
 
 ```toml
 [dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_EXAMPLES = false, GREETER_SHARED = false } }
+greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false, GREETER_SHARED = false } }
 ```
 
 ```mud
@@ -126,7 +126,7 @@ Add `targets = ["greeter::greeter_core"]` in `mud.toml`:
 
 ```toml
 [dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_EXAMPLES = false, GREETER_SHARED = false }, targets = ["greeter::greeter_core"] }
+greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false, GREETER_SHARED = false }, targets = ["greeter::greeter_core"] }
 ```
 
 Write `src/main.cpp`:
