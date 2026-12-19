@@ -9,3 +9,8 @@ repositories = [
   "https://git.savannah.gnu.org/git/freetype/freetype2.git",
   "https://github.com/freetype/freetype",
 ]
+
+[windows]
+# A Debug build, which is what `dev` builds dependencies as with MSVC, names the library
+# freetyped.lib; Find modules that libraries ship (SFML's) look for freetype.lib only.
+options = { DISABLE_FORCE_DEBUG_POSTFIX = true }
