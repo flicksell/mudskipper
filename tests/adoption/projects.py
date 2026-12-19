@@ -20,7 +20,74 @@ from pathlib import Path
 # `vcpkg` ports; None: the platform is not tried), environment variables the README sets, as
 # shell commands run after the install (`env_commands`), and the index library `mud add` moves
 # to mud, if any.
-PROJECTS = {}
+PROJECTS = {
+    "weechat": {
+        "repo": "https://github.com/weechat/weechat", "ref": "v4.10.6",
+        "apt": ["pkgconf", "gettext", "zlib1g-dev", "libgcrypt20-dev", "libgnutls28-dev",
+                "libzstd-dev", "libcjson-dev", "libcurl4-gnutls-dev", "libncurses-dev",
+                "libaspell-dev", "libperl-dev", "python3-dev", "ruby-dev", "liblua5.4-dev",
+                "tcl8.6-dev", "guile-3.0-dev", "php-dev", "libphp-embed"],
+        "brew": ["pkg-config", "aspell", "cjson", "guile", "lua", "ruby", "php", "gnutls",
+                 "libgcrypt", "zstd"],
+    },
+    "xournalpp": {
+        "repo": "https://github.com/xournalpp/xournalpp", "ref": "v1.3.8",
+        "apt": ["gettext", "libgtk-3-dev", "libpoppler-glib-dev", "librsvg2-dev",
+                "portaudio19-dev", "libsndfile1-dev", "liblua5.3-dev", "libzip-dev",
+                "libgtksourceview-4-dev", "libqpdf-dev", "libzstd-dev", "help2man"],
+    },
+    "timg": {
+        "repo": "https://github.com/hzeller/timg", "ref": "v1.6.3",
+        "apt": ["pkg-config", "libdeflate-dev", "libgraphicsmagick++-dev", "libturbojpeg-dev",
+                "libexif-dev", "libsixel-dev", "librsvg2-dev", "libcairo-dev",
+                "libpoppler-glib-dev", "libavcodec-dev", "libavformat-dev", "libavdevice-dev",
+                "libavutil-dev", "libswscale-dev"],
+        "brew": ["pkg-config", "graphicsmagick", "webp", "libdeflate", "libsixel", "ffmpeg",
+                 "jpeg-turbo", "libexif", "libpng", "librsvg", "cairo", "poppler"],
+        "add": "libdeflate",
+    },
+    "mosquitto": {
+        "repo": "https://github.com/eclipse-mosquitto/mosquitto", "ref": "v2.1.4",
+        "apt": ["pkgconf", "libssl-dev", "libcjson-dev", "libsqlite3-dev", "libgmock-dev",
+                "xsltproc", "docbook-xsl", "libedit-dev", "libargon2-dev",
+                "libmicrohttpd-dev"],
+        "brew": ["cjson", "googletest", "libedit", "libmicrohttpd", "openssl@3", "argon2",
+                 "sqlite", "docbook-xsl"],
+        "env_commands": {"brew": {"OPENSSL_ROOT_DIR": "brew --prefix openssl@3"}},
+        # Its own vcpkg.json lists the ports: vcpkg's manifest mode installs them.
+        "vcpkg": [], "vcpkg_toolchain": True,
+        "add": "cjson",
+    },
+    "endless-sky": {
+        "repo": "https://github.com/endless-sky/endless-sky", "ref": "v0.11.4",
+        "apt": ["libsdl2-dev", "libpng-dev", "libjpeg-dev", "libavif-dev", "libgl1-mesa-dev",
+                "libglew-dev", "libminizip-dev", "libopenal-dev", "libmad0-dev",
+                "libflac++-dev", "uuid-dev", "catch2"],
+        "brew": ["mad", "libpng", "jpeg-turbo", "sdl2", "minizip", "libavif", "catch2", "flac"],
+    },
+    "transmission": {
+        "repo": "https://github.com/transmission/transmission", "ref": "4.1.5",
+        "submodules": True,
+        "apt": ["gettext", "libcurl4-openssl-dev", "libssl-dev", "libdeflate-dev",
+                "libevent-dev", "libfmt-dev", "libminiupnpc-dev", "libnatpmp-dev",
+                "libpsl-dev"],
+        "brew": ["gettext", "libdeflate", "libevent", "libpsl", "miniupnpc", "pkgconf"],
+        "add": "libdeflate",
+    },
+    "doxygen": {
+        "repo": "https://github.com/doxygen/doxygen", "ref": "Release_1_18_0",
+        "apt": ["flex", "bison", "python3"],
+        "brew": ["bison"],
+        "env_commands": {"brew": {"PATH": 'echo "$(brew --prefix bison)/bin:$PATH"'}},
+    },
+    "tracy": {
+        # Ubuntu 24.04's wayland-protocols is older than the profiler's Wayland backend needs.
+        "repo": "https://github.com/wolfpld/tracy", "ref": "v0.15.1", "source": "profiler",
+        "apt": None,
+        "brew": ["pkg-config"],
+        "vcpkg": [],
+    },
+}
 
 PLATFORM = {"Linux": "apt", "Darwin": "brew", "Windows": "vcpkg"}[platform.system()]
 
@@ -60,6 +127,9 @@ def summary(project, result, detail):
 
 def install(spec, env):
     packages = spec.get(PLATFORM) or []
+    if PLATFORM == "vcpkg" and (packages or spec.get("vcpkg_toolchain")):
+        env["CMAKE_TOOLCHAIN_FILE"] = str(
+            Path(env["VCPKG_ROOT"]) / "scripts" / "buildsystems" / "vcpkg.cmake")
     if not packages:
         return
     if PLATFORM == "apt":
@@ -73,7 +143,6 @@ def install(spec, env):
         root = Path(env["VCPKG_ROOT"])
         run([root / "vcpkg", "install", "--triplet", "x64-windows", *packages], ".", env=env,
             check=True, quiet=True)
-        env["CMAKE_TOOLCHAIN_FILE"] = str(root / "scripts" / "buildsystems" / "vcpkg.cmake")
 
 
 def main():
