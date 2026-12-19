@@ -617,3 +617,44 @@ const char *salt = "somesalt";
 int rc = argon2id_hash_raw(1, 1 << 10, 1, pwd, 8, salt, 8, hash, sizeof(hash));
 return rc == ARGON2_OK ? 0 : 1;
 """
+
+[consumers.luv]
+target = "luv::luv"
+includes = ["<lua.hpp>"]
+extern_c_includes = ["<luv/luv.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+luaL_requiref(L, "luv", luaopen_luv, 1);
+lua_pop(L, 1);
+int rc = luaL_dostring(L, "assert(type(luv.version_string()) == 'string')");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.luafilesystem]
+target = "luafilesystem::luafilesystem"
+includes = ["<lua.hpp>"]
+extern_c_includes = ["<lfs.h>"]
+use = """
+lua_State *L = luaL_newstate();
+if (!L) return 1;
+luaL_openlibs(L);
+luaL_requiref(L, "lfs", luaopen_lfs, 1);
+lua_pop(L, 1);
+int rc = luaL_dostring(L, "assert(type(lfs.currentdir()) == 'string')");
+lua_close(L);
+return rc == LUA_OK ? 0 : 1;
+"""
+
+[consumers.tre]
+target = "tre::tre"
+includes = ["<tre/tre.h>"]
+use = """
+regex_t rx;
+if (tre_regcomp(&rx, "h.llo", REG_EXTENDED) != 0) return 1;
+int rc = tre_regexec(&rx, "hello", 0, nullptr, 0);
+tre_regfree(&rx);
+return rc == 0 ? 0 : 1;
+"""
