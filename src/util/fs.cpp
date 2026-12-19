@@ -361,9 +361,6 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
       fs::create_directory(target, error);
     } else {
       copy_one_file(it->path(), target, error);
-      if (!error) {
-        fs::permissions(target, fs::perms::owner_write, fs::perm_options::add, error);
-      }
     }
     if (error) {
       return fail("cannot copy " + it->path().string() + " to " + target.string() + ": " +
@@ -373,7 +370,8 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
   if (error) {
     return fail("cannot copy " + from.string() + ": " + os_message(error));
   }
-  return {};
+  // A copied file keeps the source's read-only permission.
+  return make_writable(to);
 }
 
 } // namespace mud
