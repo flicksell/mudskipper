@@ -100,6 +100,14 @@ class Plan(unittest.TestCase):
         self.assertEqual([e["projects"] for e in macos], ["a"])
         self.assertEqual(macos[0]["os"], "macos-15")
 
+    def test_select_one_system(self):
+        projects = [{"name": "a", "systems": ["linux", "macos", "windows"]},
+                    {"name": "b", "systems": ["linux"]}]
+        got = run.select(projects, "a@windows, b, a@linux")
+        self.assertEqual([(p["name"], p["systems"]) for p in got],
+                         [("a", ["windows", "linux"]), ("b", ["linux"])])
+        self.assertEqual(projects[0]["systems"], ["linux", "macos", "windows"])
+
     def test_the_list_loads(self):
         projects = run.load_projects()
         self.assertGreaterEqual(len(projects), 70)

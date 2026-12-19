@@ -75,14 +75,24 @@ def load_projects(path: Path = HERE / "projects.toml") -> list[dict]:
 
 
 def select(projects: list[dict], only: str) -> list[dict]:
+    """The projects named, in order. `name@system` keeps that project on that system alone
+    (for a rerun of what failed on one system)."""
     wanted = [n.strip() for n in only.split(",") if n.strip()]
     if not wanted:
         return projects
     by_name = {p["name"]: p for p in projects}
-    missing = [n for n in wanted if n not in by_name]
-    if missing:
-        raise SystemExit(f"unknown projects: {', '.join(missing)}")
-    return [by_name[n] for n in wanted]
+    chosen: dict[str, dict] = {}
+    for item in wanted:
+        name, _, system = item.partition("@")
+        if name not in by_name or (system and system not in SYSTEMS):
+            raise SystemExit(f"unknown project or system: {item}")
+        if not system:
+            chosen[name] = by_name[name]
+            continue
+        p = chosen.setdefault(name, dict(by_name[name], systems=[]))
+        if system in by_name[name]["systems"] and system not in p["systems"]:
+            p["systems"] = p["systems"] + [system]
+    return list(chosen.values())
 
 
 def plan(projects: list[dict], systems: list[str], shards: int) -> list[dict]:
