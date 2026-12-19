@@ -1,0 +1,494 @@
+# Recipe size
+
+How much of an index entry a library needs, measured on Windows, Linux and macOS: every library with both an index entry and a consumer program (144), through `tests/corpus/run.py --with-consumer`, with its index entry (part 1) and with no entry at all (`--bare`, part 2).
+
+Runs of `.github/workflows/corpus.yml` on branch `corpus-windows`, standard runners only:
+
+- [50503946644](https://github.com/flicksell/mudskipper/actions/runs/50503946644): Windows only, 11 libraries, both modes; checked that the runner works there.
+- [50505456011](https://github.com/flicksell/mudskipper/actions/runs/50505456011): all 144 libraries, with the index and bare, on the three systems, 10 shards each.
+- [50512844069](https://github.com/flicksell/mudskipper/actions/runs/50512844069): the libraries whose entry, consumer or mud changed after that, with the index on the three systems, and on Windows with `tests/corpus/windows-overrides.toml` (part d).
+- [50514837683](https://github.com/flicksell/mudskipper/actions/runs/50514837683): the same libraries bare, after fixing the order in which the runner tries settings.
+- [50516744071](https://github.com/flicksell/mudskipper/actions/runs/50516744071): Qt with the index on the three systems.
+
+A later run's result replaces an earlier one for the libraries it ran. The machines:
+
+- Windows: `windows-latest` with Visual Studio 2026 (MSVC 19.52) and Ninja.
+- Linux x86-64 minimal: an `ubuntu:24.04` container with the toolchain only.
+- macOS: `macos-15` arm64 with its Homebrew.
+
+## Summary
+
+- **119 of 144** entries work unchanged on all three systems.
+- Of the 124 CMake libraries, 117 were tried bare on Linux and macOS and 115 on Windows; the other 7 are the slow ones, and curl and cpr need OpenSSL on Windows. **44% to 48%** need no settings: Windows 51 of 115, Linux 53 of 117, macOS 56 of 117.
+- **51% to 56%** need at most one line (a target or a find name): Windows 59, Linux 63, macOS 66.
+- Libraries that work on Linux and macOS but not on Windows:
+  - 14 can't build there because they are, or depend on, a `commands` recipe: openssl, libsodium, ncurses, check, hwloc, libexif, libgpg-error, libsixel, lpeg, luafilesystem, luajit and tre, plus curl and cpr through openssl.
+  - 7 fail:
+
+| Library | Cause | Why |
+|---|---|---|
+| trantor, drogon | entry, per platform | The entry's `CMAKE_CXX_FLAGS = "-Wno-error=unused-result"` is for GCC, where trantor builds with `-Werror`. Given to cl it replaces CMake's default flags and is not a valid option. Works without it (part d). |
+| enet | entry, per platform | enet installs a static library and no CMake package. The package mud writes links nothing else, and on Windows enet needs `ws2_32` and `winmm`. Works as a `sources` recipe with `[sources.windows] links` (part d). |
+| catch2 | mud | Its install script writes `"$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/..."`. On Windows that joins two drive paths (`C:/stage-tmpC:/prefix/...`). mud installs with `DESTDIR`; see "mud" below. |
+| openal-soft | library and compiler | MSVC 19.52 rejects a `std::ranges::for_each`/`views::transform` call in `alc/alc.cpp:1783` (C3889). |
+| tidy-html5 | library | With MSVC it installs `${PROJECT_BINARY_DIR}/${name}.dir/Debug/${name}.pdb`, a path only the Visual Studio generators produce, so install fails with Ninja. |
+| bullet3 | library | With MSVC it installs 11 static libraries named `*_Debug.lib`, with no CMake targets and no `.pc` file, so mud has nothing to build a package from. |
+| opencv | library | Its root `OpenCVConfig.cmake` picks the `x64/vcNN` folder from the MSVC version and knows versions up to 19.4x (vc17). With 19.5x it finds nothing, so the package does not load. |
+
+pybind11 fails on all three systems: its CMake package looks up Python's development files, and mud has no Python package. On Linux minimal there are no Python headers; on macOS it finds Xcode's Python, outside the store; on Windows there is none.
+
+## (a) With the index entry
+
+| | Works | Fails | Not on Windows: commands recipe |
+|---|---:|---:|---:|
+| Windows | 121 | 9 | 14 |
+| Linux x86-64 minimal | 141 | 3 | - |
+| macOS | 143 | 1 | - |
+
+- Windows fails 9: the 7 above, pybind11 and opencv.
+- Linux minimal fails 3:
+  - pybind11.
+  - assimp: its `.pc` file holds a CMake list (`-loptimized;<zlib>;debug;<zlib>`), which mud reads as a path outside the store. A library problem.
+  - sfml: its static package loads only `SFML::Audio` and `SFML::System` here, not the `SFML::Window` the entry names. Before this, its `.pc` leak hid the problem; not investigated further.
+- macOS fails 1: pybind11.
+
+Fixed on the way, in entries, consumers and mud:
+
+| Library | System | What failed | Fix |
+|---|---|---|---|
+| zlib, libpng | Windows | FindZLIB does not look for MSVC's `libzs.lib`/`libzsd.lib` | entry: `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
+| qt | Windows | picked up the runner's PostgreSQL; its SBOM install script joins `DESTDIR` and the prefix | entry: `FEATURE_sql = false`, `QT_GENERATE_SBOM = false` |
+| openjpeg | Windows | picked up the MSVC redistributable folder | mud: that folder is part of the compiler; entry: `CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true` |
+| openal-soft | Windows | C++20 modules were not scanned | mud: module scanning stays on with MSVC (it now fails later, above) |
+| sdl3-ttf, sdl3_image | Windows | their vendored libraries are on by default with MSVC | entry: `SDLTTF_VENDORED = false`, `SDLIMAGE_VENDORED = false` |
+| boost, arrow, crow | Windows | mud crashed (0xC0000409) unpacking Boost | mud: see below |
+| c-ares | all | no default target | entry: `targets = ["c-ares::cares"]` |
+| luv | Linux | FindLua's `find_library(m)` | lua entry: `find-variables = { LUA_MATH_LIBRARY = "m" }` |
+| minizip | Linux | its compat layer picked up `/usr/include/zlib.h` | entry: `MZ_COMPAT = false` |
+| nativefiledialog-extended | Linux | the Wayland backend needs a submodule | entry: `submodules = ["3ps/wayland-protocols"]` |
+| openal-soft | Linux | the OSS backend picked up `/usr/include` | entry: `ALSOFT_BACKEND_OSS = false` |
+| sfml | Linux | its `.pc` files name `-lsfml-audio` for `libsfml-audio-s.a` | entry: `SFML_INSTALL_PKGCONFIG_FILES = false` |
+| nghttp2, cpp-lazy, drogon | some | consumer program errors (`ssize_t` with MSVC, a header that does not exist, `std::string` compared to `nullptr`) | consumers |
+
+### mud
+
+- **Changed**:
+  - With MSVC the toolchain file no longer turns `CMAKE_CXX_SCAN_FOR_MODULES` off: openal-soft uses C++20 modules there.
+  - `VCToolsRedistDir` counts as part of the compiler, like `VCToolsInstallDir`.
+  - Archive entry names are checked byte by byte. Windows' `tar.exe` lists names in the system code page. Boost has `libs/wave/test/testwave/testfiles/utf8-test-ßµ™∃/`, and building a `std::filesystem::path` from those bytes threw. The exception was not caught, so mud stopped with 0xC0000409.
+- **Not fixed: install scripts that join `DESTDIR` and the prefix** (catch2; Qt's SBOM, now turned off). mud installs into a staging folder with `DESTDIR`. On Windows, CMake's own `install()` drops the prefix's drive before adding `DESTDIR`, but a hand-written `install(CODE)` that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` gets `C:/stageC:/prefix`. Minimal reproduction:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(destdir_join NONE)
+install(CODE [[file(WRITE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/x.txt" "x")]])
+```
+
+  `cmake -S . -B b -G Ninja -DCMAKE_INSTALL_PREFIX=C:/p`, then `set DESTDIR=C:/stage` and `cmake --install b`: `file failed to create directory: C:/stageC:/p`. Fixing this means installing on Windows without `DESTDIR`, for example straight into a staging prefix that is then checked and moved. That is not small.
+
+## (b) Bare: no index entry
+
+`--bare` points `MUD_REGISTRY` at a copy of the index in which every entry keeps only `name`, `version` and its source: `git`, `tag`, `branch` and `rev`, or `url` and `sha256`. The library under test is added by that source alone, so nothing of its entry is left, not even a find name. Its dependencies are found only under their own names.
+
+- **Left out**: the 7 slow libraries (arrow, boost, folly, grpc, opencv, protobuf, qt) and every entry that is not a CMake build (8 `sources`, 12 `commands`).
+- **On Windows**: curl and cpr need OpenSSL (`commands`), so they are not counted there.
+
+When a library fails bare, the runner adds settings back, one rebuild each:
+
+1. Its entry's `targets`. When mud says it cannot choose a target, the consumer's target instead. That is "builds, but the user must name a target".
+2. All its entry's settings: first as written, then with that target. Then each kind of setting is removed in turn; the kinds whose removal breaks the build are the ones needed.
+3. The same with the whole index except its own entry, so that its dependencies have their settings.
+
+| Outcome | Windows | Linux x86-64 minimal | macOS |
+|---|---:|---:|---:|
+| No settings needed | 51 | 53 | 56 |
+| One line: a target or a find name | 8 | 10 | 10 |
+| Options needed (with a target or find name at most) | 33 | 31 | 31 |
+| Does not work without more | 23 | 23 | 20 |
+| … other settings of its own (subdir, find-variables, submodules, vendor) | 4 | 5 | 4 |
+| … its dependencies' entries | 12 | 15 | 15 |
+| … fails even with its entry | 7 | 3 | 1 |
+| Tried | 115 | 117 | 117 |
+
+Nearly all of the "one line" row is "builds, but the user must name a target": 7 libraries on Windows and 9 on Linux and macOS. They are xz, abseil, brotli, libwebp, onetbb and googletest everywhere, plus nlohmann-json, pcre2 and hdf5 on Linux and macOS, and sdl2 on Windows. The other one is libtiff on each system, which needs its find name `TIFF`: FindTIFF provides the `TIFF::TIFF` its users link, which its own package does not.
+
+"Fails even with its entry" is the part 1 failures on that system, except opencv, which is not tried bare:
+
+- Windows: pybind11, catch2, bullet3, drogon, enet, openal-soft and tidy-html5.
+- Linux: pybind11, assimp and sfml.
+- macOS: pybind11.
+
+How often each kind of setting was needed, among the libraries that needed something:
+
+| Kind of setting | Windows | Linux x86-64 minimal | macOS |
+|---|---:|---:|---:|
+| options | 42 | 43 | 42 |
+| dependencies | 12 | 15 | 15 |
+| targets | 13 | 13 | 14 |
+| find | 4 | 4 | 3 |
+| subdir | 3 | 3 | 3 |
+| find-variables | 3 | 1 | 2 |
+| vendor | 0 | 1 | 1 |
+| submodules | 0 | 1 | 0 |
+
+"dependencies" counts the libraries that built only once their dependencies had their own entries back. In each of these, a dependency found under its bare name was built with its defaults (tests on, its own vendored copies, a shared library), and the build then failed or leaked. Options are needed most often: mostly to turn off tests, examples, tools and docs, and features that look for a library the index lacks. Then come targets, then dependencies.
+
+The systems differ in a few places:
+
+- fmt and libxml2 need options only on Windows. fmt's tests don't build with MSVC, and libxml2 looks for Iconv, which Windows doesn't have.
+- nlohmann-json, pcre2 and hdf5 need only a target on Linux and macOS; on Windows they need options too.
+- The others that differ, by one kind of setting each, are sdl3, rapidjson, gflags, raylib, nativefiledialog-extended, cpptrace, range-v3 and sdl3_image. In each, a feature that is on by default finds something on one machine and not on another.
+
+### Per library
+
+The entry's kinds of settings, and on each system what bare needed: `none`, the kinds of settings needed, or `fails` and the error. `-` means not tried.
+
+| Library | Entry's settings | Windows | Linux x86-64 minimal | macOS |
+|---|---|---|---|---|
+| zstd | options, targets | options, targets | options, targets | options, targets |
+| curl | options, targets | - | dependencies, options, targets | dependencies, options, targets |
+| lz4 | find, options, subdir | subdir | subdir | subdir |
+| fmt | options | options | none | none |
+| nlohmann-json | find, options | find, options | targets | targets |
+| libjpeg-turbo | find, options, targets | options | options | options |
+| zlib | aliases, find, find-variables, options | find-variables, options | find, options | options |
+| xz | find, options | targets | targets | targets |
+| expat | options, subdir | subdir | subdir | subdir |
+| libpng | aliases, find, options | dependencies, find, options | dependencies, find, options | dependencies, find, options |
+| freetype | none | none | none | none |
+| spdlog | options | none | none | none |
+| libuv | options | options | options | options |
+| abseil | find, options, targets | targets | targets | targets |
+| brotli | find, targets | targets | targets | targets |
+| sdl3 | find, options | none | options | none |
+| libxml2 | options | options | none | none |
+| pcre2 | options, targets | options, targets | targets | targets |
+| libtiff | find, options | find | find | find |
+| libwebp | find, options | targets | targets | targets |
+| rapidjson | options | none | options | options |
+| harfbuzz | options | none | none | none |
+| glfw | find, options | none | none | none |
+| onetbb | find, options | targets | targets | targets |
+| flatbuffers | options | none | none | none |
+| openjpeg | options | options | none | none |
+| snappy | options | options | options | options |
+| googletest | aliases, find | targets | targets | targets |
+| lcms2 | options | options | options | options |
+| libevent | options, targets | options, targets | options, targets | options, targets |
+| mbedtls | options | none | none | none |
+| openexr | options | none | none | none |
+| eigen | find, options | options | options | options |
+| opus | options | none | none | none |
+| zeromq | options, targets | options | options | options |
+| pugixml | aliases | none | none | none |
+| pybind11 | options | fails: error: `pybind11` installs no usable CMake package: pybind11: CMake Error at C:/ | fails: error: `pybind11` installs no usable CMake package: pybind11: CMake Error at /tm | fails: error: `pybind11` installs no usable CMake package: pybind11: the store's copy o |
+| glog | options | none | none | none |
+| tinyxml2 | none | none | none | none |
+| xxhash | options, subdir | subdir | subdir | subdir |
+| hdf5 | options, targets | options, targets | targets | targets |
+| yaml-cpp | options | none | none | none |
+| cpp-httplib | find, options | none | none | none |
+| fftw3 | find, options | none | none | none |
+| libogg | find, options | none | none | none |
+| jsoncpp | options | none | none | none |
+| libvorbis | find | dependencies, find | dependencies, find | dependencies, find |
+| re2 | none | dependencies | dependencies | dependencies |
+| assimp | options | none | fails: error: `assimp` picked up -loptimized;/tmp/tmp.TPiZBwF4n4/mud-corpus-sd04nkc6/mu | dependencies |
+| glm | none | none | none | none |
+| ms-gsl | find, options | options | options | options |
+| c-ares | find, options, targets | options, targets | options, targets | options, targets |
+| libdeflate | find, options | options | options | options |
+| mimalloc | options | options | options | options |
+| nghttp2 | find, options | options | options | options |
+| libsndfile | find, options | none | none | none |
+| json-c | options | none | none | none |
+| gflags | options | none | options | options |
+| tesseract | find, options | dependencies | options | options |
+| catch2 | options, targets | fails: error: installing `catch2` failed | none | none |
+| simdjson | options | none | none | none |
+| imath | options | none | none | none |
+| fast-float | find, options | none | none | none |
+| leptonica | find, options | options | none | none |
+| ada | none | none | none | none |
+| argparse | options | none | none | none |
+| base64 | options | none | none | none |
+| benchmark | options | options | options | options |
+| box2d | options | options | options | options |
+| bullet3 | find, options | fails: error: the CMake package of `bullet3` defines no target (Bullet) | options | options |
+| capstone | options | none | none | none |
+| cereal | options | options | options | options |
+| cjson | find, options | none | none | none |
+| cli11 | find, options | none | none | none |
+| cpp-lazy | find-variables, options | dependencies, find-variables, options | find-variables, options | find-variables, options |
+| cpptrace | options, vendor | none | dependencies, vendor | dependencies, vendor |
+| cpr | options | - | dependencies, options | dependencies, options |
+| crow | find, options | options | options | options |
+| cxxopts | options | none | none | none |
+| doctest | options | none | none | none |
+| drogon | find, options | fails: error: configuring `trantor` failed | dependencies, options | dependencies, options |
+| enet | none | fails: error: building `corpus-enet` failed | none | none |
+| entt | find, options | options | options | options |
+| flac | find, options | dependencies, options | dependencies, options | dependencies, options |
+| ftxui | options | none | none | none |
+| hiredis | options | none | none | none |
+| libavif | aliases, options | options | options | options |
+| libzip | options | dependencies | dependencies | dependencies |
+| luv | options, submodules | dependencies, options | dependencies, options | dependencies, options |
+| magic-enum | find, options | none | none | none |
+| md4c | options | none | none | none |
+| minizip | find, options | options | options | options |
+| msgpack-c | options | none | none | none |
+| msgpack-cxx | options | options | none | none |
+| nanobench | options | none | none | none |
+| nativefiledialog-extended | find, options, submodules | none | options, submodules | none |
+| openal-soft | find, options | fails: error: building `openal-soft` failed | options | options |
+| portaudio | options | options | options | options |
+| range-v3 | options | options | none | options |
+| raylib | options | none | options | none |
+| sdl2 | find, options, targets | targets | none | none |
+| sdl2_image | find, options | dependencies, options | dependencies, options | dependencies, options |
+| sdl2_mixer | find, options | dependencies, options | dependencies, options | dependencies, options |
+| sdl2_ttf | find, options | dependencies, options | dependencies, options | dependencies, options |
+| sdl3-ttf | find, options | options | dependencies, options | options |
+| sdl3_image | options | options | dependencies | none |
+| sfml | find, find-variables, options, targets, vendor | dependencies, find-variables, options, targets | fails: error: `sfml` does not export the target `SFML::Window`; it exports SFML::Audio, | dependencies, find-variables, options, targets |
+| simpleini | find | none | none | none |
+| tidy-html5 | find, options | fails: error: installing `tidy-html5` failed | options | options |
+| tl-expected | options | none | none | none |
+| tomlplusplus | options | none | none | none |
+| trantor | find, options | none | none | none |
+| tree-sitter | options | none | none | none |
+| unibilium | options | none | none | none |
+| uriparser | find, options | options | options | options |
+| utf8proc | options | none | none | none |
+| xsimd | options | none | none | none |
+
+
+## (c) Size of the index entries
+
+`python3 tests/corpus/entry_size.py` counts the non-blank, non-comment lines of each entry in `registry/`; a multi-line array or table is as many lines as it takes. "Beyond name, version, source" leaves out `name`, `version`, and `git`, `tag`, `branch` and `rev`, or `url` and `sha256`. "Settings" also leaves out `repositories`, which only names other places the source is published.
+
+| Build | Entries | Lines | Beyond name, version, source | Of those, none | Settings (without `repositories`) | Of those, none |
+|---|---:|---|---|---:|---|---:|
+| cmake | 124 | 9.5 / 8 / 22 | 4.5 / 3 / 17 | 5 | 4.1 / 2.5 / 17 | 6 |
+| sources | 8 | 17.8 / 11.5 / 51 | 13.1 / 7 / 47 | 0 | 12.9 / 6.5 / 46 | 0 |
+| commands | 12 | 17.5 / 17 / 24 | 13.2 / 12.5 / 20 | 0 | 13.0 / 12 / 20 | 0 |
+| all | 144 | 10.6 / 9.5 / 51 | 5.7 / 5 / 47 | 5 | 5.4 / 4 / 46 | 6 |
+
+Lines are mean / median / max per entry.
+
+| Key | Entries that set it | Lines in all entries |
+|---|---:|---:|
+| `options` | 111 | 423 |
+| `find` | 57 | 57 |
+| `repositories` | 31 | 50 |
+| `targets` | 22 | 22 |
+| `build` | 20 | 20 |
+| `commands` | 12 | 137 |
+| `sources` | 8 | 89 |
+| `aliases` | 5 | 5 |
+| `subdir` | 5 | 5 |
+| `find-variables` | 4 | 4 |
+| `submodules` | 3 | 3 |
+| `module-only` | 2 | 2 |
+| `vendor` | 2 | 6 |
+
+A typical CMake entry is 3 lines beyond its identity and source, and most of those are options. `sources` and `commands` entries are three times that: they list files or write the build itself.
+
+## (d) Settings needed on one platform only
+
+The index has no way to give a CMake entry a setting for one platform: only a `sources` recipe has per-platform tables. Where an entry needed a setting on one system only, these are the exact lines. `tests/corpus/windows-overrides.toml` holds the Windows ones; with it, all five libraries work on Windows (run 50512844069): trantor, drogon, curl, cpr and enet.
+
+**trantor** (and drogon, which needs it). Linux, where trantor builds with `-Werror` under GCC, needs this under `[options]`:
+
+```toml
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+```
+
+Windows must not have it. With cl it replaces CMake's default flags (`/EHsc` among them) and is not a valid option. trantor works on Windows without it, bare too.
+
+**curl** (and cpr, which needs it). Windows has no OpenSSL, which is a `commands` recipe. Instead of `CURL_USE_OPENSSL = true`, Windows needs these under `[options]`:
+
+```toml
+CURL_USE_OPENSSL = false
+CURL_USE_SCHANNEL = true
+```
+
+**enet**. On Windows its static library needs `ws2_32` and `winmm`, and enet installs no CMake package that would say so. There is no `links` setting for a CMake entry, so the only way to say it is to replace the CMake build with a recipe:
+
+```toml
+build = "sources"
+
+[sources]
+files = ["*.c"]
+include = ["include"]
+
+[sources.windows]
+links = ["ws2_32", "winmm"]
+```
+
+That recipe also builds on macOS (checked locally), so it could replace the CMake build everywhere. It was left as it is, because which kind of build an entry uses is a choice for the index.
+
+Several other settings were written for one platform but are harmless on the others, so the entries now hold them for all three:
+
+- Windows only:
+  - zlib's `ZLIB_USE_STATIC_LIBS`;
+  - sdl3-ttf's `SDLTTF_VENDORED = false` and sdl3_image's `SDLIMAGE_VENDORED = false`, which are on by default only with MSVC;
+  - openjpeg's `CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP`;
+  - Qt's `FEATURE_sql` and `QT_GENERATE_SBOM`.
+- Linux only:
+  - lua's `LUA_MATH_LIBRARY`;
+  - minizip's `MZ_COMPAT`;
+  - openal-soft's `ALSOFT_BACKEND_OSS`;
+  - nativefiledialog-extended's Wayland submodule;
+  - sfml's `SFML_INSTALL_PKGCONFIG_FILES`.
+
+## (a) Table: with the index entry, per library
+
+| Rank | Library | Build | Windows | Linux x86-64 minimal | macOS |
+|---:|---|---|---|---|---|
+| 1 | openssl | commands | not on Windows: commands recipe | pass (64s) | pass (78s) |
+| 2 | zstd | cmake | pass (21s) | pass (14s) | pass (12s) |
+| 3 | curl | cmake | not on Windows: commands recipe | pass (17s) | pass (28s) |
+| 4 | sqlite3 | sources | pass (26s) | pass (24s) | pass (19s) |
+| 5 | protobuf | cmake | pass (861s) | pass (495s) | pass (498s) |
+| 6 | lz4 | cmake | pass (6s) | pass (4s) | pass (6s) |
+| 7 | fmt | cmake | pass (9s) | pass (7s) | pass (11s) |
+| 8 | nlohmann-json | cmake | pass (31s) | pass (8s) | pass (14s) |
+| 9 | libjpeg-turbo | cmake | pass (56s) | pass (17s) | pass (16s) |
+| 10 | zlib | cmake | pass (5s) | pass (2s) | pass (5s) |
+| 12 | xz | cmake | pass (15s) | pass (7s) | pass (17s) |
+| 14 | opencv | cmake | fail (build): error: `opencv` installs no CMake package | pass (805s) | pass (539s) |
+| 15 | expat | cmake | pass (15s) | pass (6s) | pass (11s) |
+| 16 | libpng | cmake | pass (22s) | pass (5s) | pass (9s) |
+| 17 | freetype | cmake | pass (8s) | pass (9s) | pass (10s) |
+| 18 | spdlog | cmake | pass (13s) | pass (10s) | pass (11s) |
+| 19 | libuv | cmake | pass (17s) | pass (5s) | pass (8s) |
+| 20 | abseil | cmake | pass (121s) | pass (52s) | pass (153s) |
+| 21 | boost | cmake | pass (454s) | pass (238s) | pass (241s) |
+| 22 | brotli | cmake | pass (17s) | pass (12s) | pass (11s) |
+| 23 | bzip2 | sources | pass (6s) | pass (2s) | pass (4s) |
+| 24 | sdl3 | cmake | pass (31s) | pass (36s) | pass (58s) |
+| 26 | libxml2 | cmake | pass (12s) | pass (11s) | pass (10s) |
+| 27 | pcre2 | cmake | pass (14s) | pass (7s) | pass (10s) |
+| 29 | libtiff | cmake | pass (13s) | pass (6s) | pass (11s) |
+| 31 | libwebp | cmake | pass (15s) | pass (9s) | pass (11s) |
+| 32 | rapidjson | cmake | pass (8s) | pass (2s) | pass (5s) |
+| 34 | harfbuzz | cmake | pass (126s) | pass (149s) | pass (124s) |
+| 35 | stb | sources | pass (7s) | pass (2s) | pass (4s) |
+| 37 | glfw | cmake | pass (7s) | pass (4s) | pass (7s) |
+| 38 | qt | cmake | pass (1608s) | pass (1253s) | pass (928s) |
+| 39 | grpc | cmake | pass (2574s) | pass (2243s) | pass (2102s) |
+| 40 | imgui | sources | pass (8s) | pass (9s) | pass (8s) |
+| 41 | onetbb | cmake | pass (32s) | pass (21s) | pass (19s) |
+| 42 | flatbuffers | cmake | pass (34s) | pass (15s) | pass (16s) |
+| 43 | openjpeg | cmake | pass (27s) | pass (11s) | pass (18s) |
+| 44 | snappy | cmake | pass (28s) | pass (4s) | pass (7s) |
+| 46 | googletest | cmake | pass (20s) | pass (14s) | pass (14s) |
+| 47 | lcms2 | cmake | pass (9s) | pass (4s) | pass (6s) |
+| 48 | libsodium | commands | not on Windows: commands recipe | pass (16s) | pass (36s) |
+| 49 | libevent | cmake | pass (39s) | pass (11s) | pass (30s) |
+| 50 | mbedtls | cmake | pass (31s) | pass (10s) | pass (16s) |
+| 51 | openexr | cmake | pass (99s) | pass (85s) | pass (63s) |
+| 52 | asio | sources | pass (13s) | pass (4s) | pass (5s) |
+| 53 | eigen | cmake | pass (9s) | pass (3s) | pass (6s) |
+| 55 | opus | cmake | pass (18s) | pass (7s) | pass (13s) |
+| 56 | zeromq | cmake | pass (20s) | pass (26s) | pass (37s) |
+| 57 | pugixml | cmake | pass (7s) | pass (6s) | pass (6s) |
+| 59 | pybind11 | cmake | fail (build): error: `pybind11` installs no usable CMake package: pybind11: CMake Error at C:/mc/mud-corpus-2uvd62kj/mud-... | fail (build): error: `pybind11` installs no usable CMake package: pybind11: CMake Error at /tmp/tmp.RxBO9x0sBE/mud-corpus... | fail (build): error: `pybind11` installs no usable CMake package: pybind11: the store's copy of pybind11 does not provide... |
+| 60 | glog | cmake | pass (15s) | pass (10s) | pass (11s) |
+| 61 | tinyxml2 | cmake | pass (6s) | pass (2s) | pass (4s) |
+| 62 | xxhash | cmake | pass (5s) | pass (2s) | pass (4s) |
+| 63 | hdf5 | cmake | pass (82s) | pass (60s) | pass (60s) |
+| 64 | yaml-cpp | cmake | pass (24s) | pass (12s) | pass (14s) |
+| 66 | ncurses | commands | not on Windows: commands recipe | pass (22s) | pass (35s) |
+| 67 | cpp-httplib | cmake | pass (13s) | pass (7s) | pass (10s) |
+| 68 | fftw3 | cmake | pass (23s) | pass (13s) | pass (22s) |
+| 70 | libogg | cmake | pass (13s) | pass (2s) | pass (7s) |
+| 71 | jsoncpp | cmake | pass (9s) | pass (8s) | pass (11s) |
+| 72 | libvorbis | cmake | pass (19s) | pass (6s) | pass (11s) |
+| 74 | re2 | cmake | pass (43s) | pass (67s) | pass (133s) |
+| 75 | assimp | cmake | pass (109s) | fail (build): error: `assimp` picked up -loptimized;/tmp/tmp.o0P4SlhAtI/mud-corpus-k1t_rhho/mud-home/store/zlib-e2804155c... | pass (120s) |
+| 76 | glm | cmake | pass (7s) | pass (5s) | pass (7s) |
+| 77 | lua | sources | pass (6s) | pass (6s) | pass (6s) |
+| 78 | ms-gsl | cmake | pass (6s) | pass (5s) | pass (10s) |
+| 79 | c-ares | cmake | pass (57s) | pass (10s) | pass (30s) |
+| 80 | libdeflate | cmake | pass (24s) | pass (4s) | pass (7s) |
+| 81 | mimalloc | cmake | pass (29s) | pass (8s) | pass (6s) |
+| 83 | folly | cmake | pass (451s) | pass (280s) | pass (986s) |
+| 84 | nghttp2 | cmake | pass (12s) | pass (5s) | pass (11s) |
+| 85 | libsndfile | cmake | pass (26s) | pass (11s) | pass (15s) |
+| 86 | json-c | cmake | pass (15s) | pass (4s) | pass (11s) |
+| 87 | gflags | cmake | pass (11s) | pass (5s) | pass (7s) |
+| 88 | tesseract | cmake | pass (69s) | pass (101s) | pass (94s) |
+| 90 | catch2 | cmake | fail (build): error: installing `catch2` failed | pass (30s) | pass (33s) |
+| 91 | arrow | cmake | pass (704s) | pass (310s) | pass (187s) |
+| 92 | simdjson | cmake | pass (12s) | pass (31s) | pass (14s) |
+| 94 | imath | cmake | pass (7s) | pass (1s) | pass (1s) |
+| 96 | fast-float | cmake | pass (8s) | pass (2s) | pass (3s) |
+| 99 | leptonica | cmake | pass (18s) | pass (17s) | pass (17s) |
+| 101 | ada | cmake | pass (9s) | pass (16s) | pass (12s) |
+| 102 | argon2 | sources | pass (7s) | pass (1s) | pass (2s) |
+| 103 | argparse | cmake | pass (7s) | pass (3s) | pass (6s) |
+| 104 | base64 | cmake | pass (5s) | pass (2s) | pass (3s) |
+| 105 | benchmark | cmake | pass (16s) | pass (14s) | pass (21s) |
+| 106 | box2d | cmake | pass (7s) | pass (7s) | pass (5s) |
+| 107 | bullet3 | cmake | fail (build): error: the CMake package of `bullet3` defines no target (Bullet) | pass (49s) | pass (36s) |
+| 108 | capstone | cmake | pass (14s) | pass (12s) | pass (9s) |
+| 109 | cereal | cmake | pass (5s) | pass (2s) | pass (3s) |
+| 110 | check | commands | not on Windows: commands recipe | pass (7s) | pass (17s) |
+| 111 | cjson | cmake | pass (8s) | pass (2s) | pass (3s) |
+| 112 | cli11 | cmake | pass (7s) | pass (4s) | pass (7s) |
+| 113 | cpp-lazy | cmake | pass (7s) | pass (7s) | pass (12s) |
+| 114 | cpptrace | cmake | pass (23s) | pass (33s) | pass (27s) |
+| 115 | cpr | cmake | not on Windows: commands recipe | pass (86s) | pass (89s) |
+| 116 | crow | cmake | pass (351s) | pass (277s) | pass (257s) |
+| 117 | cxxopts | cmake | pass (14s) | pass (4s) | pass (4s) |
+| 118 | doctest | cmake | pass (7s) | pass (6s) | pass (5s) |
+| 119 | drogon | cmake | fail (build): error: configuring `trantor` failed | pass (113s) | pass (129s) |
+| 120 | enet | cmake | fail (build): error: building `corpus-enet` failed | pass (2s) | pass (5s) |
+| 121 | entt | cmake | pass (8s) | pass (3s) | pass (6s) |
+| 122 | flac | cmake | pass (27s) | pass (6s) | pass (13s) |
+| 123 | ftxui | cmake | pass (47s) | pass (32s) | pass (28s) |
+| 124 | hiredis | cmake | pass (6s) | pass (3s) | pass (6s) |
+| 125 | hwloc | commands | not on Windows: commands recipe | pass (14s) | pass (32s) |
+| 126 | inih | sources | pass (11s) | pass (2s) | pass (3s) |
+| 127 | libavif | cmake | pass (7s) | pass (4s) | pass (8s) |
+| 128 | libexif | commands | not on Windows: commands recipe | pass (4s) | pass (14s) |
+| 129 | libgpg-error | commands | not on Windows: commands recipe | pass (12s) | pass (38s) |
+| 130 | libsixel | commands | not on Windows: commands recipe | pass (6s) | pass (9s) |
+| 131 | libzip | cmake | pass (62s) | pass (9s) | pass (22s) |
+| 132 | lpeg | commands | not on Windows: commands recipe | pass (6s) | pass (11s) |
+| 133 | luafilesystem | commands | not on Windows: commands recipe | pass (6s) | pass (8s) |
+| 134 | luajit | commands | not on Windows: commands recipe | pass (7s) | pass (6s) |
+| 135 | luv | cmake | pass (38s) | pass (8s) | pass (14s) |
+| 136 | magic-enum | cmake | pass (7s) | pass (1s) | pass (4s) |
+| 137 | md4c | cmake | pass (5s) | pass (3s) | pass (5s) |
+| 138 | minizip | cmake | pass (11s) | pass (3s) | pass (8s) |
+| 139 | msgpack-c | cmake | pass (6s) | pass (1s) | pass (2s) |
+| 140 | msgpack-cxx | cmake | pass (32s) | pass (2s) | pass (12s) |
+| 141 | nanobench | cmake | pass (7s) | pass (7s) | pass (6s) |
+| 142 | nativefiledialog-extended | cmake | pass (8s) | pass (4s) | pass (7s) |
+| 143 | openal-soft | cmake | fail (build): error: building `openal-soft` failed | pass (84s) | pass (73s) |
+| 144 | portaudio | cmake | pass (6s) | pass (2s) | pass (4s) |
+| 145 | range-v3 | cmake | pass (12s) | pass (4s) | pass (7s) |
+| 146 | raylib | cmake | pass (11s) | pass (17s) | pass (18s) |
+| 147 | sdl2 | cmake | pass (44s) | pass (32s) | pass (32s) |
+| 148 | sdl2_image | cmake | pass (68s) | pass (38s) | pass (53s) |
+| 149 | sdl2_mixer | cmake | pass (37s) | pass (38s) | pass (49s) |
+| 150 | sdl2_ttf | cmake | pass (60s) | pass (44s) | pass (44s) |
+| 151 | sdl3-ttf | cmake | pass (40s) | pass (56s) | pass (69s) |
+| 152 | sdl3_image | cmake | pass (45s) | pass (47s) | pass (56s) |
+| 153 | sfml | cmake | pass (68s) | fail (build): error: `sfml` does not export the target `SFML::Window`; it exports SFML::Audio, SFML::System | pass (89s) |
+| 154 | simpleini | cmake | pass (6s) | pass (2s) | pass (4s) |
+| 155 | tidy-html5 | cmake | fail (build): error: installing `tidy-html5` failed | pass (5s) | pass (6s) |
+| 156 | tl-expected | cmake | pass (6s) | pass (1s) | pass (2s) |
+| 157 | tomlplusplus | cmake | pass (6s) | pass (3s) | pass (6s) |
+| 158 | trantor | cmake | fail (build): error: configuring `trantor` failed | pass (0s) | pass (1s) |
+| 159 | tre | commands | not on Windows: commands recipe | pass (4s) | pass (9s) |
+| 160 | tree-sitter | cmake | pass (7s) | pass (3s) | pass (6s) |
+| 161 | unibilium | cmake | pass (7s) | pass (1s) | pass (4s) |
+| 162 | uriparser | cmake | pass (8s) | pass (3s) | pass (5s) |
+| 163 | utf8proc | cmake | pass (5s) | pass (2s) | pass (2s) |
+| 164 | xsimd | cmake | pass (7s) | pass (2s) | pass (3s) |
+
