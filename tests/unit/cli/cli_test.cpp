@@ -996,3 +996,66 @@ TEST_CASE("cli: tree reads the graph the last build recorded, and builds nothing
   CHECK(contains(usage_error(project, {"tree", "--why"}), "`--why` needs a value"));
   CHECK(contains(usage_error(project, {"tree", "extra"}), "unexpected argument `extra`"));
 }
+
+TEST_CASE("cli: doctor prints one line per check, and fails only when building cannot work") {
+  test::TempDir temp;
+  test::ScopedEnv cmake("MUD_CMAKE", MUD_TEST_CMAKE);
+  test::ScopedEnv ninja("MUD_NINJA", MUD_TEST_NINJA);
+  test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  test::put(temp.path / "home/build/scratch.txt", std::string(2048, 'x'));
+
+  const Outcome outcome = mud_in(temp.path, {"doctor"});
+  CAPTURE(outcome.out);
+  CAPTURE(outcome.err);
+  CHECK(outcome.code == 0);
+  CHECK(outcome.err == "");
+  std::vector<std::string> names;
+  std::size_t start = 0;
+  while (start < outcome.out.size()) {
+    const std::size_t end = outcome.out.find('\n', start);
+    const std::string line = outcome.out.substr(start, end - start);
+    CAPTURE(line);
+    REQUIRE(line.size() > 16);
+    const std::string status = line.substr(0, 6);
+    CHECK((status == "ok    " || status == "warn  "));
+    names.push_back(line.substr(6, line.find(' ', 6) - 6));
+    CHECK(contains(line, "; fix: ") == (status != "ok    "));
+    start = end + 1;
+  }
+  std::vector<std::string> expected = {"compiler"};
+#if defined(__APPLE__)
+  expected.push_back("xcode");
+#elif defined(_WIN32)
+  expected.push_back("msvc");
+#endif
+  for (const std::string name : {"cmake", "ninja", "git", "home", "index", "network"}) {
+    expected.push_back(name);
+  }
+  CHECK(names == expected);
+  CHECK(contains(outcome.out, "ok    cmake     "));
+  CHECK(contains(outcome.out, ", from MUD_CMAKE, "));
+  CHECK(contains(outcome.out, "ok    home      "));
+  CHECK(contains(outcome.out, ", writable, 2.0 KB (build/ 2.0 KB); "));
+  CHECK(contains(outcome.out, "ok    index     built into mud, "));
+  // Nothing was downloaded or left behind.
+  CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build"});
+
+  SUBCASE("a tool that cannot be run fails the check and the command") {
+    test::ScopedEnv bad("MUD_CMAKE", (temp.path / "no-such-cmake").string());
+    const Outcome failed = mud_in(temp.path, {"doctor"});
+    CHECK(failed.code == 1);
+    CHECK(contains(failed.out, "fail  cmake     MUD_CMAKE is set to " +
+                                   (temp.path / "no-such-cmake").string() +
+                                   ", which is not an executable file; fix: "));
+    CHECK(failed.err ==
+          "error: building is not possible until the checks marked `fail` are fixed\n");
+  }
+  SUBCASE("a home folder that does not exist yet is fine") {
+    test::ScopedEnv fresh("MUD_HOME", (temp.path / "fresh").string());
+    const Outcome outcome_fresh = mud_in(temp.path, {"doctor"});
+    CHECK(outcome_fresh.code == 0);
+    CHECK(contains(outcome_fresh.out, "does not exist yet"));
+    CHECK_FALSE(fs::exists(temp.path / "fresh"));
+  }
+  CHECK(contains(usage_error(temp.path, {"doctor", "now"}), "unexpected argument `now`"));
+}

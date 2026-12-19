@@ -11,6 +11,7 @@ no mud.toml found in `<folder>` or any folder above it
 no C++ compiler found
   Install one; the help gives the command (macOS: xcode-select --install;
   Debian, Ubuntu: sudo apt install build-essential). CXX and CC choose one.
+  mud doctor checks the compiler, CMake, git and the rest of the machine.
 
 <path>/mud.toml:6: unknown key `warnigs` in [build]
   A misspelt or misplaced key; the help suggests the spelling. Every key is

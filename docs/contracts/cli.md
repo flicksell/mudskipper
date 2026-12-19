@@ -16,6 +16,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud tree [--why <name>]` | Shows the dependency graph of the last build. |
+| `mud doctor` | Checks what building needs on this machine. |
 | `mud search [<text>]` | Lists the libraries of the index that match. |
 | `mud info <name>` | Shows one library of the index, and what the project pins for it. |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
@@ -171,6 +172,36 @@ game v0.1.0
 - A package is shown as its name and, from the lockfile, its version; without one, the first ten characters of its commit; for an archive, nothing. Marks follow: `(override)` for a package an `[overrides]` entry steers, `(FetchContent)` for one pinned for a declaration of the project's CMake, `(not built)` for a package the record holds no entry for, and `(*)` after a package whose dependencies are already shown above.
 - **Nothing built yet.** With no record, the dependencies of `mud.toml` and the declared packages are shown marked `(not built)`, with the warning ``nothing has been built yet, so only the direct dependencies are known: run `mud build` to work out what they depend on``. When the record lacks a package `mud.toml` names (it changed since the last build), the warning is ``the last build did not include `<name>` [and <n> more]: run `mud build` ...``. The exit code is 0.
 - `--why <name>` prints instead one line per path from the project to that package, as the labels joined by ` -> ` (`game v0.1.0 -> sdl3-image 3.4.10 -> zlib 1.3.2 (override)`); a path through `[dev-dependencies]` starts with `game v0.1.0 [dev-dependencies]`. At most 100 paths, then `... and <n> more paths`. A name on no path is a usage error (exit 2), ``` `<name>` is not in the dependency graph of `<project>` ```, whose help is the warning above when a package is not built, else that no dependency was built against it.
+
+### `mud doctor`
+
+Checks what a build needs on this machine and prints, on stdout, one line per check: its status padded to six columns (`ok`, `warn` or `fail`), its name padded to ten, what it found, and for `warn` and `fail` `; fix: <what to do>`:
+
+```
+ok    compiler  AppleClang 21.0.0, /Library/Developer/CommandLineTools/usr/bin/clang++; C++20 needs 12 or newer
+ok    xcode     /Library/Developer/CommandLineTools, macOS SDK 27.3
+ok    cmake     4.5.1, managed, /Users/me/.mud/tools/cmake-4.5.1/...
+ok    ninja     1.13.2, managed: downloaded by the first build
+warn  git       not found: needed for libraries with a git source; fix: xcode-select --install
+ok    home      /Users/me/.mud, writable, 2.1 GB (build/ 0 bytes); deleting its build/, src/ or store/ frees space, and builds make again what they need
+ok    index     built into mud, 144 libraries, as old as this mud binary: 12 days ago
+ok    network   github.com answers
+```
+
+| Check | What it looks at | `fail` when |
+|---|---|---|
+| `compiler` | The compiler detection of [toolchain.md](toolchain.md) (`CC` and `CXX` included): its identity, version and path, against the oldest version with C++20, `mud`'s default standard (Apple Clang 12, Clang 10, GCC 10, MSVC 19.29; older is `warn`) | No compiler is found; the fix is the detection error's help |
+| `xcode` (macOS) | `xcode-select -p`, and the SDK version | The command line tools are not installed; fix `xcode-select --install` |
+| `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Visual Studio with the C++ tools, or no Windows SDK |
+| `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file; a `MUD_CMAKE` older than 3.28 |
+| `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
+| `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | It exists and a file cannot be written in it |
+| `index` | The index, loaded as every command loads it: where it comes from (built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (the `mud` binary's, or the newest file's in that folder) | It does not load |
+| `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |
+
+- Nothing is written but a probe file in the per-user folder, which is deleted at once; nothing is downloaded or built. No project is needed.
+- When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
+- The wording after the check's name is not part of this contract.
 
 ### `mud search` and `mud info`
 

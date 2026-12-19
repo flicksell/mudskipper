@@ -5,6 +5,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <process.h>
@@ -266,6 +267,37 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
     python = internal::find_python(internal::build_path);
   }
   return Tools{*cmake_path, *ninja_path, *version, std::move(python)};
+}
+
+Result<std::vector<ToolChoice>> tool_choices() {
+  const Os os = internal::host_os();
+  const Arch arch = internal::host_arch();
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  std::vector<ToolChoice> choices;
+  for (const auto& [variable, archive] :
+       {std::pair{names::env_cmake, internal::cmake_archive(os, arch)},
+        std::pair{names::env_ninja, internal::ninja_archive(os, arch)}}) {
+    ToolChoice choice;
+    choice.tool = archive.tool;
+    choice.variable = std::string(variable);
+    choice.managed_version = archive.version;
+    if (auto value = get_env(variable); value && !value->empty()) {
+      choice.overridden = true;
+      choice.value = *value;
+      if (auto found = find_program(*value)) {
+        choice.path = *found;
+        choice.present = true;
+      }
+    } else {
+      choice.path = *home / "tools" / (archive.tool + "-" + archive.version) / archive.executable;
+      choice.present = is_executable_file(choice.path);
+    }
+    choices.push_back(std::move(choice));
+  }
+  return choices;
 }
 
 Result<Tools> ensure_tools() {

@@ -61,7 +61,7 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
                                          "test",   "clean",  "add",    "remove",
                                          "update", "tree",   "search", "info",
-                                         "help"};
+                                         "doctor", "help"};
 
 struct Flag {
   std::string_view name;
@@ -334,6 +334,12 @@ std::string usage(std::string_view command) {
            "Options:\n"
            "      --why <name>   Show every path from the project to that package\n";
   }
+  if (command == "doctor") {
+    return "Usage: " + tool + " doctor\n\n"
+           "Checks what building needs on this machine: the compiler, CMake and Ninja, git,\n"
+           "the per-user folder, the index and the network. One line each, with what to do\n"
+           "when a check is not `ok`. Exits with 1 when building is not possible.\n";
+  }
   if (command == "search") {
     return "Usage: " + tool + " search [<text>]\n\n"
            "Lists the libraries of the index whose name, CMake package names or repository\n"
@@ -370,6 +376,7 @@ std::string usage(std::string_view command) {
          "  tree                Show the dependency graph of the last build\n"
          "  search [<text>]     Look for a library in the index\n"
          "  info <name>         Show a library of the index, and what the project pins\n"
+         "  doctor              Check what building needs on this machine\n"
          "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
@@ -701,6 +708,9 @@ Result<int> execute(const Args& args) {
     return create(cwd, name, args.lib, write_agents(args));
   }
 
+  if (command == "doctor") {
+    return cli::doctor_command();
+  }
   if (command == "search") {
     return cli::search_command(args.positional.empty() ? "" : args.positional.front());
   }

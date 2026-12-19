@@ -64,6 +64,20 @@ struct Profile {
 // MUD_CMAKE / MUD_NINJA point at existing executables.
 Result<Tools> ensure_tools();
 
+// Where ensure_tools() would take one tool from, found without downloading or running anything.
+struct ToolChoice {
+  std::string tool;            // "cmake" | "ninja"
+  std::string variable;        // "MUD_CMAKE" | "MUD_NINJA"
+  std::string managed_version; // the version mud pins and downloads
+  bool overridden = false;     // the variable is set (not empty)
+  std::string value;           // the variable's value, when overridden
+  std::filesystem::path path;  // the executable: the variable's, or where the managed one goes
+  bool present = false;        // `path` is an executable file
+};
+
+// CMake, then Ninja. Fails only when the per-user folder cannot be found.
+Result<std::vector<ToolChoice>> tool_choices();
+
 // Errors carry the platform's install command as `help`.
 Result<Compiler> detect_compiler();
 

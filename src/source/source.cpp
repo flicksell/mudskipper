@@ -71,6 +71,8 @@ std::string_view trim_line(std::string_view text) {
   return text;
 }
 
+} // namespace
+
 std::string git_install_help() {
 #if defined(__APPLE__)
   return "xcode-select --install";
@@ -108,6 +110,8 @@ std::string git_install_help() {
   return "install git with your distribution's package manager";
 #endif
 }
+
+namespace {
 
 std::string clean_stderr_line(std::string_view line) {
   // Progress lines use carriage returns to overwrite themselves; keep only the final segment.

@@ -47,4 +47,8 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
 Result<int> tree_command(const std::filesystem::path& root, bool has_manifest,
                          const std::optional<std::string>& why);
 
+// `mud doctor`: one line per check on stdout. Fails when a check that makes building
+// impossible fails.
+Result<int> doctor_command();
+
 } // namespace mud::cli

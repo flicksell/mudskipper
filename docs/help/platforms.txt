@@ -45,3 +45,4 @@ Everywhere
   CFLAGS, CPATH or PKG_CONFIG_PATH do not reach CMake. Programs started by
   mud run and mud test get your environment unchanged.
   Profiles: dev (default; Debug project) and release (--release).
+  mud doctor checks the compiler, CMake, Ninja, git and the per-user folder.
