@@ -110,6 +110,18 @@ It must be safe to read more than once, because CMake re-reads it for every comp
 
 Not in the toolchain file: the build type, the generator, the Ninja path and `CMAKE_PREFIX_PATH`. Those are passed on the configure command line; `CMAKE_PREFIX_PATH` differs for every dependency.
 
+### A chained toolchain file
+
+A wrapped project may keep its own toolchain file ([manifest.md](manifest.md), `[cmake] toolchain`): vcpkg's, Conan's `conan_toolchain.cmake`, or one of its own. Only the project's toolchain file chains it; a dependency's never does. It is included after the settings above and before the search restrictions, so:
+
+| What | Who wins |
+|---|---|
+| Anything the file sets that `mud` does not (`CMAKE_PREFIX_PATH`, `CMAKE_FIND_ROOT_PATH`, `VCPKG_*`, flags, `CMAKE_MSVC_RUNTIME_LIBRARY`, `CMAKE_OSX_*`) | The file |
+| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A file that sets another stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
+| The search restrictions below | `mud`: they are set after the file. A package the file's package manager provides reaches the project only through `[cmake] from-machine` ([interception.md](interception.md), "Left to the machine"), which lifts them for that lookup |
+
+The path is resolved when the toolchain file is written: `$env{NAME}` at its start is the variable's value then, and a relative path is relative to the project root. A project with a chained toolchain file gets no offline variables in its configure and build: vcpkg's manifest mode installs its packages during the configure. Its dependencies' builds stay offline.
+
 ### Search restrictions
 
 In every toolchain file, on every platform:

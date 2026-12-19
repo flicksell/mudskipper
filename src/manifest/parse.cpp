@@ -1217,6 +1217,11 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
       }
       manifest.conventions = *conventions;
     }
+    for (const char* key : {"from-machine", "pkg-config-from-machine", "toolchain"}) {
+      if (cmake->has(key) && !manifest.root) {
+        ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
+      }
+    }
   }
   if (!ctx.error) check_machine_names(top, manifest);
   return manifest;
