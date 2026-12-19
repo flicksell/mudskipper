@@ -1402,6 +1402,18 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
         }
       }
     }
+    // A package loaded by an earlier lookup is not asked for again (Qt's config files skip a
+    // package already found), so what a file of this package's config folder asked for in any
+    // lookup is loaded by it too.
+    if (!lk.config_dir_abs.empty()) {
+      const fs::path own_dir = resolve_path(lk.config_dir_abs);
+      for (const Request& req : *requests) {
+        if (req.kind == Request::Kind::find_package && !req.from.empty() &&
+            is_within(resolve_path(fs::path(req.from).parent_path()), own_dir)) {
+          loaded.insert(ascii_lower(req.name));
+        }
+      }
+    }
     const auto not_loaded = [&](const std::string& target) -> std::string {
       if (span == spans.end()) {
         return {};

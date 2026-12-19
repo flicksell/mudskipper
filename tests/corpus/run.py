@@ -260,6 +260,12 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
     consumers = data.get("consumers", {})
     if not isinstance(consumers, dict):
         raise RunnerError(f"{consumers_path} must define a [consumers.*] table")
+    for name, entry in consumers.items():
+        own = entry.get("timeout") if isinstance(entry, dict) else None
+        if own is not None and (not isinstance(own, int) or isinstance(own, bool) or own < 1):
+            raise RunnerError(
+                f"{consumers_path}: consumers.{name}.timeout must be a positive number of seconds"
+            )
     return consumers
 
 
@@ -333,6 +339,33 @@ def resolve_consumer_source(
     ):
         return ("src/main.cpp", render_consumer_from_entry(entry))
     return None
+
+
+def save_failure(
+    logs_dir: Path, name: str, stage: str, stdout: str, stderr: str, project: Path
+) -> None:
+    """Keeps what explains a failed stage: its whole output, and the lookups the project's
+    configure made (`requests.json` of the dependency hook), as `<name>.<stage>.txt` and
+    `<name>.<profile>.requests.json`."""
+    try:
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / f"{name}.{stage}.txt").write_text(
+            strip_ansi(stdout) + "\n" + strip_ansi(stderr), encoding="utf-8"
+        )
+        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.json")):
+            profile = requests.parent.parent.name
+            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.json")
+    except OSError as exc:
+        sys.stderr.write(f"warning: cannot keep the output of {name}: {exc}\n")
+
+
+def library_timeout(default: int, entry: dict[str, Any] | None) -> int:
+    """The per-command timeout for a library: its consumers.toml `timeout` when larger than
+    the default (a build that needs longer on a small machine), 0 (none) when the default is 0."""
+    if default == 0:
+        return 0
+    own = entry.get("timeout", 0) if isinstance(entry, dict) else 0
+    return max(default, own)
 
 
 def safe_package_name(lib_name: str) -> str:
@@ -793,13 +826,11 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
         result = rec["result"]
         if result == "skipped":
             reason = rec.get("reason", "")
-            result_label = (
-                "skipped (no CMake)"
-                if reason == "no_cmake"
-                else "skipped (no consumer)"
-                if reason == "no_consumer"
-                else f"skipped ({reason})"
-            )
+            result_label = {
+                "no_cmake": "skipped (no CMake)",
+                "no_index_entry": "skipped (no index entry)",
+                "no_consumer": "skipped (no consumer)",
+            }.get(reason, f"skipped ({reason})")
         else:
             result_label = result
         stage = rec["failed_stage"] or "-"
@@ -1009,7 +1040,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--timeout",
         type=int,
         default=1800,
-        help="Per-command timeout in seconds (0 disables; default: 1800).",
+        help="Per-command timeout in seconds (0 disables; default: 1800). A library's "
+        "`timeout` in consumers.toml raises it for that library.",
     )
     parser.add_argument(
         "--corpus",
@@ -1208,10 +1240,12 @@ def main(argv: list[str] | None = None) -> int:
                 "commands": [],
             }
 
-            if cmake_status == "no":
-                base_record["reason"] = "no_cmake"
+            # A library with no CMake build needs an index entry that says how to build it
+            # (`sources` or `commands`); --bare strips that, so it cannot run there.
+            if cmake_status == "no" and (args.bare or name not in index_packages):
+                base_record["reason"] = "no_cmake" if args.bare else "no_index_entry"
                 if args.dry_run:
-                    sys.stderr.write(f"[dry-run] #{rank:02d} {name}: skipped (no CMake build)\n")
+                    sys.stderr.write(f"[dry-run] #{rank:02d} {name}: skipped ({base_record['reason']})\n")
                 records.append(base_record)
                 continue
 
@@ -1224,6 +1258,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             source_relpath, source_content = consumer
+            timeout = library_timeout(args.timeout, consumers_data.get(name))
             proj_dir = projects_dir / name
             create_scratch_project(proj_dir, source_relpath, source_content)
 
@@ -1274,9 +1309,7 @@ def main(argv: list[str] | None = None) -> int:
                 stage_elapsed = 0.0
                 attempt = 0
                 while True:
-                    rc, out, err, elapsed, timed_out = run_step(
-                        cmd, proj_dir, mud_env, args.timeout
-                    )
+                    rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, mud_env, timeout)
                     stage_elapsed += elapsed
                     if (
                         rc != 0
@@ -1304,6 +1337,8 @@ def main(argv: list[str] | None = None) -> int:
                     failed_stage = stage_name
                     exit_code = rc
                     error_line, error_lines = extract_error_lines(err, out)
+                    if args.out is not None:
+                        save_failure(args.out / "logs", name, stage_name, out, err, proj_dir)
                     break
                 if stage_name == "init" and source_relpath == "src/main.c":
                     starter_cpp = proj_dir / "src" / "main.cpp"

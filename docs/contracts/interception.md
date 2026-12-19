@@ -231,7 +231,7 @@ Three checks on every dependency build. A leak fails the build of `D`; the messa
    | under a platform root | recorded in the metadata as a system path |
    | anything else | **leak** |
 2. **Header check**, after the build. Every header in Ninja's dependency log (`ninja -t deps`) — with relative paths resolved against `D`'s build folder — must be under an allowed or platform root. This sees what the compiler found by itself, which is in no cache entry.
-3. **Installed-files check**, after the install. In every `.cmake`, `.pc` and `.cps` file under the prefix, every absolute path that exists on the machine must be under an allowed or platform root. This catches a leaked path that the library exports to its users. *To be proven in milestone 1: the spike searched every text file, which also matches documentation.*
+3. **Installed-files check**, after the install. In every `.cmake`, `.pc` and `.cps` file under the prefix, every absolute path that exists on the machine must be under an allowed or platform root. This catches a leaked path that the library exports to its users. The places a `.cmake` file searches (the arguments of `find_*` calls, and `set()` values used only there) are not read, and neither is a file installed as an unchanged copy of a file of the same name in the library's source folder: sources never change once unpacked, so such a file holds what the library's authors wrote, the same on every machine (Qt installs its build helpers this way, with `/usr/local/` as a default install prefix, `/tmp` as a scratch folder and `/usr/libexec/PlistBuddy` as a tool). *To be proven in milestone 1: the spike searched every text file, which also matches documentation.*
 
 In the spike's sweeps there was nothing to catch; in its deliberate experiments with the restrictions off, the cache check caught every pickup from Homebrew.
 
@@ -239,6 +239,7 @@ In the spike's sweeps there was nothing to catch; in its deliberate experiments 
 
 - Pickup from the platform is recorded, not refused. On macOS that is the SDK, whose version is part of the profile, so two machines with the same profile agree. **On Linux it is `/usr`, where every installed development package lives, so a bare `find_library` or `check_include_file` can find a library on one machine and not on another, and the build still passes.** The recorded system paths are the evidence: the Linux corpus run compares a minimal machine with one that has the libraries installed, and decides whether a list of permitted base libraries has to replace "all of `/usr`".
 - Cache entries of type `INTERNAL`, `STRING` or untyped are not looked at.
+- A path its authors wrote into a file the library installs unchanged is not refused, even one its users then read (a hand-written config file that names `/usr/local/lib/libfoo.a`).
 - Tools are recorded, not pinned, apart from Python.
 
 ## Target discovery

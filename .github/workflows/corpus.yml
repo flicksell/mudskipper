@@ -1,4 +1,4 @@
-name: Linux Library Corpus
+name: Library Corpus
 
 on:
   workflow_dispatch:
@@ -62,28 +62,41 @@ jobs:
           PY
 
   corpus:
-    name: Ubuntu 24.04 (${{ matrix.target.profile }}, ${{ matrix.shard }}/${{ needs.plan.outputs.shard_count }})
+    name: ${{ matrix.target.label }} (${{ matrix.target.profile }}, ${{ matrix.shard }}/${{ needs.plan.outputs.shard_count }})
     needs: plan
     runs-on: ${{ matrix.target.os }}
-    container:
-      image: ubuntu:24.04
-    timeout-minutes: 120
+    # Linux runs in a bare Ubuntu image; macOS on the runner itself, with Homebrew's libraries
+    # installed, which the build must not pick up.
+    container: ${{ matrix.target.container }}
+    # Qt and gRPC alone take up to an hour on a 4-core runner (consumers.toml `timeout`).
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         target:
           - profile: minimal
+            label: Ubuntu 24.04
             os: ubuntu-24.04
+            container: ubuntu:24.04
           - profile: loaded
+            label: Ubuntu 24.04
             os: ubuntu-24.04
+            container: ubuntu:24.04
           - profile: minimal-arm
+            label: Ubuntu 24.04
             os: ubuntu-24.04-arm
+            container: ubuntu:24.04
+          - profile: macos
+            label: macOS 15 arm64
+            os: macos-15
+            container: ""
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
       DEBIAN_FRONTEND: noninteractive
 
     steps:
       - name: Install toolchain and platform development packages
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -170,6 +183,15 @@ jobs:
             libzstd-dev \
             nlohmann-json3-dev \
             zlib1g-dev
+
+      - name: Install the build tools (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || brew install ninja
+          command -v cmake >/dev/null || brew install cmake
+          python3 -c 'import tomllib'
 
       - uses: actions/checkout@v4
 
@@ -261,8 +283,10 @@ jobs:
           if-no-files-found: error
 
   compare:
-    name: Compare minimal vs loaded
+    name: Merge, and compare minimal vs loaded (Linux)
     needs: [plan, corpus]
+    # A shard that timed out leaves the others' results to merge.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -287,11 +311,17 @@ jobs:
           pattern: corpus-minimal-arm-shard-*
           path: artifacts/minimal-arm-shards
 
+      - name: Download macOS shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: corpus-macos-shard-*
+          path: artifacts/macos-shards
+
       - name: Merge shard results
         shell: bash
         run: |
           set -euo pipefail
-          for profile in minimal loaded minimal-arm; do
+          for profile in minimal loaded minimal-arm macos; do
             echo "## Corpus results (${profile})" | tee -a "${GITHUB_STEP_SUMMARY}"
             echo "" | tee -a "${GITHUB_STEP_SUMMARY}"
             python3 tests/corpus/run.py \
@@ -320,6 +350,13 @@ jobs:
         with:
           name: corpus-minimal-arm
           path: merged/minimal-arm
+          if-no-files-found: error
+
+      - name: Upload merged macOS results
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-macos
+          path: merged/macos
           if-no-files-found: error
 
       - name: Compare minimal and loaded results

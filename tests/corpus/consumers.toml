@@ -1,6 +1,7 @@
 # Minimal consumer snippets for corpus ranks 1 to 50.
 # Each entry provides the headers and minimal main() body used by
 # tests/corpus/run.py to check that a library compiles, links, and exits 0.
+# `timeout`, in seconds, raises the runner's per-command --timeout for a slow library.
 
 [consumers.openssl]
 target = "OpenSSL::SSL"
@@ -245,11 +246,15 @@ includes = ["<GLFW/glfw3.h>"]
 use = "return glfwGetVersionString() != nullptr ? 0 : 1;"
 
 [consumers.qt]
+# Seconds per command: qtbase alone builds for about 25 minutes on a 4-core runner.
+timeout = 3600
 target = "Qt6::Core"
 includes = ["<QtGlobal>"]
 use = "return qVersion() != nullptr ? 0 : 1;"
 
 [consumers.grpc]
+# Seconds per command: gRPC builds abseil, protobuf, re2, c-ares and its own BoringSSL first.
+timeout = 5400
 target = "gRPC::grpc++"
 includes = ["<grpcpp/grpcpp.h>"]
 use = """

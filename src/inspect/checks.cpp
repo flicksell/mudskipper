@@ -999,6 +999,51 @@ void check_pc_names(std::string_view content, const fs::path& file,
   }
 }
 
+// The files of a package's sources that an installed `.cmake`, `.pc` or `.cps` file can be a copy
+// of, by name; read the first time one is asked for. Sources never change once unpacked
+// (store.md), so a copy holds only what the package's authors wrote, the same on every machine.
+class SourceCopies {
+public:
+  explicit SourceCopies(fs::path sources) : sources_(std::move(sources)) {}
+
+  // Whether `content`, the text of the installed `file`, is that of a source file of its name.
+  bool copied(const fs::path& file, std::string_view content) {
+    if (sources_.empty()) {
+      return false;
+    }
+    if (!indexed_) {
+      indexed_ = true;
+      std::error_code error;
+      fs::recursive_directory_iterator it(sources_, fs::directory_options::skip_permission_denied,
+                                          error);
+      for (const fs::recursive_directory_iterator end; !error && it != end; it.increment(error)) {
+        std::error_code ignored;
+        if (it->is_directory(ignored) && it->path().filename() == ".git") {
+          it.disable_recursion_pending();
+        } else if (it->is_regular_file(ignored) && !ignored) {
+          by_name_.emplace(it->path().filename().string(), it->path());
+        }
+      }
+    }
+    const auto [first, last] = by_name_.equal_range(file.filename().string());
+    for (auto at = first; at != last; ++at) {
+      std::error_code error;
+      if (fs::file_size(at->second, error) == content.size() && !error) {
+        auto source = read_file(at->second);
+        if (source && *source == content) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+private:
+  fs::path sources_;
+  bool indexed_ = false;
+  std::unordered_multimap<std::string, fs::path> by_name_;
+};
+
 } // namespace
 
 std::vector<fs::path> interpreter_dirs(const fs::path& python) {
@@ -1269,7 +1314,8 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
 
 Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& prefix,
                                                 const Roots& roots,
-                                                const std::vector<fs::path>& built_against) {
+                                                const std::vector<fs::path>& built_against,
+                                                const std::filesystem::path& sources) {
   auto root = require_existing_dir(prefix);
   if (!root) {
     return std::unexpected(root.error());
@@ -1302,6 +1348,7 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
   std::vector<Leak> leaks;
   std::vector<fs::path> prefixes = {*root};
   prefixes.insert(prefixes.end(), built_against.begin(), built_against.end());
+  SourceCopies copies(sources);
 
   for (const fs::path& file : files) {
     auto content = read_file(file);
@@ -1325,6 +1372,7 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
     }
 
     const std::string where = generic_relative(file, *root);
+    std::vector<Leak> found;
     std::unordered_set<std::string> seen_in_file;
     for (const fs::path& candidate : candidates) {
       if (!exists_non_root_absolute(candidate)) {
@@ -1338,12 +1386,16 @@ Result<std::vector<Leak>> check_installed_files(const std::filesystem::path& pre
           ((kind == RootKind::platform || machine_library) && !judge.allowed(candidate))) {
         const std::string norm_key = normalize_path(candidate).generic_string();
         if (seen_in_file.insert(norm_key).second) {
-          leaks.push_back(Leak{where, candidate});
+          found.push_back(Leak{where, candidate});
         }
       }
     }
     if (ext == ".pc" && judge.restricted()) {
-      check_pc_names(*content, file, prefixes, judge, roots, leaks);
+      check_pc_names(*content, file, prefixes, judge, roots, found);
+    }
+    // A copy of a source file names what its authors wrote, not what the build found here.
+    if (!found.empty() && !copies.copied(file, *content)) {
+      leaks.insert(leaks.end(), found.begin(), found.end());
     }
   }
 
