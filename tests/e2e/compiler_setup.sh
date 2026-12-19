@@ -33,6 +33,13 @@ visual_studio() {
     -property installationPath | tr -d '\r')"
 }
 
+# LLVM in C:/Program Files/LLVM, upgraded to the newest release: the STL of a newer Visual Studio
+# refuses an older Clang (Visual Studio 2026's wants Clang 22: error STL1000).
+newest_llvm() {
+  choco upgrade llvm --no-progress -y > /dev/null
+  "C:/Program Files/LLVM/bin/clang.exe" --version | head -1
+}
+
 default_cl() {
   local vs version
   vs=$(visual_studio)
@@ -60,6 +67,8 @@ case "$kind" in
       version=$(sed -n 's/^CURRENT_LLVM_STABLE=\([0-9]*\).*/\1/p' /tmp/llvm.sh)
     fi
     sudo /tmp/llvm.sh "$version"
+    # clang-scan-deps, which CMake needs for a library that builds C++20 modules (fmt).
+    apt_install "clang-tools-$version"
     if [[ ${2:-} == libc++ ]]; then
       apt_install "libc++-$version-dev" "libc++abi-$version-dev"
       compilers "clang-$version" "$(libcxx_wrapper "clang++-$version" "$RUNNER_TEMP/libcxx/bin")"
@@ -124,9 +133,14 @@ case "$kind" in
     ;;
   # Windows runners (Git Bash).
   msvc)
-    # CC and CXX stay unset: mud finds Visual Studio itself.
-    clang_cl="C:/Program Files/LLVM/bin/clang-cl.exe"
-    if [[ -f $clang_cl ]]; then other "$clang_cl" "$clang_cl"; fi
+    # CC and CXX stay unset: mud finds Visual Studio itself. The second compiler is Visual
+    # Studio's own clang-cl, or else LLVM's.
+    clang_cl="$(visual_studio)/VC/Tools/Llvm/x64/bin/clang-cl.exe"
+    if [[ ! -f $clang_cl ]]; then
+      newest_llvm
+      clang_cl="C:/Program Files/LLVM/bin/clang-cl.exe"
+    fi
+    other "$clang_cl" "$clang_cl"
     ;;
   msvc-older-toolset)
     vs=$(visual_studio)
@@ -139,8 +153,8 @@ case "$kind" in
     other "$(default_cl)" "$(default_cl)"
     ;;
   clang-cl)
+    newest_llvm
     clang_cl="C:/Program Files/LLVM/bin/clang-cl.exe"
-    [[ -f $clang_cl ]] || skip "no LLVM in C:/Program Files/LLVM on this runner"
     compilers "$clang_cl" "$clang_cl"
     other "$(default_cl)" "$(default_cl)"
     ;;
@@ -151,8 +165,8 @@ case "$kind" in
     other "$(default_cl)" "$(default_cl)"
     ;;
   clang-gnu)
+    newest_llvm
     bin="C:/Program Files/LLVM/bin"
-    [[ -f $bin/clang++.exe ]] || skip "no LLVM in C:/Program Files/LLVM on this runner"
     compilers "$bin/clang.exe" "$bin/clang++.exe"
     other "$(default_cl)" "$(default_cl)"
     ;;
@@ -163,9 +177,7 @@ case "$kind" in
     [[ -f $folder/bin/g++.exe ]] || skip "no MinGW-w64 in $folder on this runner"
     compilers "$folder/bin/gcc.exe" "$folder/bin/g++.exe"
     cygpath -w "$folder/bin" >> "$GITHUB_PATH"
-    if [[ -f "C:/Program Files/LLVM/bin/clang++.exe" ]]; then
-      other "C:/Program Files/LLVM/bin/clang.exe" "C:/Program Files/LLVM/bin/clang++.exe"
-    fi
+    other "$(default_cl)" "$(default_cl)"
     ;;
   *)
     echo "unknown compiler kind: $kind" >&2
