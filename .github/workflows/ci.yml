@@ -18,14 +18,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS arm64 (Apple Clang)
+          # The slower machines split the end-to-end tests across jobs (`shard`); the first of
+          # them also runs the unit tests.
+          - name: macOS arm64 (Apple Clang) 1/2
             os: macos-15
             cc: clang
             cxx: clang++
-          - name: macOS Intel (Apple Clang)
+            shard: 1/2
+          - name: macOS arm64 (Apple Clang) 2/2
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            shard: 2/2
+          - name: macOS Intel (Apple Clang) 1/3
             os: macos-15-intel
             cc: clang
             cxx: clang++
+            shard: 1/3
+          - name: macOS Intel (Apple Clang) 2/3
+            os: macos-15-intel
+            cc: clang
+            cxx: clang++
+            shard: 2/3
+          - name: macOS Intel (Apple Clang) 3/3
+            os: macos-15-intel
+            cc: clang
+            cxx: clang++
+            shard: 3/3
           - name: Ubuntu (GCC)
             os: ubuntu-24.04
             cc: gcc
@@ -38,12 +57,34 @@ jobs:
             os: ubuntu-24.04-arm
             cc: gcc
             cxx: g++
-          - name: Windows (MSVC)
+          - name: Windows (MSVC) 1/4
             os: windows-latest
             cc: cl
             cxx: cl
             python: python
             mud: build/mud.exe
+            shard: 1/4
+          - name: Windows (MSVC) 2/4
+            os: windows-latest
+            cc: cl
+            cxx: cl
+            python: python
+            mud: build/mud.exe
+            shard: 2/4
+          - name: Windows (MSVC) 3/4
+            os: windows-latest
+            cc: cl
+            cxx: cl
+            python: python
+            mud: build/mud.exe
+            shard: 3/4
+          - name: Windows (MSVC) 4/4
+            os: windows-latest
+            cc: cl
+            cxx: cl
+            python: python
+            mud: build/mud.exe
+            shard: 4/4
 
     env:
       CC: ${{ matrix.cc }}
@@ -92,7 +133,7 @@ jobs:
         run: cmake --build build -- -k 0
 
       - name: Unit tests
-        if: (success() || failure()) && steps.build.outcome == 'success'
+        if: (success() || failure()) && steps.build.outcome == 'success' && (!matrix.shard || startsWith(matrix.shard, '1/'))
         shell: bash
         working-directory: build
         run: |
@@ -106,11 +147,11 @@ jobs:
 
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
-        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0
+        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
-        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success'
+        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && startsWith(matrix.shard, '1/')
         env:
           MUD_TEST_NETWORK: "1"
         run: python tests/e2e/run.py --mud build/mud.exe --file test_network.py

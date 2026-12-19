@@ -93,6 +93,10 @@ def run_parallel(binary, pieces, jobs, options):
         return (-(HERE / f"{module}.py").stat().st_size * len(ids) / tests_in[module], label)
 
     ordered = sorted(pieces, key=cost)
+    if options.shard:
+        # Every Nth piece of the cost order, so that the shards are about as heavy as each other.
+        index, count = options.shard
+        ordered = ordered[index - 1 :: count]
     total_pieces = len(ordered)
     total_tests = sum(len(ids) for _, _, ids in ordered)
     total_files = len(tests_in)
@@ -182,7 +186,24 @@ def main():
         metavar="N",
         help="print the N slowest tests of each file",
     )
+    parser.add_argument(
+        "--shard",
+        default=None,
+        metavar="I/N",
+        help="run only the I-th of N equal parts of the tests (1-based), for splitting a run "
+        "across machines",
+    )
     options = parser.parse_args()
+
+    if options.shard:
+        try:
+            index, count = (int(part) for part in options.shard.split("/"))
+        except ValueError:
+            index = count = 0
+        if not 1 <= index <= count:
+            print("error: --shard takes I/N with 1 <= I <= N", file=sys.stderr)
+            return 2
+        options.shard = (index, count)
 
     if options.jobs < 0:
         print("error: --jobs must be 0 or greater", file=sys.stderr)
@@ -207,7 +228,7 @@ def main():
         # `mud add`, `remove` and `update` are not in the commands yet; these tests cannot pass.
         suite = without_gated_tests(suite)
 
-    if jobs > 1:
+    if jobs > 1 or options.shard:
         pieces = collect_pieces(suite)
         if len(pieces) > 1 and all((HERE / f"{module}.py").is_file() for module, _, _ in pieces):
             return run_parallel(binary, pieces, jobs, options)
