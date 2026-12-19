@@ -247,27 +247,42 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   };
 
   // No required failures -> nothing diagnosed.
-  CHECK_FALSE(diagnose_configure_failure("app", {}, map).has_value());
-  CHECK_FALSE(diagnose_configure_failure("app", {make_find("fmt", false)}, map).has_value());
-  CHECK_FALSE(
-      diagnose_configure_failure("app", {make_find("Perl", true, mud::Request::Answer::tool)}, map)
-          .has_value());
+  CHECK_FALSE(diagnose_configure_failure("app", {}, map, mud::Os::linux_os).has_value());
+  CHECK_FALSE(diagnose_configure_failure("app", {make_find("fmt", false)}, map, mud::Os::linux_os).has_value());
+  CHECK_FALSE(diagnose_configure_failure(
+                  "app", {make_find("Perl", true, mud::Request::Answer::tool, true)}, map,
+                  mud::Os::linux_os)
+                  .has_value());
+
+  // A build tool that is not installed (doxygen: FLEX, BISON).
+  const auto flex_err = diagnose_configure_failure(
+      "app", {make_find("FLEX", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
+      "ID=ubuntu\n");
+  REQUIRE(flex_err);
+  CHECK(flex_err->exit_code == mud::exit_failure);
+  CHECK(flex_err->message == "`app` needs `flex`, which is not installed");
+  CHECK(flex_err->help == "sudo apt install flex");
+  const auto pkg_config_err = diagnose_configure_failure(
+      "app", {make_find("PkgConfig", true, mud::Request::Answer::tool)}, map, mud::Os::macos);
+  REQUIRE(pkg_config_err);
+  CHECK(pkg_config_err->message == "`app` needs `pkg-config`, which is not installed");
+  CHECK(pkg_config_err->help.find("xcode-select --install") != std::string::npos);
 
   // find_package mapped to the index (same name and aliased CMake name).
-  const auto fmt_err = diagnose_configure_failure("app", {make_find("fmt", true)}, map);
+  const auto fmt_err = diagnose_configure_failure("app", {make_find("fmt", true)}, map, mud::Os::linux_os);
   REQUIRE(fmt_err);
   CHECK(fmt_err->exit_code == mud::exit_failure);
   CHECK(fmt_err->message == "`app` requires the CMake package `fmt`, which is in the index");
   CHECK(fmt_err->help == "add it with: mud add fmt");
 
-  const auto png_err = diagnose_configure_failure("app", {make_find("PNG", true)}, map);
+  const auto png_err = diagnose_configure_failure("app", {make_find("PNG", true)}, map, mud::Os::linux_os);
   REQUIRE(png_err);
   CHECK(png_err->message ==
         "`app` requires the CMake package `PNG`, which is in the index as `libpng`");
   CHECK(png_err->help == "add it with: mud add libpng");
 
   // find_package mapped to nothing.
-  const auto unknown_err = diagnose_configure_failure("app", {make_find("MyLib", true)}, map);
+  const auto unknown_err = diagnose_configure_failure("app", {make_find("MyLib", true)}, map, mud::Os::linux_os);
   REQUIRE(unknown_err);
   CHECK(unknown_err->exit_code == mud::exit_failure);
   CHECK(unknown_err->message ==
@@ -276,7 +291,7 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
 
   // FetchContent mapped by URL to the index.
   const auto fc_idx = diagnose_configure_failure(
-      "app", {make_fetch("fmt_dep", "https://github.com/fmtlib/fmt.git")}, map);
+      "app", {make_fetch("fmt_dep", "https://github.com/fmtlib/fmt.git")}, map, mud::Os::linux_os);
   REQUIRE(fc_idx);
   CHECK(fc_idx->message == "`app` fetches `fmt_dep` from https://github.com/fmtlib/fmt.git, "
                            "which is in the index as `fmt`");
@@ -284,7 +299,7 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
 
   // FetchContent whose URL maps to nothing never falls back to name.
   const auto fc_fork = diagnose_configure_failure(
-      "app", {make_fetch("fmt", "https://example.invalid/fork/fmt.git")}, map);
+      "app", {make_fetch("fmt", "https://example.invalid/fork/fmt.git")}, map, mud::Os::linux_os);
   REQUIRE(fc_fork);
   CHECK(fc_fork->message == "`app` fetches `fmt` from https://example.invalid/fork/fmt.git, "
                             "which is neither a dependency nor in the index");
@@ -292,7 +307,7 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
 
   // FetchContent with an archive URL suggests --url.
   const auto fc_arch = diagnose_configure_failure(
-      "app", {make_fetch("Custom", "https://example.invalid/custom-1.0.tar.gz")}, map);
+      "app", {make_fetch("Custom", "https://example.invalid/custom-1.0.tar.gz")}, map, mud::Os::linux_os);
   REQUIRE(fc_arch);
   CHECK(fc_arch->help ==
         "add it with: mud add custom --url https://example.invalid/custom-1.0.tar.gz");
@@ -301,14 +316,14 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   mud::Request rejected = make_find("PNG", true, mud::Request::Answer::store_rejected);
   rejected.version = "1.7";
   rejected.components = {"apng"};
-  const auto rej_err = diagnose_configure_failure("app", {rejected}, map);
+  const auto rej_err = diagnose_configure_failure("app", {rejected}, map, mud::Os::linux_os);
   REQUIRE(rej_err);
   CHECK(rej_err->message == "`app` requires `PNG` version 1.7 with components apng, which the "
                             "built `libpng` does not satisfy");
 
   // Missing required system package uses distro install help.
   const auto sys_err = diagnose_configure_failure(
-      "app", {make_find("X11", true, mud::Request::Answer::system)}, map, "ID=ubuntu\n");
+      "app", {make_find("X11", true, mud::Request::Answer::system)}, map, mud::Os::linux_os, "ID=ubuntu\n");
   REQUIRE(sys_err);
   CHECK(sys_err->message == "`app` requires `X11`, a system package that is not installed");
   CHECK(sys_err->help == "sudo apt install libx11-dev");

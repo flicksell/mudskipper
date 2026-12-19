@@ -184,8 +184,8 @@ TEST_CASE("the allowlists") {
                                  "UUID", "Curses", "Cups", "GLUT", "OpenCL"});
   CHECK(mud::system_allowlist(Os::linux_os).size() == 17);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
-  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl"});
-  CHECK(mud::tool_allowlist(true) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "Python3",
+  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON"});
+  CHECK(mud::tool_allowlist(true) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "Python3",
                                                               "Python", "PythonInterp"});
 }
 

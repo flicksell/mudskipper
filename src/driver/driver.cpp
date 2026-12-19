@@ -433,7 +433,14 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
   if (!names) {
     return std::nullopt;
   }
-  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names,
+#if defined(__APPLE__)
+  constexpr Os os = Os::macos;
+#elif defined(_WIN32)
+  constexpr Os os = Os::windows;
+#else
+  constexpr Os os = Os::linux_os;
+#endif
+  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names, os,
                                              os_release());
 }
 

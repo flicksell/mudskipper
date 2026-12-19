@@ -407,7 +407,9 @@ std::vector<std::string> system_allowlist(Os os) {
 }
 
 std::vector<std::string> tool_allowlist(bool python_chosen) {
-  std::vector<std::string> names = {"PkgConfig", "Git", "Perl"};
+  // FLEX and BISON are found under /usr/bin: the Xcode command line tools have both, and a Linux
+  // distribution's packages install them there.
+  std::vector<std::string> names = {"PkgConfig", "Git", "Perl", "FLEX", "BISON"};
   if (python_chosen) {
     names.insert(names.end(), {"Python3", "Python", "PythonInterp"});
   }

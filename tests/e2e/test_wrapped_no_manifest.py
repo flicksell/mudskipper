@@ -379,3 +379,33 @@ class WrappedNoManifest(MudTestCase):
                     },
                 )
                 self.assertOk(self.mud("build", cwd=proj))
+
+    def test_flex_and_bison_are_build_tools(self):
+        # doxygen: find_package(FLEX) and find_package(BISON) find the system's programs.
+        if not all(shutil.which(tool, path="/usr/bin") for tool in ("flex", "bison")):
+            self.skipTest("no flex and bison under /usr/bin")
+        proj = self.make_project(
+            "flex-bison",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    "project(repro LANGUAGES C)\n"
+                    "find_package(FLEX REQUIRED)\n"
+                    "find_package(BISON REQUIRED)\n"
+                    "FLEX_TARGET(lexer lexer.l ${CMAKE_CURRENT_BINARY_DIR}/lexer.c)\n"
+                    "BISON_TARGET(parser parser.y ${CMAKE_CURRENT_BINARY_DIR}/parser.c)\n"
+                    "add_executable(app main.c ${FLEX_lexer_OUTPUTS} ${BISON_parser_OUTPUTS})\n"
+                ),
+                "lexer.l": "%option noyywrap\n%option noinput\n%option nounput\n%%\n.|\\n ;\n%%\n",
+                "parser.y": "%{\nint yylex(void);\nvoid yyerror(const char *s);\n%}\n%%\nstart: ;\n%%\n",
+                "main.c": (
+                    "#include <stdio.h>\n"
+                    "int yyparse(void);\n"
+                    "void yyerror(const char *s) { (void)s; }\n"
+                    'int main(void) { puts(yyparse() == 0 ? "parsed" : "failed"); return 0; }\n'
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj, stdin="")
+        self.assertOk(res)
+        self.assertEqual(res.out, "parsed\n", msg=repr(res))

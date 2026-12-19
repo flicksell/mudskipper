@@ -207,6 +207,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |
 | A required allowlisted system package is missing | `a system package that is not installed` | The distribution's install command, or switch the feature off | 1 |
+| A wrapped project's required lookup of an allowlisted tool finds nothing | `needs <program>, which is not installed` (`flex` for `FLEX`, `pkg-config` for `PkgConfig`) | The platform's install command | 1 |
 | It installs no CMake package (and no `.pc` file, headers alone, or headers plus one static library to generate one from) | `installs no CMake package`, or `defines no target` | What headers and static libraries it installed, and what `mud` generates a package from | 1 |
 | Every installed CMake package failed to load or is broken | `installs no usable CMake package` | Set the library's option that leaves the broken part out | 1 |
 | A chosen or default target belongs to a broken package | `cannot link <target>: its CMake package <find> is broken` | Choose another target, install the missing platform package, set an option, or add the missing dependency | 1 |
