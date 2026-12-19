@@ -2,9 +2,31 @@
 
 This page walks through building `mud` from source, creating an application and a library, adding a dependency, and setting up your editor.
 
+## Install a release
+
+No release has been published yet: until one is, build `mud` from source (next section). Once a release exists, these scripts install the latest one:
+
+```sh
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
+```
+
+```powershell
+# Windows (x86-64)
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+They download the archive for your system, check its SHA-256 checksum, and put `mud` in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), with no root or administrator rights. When that folder is not on your `PATH`, they print the line that adds it. Set `MUD_INSTALL_DIR` to install somewhere else, or `MUD_DOWNLOAD_URL` to `https://github.com/flicksell/mudskipper/releases/download/<tag>` for one release.
+
+- **Linux:** one static binary for x86-64 and one for arm64, which run on any distribution. On a musl distribution such as Alpine, point `MUD_CMAKE` and `MUD_NINJA` at the distribution's CMake and Ninja: the ones `mud` downloads need glibc.
+- **macOS:** one binary for Apple Silicon and Intel, macOS 11 or later. It is not signed with a Developer ID yet. The script downloads with `curl`, so macOS does not block it; if you download the archive with a browser instead, run `xattr -d com.apple.quarantine mud` once before the first run.
+- **Windows:** x86-64 only, no Visual C++ Redistributable needed. The binary is not code-signed yet, so SmartScreen may warn about a copy downloaded with a browser.
+
+How releases are built and tested: [`notes/release.md`](notes/release.md).
+
 ## Install `mud` from source
 
-There are no prebuilt release binaries yet. To build `mud`, install a C++23 compiler (Apple Clang 16+, GCC 13+, Clang 19+ on Linux, or MSVC 19.38+), CMake 3.28 or newer, and Ninja.
+To build `mud`, install a C++23 compiler (Apple Clang 16+, GCC 13+, Clang 19+ on Linux, or MSVC 19.38+), CMake 3.28 or newer, and Ninja.
 
 macOS:
 

@@ -64,19 +64,7 @@ The second run skips dependency resolution and CMake configure, and any other pr
 
 ## Install
 
-No release has been published yet, so there is nothing to install: build `mud` from source (next section). Once a release exists, these install the latest one into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), verifying its checksum, with no root or administrator:
-
-```sh
-# Linux and macOS
-curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
-```
-
-```powershell
-# Windows
-irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
-```
-
-How releases are built and tested: [`docs/notes/release.md`](docs/notes/release.md).
+No release has been published yet, so there is nothing to install: build `mud` from source (next section). Once a release exists, `curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh` (Linux, macOS) or `irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex` (Windows) installs it into `~/.local/bin`; see [Getting started](docs/getting-started.md#install-a-release).
 
 ## Building from source
 
