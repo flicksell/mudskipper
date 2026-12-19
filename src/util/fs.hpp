@@ -48,6 +48,10 @@ Result<void> make_read_only(const std::filesystem::path& root);
 // Whether the owner may not write to `path`. False when it cannot be read.
 bool is_read_only(const std::filesystem::path& path);
 
+// Whether a missing write permission stops this process: false for root on POSIX, which may write
+// anywhere.
+bool read_only_binds();
+
 // Copies the folder `from` to `to`, which must not exist, with every copy writable by the owner
 // whatever `from` allows. Symbolic links are copied as links. Files are cloned where the file
 // system can share their blocks (clonefile on macOS, FICLONE on Linux), else copied.

@@ -519,8 +519,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
   const std::string& backend = settings.build;
-  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere.
-  build.private_source = backend != "sources" && fs::exists(writes_marker(build), error);
+  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
+  // stopped by a read-only source, so it never builds in the shared one.
+  build.private_source =
+      backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
   bool denied = false; // a step failed writing into the source, and the build was copied
   std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {

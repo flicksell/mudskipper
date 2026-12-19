@@ -166,6 +166,10 @@ def git_repo(test, folder, files):
     return repo.as_uri(), test._git(repo, "rev-parse", "HEAD")
 
 
+# Root may write into a read-only folder, so as root every build starts in a copy, unannounced.
+AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+
+
 class SharedSourcesTest(MudTestCase):
     """store.md, "Sources": a source folder is shared by every build of it and no build changes
     it; a build that writes into its source works in a copy."""
@@ -191,11 +195,12 @@ class SharedSourcesTest(MudTestCase):
             self.assertOk(results[name])
         self.assertEqual(results["pa"].out, "1\n", msg=repr(results["pa"]))
         self.assertEqual(results["pb"].out, "0\n", msg=repr(results["pb"]))
-        self.assertIn("Copying", results["pa"].err, msg=repr(results["pa"]))
+        if not AS_ROOT:
+            self.assertIn("Copying", results["pa"].err, msg=repr(results["pa"]))
         [source] = list((self.home / "src").glob("srcmut-*[0-9a-f]"))
         self.assertFalse((source / "include" / "srcmut_config.h").exists())
-        self.assertFalse(os.access(source / "include", os.W_OK))
-        self.assertFalse(os.access(source / "srcmut.c", os.W_OK))
+        for path in (source / "include", source / "srcmut.c"):
+            self.assertFalse(os.stat(path).st_mode & 0o222, msg=str(path))
         self.assertEqual(list((self.home / "build").glob("srcmut-*")), [])
 
     @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
@@ -223,7 +228,7 @@ class SharedSourcesTest(MudTestCase):
         self.assertOk(res)
         [source] = list((self.home / "src").glob("be-commands-*[0-9a-f]"))
         self.assertFalse((source / "config.mk").exists())
-        self.assertTrue(Path(str(source) + ".writes").exists())
+        self.assertEqual(Path(str(source) + ".writes").exists(), not AS_ROOT)
 
 
 LEAF_MAIN = (

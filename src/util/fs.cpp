@@ -24,6 +24,8 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <sys/ioctl.h>
+#endif
+#ifndef _WIN32
 #include <unistd.h>
 #endif
 
@@ -325,6 +327,14 @@ bool is_read_only(const std::filesystem::path& path) {
   return !error && std::filesystem::exists(status) &&
          (status.permissions() & std::filesystem::perms::owner_write) ==
              std::filesystem::perms::none;
+}
+
+bool read_only_binds() {
+#ifdef _WIN32
+  return true;
+#else
+  return ::geteuid() != 0;
+#endif
 }
 
 Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to) {
