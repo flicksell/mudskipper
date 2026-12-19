@@ -12,14 +12,14 @@ namespace mud {
 Result<void> download(const std::string& url, const std::filesystem::path& dest);
 
 // Unpacks `archive` into `dest_dir` (created if missing).
-//   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`; on Windows `cmake -E tar` with
-//           `cmake`, because Windows' own tar reads entry names in the system's code page
+//   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`; on Windows `cmake -E tar` when
+//           `cmake` is given, because Windows' own tar reads entry names in the system's code
+//           page (it is not given only where CMake itself is being installed)
 //   .zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
 //           in the zip (notably the executable bit) are restored on macOS and Linux.
 // Entries that would escape `dest_dir` (absolute paths, "..", symbolic links that lead outside
 // it, entries written through such a link) are an error. Nothing already in `dest_dir` is
-// replaced, and a failure leaves nothing unpacked behind. A tar archive on Windows without
-// `cmake` is an error.
+// replaced, and a failure leaves nothing unpacked behind.
 Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
                      const std::filesystem::path& cmake = {});
 

@@ -129,10 +129,25 @@ bool starts_with_folded(const std::string& name, const std::string& prefix) {
 }
 #endif
 
-// Unpacks with the system's `tar`. On Windows with `cmake -E tar` instead: Windows' own tar.exe
-// (bsdtar) reads the names in ustar and GNU headers in the system's code page, so a name
-// outside ASCII is unpacked under another spelling, or skipped when that code page cannot hold
-// it. cmake.exe runs with UTF-8 as its code page and reads names as UTF-8.
+// On Windows the system's own tar, in System32 since Windows 10: a GNU tar from Git or MSYS
+// that comes first on PATH reads an archive name with a drive letter as a remote host.
+std::filesystem::path tar_program() {
+#ifdef _WIN32
+  if (auto root = get_env("SystemRoot"); root && !root->empty()) {
+    const std::filesystem::path system_tar = std::filesystem::path(*root) / "System32" / "tar.exe";
+    std::error_code ignored;
+    if (std::filesystem::is_regular_file(system_tar, ignored)) {
+      return system_tar;
+    }
+  }
+#endif
+  return "tar";
+}
+
+// Unpacks with the system's `tar`. On Windows with `cmake -E tar` when `cmake` is given: Windows'
+// own tar.exe (bsdtar) reads the names in ustar and GNU headers in the system's code page, so a
+// name outside ASCII is unpacked under another spelling, or skipped when that code page cannot
+// hold it. cmake.exe runs with UTF-8 as its code page and reads names as UTF-8.
 Result<void> extract_tar(const std::filesystem::path& archive,
                          const std::filesystem::path& dest_dir,
                          [[maybe_unused]] const std::filesystem::path& cmake) {
@@ -143,25 +158,27 @@ Result<void> extract_tar(const std::filesystem::path& archive,
     return std::unexpected(unpack_error(archive, os_message(error)));
   }
 
+#ifdef _WIN32
+  const bool with_cmake = !cmake.empty();
+#else
+  const bool with_cmake = false;
+#endif
   Command list;
   Command unpack;
-#ifdef _WIN32
-  if (cmake.empty()) {
-    return std::unexpected(unpack_error(archive, "unpacking a tar archive needs CMake"));
+  if (with_cmake) {
+    list.program = cmake;
+    list.args = {"-E", "tar", "tf", archive_path};
+    unpack.program = cmake;
+    unpack.args = {"-E", "tar", "xf", archive_path};
+    unpack.cwd = dest_dir;
+  } else {
+    list.program = tar_program();
+    list.args = {"-tf", archive_path};
+    unpack.program = list.program;
+    // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
+    unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
+                   "-C", dest_dir.string()};
   }
-  list.program = cmake;
-  list.args = {"-E", "tar", "tf", archive_path};
-  unpack.program = cmake;
-  unpack.args = {"-E", "tar", "xf", archive_path};
-  unpack.cwd = dest_dir;
-#else
-  list.program = "tar";
-  list.args = {"-tf", archive_path};
-  unpack.program = "tar";
-  // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
-  unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
-                 "-C", dest_dir.string()};
-#endif
 
   // tar itself refuses most escaping entries, but not the same ones on every system, and some
   // it only warns about. Checking the listing first makes every such entry an error.
@@ -179,29 +196,32 @@ Result<void> extract_tar(const std::filesystem::path& archive,
 #ifdef _WIN32
   // tar refuses to write through a symbolic link the archive made; CMake does not. Its verbose
   // listing has one line per entry, in the same order, and a link's line starts with `l`.
-  Command verbose = list;
-  verbose.args = {"-E", "tar", "tvf", archive_path};
-  auto described = run_tar(archive, verbose);
-  if (!described) {
-    return std::unexpected(described.error());
-  }
-  const std::vector<std::string_view> lines = lines_of(*described);
-  if (lines.size() != names.size()) {
-    return std::unexpected(unpack_error(archive, "its two listings do not match"));
-  }
-  std::vector<std::string> links;
-  for (std::size_t index = 0; index < names.size(); ++index) {
-    if (lines[index].starts_with('l')) {
-      links.push_back(clean_name(names[index]) + "/");
+  if (with_cmake) {
+    Command verbose = list;
+    verbose.args = {"-E", "tar", "tvf", archive_path};
+    auto described = run_tar(archive, verbose);
+    if (!described) {
+      return std::unexpected(described.error());
     }
-  }
-  for (const std::string_view name : names) {
-    const std::string clean = clean_name(name);
-    for (const std::string& link : links) {
-      if (starts_with_folded(clean, link)) {
-        return std::unexpected(unpack_error(
-            archive, "entry " + std::string(name) + " would be written through the symbolic link " +
-                         link.substr(0, link.size() - 1)));
+    const std::vector<std::string_view> lines = lines_of(*described);
+    if (lines.size() != names.size()) {
+      return std::unexpected(unpack_error(archive, "its two listings do not match"));
+    }
+    std::vector<std::string> links;
+    for (std::size_t index = 0; index < names.size(); ++index) {
+      if (lines[index].starts_with('l')) {
+        links.push_back(clean_name(names[index]) + "/");
+      }
+    }
+    for (const std::string_view name : names) {
+      const std::string clean = clean_name(name);
+      for (const std::string& link : links) {
+        if (starts_with_folded(clean, link)) {
+          return std::unexpected(
+              unpack_error(archive, "entry " + std::string(name) +
+                                        " would be written through the symbolic link " +
+                                        link.substr(0, link.size() - 1)));
+        }
       }
     }
   }

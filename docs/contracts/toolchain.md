@@ -10,7 +10,7 @@ Milestone 1 added: the SDK root, the search restrictions, the build environment,
 
 - Pinned versions and the SHA-256 of each platform's archive are compiled into `mud`.
 - On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error.
-- Downloads use `curl`. `.tar.*` archives are unpacked with the system `tar`, on Windows with `cmake -E tar` (Windows' own `tar.exe` reads entry names in the system's code page, not as UTF-8); `.zip` archives are unpacked in-process, because GNU `tar` on Linux cannot read them.
+- Downloads use `curl`. `.tar.*` archives are unpacked with the system `tar`, on Windows, once CMake is there, with `cmake -E tar` (Windows' own `tar.exe` reads entry names in the system's code page, not as UTF-8); `.zip` archives are unpacked in-process, because GNU `tar` on Linux cannot read them.
 - Platforms: macOS (universal), Linux x86-64, Linux arm64, Windows x86-64, Windows arm64.
 
 Overrides, for tests, offline use and unusual machines:
