@@ -341,6 +341,24 @@ def resolve_consumer_source(
     return None
 
 
+def save_failure(
+    logs_dir: Path, name: str, stage: str, stdout: str, stderr: str, project: Path
+) -> None:
+    """Keeps what explains a failed stage: its whole output, and the lookups the project's
+    configure made (`requests.json` of the dependency hook), as `<name>.<stage>.txt` and
+    `<name>.<profile>.requests.json`."""
+    try:
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / f"{name}.{stage}.txt").write_text(
+            strip_ansi(stdout) + "\n" + strip_ansi(stderr), encoding="utf-8"
+        )
+        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.json")):
+            profile = requests.parent.parent.name
+            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.json")
+    except OSError as exc:
+        sys.stderr.write(f"warning: cannot keep the output of {name}: {exc}\n")
+
+
 def library_timeout(default: int, entry: dict[str, Any] | None) -> int:
     """The per-command timeout for a library: its consumers.toml `timeout` when larger than
     the default (a build that needs longer on a small machine), 0 (none) when the default is 0."""
@@ -1319,6 +1337,8 @@ def main(argv: list[str] | None = None) -> int:
                     failed_stage = stage_name
                     exit_code = rc
                     error_line, error_lines = extract_error_lines(err, out)
+                    if args.out is not None:
+                        save_failure(args.out / "logs", name, stage_name, out, err, proj_dir)
                     break
                 if stage_name == "init" and source_relpath == "src/main.c":
                     starter_cpp = proj_dir / "src" / "main.cpp"
