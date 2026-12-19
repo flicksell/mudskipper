@@ -157,7 +157,7 @@ jobs:
 
   # Each Linux binary on an old LTS, a current release, and a musl distribution. Alpine has no
   # glibc for the CMake and Ninja that mud downloads (official builds, linked against glibc),
-  # so there mud is pointed at Alpine's own.
+  # so there mud is pointed at Alpine's own: real Ninja, since samurai has no `-t deps`.
   smoke-linux:
     name: Smoke ${{ matrix.target }} on ${{ matrix.image }}
     needs: build
@@ -178,7 +178,7 @@ jobs:
           - image: 'ubuntu:26.04'
             prepare: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl git g++ > /dev/null
           - image: 'alpine:3.22'
-            prepare: apk add --no-cache build-base curl git cmake samurai > /dev/null && export MUD_CMAKE=/usr/bin/cmake MUD_NINJA=/usr/bin/samu
+            prepare: apk add --no-cache build-base curl git cmake ninja-is-really-ninja > /dev/null && export MUD_CMAKE=/usr/bin/cmake MUD_NINJA=/usr/bin/ninja
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
