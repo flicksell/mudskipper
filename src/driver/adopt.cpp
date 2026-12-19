@@ -163,11 +163,11 @@ std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_r
   }
   std::error_code error;
   if (fs::is_regular_file(project_root / "vcpkg.json", error)) {
-    for (const char* variable : {"VCPKG_ROOT", "VCPKG_INSTALLATION_ROOT"}) {
-      if (auto entry = toolchain_entry(
-              project_root, "$env{" + std::string(variable) + "}/scripts/buildsystems/vcpkg.cmake")) {
-        return ProjectToolchain{*entry, variable};
-      }
+    // VCPKG_ROOT only: CI images set VCPKG_INSTALLATION_ROOT whether or not the project uses
+    // vcpkg there.
+    if (auto entry =
+            toolchain_entry(project_root, "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")) {
+      return ProjectToolchain{*entry, "VCPKG_ROOT"};
     }
   }
   for (const char* folder :

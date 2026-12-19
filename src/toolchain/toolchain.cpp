@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -325,6 +326,20 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     // the compilers, which stores entries were built with, and the search restrictions below.
     const std::string file = cmake_quoted(chained.generic_string());
     text += "include(" + file + ")\n";
+    // A file that names mud's compiler by its bare name (Conan's names `cl`) means the same one.
+    for (const auto& [language, path] : {std::pair{std::string_view("C"), &profile.compiler.cc},
+                                         std::pair{std::string_view("CXX"), &profile.compiler.cxx}}) {
+      std::string stem = path->stem().string();
+      for (char& c : stem) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      const std::string variable = "CMAKE_" + std::string(language) + "_COMPILER";
+      text += "if(NOT IS_ABSOLUTE \"${" + variable + "}\")\n";
+      text += "  get_filename_component(_mud_compiler \"${" + variable + "}\" NAME_WE)\n";
+      text += "  string(TOLOWER \"${_mud_compiler}\" _mud_compiler)\n";
+      text += "  if(_mud_compiler STREQUAL " + cmake_quoted(stem) + ")\n";
+      text += "    set(" + variable + " " + cmake_quoted(path->generic_string()) + ")\n";
+      text += "  endif()\n";
+      text += "endif()\n";
+    }
     text += "if(NOT CMAKE_C_COMPILER STREQUAL " + cc + " OR NOT CMAKE_CXX_COMPILER STREQUAL " +
             cxx + ")\n";
     // "the toolchain file `<file>` sets the compiler to `<what it set>`, ...", the middle part

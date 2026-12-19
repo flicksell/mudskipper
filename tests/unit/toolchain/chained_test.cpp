@@ -87,3 +87,12 @@ TEST_CASE("chained toolchain: the file is included before mud's search restricti
   // Without one, nothing of it is there.
   CHECK_FALSE(has(mud::toolchain_file(profile()), "include("));
 }
+
+TEST_CASE("chained toolchain: mud's compiler by its bare name is mud's compiler") {
+  const test::TempDir temp;
+  const Ran ran = include_chained(temp.path, "set(CMAKE_C_COMPILER MUD-CC.exe)\n"
+                                             "set(CMAKE_CXX_COMPILER mud-c++)\n");
+  INFO(ran.output);
+  CHECK(ran.exit_code == 0);
+  CHECK(has(ran.output, "CXX=/usr/bin/mud-c++"));
+}

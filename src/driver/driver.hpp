@@ -51,7 +51,7 @@ struct ProjectToolchain {
 };
 // The first of: the toolchain file a configure preset of CMakePresets.json names, the
 // CMAKE_TOOLCHAIN_FILE environment variable, vcpkg's when there is a vcpkg.json and VCPKG_ROOT
-// (or VCPKG_INSTALLATION_ROOT) is set, and a conan_toolchain.cmake in build/ or its generators
+// is set, and a conan_toolchain.cmake in build/ or its generators
 // folders. Only a file that exists counts.
 std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::path& project_root);
 
