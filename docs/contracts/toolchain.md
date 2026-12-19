@@ -108,7 +108,7 @@ It sets only:
 
 It must be safe to read more than once, because CMake re-reads it for every compiler check.
 
-Not in the toolchain file: the build type, the generator, the Ninja path and `CMAKE_PREFIX_PATH`. Those are passed on the configure command line; `CMAKE_PREFIX_PATH` differs for every dependency.
+Not in the toolchain file: the build type, the generator, the Ninja path and `CMAKE_PREFIX_PATH`. Those are passed on the configure command line; `CMAKE_PREFIX_PATH` differs for every dependency. One line names Ninja for a CMake process that a build starts by itself, which is given none: with the Ninja generator and no `CMAKE_MAKE_PROGRAM`, it sets `CMAKE_MAKE_PROGRAM` from `$ENV{MUD_NINJA}` ("Build environment" below).
 
 ### Search restrictions
 
@@ -136,6 +136,16 @@ Every CMake process `mud` starts (configure, build and install, for dependencies
 |---|---|
 | `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
 | `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE` | The user's value, when set |
+
+Every configure, build and install of the project or of a dependency also gets what a CMake process that the build starts by itself reads, so that it configures as the one `mud` started: an `ExternalProject_Add` of a folder of the library's own source (transmission builds libevent, miniupnpc and libpsl so), or a nested `cmake` command.
+
+| Variable | Value |
+|---|---|
+| `CMAKE_GENERATOR` | `Ninja` |
+| `CMAKE_TOOLCHAIN_FILE` | The toolchain file of that configure. CMake reads it when its command line and cache name none |
+| `MUD_NINJA` | The `ninja` `mud` runs. The toolchain file takes `CMAKE_MAKE_PROGRAM` from it, because with `PATH` out of the search a nested CMake cannot find Ninja |
+
+So a nested configure has the same compiler, search restrictions, generator and Ninja. It does not get the hook or `CMAKE_PREFIX_PATH` unless the project passes them; its lookups are seen by the leak checks only ([interception.md](interception.md), "What the hook cannot see"). The offline variables still stop a nested build that downloads.
 
 [interception.md](interception.md) adds `PKG_CONFIG_LIBDIR` to every one of them (and `PKG_CONFIG`, `mud`'s own pkg-config, on macOS), and the variables that keep dependency builds off the network.
 

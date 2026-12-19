@@ -339,10 +339,12 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 }
 
 // The whole environment of a CMake process for the project (toolchain.md, "Build
-// environment"): the build environment, PKG_CONFIG_LIBDIR for the graph's .pc folders, and the
-// offline variables that keep project configures and reconfigures off the network.
+// environment"): the build environment, what a nested CMake needs to configure as the project's
+// does, PKG_CONFIG_LIBDIR for the graph's .pc folders, and the offline variables that keep
+// project configures and reconfigures off the network.
 Result<std::map<std::string, std::string>>
-cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs) {
+cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs,
+                  const fs::path& toolchain, const Tools& tools) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -353,6 +355,9 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
     return std::unexpected(hook_env.error());
   }
   std::map<std::string, std::string> env = build_environment(compiler);
+  for (const auto& [name, value] : nested_cmake_environment(toolchain, tools.ninja)) {
+    env[name] = value;
+  }
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
   }
@@ -608,7 +613,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
   const std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
-  auto env = cmake_environment(compiler, graph_pkgconfig);
+  auto env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -956,7 +961,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
     status("Building", title);
-    auto env = cmake_environment(compiler, state.pkgconfig[profile_name]);
+    auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
+                                 dir / "toolchain" / (profile_name + ".cmake"), tools);
     if (!env) {
       return std::unexpected(env.error());
     }
@@ -1175,9 +1181,12 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!compiler) {
     return std::unexpected(compiler.error());
   }
-  auto env = cmake_environment(*compiler, pkgconfig == state.pkgconfig.end()
-                                              ? std::vector<std::string>()
-                                              : pkgconfig->second);
+  auto env = cmake_environment(
+      *compiler,
+      pkgconfig == state.pkgconfig.end() ? std::vector<std::string>() : pkgconfig->second,
+      options.project_root / names::project_dir / "toolchain" /
+          (std::string(to_string(options.profile)) + ".cmake"),
+      tools);
   if (!env) {
     return std::unexpected(env.error());
   }

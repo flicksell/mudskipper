@@ -123,6 +123,24 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir,
   return help;
 }
 
+// The CMake builds that a dependency's build started by itself (ExternalProject, a nested
+// `cmake`): every folder under its build folder, other than that folder, that holds a
+// CMakeCache.txt. Sorted, so the first leak reported is the same on every run.
+std::vector<fs::path> nested_builds(const fs::path& build_dir) {
+  std::vector<fs::path> out;
+  std::error_code error;
+  for (fs::recursive_directory_iterator
+           it(build_dir, fs::directory_options::skip_permission_denied, error),
+       end;
+       !error && it != end; it.increment(error)) {
+    if (it->path().filename() == "CMakeCache.txt" && it->path().parent_path() != build_dir) {
+      out.push_back(it->path().parent_path());
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
 // A leak the checks found, as the error of `name`'s build.
 Error leaked(std::string_view name, const std::vector<Leak>& leaks) {
   const Leak& leak = leaks.front();
@@ -294,7 +312,8 @@ private:
     return it == urls_of_.end() ? std::vector<KnownUrl>() : it->second;
   }
   Result<std::map<std::string, std::string>>
-  environment(const std::vector<const ResolvedPackage*>& closure) const;
+  environment(const std::vector<const ResolvedPackage*>& closure,
+              const fs::path& toolchain) const;
 
   struct Build {
     std::string name;
@@ -421,8 +440,12 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
 }
 
 Result<std::map<std::string, std::string>>
-Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
+Engine::environment(const std::vector<const ResolvedPackage*>& closure,
+                    const fs::path& toolchain) const {
   std::map<std::string, std::string> env = build_environment(compiler_);
+  for (const auto& [key, value] : nested_cmake_environment(toolchain, tools_.ninja)) {
+    env[key] = value;
+  }
   std::vector<fs::path> pc_dirs;
   for (const ResolvedPackage* package : closure) {
     for (const std::string& dir : package->meta.pkgconfig_dirs) {
@@ -671,7 +694,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
       return std::unexpected(written.error());
     }
-    auto env = environment(closure);
+    auto env = environment(closure, build.toolchain);
     if (!env) {
       return std::unexpected(env.error());
     }
@@ -832,7 +855,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure);
+  auto env = environment(closure, build.toolchain);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -866,20 +889,42 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return fail("building " + ticked(name) + " failed", see_log);
   }
 
-  // 6. Header check.
-  Command headers;
-  headers.program = tools_.ninja;
-  headers.base_env = *env;
-  headers.args = {"-C", build_dir.string(), "-t", "deps"};
-  auto deps_text = capture(headers);
-  if (!deps_text) {
-    return std::unexpected(deps_text.error());
+  // 6. Header check. A CMake build the build started by itself (ExternalProject) was configured
+  // after step 4, so its cache is checked here, and its headers with this build's.
+  std::vector<fs::path> ninja_builds = {build_dir};
+  for (const fs::path& nested : nested_builds(build_dir)) {
+    auto nested_cache = read_file(nested / "CMakeCache.txt");
+    if (!nested_cache) {
+      return std::unexpected(nested_cache.error());
+    }
+    CacheFindings found = check_cache(*nested_cache, roots);
+    if (!found.leaks.empty()) {
+      return std::unexpected(leak_error(found.leaks));
+    }
+    findings.tools_used.insert(findings.tools_used.end(), found.tools_used.begin(),
+                               found.tools_used.end());
+    findings.system_paths.insert(findings.system_paths.end(), found.system_paths.begin(),
+                                 found.system_paths.end());
+    std::error_code missing;
+    if (fs::is_regular_file(nested / "build.ninja", missing)) {
+      ninja_builds.push_back(nested);
+    }
   }
-  if (deps_text->exit_code != 0) {
-    return fail("could not read the dependency log of " + ticked(name), deps_text->err);
-  }
-  if (auto leaks = check_headers(deps_text->out, build_dir, roots); !leaks.empty()) {
-    return std::unexpected(leak_error(leaks));
+  for (const fs::path& dir : ninja_builds) {
+    Command headers;
+    headers.program = tools_.ninja;
+    headers.base_env = *env;
+    headers.args = {"-C", dir.string(), "-t", "deps"};
+    auto deps_text = capture(headers);
+    if (!deps_text) {
+      return std::unexpected(deps_text.error());
+    }
+    if (deps_text->exit_code != 0) {
+      return fail("could not read the dependency log of " + ticked(name), deps_text->err);
+    }
+    if (auto leaks = check_headers(deps_text->out, dir, roots); !leaks.empty()) {
+      return std::unexpected(leak_error(leaks));
+    }
   }
 
   // 7 and 8. Install into a staging folder, then move it into place.
@@ -959,7 +1004,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
 
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure);
+  auto env = environment(closure, build.toolchain);
   if (!env) {
     return std::unexpected(env.error());
   }
