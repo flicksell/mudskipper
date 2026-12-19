@@ -1,6 +1,7 @@
 """End-to-end tests for [dev-dependencies], per-dependency manifest settings,
 manifest overrides over index entries, and manifest dependency validation."""
 
+import sys
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -631,3 +632,76 @@ class ManifestDependencyValidationTest(MudTestCase):
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res)
                 self.assertIn("not supported yet", res.err, msg=repr(res))
+
+
+class SystemTablesTest(MudTestCase):
+    """index.md, "Settings by system": an entry's [linux], [macos] and [windows] tables."""
+
+    def test_the_host_systems_table_applies_and_only_it_is_in_the_key(self):
+        host = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+        other = "linux" if host != "linux" else "windows"
+        url, rev = self.lib_repo("basic-opts", tag="v1", branch="main")
+
+        def write_index(other_num):
+            systems = {
+                name: {"options": {"BASIC_NUM": 99, "BASIC_LABEL": name}}
+                for name in ("linux", "macos", "windows")
+            }
+            systems[host] = {"options": {"BASIC_FLAG": {"unset": True}, "BASIC_LABEL": host}}
+            systems[other]["options"]["BASIC_NUM"] = other_num
+            self.registry(
+                {
+                    "basic-opts": index_entry(
+                        "basic-opts",
+                        "1.0.0",
+                        git=url,
+                        tag="v1",
+                        rev=rev,
+                        options={"BASIC_FLAG": True, "BASIC_NUM": 10, "BASIC_LABEL": "top"},
+                        **systems,
+                    )
+                }
+            )
+
+        write_index(99)
+        proj = self.make_project(
+            "system-tables",
+            {
+                "mud.toml": manifest("sys_app", '\n[dependencies]\nbasic-opts = "1"\n'),
+                "src/main.cpp": (
+                    "#include <cstdio>\n"
+                    '#include "basic_opts.hpp"\n'
+                    "int main() {\n"
+                    '  std::printf("%d,%d,%s\\n", basic_opts_flag(), basic_opts_num(), basic_opts_label());\n'
+                    "  return 0;\n"
+                    "}\n"
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        # The host's table unsets BASIC_FLAG (its default is OFF) and sets the label; the
+        # others' BASIC_NUM = 99 is not applied.
+        self.assertEqual(res.out, f"0,10,{host}\n", msg=repr(res))
+        self.assertEqual(len(self.entries("basic-opts")), 1)
+
+        # Another system's table changed: the same key, so the same entry.
+        write_index(7)
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, f"0,10,{host}\n", msg=repr(res))
+        self.assertEqual(len(self.entries("basic-opts")), 1)
+
+        # A manifest entry's table for the host is laid over the index entry's settings there.
+        (proj / "mud.toml").write_text(
+            manifest(
+                "sys_app",
+                f'\n[dependencies.basic-opts]\nversion = "1"\n[dependencies.basic-opts.{host}]\n'
+                "options = { BASIC_NUM = 5 }\n",
+            ),
+            encoding="utf-8",
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, f"0,5,{host}\n", msg=repr(res))
+        self.assertEqual(len(self.entries("basic-opts")), 2)
