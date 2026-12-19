@@ -58,7 +58,7 @@ Rules that follow:
 - **Submodules are fetched only when asked for** (below). When a configure, build or install of a package fails, its source has a `.gitmodules` file and not every submodule was fetched, the error's help says to list the ones it needs in `submodules`.
 - Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
 - `file://` URLs work for both kinds. The tests use them.
-- Windows (M2): `git` is not part of the system there. The plan of record is to download MinGit into `tools/`, or to fetch a commit's archive from the host; M2 chooses. Nothing in this contract depends on how the bytes arrive.
+- Windows: `git` is not part of the system there. `mud` runs the `git` on `PATH` (Git for Windows), as elsewhere; when there is none, the help is `winget install Git.Git`.
 
 ### Submodules
 
@@ -150,7 +150,7 @@ Why it is done this way:
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
 - A staging folder whose process is gone is left over from a crash and is deleted when next seen.
 
-*To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows (M2): `DESTDIR` cannot be combined with a drive letter. The fallback is `--prefix <temporary>` followed by replacing the temporary path with the final one in installed text files; it has not been run.
+*To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows: CMake puts `DESTDIR` in front of the install path with its drive left out (`<stage>/Users/...` for `C:/Users/...`), which is where the move looks for it, so staging works as elsewhere. The staged path is the entry's path twice over, which counts against the 260-character limit when long paths are not enabled.
 
 ### Output
 

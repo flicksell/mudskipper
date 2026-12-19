@@ -50,9 +50,9 @@ inline constexpr bool on_windows =
     false;
 #endif
 
-// Dependencies are not ported to Windows yet. A test of them that cannot pass there yet is
-// skipped there: TEST_CASE("..." * test::needs_dependencies_on_windows).
-inline const doctest::skip needs_dependencies_on_windows(on_windows);
+// A test of something with no Windows meaning (a Unix platform root, `.so` names, a shell
+// script, a file name Windows refuses) is skipped there, with the reason in a comment beside it.
+inline const doctest::skip unix_only(on_windows);
 
 // A fresh folder under the system temporary folder, deleted with everything in it at scope exit.
 struct TempDir {

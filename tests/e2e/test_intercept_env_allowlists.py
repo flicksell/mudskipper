@@ -9,7 +9,6 @@ import threading
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import MudTestCase
 
 BUILD_ENV_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -75,7 +74,6 @@ def _system_python3():
     return candidate if probe.returncode == 0 else None
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptEnvAndAllowlists(MudTestCase):
     def test_pkgconfig_records_dirs_and_sees_only_store(self):
         prov_url, prov_rev = self.lib_repo("ix-pc-provider")
@@ -206,10 +204,14 @@ class InterceptEnvAndAllowlists(MudTestCase):
         self.assertOk(run)
         git_exe = run.out.strip()
         self.assertTrue(git_exe, msg=repr(run))
-        self.assertTrue(
-            any(git_exe.startswith(prefix + "/") for prefix in BUILD_ENV_PATH.split(":")),
-            msg=f"expected git from build PATH ({BUILD_ENV_PATH}), got {git_exe!r}",
-        )
+        if sys.platform == "win32":
+            # FindGit also searches Git's install folders, which Windows has no fixed PATH for.
+            self.assertEqual(Path(git_exe).stem.lower(), "git", msg=repr(run))
+        else:
+            self.assertTrue(
+                any(git_exe.startswith(prefix + "/") for prefix in BUILD_ENV_PATH.split(":")),
+                msg=f"expected git from build PATH ({BUILD_ENV_PATH}), got {git_exe!r}",
+            )
 
         metas = _entry_metas(self.entries("ix-tool-git"))
         self.assertEqual(len(metas), 1)
@@ -221,7 +223,7 @@ class InterceptEnvAndAllowlists(MudTestCase):
                 isinstance(t, dict)
                 and "entry" in t
                 and "path" in t
-                and Path(t["path"]).name == "git"
+                and Path(t["path"]).stem == "git"
                 for t in tools_used
             ),
             msg=f"expected git in tools_used metadata: {tools_used!r}",

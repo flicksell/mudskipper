@@ -107,3 +107,10 @@ jobs:
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0
+
+      # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
+      - name: Network smoke tests (Windows)
+        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success'
+        env:
+          MUD_TEST_NETWORK: "1"
+        run: python tests/e2e/run.py --mud build/mud.exe --file test_network.py

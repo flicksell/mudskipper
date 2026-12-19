@@ -693,7 +693,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                       "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.string(),
                       "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.string(),
                       "-DCMAKE_BUILD_TYPE=" + build.build_type,
-                      "-DCMAKE_INSTALL_PREFIX=" + layout_.entry_dir(name, build.key).string()};
+                      "-DCMAKE_INSTALL_PREFIX=" +
+                          layout_.entry_dir(name, build.key).generic_string()};
     for (std::string& argument : hook_arguments(hook_file_, hook_dir, closure_prefixes)) {
       configure.args.push_back(std::move(argument));
     }
@@ -701,7 +702,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       std::string upper = vendored;
       std::transform(upper.begin(), upper.end(), upper.begin(),
                      [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.string());
+      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.generic_string());
     }
     configure.args.push_back("--no-warn-unused-cli");
     for (const auto& [key, value] : options) {

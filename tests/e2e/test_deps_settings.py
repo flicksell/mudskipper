@@ -3,7 +3,6 @@ manifest overrides over index entries, and manifest dependency validation."""
 
 from pathlib import Path
 
-import mudtest
 from mudtest import MudTestCase
 
 
@@ -51,7 +50,6 @@ def has_dep_status(res, verb, dep_name):
     return any(line == prefix or line.startswith(prefix + " ") for line in res.err.splitlines())
 
 
-@mudtest.without_dependencies_on_windows
 class DevDependenciesTest(MudTestCase):
     """manifest.md: [dev-dependencies] link into tests and into nothing else."""
 
@@ -115,7 +113,6 @@ class DevDependenciesTest(MudTestCase):
         self.assertErrorFormat(res_lib)
 
 
-@mudtest.without_dependencies_on_windows
 class DependencySettingsTest(MudTestCase):
     """manifest.md: options, targets, cpp, subdir, find, find-variables and module-only."""
 
@@ -389,7 +386,6 @@ class DependencySettingsTest(MudTestCase):
             )
 
 
-@mudtest.without_dependencies_on_windows
 class IndexOverrideTest(MudTestCase):
     """index.md: how a manifest entry combines with and overrides an index entry."""
 
@@ -566,7 +562,6 @@ class IndexOverrideTest(MudTestCase):
         self.assertEqual(res.out, "mid=877\n", msg=repr(res))
 
 
-@mudtest.without_dependencies_on_windows
 class ManifestDependencyValidationTest(MudTestCase):
     """manifest.md & index.md: invalid dependency declarations exit 2 before building."""
 

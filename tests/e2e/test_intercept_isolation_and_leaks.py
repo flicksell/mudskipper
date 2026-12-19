@@ -5,7 +5,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import FIXTURES, MudTestCase
 
 
@@ -32,7 +31,6 @@ def _entry_metas(entries):
     return metas
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptIsolationAndLeaks(MudTestCase):
     def _install_decoy(self):
         env = self.env()
@@ -172,7 +170,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
                     '[package]\nname = "leak-cache-proj"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
                     f'ix-leak-cache = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
-                    f"options = {{ IX_LEAK_SEARCH_DIR = {_toml_str(decoy)} }} }}\n"
+                    f"options = {{ IX_LEAK_SEARCH_DIR = {_toml_str(decoy.as_posix())} }} }}\n"
                 ),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
@@ -182,7 +180,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertExit(failed, 1)
         err, _ = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`ix-leak-cache`", err, msg=repr(failed))
-        self.assertIn(str(decoy / "lib"), err, msg=repr(failed))
+        self.assertIn((decoy / "lib").as_posix(), err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-leak-cache")), [])
 
     def test_header_leak_check_catches_external_include(self):
@@ -221,7 +219,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
                     '[package]\nname = "leak-inst-cmake"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
                     f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
-                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir)} }} }}\n"
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir.as_posix())} }} }}\n"
                 ),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
@@ -231,7 +229,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertExit(failed, 1)
         err, _ = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`ix-leak-installed`", err, msg=repr(failed))
-        self.assertIn(str(leaked_dir), err, msg=repr(failed))
+        self.assertIn(leaked_dir.as_posix(), err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
 
     def test_installed_files_leak_check_catches_pc_file(self):
@@ -246,7 +244,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
                     '[package]\nname = "leak-inst-pc"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
                     f'ix-leak-installed = {{ git = {_toml_str(leak_url)}, rev = {_toml_str(leak_rev)}, '
-                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir)}, IX_LEAK_IN_PC = true }} }}\n"
+                    f"options = {{ IX_LEAK_EXPORT_PATH = {_toml_str(leaked_dir.as_posix())}, IX_LEAK_IN_PC = true }} }}\n"
                 ),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
@@ -256,7 +254,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertExit(failed, 1)
         err, _ = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`ix-leak-installed`", err, msg=repr(failed))
-        self.assertIn(str(leaked_dir), err, msg=repr(failed))
+        self.assertIn(leaked_dir.as_posix(), err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
 
     def test_installed_files_check_ignores_non_cmake_pc_doc_files(self):

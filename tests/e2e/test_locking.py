@@ -87,7 +87,6 @@ class ProjectLockingTest(MudTestCase):
         out, rest_err = proc.communicate(timeout=timeout)
         return Completed(proc.returncode, out, prefix_err + rest_err)
 
-    @mudtest.without_dependencies_on_windows
     def test_build_waits_for_lock_before_reading_manifest(self):
         leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(

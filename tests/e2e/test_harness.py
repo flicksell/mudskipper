@@ -3,6 +3,7 @@ libraries built with plain CMake. See docs/contracts/testing.md."""
 
 import hashlib
 import subprocess
+import sys
 import tarfile
 from unittest import mock
 
@@ -24,7 +25,6 @@ def files_of(root):
     }
 
 
-@mudtest.without_dependencies_on_windows
 class LibRepoTest(MudTestCase):
     def remote_refs(self, url):
         """What `git ls-remote` reports for a URL, as {ref: commit}."""
@@ -126,7 +126,6 @@ class LibRepoTest(MudTestCase):
         self.assertFalse((self.tmp / "elsewhere.git").exists())
 
 
-@mudtest.without_dependencies_on_windows
 class LibsPlaceholderTest(MudTestCase):
     def setUp(self):
         super().setUp()
@@ -169,7 +168,6 @@ class LibsPlaceholderTest(MudTestCase):
         self.assertEqual(content, {f"linked/{name}": data for name, data in self.replaced.items()})
 
 
-@mudtest.without_dependencies_on_windows
 class LibArchiveTest(MudTestCase):
     def test_lib_archive_packs_the_fixture_under_one_folder(self):
         url, sha256 = self.lib_archive("alpha")
@@ -199,7 +197,6 @@ class LibArchiveTest(MudTestCase):
         )
 
 
-@mudtest.without_dependencies_on_windows
 class RegistryTest(MudTestCase):
     COMMIT = "cd952f49f95bb27154ae77dbb103032d95f6e580"
 
@@ -295,7 +292,6 @@ class RegistryTest(MudTestCase):
             self.registry({"alpha": {"find": [None]}})
 
 
-@mudtest.without_dependencies_on_windows
 class EntriesTest(MudTestCase):
     def test_entries_are_the_complete_store_folders_of_one_package(self):
         self.assertEqual(self.entries("alpha"), [])  # no store folder yet
@@ -335,7 +331,6 @@ class EntriesTest(MudTestCase):
         self.assertEqual(self.entries("alph"), [])
 
 
-@mudtest.without_dependencies_on_windows
 class FixtureLibrariesTest(MudTestCase):
     """alpha and beta are real CMake projects. Until mud builds dependencies, this is the
     only thing that builds them."""
@@ -377,7 +372,7 @@ class FixtureLibrariesTest(MudTestCase):
         alpha_prefix = self.build_and_install(alpha)
         self.assertTrue((alpha_prefix / "include" / "alpha" / "alpha.h").is_file())
         for installed in ("cmake/alpha/alphaConfig.cmake", "cmake/alpha/alphaConfigVersion.cmake",
-                          "libalpha.a"):
+                          "alpha.lib" if sys.platform == "win32" else "libalpha.a"):
             self.assertEqual(len(list(alpha_prefix.glob(f"lib*/{installed}"))), 1, msg=installed)
 
         # beta requires alpha: without alpha's prefix its configure fails, with it it works.
@@ -388,7 +383,7 @@ class FixtureLibrariesTest(MudTestCase):
         beta_prefix = self.build_and_install(beta)
         self.assertTrue((beta_prefix / "include" / "beta" / "beta.h").is_file())
         for installed in ("cmake/beta/betaConfig.cmake", "cmake/beta/betaTargets.cmake",
-                          "libbeta.a"):
+                          "beta.lib" if sys.platform == "win32" else "libbeta.a"):
             self.assertEqual(len(list(beta_prefix.glob(f"lib*/{installed}"))), 1, msg=installed)
 
         # A C++ program that asks for beta alone gets alpha with it, each from its own prefix,

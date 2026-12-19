@@ -87,7 +87,7 @@ inline Run configure_source(const fs::path& temp, const fs::path& source,
   command.program = MUD_TEST_CMAKE;
   command.args = {"-S", source.string(), "-B", run.build.string(), "-G", "Ninja",
                   std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
-                  "-DDECOY=" + (temp / "decoy").string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"};
+                  "-DDECOY=" + (temp / "decoy").generic_string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"};
   for (const std::string& arg : mud::hook_arguments(*hook, hook_dir, prefixes)) {
     command.args.push_back(arg);
   }

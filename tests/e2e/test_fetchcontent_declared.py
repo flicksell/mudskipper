@@ -37,7 +37,6 @@ BASE_MAIN = (
 )
 
 
-@mudtest.without_dependencies_on_windows
 class FetchContentDeclared(MudTestCase):
     def base_repo(self):
         """ix-base as a git repository: tag v1 returns 101, tag v2 (also on main) returns 202."""

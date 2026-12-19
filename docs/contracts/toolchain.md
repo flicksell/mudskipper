@@ -155,10 +155,10 @@ A project whose own `build.cmake` needs a variable from the user's environment h
 
 Used by the leak checks ([interception.md](interception.md)). A path is under a root when it, or what it resolves to through symbolic links, is.
 
-| | macOS | Linux |
-|---|---|---|
-| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) |
-| **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix |
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) | The MSVC toolset (`VCToolsInstallDir` of the captured environment), and for a compiler outside it (`clang-cl`) the parent of its folder |
+| **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
 
 ## Configure command
 

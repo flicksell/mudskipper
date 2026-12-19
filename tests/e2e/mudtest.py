@@ -61,13 +61,6 @@ def _toml_value(value):
     raise TypeError(f"no TOML form for {value!r}")
 
 
-# Dependencies are not ported to Windows yet: tests that fetch, build or intercept them are
-# skipped there.
-without_dependencies_on_windows = unittest.skipIf(
-    sys.platform == "win32", "dependencies are not supported on Windows yet"
-)
-
-
 def network(test):
     """Marks a test that needs the network. Skipped unless MUD_TEST_NETWORK=1."""
 

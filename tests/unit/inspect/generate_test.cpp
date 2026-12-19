@@ -40,7 +40,9 @@ int load_config(const fs::path& work, const fs::path& config) {
 
 } // namespace
 
-TEST_CASE("generate_package leaves out a .pc file whose name is not a valid name") {
+// Windows: a file name cannot hold a newline there.
+TEST_CASE("generate_package leaves out a .pc file whose name is not a valid name" *
+          test::unix_only) {
   test::TempDir temp;
   const fs::path prefix = temp.path / "entry";
   const std::string pc = "Name: x\nVersion: 1\nCflags: -DX=1\n";

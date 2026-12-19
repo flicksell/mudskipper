@@ -19,7 +19,6 @@ MAIN = (
 )
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptComponents(MudTestCase):
     def _index(self, **extra):
         if not hasattr(self, "_repo"):

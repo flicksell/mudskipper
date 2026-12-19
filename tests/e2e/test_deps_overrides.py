@@ -26,7 +26,6 @@ def warnings(completed):
     return [line for line in completed.err.splitlines() if line.startswith("warning: ")]
 
 
-@mudtest.without_dependencies_on_windows
 class OverridesTest(MudTestCase):
     """A depends on B through the index; the project depends on A only."""
 

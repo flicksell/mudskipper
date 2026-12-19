@@ -3,7 +3,6 @@
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import MudTestCase
 
 
@@ -52,7 +51,6 @@ def _parse_lock_packages(lock_path):
         return packages
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptOptional(MudTestCase):
     def test_optional_refused_when_absent_and_satisfied_when_in_root(self):
         dep_url, dep_rev = self.lib_repo("ix-opt-dep")

@@ -991,6 +991,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       (void)refresh_compile_commands(options.project_root, build_dir);
       return fail("building " + ticked(package.manifest.name) + " failed");
     }
+    // A cache CMake rebuilt around the project's toolchain file can still build when the
+    // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
+    if (is_wrapped(package)) {
+      if (auto wrapped_error = read_wrapped_error(build_dir)) {
+        return std::unexpected(std::move(*wrapped_error));
+      }
+    }
     if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
       return std::unexpected(copied.error());
     }
@@ -1196,6 +1203,9 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
     }
     (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
+  }
+  if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
+    return std::unexpected(std::move(*wrapped_error));
   }
   if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
     return std::unexpected(copied.error());

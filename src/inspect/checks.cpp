@@ -493,9 +493,9 @@ bool is_executable_regular_file(const fs::path& path) {
 #ifndef _WIN32
   return access(path.c_str(), X_OK) == 0;
 #else
-  const fs::perms p = st.permissions();
-  return (p & (fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec)) !=
-         fs::perms::none;
+  // Windows has no executable bit: a program is known by its extension.
+  const std::string ext = ascii_lower(path.extension().string());
+  return ext == ".exe" || ext == ".com" || ext == ".bat" || ext == ".cmd";
 #endif
 }
 
@@ -531,32 +531,52 @@ bool is_path_end_delimiter(char ch) {
          ch == '}' || ch == '<' || ch == '>' || ch == ',' || ch == '=' || ch == ':';
 }
 
-// Checks whether text[pos] == '/' begins a standalone absolute path.
+// The length of the root of an absolute path that begins at text[pos]: 1 for `/` (not `//`),
+// and on Windows 3 for a drive, `C:/` or `C:\`; 0 when none begins there.
+std::size_t absolute_root_length(std::string_view text, std::size_t pos) {
+  if (pos >= text.size()) {
+    return 0;
+  }
+  if (text[pos] == '/') {
+    return pos + 1 < text.size() && text[pos + 1] == '/' ? 0 : 1;
+  }
+#ifdef _WIN32
+  const char drive = text[pos];
+  if (((drive >= 'a' && drive <= 'z') || (drive >= 'A' && drive <= 'Z')) &&
+      pos + 2 < text.size() && text[pos + 1] == ':' &&
+      (text[pos + 2] == '/' || text[pos + 2] == '\\')) {
+    return 3;
+  }
+#endif
+  return 0;
+}
+
+// Checks whether an absolute path that begins at text[pos] stands alone: at the start, after a
+// delimiter, or joined to a compiler or linker flag.
 bool is_absolute_path_start(std::string_view text, std::size_t pos) {
-  if (pos >= text.size() || text[pos] != '/') {
+  if (absolute_root_length(text, pos) == 0) {
     return false;
   }
-  // Reject double slashes (e.g. "https://..." or "// comment").
-  if (pos + 1 < text.size() && text[pos + 1] == '/') {
-    return false;
-  }
-  if (pos == 0) {
-    return true;
-  }
-  const char prev = text[pos - 1];
-  if (is_path_start_delimiter(prev)) {
+  if (pos == 0 || is_path_start_delimiter(text[pos - 1])) {
     return true;
   }
   // Compiler and linker flags with no space before the path: -I/path, -L/path, -F/path,
   // -isystem/path, -iquote/path, -idirafter/path, -iframework/path.
+  const auto joined_to = [&](std::string_view flag) {
+    return pos >= flag.size() && text.substr(pos - flag.size(), flag.size()) == flag &&
+           (pos == flag.size() || is_path_start_delimiter(text[pos - flag.size() - 1]));
+  };
   for (const std::string_view flag : {"-I", "-L", "-F", "-isystem", "-iquote", "-idirafter",
                                       "-iframework"}) {
-    if (pos >= flag.size() && text.substr(pos - flag.size(), flag.size()) == flag &&
-        (pos == flag.size() || is_path_start_delimiter(text[pos - flag.size() - 1]))) {
+    if (joined_to(flag)) {
       return true;
     }
   }
+#ifdef _WIN32
+  return joined_to("/I"); // MSVC's /IC:/path
+#else
   return false;
+#endif
 }
 
 bool exists_non_root_absolute(const fs::path& path) {
@@ -571,12 +591,8 @@ bool exists_non_root_absolute(const fs::path& path) {
 void scan_tokens_for_paths(std::string_view text, std::vector<fs::path>& out) {
   std::size_t i = 0;
   while (i < text.size()) {
-    if (text[i] != '/') {
-      ++i;
-      continue;
-    }
     // Skip runs of multiple slashes ("//...") so URLs and comments are not split mid-run.
-    if (i + 1 < text.size() && text[i + 1] == '/') {
+    if (text[i] == '/' && i + 1 < text.size() && text[i + 1] == '/') {
       while (i < text.size() && text[i] == '/') {
         ++i;
       }
@@ -586,13 +602,14 @@ void scan_tokens_for_paths(std::string_view text, std::vector<fs::path>& out) {
       ++i;
       continue;
     }
-    std::size_t end = i + 1;
+    // Past the root: a drive's ':' is part of the path, not a delimiter.
+    const std::size_t root = absolute_root_length(text, i);
+    std::size_t end = i + root;
     while (end < text.size() && !is_path_end_delimiter(text[end])) {
       ++end;
     }
-    const std::string_view token = text.substr(i, end - i);
-    if (token.size() > 1) {
-      out.emplace_back(token);
+    if (end - i > root) {
+      out.emplace_back(text.substr(i, end - i));
     }
     i = end;
   }
@@ -606,7 +623,7 @@ void scan_string_value_for_paths(std::string_view value, std::vector<fs::path>& 
     const std::size_t semi = value.find(';', begin);
     const std::size_t end = semi == std::string_view::npos ? value.size() : semi;
     const std::string_view part = value.substr(begin, end - begin);
-    if (part.size() > 1 && part[0] == '/' && part[1] != '/') {
+    if (part.size() > 1 && absolute_root_length(part, 0) > 0) {
       const fs::path whole(part);
       if (exists_non_root_absolute(whole)) {
         out.push_back(whole);

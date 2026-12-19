@@ -4,7 +4,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import mudtest
 from mudtest import FIXTURES, MudTestCase
 
 
@@ -53,7 +52,6 @@ def _parse_lock_packages(lock_path):
         return packages
 
 
-@mudtest.without_dependencies_on_windows
 class InterceptFindPackage(MudTestCase):
     def _build_decoy(self, version="1.2.0"):
         env = self.env()
@@ -351,7 +349,7 @@ class InterceptFindPackage(MudTestCase):
                     '[package]\nname = "store-reject-ver"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
                     f'ix-store-reject = {{ git = {_toml_str(rej_url)}, rev = {_toml_str(rej_rev)}, '
-                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)} }} }}\n"
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy.as_posix())} }} }}\n"
                 ),
                 "src/main.cpp": "int main() { return 0; }\n",
             },
@@ -374,7 +372,7 @@ class InterceptFindPackage(MudTestCase):
                     "[dependencies]\n"
                     'ix-base = "1.2.0"\n'
                     f'ix-store-reject = {{ git = {_toml_str(rej_url)}, rev = {_toml_str(rej_rev)}, '
-                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)}, IX_ASK_OPTIONAL = true }} }}\n"
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy.as_posix())}, IX_ASK_OPTIONAL = true }} }}\n"
                 ),
                 "src/main.cpp": (
                     "#include <iostream>\n"
@@ -433,7 +431,7 @@ class InterceptFindPackage(MudTestCase):
                     '[package]\nname = "names-proj"\nversion = "0.1.0"\n\n'
                     "[dependencies]\n"
                     f'ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, '
-                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)} }} }}\n"
+                    f"options = {{ IX_DECOY_DIR = {_toml_str(decoy.as_posix())} }} }}\n"
                 ),
                 "src/main.cpp": (
                     "#include <iostream>\n"
@@ -452,7 +450,7 @@ class InterceptFindPackage(MudTestCase):
             '[package]\nname = "names-proj"\nversion = "0.1.0"\n\n'
             "[dependencies]\n"
             f'ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, '
-            f"options = {{ IX_DECOY_DIR = {_toml_str(decoy)}, IX_NAMES_REQUIRED = true }} }}\n",
+            f"options = {{ IX_DECOY_DIR = {_toml_str(decoy.as_posix())}, IX_NAMES_REQUIRED = true }} }}\n",
             encoding="utf-8",
         )
         failed = self.mud("build", cwd=proj)

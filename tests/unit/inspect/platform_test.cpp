@@ -74,7 +74,9 @@ struct FakeUsr {
 
 } // namespace
 
-TEST_CASE("the platform's libraries and headers come from the system .pc folder") {
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("the platform's libraries and headers come from the system .pc folder" *
+          test::unix_only) {
   test::TempDir temp;
   const fs::path dir = temp.path / "pkgconfig" / "system";
   test::put(dir / "x11.pc", "prefix=/usr\nlibdir=${prefix}/lib/x86_64-linux-gnu\n"
@@ -106,7 +108,9 @@ TEST_CASE("the platform's libraries and headers come from the system .pc folder"
   CHECK(has(contents.headers, "wayland-*"));
 }
 
-TEST_CASE("the cache check refuses a library under a platform root that is not the platform's") {
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("the cache check refuses a library under a platform root that is not the platform's" *
+          test::unix_only) {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
   const fs::path store_link = temp.path / "store" / "e" / "lib" / "libdec.so";
@@ -174,7 +178,9 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
   CHECK(leaks[0].where == "obj.o");
 }
 
-TEST_CASE("the installed-files check refuses what a package exports from the machine") {
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("the installed-files check refuses what a package exports from the machine" *
+          test::unix_only) {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
   const fs::path prefix = temp.path / "store" / "foo";
@@ -208,7 +214,9 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
   CHECK(unrestricted->empty());
 }
 
-TEST_CASE("the link check refuses what a target would link from the machine") {
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("the link check refuses what a target would link from the machine" *
+          test::unix_only) {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
   const fs::path prefix = temp.path / "store" / "foo";

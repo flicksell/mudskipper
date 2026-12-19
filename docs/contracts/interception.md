@@ -220,7 +220,7 @@ When resolving `A` leads to `B` and `B` looks `A` up:
 
 Three checks on every dependency build. A leak fails the build of `D`; the message names what was picked up and where, and its help says to declare the package as a dependency or to switch the feature off with an option.
 
-**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders (which never include `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root). *Platform*: the SDK on macOS; `/usr`, `/lib`, `/lib32` and `/lib64` on Linux, without the ignored prefixes. Both lists come from [toolchain.md](toolchain.md). A path under an ignored prefix is allowed only when covered by a more specific allowed root inside that prefix; otherwise it is a leak.
+**Roots.** *Allowed*: the store, `<home>/src`, `D`'s build and hook folders, the toolchain file, the hook file, the `cmake` and `ninja` executables `mud` runs, and the compiler's own folders (which never include `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root). *Platform*: the SDK on macOS; `/usr`, `/lib`, `/lib32` and `/lib64` on Linux, without the ignored prefixes; the Windows SDK, `SystemRoot` and the other folders of MSVC's `INCLUDE`, `LIB` and `LIBPATH` on Windows. Both lists come from [toolchain.md](toolchain.md). A path under an ignored prefix is allowed only when covered by a more specific allowed root inside that prefix; otherwise it is a leak.
 
 1. **Cache check**, after the final configure. For every entry of `CMakeCache.txt` of type `FILEPATH` or `PATH`, and every `;`-separated value of it that is an absolute path that exists:
 
