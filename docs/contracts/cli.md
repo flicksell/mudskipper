@@ -43,7 +43,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
-- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name) and `.gitignore`, and no starter source files.
+- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`) and `.gitignore`, and no starter source files.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:

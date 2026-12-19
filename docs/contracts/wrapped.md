@@ -24,7 +24,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 | Neither | The usual "no `mud.toml` found" error, exit 2 | |
 
 - Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`. When neither is found, the help mentions `mud init`, `mud new <name>`, and running in a folder with a `CMakeLists.txt`.
-- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with `--name`, else the first `project()` call when it is a valid package name, else the folder name, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
+- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with the name of [cli.md](cli.md), `mud init`: `--name`, else the `project()` name or the folder name, made into a valid package name when neither is one, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
 - Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. `remove` and `update` still need `mud.toml` and give the usual error.
 - The mixed case is an error and not a silent choice, because either guess builds something other than what the user may expect. Message: `` `CMakeLists.txt` is beside mud.toml, which has no `cmake.root` ``. Help: ``add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone``.
 
