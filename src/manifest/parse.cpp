@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -113,6 +114,14 @@ bool valid_cmake_target_name(std::string_view name) {
 bool valid_vendor_name(std::string_view name) { return is_package_name(name); }
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+// `{ unset = true }`: the value of an option that removes it (index.md, "Settings by system").
+bool is_unset(const toml::node& value) {
+  const toml::table* table = value.as_table();
+  if (table == nullptr || table->size() != 1) return false;
+  const toml::node* flag = table->get("unset");
+  return flag != nullptr && flag->as_boolean() != nullptr && flag->as_boolean()->get();
+}
 
 std::string one_line(std::string_view text) {
   std::string out;
@@ -273,6 +282,7 @@ std::string_view describe(const toml::node& node) {
 struct Context {
   std::string_view file;
   std::optional<Error> error;
+  std::string_view system; // whose `[linux]`, `[macos]` or `[windows]` settings apply
 
   void fail(const Region& at, std::string message, std::string help = {}) {
     if (error) return;
@@ -528,8 +538,10 @@ struct Section {
   enum class ReservedCheck { dep_option, find_variable };
 
   // `options` or `find-variables` of a dependency: CMake values stored as text.
+  // With `unset`, a value may also be `{ unset = true }`, whose name goes there.
   std::map<std::string, std::string> text_options(std::string_view key, ReservedCheck reserved,
-                                                  std::string_view noun) const {
+                                                  std::string_view noun,
+                                                  std::set<std::string>* unset = nullptr) const {
     std::map<std::string, std::string> out;
     const auto entries = child(key);
     if (!entries) return out;
@@ -567,8 +579,13 @@ struct Section {
         out.emplace(name.str(), flag->get() ? "ON" : "OFF");
       } else if (const auto* number = value.as_integer()) {
         out.emplace(name.str(), std::to_string(number->get()));
+      } else if (unset != nullptr && is_unset(value)) {
+        unset->insert(std::string(name.str()));
       } else {
-        entries->wrong_type(name.str(), value, "a string, a boolean or an integer");
+        entries->wrong_type(name.str(), value,
+                            unset != nullptr
+                                ? "a string, a boolean, an integer or `{ unset = true }`"
+                                : "a string, a boolean or an integer");
       }
     }
     return out;
@@ -756,6 +773,183 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
   return out;
 }
 
+// The settings of a dependency entry `spec`: its own keys (`top` null), or those of its
+// `[linux]`, `[macos]` or `[windows]` table, where `top` is the entry's own settings and `find`
+// is refused.
+Settings read_dep_settings(const Section& parent, const Section& spec, const Dependency& dep,
+                           bool has_git, bool has_url, const Settings* top,
+                           std::string_view system = {}) {
+  Context& ctx = parent.ctx;
+  Settings settings;
+  if (top != nullptr) {
+    for (auto&& [key, value] : spec.table) {
+      (void)value;
+      if (const std::string help = system_table_refusal(key.str()); !help.empty()) {
+        ctx.fail(key.source(), "unknown key " + spec.name_of(key.str()) + " in " + spec.header,
+                 help);
+      }
+    }
+    spec.check_keys({"options", "targets", "cpp", "subdir", "module-only", "components",
+                     "aliases", "find-variables", "vendor", "build", "sources", "commands",
+                     "submodules"},
+                    {"features", "default-features"});
+  }
+  settings.options =
+      spec.text_options("options", Section::ReservedCheck::dep_option, "option",
+                        &settings.unset_options);
+  const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
+    } else if (item.find("$<") != std::string::npos) {
+      ctx.fail(where,
+               spec.name_of("targets") +
+                   " contains `$<`, which CMake would read as a generator expression: " +
+                   ticked(one_line(item)));
+    } else if (!valid_cmake_target_name(item)) {
+      ctx.fail(where,
+               spec.name_of("targets") + " has an invalid target name: " + ticked(one_line(item)),
+               "a target name starts with a letter, digit or `_` and continues with letters, "
+               "digits, `_`, `.`, `+`, `-` or `::`");
+    }
+  });
+  if (targets) settings.targets = *targets;
+  settings.cpp = spec.standard("cpp", cpp_standards);
+
+  if (auto subdir = spec.string("subdir")) {
+    if (!subdir->empty()) {
+      const std::string original = *subdir;
+      if (original.find("$<") != std::string::npos) {
+        ctx.fail(spec.at("subdir"),
+                 spec.name_of("subdir") +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(original)));
+      } else {
+        const std::string problem = normalize_subdir(*subdir);
+        if (!problem.empty()) {
+          ctx.fail(spec.at("subdir"),
+                   spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(original)));
+        } else {
+          settings.subdir = std::move(*subdir);
+        }
+      }
+    }
+  }
+
+  const auto find = spec.strings("find", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
+    } else if (!valid_cmake_package_name(item)) {
+      ctx.fail(where,
+               spec.name_of("find") + " has an invalid CMake package name: " +
+                   ticked(one_line(item)),
+               "a CMake package name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  });
+  if (find) settings.find = *find;
+
+  const auto components = spec.strings("components", [&](const Region& where, std::string& item) {
+    if (!valid_cmake_package_name(item)) {
+      ctx.fail(where,
+               spec.name_of("components") + " has an invalid component name: " +
+                   ticked(one_line(item)),
+               "a component name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  });
+  if (components) settings.components = *components;
+
+  const auto module_only =
+      spec.strings("module-only", [&](const Region& where, std::string& item) {
+        if (item.empty()) {
+          ctx.fail(where, spec.name_of("module-only") + " must not contain an empty name");
+          return;
+        }
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where,
+                   spec.name_of("module-only") + " has an invalid CMake package name: " +
+                       ticked(one_line(item)),
+                   "a CMake package name starts with a letter, digit or `_` and continues with "
+                   "letters, digits, `_`, `.`, `+` or `-`");
+          return;
+        }
+        // An entry with no source of its own and no `find` overrides an index entry whose
+        // `find` list is merged later; membership is checked after that merge.
+        const std::vector<std::string>& find_names = top != nullptr ? top->find : settings.find;
+        if (!has_git && !has_url && find_names.empty()) {
+          return;
+        }
+        const std::string lower = ascii_lower(item);
+        const bool in_find =
+            std::any_of(find_names.begin(), find_names.end(),
+                        [&](const std::string& f) { return ascii_lower(f) == lower; });
+        if (lower != ascii_lower(dep.name) && !in_find) {
+          ctx.fail(where,
+                   spec.name_of("module-only") + " names " + ticked(one_line(item)) +
+                       ", which is not " + ticked(dep.name) + " or in `find`",
+                   "add " + ticked(one_line(item)) + " to `find`, or remove it from `module-only`");
+        }
+      });
+  if (module_only) settings.module_only = *module_only;
+
+  if (const auto aliases = spec.child("aliases")) {
+    for (auto&& [alias_key, alias_val] : aliases->table) {
+      const std::string_view alias = alias_key.str();
+      if (alias.empty()) {
+        ctx.fail(alias_key.source(), "alias name must not be empty in " + aliases->header);
+        continue;
+      }
+      if (alias.find("$<") != std::string_view::npos) {
+        ctx.fail(alias_key.source(),
+                 aliases->name_of(one_line(alias)) +
+                     " contains `$<`, which CMake would read as a generator expression");
+        continue;
+      }
+      if (!valid_cmake_target_name(alias)) {
+        ctx.fail(alias_key.source(),
+                 "invalid alias name " + ticked(one_line(alias)) + " in " + aliases->header,
+                 "an alias name starts with a letter, digit or `_` and continues with letters, "
+                 "digits, `_`, `.`, `+`, `-` or `::`");
+        continue;
+      }
+      const auto* target_str = alias_val.as_string();
+      if (!target_str) {
+        aliases->wrong_type(alias, alias_val, "a string");
+        continue;
+      }
+      if (target_str->get().empty()) {
+        ctx.fail(alias_val.source(), aliases->name_of(alias) + " must not be empty");
+        continue;
+      }
+      if (target_str->get().find("$<") != std::string::npos) {
+        ctx.fail(alias_val.source(),
+                 aliases->name_of(alias) +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(target_str->get())));
+        continue;
+      }
+      if (!valid_cmake_target_name(target_str->get())) {
+        ctx.fail(alias_val.source(),
+                 aliases->name_of(alias) + " has an invalid target name: " +
+                     ticked(one_line(target_str->get())),
+                 "a target name starts with a letter, digit or `_` and continues with letters, "
+                 "digits, `_`, `.`, `+`, `-` or `::`");
+        continue;
+      }
+      settings.aliases.emplace(alias, target_str->get());
+    }
+  }
+
+  settings.find_variables =
+      spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
+  settings.vendor = read_vendor(spec);
+  settings.submodules = spec.submodules("submodules");
+  if (auto problem = read_build_settings(spec.table, settings, system)) {
+    ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
+  }
+  return settings;
+}
+
 Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
   Context& ctx = parent.ctx;
   Dependency dep;
@@ -781,7 +975,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules", "path"},
+                   "build", "sources", "commands", "submodules", "path", "linux", "macos",
+                   "windows"},
                   {"features", "default-features"});
 
   const bool has_git = spec.has("git");
@@ -848,166 +1043,38 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     }
   }
 
-  dep.settings.options =
-      spec.text_options("options", Section::ReservedCheck::dep_option, "option");
-  const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
-    } else if (item.find("$<") != std::string::npos) {
-      ctx.fail(where,
-               spec.name_of("targets") +
-                   " contains `$<`, which CMake would read as a generator expression: " +
-                   ticked(one_line(item)));
-    } else if (!valid_cmake_target_name(item)) {
-      ctx.fail(where,
-               spec.name_of("targets") + " has an invalid target name: " + ticked(one_line(item)),
-               "a target name starts with a letter, digit or `_` and continues with letters, "
-               "digits, `_`, `.`, `+`, `-` or `::`");
-    }
-  });
-  if (targets) dep.settings.targets = *targets;
-  dep.settings.cpp = spec.standard("cpp", cpp_standards);
-
-  if (auto subdir = spec.string("subdir")) {
-    if (!subdir->empty()) {
-      const std::string original = *subdir;
-      if (original.find("$<") != std::string::npos) {
-        ctx.fail(spec.at("subdir"),
-                 spec.name_of("subdir") +
-                     " contains `$<`, which CMake would read as a generator expression: " +
-                     ticked(one_line(original)));
-      } else {
-        const std::string problem = normalize_subdir(*subdir);
-        if (!problem.empty()) {
-          ctx.fail(spec.at("subdir"),
-                   spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(original)));
-        } else {
-          dep.settings.subdir = std::move(*subdir);
-        }
-      }
+  dep.settings = read_dep_settings(parent, spec, dep, has_git, has_url, nullptr);
+  std::map<std::string, Settings> systems;
+  for (const std::string_view name : system_names) {
+    if (const auto table = spec.child(name)) {
+      systems[std::string(name)] =
+          read_dep_settings(parent, *table, dep, has_git, has_url, &dep.settings, name);
     }
   }
-
-  const auto find = spec.strings("find", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
-    } else if (!valid_cmake_package_name(item)) {
-      ctx.fail(where,
-               spec.name_of("find") + " has an invalid CMake package name: " +
-                   ticked(one_line(item)),
-               "a CMake package name starts with a letter, digit or `_` and continues with "
-               "letters, digits, `_`, `.`, `+` or `-`");
-    }
-  });
-  if (find) dep.settings.find = *find;
-
-  const auto components = spec.strings("components", [&](const Region& where, std::string& item) {
-    if (!valid_cmake_package_name(item)) {
-      ctx.fail(where,
-               spec.name_of("components") + " has an invalid component name: " +
-                   ticked(one_line(item)),
-               "a component name starts with a letter, digit or `_` and continues with "
-               "letters, digits, `_`, `.`, `+` or `-`");
-    }
-  });
-  if (components) dep.settings.components = *components;
-
-  const auto module_only =
-      spec.strings("module-only", [&](const Region& where, std::string& item) {
-        if (item.empty()) {
-          ctx.fail(where, spec.name_of("module-only") + " must not contain an empty name");
-          return;
-        }
-        if (!valid_cmake_package_name(item)) {
-          ctx.fail(where,
-                   spec.name_of("module-only") + " has an invalid CMake package name: " +
-                       ticked(one_line(item)),
-                   "a CMake package name starts with a letter, digit or `_` and continues with "
-                   "letters, digits, `_`, `.`, `+` or `-`");
-          return;
-        }
-        // An entry with no source of its own and no `find` overrides an index entry whose
-        // `find` list is merged later; membership is checked after that merge.
-        if (!has_git && !has_url && dep.settings.find.empty()) {
-          return;
-        }
-        const std::string lower = ascii_lower(item);
-        const bool in_find =
-            std::any_of(dep.settings.find.begin(), dep.settings.find.end(),
-                        [&](const std::string& f) { return ascii_lower(f) == lower; });
-        if (lower != ascii_lower(dep.name) && !in_find) {
-          ctx.fail(where,
-                   spec.name_of("module-only") + " names " + ticked(one_line(item)) +
-                       ", which is not " + ticked(dep.name) + " or in `find`",
-                   "add " + ticked(one_line(item)) + " to `find`, or remove it from `module-only`");
-        }
-      });
-  if (module_only) dep.settings.module_only = *module_only;
-
-  if (const auto aliases = spec.child("aliases")) {
-    for (auto&& [alias_key, alias_val] : aliases->table) {
-      const std::string_view alias = alias_key.str();
-      if (alias.empty()) {
-        ctx.fail(alias_key.source(), "alias name must not be empty in " + aliases->header);
-        continue;
-      }
-      if (alias.find("$<") != std::string_view::npos) {
-        ctx.fail(alias_key.source(),
-                 aliases->name_of(one_line(alias)) +
-                     " contains `$<`, which CMake would read as a generator expression");
-        continue;
-      }
-      if (!valid_cmake_target_name(alias)) {
-        ctx.fail(alias_key.source(),
-                 "invalid alias name " + ticked(one_line(alias)) + " in " + aliases->header,
-                 "an alias name starts with a letter, digit or `_` and continues with letters, "
-                 "digits, `_`, `.`, `+`, `-` or `::`");
-        continue;
-      }
-      const auto* target_str = alias_val.as_string();
-      if (!target_str) {
-        aliases->wrong_type(alias, alias_val, "a string");
-        continue;
-      }
-      if (target_str->get().empty()) {
-        ctx.fail(alias_val.source(), aliases->name_of(alias) + " must not be empty");
-        continue;
-      }
-      if (target_str->get().find("$<") != std::string::npos) {
-        ctx.fail(alias_val.source(),
-                 aliases->name_of(alias) +
-                     " contains `$<`, which CMake would read as a generator expression: " +
-                     ticked(one_line(target_str->get())));
-        continue;
-      }
-      if (!valid_cmake_target_name(target_str->get())) {
-        ctx.fail(alias_val.source(),
-                 aliases->name_of(alias) + " has an invalid target name: " +
-                     ticked(one_line(target_str->get())),
-                 "a target name starts with a letter, digit or `_` and continues with letters, "
-                 "digits, `_`, `.`, `+`, `-` or `::`");
-        continue;
-      }
-      dep.settings.aliases.emplace(alias, target_str->get());
-    }
-  }
-
-  dep.settings.find_variables =
-      spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
-  dep.settings.vendor = read_vendor(spec);
-  dep.settings.submodules = spec.submodules("submodules");
   if (!dep.settings.submodules.empty() && has_url) {
     ctx.fail(spec.at("submodules"), spec.name_of("submodules") + " needs a `git` source");
   }
-  if (auto problem = read_build_settings(spec.table, dep.settings)) {
-    ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
-  } else if (!dep.settings.build.empty()) {
-    // Complete only with `build`; otherwise the index's is laid under it and checked then.
+  if (ctx.error) return dep;
+  // Complete only with `build`; otherwise the index's is laid under it and checked then.
+  if (!dep.settings.build.empty()) {
     if (const std::string wrong = check_build_settings(dep.settings); !wrong.empty()) {
       ctx.fail(value.source(), parent.name_of(dep.name) + ": " + wrong,
                "see docs/contracts/backends.md");
     }
   }
+  for (const auto& each : systems) {
+    const std::string& name = each.first;
+    const Settings on = settings_on_system(dep.settings, systems, name);
+    if (!on.submodules.empty() && has_url) {
+      ctx.fail(spec.at(name), spec.name_of(name + ".submodules") + " needs a `git` source");
+    } else if (!on.build.empty()) {
+      if (const std::string wrong = check_build_settings(on); !wrong.empty()) {
+        ctx.fail(spec.at(name), parent.name_of(dep.name) + " on " + name + ": " + wrong,
+                 "see docs/contracts/backends.md");
+      }
+    }
+  }
+  dep.settings = settings_on_system(dep.settings, systems, ctx.system);
   return dep;
 }
 
@@ -1129,10 +1196,11 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 
 } // namespace
 
-Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name) {
+Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
+                                std::string_view system) {
   try {
     const toml::table root = toml::parse(toml_text);
-    Context ctx{file_name, std::nullopt};
+    Context ctx{file_name, std::nullopt, system};
     Manifest manifest = read_manifest(ctx, root);
     if (ctx.error) return std::unexpected(*ctx.error);
     return manifest;
@@ -1141,7 +1209,7 @@ Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view fil
     std::string what(error.description());
     std::replace(what.begin(), what.end(), '\n', ' ');
     if (!what.empty() && what[0] == 'E') what[0] = 'e';
-    Context ctx{file_name, std::nullopt};
+    Context ctx{file_name, std::nullopt, system};
     ctx.fail(error.source(), "invalid TOML: " + what);
     return std::unexpected(*ctx.error);
   }

@@ -2,6 +2,7 @@
 #include "doctest/doctest.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -213,8 +214,8 @@ TEST_CASE("manifest: options, targets and cpp are valid with any source") {
 TEST_CASE("manifest: options, targets and cpp errors") {
   CHECK(
       message(with_dep(R"(a = { options = { RATIO = 0.5 } })")) ==
-      "mud.toml:5: `dependencies.a.options.RATIO` must be a string, a boolean or an integer, found "
-      "a float");
+      "mud.toml:5: `dependencies.a.options.RATIO` must be a string, a boolean, an integer or "
+      "`{ unset = true }`, found a float");
   CHECK(message(with_dep(R"(a = { options = ["X=1"] })")) ==
         "mud.toml:5: `dependencies.a.options` must be a table, found an array");
   CHECK(message(with_dep(R"(a = { targets = "a::a" })")) ==
@@ -666,4 +667,103 @@ TEST_CASE("manifest: submodules is true or a sorted list of paths, never with a 
   CHECK(has(message(with_dep("arch = { url = \"https://example.com/a.tar.gz\", sha256 = \"" +
                              valid_sha + "\", submodules = true }")),
             "`dependencies.arch.submodules` needs a `git` source"));
+}
+
+// ------------------------------------------------------------------- settings by system
+
+namespace {
+
+mud::Dependency dep_on(const std::string& text, std::string_view system) {
+  auto result = mud::parse_manifest(text, "mud.toml", system);
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string() : result.error().message));
+  REQUIRE(result->dependencies.size() == 1);
+  return result->dependencies.front();
+}
+
+} // namespace
+
+TEST_CASE("manifest: a dependency's system tables are laid over its own settings there only") {
+  const std::string text = package + R"(
+[dependencies.curl]
+version = "8"
+options = { CURL_USE_OPENSSL = true, CMAKE_CXX_FLAGS = "-Wall" }
+cpp = 17
+
+[dependencies.curl.windows]
+options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true, CMAKE_CXX_FLAGS = { unset = true } }
+cpp = 20
+targets = ["CURL::libcurl"]
+
+[dependencies.curl.macos]
+find-variables = { CURL_STATIC = true }
+)";
+  const mud::Dependency windows = dep_on(text, "windows");
+  CHECK(windows.version == "8");
+  CHECK(windows.settings.options == std::map<std::string, std::string>{
+                                        {"CURL_USE_OPENSSL", "OFF"}, {"CURL_USE_SCHANNEL", "ON"}});
+  // Kept, so that laid over the index entry it removes the index's flag too.
+  CHECK(windows.settings.unset_options == std::set<std::string>{"CMAKE_CXX_FLAGS"});
+  CHECK(windows.settings.cpp == 20);
+  CHECK(windows.settings.targets == std::vector<std::string>{"CURL::libcurl"});
+
+  const mud::Dependency on_linux = dep_on(text, "linux");
+  CHECK(on_linux.settings.options == std::map<std::string, std::string>{
+                                         {"CMAKE_CXX_FLAGS", "-Wall"}, {"CURL_USE_OPENSSL", "ON"}});
+  CHECK(on_linux.settings.unset_options.empty());
+  CHECK(on_linux.settings.cpp == 17);
+  CHECK(on_linux.settings.targets.empty());
+  CHECK(dep_on(text, "macos").settings.find_variables ==
+        std::map<std::string, std::string>{{"CURL_STATIC", "ON"}});
+
+  // The unset form is valid at the top of an entry too: it removes the index's option.
+  const mud::Dependency top_unset =
+      dep_on(package + "[dependencies]\ntrantor = { options = { CMAKE_CXX_FLAGS = { unset = true } } }\n",
+             "linux");
+  CHECK(top_unset.settings.options.empty());
+  CHECK(top_unset.settings.unset_options == std::set<std::string>{"CMAKE_CXX_FLAGS"});
+
+  // Overrides take the same form.
+  const auto overrides =
+      mud::parse_manifest(package + "[overrides.zlib.windows]\noptions = { Z = 1 }\n", "mud.toml",
+                          "windows");
+  REQUIRE(overrides.has_value());
+  CHECK(overrides->overrides.front().settings.options.at("Z") == "1");
+}
+
+TEST_CASE("manifest: what a dependency's system table may not hold") {
+  CHECK(message(package + "[dependencies.a.windows]\nfind = [\"A\"]\n") ==
+        "mud.toml:5: unknown key `dependencies.a.windows.find` in [dependencies.a.windows]");
+  CHECK(parse_error(package + "[dependencies.a.windows]\nfind = [\"A\"]\n").help ==
+        "`find` says what a CMake package name means, which is the same on every system");
+  CHECK(message(package + "[dependencies.a.linux]\ngit = \"https://example.com/a\"\n") ==
+        "mud.toml:5: unknown key `dependencies.a.linux.git` in [dependencies.a.linux]");
+  // A folder is a source, the same on every system, as git and url are.
+  CHECK(message(package + "[dependencies.a.windows]\npath = \"../a\"\n") ==
+        "mud.toml:5: unknown key `dependencies.a.windows.path` in [dependencies.a.windows]");
+  CHECK(parse_error(package + "[dependencies.a.windows]\npath = \"../a\"\n").help ==
+        "the source and the version are the same on every system; a system table holds "
+        "settings only");
+  CHECK(message(package + "[dependencies.a.linux]\nversion = \"1\"\n") ==
+        "mud.toml:5: unknown key `dependencies.a.linux.version` in [dependencies.a.linux]");
+  CHECK(message(package + "[dependencies.a.linux.macos]\n") ==
+        "mud.toml:4: unknown key `dependencies.a.linux.macos` in [dependencies.a.linux]");
+  CHECK(message(package + "[dependencies.a.freebsd]\noptions = { A = 1 }\n") ==
+        "mud.toml:4: unknown key `freebsd` in [dependencies.a]");
+  CHECK(message(package + "[dependencies.a.windows]\nfeatures = [\"x\"]\n") ==
+        "mud.toml:5: `dependencies.a.windows.features` is not supported yet");
+  CHECK(message(package + "[dependencies.a.windows]\noptions = { CMAKE_BUILD_TYPE = \"x\" }\n")
+            .find("`dependencies.a.windows.options.CMAKE_BUILD_TYPE` is reserved") !=
+        std::string::npos);
+  CHECK(message(package + "[dependencies.a.windows]\noptions = { A = { unset = false } }\n") ==
+        "mud.toml:5: `dependencies.a.windows.options.A` must be a string, a boolean, an integer "
+        "or `{ unset = true }`, found a table");
+  CHECK(message(package + "[dependencies.a]\nurl = \"https://e.com/a.tgz\"\nsha256 = \"" +
+                valid_sha + "\"\n[dependencies.a.linux]\nsubmodules = true\n") ==
+        "mud.toml:7: `dependencies.a.linux.submodules` needs a `git` source");
+  CHECK(message(package + "[dependencies.a.windows]\nbuild = \"sources\"\n") ==
+        "mud.toml:4: `dependencies.a` on windows: `build = \"sources\"` needs a `sources` table");
+  CHECK(message(package +
+                "[dependencies.a.windows]\nbuild = \"sources\"\n"
+                "sources = { include = [\".\"], windows = { links = [\"x\"] } }\n") ==
+        "mud.toml:6: `dependencies.a`: unknown key `windows.sources.windows`");
 }

@@ -5,6 +5,7 @@
 #pragma once
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -109,6 +110,9 @@ struct Settings {
   // CMake cache variables for the library's configure, as the text after `-D<KEY>=`.
   // A TOML boolean is "ON" or "OFF", an integer its decimal digits.
   std::map<std::string, std::string> options;
+  // Options written `KEY = { unset = true }`: merge_settings removes them from the settings
+  // underneath. Never a key of `options` too.
+  std::set<std::string> unset_options;
   // Exported targets to link. Empty = the default-target rule.
   std::vector<std::string> targets;
   // The folder that holds CMakeLists.txt, relative to the source root, with '/'.
@@ -141,9 +145,23 @@ struct Settings {
   bool operator==(const Settings&) const = default;
 };
 
-// `over` laid on top of `base` (a manifest entry on top of an index entry): a table is merged
-// key by key and `over` wins; any other field of `over` that is set replaces the one in `base`.
+// `over` laid on top of `base` (a manifest entry on top of an index entry, or a system table on
+// top of an entry's top-level settings): a table is merged key by key and `over` wins, and an
+// option `over` unsets is removed; any other field of `over` that is set replaces the one in
+// `base`.
 Settings merge_settings(const Settings& base, const Settings& over);
+
+// The systems an entry can give settings for, as the tables `[linux]`, `[macos]`, `[windows]`.
+inline constexpr std::string_view system_names[] = {"linux", "macos", "windows"};
+
+// The system this program runs on: "linux", "macos" or "windows".
+std::string_view host_system();
+
+// The settings that apply on `system`: its table in `systems` (when there is one) laid over
+// `top`, and then the `[sources.<system>]` part of a `sources` recipe added to the recipe's own
+// lists, the other systems' parts dropped. So the result holds nothing of another system.
+Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
+                            std::string_view system);
 
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,

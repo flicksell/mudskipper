@@ -97,7 +97,7 @@ near   = { path = "../near" }                                  # a folder on thi
 
 | Key | Type | Meaning |
 |---|---|---|
-| `options` | table: string, boolean or integer values | CMake cache variables for the dependency's configure. A boolean is passed as `ON` or `OFF` |
+| `options` | table: string, boolean or integer values, or `{ unset = true }` | CMake cache variables for the dependency's configure. A boolean is passed as `ON` or `OFF`. `{ unset = true }` removes an option the index entry sets ([index.md](index.md), "Settings by system") |
 | `targets` | array of strings | Which of its exported targets to link. Default: the rule in [interception.md](interception.md), "Default targets" |
 | `cpp` | integer | Build this dependency with another C++ standard than the project's |
 | `subdir` | string | The folder that holds its `CMakeLists.txt`, relative to the source root. A relative path with `/` and no `..` |
@@ -111,6 +111,16 @@ near   = { path = "../near" }                                  # a folder on thi
 | `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |
 | `submodules` | `true` or array of strings | The git submodules fetched with its source: the submodules at these paths, or `true` for all of them, recursively. Default: none. Needs a `git` source, its own or the index's. Replaces the index's whole. See [store.md](store.md), "Submodules" |
 | `features`, `default-features` | | *Reserved* (M3) |
+| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find` (and no source or version). See [index.md](index.md), "Settings by system" |
+
+```toml
+[dependencies.curl]
+version = "8"
+options = { CURL_USE_LIBPSL = false }
+
+[dependencies.curl.windows]
+options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
+```
 
 - An option that `mud` sets itself ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Two dependencies that claim the same CMake package name (own name or `find`, compared without regard to case) is an error.

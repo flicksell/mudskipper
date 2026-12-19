@@ -113,6 +113,43 @@ class PathDependency(MudTestCase):
         self.assertEqual(shared.out, "greet=2042\n")
         self.assertNotIn("Building greet", shared.err)
 
+    def test_a_folder_that_is_a_link_is_the_folder_it_leads_to(self):
+        greet = self.make_project("greet", GREET)
+        proj = self.make_project(
+            "work/app", {"mud.toml": manifest('greet = { path = "../greet" }'), "src/main.cpp": APP_MAIN}
+        )
+        self._git(self.tmp / "work", "init", "--quiet")
+        try:
+            os.symlink(greet, self.tmp / "work" / "greet", target_is_directory=True)
+        except OSError as error:  # Windows without the right to make links
+            self.skipTest(f"cannot make a symbolic link: {error}")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "greet=1042\n")
+        # The link is in the repository, the folder it leads to is not: that is what is built.
+        self.assertEqual(len(warnings(run)), 1, msg=repr(run))
+        self.assertIn("`greet` is the folder ../greet, outside", run.err)
+        self.assertIn('source = "path+../greet"', (proj / "mud.lock").read_text())
+        # Nothing is written through the link.
+        self.assertEqual(sorted(p.name for p in greet.iterdir()), ["include", "mud.toml", "src"])
+
+        # An edit in the folder it leads to is noticed.
+        source = greet / "src" / "greet.cpp"
+        source.write_text(greet_source(3000), encoding="utf-8")
+        touch_later(source)
+        edited = self.mud("run", cwd=proj)
+        self.assertOk(edited)
+        self.assertEqual(edited.out, "greet=3042\n")
+
+        # The folder by its own name is the same source: one store entry for both.
+        direct = self.make_project(
+            "direct", {"mud.toml": manifest('greet = { path = "../greet" }', name="direct"), "src/main.cpp": APP_MAIN}
+        )
+        shared = self.mud("run", cwd=direct)
+        self.assertOk(shared)
+        self.assertEqual(shared.out, "greet=3042\n")
+        self.assertNotIn("Building greet", shared.err)
+
     def test_a_path_override_of_an_indirect_dependency(self):
         local = self.tmp / "work" / "leaf"
         shutil.copytree(FIXTURES / "libs" / "basic-leaf", local)

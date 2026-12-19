@@ -88,6 +88,7 @@ A `path` dependency ([manifest.md](manifest.md)) is a folder on this machine. It
 - **Where it builds.** The build folder is `build/<name>-<key16>/` as for any source; only the sources are the folder itself. The folder receives nothing: a native `mud` project's generated files go to `build/<name>-<key16>.src/`.
 - **What it does not notice.** A file rewritten with the same size and its old modification time, and a file outside the folder that the library reaches through `../`.
 - The leak check ([interception.md](interception.md), "Leak checks") treats the folder as the package's source folder.
+- **A link.** A `path` that is a symbolic link (or passes through one) is the folder it leads to: the absolute folder in the source identity is the resolved one, so a link and the folder's own name share one entry, and the repository check of [lockfile.md](lockfile.md) is made on the resolved folder. `mud` writes nothing into the folder, so following the link cannot write anywhere it should not. Links inside the folder are fingerprinted by their target and not followed: an edit behind a linked subfolder is not noticed.
 
 ## Locks
 
@@ -124,6 +125,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 ```
 
 - `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built. That invalidates every entry.
+- The settings in the key are those that apply on the system the build runs on: the entry's table for that system laid over its top level ([index.md](index.md), "Settings by system"). A change to another system's table changes no key here, so it builds nothing new.
 - `source` is the source identity, which includes the fetched submodules ("Submodules" above). `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
 - `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
 - `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
