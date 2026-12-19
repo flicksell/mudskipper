@@ -99,7 +99,7 @@ jobs:
         run: |
           Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AMRunningMode, OnAccessProtectionEnabled | Format-List
           Get-PSDrive -PSProvider FileSystem | Format-Table
-          $env:PROFILE_ONLY_VCVARS = "1"; python .github/scripts/profile_windows.py build/mud.exe build/mud_unit.exe
+          python .github/scripts/profile_windows.py build/mud.exe build/mud_unit.exe
 
       - name: Unit tests
         if: (success() || failure()) && steps.build.outcome == 'success'

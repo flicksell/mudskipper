@@ -102,33 +102,12 @@ def main():
     timed("vcvarsall, mud's environment", line, env=base, repeat=2)
     timed("vcvarsall, mud's environment and the job's PATH", line,
           env=dict(base, PATH=os.environ["PATH"]))
-    init = Path(install) / "VC" / "vcpkg" / "vcpkg-init.cmd"
-    print(f"--- {init}")
-    print(init.read_text(errors="replace")[:12000])
-    print("---")
-    for entry in sorted((Path(install) / "VC" / "vcpkg").iterdir()):
-        print("  ", entry.name)
-    pwsh = shutil.which("pwsh")
-    job_modules = os.environ.get("PSModulePath", "")
-    for label, extra in (
-        ("VCPKG_ROOT=VS's vcpkg", {"VCPKG_ROOT": str(init.parent)}),
-        ("pwsh on PATH", {"PATH": base["PATH"] + ";" + str(Path(pwsh).parent)} if pwsh else {}),
-        ("the job's PSModulePath without its first three entries",
-         {"PSModulePath": ";".join(job_modules.split(";")[3:])}),
-        ("the job's PSModulePath's first three entries",
-         {"PSModulePath": ";".join(job_modules.split(";")[:3])}),
-        ("VCPKG_DISABLE_REGISTRY_UPDATE and no network", {"VCPKG_DISABLE_REGISTRY_UPDATE": "1",
-                                                           "VCPKG_NO_NETWORK": "1"}),
-    ):
-        timed(f"vcvarsall, mud's environment and {label}", line, env=dict(base, **extra))
-    timed("vcpkg-init.cmd alone, mud's environment",
-          f'cmd /d /s /c ""{init}""', env=base, stream=True)
+    timed("vcvarsall, mud's environment without PowerShell on PATH", line,
+          env=dict(base, PATH=base["PATH"].rsplit(";", 1)[0]), repeat=2)
     probe = scratch / "probe.c"
     probe.write_text("int x = _MSC_VER;\n")
     timed("cl /EP x3", ["cl", "/nologo", "/EP", "/TP", str(probe)], repeat=3)
 
-    if os.environ.get("PROFILE_ONLY_VCVARS"):
-        return
     mud_session(scratch, "C: temp")
     if os.environ.get("RUNNER_TEMP"):
         other = Path(tempfile.mkdtemp(prefix="mudprof-", dir=os.environ["RUNNER_TEMP"]))
