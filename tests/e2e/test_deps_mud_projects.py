@@ -33,7 +33,9 @@ GREET = {
         '#include "greet/greet.hpp"\n'
         '#include "basic_leaf.hpp"\n'
         "#ifndef GREET_BUILT\n#error [build] defines apply when built as a dependency\n#endif\n"
-        "#if __cplusplus != 201703L\n#error built with its own standard\n#endif\n"
+        # MSVC keeps __cplusplus at 199711L unless /Zc:__cplusplus is given; _MSVC_LANG is right.
+        "#ifdef _MSVC_LANG\n#define GREET_STD _MSVC_LANG\n#else\n#define GREET_STD __cplusplus\n#endif\n"
+        "#if GREET_STD != 201703L\n#error built with its own standard\n#endif\n"
         "int greet::value() { return basic_leaf_value() + 1000; }\n"
     ),
     "src/main.cpp": "#error the executable of a dependency is not built\n",
