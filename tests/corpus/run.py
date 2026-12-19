@@ -691,6 +691,13 @@ def collect_store_facts(
                 entry_opt_not_found.append(opt_str)
                 optional_refusals.append(f"{name}: optional_not_found {opt_str}")
 
+        entry_unresolved: list[str] = []
+        raw_unresolved = meta.get("unresolved_requires")
+        if isinstance(raw_unresolved, list):
+            for item in raw_unresolved:
+                if isinstance(item, dict):
+                    entry_unresolved.append(f"{item.get('file', '')} requires {item.get('module', '')}")
+
         entry_records.append(
             {
                 "name": name,
@@ -701,6 +708,7 @@ def collect_store_facts(
                 "tools_used": sorted(entry_tools, key=lambda t: (t["entry"], t["path"])),
                 "system_paths": sorted(set(entry_sys_paths)),
                 "optional_not_found": sorted(set(entry_opt_not_found)),
+                "unresolved_requires": sorted(set(entry_unresolved)),
             }
         )
 
