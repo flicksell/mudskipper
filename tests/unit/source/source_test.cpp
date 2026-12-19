@@ -22,6 +22,7 @@
 #include "spec/spec.hpp"
 #include "store/store.hpp"
 #include "util/filelock.hpp"
+#include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/process.hpp"
 
@@ -573,6 +574,9 @@ TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor 
   CHECK_FALSE(second->fetched);
   CHECK(second->dir == first->dir);
   CHECK(test::get(second->dir / "hello.txt") == "world\n");
+  // Shared by every build, so read-only.
+  CHECK(mud::is_read_only(second->dir));
+  CHECK(mud::is_read_only(second->dir / "hello.txt"));
 
   // A different ref_kind pointing to the same (url, commit) has the same source_id and reuses it.
   mud::Pin pin_rev = *pin_tag;
@@ -672,6 +676,7 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     const fs::path stage = layout.src() / (folder_name + ".holder-tmp");
     test::put(stage / "file.txt", "from-holder\n");
     fs::rename(stage, layout.source_dir("waitpkg", *pin));
+    REQUIRE(mud::make_read_only(layout.source_dir("waitpkg", *pin))); // as a fetch leaves it
     held->release();
 
     CHECK(to_parent.receive() == 'o');
@@ -832,4 +837,26 @@ TEST_CASE("ensure_source fetches listed submodules at their gitlinks, all of the
   for (const std::string& entry : test::names_in(layout.src())) {
     CHECK(entry.find(".tmp-") == std::string::npos);
   }
+}
+
+TEST_CASE("ensure_source fetches again a source folder that is not read-only") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  const fs::path tar_src = temp.path / "tar-src";
+  test::put(tar_src / "lib" / "CMakeLists.txt", "project(lib)\n");
+  const fs::path tar_file = temp.path / "lib.tar.gz";
+  make_tar_gz(tar_file, tar_src, {"lib"});
+  auto pin = mud::pin_archive(file_url(tar_file));
+  REQUIRE(pin.has_value());
+
+  // What an older mud left, or a build changed: a writable folder with a file it wrote.
+  const fs::path dest = layout.source_dir("lib", *pin);
+  test::put(dest / "CMakeLists.txt", "project(changed)\n");
+  test::put(dest / "generated.h", "#define X 1\n");
+  auto fetched = mud::ensure_source(layout, "lib", *pin);
+  REQUIRE_MESSAGE(fetched.has_value(), error_of(fetched));
+  CHECK(fetched->fetched);
+  CHECK(test::get(dest / "CMakeLists.txt") == "project(lib)\n");
+  CHECK_FALSE(fs::exists(dest / "generated.h"));
+  CHECK(mud::is_read_only(dest));
 }

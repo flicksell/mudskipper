@@ -49,7 +49,8 @@ struct Source {
 };
 
 // Makes sure the pinned source is unpacked at layout.source_dir(name, pin). The folder
-// appears complete or not at all, and is never changed afterwards. Two processes that want
+// appears complete or not at all, and is made read-only: it is never changed afterwards. A
+// folder there that is not read-only is deleted and fetched again (store.md, "Sources"). Two processes that want
 // the same source fetch it once: the second waits (`on_wait` as in lock_file) and reuses it.
 //
 // git: the tree of exactly `pin.commit`, without a `.git` folder, with end-of-line conversion

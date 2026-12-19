@@ -11,10 +11,12 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 ```
 <home>/
   tools/<tool>-<version>/       managed CMake and Ninja (M0)
-  src/<name>-<source id>/       unpacked dependency sources. Never changed after unpacking
+  src/<name>-<source id>/       unpacked dependency sources. Read-only: never changed after unpacking
+  src/<name>-<source id>.writes says that a build of that source writes into it ("Builds that write into their source")
   build/<name>-<key16>/         scratch build folder of one entry
   build/<name>-<key16>.hook/    what the hook reads and writes for that build
   build/<name>-<key16>.log      everything CMake and the build printed for it
+  build/<name>-<key16>.source/  a private copy of the source, for a build that writes into its source
   store/<name>-<key16>/         install prefixes, one per built dependency: the entries
   locks/                        lock files
   resolved/                     recorded resolutions (interception.md)
@@ -25,7 +27,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
 - `<name>` is the `mud` package name. A version is never part of a folder name.
-- Everything under `build/` is safe to delete at any time. Deleting `src/` or `resolved/` costs a fetch or a configure later and changes no result. Deleting an entry under `store/` makes the next build that needs it build it again.
+- Everything under `build/` is safe to delete at any time. Deleting `src/` or `resolved/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
 - `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
 
 ## Sources
@@ -49,6 +51,7 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
    **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry is checked against path traversal (and zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
+4. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
 
 Rules that follow:
 
@@ -59,6 +62,18 @@ Rules that follow:
 - Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
 - `file://` URLs work for both kinds. The tests use them.
 - Windows: `git` is not part of the system there. `mud` runs the `git` on `PATH` (Git for Windows), as elsewhere; when there is none, the help is `winget install Git.Git`.
+
+### Builds that write into their source
+
+A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 4 above), and the reason for each rule here:
+
+- **A refused write starts the build again in a copy.** When a configure, build or install step of a CMake build, or a step of a `commands` recipe, fails and its log shows a refused write (`Permission denied`, `Read-only file system`, or Windows' `Access is denied`), `mud` prints `Copying the source of <label>, which its build writes into` and starts the build again, once, from configure, in a private copy: `build/<name>-<key16>.source/`, made under the entry's lock. The copy is cloned where the file system can share blocks (`clonefile` on APFS, `FICLONE` on Btrfs and XFS) and copied file by file elsewhere, and every file in it is writable. CMake's `-S` (with `subdir`) and a recipe's `{source}` name the copy; the shared folder is not touched. A failure in the copy is reported as any failure is.
+- **Remembered per source.** When a build in a copy that followed a refused write succeeds, `src/<name>-<source id>.writes` is written, and every later build of that source starts in a copy, with no failed attempt first.
+- **The copy is scratch.** It is removed with the build folder: when the build succeeds, and at each new pass of the discovery loop (the next pass copies again). A failed build keeps it for inspection.
+- **The shared folder stays as unpacked.** What the build installs is compared with the shared folder (the installed-files check does not scan an installed file that is an unchanged copy of a source file), so that comparison is with the source as it was fetched, never with what a build made of it. The hook answers `FetchContent` with the shared folder.
+- **`commands` recipes.** A recipe that configures from its build folder (`sh {source}/configure`, run in `{build}`) never writes into its source: an autotools build out of the source tree works with a read-only source, which is what `make distcheck` checks. A recipe that builds inside its source (`cd {source} && ./configure`, `make -C {source}`), or copies its source and then writes into the copied folders (a copy keeps the read-only permission), is refused its first write and runs in a copy from then on.
+- **`sources` builds** compile the listed files where they are and write their `CMakeLists.txt` elsewhere; they are never copied.
+- **Limits.** On Windows the read-only attribute protects the files of a source but not its folders: a build can still add a file to a source folder there. A build that gives itself write permission back (`chmod`) is not stopped: read-only sources guard against builds that write into their source by accident, not against a hostile build, which runs as the user and could change anything the user can. Vendored sources (`vendor`) are read-only too and are not copied: a vendored library that writes into its source fails with the refused write.
 
 ### Submodules
 

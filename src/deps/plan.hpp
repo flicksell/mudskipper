@@ -250,6 +250,10 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text);
 // Adds `resolution`, replacing one with the same dependency set.
 void add_resolution(std::vector<Resolution>& resolutions, Resolution resolution);
 
+// Whether `output`, what the failed steps of a build printed, says that it was refused a write:
+// what a build that writes into its read-only source gets (store.md, "Sources").
+bool denied_write(std::string_view output);
+
 // ---------------------------------------------------------------------------- the graph
 
 // `deps_of`: package -> its direct dependencies. The closure of `start`, in build order:

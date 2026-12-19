@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -336,4 +337,36 @@ TEST_CASE("get_env distinguishes unset from empty") {
     test::ScopedEnv variable("MUD_TEST_VARIABLE", std::nullopt);
     CHECK(mud::get_env("MUD_TEST_VARIABLE") == std::nullopt);
   }
+}
+
+TEST_CASE("make_read_only takes write permission from a tree, and copy_tree gives a writable copy") {
+  test::TempDir temp;
+  const fs::path tree = temp.path / "tree";
+  test::put(tree / "a.txt", "a\n");
+  test::put(tree / "sub" / "b.txt", "b\n");
+  REQUIRE(mud::make_read_only(tree));
+  CHECK(mud::is_read_only(tree));
+  CHECK(mud::is_read_only(tree / "sub"));
+  CHECK(mud::is_read_only(tree / "a.txt"));
+  CHECK(mud::is_read_only(tree / "sub" / "b.txt"));
+  CHECK_FALSE(mud::is_read_only(temp.path / "missing"));
+#ifndef _WIN32
+  // A read-only folder refuses a new file (Windows ignores the attribute on folders).
+  std::ofstream(tree / "sub" / "new.txt") << "x";
+  CHECK_FALSE(fs::exists(tree / "sub" / "new.txt"));
+#endif
+
+  const fs::path copy = temp.path / "copy";
+  auto copied = mud::copy_tree(tree, copy);
+  REQUIRE_MESSAGE(copied, (copied ? std::string() : copied.error().message));
+  CHECK(test::get(copy / "a.txt") == "a\n");
+  CHECK(test::get(copy / "sub" / "b.txt") == "b\n");
+  CHECK_FALSE(mud::is_read_only(copy / "sub"));
+  CHECK_FALSE(mud::is_read_only(copy / "sub" / "b.txt"));
+  test::put(copy / "sub" / "b.txt", "changed\n");
+  test::put(copy / "sub" / "c.txt", "c\n");
+  CHECK(test::get(tree / "sub" / "b.txt") == "b\n");
+  CHECK_FALSE(fs::exists(tree / "sub" / "c.txt"));
+  // The destination must not exist.
+  CHECK_FALSE(mud::copy_tree(tree, copy));
 }

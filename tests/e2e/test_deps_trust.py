@@ -2,7 +2,11 @@
 "Behaviour"), the store's shared sources and entries (store.md), the compiler in the build key
 (toolchain.md, "Build profile") and the hash a FetchContent declaration gives (wrapped.md)."""
 
+import os
 import re
+import sys
+import unittest
+from pathlib import Path
 
 from mudtest import MudTestCase
 
@@ -120,3 +124,103 @@ class LockfileSourcesTest(MudTestCase):
         self.assertFalse(list((self.home / "src").glob("evil-*")), msg=repr(res))
         self.assertFalse(list((self.home / "store").glob("evil-*")), msg=repr(res))
         self.assertFalse(re.search(r"Fetching\s+evil", res.err), msg=repr(res))
+
+
+SRCMUT_CMAKE = """cmake_minimum_required(VERSION 3.20)
+project(srcmut C)
+option(SRCMUT_FAST "fast" OFF)
+if(SRCMUT_FAST)
+  set(SRCMUT_VALUE 1)
+else()
+  set(SRCMUT_VALUE 0)
+endif()
+# Generated into the source tree once, as some libraries do.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/srcmut_config.h")
+  file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/include/srcmut_config.h" "#define SRCMUT_VALUE ${SRCMUT_VALUE}\\n")
+endif()
+add_library(srcmut STATIC srcmut.c)
+target_include_directories(srcmut PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+install(TARGETS srcmut EXPORT srcmutTargets ARCHIVE DESTINATION lib)
+install(DIRECTORY include/ DESTINATION include)
+install(EXPORT srcmutTargets NAMESPACE srcmut:: DESTINATION lib/cmake/srcmut)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/srcmutConfig.cmake" "include(\\"\\${CMAKE_CURRENT_LIST_DIR}/srcmutTargets.cmake\\")\\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/srcmutConfig.cmake" DESTINATION lib/cmake/srcmut)
+"""
+
+SRCMUT_MAIN = (
+    "#include <cstdio>\n"
+    'extern "C" {\n#include "srcmut.h"\n}\n'
+    'int main() { std::printf("%d\\n", srcmut_value()); }\n'
+)
+
+
+def git_repo(test, folder, files):
+    """A git repository at <tmp>/<folder> holding `files`, with one commit. Returns its file://
+    URL and the commit."""
+    repo = test.make_project(folder, files)
+    test._git(repo, "init", "--quiet")
+    test._git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    test._git(repo, "add", "--all")
+    test._git(repo, "commit", "--quiet", "--message", "init")
+    return repo.as_uri(), test._git(repo, "rev-parse", "HEAD")
+
+
+class SharedSourcesTest(MudTestCase):
+    """store.md, "Sources": a source folder is shared by every build of it and no build changes
+    it; a build that writes into its source works in a copy."""
+
+    @unittest.skipIf(sys.platform == "win32", "Windows creates files in a read-only folder")
+    def test_a_build_that_writes_into_its_source_does_not_change_other_builds(self):
+        url, rev = git_repo(
+            self,
+            "libs/srcmut",
+            {
+                "CMakeLists.txt": SRCMUT_CMAKE,
+                "include/srcmut.h": '#include "srcmut_config.h"\nint srcmut_value(void);\n',
+                "srcmut.c": '#include "srcmut.h"\nint srcmut_value(void) { return SRCMUT_VALUE; }\n',
+            },
+        )
+        results = {}
+        for name, fast in (("pa", "true"), ("pb", "false")):
+            dep = f'srcmut = {{ git = "{url}", rev = "{rev}", options = {{ SRCMUT_FAST = {fast} }} }}'
+            proj = self.make_project(
+                name, {"mud.toml": manifest(f"\n[dependencies]\n{dep}\n"), "src/main.cpp": SRCMUT_MAIN}
+            )
+            results[name] = self.mud("run", cwd=proj)
+            self.assertOk(results[name])
+        self.assertEqual(results["pa"].out, "1\n", msg=repr(results["pa"]))
+        self.assertEqual(results["pb"].out, "0\n", msg=repr(results["pb"]))
+        self.assertIn("Copying", results["pa"].err, msg=repr(results["pa"]))
+        [source] = list((self.home / "src").glob("srcmut-*[0-9a-f]"))
+        self.assertFalse((source / "include" / "srcmut_config.h").exists())
+        self.assertFalse(os.access(source / "include", os.W_OK))
+        self.assertFalse(os.access(source / "srcmut.c", os.W_OK))
+        self.assertEqual(list((self.home / "build").glob("srcmut-*")), [])
+
+    @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
+    def test_an_in_source_commands_recipe_builds_in_a_copy(self):
+        url, rev = self.lib_repo("be-commands")
+        in_source = {
+            "tools": ["sh", "make"],
+            "configure": [["sh", "-ec", 'cd "{source}" && sh ./configure --prefix="{prefix}"']],
+            "build": [["make", "-C", "{source}", "CFLAGS={cflags}"]],
+            "install": [["make", "-C", "{source}", "install"]],
+        }
+        self.registry(
+            {"be-commands": {"version": "1.0.0", "git": url, "rev": rev, "build": "commands",
+                             "commands": in_source}}
+        )
+        proj = self.make_project(
+            "app",
+            {
+                "mud.toml": manifest('\n[dependencies]\nbe-commands = "1"\n'),
+                "src/main.cpp": '#include <iostream>\n#include "becommands.h"\n'
+                "int main() { std::cout << be_commands_value() << '\\n'; }\n",
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        [source] = list((self.home / "src").glob("be-commands-*[0-9a-f]"))
+        self.assertFalse((source / "config.mk").exists())
+        self.assertTrue(Path(str(source) + ".writes").exists())
+

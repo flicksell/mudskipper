@@ -312,6 +312,10 @@ private:
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
+    // Built in a private copy of its source, because the build writes into its source, which
+    // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
+    // the shared folder.
+    bool private_source = false;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -320,14 +324,28 @@ private:
   fs::path tools_dir(const Build& build) const {
     return layout_.build() / (build.name + "-" + short_key(build.key) + ".tools");
   }
+  // build/<name>-<key16>.source: the private copy of a source the build writes into.
+  fs::path private_source_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".source");
+  }
+  // src/<name>-<source id>.writes: says that a build of the source wrote into it, so that later
+  // builds of it start in a private copy.
+  static fs::path writes_marker(const Build& build) {
+    fs::path marker = build.source_dir;
+    marker += ".writes";
+    return marker;
+  }
   // What only one build needed: removed when it succeeds or starts again, kept when it fails.
   void remove_scratch(const Build& build) const {
     for (const fs::path& path :
          {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
-          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build)}) {
+          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build),
+          private_source_dir(build)}) {
       remove_quietly(path);
     }
   }
+  Result<void> use_private_source(Build& build) const;
+  bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
@@ -364,6 +382,8 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  // Set when a step of the build at hand failed because it writes into its read-only source.
+  bool copy_wanted_ = false;
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
   // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
   std::optional<PlatformContents> platform_;
@@ -498,6 +518,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
   const std::string& backend = settings.build;
+  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere.
+  build.private_source = backend != "sources" && fs::exists(writes_marker(build), error);
+  bool denied = false; // a step failed writing into the source, and the build was copied
   std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {
     auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
@@ -604,10 +627,30 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(reset.error());
     }
     remove_scratch(build);
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+    }
     auto meta = build_commands(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      remove_scratch(build);
+      if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+        return std::unexpected(reset.error());
+      }
+      build.private_source = true;
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+      meta = build_commands(build);
+      denied = true;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
+    }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
     }
     return finish(build, std::move(*meta));
   }
@@ -681,6 +724,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     std::vector<fs::path> closure_prefixes;
     for (const ResolvedPackage* package : closure) {
       closure_prefixes.push_back(package->prefix);
+    }
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
     }
     Command configure;
     configure.program = tools_.cmake;
@@ -781,6 +829,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       continue;
     }
     if (decision->configure_error) {
+      if (wants_private_source(build)) {
+        // Configured again in a copy of the source; this pass's lookups are seen again.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        build.private_source = true;
+        denied = true;
+        continue;
+      }
       print_output(*configured);
       return fail("configuring " + ticked(name) + " failed",
                   failure_help(log, source->dir, build.pin.submodules));
@@ -802,12 +859,48 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return finish(build, std::move(**existing));
     }
     auto meta = build_entry(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      // Configured and built again in a copy of the source.
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      denied = true;
+      continue;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
     }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
+    }
     return finish(build, std::move(*meta));
   }
+}
+
+// store.md, "Sources": a build that writes into its source gets a copy of it, under the build
+// folder, and works there; the shared folder stays as it was unpacked. Called with the entry's
+// lock held, before each configure.
+Result<void> Engine::use_private_source(Build& build) const {
+  const fs::path copy = private_source_dir(build);
+  remove_quietly(copy);
+  if (auto copied = copy_tree(build.source_dir, copy); !copied) {
+    return std::unexpected(about(build.name, copied.error()));
+  }
+  const std::string& subdir = build.spec.settings.subdir;
+  build.work_dir = subdir.empty() ? copy : copy / subdir;
+  return {};
+}
+
+// Whether the step of `build` that just failed failed because it writes into its read-only
+// source, with the source not copied yet: then the build starts again in a copy, once.
+bool Engine::wants_private_source(const Build& build) {
+  copy_wanted_ = !build.private_source && build.spec.settings.build != "sources" &&
+                 deps::denied_write(read_file(layout_.log_file(build.name, build.key)).value_or(""));
+  if (copy_wanted_) {
+    status("Copying", "the source of " + build.label + ", which its build writes into");
+  }
+  return copy_wanted_;
 }
 
 // Adds `resolution` to the record file `record_id`, under a lock of that name, so that two
@@ -865,6 +958,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(compiled.error());
   }
   if (compiled->exit_code != 0) {
+    if (wants_private_source(build)) {
+      return fail("building " + ticked(name) + " failed", see_log);
+    }
     print_output(*compiled);
     return fail("building " + ticked(name) + " failed", see_log);
   }
@@ -896,8 +992,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(installed.error());
   }
   if (installed->exit_code != 0) {
-    print_output(*installed);
     remove_quietly(stage_dir(layout_, name, build.key));
+    if (wants_private_source(build)) {
+      return fail("installing " + ticked(name) + " failed", see_log);
+    }
+    print_output(*installed);
     return fail("installing " + ticked(name) + " failed", see_log);
   }
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
@@ -911,6 +1010,7 @@ Roots Engine::leak_roots(const Build& build) const {
   Roots roots;
   roots.allowed = {layout_.store(),
                    layout_.src(),
+                   private_source_dir(build),
                    layout_.build_dir(build.name, build.key),
                    layout_.hook_dir(build.name, build.key),
                    generated_dir(build),
@@ -1014,8 +1114,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         return std::unexpected(about(name, ran.error()));
       }
       if (ran->exit_code != 0) {
-        print_output(*ran);
         remove_quietly(stage);
+        if (wants_private_source(build)) {
+          return fail(std::string(verb) + " " + ticked(name) + " failed", see_log);
+        }
+        print_output(*ran);
         std::string shown;
         for (const std::string& word : *expanded) {
           shown += (shown.empty() ? "" : " ") + word;

@@ -765,3 +765,12 @@ TEST_CASE("declarations: a recorded declaration is used early only when the proj
   not_declared.declared = false;
   CHECK_FALSE(mud::deps::declaration_written(declared_git("lib", "https://e/lib", "v1"), not_declared));
 }
+
+TEST_CASE("a refused write is what a build that writes into its read-only source gets") {
+  CHECK(mud::deps::denied_write(
+      "CMake Error at CMakeLists.txt:10 (file):\n  file failed to open for writing (Permission "
+      "denied):\n    /home/u/.mud/src/srcmut-0123/include/srcmut_config.h\n"));
+  CHECK(mud::deps::denied_write("cp: ./src/x.o: Read-only file system\n"));
+  CHECK(mud::deps::denied_write("LINK : fatal error LNK1104: Access is denied.\n"));
+  CHECK_FALSE(mud::deps::denied_write("error: use of undeclared identifier 'x'\n"));
+}

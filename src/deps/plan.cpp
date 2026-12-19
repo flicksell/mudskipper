@@ -34,6 +34,9 @@ bool is_hex(std::string_view text, std::size_t length) {
 
 std::string table_of(bool dev) { return dev ? "dev-dependencies" : "dependencies"; }
 
+constexpr std::string_view denials[] = {"Permission denied", "Read-only file system",
+                                        "Access is denied"};
+
 // The [dependencies] or [dev-dependencies] entry of `name`, or null: an [overrides] entry is not
 // a dependency.
 const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::string_view name) {
@@ -483,6 +486,13 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
   return UpdatePlan{{repin.begin(), repin.end()},
                     {drop.begin(), drop.end()},
                     {redeclare.begin(), redeclare.end()}};
+}
+
+bool denied_write(std::string_view output) {
+  // EACCES and EROFS as the C library spells them, and ERROR_ACCESS_DENIED on Windows.
+  return std::any_of(std::begin(denials), std::end(denials), [&](std::string_view denial) {
+    return output.find(denial) != std::string_view::npos;
+  });
 }
 
 // ---------------------------------------------------------------------------- declarations
