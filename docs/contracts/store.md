@@ -167,6 +167,16 @@ Why it is done this way:
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
 - A staging folder whose process is gone is left over from a crash and is deleted when next seen.
 
+### Using an existing entry
+
+An entry is used, rather than built, only when all of these hold; otherwise it is an error whose `help` says to delete the entry folder:
+
+- the entry folder and its `.mud-meta.json` are not symbolic links, and on Linux and macOS both belong to the user running `mud`;
+- the metadata parses, and names the package and the full key asked for (the folder name holds only 16 characters of it);
+- the metadata's `source` is the source identity of the pin being built.
+
+These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
+
 *To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows: CMake puts `DESTDIR` in front of the install path with its drive left out (`<stage>/Users/...` for `C:/Users/...`), which is where the move looks for it, so staging works as elsewhere. The staged path is the entry's path twice over, which counts against the 260-character limit when long paths are not enabled.
 
 ### Output

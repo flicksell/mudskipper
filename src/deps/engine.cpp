@@ -619,7 +619,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!lock) {
       return std::unexpected(lock.error());
     }
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -682,7 +682,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.deps.insert(dep);
     }
     build.key = key_for(build.deps);
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -852,7 +852,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
     }
     build.optional_not_found = optional_not_found;
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
