@@ -381,6 +381,9 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     locked = nullptr;
   }
   deps::PinPlan plan = deps::plan_pin(spec, locked);
+  if (!plan.warning.empty()) {
+    warning(plan.warning);
+  }
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
@@ -1217,9 +1220,19 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
 }
 
 Result<void> Engine::pin_declarations(const NameMap& map) {
-  // What the lockfile records for a declaration stands until mud.toml names the package.
+  // What the lockfile records for a declaration stands until mud.toml names the package. It is
+  // used before the configure makes the declaration only when a file of the project writes it,
+  // and otherwise once the configure has made it: never for a source the project does not name.
+  std::map<std::string, LockedPackage> recorded;
   for (const LockedPackage& locked : lockfile_.packages) {
-    if (locked.declared && entry(locked.name) == nullptr) {
+    if (!locked.declared || entry(locked.name) != nullptr) {
+      continue;
+    }
+    recorded[locked.name] = locked;
+    if (std::any_of(request_.written.begin(), request_.written.end(),
+                    [&](const Declaration& written) {
+                      return deps::declaration_written(written, locked);
+                    })) {
       declared_[locked.name] = locked;
     }
   }
@@ -1251,8 +1264,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     seen[name] = &declaration;
-    const auto recorded = declared_.find(name);
-    if (recorded != declared_.end() && deps::declaration_pinned(declaration, recorded->second)) {
+    if (const auto it = recorded.find(name);
+        it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
+      declared_[name] = it->second;
       continue;
     }
     LockedPackage pinned;

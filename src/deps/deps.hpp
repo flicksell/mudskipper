@@ -37,6 +37,10 @@ struct DepsRequest {
   // Declarations the last configure of the project stopped at. Each is pinned, built, and
   // recorded in the lockfile once built.
   std::vector<Declaration> declared;
+  // Every FetchContent_Declare as the project's CMake files write it, variables not expanded:
+  // a declaration the lockfile records is used before the configure makes it only when one of
+  // these names its source.
+  std::vector<Declaration> written = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without

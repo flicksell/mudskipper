@@ -73,10 +73,15 @@ struct PinPlan {
   };
   Action action = Action::keep;
   LockedPackage package;
+  // Set when the lockfile's entry claimed to be what mud.toml or the index asks for and is
+  // not (lockfile.md, "Behaviour"): the warning, which names the source the entry had.
+  std::string warning = {};
 };
 
 // `locked` is the lockfile's entry of that name, or null. With null the package is pinned
-// afresh, which is also what `mud update` does to a name.
+// afresh, which is also what `mud update` does to a name. The entry is kept only when its
+// source is the one `spec` means: the index entry's repository or archive, or the manifest's
+// URL and ref (lockfile.md, "Behaviour").
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
 
 // The lockfile operations, here so that the decisions are testable on their own.
@@ -130,8 +135,15 @@ const ManifestDep* declared_entry(const Declaration& declaration, const NameMap&
                                   const std::vector<ManifestDep>& manifest);
 
 // Whether `locked`, recorded for a declaration, still pins what `declaration` asks for: the
-// same URL, and the same GIT_TAG, or an archive whose declared hash, if any, is the pinned one.
+// same URL, and the same GIT_TAG (a GIT_TAG that is a commit must be the pinned commit), or an
+// archive whose declared hash, if any, is the pinned one.
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
+
+// Whether `written`, a FetchContent_Declare as the project's files write it (variables not
+// expanded), can be the declaration `locked` was pinned for: the same URL, and the same GIT_TAG
+// or hash where the text gives them. A lockfile entry of a declaration is used before the
+// project's configure makes that declaration only when one of its files writes it so.
+bool declaration_written(const Declaration& written, const LockedPackage& locked);
 
 // The SHA-256 a URL_HASH declares, in lower case; empty when it declares none or another
 // algorithm.

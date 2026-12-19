@@ -63,16 +63,30 @@ It does **not** record which package depends on which. That is learned from each
 
 **`mud build`, `run` and `test`** use the lockfile as it is and add to it:
 
+A lockfile entry is kept only when its source is the one the current declaration means. A cloned project's lockfile is not trusted to say where a package comes from: it may only say which version or commit of the source that `mud.toml`, the index or the project's CMake names.
+
 | Manifest entry | The lockfile entry is kept when | Otherwise |
 |---|---|---|
-| From the index (`"1.3"`, or a table without a source) | it has a `version`, and that version is not lower than the one the manifest asks for | It is replaced by the index's package: its version and its pinned source. No network |
-| `git` | its source string has the same URL and the same ref | The ref is resolved again (`git ls-remote`) |
+| From the index (`"1.3"`, or a table without a source) | it has a `version` that is not lower than the one the manifest asks for, and its source is the index entry's (below) | It is replaced by the index's package: its version and its pinned source. No network |
+| `git` | its source string has the same URL and the same ref; for a `rev`, its commit is that rev | The ref is resolved again (`git ls-remote`); a `rev` is taken as it is |
 | `url` | its source string has the same URL and hash | It is replaced. No network |
 
-- A package the discovery loop needs and the manifest does not name uses its lockfile entry when there is one with a `version`. Otherwise it is pinned from the index and added.
+URLs are compared as written: `mud` writes the index's or the manifest's URL into the lockfile unchanged, so an entry it wrote always matches, and an index entry whose repository moved, even to another spelling, is pinned again. Another URL of the index entry's `repositories` does not count: those are other names a `FetchContent` declaration may use, not where `mud` fetches the package from.
+
+What "the index entry's source" allows, by the version the lockfile entry has:
+
+| Lockfile entry | Kept when | Why |
+|---|---|---|
+| The index's version | its source is the index entry's pin exactly: URL, ref and commit, or URL and hash | The index names this version's content; nothing else is legitimate |
+| Another version: behind the index (the index moved on since the lockfile was written) or ahead of it (written by a newer `mud`) | git: the same URL and the same kind of ref (`tag`), and a `rev` names its own commit. Archive: the index entry's URL with each occurrence of the index's version replaced by the locked one (`.../zlib-1.3.2.tar.gz` becomes `.../zlib-1.3.1.tar.gz`) | The commit or hash of another version is not known without the network. The source is still the index's repository or its release folder. An archive URL that does not spell its version (sqlite's) is pinned again at the index's version |
+| No `version` | never | It was pinned from the manifest's own source, which the manifest no longer gives |
+
+- When an entry that claims to be a package's source (an index entry with a `version`, or a `rev` with another commit) is replaced, a warning names the source string the lockfile had and where the package now comes from. An entry replaced because `mud.toml` changed (another URL, ref or hash, a version asked for that is higher, an index package that had a source of its own) is replaced without a warning.
+- A package the discovery loop needs and the manifest does not name follows the index row: it uses its lockfile entry when the entry has a `version` and the index entry's source. Otherwise it is pinned from the index and added.
 - A package the graph needs that `[overrides]` names follows the table above, as the manifest entry of that name: a changed override changes the pin at the next build, and removing it pins the package from the index again. An override the graph does not need is not pinned.
+- A `declared` entry is used before the project's configure makes its declaration only when a `FetchContent_Declare` in one of the project's CMake files writes its URL, and its `GIT_TAG` or `URL_HASH` unless those are variables. Otherwise it waits until a configure makes the declaration, and is used only if it pins what that declaration asks for (below). So a declared entry is never fetched for a source that the project's CMake does not name.
 - **A build never removes an entry** it did not need: another platform's build may need it. So the lockfile only grows between updates, and a build on a second platform may add entries to a lockfile written on the first. The exception is a `declared` entry, which a build deletes when the project's configure no longer makes its declaration and no `FetchContent_Declare` in the project's files names its source, and replaces when the declaration names another source.
-- A `declared` entry stands while its declaration asks for the same URL and `GIT_TAG` (or archive hash). It is never compared with `mud.toml`; when `mud.toml` names the package, the manifest's entry replaces it.
+- A `declared` entry stands while its declaration asks for the same URL and `GIT_TAG` (or archive hash); a `GIT_TAG` that is a commit must be the pinned commit. It is never compared with `mud.toml`; when `mud.toml` names the package, the manifest's entry replaces it.
 - The file is rewritten only when its bytes change.
 - A manifest that asks for a higher version than the index has is an error (exit 2) that names both versions.
 
@@ -95,6 +109,8 @@ All exit 2, and the lockfile is not changed:
 - a file that is not valid TOML, has an unknown key, a duplicate name, or a source string that does not parse. The help says that deleting the file makes `mud` resolve again.
 
 ## Known gaps
+
+- **A commit of another version is not checked.** For an index package whose lockfile entry is behind or ahead of the index, the URL is checked but the commit is not, because that needs the network. A host that serves commits of forks under the upstream URL (GitHub's fork network does) can therefore serve, through a hand-edited lockfile, a commit that is not in the upstream repository. Checking it would mean asking the remote which commit the locked tag names when the source is fetched.
 
 - **Settings are not locked.** A package's options, targets and other settings come from the manifest and from the index inside the running `mud`. Two versions of `mud` can therefore build the same lockfile with different settings. Each build is still keyed by its settings ([store.md](store.md)), so nothing is mixed up; but "the same result on two machines" holds only for the same `mud` version. Milestone 3 closes this by pinning the registry in the lockfile.
 - **A lockfile can be incomplete.** After `mud add` or `mud update`, the packages that only the discovery loop finds are missing until the next build. They are pinned from the index, so with the same `mud` version every machine pins the same ones.

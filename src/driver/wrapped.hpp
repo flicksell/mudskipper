@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "deps/deps.hpp"
 #include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "util/result.hpp"
@@ -56,6 +57,11 @@ std::optional<std::size_t> declaration_line(std::string_view cmake_text, std::st
 // The sources the FetchContent_Declare calls in `cmake_text` name, outside comments: the values
 // after GIT_REPOSITORY and URL, as written.
 std::vector<std::string> declared_sources(std::string_view cmake_text);
+
+// The FetchContent_Declare calls in `cmake_text`, outside comments, as written: the name, the
+// URL after GIT_REPOSITORY or URL, GIT_TAG, and URL_HASH (URL_MD5 as `MD5=<hash>`). Variables
+// are not expanded. Calls without a URL are left out.
+std::vector<Declaration> written_declarations(std::string_view cmake_text);
 
 // True when the dotted version `a` is newer than `b`. Missing parts count as 0; anything
 // after the numbers ("-rc1") is ignored.

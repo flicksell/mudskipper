@@ -193,14 +193,67 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
 
 // ---------------------------------------------------------------------------- the lockfile
 
+namespace {
+
+// `text` with every occurrence of `from` replaced by `to`.
+std::string replace_all(std::string text, std::string_view from, std::string_view to) {
+  if (from.empty()) {
+    return text;
+  }
+  for (std::size_t at = text.find(from); at != std::string::npos;
+       at = text.find(from, at + to.size())) {
+    text.replace(at, from.size(), to);
+  }
+  return text;
+}
+
+// A git pin whose ref is a commit must have pinned that commit.
+bool commit_fits_ref(const Pin& pin) {
+  return pin.kind != Pin::Kind::git || pin.ref_kind != "rev" || lower(pin.ref) == pin.commit;
+}
+
+// Whether `locked`, an entry with a version, comes from where the index entry of `spec`
+// names (lockfile.md, "Behaviour"). The index's own version must be its exact pin. Another
+// version (a lockfile behind the index, or written with a newer index) must come from the same
+// repository and the same kind of ref, or from the archive URL the index entry gives with its
+// version replaced by the locked one; its commit or hash cannot be checked without the network.
+bool from_index_source(const PackageSpec& spec, const LockedPackage& locked) {
+  const Pin& index = spec.source;
+  const Pin& pin = locked.source;
+  if (pin.kind != index.kind) {
+    return false;
+  }
+  if (locked.version == spec.index_version) {
+    return index.kind == Pin::Kind::git
+               ? pin.url == index.url && pin.ref_kind == index.ref_kind && pin.ref == index.ref &&
+                     pin.commit == index.commit
+               : pin.url == index.url && pin.sha256 == index.sha256;
+  }
+  if (index.kind == Pin::Kind::git) {
+    return pin.url == index.url && pin.ref_kind == index.ref_kind && commit_fits_ref(pin);
+  }
+  return pin.url == replace_all(index.url, spec.index_version, locked.version);
+}
+
+std::string refused(const LockedPackage& locked, std::string_view instead) {
+  return "mud.lock pinned " + ticked(locked.name) + " to " + to_source_string(locked.source) +
+         ", which is not " + std::string(instead) + "; it is pinned again";
+}
+
+} // namespace
+
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
   PinPlan plan;
   if (spec.from_index) {
     if (locked != nullptr && is_version(locked->version) &&
         (spec.min_version.empty() || !is_version(spec.min_version) ||
          compare_versions(locked->version, spec.min_version) >= 0)) {
-      plan.package = *locked;
-      return plan;
+      if (from_index_source(spec, *locked)) {
+        plan.package = *locked;
+        return plan;
+      }
+      plan.warning = refused(*locked, "where the index's " + ticked(spec.name) + " comes from (" +
+                                          spec.source.url + ")");
     }
     plan.action = PinPlan::Action::set;
     plan.package = LockedPackage{spec.name, spec.index_version, spec.source};
@@ -213,9 +266,12 @@ PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
                           ? locked->source.ref_kind == wanted.ref_kind &&
                                 locked->source.ref == wanted.ref
                           : locked->source.sha256 == wanted.sha256;
-    if (same) {
+    if (same && commit_fits_ref(locked->source)) {
       plan.package = *locked;
       return plan;
+    }
+    if (same) {
+      plan.warning = refused(*locked, "the commit mud.toml gives");
     }
   }
   plan.package = LockedPackage{spec.name, {}, wanted};
@@ -445,11 +501,28 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
     return false;
   }
   if (declaration.git) {
-    return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref;
+    return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref &&
+           commit_fits_ref(locked.source);
   }
   const std::string sha256 = declared_sha256(declaration.hash);
   return locked.source.kind == Pin::Kind::url &&
          (sha256.empty() || sha256 == locked.source.sha256);
+}
+
+bool declaration_written(const Declaration& written, const LockedPackage& locked) {
+  if (!locked.declared || written.url != locked.source.url ||
+      written.git != (locked.source.kind == Pin::Kind::git)) {
+    return false;
+  }
+  // What a variable gives is known only to the configure, which makes the declaration itself.
+  Declaration literal = written;
+  if (literal.ref.find("${") != std::string::npos) {
+    literal.ref = locked.source.ref;
+  }
+  if (literal.hash.find("${") != std::string::npos) {
+    literal.hash.clear();
+  }
+  return declaration_pinned(literal, locked);
 }
 
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
