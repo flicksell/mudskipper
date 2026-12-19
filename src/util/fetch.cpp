@@ -229,8 +229,8 @@ Result<void> extract_zip(const std::filesystem::path& archive,
   return result;
 }
 
-// Fails on the first symbolic link under `root` whose target is absolute or, followed through
-// any other links, leads outside `root`. Links are not followed while walking.
+} // namespace
+
 Result<void> check_links(const fs::path& archive, const fs::path& root) {
   std::error_code error;
   const fs::path base = fs::canonical(root, error);
@@ -272,6 +272,8 @@ Result<void> check_links(const fs::path& archive, const fs::path& root) {
   }
   return {};
 }
+
+namespace {
 
 // Moves what was unpacked into `staging` into `dest`, which is created when missing. Nothing
 // already in `dest` is replaced. On failure, whatever was moved is taken out again.

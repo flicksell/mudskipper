@@ -30,4 +30,11 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
 // device (`NUL`, `com1.txt`).
 std::string archive_entry_problem(std::string_view entry_name);
 
+// Fails on the first symbolic link under `root` whose target is absolute or, followed through
+// any other links, leads outside `root`. Links are not followed while walking. extract() checks
+// the folder it unpacks into; a caller that then makes a folder inside it the root checks that
+// folder too, as links are judged against where they finally are. `archive` names the archive
+// in the error.
+Result<void> check_links(const std::filesystem::path& archive, const std::filesystem::path& root);
+
 } // namespace mud

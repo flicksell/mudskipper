@@ -717,7 +717,16 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   if (iter_err) {
     return fail("cannot inspect unpacked " + pin.url + ": " + os_message(iter_err));
   }
-  return single_dir.empty() ? unpacked : single_dir;
+  if (single_dir.empty()) {
+    return unpacked;
+  }
+  // extract() judged the links against the folder it unpacked into: one in the top folder that
+  // leads to that folder (`up -> ..`) would lead outside the source once the top folder is it.
+  if (auto checked = check_links(archive_path, single_dir); !checked) {
+    return fail("cannot unpack " + pin.url + ": " +
+                strip_unpack_prefix(checked.error().message, archive_path));
+  }
+  return single_dir;
 }
 
 Result<fs::path> make_temp_dir(std::string_view url) {
