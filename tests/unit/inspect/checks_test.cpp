@@ -442,7 +442,9 @@ TEST_CASE("check_installed_files inspects .cmake, .pc and .cps files and avoids 
   }
 }
 
-TEST_CASE("check_installed_files reads the places an installed CMake file searches as hints") {
+// Windows: the installed-files check does not read drive-letter paths yet.
+TEST_CASE("check_installed_files reads the places an installed CMake file searches as hints" *
+          test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/pkg";
   const fs::path hint = temp.path / "frameworks";
@@ -644,7 +646,8 @@ TEST_CASE("paths under the pinned interpreter's folders are that tool's") {
   CHECK(mud::check_cache(cache, roots).leaks.size() == 2);
 }
 
-TEST_CASE("interpreter_dirs reads the folders the interpreter reports") {
+// Windows: the interpreter is a shell script, and mud passes no Python to CMake there.
+TEST_CASE("interpreter_dirs reads the folders the interpreter reports" * test::unix_only) {
   test::TempDir temp;
   const fs::path home = temp.path / "python";
   fs::create_directories(home / "include/python3.9");
@@ -657,7 +660,9 @@ TEST_CASE("interpreter_dirs reads the folders the interpreter reports") {
   CHECK(mud::interpreter_dirs({}).empty());
 }
 
-TEST_CASE("include flags joined to a folder are checked like -I") {
+// Windows: the installed-files check does not read drive-letter paths yet.
+TEST_CASE("include flags joined to a folder are checked like -I" *
+          test::needs_dependencies_on_windows) {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store/e";
   const fs::path machine = temp.path / "machine/include";

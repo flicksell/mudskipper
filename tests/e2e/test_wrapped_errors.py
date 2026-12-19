@@ -1,6 +1,9 @@
 """What wrapped mode detects and reports: docs/contracts/wrapped.md, "Checks before configuring"
 and "The toolchain check"."""
 
+import sys
+import unittest
+
 from mudtest import MudTestCase
 
 TOP = "cmake_minimum_required(VERSION 3.20)\n"
@@ -210,7 +213,7 @@ class WrappedErrors(MudTestCase):
         message, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(
             message,
-            f"error: the project replaced mud's toolchain file with `{proj}/cmake/fake-tc.cmake`",
+            f"error: the project replaced mud's toolchain file with `{proj.as_posix()}/cmake/fake-tc.cmake`",
         )
         self.assertIn("if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)", help_line)
 
@@ -222,6 +225,7 @@ class WrappedErrors(MudTestCase):
         message, _ = self.assertErrorFormat(compile_fail)
         self.assertEqual(message, "error: building `reconf-tc` failed")
 
+    @unittest.skipIf(sys.platform == "win32", "the old cmake stand-in is a shell script")
     def test_changing_mud_cmake_reruns_minimum_version_check(self):
         proj, res = self.build(
             "cmake-switch",
