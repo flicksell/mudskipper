@@ -29,7 +29,7 @@ A CMake file, `src/intercept/mud-hook.cmake`, embedded in `mud`. `mud` writes it
 
 Before each configure `mud` writes, into the folder named by `-DMUD_HOOK_DIR=<folder>`:
 
-- every package this configure may be answered from, dependencies first. For each: its CMake package names (when a `find` name differs from the package name only in case, the `find` spelling takes precedence, because CMake file names are case-sensitive on Linux); for each name the folder of its config file, if it has a usable one, and whether the name is Module-only; for a name whose package loads only with components, those components; the install prefix; `mud`'s source folder for it; the CMake package names of its closure, dependencies first; the normalised URLs that mean it; its `aliases`; its `find-variables`;
+- every package this configure may be answered from, dependencies first. For each: its CMake package names (when a `find` name differs from the package name only in case, the `find` spelling takes precedence, because CMake file names are case-sensitive on Linux); for each name the folder of its config file, if it has a usable one, and whether the name is Module-only; for a name whose package loads only with components, those components; the install prefix; `mud`'s source folder for it; the CMake package names of its closure, dependencies first; the normalised URLs that mean it, each with the tag prefix that tells it apart where index packages share it ([index.md](index.md), "Shared repositories"); its `aliases`; its `find-variables`;
 - the system allowlist and the tool allowlist.
 
 The hook is not told the root names. Which optional lookups to satisfy is decided by `mud` between configures.
@@ -38,7 +38,7 @@ The hook state file is rewritten only when its content changes, so CMake does no
 
 ### What the hook reports
 
-A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the required components (those after `COMPONENTS` or `REQUIRED`); the declared URL (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup; and `reason`, explaining why a lookup was rejected (or empty).
+A request log in the same folder: one record per lookup, in order. **The log is rewritten after every lookup**, because a configure that teaches `mud` something usually ends in an error. Each record holds: `find_package` or `FetchContent`; the name as written; whether it was `REQUIRED` (every `FetchContent` request is); `QUIET`; the mode (default, Config, Module); the version asked for; the required components (those after `COMPONENTS` or `REQUIRED`); the declared URL and `GIT_TAG` (`FetchContent`); the file that asked; how it was answered; whether the library saw it found; the imported targets the answer created, with those of nested lookups taken out, so that each target belongs to one lookup; and `reason`, explaining why a lookup was rejected (or empty).
 
 ## Answering `find_package(<Name> ...)`
 
@@ -74,7 +74,7 @@ CMake empties the redirects folder at the start of every configure, so no stub o
 
 ## Answering `FetchContent_MakeAvailable(<name>)`
 
-1. **The declared URL** (`GIT_REPOSITORY`, else the first `URL`) is normalised ([index.md](index.md), "URL normalisation") and looked up among the known packages' URLs. The request's name is used instead **only when the request declares no URL**. A URL that matches nothing is never answered by name: that would substitute a different project (cpr declares zlib-ng under the name `zlib`).
+1. **The declared URL** (`GIT_REPOSITORY`, else the first `URL`) is normalised ([index.md](index.md), "URL normalisation") and looked up among the known packages' URLs. Where index packages share the URL, the `GIT_TAG`'s prefix, or for a commit the request's name, says which ([index.md](index.md), "Shared repositories"). The request's name is used instead **only when the request declares no URL**. A URL that matches nothing is never answered by name: that would substitute a different project (cpr declares zlib-ng under the name `zlib`).
 2. **Known package:** the hook
    - looks `Threads` up with `GLOBAL` (under the same rule as `find_package`), then loads the packages of the entry's closure and the entry itself with `GLOBAL`, confined to the entry's prefix and its dependencies' prefixes, because `FetchContent` targets are visible everywhere and imported targets are not;
    - looks each of the entry's names up in Config mode first where it has a config file, then in default mode, asking a name that loads only with components for all of them. The library's own target names exist only in its config file (`PNG::png_static`, `freetype`);

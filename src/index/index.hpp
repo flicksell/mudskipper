@@ -31,8 +31,10 @@ struct Index {
 // and used in error messages.
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name);
 
-// Sorts the entries and checks the rules that span files: no two entries with the same name,
-// the same CMake package name (compared without regard to case) or the same normalised URL.
+// Sorts the entries and checks the rules that span files: no two entries with the same name or
+// the same CMake package name (compared without regard to case), and no two with the same
+// normalised URL unless their tags or branches tell them apart (index.md, "Shared
+// repositories").
 Result<Index> make_index(std::vector<IndexEntry> entries);
 
 // The index this process uses: the `*.toml` files of the folder MUD_REGISTRY names when that
@@ -49,6 +51,11 @@ Result<std::string> load_index_digest();
 // normalisation"). Never fails: text that is not a URL comes back lower-cased.
 std::string normalize_url(std::string_view url);
 
+// What a tag or branch starts with, by which entries that share a repository are told apart
+// (index.md, "Shared repositories"): the text before its first digit, all of it when it has
+// none. Empty for an empty ref and for a commit (7 to 40 hexadecimal digits).
+std::string ref_prefix(std::string_view ref);
+
 // What the name map needs to know about one dependency of the root manifest.
 struct NameSource {
   std::string name;
@@ -56,15 +63,27 @@ struct NameSource {
   std::vector<std::string> urls; // its source URL, when it has one of its own
 };
 
+// One package a normalised URL means.
+struct UrlClaim {
+  std::string package;
+  std::string ref_prefix; // ref_prefix of its tag or branch; empty when pinned by commit only
+  bool operator==(const UrlClaim&) const = default;
+};
+
 // CMake package names and repository URLs -> package names.
 struct NameMap {
   std::map<std::string, std::string> by_find; // lower-cased CMake package name -> package
-  std::map<std::string, std::string> by_url;  // normalised URL -> package
+  // Normalised URL -> the packages it means: one, or index entries that share a repository.
+  std::map<std::string, std::vector<UrlClaim>> by_url;
 
   // The package a `find_package(<cmake_name>)` means. Case is ignored.
   std::optional<std::string> package_for_find(std::string_view cmake_name) const;
-  // The package a declared repository or archive URL means. `url` is normalised here.
-  std::optional<std::string> package_for_url(std::string_view url) const;
+  // The package a declared repository or archive URL means. `url` is normalised here. Where
+  // packages share the URL, the one whose ref_prefix is that of `ref` (a FetchContent GIT_TAG);
+  // when `ref` has none, the one `name` (a FetchContent name) means by package_for_find. Empty
+  // when nothing tells them apart (index.md, "Shared repositories").
+  std::optional<std::string> package_for_url(std::string_view url, std::string_view ref = {},
+                                             std::string_view name = {}) const;
 };
 
 // The index's names, then the root manifest's on top: where both claim a name or a URL, the

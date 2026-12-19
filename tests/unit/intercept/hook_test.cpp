@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -279,7 +280,7 @@ TEST_CASE("FetchContent by URL loads the entry globally, with short names and al
                      "endif()\n" +
                          defines("Alpha::alpha")));
   a.built_against = {"Base"};
-  a.urls = {"github.com/example/alpha"};
+  a.urls = {{"github.com/example/alpha"}};
   a.aliases = {{"alpha_static", "Alpha::alpha"}};
   mud::HookState state;
   state.known = {base, a};
@@ -316,7 +317,7 @@ TEST_CASE("FetchContent of a URL that matches nothing stops, whatever its name")
   test::TempDir temp;
   mud::HookState state;
   state.known.push_back(alpha(temp.path / "store"));
-  state.known[0].urls = {"github.com/example/alpha"};
+  state.known[0].urls = {{"github.com/example/alpha"}};
 
   const itest::Run run = configure(temp.path, "fetch_unknown", state);
   INFO(run.output);
@@ -355,7 +356,7 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
     const fs::path prefix = temp.path / "store" / name;
     mud::KnownPackage package =
         known(name, prefix, name + "_cmake", config_package(prefix, name + "_cmake", "1.0", ""));
-    package.urls = {url};
+    package.urls = {{url}};
     state.known.push_back(package);
   }
 
@@ -385,6 +386,43 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
   for (const mud::Request& request : run.requests) {
     CHECK(request.answer == Answer::store);
   }
+}
+
+TEST_CASE("the hook tells packages that share a URL apart by GIT_TAG, then by name") {
+  test::TempDir temp;
+  mud::HookState state;
+  const std::vector<std::tuple<std::string, std::string, std::string, std::string>> packages = {
+      {"c", "MsgC", "github.com/example/msg", "c-"},
+      {"cxx", "MsgCxx", "github.com/example/msg", "cpp-"},
+      {"alone", "Alone", "github.com/example/alone", ""},
+  };
+  for (const auto& [name, find, url, ref_prefix] : packages) {
+    const fs::path prefix = temp.path / "store" / name;
+    mud::KnownPackage package = known(name, prefix, find, config_package(prefix, find, "1.0", ""));
+    package.urls = {{url, ref_prefix}};
+    state.known.push_back(package);
+  }
+  const auto source = [&](const std::string& name) {
+    return (temp.path / "store" / "src" / name).generic_string();
+  };
+
+  const itest::Run run = configure(temp.path, "fetch_shared", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "anything -> " + source("c")));
+  CHECK(printed(run, "other -> " + source("cxx")));
+  CHECK(printed(run, "MsgCxx -> " + source("cxx")));
+  CHECK(printed(run, "Alone -> " + source("alone")));
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].ref == "c-6.1.0");
+
+  const itest::Run refused = configure(temp.path, "fetch_shared", state, {"-DREFUSE=ON"});
+  INFO(refused.output);
+  CHECK(refused.exit_code != 0);
+  REQUIRE(refused.requests.size() == 5);
+  CHECK(refused.requests[4].answer == Answer::not_found);
+  CHECK(refused.requests[4].ref == "v2.0");
+  CHECK(contains(refused.requests[4].reason, "packages share"));
 }
 
 TEST_CASE("a name spelled otherwise than the store's files finds the files as they are spelled") {
@@ -521,7 +559,7 @@ TEST_CASE("a name that could reach a file name or a command is refused") {
   {
     mud::HookState state;
     state.known.push_back(alpha(temp.path / "store"));
-    state.known[0].urls = {"github.com/example/alpha"};
+    state.known[0].urls = {{"github.com/example/alpha"}};
     state.known[0].aliases = {{"alpha static", "Alpha::alpha"}};
     const itest::Run run =
         configure(temp.path / "c", "unsafe_names", state, {"-DMUD_CASE=fetch"});
@@ -746,7 +784,7 @@ TEST_CASE("Threads is looked up before a store package whose targets link it") {
                            defines("Harf::harf") +
                                "set_property(TARGET Harf::harf PROPERTY INTERFACE_LINK_LIBRARIES "
                                "Threads::Threads)\n"));
-  harf.urls = {"github.com/example/harf"};
+  harf.urls = {{"github.com/example/harf"}};
   mud::HookState state;
   state.known.push_back(harf);
   state.system_allowlist = {"Threads"};
@@ -943,9 +981,9 @@ TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not fou
       "alpha", prefix, "Alpha",
       config_package(prefix, "Alpha", "1.2.0",
                      defines("Alpha::alpha_main", defines("Alpha::alpha")))));
-  state.known[0].urls = {"github.com/example/alpha"};
+  state.known[0].urls = {{"github.com/example/alpha"}};
   mud::KnownPackage ghost = known("ghost", temp.path / "store" / "ghost", "Ghost");
-  ghost.urls = {"github.com/example/ghost"};
+  ghost.urls = {{"github.com/example/ghost"}};
   state.known.push_back(ghost);
 
   const itest::Run loaded = configure(temp.path / "a", "fetch_loaded", state, {"-DMUD_CASE=loaded"});

@@ -213,6 +213,62 @@ class InterceptFetchContent(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "501", msg=repr(run))
 
+    def test_fetchcontent_tells_entries_that_share_a_repository_apart_by_tag(self):
+        base_url, base_rev = self.lib_repo("ix-base", tag="c-1")
+        self._git(self.tmp / "libs" / "ix-base", "tag", "cpp-1")
+        fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "tag": "c-1",
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                },
+                "ix-other": {
+                    "version": "1.0.0",
+                    "git": base_url,
+                    "tag": "cpp-1",
+                    "rev": base_rev,
+                    "find": ["IxOther"],
+                },
+            }
+        )
+
+        def project(name, tag):
+            return self.make_project(
+                name,
+                {
+                    "mud.toml": (
+                        f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n'
+                        "[dependencies]\n"
+                        f"ix-fc-consumer = {{ git = {_toml_str(fc_url)}, rev = {_toml_str(fc_rev)}, "
+                        f"options = {{ IX_FC_TAG = {_toml_str(tag)} }} }}\n"
+                    ),
+                    "src/main.cpp": (
+                        "#include <iostream>\n"
+                        '#include "ix_fc_consumer.hpp"\n'
+                        "int main() { std::cout << ix_fc_value() << '\\n'; return 0; }\n"
+                    ),
+                },
+            )
+
+        run = self.mud("run", cwd=project("fc-shared-proj", "c-1"))
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "501", msg=repr(run))
+        fc_metas = _entry_metas(self.entries("ix-fc-consumer"))
+        self.assertEqual(list(fc_metas[0]["deps"]), ["ix-base"])
+        self.assertEqual(_entry_metas(self.entries("ix-other")), [])
+
+        # A tag that starts like neither entry's, and a name that is neither's.
+        failed = self.mud("build", cwd=project("fc-shared-none", "v1"))
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-fc-consumer`", err, msg=repr(failed))
+        self.assertIn("`ix-base` and `ix-other` share", err, msg=repr(failed))
+        self.assertIn("`c-` for `ix-base`", help_line, msg=repr(failed))
+
     def test_fetchcontent_unmapped_url_fails_even_when_name_matches_known_package(self):
         base_url, base_rev = self.lib_repo("ix-base")
         unmapped_url, unmapped_rev = self.lib_repo("ix-fc-unmapped")

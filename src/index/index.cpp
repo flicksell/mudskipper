@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,6 +23,12 @@ namespace mud {
 namespace {
 
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+// The ref_prefix of an entry's tag or branch; empty for one pinned by commit only.
+std::string entry_ref_prefix(const Pin& source) {
+  return source.ref_kind == "tag" || source.ref_kind == "branch" ? ref_prefix(source.ref)
+                                                                 : std::string();
+}
 
 std::string ascii_lower(std::string_view text) {
   std::string lower(text);
@@ -138,7 +145,7 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
   }
 
   std::map<std::string, std::string> owner_by_find;
-  std::map<std::string, std::string> owner_by_url;
+  std::map<std::string, std::vector<UrlClaim>> owners_by_url;
 
   for (const IndexEntry& entry : entries) {
     const auto claim_find = [&](std::string_view cmake_name) -> Result<void> {
@@ -168,11 +175,22 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
         return {};
       }
       const std::string key = normalize_url(url);
-      const auto [it, inserted] = owner_by_url.emplace(key, entry.name);
-      if (!inserted && it->second != entry.name) {
-        return fail("index entries " + ticked(it->second) + " and " + ticked(entry.name) +
-                    " both claim URL " + ticked(key));
+      std::vector<UrlClaim>& owners = owners_by_url[key];
+      const UrlClaim claim{entry.name, entry_ref_prefix(entry.source)};
+      for (const UrlClaim& owner : owners) {
+        if (owner.package == entry.name) {
+          return {};
+        }
+        // Told apart only by what their refs start with (index.md, "Shared repositories").
+        if (owner.ref_prefix.empty() || claim.ref_prefix.empty() ||
+            owner.ref_prefix == claim.ref_prefix) {
+          return fail("index entries " + ticked(owner.package) + " and " + ticked(entry.name) +
+                          " both claim URL " + ticked(key),
+                      "entries may share a repository only when their tags or branches start "
+                      "differently before the first digit, as `c-7.0.2` and `cpp-9.0.0` do");
+        }
       }
+      owners.push_back(claim);
       return {};
     };
 
@@ -220,6 +238,17 @@ Result<std::string> load_index_digest() {
     }
   }
   return sha256_hex(input);
+}
+
+std::string ref_prefix(std::string_view ref) {
+  const bool commit = ref.size() >= 7 && ref.size() <= 40 &&
+                      std::all_of(ref.begin(), ref.end(), [](char c) {
+                        return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                      });
+  if (commit) {
+    return {};
+  }
+  return std::string(ref.begin(), std::find_if(ref.begin(), ref.end(), is_digit));
 }
 
 std::string normalize_url(std::string_view url) {
@@ -313,17 +342,36 @@ std::optional<std::string> NameMap::package_for_find(std::string_view cmake_name
   return it->second;
 }
 
-std::optional<std::string> NameMap::package_for_url(std::string_view url) const {
+std::optional<std::string> NameMap::package_for_url(std::string_view url, std::string_view ref,
+                                                    std::string_view name) const {
   const auto it = by_url.find(normalize_url(url));
-  if (it == by_url.end()) {
+  if (it == by_url.end() || it->second.empty()) {
     return std::nullopt;
   }
-  return it->second;
+  const std::vector<UrlClaim>& claims = it->second;
+  if (claims.size() == 1) {
+    return claims.front().package;
+  }
+  if (const std::string prefix = ref_prefix(ref); !prefix.empty()) {
+    for (const UrlClaim& claim : claims) {
+      if (claim.ref_prefix == prefix) {
+        return claim.package;
+      }
+    }
+    return std::nullopt;
+  }
+  if (const auto named = package_for_find(name)) {
+    for (const UrlClaim& claim : claims) {
+      if (claim.package == *named) {
+        return claim.package;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>& roots) {
   NameMap map;
-  std::map<std::string, std::string> index_by_url;
 
   for (const IndexEntry& entry : index.entries) {
     if (!entry.name.empty()) {
@@ -338,14 +386,21 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
       if (url.empty()) {
         return;
       }
-      const std::string key = normalize_url(url);
-      map.by_url.insert_or_assign(key, entry.name);
-      index_by_url.insert_or_assign(key, entry.name);
+      std::vector<UrlClaim>& claims = map.by_url[normalize_url(url)];
+      if (std::ranges::none_of(claims,
+                               [&](const UrlClaim& claim) { return claim.package == entry.name; })) {
+        claims.push_back({entry.name, entry_ref_prefix(entry.source)});
+      }
     };
     add_index_url(entry.source.url);
     for (const std::string& repo : entry.repositories) {
       add_index_url(repo);
     }
+  }
+
+  std::set<std::string> index_keys;
+  for (const auto& [key, claims] : map.by_url) {
+    index_keys.insert(key);
   }
 
   // Track which root index claimed each lower-cased CMake package name so that a dependency
@@ -385,16 +440,26 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
         continue;
       }
       const std::string key = normalize_url(url);
-      if (const auto it = index_by_url.find(key);
-          it != index_by_url.end() && it->second != root.name) {
+      // The index's claims, or an earlier root dependency's, which this one replaces.
+      std::vector<UrlClaim>& claims = map.by_url[key];
+      const bool indexed = index_keys.contains(key);
+      if (indexed && std::ranges::none_of(claims, [&](const UrlClaim& claim) {
+            return claim.package == root.name;
+          })) {
+        std::string owners;
+        for (std::size_t c = 0; c < claims.size(); ++c) {
+          owners += (c == 0 ? "" : c + 1 == claims.size() ? " or " : ", ") +
+                    ticked(claims[c].package);
+        }
         return fail("dependency " + ticked(root.name) + " uses a URL that belongs to index "
                     "package " +
-                        ticked(it->second),
-                    "declare it under the name " + ticked(it->second) + " instead of " +
-                        ticked(root.name),
+                        owners,
+                    "declare it under the name " + owners + " instead of " + ticked(root.name),
                     exit_usage);
       }
-      map.by_url.insert_or_assign(key, root.name);
+      if (!indexed) {
+        claims = {{root.name, ""}};
+      }
     }
   }
 

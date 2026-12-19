@@ -146,8 +146,8 @@ TEST_CASE("hook: a package's names, config folders and what it was built against
   png.settings.find = {"PNG", "libpng16"};
   png.settings.module_only = {"libpng16"};
   png.settings.aliases = {{"png", "PNG::PNG"}};
-  const mud::KnownPackage known =
-      mud::deps::known_package(png, {&graph.packages[3]}, {"github.com/pnggroup/libpng"});
+  png.urls = {{"github.com/pnggroup/libpng"}};
+  const mud::KnownPackage known = mud::deps::known_package(png, {&graph.packages[3]});
   CHECK(known.name == "libpng");
   CHECK(known.prefix == std::filesystem::path("/home/store/libpng"));
   REQUIRE(known.names.size() == 3);
@@ -158,7 +158,7 @@ TEST_CASE("hook: a package's names, config folders and what it was built against
   CHECK(known.names[2].find == "libpng");
   CHECK(known.names[2].config_dir.empty());
   CHECK(known.built_against == std::vector<std::string>{"ZLIB"});
-  CHECK(known.urls == std::vector<std::string>{"github.com/pnggroup/libpng"});
+  CHECK(known.urls == std::vector<mud::KnownUrl>{{"github.com/pnggroup/libpng"}});
   CHECK(known.aliases.at("png") == "PNG::PNG");
 }
 

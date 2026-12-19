@@ -282,9 +282,9 @@ private:
     });
     lookups_[name] = std::move(lookups);
   }
-  std::vector<std::string> urls_of(const std::string& name) const {
+  std::vector<KnownUrl> urls_of(const std::string& name) const {
     const auto it = urls_of_.find(name);
-    return it == urls_of_.end() ? std::vector<std::string>() : it->second;
+    return it == urls_of_.end() ? std::vector<KnownUrl>() : it->second;
   }
   Result<std::map<std::string, std::string>>
   environment(const std::vector<const ResolvedPackage*>& closure) const;
@@ -337,7 +337,7 @@ private:
   int project_cpp_;
 
   NameMap names_;
-  std::map<std::string, std::vector<std::string>> urls_of_; // package -> normalised URLs
+  std::map<std::string, std::vector<KnownUrl>> urls_of_; // package -> normalised URLs
   std::set<std::string> roots_;
   Lockfile lockfile_;
   Layout layout_;
@@ -692,6 +692,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       deps::Lookup lookup;
       lookup.url_key = request.url.empty() ? std::string() : normalize_url(request.url);
       lookup.package = deps::package_for(request, lookup.url_key, names_);
+      if (const auto claims = names_.by_url.find(lookup.url_key);
+          !lookup.package && request.kind == Request::Kind::fetch_content &&
+          claims != names_.by_url.end() && claims->second.size() > 1) {
+        lookup.shared = claims->second;
+      }
       lookup.request = std::move(request);
       pass.lookups.push_back(std::move(lookup));
     }
@@ -1055,7 +1060,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   self.prefix = prefix;
   self.source_dir = build.source_dir;
   self.urls = urls_of(name);
-  probe.entry = deps::known_package(self, closure, self.urls);
+  probe.entry = deps::known_package(self, closure);
   probe.visible = hook_state_for(closure);
   probe.components = build.spec.settings.components;
   auto discovery = discover_targets(probe);
@@ -1194,8 +1199,10 @@ Result<Graph> Engine::run() {
     return std::unexpected(names.error());
   }
   names_ = std::move(*names);
-  for (const auto& [url, package] : names_.by_url) {
-    urls_of_[package].push_back(url);
+  for (const auto& [url, claims] : names_.by_url) {
+    for (const UrlClaim& claim : claims) {
+      urls_of_[claim.package].push_back({url, claims.size() > 1 ? claim.ref_prefix : ""});
+    }
   }
   auto lockfile = load_lockfile(request_.project_root);
   if (!lockfile) {
@@ -1395,7 +1402,8 @@ Result<Added> add_dependency(const AddRequest& request) {
     if (!index_names) {
       return std::unexpected(index_names.error());
     }
-    url_owner = index_names->package_for_url(request.git.empty() ? request.url : request.git);
+    url_owner = index_names->package_for_url(request.git.empty() ? request.url : request.git,
+                                             request.ref, request.name);
   }
   auto dep = deps::plan_add(request, files->entries, *index, url_owner);
   if (!dep) {

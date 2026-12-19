@@ -39,7 +39,11 @@ std::string describe(const Request& request) {
   return "requires the CMake package " + ticked(request.name);
 }
 
-Error unmapped_error(std::string_view self, const Request& request) {
+Error unmapped_error(std::string_view self, const Lookup& lookup) {
+  const Request& request = lookup.request;
+  if (!lookup.shared.empty()) {
+    return shared_url_error(self, request, lookup.shared);
+  }
   std::string help;
   if (request.kind == Request::Kind::fetch_content) {
     const std::string url = request.url.empty() ? "<url>" : request.url;
@@ -97,14 +101,30 @@ std::optional<Request::Answer> answer_from(std::string_view text) {
 
 } // namespace
 
+Error shared_url_error(std::string_view self, const Request& request,
+                       const std::vector<UrlClaim>& shared) {
+  std::string packages;
+  std::string tags;
+  for (std::size_t i = 0; i < shared.size(); ++i) {
+    const std::string separator = i == 0 ? "" : i + 1 == shared.size() ? " and " : ", ";
+    packages += separator + ticked(shared[i].package);
+    tags += separator + ticked(shared[i].ref_prefix) + " for " + ticked(shared[i].package);
+  }
+  const std::string ref = request.ref.empty() ? "" : " at " + ticked(request.ref);
+  return Error{ticked(self) + " fetches " + ticked(request.name) + " from " + request.url + ref +
+                   ", a repository that index packages " + packages +
+                   " share; neither its GIT_TAG nor its name says which it means",
+               "a GIT_TAG that starts as one package's tags do (" + tags +
+                   "), or a commit under one package's name, says which; or pin it for " +
+                   ticked(self) + " with `vendor`",
+               exit_failure};
+}
+
 std::optional<std::string> package_for(const Request& request, std::string_view url_key,
                                        const NameMap& map) {
   if (request.kind == Request::Kind::fetch_content && !url_key.empty()) {
-    const auto it = map.by_url.find(std::string(url_key));
-    if (it == map.by_url.end()) {
-      return std::nullopt; // never by name: that could substitute a different project
-    }
-    return it->second;
+    // Never by name alone: that could substitute a different project.
+    return map.package_for_url(url_key, request.ref, request.name);
   }
   const auto it = map.by_find.find(lower(request.name));
   if (it == map.by_find.end()) {
@@ -160,7 +180,7 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     }
     if (request.required) {
       if (!package) {
-        return std::unexpected(unmapped_error(input.self, request));
+        return std::unexpected(unmapped_error(input.self, lookup));
       }
       if (in_stack(*package)) {
         std::string cycle;

@@ -6,6 +6,7 @@ include(CMakePackageConfigHelpers)
 include(FetchContent)
 
 set(IX_FC_URL "@LIBS@/ix-base" CACHE STRING "FetchContent URL for ix-base")
+set(IX_FC_TAG v1 CACHE STRING "FetchContent GIT_TAG for ix-base")
 option(IX_FC_BY_ARCHIVE_URL "Declare FetchContent with URL instead of GIT_REPOSITORY" OFF)
 option(IX_FC_USE_SHORT_ALIAS "Link the short alias ix-base" ON)
 option(IX_FC_USE_CUSTOM_ALIAS "Link the custom alias ixbase_legacy" OFF)
@@ -20,7 +21,7 @@ else()
     FetchContent_Declare(
         ixbase
         GIT_REPOSITORY "${IX_FC_URL}"
-        GIT_TAG v1
+        GIT_TAG "${IX_FC_TAG}"
     )
 endif()
 FetchContent_MakeAvailable(ixbase)

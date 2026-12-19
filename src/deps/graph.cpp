@@ -239,8 +239,7 @@ std::vector<KnownName> known_names(const ResolvedPackage& package) {
 }
 
 KnownPackage known_package(const ResolvedPackage& package,
-                           const std::vector<const ResolvedPackage*>& closure,
-                           std::vector<std::string> urls) {
+                           const std::vector<const ResolvedPackage*>& closure) {
   KnownPackage known;
   known.name = package.name;
   known.prefix = package.prefix;
@@ -251,7 +250,7 @@ KnownPackage known_package(const ResolvedPackage& package,
       known.built_against.push_back(exported.find);
     }
   }
-  known.urls = std::move(urls);
+  known.urls = package.urls;
   known.aliases = package.settings.aliases;
   known.find_variables = package.settings.find_variables;
   return known;
@@ -278,7 +277,7 @@ std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage
     for (const std::string& name : build_order(edges, package->deps)) {
       closure.push_back(all.at(name));
     }
-    KnownPackage entry = known_package(*package, closure, package->urls);
+    KnownPackage entry = known_package(*package, closure);
     // A second config file a package installs does not take the name from its owner.
     std::erase_if(entry.names, [&](const KnownName& name) {
       const auto it = owner.find(lower(name.find));

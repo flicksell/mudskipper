@@ -562,6 +562,62 @@ TEST_CASE("index: make_index rejects duplicate name, CMake name and normalised U
   CHECK(self_url.has_value());
 }
 
+TEST_CASE("index: ref_prefix is the text before the first digit, and nothing for a commit") {
+  CHECK(mud::ref_prefix("c-7.0.2") == "c-");
+  CHECK(mud::ref_prefix("cpp-9.0.0") == "cpp-");
+  CHECK(mud::ref_prefix("v1.0") == "v");
+  CHECK(mud::ref_prefix("1.2.3").empty());
+  CHECK(mud::ref_prefix("cpp_master") == "cpp_master");
+  CHECK(mud::ref_prefix("").empty());
+  CHECK(mud::ref_prefix(rev_a).empty());
+  CHECK(mud::ref_prefix("e1b8bc8").empty());
+  CHECK(mud::ref_prefix("e1b8bc").empty() == false); // six digits is a name, not a commit
+}
+
+TEST_CASE("index: entries share a repository only when their refs start differently") {
+  const auto entry = [](std::string_view name, std::string_view tag, std::string_view extra = {}) {
+    std::string more = std::string(extra);
+    if (!tag.empty()) {
+      more += "tag = \"" + std::string(tag) + "\"\n";
+    }
+    return parse_ok(git_toml(name, "https://github.com/msgpack/msgpack-c", more),
+                    std::string(name) + ".toml");
+  };
+
+  const auto shared = mud::make_index({entry("msgpack-c", "c-7.0.2"),
+                                       entry("msgpack-cxx", "cpp-9.0.0",
+                                             "find = [\"msgpack-cxx\"]\n")});
+  REQUIRE(shared.has_value());
+  const auto map = mud::make_name_map(*shared, {});
+  REQUIRE(map.has_value());
+  const std::string url = "https://github.com/msgpack/msgpack-c.git";
+  CHECK(map->package_for_url(url, "c-6.1.0") == "msgpack-c");
+  CHECK(map->package_for_url(url, "cpp-6.1.0", "msgpack-c") == "msgpack-cxx");
+  CHECK_FALSE(map->package_for_url(url, "v1.0", "msgpack-c").has_value());
+  CHECK(map->package_for_url(url, rev_a, "MSGPACK-CXX") == "msgpack-cxx");
+  CHECK(map->package_for_url(url, "", "msgpack-c") == "msgpack-c");
+  CHECK_FALSE(map->package_for_url(url, rev_a, "msgpack").has_value());
+  CHECK_FALSE(map->package_for_url(url).has_value());
+
+  // A dependency of the manifest under a third name may not take the URL.
+  const auto other = mud::make_name_map(*shared, {{"msgpack", {}, {url}}});
+  REQUIRE_FALSE(other.has_value());
+  CHECK(other.error().message.find("`msgpack-c` or `msgpack-cxx`") != std::string::npos);
+  // Under one of theirs it may, and the other keeps its claim.
+  const auto own = mud::make_name_map(*shared, {{"msgpack-c", {}, {url}}});
+  REQUIRE(own.has_value());
+  CHECK(own->package_for_url(url, "cpp-6.1.0") == "msgpack-cxx");
+
+  // Nothing tells them apart: the same start, or a commit only.
+  for (const auto& [a, b] : std::vector<std::pair<std::string, std::string>>{
+           {"v1.0", "v2.0"}, {"c-7.0.2", ""}, {"", ""}, {"1.0", "2.0"}}) {
+    const auto clash = mud::make_index({entry("one", a), entry("two", b)});
+    REQUIRE_FALSE(clash.has_value());
+    CHECK(clash.error().message.find("both claim URL") != std::string::npos);
+    CHECK(clash.error().help.find("c-7.0.2") != std::string::npos);
+  }
+}
+
 TEST_CASE("index: load_index loads the built-in embedded index") {
   test::ScopedEnv unset_reg(std::string(mud::names::env_registry), std::nullopt);
   const auto builtin = mud::load_index();

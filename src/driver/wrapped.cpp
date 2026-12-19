@@ -584,7 +584,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
 
   const std::optional<std::string> mapped =
       (failed->kind == Request::Kind::fetch_content && !failed->url.empty())
-          ? map.package_for_url(failed->url)
+          ? map.package_for_url(failed->url, failed->ref, failed->name)
           : map.package_for_find(failed->name);
 
   if (failed->answer == Request::Answer::store_rejected) {
@@ -614,6 +614,10 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                      : ", which is in the index as " + ticked(*mapped);
       return Error{self + " fetches " + ticked(failed->name) + from + suffix,
                    "add it with: " + tool + " add " + *mapped, exit_failure};
+    }
+    if (const auto claims = map.by_url.find(normalize_url(failed->url));
+        !failed->url.empty() && claims != map.by_url.end() && claims->second.size() > 1) {
+      return deps::shared_url_error(project_name, *failed, claims->second);
     }
     const std::string dep = dep_name_hint(failed->name);
     const std::string source_flag =

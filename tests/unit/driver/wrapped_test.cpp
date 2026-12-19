@@ -287,7 +287,7 @@ TEST_CASE("wrapped: the tests of a captured CTest list") {
 TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and FetchContent") {
   mud::NameMap map;
   map.by_find = {{"fmt", "fmt"}, {"png", "libpng"}, {"libpng", "libpng"}};
-  map.by_url = {{"github.com/fmtlib/fmt", "fmt"}};
+  map.by_url = {{"github.com/fmtlib/fmt", {{"fmt", ""}}}};
 
   const auto make_find = [](std::string name, bool required,
                             mud::Request::Answer answer = mud::Request::Answer::not_found,
@@ -354,6 +354,24 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(fc_fork->message == "`app` fetches `fmt` from https://example.invalid/fork/fmt.git, "
                             "which is neither a dependency nor in the index");
   CHECK(fc_fork->help == "add it with: mud add fmt --git https://example.invalid/fork/fmt.git");
+
+  // FetchContent of a repository index packages share, told apart by tag or name.
+  map.by_url["github.com/msgpack/msgpack-c"] = {{"msgpack-c", "c-"}, {"msgpack-cxx", "cpp-"}};
+  map.by_find["msgpack-cxx"] = "msgpack-cxx";
+  mud::Request by_tag = make_fetch("msgpack", "https://github.com/msgpack/msgpack-c.git");
+  by_tag.ref = "cpp-6.1.0";
+  const auto fc_tag = diagnose_configure_failure("app", {by_tag}, map);
+  REQUIRE(fc_tag);
+  CHECK(fc_tag->message == "`app` fetches `msgpack` from https://github.com/msgpack/msgpack-c.git, "
+                           "which is in the index as `msgpack-cxx`");
+  by_tag.ref = "v6.1.0";
+  const auto fc_neither = diagnose_configure_failure("app", {by_tag}, map);
+  REQUIRE(fc_neither);
+  CHECK(fc_neither->message ==
+        "`app` fetches `msgpack` from https://github.com/msgpack/msgpack-c.git at `v6.1.0`, a "
+        "repository that index packages `msgpack-c` and `msgpack-cxx` share; neither its GIT_TAG "
+        "nor its name says which it means");
+  CHECK(fc_neither->help.find("`cpp-` for `msgpack-cxx`") != std::string::npos);
 
   // FetchContent with an archive URL suggests --url.
   const auto fc_arch = diagnose_configure_failure(

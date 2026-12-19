@@ -33,7 +33,7 @@ struct ResolvedPackage {
   std::string key;      // the full build key
   std::filesystem::path prefix;     // its store entry
   std::filesystem::path source_dir; // its source checkout
-  std::vector<std::string> urls;    // the normalised URLs that mean it (index.md)
+  std::vector<KnownUrl> urls;       // the normalised URLs that mean it (index.md)
   EntryMeta meta;
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets

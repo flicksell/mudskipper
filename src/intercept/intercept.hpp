@@ -26,6 +26,15 @@ struct KnownName {
   std::vector<std::string> components = {};
 };
 
+// A normalised URL that means a package (index.md, "URL normalisation").
+struct KnownUrl {
+  std::string key;
+  // Set when other packages share the URL: what a FetchContent GIT_TAG must start with, before
+  // its first digit, to mean this one (index.md, "Shared repositories"). Empty otherwise.
+  std::string ref_prefix = {};
+  bool operator==(const KnownUrl&) const = default;
+};
+
 // One store entry the hook may answer from.
 struct KnownPackage {
   std::string name;                 // the mud package name
@@ -35,7 +44,7 @@ struct KnownPackage {
   // CMake package names of everything the entry was built against, transitively,
   // dependencies first. The hook loads these before it answers for the entry.
   std::vector<std::string> built_against;
-  std::vector<std::string> urls; // normalised URLs that mean this package (index.md)
+  std::vector<KnownUrl> urls;
   std::map<std::string, std::string> aliases;        // alias -> exported target
   std::map<std::string, std::string> find_variables; // set before the entry is looked up
 };
@@ -85,6 +94,7 @@ struct Request {
   std::string version;  // the version asked for, or empty
   std::vector<std::string> components; // the components required, in the order written
   std::string url;      // FetchContent: the declared repository or archive URL, or empty
+  std::string ref;      // FetchContent: the declared GIT_TAG, or empty
   Answer answer = Answer::not_found;
   bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
   std::vector<std::string> targets; // imported targets this lookup created, nested lookups excluded
