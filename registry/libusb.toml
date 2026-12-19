@@ -16,6 +16,7 @@ configure = [[
   "sh", "{source}/configure", "--prefix={prefix}",
   "--disable-shared", "--enable-static", "--with-pic",
   "--disable-dependency-tracking", "--disable-examples-build", "--disable-tests-build",
+  "--disable-udev",
 ]]
 build = [["make", "-j{jobs}"]]
 install = [["make", "install", "DESTDIR={destdir}"]]

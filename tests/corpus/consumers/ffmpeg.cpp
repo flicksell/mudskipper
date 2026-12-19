@@ -1,3 +1,6 @@
+#define __STDC_CONSTANT_MACROS
+#include <cstdint>
+
 extern "C" {
 #include <libavutil/avutil.h>
 #include <libavcodec/avcodec.h>

@@ -1,10 +1,9 @@
 name = "pixman"
 version = "0.46.4"
 
-url = "https://www.cairographics.org/releases/pixman-0.46.4.tar.xz"
-sha256 = "a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239"
-
-repositories = ["https://gitlab.freedesktop.org/pixman/pixman"]
+git = "https://gitlab.freedesktop.org/pixman/pixman"
+tag = "pixman-0.46.4"
+rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
 
 find = ["Pixman"]
 

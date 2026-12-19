@@ -84,6 +84,8 @@ use = "return lzma_version_number() > 0 ? 0 : 1;"
 
 [consumers.ffmpeg]
 target = "ffmpeg::libavutil"
+defines = ["__STDC_CONSTANT_MACROS"]
+includes = ["<cstdint>"]
 extern_c_includes = ["<libavutil/avutil.h>", "<libavcodec/avcodec.h>"]
 use = "return avutil_version() > 0 && avcodec_version() > 0 ? 0 : 1;"
 

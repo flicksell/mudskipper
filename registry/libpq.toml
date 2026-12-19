@@ -15,15 +15,14 @@ build = "commands"
 
 [commands]
 tools = ["sh", "make", "perl", "ar", "ranlib"]
-deps = ["openssl"]
 configure = [[
   "sh", "{source}/configure", "--prefix={prefix}",
-  "--with-ssl=openssl", "--with-includes={deps.openssl}/include",
-  "--with-libraries={deps.openssl}/lib",
-  "--without-icu", "--without-readline", "--without-zlib",
+  "BISON=echo bison GNU Bison 3.8", "FLEX=true",
+  "--without-ssl", "--without-icu", "--without-readline", "--without-zlib",
   "--disable-nls", "--disable-rpath",
 ]]
 build = [
+  ["make", "-j{jobs}", "-C", "src/backend/utils", "../../../src/include/utils/header-stamp"],
   ["make", "-j{jobs}", "-C", "src/port", "libpgport_shlib.a", "pg_config_paths.h"],
   ["make", "-j{jobs}", "-C", "src/common", "libpgcommon_shlib.a"],
   ["make", "-j{jobs}", "-C", "src/interfaces/libpq", "SHLIB_PREREQS=", "libpq.a", "libpq.pc"],

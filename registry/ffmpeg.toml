@@ -23,7 +23,7 @@ build = "commands"
 tools = ["sh", "make", "nasm"]
 configure = [[
   "sh", "-ec",
-  "exec sh \"{source}/configure\" --prefix=\"{prefix}\" --cc=\"{cc}\" --cxx=\"{cxx}\" --extra-cflags=\"{cflags}\" --extra-ldflags=\"{ldflags}\" --pkg-config=\"${{PKG_CONFIG:-pkg-config}}\" --enable-static --disable-shared --enable-pic --disable-programs --disable-doc --disable-autodetect --enable-pthreads",
+  "exec sh \"{source}/configure\" --prefix=\"{prefix}\" --cc=\"{cc}\" --cxx=\"{cxx}\" --host-cc=\"{cc}\" --host-cflags=\"{cflags}\" --host-ldflags=\"{ldflags}\" --extra-cflags=\"{cflags}\" --extra-ldflags=\"{ldflags}\" --pkg-config=\"${{PKG_CONFIG:-pkg-config}}\" --enable-static --disable-shared --enable-pic --disable-programs --disable-doc --disable-autodetect --enable-pthreads",
 ]]
 build = [["make", "-j{jobs}"]]
 install = [["make", "install", "DESTDIR={destdir}"]]
