@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "intercept/intercept.hpp"
@@ -139,6 +140,10 @@ struct Added {
   std::string label; // "fmt 12.2.1"
   std::string table; // "dependencies" | "dev-dependencies"
   bool created_manifest = false;
+  // The [cmake] from-machine and pkg-config-from-machine entries it took over, which were
+  // removed from mud.toml in the same step.
+  // Each as the key it was in and the name.
+  std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
 };
 
 // Adds one entry to the manifest and pins it in the lockfile. Fetches and builds nothing.

@@ -734,6 +734,9 @@ Result<int> execute(const Args& args) {
       status("Creating", wrapped_manifest_label(wrapped_name));
     }
     status("Adding", added->label + " to " + added->table);
+    for (const auto& [key, name] : added->moved_from_machine) {
+      status("Removing", name + " from [cmake] " + key + ": " + request.name + " answers it now");
+    }
     return 0;
   }
   if (command == "remove") {

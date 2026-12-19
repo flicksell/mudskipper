@@ -1678,6 +1678,47 @@ Result<Added> add_dependency(const AddRequest& request) {
     return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
   }
   lockfile->set(*locked);
+  // Adoption: the names the package answers to leave [cmake] from-machine in the same step, so
+  // that the dependency, not the machine, answers them now (docs/adopting.md).
+  std::vector<std::pair<std::string, std::string>> moved;
+  if (auto manifest = parse_manifest(text, names::manifest); manifest) {
+    std::vector<std::string> claims = {dep->name};
+    claims.insert(claims.end(), dep->settings.find.begin(), dep->settings.find.end());
+    if (const IndexEntry* entry = index->find(dep->name); entry && !dep->source) {
+      claims.insert(claims.end(), entry->settings.find.begin(), entry->settings.find.end());
+    }
+    const auto same = [](std::string_view a, std::string_view b) {
+      return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+        return std::tolower(x) == std::tolower(y);
+      });
+    };
+    const auto claimed = [&](const std::string& entry_name) {
+      return std::ranges::any_of(claims,
+                                 [&](const std::string& claim) { return same(claim, entry_name); });
+    };
+    for (const auto& [key, list] :
+         {std::pair<std::string_view, const std::vector<std::string>*>{
+              "from-machine", &manifest->from_machine},
+          {"pkg-config-from-machine", &manifest->pkg_config_from_machine}}) {
+      std::vector<std::string> names;
+      for (const std::string& entry_name : *list) {
+        if (!entry_name.ends_with('*') && claimed(entry_name)) {
+          names.push_back(entry_name);
+        }
+      }
+      if (names.empty()) {
+        continue;
+      }
+      auto edited = without_machine_entries(text, key, names);
+      if (!edited) {
+        return std::unexpected(edited.error());
+      }
+      text = std::move(*edited);
+      for (const std::string& name : names) {
+        moved.emplace_back(std::string(key), name);
+      }
+    }
+  }
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
   }
@@ -1689,7 +1730,7 @@ Result<Added> add_dependency(const AddRequest& request) {
     fs::remove(old_lockfile, ignored);
   }
   return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
-               created_manifest};
+               created_manifest, std::move(moved)};
 }
 
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,

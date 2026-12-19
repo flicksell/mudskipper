@@ -4,6 +4,7 @@
 #include "driver/driver.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -372,9 +373,38 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
 // hook leaves to the machine, with the user's search variables for those lookups, and the
 // pkg-config modules of `pkg-config-from-machine`, whose folder is appended to `pkgconfig_dirs`.
 Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_dirs,
-                         const fs::path& project_root, const Manifest& manifest) {
+                         const fs::path& project_root, const Manifest& manifest,
+                         const Graph& graph) {
   if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty()) {
     return {};
+  }
+  // A name a dependency answers is the dependency's: listing it too is an error, found here for
+  // the CMake names the index gives a dependency (manifest.md checks those mud.toml gives).
+  const auto lowered = [](std::string text) {
+    for (char& c : text) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+  };
+  for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *deps) {
+      const auto resolved = std::ranges::find(graph.packages, dep.name, &ResolvedPackage::name);
+      if (resolved == graph.packages.end()) {
+        continue;
+      }
+      std::vector<std::string> claims = resolved->settings.find;
+      claims.push_back(dep.name);
+      for (const std::string& entry : manifest.from_machine) {
+        if (std::ranges::any_of(claims, [&](const std::string& claim) {
+              return lowered(claim) == lowered(entry);
+            })) {
+          return fail(ticked(entry) + " is in both [cmake] from-machine and [" +
+                          (deps == &manifest.dependencies ? "dependencies" : "dev-dependencies") +
+                          "] (as " + ticked(dep.name) + ")",
+                      "remove it from `from-machine`: the dependency answers it now", exit_usage);
+        }
+      }
+    }
   }
   const std::map<std::string, std::string> user = inherited_environment();
   hook.machine = manifest.from_machine;
@@ -664,7 +694,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (!hook) {
     return std::unexpected(hook.error());
   }
-  if (auto machine = add_machine(*hook, graph_pkgconfig, options.project_root, package.manifest);
+  if (auto machine =
+          add_machine(*hook, graph_pkgconfig, options.project_root, package.manifest, graph);
       !machine) {
     return machine;
   }
