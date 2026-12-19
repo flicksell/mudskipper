@@ -2,12 +2,16 @@
 
 #include <cctype>
 #include <cstddef>
+#include <map>
+#include <string_view>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "deps/plan.hpp"
+#include "index/index.hpp"
+#include "manifest/manifest.hpp"
 #include "helpers.hpp"
 
 using namespace deps_test;
@@ -807,4 +811,36 @@ TEST_CASE("a refused write is what a build that writes into its read-only source
   CHECK(mud::deps::denied_write("cp: ./src/x.o: Read-only file system\n"));
   CHECK(mud::deps::denied_write("LINK : fatal error LNK1104: Access is denied.\n"));
   CHECK_FALSE(mud::deps::denied_write("error: use of undeclared identifier 'x'\n"));
+}
+
+TEST_CASE("combine: on one system, each entry's table for it is laid over before they combine") {
+  const std::string index_text = "name = \"trantor\"\nversion = \"1.5\"\n"
+                                 "git = \"https://github.com/an-tao/trantor\"\n"
+                                 "rev = \"78e480f5e138acdc05f76c55a2716718cd846364\"\n"
+                                 "options = { BUILD_DOC = false, CMAKE_CXX_FLAGS = \"-Wno-x\", "
+                                 "TLS = \"none\" }\n"
+                                 "[windows]\noptions = { CMAKE_CXX_FLAGS = { unset = true } }\n";
+  const std::string manifest_text = "[package]\nname = \"game\"\nversion = \"0.1.0\"\n"
+                                    "[dependencies.trantor]\noptions = { TLS = \"openssl\" }\n"
+                                    "[dependencies.trantor.linux]\n"
+                                    "options = { BUILD_DOC = { unset = true } }\n";
+  for (const std::string_view system : {"linux", "macos", "windows"}) {
+    CAPTURE(system);
+    const auto index = mud::parse_index_entry(index_text, "trantor.toml", system);
+    const auto manifest = mud::parse_manifest(manifest_text, "mud.toml", system);
+    REQUIRE(index.has_value());
+    REQUIRE(manifest.has_value());
+    mud::deps::ManifestDep dep = from_index("trantor");
+    dep.settings = manifest->dependencies.front().settings;
+    const auto spec = spec_of(&dep, &*index, "trantor");
+    std::map<std::string, std::string> expected = {
+        {"BUILD_DOC", "OFF"}, {"CMAKE_CXX_FLAGS", "-Wno-x"}, {"TLS", "openssl"}};
+    if (system == "windows") {
+      expected.erase("CMAKE_CXX_FLAGS");
+    }
+    if (system == "linux") {
+      expected.erase("BUILD_DOC");
+    }
+    CHECK(spec.settings.options == expected);
+  }
 }
