@@ -3,6 +3,7 @@
 // includes this.
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,6 +47,20 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
 // wrapped project without one. Builds nothing. Returns the exit code.
 Result<int> tree_command(const std::filesystem::path& root, bool has_manifest,
                          const std::optional<std::string>& why);
+
+// What a completion script completes: the command names, the flags every command takes, and
+// for each command its own flags and the fixed words it takes as arguments.
+struct CompletionTable {
+  std::vector<std::string_view> commands;
+  std::vector<std::string_view> global_flags;
+  std::map<std::string_view, std::vector<std::string_view>> words;
+};
+
+// The shells `mud completions` writes for: bash, zsh, fish, powershell.
+const std::vector<std::string_view>& completion_shells();
+// The script for `shell`, or nullopt for a shell that is not one of those.
+std::optional<std::string> completion_script(std::string_view shell,
+                                             const CompletionTable& table);
 
 // `mud doctor`: one line per check on stdout. Fails when a check that makes building
 // impossible fails.

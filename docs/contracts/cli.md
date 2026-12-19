@@ -17,6 +17,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud tree [--why <name>]` | Shows the dependency graph of the last build. |
 | `mud doctor` | Checks what building needs on this machine. |
+| `mud completions <shell>` | Prints a completion script for `bash`, `zsh`, `fish` or `powershell`. |
 | `mud search [<text>]` | Lists the libraries of the index that match. |
 | `mud info <name>` | Shows one library of the index, and what the project pins for it. |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
@@ -203,6 +204,19 @@ ok    network   github.com answers
 - When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
 - The wording after the check's name is not part of this contract.
 
+### `mud completions`
+
+`mud completions <shell>` prints on stdout a script that completes `mud`'s command names, the flags of each command and of every command, the commands and help topics after `mud help`, and the shells after `mud completions`. It is generated from the same table of commands and flags the parser uses, so it cannot fall behind it; where nothing is known (a file, `-C`'s folder), the shell's own completion of file names applies.
+
+| Shell | Loaded with |
+|---|---|
+| `bash` (3.2 or newer) | `source <(mud completions bash)` |
+| `zsh` | `source <(mud completions zsh)` after `compinit`, or saved as `_mud` in a folder of `fpath` |
+| `fish` | `mud completions fish \| source`, or saved as `~/.config/fish/completions/mud.fish` |
+| `powershell` | `mud completions powershell \| Out-String \| Invoke-Expression`, for example in `$PROFILE` |
+
+No shell, or another one, is a usage error whose help lists these four. The script's text is not part of this contract.
+
 ### `mud search` and `mud info`
 
 Both read the index through the function every command loads it with ([index.md](index.md)), so `MUD_REGISTRY` applies. They need no network and no project, write nothing, and print on stdout.
@@ -219,7 +233,7 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 ## Output
 
-- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `tree`, `search` and `info`.
+- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
 - **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program.
 
@@ -314,7 +328,7 @@ Exit code 2 covers everything the user fixes by changing the command or the proj
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
 - `mud run` with several executables and no `--bin` (the help lists them), an unknown `--bin`, or no executable at all;
 - `mud test` with an unknown test name;
-- `mud info` of a name that is neither in the index nor in the project, `mud tree --why` of a name that is not in the graph;
+- `mud completions` without a shell or with an unknown one; `mud info` of a name that is neither in the index nor in the project, `mud tree --why` of a name that is not in the graph;
 - `mud new` on an existing folder, or an invalid package name;
 - the usage errors of `add`, `remove` and `update`;
 - a dependency problem that is found before anything is fetched or built: the rows marked 2 under "Dependency errors".

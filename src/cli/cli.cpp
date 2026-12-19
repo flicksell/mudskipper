@@ -61,7 +61,7 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
                                          "test",   "clean",  "add",    "remove",
                                          "update", "tree",   "search", "info",
-                                         "doctor", "help"};
+                                         "doctor", "completions", "help"};
 
 struct Flag {
   std::string_view name;
@@ -334,6 +334,16 @@ std::string usage(std::string_view command) {
            "Options:\n"
            "      --why <name>   Show every path from the project to that package\n";
   }
+  if (command == "completions") {
+    return "Usage: " + tool + " completions <shell>\n\n"
+           "Prints a script that completes " + tool +
+           "'s commands, flags and help topics in <shell>:\n"
+           "bash, zsh, fish or powershell. To load it:\n\n"
+           "  bash        source <(" + tool + " completions bash)\n"
+           "  zsh         source <(" + tool + " completions zsh)\n"
+           "  fish        " + tool + " completions fish | source\n"
+           "  powershell  " + tool + " completions powershell | Out-String | Invoke-Expression\n";
+  }
   if (command == "doctor") {
     return "Usage: " + tool + " doctor\n\n"
            "Checks what building needs on this machine: the compiler, CMake and Ninja, git,\n"
@@ -377,6 +387,7 @@ std::string usage(std::string_view command) {
          "  search [<text>]     Look for a library in the index\n"
          "  info <name>         Show a library of the index, and what the project pins\n"
          "  doctor              Check what building needs on this machine\n"
+         "  completions <shell> Print a completion script for bash, zsh, fish or powershell\n"
          "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
@@ -600,6 +611,29 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib, bo
   return 0;
 }
 
+// The command table as completion scripts need it: every command, the flags that every command
+// takes, and each command's own flags and fixed arguments.
+cli::CompletionTable completion_table() {
+  cli::CompletionTable table;
+  table.commands.assign(std::begin(commands), std::end(commands));
+  for (const Flag& flag : flags()) {
+    if (flag.commands.empty()) {
+      table.global_flags.push_back(flag.name);
+    }
+    for (const std::string_view command : flag.commands) {
+      table.words[command].push_back(flag.name);
+    }
+  }
+  std::vector<std::string_view>& help = table.words["help"];
+  help.insert(help.end(), std::begin(commands), std::end(commands));
+  for (const cli::HelpTopic& topic : cli::help_topics()) {
+    help.push_back(topic.name);
+  }
+  const std::vector<std::string_view>& shells = cli::completion_shells();
+  table.words["completions"].assign(shells.begin(), shells.end());
+  return table;
+}
+
 // Whether `new` and `init` write AGENTS.md: not with `--no-agents`, nor with MUD_NO_AGENTS set.
 bool write_agents(const Args& args) {
   const std::optional<std::string> variable = get_env(names::env_no_agents);
@@ -623,7 +657,7 @@ Result<int> execute(const Args& args) {
       command == "test" || command == "remove" || command == "update"
           ? args.positional.max_size()
           : command == "new" || command == "add" || command == "help" ||
-                    command == "search" || command == "info"
+                    command == "search" || command == "info" || command == "completions"
                 ? 1
                 : 0;
   if (args.positional.size() > accepted) {
@@ -710,6 +744,15 @@ Result<int> execute(const Args& args) {
 
   if (command == "doctor") {
     return cli::doctor_command();
+  }
+  if (command == "completions") {
+    const std::string shell = args.positional.empty() ? "" : args.positional.front();
+    if (const auto script = cli::completion_script(shell, completion_table())) {
+      return print(*script);
+    }
+    return usage_error(shell.empty() ? ticked(tool + " completions") + " needs a shell"
+                                     : "unknown shell " + ticked(shell),
+                       "choose one of bash, zsh, fish and powershell");
   }
   if (command == "search") {
     return cli::search_command(args.positional.empty() ? "" : args.positional.front());

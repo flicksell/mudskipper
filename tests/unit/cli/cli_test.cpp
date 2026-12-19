@@ -1059,3 +1059,30 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
   }
   CHECK(contains(usage_error(temp.path, {"doctor", "now"}), "unexpected argument `now`"));
 }
+
+TEST_CASE("cli: completions prints a script made from the command table") {
+  test::TempDir temp;
+  const std::vector<std::string> all = {"new",    "init",   "build", "run",    "test",
+                                        "clean",  "add",    "remove", "update", "tree",
+                                        "search", "info",   "doctor", "completions", "help"};
+  for (const std::string shell : {"bash", "zsh", "fish", "powershell"}) {
+    CAPTURE(shell);
+    const Outcome outcome = mud_in(temp.path, {"completions", shell});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    for (const std::string& command : all) {
+      CHECK(contains(outcome.out, command));
+    }
+    // A command's own flags, a help topic, and the shells.
+    for (const std::string word : {"lib", "no-agents", "why", "sha256", "release", "all",
+                                   "existing-cmake", "powershell"}) {
+      CAPTURE(word);
+      CHECK(contains(outcome.out, word));
+    }
+  }
+  CHECK(contains(mud_in(temp.path, {"completions", "bash"}).out,
+                 "    tree) words=\"--why -v --verbose -q --quiet -C --help --version\" ;;\n"));
+  CHECK(contains(usage_error(temp.path, {"completions"}), "needs a shell"));
+  CHECK(contains(usage_error(temp.path, {"completions", "tcsh"}),
+                 "unknown shell `tcsh`\n  help: choose one of bash, zsh, fish and powershell"));
+}
