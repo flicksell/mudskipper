@@ -3,6 +3,7 @@
 #pragma once
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
@@ -16,7 +17,14 @@ struct TomlProblem {
 };
 
 // Reads the three keys of one dependency table into `settings`, checking shapes and unknown
-// keys only. The caller applies check_build_settings once the settings are complete.
-std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings);
+// keys only. The caller applies check_build_settings once the settings are complete. With
+// `system` ("windows"), `table` is that system table of the entry: messages name its keys
+// `windows.sources.files`, and a recipe there has no parts for systems of its own.
+std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings,
+                                               std::string_view system = {});
+
+// Why `key` may not be written in a `[linux]`, `[macos]` or `[windows]` table of an entry: the
+// help for the error. Empty when it may, or when it is no key of an entry at all.
+std::string system_table_refusal(std::string_view key);
 
 } // namespace mud
