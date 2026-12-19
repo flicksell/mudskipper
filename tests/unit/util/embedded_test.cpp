@@ -15,19 +15,22 @@
 namespace {
 
 // What the bootstrap build has to embed, read from the source tree: every file under
-// registry/ and every *.cmake file under src/, by its path from the repository root.
+// registry/, every *.cmake file under src/ and every *.txt file under docs/help/, by its path
+// from the repository root.
 std::map<std::string, std::string> files_to_embed() {
   const std::filesystem::path repository = std::filesystem::path(MUD_TEST_DATA_DIR).parent_path();
   std::map<std::string, std::string> files;
-  for (const char* folder : {"registry", "src"}) {
+  for (const char* folder : {"registry", "src", "docs/help"}) {
     const std::filesystem::path root = repository / folder;
     if (!std::filesystem::is_directory(root)) {
       continue;
     }
     for (const std::filesystem::directory_entry& entry :
          std::filesystem::recursive_directory_iterator(root)) {
+      const std::string_view extension =
+          std::string_view(folder) == "docs/help" ? ".txt" : ".cmake";
       const bool wanted =
-          std::string_view(folder) == "registry" || entry.path().extension() == ".cmake";
+          std::string_view(folder) == "registry" || entry.path().extension().string() == extension;
       if (wanted && entry.is_regular_file()) {
         files[std::filesystem::relative(entry.path(), repository).generic_string()] =
             test::get(entry.path());
@@ -66,7 +69,8 @@ TEST_CASE("every file to embed is in the binary, byte for byte") {
 
 TEST_CASE("embedded_files lists exactly the embedded names under a prefix, sorted") {
   const std::map<std::string, std::string> files = files_to_embed();
-  for (const std::string_view prefix : {"", "registry/", "src/", "src/intercept/", "r", "s"}) {
+  for (const std::string_view prefix :
+       {"", "registry/", "src/", "src/intercept/", "r", "s", "docs/help/"}) {
     CAPTURE(prefix);
     const std::vector<std::string> names = embedded_names(prefix);
     CHECK(names == names_with_prefix(files, prefix));

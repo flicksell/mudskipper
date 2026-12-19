@@ -84,6 +84,7 @@ const std::vector<Flag>& flags() {
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
       {"--no-agents", false, {"new", "init"}},
+      {"--all", false, {"help"}},
       {"--dev", false, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
@@ -108,6 +109,7 @@ struct Args {
   bool lib = false;
   std::optional<std::string> name;
   bool no_agents = false;
+  bool all = false; // help --all
   bool dev = false;
   std::optional<std::string> git;
   std::optional<std::string> tag;
@@ -219,6 +221,8 @@ Result<Args> parse(int argc, char** argv) {
       args.name = value;
     } else if (name == "--no-agents") {
       args.no_agents = true;
+    } else if (name == "--all") {
+      args.all = true;
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--git") {
@@ -318,8 +322,12 @@ std::string usage(std::string_view command) {
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
   if (command == "help") {
-    return "Usage: " + tool + " help [<command>]\n\n"
-           "Shows how to use " + tool + ", or one of its commands.\n";
+    return "Usage: " + tool + " help [<command> | <topic>]\n"
+           "       " + tool + " help --all\n\n"
+           "Shows how to use " + tool + ", one of its commands, or a page of its reference.\n"
+           "The topics:\n\n" + cli::help_topic_list() + "\n"
+           "Options:\n"
+           "      --all          Print every topic's page\n";
   }
   return tool + " " + MUD_VERSION + ": builds C and C++ projects\n\n"
          "Usage: " + tool + " [-C <dir>] [-v | -q] <command> [<arguments>]\n\n"
@@ -333,7 +341,7 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
-         "  help [<command>]    Show this text, or how to use one command\n\n"
+         "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
          "  -v, --verbose       Show the commands " + tool + " runs and full compiler command lines\n"
@@ -350,7 +358,9 @@ std::string usage(std::string_view command) {
          "  CC, CXX               Choose the compiler\n"
          "  NO_COLOR              Disable colour\n"
          "  " + std::string(names::env_no_agents) +
-         "         Do not write AGENTS.md in new projects\n";
+         "         Do not write AGENTS.md in new projects\n\n"
+         "Help topics (" + tool + " help <topic>, or " + tool + " help --all for every one):\n" +
+         cli::help_topic_list();
 }
 
 int print(const std::string& text) {
@@ -586,12 +596,22 @@ Result<int> execute(const Args& args) {
   }
   if (command == "help") {
     const std::string topic = args.positional.empty() ? "" : args.positional.front();
-    if (!topic.empty() &&
-        std::find(std::begin(commands), std::end(commands), topic) == std::end(commands)) {
-      return usage_error("unknown command " + ticked(topic),
-                         "run " + ticked(tool + " help") + " to see the commands");
+    if (args.all) {
+      if (!topic.empty()) {
+        return usage_error("`--all` cannot be used with a command or topic",
+                           "run " + ticked(tool + " help --all") + " alone");
+      }
+      return print(cli::all_help_pages());
     }
-    return print(usage(topic));
+    if (topic.empty() ||
+        std::find(std::begin(commands), std::end(commands), topic) != std::end(commands)) {
+      return print(usage(topic));
+    }
+    if (const std::optional<std::string_view> page = cli::help_page(topic)) {
+      return print(std::string(*page));
+    }
+    return usage_error("unknown command or help topic " + ticked(topic),
+                       "run " + ticked(tool + " help") + " to see the commands and topics");
   }
 
   std::error_code error;

@@ -2,6 +2,7 @@
 // the business of the end-to-end tests.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -726,4 +727,57 @@ TEST_CASE("cli: new and init write AGENTS.md unless asked not to, and never over
     CHECK(mud_in(wrapped, {"init"}).code == 0);
     CHECK(test::get(wrapped / "AGENTS.md") == "kept\n");
   }
+}
+
+TEST_CASE("cli: help <topic> prints a page of the reference, and --all prints every page") {
+  test::TempDir temp;
+  const std::vector<std::string> topics = {"dependencies", "errors",    "existing-cmake",
+                                           "manifest",     "platforms", "recipes"};
+  const std::string usage_text = mud_in(temp.path, {"help"}).out;
+  CHECK(contains(usage_text, "Help topics"));
+  CHECK(mud_in(temp.path, {"help", "help"}).code == 0);
+  CHECK(contains(mud_in(temp.path, {"help", "help"}).out, "--all"));
+
+  std::string all;
+  for (const std::string& topic : topics) {
+    CAPTURE(topic);
+    const Outcome outcome = mud_in(temp.path, {"help", topic});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    const std::string& page = outcome.out;
+    REQUIRE(page.starts_with(topic + ": "));
+    CHECK(page.ends_with("\n"));
+    CHECK_FALSE(page.ends_with("\n\n"));
+    // The summary of the first line is the topic's line in `mud help`.
+    const std::string summary = page.substr(topic.size() + 2, page.find('\n') - topic.size() - 2);
+    CHECK(contains(usage_text, "\n  " + topic));
+    CHECK(contains(usage_text, summary + "\n"));
+    // 30 to 80 lines of ASCII, at most 80 columns wide.
+    std::size_t lines = 0;
+    std::size_t start = 0;
+    while (start < page.size()) {
+      const std::size_t end = page.find('\n', start);
+      const std::string line = page.substr(start, end - start);
+      CAPTURE(line);
+      CHECK(line.size() <= 80);
+      CHECK(std::all_of(line.begin(), line.end(),
+                        [](char c) { return c >= ' ' && c <= '~'; }));
+      ++lines;
+      start = end + 1;
+    }
+    CHECK(lines >= 30);
+    CHECK(lines <= 80);
+    all += (all.empty() ? "" : "\n") + page;
+  }
+
+  const Outcome every = mud_in(temp.path, {"help", "--all"});
+  CHECK(every.code == 0);
+  CHECK(every.err == "");
+  CHECK(every.out == all);
+
+  CHECK(contains(usage_error(temp.path, {"help", "nothing-like-it"}),
+                 "unknown command or help topic `nothing-like-it`"));
+  CHECK(contains(usage_error(temp.path, {"help", "--all", "manifest"}), "`--all`"));
+  CHECK(contains(usage_error(temp.path, {"build", "--all"}), "`--all`"));
+  CHECK(contains(usage_error(temp.path, {"help", "manifest", "errors"}), "`errors`"));
 }

@@ -2,13 +2,32 @@
 // text, called by the dispatch in cli.cpp. Rules: docs/contracts/cli.md. No other module
 // includes this.
 #pragma once
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mud::cli {
 
 // The text of AGENTS.md for a new project (cli.md, `mud new` and `mud init`): for a project of
 // mud's own layout, or for a wrapped one whose CMake files are its own.
 std::string agents_text(std::string_view name, bool wrapped);
+
+// One page of `mud help <topic>`: the file docs/help/<topic>.txt, whose first line is
+// "<topic>: <summary>".
+struct HelpTopic {
+  std::string_view name;
+  std::string_view summary;
+  std::string_view text;
+};
+
+// Every page, sorted by name.
+std::vector<HelpTopic> help_topics();
+// The page of that topic, or nullopt when there is none.
+std::optional<std::string_view> help_page(std::string_view name);
+// Every page, in the order of help_topics(), with an empty line between two.
+std::string all_help_pages();
+// One line per topic, "  <topic>  <summary>", for `mud help`.
+std::string help_topic_list();
 
 } // namespace mud::cli

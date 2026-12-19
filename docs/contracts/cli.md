@@ -15,7 +15,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
-| `mud help [<command>]`, `mud --help`, `mud` | Usage. |
+| `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
 | `mud --version` | Prints `mud <version>`. |
 
 ### Flags
@@ -28,6 +28,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
 | `-C <dir>` | all | Act as if started in `<dir>`. |
 | `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
+| `--all` | `help` | Print every help topic's page. |
 | `--dev` | `add` | Add to `[dev-dependencies]`. |
 | `--git <url>` | `add` | A git source. With at most one of `--tag <tag>`, `--branch <branch>`, `--rev <commit>`. |
 | `--url <url>` | `add` | An archive source. With `--sha256 <hash>`, or without it to have `mud` download the archive once and record its hash. |
@@ -54,6 +55,15 @@ They write:
 - With `--lib` instead: `include/<name>/<name>.hpp` and `src/<name>.cpp` defining `int <ns>::add(int, int)`, and `tests/add.cpp` that checks it. `<ns>` is the name with every `-` replaced by `_`.
 - `.gitignore` containing `.mud/` and `compile_commands.json`.
 - `AGENTS.md`: a short page for whoever changes the project, a person or a coding assistant, saying how it is built and changed: build, run and test with `mud build`, `mud run` and `mud test`; never run `cmake` directly and never edit anything under `.mud/`; add a library with `mud add <name>` and look for one with `mud search <text>`; settings go in `mud.toml`; `mud.lock` is changed by `mud` only; `mud help <topic>` is the reference; where sources and tests go. A wrapped project's says instead that its own CMake files hold its targets, that `mud` answers their `find_package` and `FetchContent` calls for the libraries it adds, and points at `mud help existing-cmake`. It names the package and no particular assistant. Not written with `--no-agents`, or when the environment variable `MUD_NO_AGENTS` is set (not empty); like every file `init` writes, never over an existing one. Its wording is not part of this contract.
+
+### `mud help`
+
+- `mud`, `mud help` and `mud --help` print the usage: the commands, the options, the environment variables, and the help topics, one line each with its summary.
+- `mud help <command>` and `mud <command> --help` print that command's usage.
+- `mud help <topic>` prints one page of the reference, plain text compiled into `mud`, so that it works offline and a program can read it by running a command. The pages are the files `docs/help/<topic>.txt` of this repository, embedded byte for byte ([README.md](README.md), "Code rules"); each starts with the line `<topic>: <summary>`. The topics: `manifest` (every table and key of `mud.toml`), `dependencies` (index names, git and archive sources, settings, overrides, the lockfile), `existing-cmake` (wrapped mode), `recipes` (a library the index lacks: settings, `sources`, `commands`), `errors` (common errors and what to do), `platforms`.
+- `mud help --all` prints every page, sorted by topic, with one empty line between two: the whole reference, for a program to read at once. `--all` with a command or topic is a usage error.
+- Everything is printed on stdout with exit code 0. A name that is neither a command nor a topic is a usage error whose help says to run `mud help`.
+- A page is 30 to 80 lines of ASCII, at most 80 columns wide. Its wording is not part of this contract; its examples are run by hand when it changes.
 
 ### `mud run`
 
@@ -227,7 +237,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 
 Exit code 2 covers everything the user fixes by changing the command or the project's description:
 
-- an unknown command or flag, a missing or malformed argument, `-q` with `-v`, `-j 0`, `mud help <unknown>`;
+- an unknown command or flag, a missing or malformed argument, `-q` with `-v`, `-j 0`, `mud help <unknown>`, `mud help --all <name>`;
 - no `mud.toml` found (for `build`, `run`, `test`, `clean` and `add`: nor a `CMakeLists.txt` in the starting folder; the help mentions `mud init`, `mud new` and `CMakeLists.txt`), or `-C` naming a folder that does not exist;
 - the wrapped-mode errors of [wrapped.md](wrapped.md) marked exit 2;
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
