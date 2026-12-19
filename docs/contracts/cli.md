@@ -15,6 +15,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
+| `mud tree [--why <name>]` | Shows the dependency graph of the last build. |
 | `mud search [<text>]` | Lists the libraries of the index that match. |
 | `mud info <name>` | Shows one library of the index, and what the project pins for it. |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
@@ -31,6 +32,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `-C <dir>` | all | Act as if started in `<dir>`. |
 | `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
 | `--all` | `help` | Print every help topic's page. |
+| `--why <name>` | `tree` | Show the paths from the project to that package. |
 | `--dev` | `add` | Add to `[dev-dependencies]`. |
 | `--git <url>` | `add` | A git source. With at most one of `--tag <tag>`, `--branch <branch>`, `--rev <commit>`. |
 | `--url <url>` | `add` | An archive source. With `--sha256 <hash>`, or without it to have `mud` download the archive once and record its hash. |
@@ -148,6 +150,28 @@ Usage errors (exit 2), with nothing changed:
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
+### `mud tree`
+
+Which package depends on which is learned by configuring each library and is not in `mud.lock` ([lockfile.md](lockfile.md)): it is recorded per build in the store. Each entry's `.mud-meta.json` lists, in `deps`, the entries it was built against ([store.md](store.md)), and `.mud/state.json` lists the entries the last build of each profile used ([generated-cmake.md](generated-cmake.md)). `mud tree` reads those records: the dev profile's, else the release profile's. **It fetches, resolves and builds nothing and needs no network**, so it answers at once; before a build, only what `mud.toml` and the lockfile say is known.
+
+It needs a project, found as for `build` (wrapped mode with and without a manifest included), and prints on stdout:
+
+```
+game v0.1.0
+  sdl3-image 3.4.10
+    sdl3 3.2.20
+    zlib 1.3.2 (override)
+  mylib 4f1c2ab3d0
+  googletest 52eb8108c5 (FetchContent)
+[dev-dependencies]
+  catch2 3.16.1
+```
+
+- The first line is the project: `<name> v<version>`, or the folder's name for a wrapped project without `mud.toml`. Then the entries of `[dependencies]` and the packages the lockfile pins for a `FetchContent` declaration of the project's CMake that `mud.toml` does not name, then a line `[dev-dependencies]` and that table's entries (when it has any); each sorted by name, indented two spaces, and below each package what it was built against, two more spaces per level.
+- A package is shown as its name and, from the lockfile, its version; without one, the first ten characters of its commit; for an archive, nothing. Marks follow: `(override)` for a package an `[overrides]` entry steers, `(FetchContent)` for one pinned for a declaration of the project's CMake, `(not built)` for a package the record holds no entry for, and `(*)` after a package whose dependencies are already shown above.
+- **Nothing built yet.** With no record, the dependencies of `mud.toml` and the declared packages are shown marked `(not built)`, with the warning ``nothing has been built yet, so only the direct dependencies are known: run `mud build` to work out what they depend on``. When the record lacks a package `mud.toml` names (it changed since the last build), the warning is ``the last build did not include `<name>` [and <n> more]: run `mud build` ...``. The exit code is 0.
+- `--why <name>` prints instead one line per path from the project to that package, as the labels joined by ` -> ` (`game v0.1.0 -> sdl3-image 3.4.10 -> zlib 1.3.2 (override)`); a path through `[dev-dependencies]` starts with `game v0.1.0 [dev-dependencies]`. At most 100 paths, then `... and <n> more paths`. A name on no path is a usage error (exit 2), ``` `<name>` is not in the dependency graph of `<project>` ```, whose help is the warning above when a package is not built, else that no dependency was built against it.
+
 ### `mud search` and `mud info`
 
 Both read the index through the function every command loads it with ([index.md](index.md)), so `MUD_REGISTRY` applies. They need no network and no project, write nothing, and print on stdout.
@@ -164,7 +188,7 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 ## Output
 
-- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `search` and `info`.
+- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `tree`, `search` and `info`.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
 - **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program.
 
@@ -254,12 +278,12 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 Exit code 2 covers everything the user fixes by changing the command or the project's description:
 
 - an unknown command or flag, a missing or malformed argument, `-q` with `-v`, `-j 0`, `mud help <unknown>`, `mud help --all <name>`;
-- no `mud.toml` found (for `build`, `run`, `test`, `clean` and `add`: nor a `CMakeLists.txt` in the starting folder; the help mentions `mud init`, `mud new` and `CMakeLists.txt`), or `-C` naming a folder that does not exist;
+- no `mud.toml` found (for `build`, `run`, `test`, `clean`, `add` and `tree`: nor a `CMakeLists.txt` in the starting folder; the help mentions `mud init`, `mud new` and `CMakeLists.txt`), or `-C` naming a folder that does not exist;
 - the wrapped-mode errors of [wrapped.md](wrapped.md) marked exit 2;
 - an invalid manifest, or a layout problem (nothing to build, duplicate target names, a `main` file that does not exist);
 - `mud run` with several executables and no `--bin` (the help lists them), an unknown `--bin`, or no executable at all;
 - `mud test` with an unknown test name;
-- `mud info` of a name that is neither in the index nor in the project;
+- `mud info` of a name that is neither in the index nor in the project, `mud tree --why` of a name that is not in the graph;
 - `mud new` on an existing folder, or an invalid package name;
 - the usage errors of `add`, `remove` and `update`;
 - a dependency problem that is found before anything is fetched or built: the rows marked 2 under "Dependency errors".

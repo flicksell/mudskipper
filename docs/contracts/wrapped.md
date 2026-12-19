@@ -197,4 +197,6 @@ Project configures in both native and wrapped mode run with the same download-bl
 
 **`mud test`** builds, then runs CTest in the build directory as in native mode. The tests are what CTest lists: the project's and those of `mud.toml`. Names are matched exactly against them, after building; an unknown name is the usual usage error. With no tests at all it prints `Testing no tests` and exits 0. The project's tests run in the folder their `add_test` gives; `mud`'s in the project root.
 
+**`mud tree`** works without a manifest too, showing the packages of the project's `FetchContent` declarations ([cli.md](cli.md), `mud tree`).
+
 **`mud clean`** works without a manifest too: it empties `.mud/`, keeping `.mud/mud.lock`, and removes the root `compile_commands.json`, as in native mode.

@@ -60,7 +60,8 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
                                          "test",   "clean",  "add",    "remove",
-                                         "update", "search", "info",   "help"};
+                                         "update", "tree",   "search", "info",
+                                         "help"};
 
 struct Flag {
   std::string_view name;
@@ -86,6 +87,7 @@ const std::vector<Flag>& flags() {
       {"--name", true, {"init"}},
       {"--no-agents", false, {"new", "init"}},
       {"--all", false, {"help"}},
+      {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
@@ -111,6 +113,7 @@ struct Args {
   std::optional<std::string> name;
   bool no_agents = false;
   bool all = false; // help --all
+  std::optional<std::string> why; // tree --why
   bool dev = false;
   std::optional<std::string> git;
   std::optional<std::string> tag;
@@ -224,6 +227,8 @@ Result<Args> parse(int argc, char** argv) {
       args.no_agents = true;
     } else if (name == "--all") {
       args.all = true;
+    } else if (name == "--why") {
+      args.why = value;
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--git") {
@@ -322,6 +327,13 @@ std::string usage(std::string_view command) {
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
+  if (command == "tree") {
+    return "Usage: " + tool + " tree [--why <name>]\n\n"
+           "Shows the project's dependencies as a tree, as the last build resolved them.\n"
+           "Builds nothing: before the first build only the direct dependencies are known.\n\n"
+           "Options:\n"
+           "      --why <name>   Show every path from the project to that package\n";
+  }
   if (command == "search") {
     return "Usage: " + tool + " search [<text>]\n\n"
            "Lists the libraries of the index whose name, CMake package names or repository\n"
@@ -355,6 +367,7 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
+         "  tree                Show the dependency graph of the last build\n"
          "  search [<text>]     Look for a library in the index\n"
          "  info <name>         Show a library of the index, and what the project pins\n"
          "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
@@ -734,7 +747,7 @@ Result<int> execute(const Args& args) {
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
   // "Choosing the mode"). `remove` and `update` still need a manifest.
   const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
-                             command == "clean" || command == "add";
+                             command == "clean" || command == "add" || command == "tree";
   if (!root && accepts_cmake) {
     std::error_code fs_error;
     fs::path start = fs::absolute(cwd, fs_error).lexically_normal();
@@ -756,6 +769,9 @@ Result<int> execute(const Args& args) {
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
                            " or any folder above it",
                        help);
+  }
+  if (command == "tree") {
+    return cli::tree_command(*root, !wrapped_no_manifest, args.why);
   }
   if (command == "clean") {
     if (auto cleaned = clean(*root); !cleaned) {

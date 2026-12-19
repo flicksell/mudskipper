@@ -42,4 +42,9 @@ std::string build_kind(const Settings& settings);
 Result<int> search_command(std::string_view text);
 Result<int> info_command(std::string_view name, const std::filesystem::path& cwd);
 
+// `mud tree [--why <name>]` for the project at `root`, which has a mud.toml unless it is a
+// wrapped project without one. Builds nothing. Returns the exit code.
+Result<int> tree_command(const std::filesystem::path& root, bool has_manifest,
+                         const std::optional<std::string>& why);
+
 } // namespace mud::cli

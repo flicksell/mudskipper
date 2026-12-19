@@ -58,5 +58,6 @@ machine builds the same sources. Commit it; mud writes it, never edit it.
   mud update          resolve every dependency again (tags, branches, index)
   mud update fmt      only fmt
   mud remove fmt      take fmt out of mud.toml and mud.lock
+  mud tree            what depends on what, as the last build found it
 
 Packages that only another library needs are pinned by the next build.
