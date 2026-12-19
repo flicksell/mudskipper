@@ -105,7 +105,7 @@ Each form takes `--dev`.
   | url | `<name> = { url = "<url>", sha256 = "<hash>" }` |
 - The line goes after the last entry of the table. A missing table is added at the end of the file. **Every other byte of `mud.toml` is left as it was**, comments included. When the table is written in a form `mud` cannot add a line to (an inline table, dotted keys), nothing is changed and the error's help is the line to add by hand.
 - Pins the dependency in `mud.lock`. An index package needs no network for that; a tag or branch is resolved with `git ls-remote`; `--url` without `--sha256` downloads the archive to hash it.
-- Fetches and builds nothing. The next `build` does.
+- Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates the same wrapped manifest as `mud init` before adding the dependency, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
 
@@ -156,6 +156,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Waiting`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else nothing (an archive).
 - `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
+- ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file").
 - `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
@@ -198,7 +199,8 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | `git` is not installed | `git` | The platform's install command | 1 |
 | A tag or branch does not exist | The tag or branch | Up to ten that do | 1 |
 | A fetch failed, or an archive's hash is wrong | The dependency name and the URL | | 1 |
-| No `CMakeLists.txt` | `no CMakeLists.txt` | `subdir`; or that the library has no CMake build | 1 |
+| No `CMakeLists.txt` | `no CMakeLists.txt` | `subdir`; or a `build` recipe, in `mud.toml` or the library's own `mud-package.toml` | 1 |
+| The library's own `mud-package.toml` is invalid, sets a key it may not, or does not combine with the index and `mud.toml` | `mud-package.toml` and the key | Where the key may be set | 1 |
 | A required lookup maps to nothing | The lookup's name, and its URL for `FetchContent` | Declare it with a `git` URL, switch the feature off with `options`, or (for `FetchContent`) `vendor` | 1 |
 | A required lookup the store's copy does not satisfy | The version and required components asked for | | 1 |
 | A required cycle | The packages of the cycle | | 1 |
@@ -212,7 +214,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | It installs no CMake package (and no `.pc` file, headers alone, or headers plus one static library to generate one from) | `installs no CMake package`, or `defines no target` | What headers and static libraries it installed, and what `mud` generates a package from | 1 |
 | Every installed CMake package failed to load or is broken | `installs no usable CMake package` | Set the library's option that leaves the broken part out, or name the components its package needs in `components` | 1 |
 | A chosen or default target belongs to a broken package | `cannot link <target>: its CMake package <find> is broken` | Choose another target, install the missing platform package, set an option, or add the missing dependency | 1 |
-| No default target, or an unknown name in `targets` | Its exported library targets | The `targets = [...]` line | 1 |
+| No default target, or an unknown name in `targets` | Its exported library targets | The `targets = [...]` line, for `mud.toml` and for the library's own `mud-package.toml` | 1 |
 
 ## Exit codes
 
@@ -244,6 +246,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_HOME` | Location of the per-user folder. Default `~/.mud`, `%LOCALAPPDATA%\mud` on Windows. |
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
 | `MUD_REGISTRY` | A folder of index files to use instead of the built-in index ([index.md](index.md)). |
+| `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from a library's own `mud-package.toml` ([index.md](index.md), "The library's own file"). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
 

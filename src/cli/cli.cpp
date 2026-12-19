@@ -340,6 +340,8 @@ std::string usage(std::string_view command) {
          "  Use these executables instead of the managed ones\n"
          "  " + std::string(names::env_registry) +
          "          Folder of index files to use instead of the built-in index\n"
+         "  " + std::string(names::env_no_package_commands) +
+         " Refuse `commands` recipes from libraries' own mud-package.toml\n"
          "  CC, CXX               Choose the compiler\n"
          "  NO_COLOR              Disable colour\n";
 }

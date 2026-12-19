@@ -40,8 +40,9 @@ struct ManifestDep {
   bool declared = false;
 };
 
-// What one package is built from: a manifest entry laid over an index entry (index.md, "How a
-// manifest entry and an index entry combine").
+// What one package is built from: a manifest entry laid over an index entry, laid over the
+// library's own file once it is read (index.md, "How a manifest entry and an index entry
+// combine").
 struct PackageSpec {
   std::string name;
   bool from_index = false;   // the source is the index entry's
@@ -56,11 +57,13 @@ struct PackageSpec {
 // entry, and it wins over anything else that would say where the package comes from.
 const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::string_view name);
 
+// `own` is the settings of the library's own file (index.md, "The library's own file"), read
+// once its source is fetched, or null: the lowest layer, under the index's and the manifest's.
 // Errors carry exit_usage: a name with no source that the index lacks, a version higher than
 // the index has, a `module-only` name that is neither the package's name nor in `find` once the
-// manifest entry is laid over the index entry (names compared without regard to case).
+// layers are laid over each other (names compared without regard to case).
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
-                            const IndexEntry* index);
+                            const IndexEntry* index, const Settings* own = nullptr);
 
 // ---------------------------------------------------------------------------- the lockfile
 

@@ -628,6 +628,27 @@ The built-in index currently contains 56 entries:
 
 `abseil`, `ada`, `benchmark`, `boost`, `box2d`, `brotli`, `c-ares`, `catch2`, `cpp-lazy`, `cpr`, `curl`, `cxxopts`, `expat`, `flatbuffers`, `fmt`, `freetype`, `gflags`, `glfw`, `glm`, `glog`, `googletest`, `grpc`, `harfbuzz`, `lcms2`, `libevent`, `libjpeg-turbo`, `libogg`, `libpng`, `libsndfile`, `libtiff`, `libuv`, `libwebp`, `libxml2`, `lz4`, `mbedtls`, `nlohmann-json`, `onetbb`, `opencv`, `openjpeg`, `pcre2`, `protobuf`, `pugixml`, `qt`, `rapidjson`, `raylib`, `re2`, `sdl3`, `sdl3_image`, `snappy`, `spdlog`, `tinyxml2`, `xz`, `yaml-cpp`, `zeromq`, `zlib`, `zstd`.
 
+### Settings a library keeps in its own repository
+
+A library's author can make the library usable with `mud add <name> --git <url>` alone, without an index entry and without its users writing settings, by committing a `mud-package.toml` at the root of the library's repository:
+
+```toml
+# mud-package.toml, in the library's repository
+name = "theirlib"                     # optional, for the reader
+version = "2.1.0"                     # optional, for the reader
+options = { THEIRLIB_BUILD_TESTS = false, THEIRLIB_USE_SYSTEM_ZLIB = true }
+targets = ["TheirLib::theirlib"]
+find = ["TheirLib"]
+```
+
+- It takes the same settings as a `[dependencies]` entry (except `cpp`), including a whole `build = "sources"` or `build = "commands"` recipe for a library with no CMake build.
+- It cannot say where the source is (`git`, `url`, `rev`, `tag`, `sha256`), nor `repositories`, `subdir` or `submodules`: those are needed before the file can be read. A user sets them in `mud.toml` (`subdir` also says where the file is: in a larger repository, the library's folder holds it).
+- Two settings are narrower than in `mud.toml`, because the file comes from someone else's repository: `find-variables` may not steer a lookup (no `CMAKE_*`, `PKG_CONFIG*`, or `*_DIR`, `*_ROOT`, `*_FOUND`, `*_LIBRARY`, `*_INCLUDE*` and the like), and `vendor` sources must be on a host, not a local path or `file://` URL. Your `mud.toml` can still set them.
+- Its settings are the lowest layer: the built-in index's entry of that name is laid over them, and your `mud.toml` entry over both, key by key as in [Per-dependency settings](#per-dependency-settings). So you can always change what a library's file says, without editing it.
+- It is part of the pinned commit: `mud.lock` pins it, and a different file is a different commit.
+- A `commands` recipe from it runs on your machine like any library's build scripts do, with the same limits as an index recipe; `mud` prints ``Using the `commands` recipe of `theirlib`'s own mud-package.toml`` before building it. Set `MUD_NO_PACKAGE_COMMANDS=1` to refuse such recipes (a recipe you write in `mud.toml` replaces the file's).
+- An author checks the file by adding the library to a scratch project (`mud add theirlib --git <repository URL> --branch <branch>`, then `mud build`).
+
 ### Current limits
 
 - **Platforms:** Linux on x86-64 (GCC, Clang) and arm64 (GCC), and macOS on Apple Silicon and Intel (Apple Clang), are tested on every change. Windows is in progress.
@@ -1224,6 +1245,7 @@ Environment:
   MUD_HOME              Location of the per-user folder
   MUD_CMAKE, MUD_NINJA  Use these executables instead of the managed ones
   MUD_REGISTRY          Folder of index files to use instead of the built-in index
+  MUD_NO_PACKAGE_COMMANDS Refuse `commands` recipes from libraries' own mud-package.toml
   CC, CXX               Choose the compiler
   NO_COLOR              Disable colour
 ```
@@ -1321,6 +1343,7 @@ On first use (when `MUD_CMAKE` or `MUD_NINJA` is not set), `mud` downloads the p
 | `MUD_CMAKE` | Path or command name of a `cmake` executable to use instead of downloading CMake. `ctest` is expected in the same folder as `cmake`. |
 | `MUD_NINJA` | Path or command name of a `ninja` executable to use instead of downloading Ninja. |
 | `MUD_REGISTRY` | Folder of `<name>.toml` index files to use instead of the built-in index. |
+| `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse a `commands` recipe that comes from a library's own `mud-package.toml`. |
 | `CXX` | C++ compiler executable (path or name on `PATH`). |
 | `CC` | C compiler executable (path or name on `PATH`). |
 | `NO_COLOR` | Disables ANSI colour in stderr output when set to anything (even an empty string). Colour is also disabled automatically when stderr is not a terminal. |
@@ -1579,10 +1602,10 @@ Verify the archive URL and update `sha256` in `mud.toml`, then run `mud update <
 
 ```text
 error: `nocmake` has no CMakeLists.txt
-  help: set `subdir` to the folder that holds it; a library without a CMake build cannot be a dependency yet
+  help: set `subdir` to the folder that holds it; a library without a CMake build needs a `build` recipe, in mud.toml or in the library's own mud-package.toml
 ```
 
-If the library keeps its `CMakeLists.txt` in a subdirectory (such as `build/cmake`), set `subdir` in `mud.toml`. If the library does not have a CMake build, it cannot be used as a dependency yet.
+If the library keeps its `CMakeLists.txt` in a subdirectory (such as `build/cmake`), set `subdir` in `mud.toml`. If the library does not have a CMake build, describe how to build it with `build = "sources"` or `build = "commands"`, in `mud.toml` or, as its author, in the library's own `mud-package.toml` ([Settings a library keeps in its own repository](#settings-a-library-keeps-in-its-own-repository)).
 
 ```text
 error: `noinstall` installs nothing
@@ -1608,15 +1631,15 @@ When a library exports several library targets and none matches the package name
 
 ```text
 error: `multitarget` has no default target to link; it exports multi::one, multi::two
-  help: choose in mud.toml: multitarget = { ..., targets = ["multi::one"] }
+  help: choose in mud.toml: multitarget = { ..., targets = ["multi::one"] }, or, as the library's author, in its own mud-package.toml: targets = ["multi::one"]
 ```
 
 ```text
 error: `fmt` does not export the target `fmt::nope`; it exports fmt::fmt, fmt::fmt-c, fmt::fmt-header-only
-  help: choose in mud.toml: fmt = { ..., targets = ["fmt::fmt"] }
+  help: choose in mud.toml: fmt = { ..., targets = ["fmt::fmt"] }, or, as the library's author, in its own mud-package.toml: targets = ["fmt::fmt"]
 ```
 
-Set `targets = [...]` in `mud.toml` with the target names you need. Changing `targets` does not rebuild the dependency.
+Set `targets = [...]` in `mud.toml` with the target names you need (a library's author can set them once in its `mud-package.toml`). Changing `targets` does not rebuild the dependency.
 
 ### Slow first build, bundled copies, or git submodules
 

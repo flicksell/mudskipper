@@ -254,6 +254,28 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   return out;
 }
 
+// The settings of a library's own file in `dir`, the root of its source with `subdir`; empty
+// when it has none (index.md, "The library's own file").
+Result<std::optional<Settings>> read_package_file(const fs::path& dir) {
+  const fs::path path = dir / names::package_file;
+  std::error_code error;
+  if (!fs::is_regular_file(path, error)) {
+    return std::optional<Settings>();
+  }
+  auto text = read_file(path);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  auto file = parse_package_file(*text, names::package_file);
+  if (!file) {
+    // Found by fetching: exit 1 (cli.md, "Exit codes").
+    Error wrong = file.error();
+    wrong.exit_code = exit_failure;
+    return std::unexpected(std::move(wrong));
+  }
+  return std::optional<Settings>(std::move(file->settings));
+}
+
 // The warning for an [overrides] entry that nothing in the graph uses (manifest.md).
 std::string unused_override(std::string_view name) {
   return ticked(name) + " is in [overrides], but nothing in the dependency graph uses it";
@@ -312,6 +334,7 @@ private:
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
+    bool recipe_from_own = false; // the `commands` recipe is the library's own file's
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -457,12 +480,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   Build build;
   build.name = name;
   build.label = deps::label(*locked);
-  build.spec = *spec;
   build.pin = locked->source;
   build.version = locked->version;
-  const Settings& settings = spec->settings;
   // The commit pins them; which ones are fetched is a setting (store.md, "Submodules").
-  build.pin.submodules = settings.submodules;
+  build.pin.submodules = spec->settings.submodules;
 
   // The source and the vendored sources.
   std::error_code error;
@@ -476,6 +497,41 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, source.error()));
   }
   build.source_dir = source->dir;
+
+  // The library's own file, under the index's and mud.toml's settings. It cannot set `subdir`
+  // or `submodules`, so what was fetched, and where the file is, stay as they are.
+  const fs::path own_dir =
+      spec->settings.subdir.empty() ? source->dir : source->dir / spec->settings.subdir;
+  auto own = read_package_file(own_dir);
+  if (!own) {
+    return std::unexpected(about(name, own.error()));
+  }
+  if (*own) {
+    spec = deps::combine(name, entry(name), index_.find(name), &**own);
+    if (!spec) {
+      // Found by fetching: exit 1 (cli.md, "Exit codes").
+      Error combined = about(name, spec.error());
+      combined.exit_code = exit_failure;
+      return std::unexpected(std::move(combined));
+    }
+    const IndexEntry* indexed = index_.find(name);
+    const ManifestDep* written = entry(name);
+    build.recipe_from_own = (*own)->commands &&
+                            !(indexed != nullptr && indexed->settings.commands) &&
+                            !(written != nullptr && written->settings.commands);
+    // The user can refuse commands that the library's repository chose, before any runs.
+    const auto refuse = get_env(names::env_no_package_commands);
+    if (build.recipe_from_own && refuse && !refuse->empty()) {
+      return fail(ticked(name) + " would be built with the `commands` recipe of its own " +
+                      std::string(names::package_file) + ", which " +
+                      std::string(names::env_no_package_commands) + " refuses",
+                  "give it a recipe of your own in mud.toml (`build` with `commands` or "
+                  "`sources`), or unset " +
+                      std::string(names::env_no_package_commands));
+    }
+  }
+  build.spec = *spec;
+  const Settings& settings = build.spec.settings;
   std::map<std::string, std::string> vendor_ids;
   std::vector<std::pair<std::string, fs::path>> vendor_dirs;
   for (const auto& [vendored, vendor_pin] : settings.vendor) {
@@ -516,7 +572,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return fail(ticked(name) + " has no CMakeLists.txt" +
                     (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
                 "set `subdir` to the folder that holds it; a library without a CMake build "
-                "cannot be a dependency yet");
+                "needs a `build` recipe, in mud.toml or in the library's own " +
+                    std::string(names::package_file));
   }
 
   // Everything in the build key but the dependencies.
@@ -941,6 +998,12 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
+  // Its commands run on this machine: say where they come from (index.md, "The library's own
+  // file").
+  if (build.recipe_from_own) {
+    status("Using", "the `commands` recipe of " + ticked(name) + "'s own " +
+                        std::string(names::package_file));
+  }
   status("Building", build.label);
 
   std::error_code error;

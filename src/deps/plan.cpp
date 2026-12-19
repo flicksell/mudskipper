@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "util/names.hpp"
+
 namespace mud::deps {
 namespace {
 
@@ -95,15 +97,30 @@ std::string not_in_index_help(std::string_view name, const Index& index) {
 
 namespace {
 
+// Where the settings a build uses came from, for messages: mud.toml's over the index's, and
+// over those of the library's own file when it has one.
+std::string settings_of(std::string_view name, bool own) {
+  return own ? "the settings of " + ticked(name) + " (" + std::string(names::manifest) +
+                   " and the index over its own " + std::string(names::package_file) + ")"
+             : std::string(names::manifest) + ": the settings of " + ticked(name);
+}
+
 // A manifest entry that replaces `find` can leave a `module-only` inherited from the index
-// naming something it no longer has; each list was checked only on its own.
-Result<void> check_merged_module_only(std::string_view name, const Settings& settings) {
+// naming something it no longer has; each list was checked only on its own. A library's own
+// file is checked here against the name the project gives the package.
+Result<void> check_merged_module_only(std::string_view name, const Settings& settings,
+                                      bool own) {
   for (const std::string& module_only : settings.module_only) {
     const std::string wanted = lower(module_only);
     const bool known = wanted == lower(name) ||
                        std::any_of(settings.find.begin(), settings.find.end(),
                                    [&](const std::string& find) { return lower(find) == wanted; });
     if (!known) {
+      if (own) {
+        return fail(settings_of(name, own) + ": `module-only` names " + ticked(module_only) +
+                        ", which is not " + ticked(name) + " or in `find`",
+                    "add " + ticked(module_only) + " to `find`", exit_usage);
+      }
       return fail("mud.toml: the `module-only` of " + ticked(name) + " names " +
                       ticked(module_only) + ", which is not " + ticked(name) +
                       " or in the `find` that mud.toml sets",
@@ -115,10 +132,10 @@ Result<void> check_merged_module_only(std::string_view name, const Settings& set
 }
 
 // The backend rules on the settings a build uses: those of mud.toml over those of the index.
-Result<void> check_build(std::string_view name, const Settings& settings) {
+Result<void> check_build(std::string_view name, const Settings& settings, bool own) {
   if (const std::string wrong = check_build_settings(settings); !wrong.empty()) {
-    return fail("mud.toml: the settings of " + ticked(name) + ": " + wrong,
-                "see docs/contracts/backends.md", exit_usage);
+    return fail(settings_of(name, own) + ": " + wrong, "see docs/contracts/backends.md",
+                exit_usage);
   }
   return {};
 }
@@ -141,23 +158,31 @@ const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::
 }
 
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
-                            const IndexEntry* index) {
+                            const IndexEntry* index, const Settings* own) {
   PackageSpec spec;
   spec.name = std::string(name);
-  if (manifest != nullptr && index != nullptr) {
-    spec.settings = merge_settings(index->settings, manifest->settings);
-    if (auto checked = check_merged_module_only(name, spec.settings); !checked) {
+  const bool has_own = own != nullptr;
+  // Lowest to highest: the library's own file, the index entry, mud.toml's entry. Laying
+  // settings over empty ones gives them unchanged.
+  Settings layered = has_own ? *own : Settings{};
+  if (index != nullptr) {
+    layered = merge_settings(layered, index->settings);
+  }
+  if (manifest != nullptr) {
+    layered = merge_settings(layered, manifest->settings);
+  }
+  spec.settings = std::move(layered);
+  if ((manifest != nullptr && index != nullptr) || has_own) {
+    if (auto checked = check_merged_module_only(name, spec.settings, has_own); !checked) {
       return std::unexpected(checked.error());
     }
-  } else if (manifest != nullptr) {
-    spec.settings = manifest->settings;
   }
   if (manifest != nullptr && manifest->source) {
     spec.source = *manifest->source;
     if (auto checked = check_submodules(name, spec); !checked) {
       return std::unexpected(checked.error());
     }
-    if (auto checked = check_build(name, spec.settings); !checked) {
+    if (auto checked = check_build(name, spec.settings, has_own); !checked) {
       return std::unexpected(checked.error());
     }
     return spec;
@@ -170,9 +195,6 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.from_index = true;
   spec.source = index->source;
   spec.index_version = index->version;
-  if (manifest == nullptr) {
-    spec.settings = index->settings;
-  }
   if (manifest != nullptr && manifest->version != "*") {
     spec.min_version = manifest->version;
   }
@@ -185,7 +207,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   if (auto checked = check_submodules(name, spec); !checked) {
     return std::unexpected(checked.error());
   }
-  if (auto checked = check_build(name, spec.settings); !checked) {
+  if (auto checked = check_build(name, spec.settings, has_own); !checked) {
     return std::unexpected(checked.error());
   }
   return spec;

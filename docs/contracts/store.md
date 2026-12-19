@@ -120,6 +120,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
+- The settings are the combined ones, whichever layer wrote them: the library's own `mud-package.toml`, the index, `mud.toml` ([index.md](index.md), "The library's own file"). The same settings give the same key wherever they were written.
 
 Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
 
