@@ -493,9 +493,9 @@ bool is_executable_regular_file(const fs::path& path) {
 #ifndef _WIN32
   return access(path.c_str(), X_OK) == 0;
 #else
-  const fs::perms p = st.permissions();
-  return (p & (fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec)) !=
-         fs::perms::none;
+  // Windows has no executable bit: a program is known by its extension.
+  const std::string ext = ascii_lower(path.extension().string());
+  return ext == ".exe" || ext == ".com" || ext == ".bat" || ext == ".cmd";
 #endif
 }
 
@@ -531,8 +531,27 @@ bool is_path_end_delimiter(char ch) {
          ch == '}' || ch == '<' || ch == '>' || ch == ',' || ch == '=' || ch == ':';
 }
 
-// Checks whether text[pos] == '/' begins a standalone absolute path.
+// Windows: whether text[pos] begins a drive-letter path, `C:/` or `C:\`.
+bool is_drive_path_start(std::string_view text, std::size_t pos) {
+#ifdef _WIN32
+  const auto letter = [](char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); };
+  return pos + 2 < text.size() && letter(text[pos]) && text[pos + 1] == ':' &&
+         (text[pos + 2] == '/' || text[pos + 2] == '\\') && (pos == 0 || !letter(text[pos - 1]));
+#else
+  (void)text;
+  (void)pos;
+  return false;
+#endif
+}
+
+// Checks whether text[pos] == '/' (or, on Windows, a drive letter) begins a standalone absolute
+// path.
 bool is_absolute_path_start(std::string_view text, std::size_t pos) {
+  if (is_drive_path_start(text, pos)) {
+    return pos == 0 || is_path_start_delimiter(text[pos - 1]) ||
+           (pos >= 2 && (text.substr(pos - 2, 2) == "-I" || text.substr(pos - 2, 2) == "-L" ||
+                         text.substr(pos - 2, 2) == "/I"));
+  }
   if (pos >= text.size() || text[pos] != '/') {
     return false;
   }
@@ -571,6 +590,16 @@ bool exists_non_root_absolute(const fs::path& path) {
 void scan_tokens_for_paths(std::string_view text, std::vector<fs::path>& out) {
   std::size_t i = 0;
   while (i < text.size()) {
+    if (is_drive_path_start(text, i) && is_absolute_path_start(text, i)) {
+      // The drive's ':' is part of the path, not a delimiter.
+      std::size_t end = i + 3;
+      while (end < text.size() && !is_path_end_delimiter(text[end])) {
+        ++end;
+      }
+      out.emplace_back(text.substr(i, end - i));
+      i = end;
+      continue;
+    }
     if (text[i] != '/') {
       ++i;
       continue;
@@ -606,7 +635,7 @@ void scan_string_value_for_paths(std::string_view value, std::vector<fs::path>& 
     const std::size_t semi = value.find(';', begin);
     const std::size_t end = semi == std::string_view::npos ? value.size() : semi;
     const std::string_view part = value.substr(begin, end - begin);
-    if (part.size() > 1 && part[0] == '/' && part[1] != '/') {
+    if ((part.size() > 1 && part[0] == '/' && part[1] != '/') || is_drive_path_start(part, 0)) {
       const fs::path whole(part);
       if (exists_non_root_absolute(whole)) {
         out.push_back(whole);
