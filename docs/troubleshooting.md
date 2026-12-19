@@ -1,0 +1,255 @@
+# Troubleshooting
+
+This page lists the error messages and warnings you are most likely to meet, grouped by stage, with what to do for each.
+
+Errors print on stderr as:
+
+```text
+error: <message>
+  help: <what to do>
+```
+
+Exit code `2` means the command, manifest, lockfile, or project layout needs a change. Exit code `1` means a tool, download, configure, compile, link, install, or test failed.
+
+---
+
+## Project and command errors
+
+### `no mud.toml found in <dir> or any folder above it`
+
+You ran `mud` outside a project. Run `mud init` in this folder, `mud new <name>` to create a new project, or run `mud` from the folder containing a project's top-level `CMakeLists.txt` (in wrapped mode without a manifest, `mud` checks only the starting folder).
+
+### `package <name> has nothing to build`
+
+Your `mud.toml` project has no library sources, no files under `include/`, no executables, and no tests. Add `src/main.cpp` for an application, source files under `src/` or headers under `include/` for a library, or `tests/<name>.cpp` for a test.
+
+### `package <name> has several executables` / `has no executable named <bin>` / `has no executable to run`
+
+`mud run` found zero or more than one runnable executable. Pass `--bin <name>` using one of the names printed in `help`. In wrapped mode, `mud run` ignores CTest test executables unless all executables are tests; `--bin` can still pick any executable by target name or file name.
+
+### `package <name> has no test named <test>`
+
+`mud test` matches test names exactly. Check the list of available tests printed in `help`.
+
+### `` `-q` and `-v` cannot be used together ``
+
+Pass either `-q` (quiet) or `-v` (verbose), not both.
+
+### `` `<name>` is not a valid package name `` / C++ keyword with `--lib`
+
+Package names (and explicit `[[bin]]` / `[[test]]` names) must match `^[a-z][a-z0-9_-]{0,63}$`. With `mud init`, pass `--name <valid-name>` if your folder name has uppercase letters or dots. With `--lib`, the package name (with `-` turned into `_`) becomes a C++ namespace, so C++ keywords like `class`, `new`, or `and` are rejected; pick another name.
+
+### `` two <kind>s are named `<name>` `` / `` `main` of <kind> `<name>` does not exist ``
+
+Two executables or two tests share the same name (or a `[[bin]]`/`[[test]]` `main` path does not exist or does not end in `.cpp`, `.cc`, `.cxx`, `.c++`, or `.c`). Rename one or fix the `main` path in `mud.toml`.
+
+---
+
+## Compiler, toolchain, and environment errors
+
+### `no C++ compiler found` / `no C compiler found` / `macOS SDK not found`
+
+`mud` could not find a working compiler (or Xcode Command Line Tools SDK on macOS, or Visual Studio with the C++ workload on Windows). Run the install command printed on the `help` line:
+
+- macOS: `xcode-select --install`
+- Debian / Ubuntu: `sudo apt install build-essential`
+- Fedora: `sudo dnf install gcc-c++`
+- Arch: `sudo pacman -S base-devel`
+- Windows: `winget install Microsoft.VisualStudio.2022.BuildTools` (with the C++ workload)
+
+Or point `CC` and `CXX` at your compilers.
+
+### `environment variable <VAR> is set to <path>, which is not an executable file`
+
+Applies to `CC`, `CXX`, `MUD_CMAKE`, and `MUD_NINJA`. Unset the variable (or set it to an empty string) to let `mud` use its default, or point it at a real executable file.
+
+### `the index folder MUD_REGISTRY names is not a folder: <path>`
+
+`MUD_REGISTRY` must point to an existing directory of `<name>.toml` files, or be unset to use the built-in index.
+
+### `checksum mismatch for <cmake-or-ninja-url>`
+
+Downloading managed CMake or Ninja failed integrity verification and the partial download was deleted. Retry on a stable connection, or set `MUD_CMAKE` and `MUD_NINJA` to copies already installed on your machine.
+
+---
+
+## Manifest (`mud.toml`) and lockfile (`mud.lock`) errors
+
+### `` unknown key `<key>` in [<table>] `` / `` `<key>` must be <type>, found <type> ``
+
+`mud.toml` rejects unknown keys and type mismatches with exit code `2`. Follow the `did you mean` suggestion on the `help` line or fix the type (for example `cpp = 20`, not `cpp = "20"`).
+
+### `` `<key>` contains `$<`, which CMake would read as a generator expression ``
+
+Remove `$<` from manifest paths, compile definitions, `targets`, `aliases`, and filenames. If you need CMake generator expressions, put them in `build.cmake`.
+
+### Path errors (`\` in path, absolute path, `..` escaping the project)
+
+Always write manifest paths relative to `mud.toml` using forward slashes `/` on every platform, including Windows.
+
+### `` `<key>` is not supported yet ``
+
+`path`, `features`, `default-features`, and `[profile.*]` are reserved for future versions and rejected today. Use `--git` or `--url` for dependencies outside the index.
+
+### `` `<name>` is in both [dependencies] and [dev-dependencies] `` / `` is in both [overrides] and [dependencies] ``
+
+A package may appear in only one of `[dependencies]`, `[dev-dependencies]`, and `[overrides]`. Move any settings onto the single entry in the table you want.
+
+### `` `<var>` is reserved by mud ``
+
+`options` cannot set `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, or `FETCHCONTENT_SOURCE_DIR_*`. Remove that key from `options`.
+
+### `` `submodules` needs a `git` source ``
+
+`submodules` is only valid when the package comes from a git repository (in `mud.toml` or in the index), not from an archive `url`.
+
+### `mud.lock` is invalid, or its format version is newer than this `mud`
+
+If `mud.lock` says it is too new, upgrade `mud`. If `mud.lock` is corrupted or edited by hand, delete `mud.lock` and run `mud build` (or `mud update`) to regenerate it.
+
+---
+
+## Dependency lookup, `add`/`remove`/`update`, and fetch errors
+
+### `` `<name>` is not in the index ``
+
+```text
+error: `png` is not in the index
+  help: the package is called `libpng`: mud add libpng
+```
+
+Check the `help` line: `mud` maps CMake package names (like `png` -> `libpng`) and catches close typos (`zlb` -> `zlib`). If the library truly is not in the built-in index, add it with `mud add <name> --git <url>` or `--url <url>`. See [Adding a library not in the index](adding-libraries.md).
+
+### `` `<name>` asks for version <wanted> or higher, but the index has <have> ``
+
+The built-in index holds one version per library. Lower the version in `mud.toml` (or use `"*"`), or point the entry at a `git` tag/commit for the version you want.
+
+### `` the URL given for `<name>` belongs to the index package `<other>` ``
+
+You passed `--git` or `--url` pointing at a repository that the index already tracks under `<other>`. Use `<other>` as the dependency name (`mud add <other>`, or `<other> = { git = "...", branch = "..." }` for a fork) so the same library is never built under two names.
+
+### `` dependencies `<a>` and `<b>` both claim the CMake package `<Pkg>` ``
+
+Two entries in `[dependencies]`, `[dev-dependencies]`, or `[overrides]` share a package name or `find` name (case-insensitively). Remove one or adjust `find`.
+
+### `` `<name>` is in [overrides] `` / `` `<name>` is not a dependency `` (on `add` / `remove`)
+
+`mud add` and `mud remove` never modify `[overrides]`. Edit `[overrides]` in `mud.toml` by hand.
+
+### `` cannot add to [...] in mud.toml `` / `` cannot remove `<name>` automatically ``
+
+`mud add` and `mud remove` preserve formatting and refuse inline tables (`dependencies = { ... }`) or dotted keys they cannot edit safely. Edit `mud.toml` by hand using the line shown in `help`.
+
+### `cannot fetch/resolve <url>: git is not installed`
+
+Install `git` using the command in `help` (`winget install Git.Git` on Windows, Xcode Command Line Tools on macOS, or your Linux package manager).
+
+### `` tag `<t>` not found in <url> `` / `` branch `<b>` not found in <url> ``
+
+`mud` lists up to ten tags or branches that exist on the remote. Check the spelling (for example `v1.2.0` vs `1.2.0`).
+
+### `checksum mismatch for <url>: expected <expected>, got <actual>`
+
+The downloaded archive did not match `sha256` in `mud.toml` / `mud.lock`. Verify the URL, update `sha256` in `mud.toml`, and run `mud update <name>`.
+
+### `` `<path>` is not a submodule of <url> ``
+
+One of the paths listed in `submodules = [...]` does not exist in `.gitmodules` at the pinned commit. Check the available submodule paths listed in `help`.
+
+---
+
+## Dependency configure, build, install, and inspection errors
+
+### `` `<name>` has no CMakeLists.txt ``
+
+The source root has no `CMakeLists.txt`.
+
+- If `CMakeLists.txt` lives in a subfolder (such as `build/cmake`), set `subdir = "build/cmake"`.
+- If the library has no CMake build at all, add `build = "sources"` or `build = "commands"` with a recipe. See [Adding a library not in the index](adding-libraries.md).
+
+### `` `<name>` is built with `commands`, which Windows does not support yet ``
+
+A direct or transitive dependency uses a `commands` recipe (such as `openssl` or `libsodium`), which only runs on macOS and Linux. If a library like `curl` pulls in `openssl`, you can switch it to Windows' native TLS backend in `mud.toml`: `options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }`.
+
+### `` `<name>` needs `<tool>`, which is not installed ``
+
+A `commands` recipe (or a wrapped project's `find_package`) needs a host build tool such as `perl`, `make`, `flex`, `bison`, or `pkg-config`. Install it using the command printed in `help`.
+
+### `` `<name>` requires `<Pkg>`, which is neither a dependency nor in the index ``
+
+A library called `find_package(<Pkg> REQUIRED)` or `FetchContent_MakeAvailable` for something `mud` does not know. Either:
+
+- Declare that library in `[dependencies]` (or `[overrides]`) with `--git` or `--url`.
+- Turn off the optional feature in `<name>`'s `options`.
+- If it is a small un-installable `FetchContent` helper, pin it in `<name>`'s `vendor` table.
+
+### `` `<name>` requires `<Pkg>`, which the store's copy of `<dep>` does not satisfy ``
+
+A library asked for a version or CMake component that the store's copy of `<dep>` does not satisfy. Check whether `<dep>` needs a feature enabled in `options`, or a newer version/tag in `[dependencies]` or `[overrides]`.
+
+### `` `<name>` requires `<Pkg>`, a system package that is not installed ``
+
+An allowlisted platform package (such as `X11`, `Wayland`, or `ALSA` on Linux) is missing from the system. Install it with the command shown in `help`, or disable that backend in `options`.
+
+### `` dependency cycle: <a> -> <b> -> <a> ``
+
+Two packages require each other. Disable the optional feature causing the back-edge in one of their `options`.
+
+### `` configuring `<name>` failed `` / `` building `<name>` failed `` / `` installing `<name>` failed ``
+
+`mud` prints the failing step's output to stderr, keeps `~/.mud/build/<name>-<key16>/`, and names `~/.mud/build/<name>-<key16>.log` in `help`. Re-run with `-v` to stream live CMake and compiler output.
+
+- If the `help` line mentions `.gitmodules`, the repo uses git submodules: add `submodules = ["..."]` or `submodules = true` in `mud.toml`.
+- If the error came from tests, examples, or docs inside the library, disable the library's CMake option in `options`.
+- If a `commands` install fails with `` `<name>` installed into its prefix instead of the staging folder ``, its Makefile overrides `DESTDIR` from the environment; pass `DESTDIR={destdir}` explicitly in the `install` command.
+
+### `` `<name>` installs nothing `` / `` `<name>` installs <file>, outside its prefix ``
+
+- `installs nothing`: the library has no CMake `install()` rules, or they are gated behind an option (for example `CPP_LAZY_INSTALL = true`). Enable the install option, or use `build = "sources"`.
+- `outside its prefix`: an install rule wrote to an absolute destination. Disable that install component in `options` if the library offers one.
+
+### `` `<name>` installs a shared library: <file> ``
+
+All dependencies must be static. Some libraries ignore `BUILD_SHARED_LIBS=OFF`; find the library's own option (such as `PNG_SHARED = false` or `ZLIB_BUILD_SHARED = false`) and set it in `options`.
+
+### `` `<name>` picked up <path> from the machine (...) ``
+
+One of `mud`'s leak checks caught a path outside the store, compiler, and platform roots (for example from Homebrew or `/usr/local`) in `CMakeCache.txt`, Ninja's header log, or an installed `.cmake`/`.pc` file. Either add the package to `[dependencies]` so `mud` builds it in the store, or turn off the feature that looked it up in `options`.
+
+### `` `<name>` installs no CMake package `` / `` defines no target `` / `` installs no usable CMake package ``
+
+`mud` could not find a working CMake package (and could not generate one from `.pc` files, headers alone, or headers plus one static library).
+
+- If the library installs a broken optional config or requires components, turn off the broken part in `options` or set `components = [...]`.
+- If the library substituted a `FetchContent` dependency and stopped installing targets, set its "use installed/external copy" option in `options`.
+- If the library installs multiple static libraries with no CMake config and no `.pc` file, use `build = "sources"` or add a CMake install option if one exists.
+
+### `` `<name>` cannot link <target>: its CMake package <Pkg> is broken ``
+
+The chosen or default target belongs to a package whose probe failed (missing include directory, undefined `A::B` dependency, or path outside the store). Choose another target with `targets`, add the missing dependency or system package, or turn off the broken feature in `options`.
+
+### `` `<name>` has no default target to link `` / `` `<name>` does not export the target `<t>` ``
+
+The library exports several targets and none matches `<name>::<name>`, or your `targets` list names a target that does not exist. Pick from the exported target list printed in the error and add `targets = ["..."]` in `mud.toml`. Changing `targets` does not rebuild the dependency.
+
+### `sources` recipe errors (`glob ... matches no file`, `header ... is not under any include folder`)
+
+Every glob in `[...sources].files` and `headers` must match at least one file, and every header must lie inside one of the folders listed in `include`. Check paths relative to the source root (or `subdir`).
+
+---
+
+## Wrapped mode errors
+
+See [Existing CMake projects](existing-cmake.md#errors-you-may-meet-in-wrapped-mode) for the complete table of wrapped-mode errors, including missing `project()`, `CMakeLists.txt` beside `mud.toml` without `cmake.root`, modifying `CMAKE_TOOLCHAIN_FILE` or compiler/search variables before `project()`, calling `find_package()` before `project()`, and `cmake_minimum_required` newer than `mud`'s CMake.
+
+---
+
+## Warnings
+
+Warnings print on stderr (hidden by `-q`) and never fail the build:
+
+- **Unused override** (`` `<name>` is in [overrides], but nothing in the dependency graph uses it ``): remove the entry from `[overrides]`, or check the package name if you expected a dependency to pull it in.
+- **Promoted optional lookup:** a dependency looked up an optional package, failed to configure without it, and `mud` guessed that it actually needed it. Consider adding that package explicitly to `[dependencies]` or disabling the feature in `options`.
+- **Transitive-only package not offered to an optional lookup:** dependency A optionally looked for package C, which is in the graph only because dependency B requires it. Add C to your root `[dependencies]` if you want A to build with C enabled.
+- **Optional cycle cut:** two dependencies had an optional circular lookup; `mud` built one without the other to break the cycle.
+- **Unresolved `.pc` requirement** (`` `<name>`: <file>.pc requires `<mod>`, which nothing in this build provides ``): informational warning when an installed `.pc` file names a module that is not provided (for example `grpc++.pc` listing `openssl` when built with BoringSSL). Nothing from your machine was used.
