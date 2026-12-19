@@ -1194,6 +1194,12 @@ function(_mud_normalize_url out url)
   string(REGEX REPLACE "^[^/]*@" "" u "${u}")
   string(REGEX REPLACE "^([^/:]*):[0-9]+(/|$)" "\\1\\2" u "${u}")
   string(REGEX REPLACE "^([^/:]*):" "\\1/" u "${u}")
+  # An archive on a host that is not a code forge keeps its whole path.
+  if(NOT u MATCHES "^(github\\.com|gitlab\\.com|bitbucket\\.org|codeberg\\.org|gitlab\\.[^/]*)/"
+     AND u MATCHES "^[^/]+/.*\\.(tar|tar\\.gz|tgz|tar\\.bz2|tar\\.xz|tar\\.zst|zip)$")
+    set(${out} "${u}" PARENT_SCOPE)
+    return()
+  endif()
   if(u MATCHES "^([^/]*/[^/]*/[^/]*)")
     set(u "${CMAKE_MATCH_1}")
   endif()

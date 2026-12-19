@@ -147,8 +147,9 @@ A URL is compared by this key, computed in order:
 4. Remove user information: everything up to an `@` that comes before the first `/`.
 5. Remove a port: `:` followed by digits, before the first `/`.
 6. Turn `host:path` into `host/path`: a `:` before the first `/` becomes `/`.
-7. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
-8. Remove a trailing `.git`.
+7. An archive on a host that is not a code forge: the key is the whole path. Stop. The code forges are `github.com`, `gitlab.com`, `bitbucket.org`, `codeberg.org` and every host whose name starts with `gitlab.`; an archive is a last part ending in `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst` or `.zip`. A file site keeps many projects' archives under one folder (`gnupg.org/ftp/gcrypt/` holds libgcrypt's and libgpg-error's), so its folders do not name a project.
+8. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
+9. Remove a trailing `.git`.
 
 | URL | Key |
 |---|---|
@@ -162,13 +163,15 @@ A URL is compared by this key, computed in order:
 | `https://git.example.com:8443/team/lib.git` | `git.example.com/team/lib` |
 | `https://gitlab.xiph.org/xiph/ogg.git` | `gitlab.xiph.org/xiph/ogg` |
 | `https://zlib.net/zlib-1.3.2.tar.gz` | `zlib.net/zlib-1.3.2.tar.gz` |
+| `https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` | `gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` |
+| `https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz` | `gitlab.freedesktop.org/xorg/lib` |
 | `file:///tmp/Libs/Alpha.git/` | `file:/tmp/libs/alpha` |
 
 The rule is implemented twice, in C++ (`normalize_url`) and in the hook, and both are tested against this table.
 
 In the spike this one rule mapped 30 of 31 `FetchContent` declarations across git URLs, archive URLs and release downloads; the miss was a different host, which `repositories` now covers.
 
-**Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its file name in the key, so it matches only the exact URL listed.
+**Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its whole path in the key, so it matches only the exact URL listed: another version of the same archive is not recognised.
 
 ## What milestone 1 ships
 
