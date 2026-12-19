@@ -455,26 +455,99 @@ TEST_CASE("discard_entry removes an unfinished entry") {
   CHECK(mud::discard_entry(layout, "zlib", key).has_value()); // nothing there: no error
 }
 
-#ifndef _WIN32 // Windows: these need child processes, which come with dependencies on Windows.
+namespace {
+
+// What the engine does for one entry: lock, use it if it is there, else build and commit.
+// 'f' found, 'b' built, '!' failed. A build leaves a file named for the process in `builds`.
+char obtain_entry(const Layout& layout, const std::string& key, const fs::path& builds,
+                  const std::function<void()>& on_wait,
+                  const std::function<void()>& before_build) {
+  auto lock = mud::lock_entry(layout, "libpng", key, on_wait);
+  if (!lock) {
+    return '!';
+  }
+  if (auto found = mud::read_entry(layout, "libpng", key); found && found->has_value()) {
+    return 'f';
+  }
+  before_build();
+  test::put(builds / std::to_string(test::process_id()), "");
+  const bool built = mud::reset_entry(layout, "libpng", key) &&
+                     (install(layout, "libpng", key, "lib/libpng.a"), true) &&
+                     mud::adopt_stage(layout, "libpng", key) &&
+                     mud::commit_entry(layout, libpng_meta(key));
+  return built ? 'b' : '!';
+}
+
+// A process that staged an install and a source fetch, then crashed.
+void stage_and_crash(const Layout& layout, const std::string& key) {
+  install(layout, "zlib", key, "lib/libz.a");
+  test::put(layout.src() / ("zlib-0123456789abcdef.tmp-" + std::to_string(test::process_id())) /
+                "f",
+            "");
+}
+
+} // namespace
+
+#ifdef _WIN32
+
+// Child processes of the tests below: <home> <key> [<builds>].
+TEST_CHILD(store_stage_and_crash) {
+  stage_and_crash(Layout{args.at(0)}, args.at(1));
+  return 9;
+}
+
+TEST_CHILD(store_obtain_first) {
+  test::child_send(obtain_entry(Layout{args.at(0)}, args.at(1), args.at(2), {}, [] {
+    test::child_send('l'); // holds the lock and is about to build
+    test::child_receive();
+  }));
+  return 0;
+}
+
+TEST_CHILD(store_obtain_second) {
+  test::child_send(obtain_entry(
+      Layout{args.at(0)}, args.at(1), args.at(2), [] { test::child_send('w'); }, [] {}));
+  return 0;
+}
+
+TEST_CHILD(store_sleeper) {
+  test::child_send('r');
+  Sleep(60000);
+  return 0;
+}
+
+#endif
 
 TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
   test::TempDir temp;
   const Layout layout{temp.path};
   const std::string key(64, '5');
 
-  // A process that staged an install and a source fetch, then crashed.
+#ifdef _WIN32
+  std::string dead;
+  {
+    test::Child crashed("store_stage_and_crash", {temp.path.string(), key});
+    REQUIRE(crashed.started());
+    dead = std::to_string(crashed.pid());
+    CHECK_FALSE(crashed.wait());
+  }
+  test::Child sleeper("store_sleeper", {});
+  REQUIRE(sleeper.receive() == 'r');
+  const std::string running = std::to_string(sleeper.pid()); // another running process
+#else
   const pid_t crashed = spawn([&] {
-    install(layout, "zlib", key, "lib/libz.a");
-    test::put(layout.src() / ("zlib-0123456789abcdef.tmp-" + std::to_string(getpid())) / "f", "");
+    stage_and_crash(layout, key);
     _exit(9);
   });
   CHECK_FALSE(reap(crashed));
   const std::string dead = std::to_string(crashed);
+  const std::string running = std::to_string(getppid()); // another running process
+#endif
+  REQUIRE(fs::exists(layout.store() / ("zlib-" + mud::short_key(key) + ".tmp-" + dead)));
 
   install(layout, "zlib", key, "lib/libz.a"); // this process: running
-  const std::string running_parent = "zlib-" + mud::short_key(key) + ".tmp-" +
-                                     std::to_string(getppid()); // another running process
-  fs::create_directories(layout.store() / running_parent);
+  const std::string running_other = "zlib-" + mud::short_key(key) + ".tmp-" + running;
+  fs::create_directories(layout.store() / running_other);
   fs::create_directories(layout.store() / "zlib-0123456789abcdef.tmp-notapid");
   test::put(layout.entry_dir("zlib", key) / "lib/libz.a", "");
 
@@ -482,7 +555,7 @@ TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
   std::vector<std::string> kept = {layout.entry_dir("zlib", key).filename().string(),
                                    "zlib-0123456789abcdef.tmp-notapid",
                                    mud::stage_dir(layout, "zlib", key).filename().string(),
-                                   running_parent};
+                                   running_other};
   std::sort(kept.begin(), kept.end());
   CHECK(test::names_in(layout.store()) == kept);
   CHECK(test::names_in(layout.src()).empty());
@@ -491,35 +564,31 @@ TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
 }
 
 TEST_CASE("two processes that need one entry build it once") {
+#ifdef _WIN32
+  test::Watchdog watchdog;
+#else
   Watchdog watchdog;
+#endif
   test::TempDir temp;
   const Layout layout{temp.path};
   const std::string key = mud::build_key(libpng_input());
   const fs::path builds = temp.path / "builds";
+
+#ifdef _WIN32
+  test::Child first("store_obtain_first", {temp.path.string(), key, builds.string()});
+  REQUIRE(first.receive() == 'l');
+  test::Child second("store_obtain_second", {temp.path.string(), key, builds.string()});
+  CHECK(second.receive() == 'w'); // the second waits for the first
+  first.send('g');
+  CHECK(first.receive() == 'b');  // the first built it
+  CHECK(second.receive() == 'f'); // the second found it
+  CHECK(first.wait());
+  CHECK(second.wait());
+#else
   Pipe to_test;
   Pipe to_first;
-
-  // What the engine does for one entry: lock, use it if it is there, else build and commit.
-  const auto obtain = [&](const std::function<void()>& on_wait,
-                          const std::function<void()>& before_build) -> char {
-    auto lock = mud::lock_entry(layout, "libpng", key, on_wait);
-    if (!lock) {
-      return '!';
-    }
-    if (auto found = mud::read_entry(layout, "libpng", key); found && found->has_value()) {
-      return 'f';
-    }
-    before_build();
-    test::put(builds / std::to_string(getpid()), "");
-    const bool built = mud::reset_entry(layout, "libpng", key) &&
-                       (install(layout, "libpng", key, "lib/libpng.a"), true) &&
-                       mud::adopt_stage(layout, "libpng", key) &&
-                       mud::commit_entry(layout, libpng_meta(key));
-    return built ? 'b' : '!';
-  };
-
   const pid_t first = spawn([&] {
-    to_test.send(obtain({}, [&] {
+    to_test.send(obtain_entry(layout, key, builds, {}, [&] {
       to_test.send('l'); // holds the lock and is about to build
       to_first.receive();
     }));
@@ -527,7 +596,7 @@ TEST_CASE("two processes that need one entry build it once") {
   REQUIRE(to_test.receive() == 'l');
 
   const pid_t second = spawn([&] {
-    to_test.send(obtain([&] { to_test.send('w'); }, [] {}));
+    to_test.send(obtain_entry(layout, key, builds, [&] { to_test.send('w'); }, [] {}));
   });
   CHECK(to_test.receive() == 'w'); // the second waits for the first
 
@@ -536,10 +605,9 @@ TEST_CASE("two processes that need one entry build it once") {
   CHECK(to_test.receive() == 'f'); // the second found it
   CHECK(reap(first));
   CHECK(reap(second));
+#endif
   CHECK(test::names_in(builds).size() == 1);
   auto entry = mud::read_entry(layout, "libpng", key);
   REQUIRE(entry.has_value());
   CHECK(entry->has_value());
 }
-
-#endif // _WIN32

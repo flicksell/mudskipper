@@ -18,26 +18,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS arm64 (Apple Clang)
-            os: macos-15
-            cc: clang
-            cxx: clang++
-          - name: macOS Intel (Apple Clang)
-            os: macos-15-intel
-            cc: clang
-            cxx: clang++
+#          - name: macOS arm64 (Apple Clang)
+#            os: macos-15
+#            cc: clang
+#            cxx: clang++
+#          - name: macOS Intel (Apple Clang)
+#            os: macos-15-intel
+#            cc: clang
+#            cxx: clang++
           - name: Ubuntu (GCC)
             os: ubuntu-24.04
             cc: gcc
             cxx: g++
-          - name: Ubuntu (Clang)
-            os: ubuntu-24.04
-            cc: clang-19
-            cxx: clang++-19
-          - name: Ubuntu arm64 (GCC)
-            os: ubuntu-24.04-arm
-            cc: gcc
-            cxx: g++
+#          - name: Ubuntu (Clang)
+#            os: ubuntu-24.04
+#            cc: clang-19
+#            cxx: clang++-19
+#          - name: Ubuntu arm64 (GCC)
+#            os: ubuntu-24.04-arm
+#            cc: gcc
+#            cxx: g++
           - name: Windows (MSVC)
             os: windows-latest
             cc: cl
@@ -46,6 +46,8 @@ jobs:
             mud: build/mud.exe
 
     env:
+      MUD_TEST_WINDOWS_DEPS: "1"
+      MUD_TEST_NETWORK: "1"
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
 

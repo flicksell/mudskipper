@@ -200,6 +200,7 @@ class DepsBackends(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "32", msg=repr(run))
 
+    @posix_commands
     def test_unknown_placeholder_is_an_index_error(self):
         recipe = commands(build=[["make", "{nope}"]])
         self.registry({"be-commands": self.commands_entry(commands=recipe)})

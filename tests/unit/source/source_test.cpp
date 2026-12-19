@@ -1,8 +1,5 @@
 #include "doctest/doctest.h"
 
-// Windows: sources are fetched only for dependencies, which come later on Windows.
-#ifndef _WIN32
-
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -13,10 +10,12 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
 #include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include "../util/test_support.hpp"
 #include "source/source.hpp"
@@ -29,6 +28,8 @@
 namespace fs = std::filesystem;
 
 namespace {
+
+#ifndef _WIN32
 
 // Guards tests that wait on a lock or child process against hanging forever.
 struct Watchdog {
@@ -106,7 +107,18 @@ private:
   pid_t pid_ = -1;
 };
 
-std::string file_url(const fs::path& path) { return "file://" + path.string(); }
+#endif // _WIN32
+
+// file:///C:/... on Windows.
+std::string file_url(const fs::path& path) {
+  return (test::on_windows ? "file:///" : "file://") + path.generic_string();
+}
+
+#ifdef _WIN32
+constexpr const char* null_device = "NUL";
+#else
+constexpr const char* null_device = "/dev/null";
+#endif
 
 std::string trim_newline(std::string text) {
   while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
@@ -130,7 +142,7 @@ std::string run_git(const fs::path& repo, std::vector<std::string> args) {
   cmd.args.insert(cmd.args.end(), args.begin(), args.end());
   cmd.cwd = repo;
   cmd.env["GIT_CONFIG_NOSYSTEM"] = "1";
-  cmd.env["GIT_CONFIG_GLOBAL"] = "/dev/null";
+  cmd.env["GIT_CONFIG_GLOBAL"] = null_device;
   cmd.env["GIT_TERMINAL_PROMPT"] = "0";
   for (const char* var : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR"}) {
@@ -161,7 +173,12 @@ std::string commit_file(const fs::path& repo, const std::string& rel_path,
 void make_tar_gz(const fs::path& archive, const fs::path& cwd,
                  const std::vector<std::string>& entries) {
   mud::Command cmd;
+#ifdef _WIN32
+  // Windows' own tar, which takes drive letters, as mud runs it.
+  cmd.program = fs::path(mud::get_env("SystemRoot").value_or("C:\\Windows")) / "System32" / "tar.exe";
+#else
   cmd.program = "tar";
+#endif
   cmd.args = {"-czf", archive.string()};
   cmd.args.insert(cmd.args.end(), entries.begin(), entries.end());
   cmd.cwd = cwd;
@@ -292,6 +309,8 @@ TEST_CASE("resolve_git reports unreachable URL, empty repo HEAD, and missing git
   CHECK_FALSE(no_git.error().help.empty());
 #if defined(__APPLE__)
   CHECK(no_git.error().help.find("xcode-select") != std::string::npos);
+#elif defined(_WIN32)
+  CHECK(no_git.error().help.find("winget") != std::string::npos);
 #else
   CHECK(no_git.error().help.find("git") != std::string::npos);
 #endif
@@ -570,8 +589,55 @@ TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor 
   CHECK(third->dir == first->dir);
 }
 
+#ifdef _WIN32
+
+// Child processes of the test below.
+
+// <home> <archive url> <sha256>: waits for the source lock, then uses what the holder fetched.
+TEST_CHILD(source_waiter) {
+  mud::Pin pin;
+  pin.kind = mud::Pin::Kind::url;
+  pin.url = args.at(1);
+  pin.sha256 = args.at(2);
+  int waits = 0;
+  auto res = mud::ensure_source(mud::Layout{args.at(0)}, "waitpkg", pin, [&] {
+    ++waits;
+    test::child_send('w');
+  });
+  const bool ok = res.has_value() && !res->fetched && waits == 1 &&
+                  test::get(res->dir / "file.txt") == "from-holder\n";
+  test::child_send(ok ? 'o' : '!');
+  return 0;
+}
+
+// <home> <git url> <commit>: fetches it when the test says go.
+TEST_CHILD(source_racer) {
+  mud::Pin pin;
+  pin.kind = mud::Pin::Kind::git;
+  pin.url = args.at(1);
+  pin.commit = args.at(2);
+  test::child_send('r');
+  if (test::child_receive() != 'g') {
+    return 1;
+  }
+  auto src = mud::ensure_source(mud::Layout{args.at(0)}, "race", pin);
+  if (!src || test::get(src->dir / "lib.hpp") != "#pragma once\n" ||
+      fs::exists(fs::symlink_status(src->dir / ".git"))) {
+    test::child_send('!');
+    return 1;
+  }
+  test::child_send(src->fetched ? 'F' : 'R');
+  return 0;
+}
+
+#endif // _WIN32
+
 TEST_CASE("two processes fetching the same source at once both succeed and fetch once") {
+#ifdef _WIN32
+  test::Watchdog watchdog;
+#else
   Watchdog watchdog;
+#endif
   test::TempDir temp;
   const mud::Layout layout{temp.path / "home"};
 
@@ -587,6 +653,10 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     auto held = mud::lock_file(lock_path);
     REQUIRE(held.has_value());
 
+#ifdef _WIN32
+    test::Child child("source_waiter", {layout.home.string(), pin->url, pin->sha256});
+    test::Child& to_parent = child;
+#else
     Pipe to_parent;
     Child child([&] {
       int waits = 0;
@@ -598,6 +668,7 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
                       test::get(res->dir / "file.txt") == "from-holder\n";
       to_parent.send(ok ? 'o' : '!');
     });
+#endif
 
     CHECK(to_parent.receive() == 'w');
     CHECK(to_parent.silent_for(150));
@@ -620,6 +691,12 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     REQUIRE(pin.has_value());
     REQUIRE(pin->commit == c1);
 
+#ifdef _WIN32
+    test::Child child("source_racer", {layout.home.string(), pin->url, pin->commit});
+    const test::Child& ready = child;
+    const test::Child& go = child;
+    const test::Child& result = child;
+#else
     Pipe ready;
     Pipe go;
     Pipe result;
@@ -636,6 +713,7 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
       }
       result.send(src->fetched ? 'F' : 'R');
     });
+#endif
 
     REQUIRE(ready.receive() == 'r');
     go.send('g');
@@ -760,4 +838,3 @@ TEST_CASE("ensure_source fetches listed submodules at their gitlinks, all of the
     CHECK(entry.find(".tmp-") == std::string::npos);
   }
 }
-#endif // _WIN32

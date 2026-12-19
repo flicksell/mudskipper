@@ -352,7 +352,59 @@ std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   return build_environment();
 }
 
+namespace {
+
+// Windows: a variable of the compiler's environment, or empty.
+std::string environment_value(const Compiler& compiler, std::string_view name) {
+  const auto it = compiler.environment.find(std::string(name));
+  return it == compiler.environment.end() ? std::string() : it->second;
+}
+
+// Adds `path`, links resolved, to `roots` unless it is empty, a drive's root, or there already.
+void add_root(std::vector<fs::path>& roots, const fs::path& path) {
+  if (path.empty()) {
+    return;
+  }
+  const fs::path resolved = resolve_path(path);
+  if (resolved.empty() || resolved == resolved.root_path() ||
+      std::find(roots.begin(), roots.end(), resolved) != roots.end()) {
+    return;
+  }
+  roots.push_back(resolved);
+}
+
+bool under_any(const fs::path& path, const std::vector<fs::path>& roots) {
+  return std::any_of(roots.begin(), roots.end(), [&](const fs::path& root) {
+    const fs::path inside = path.lexically_relative(root);
+    return !inside.empty() && *inside.begin() != "..";
+  });
+}
+
+} // namespace
+
 std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compiler) {
+  if (os == Os::windows) {
+    // The Windows SDK, the system folder, and every folder the compiler's environment makes it
+    // search (INCLUDE, LIB, LIBPATH) that is not the compiler's own.
+    const std::vector<fs::path> own = compiler_roots_for(os, compiler);
+    std::vector<fs::path> roots;
+    add_root(roots, environment_value(compiler, "WindowsSdkDir"));
+    add_root(roots, environment_value(compiler, "SystemRoot"));
+    for (const std::string_view variable : {"INCLUDE", "LIB", "LIBPATH"}) {
+      const std::string list = environment_value(compiler, variable);
+      std::size_t begin = 0;
+      while (begin < list.size()) {
+        const std::size_t end = std::min(list.find(';', begin), list.size());
+        const fs::path folder = list.substr(begin, end - begin);
+        if (!folder.empty() && !under_any(resolve_path(folder), own) &&
+            !under_any(resolve_path(folder), roots)) {
+          add_root(roots, folder);
+        }
+        begin = end + 1;
+      }
+    }
+    return roots;
+  }
   if (os == Os::macos) {
     if (compiler.sysroot.empty()) {
       return {};
@@ -367,7 +419,15 @@ std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compil
 
 std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compiler) {
   if (os == Os::windows) {
-    return {};
+    // MSVC's toolset folder, and for another compiler (clang-cl) the folder above its bin.
+    std::vector<fs::path> roots;
+    add_root(roots, environment_value(compiler, "VCToolsInstallDir"));
+    for (const fs::path* path : {&compiler.cc, &compiler.cxx}) {
+      if (!path->empty() && !under_any(resolve_path(*path), roots)) {
+        add_root(roots, resolve_path(*path).parent_path().parent_path());
+      }
+    }
+    return roots;
   }
   const std::vector<fs::path> platform = platform_roots_for(os, compiler);
   std::vector<fs::path> roots;

@@ -64,7 +64,8 @@ def _toml_value(value):
 # Dependencies are not ported to Windows yet: tests that fetch, build or intercept them are
 # skipped there.
 without_dependencies_on_windows = unittest.skipIf(
-    sys.platform == "win32", "dependencies are not supported on Windows yet"
+    sys.platform == "win32" and os.environ.get("MUD_TEST_WINDOWS_DEPS") != "1",
+    "dependencies are not supported on Windows yet"
 )
 
 
