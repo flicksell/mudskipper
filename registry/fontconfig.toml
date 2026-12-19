@@ -1,0 +1,28 @@
+name = "fontconfig"
+version = "2.18.4"
+
+url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz"
+sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
+
+repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
+
+find = ["Fontconfig"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "gperf", "python3"]
+deps = ["freetype", "expat"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-docs", "--disable-cache-build",
+  "--disable-nls", "--disable-rpath", "--disable-iconv",
+  "--without-libiconv-prefix", "--without-libintl-prefix",
+]]
+build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
+install = [
+  ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
+  ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
+  ["make", "-C", "src", "install", "DESTDIR={destdir}"],
+]

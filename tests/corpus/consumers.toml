@@ -69,7 +69,7 @@ includes = ["<zlib.h>"]
 use = "return zlibVersion() != nullptr ? 0 : 1;"
 
 [consumers.glib]
-target = ""
+target = "glib::glib-2.0"
 includes = ["<glib.h>"]
 use = """
 void *p = g_malloc(16);
@@ -83,9 +83,11 @@ includes = ["<lzma.h>"]
 use = "return lzma_version_number() > 0 ? 0 : 1;"
 
 [consumers.ffmpeg]
-target = ""
-extern_c_includes = ["<libavutil/avutil.h>"]
-use = "return avutil_version() > 0 ? 0 : 1;"
+target = "ffmpeg::libavutil"
+defines = ["__STDC_CONSTANT_MACROS"]
+includes = ["<cstdint>"]
+extern_c_includes = ["<libavutil/avutil.h>", "<libavcodec/avcodec.h>"]
+use = "return avutil_version() > 0 && avcodec_version() > 0 ? 0 : 1;"
 
 [consumers.opencv]
 target = "opencv_core"
@@ -157,7 +159,17 @@ use = "return SDL_GetVersion() > 0 ? 0 : 1;"
 [consumers.libpq]
 target = "PostgreSQL::PostgreSQL"
 includes = ["<libpq-fe.h>"]
-use = "return PQlibVersion() > 0 ? 0 : 1;"
+use = """
+if (PQlibVersion() <= 0) return 1;
+char *err = nullptr;
+PQconninfoOption *opts = PQconninfoParse("host=localhost", &err);
+if (!opts) {
+    if (err) PQfreemem(err);
+    return 1;
+}
+PQconninfoFree(opts);
+return 0;
+"""
 
 [consumers.libxml2]
 target = "LibXml2::LibXml2"
@@ -178,7 +190,7 @@ return pcre2_config(PCRE2_CONFIG_VERSION, buf) > 0 ? 0 : 1;
 """
 
 [consumers.icu]
-target = "ICU::uc"
+target = "icu::icu-uc"
 includes = ["<unicode/uversion.h>"]
 use = """
 UVersionInfo v{};
@@ -192,8 +204,8 @@ includes = ["<tiffio.h>"]
 use = "return TIFFGetVersion() != nullptr ? 0 : 1;"
 
 [consumers.libusb]
-target = ""
-includes = ["<libusb-1.0/libusb.h>"]
+target = "libusb::libusb-1.0"
+includes = ["<libusb.h>"]
 use = "return libusb_get_version() != nullptr ? 0 : 1;"
 
 [consumers.libwebp]
@@ -230,7 +242,7 @@ return 0;
 """
 
 [consumers.gmp]
-target = ""
+target = "gmp::gmp"
 includes = ["<gmp.h>"]
 use = """
 mpz_t x;
@@ -299,9 +311,15 @@ return !out.empty() ? 0 : 1;
 """
 
 [consumers.cairo]
-target = ""
-includes = ["<cairo/cairo.h>"]
-use = "return cairo_version() > 0 ? 0 : 1;"
+target = "cairo::cairo"
+includes = ["<cairo.h>"]
+use = """
+if (cairo_version() <= 0) return 1;
+cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
+int ok = (s != nullptr && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS);
+cairo_surface_destroy(s);
+return ok ? 0 : 1;
+"""
 
 [consumers.googletest]
 target = "GTest::gtest"
@@ -1260,4 +1278,24 @@ ts.Initialize(2);
 unsigned int n = ts.GetNumTaskThreads();
 ts.WaitforAllAndShutdown();
 return n >= 2 ? 0 : 1;
+
+[consumers.libffi]
+target = "libffi::libffi"
+includes = ["<ffi.h>"]
+use = """
+ffi_cif cif{};
+return ffi_prep_cif(&cif, FFI_DEFAULT_ABI, 0, &ffi_type_void, nullptr) == FFI_OK ? 0 : 1;
+"""
+
+[consumers.pixman]
+target = "pixman::pixman-1"
+includes = ["<pixman.h>"]
+use = "return pixman_version() > 0 ? 0 : 1;"
+
+[consumers.proxy-libintl]
+target = "proxy-libintl::proxy-libintl"
+includes = ["<cstring>", "<libintl.h>"]
+use = """
+const char *s = gettext("ok");
+return s != nullptr && std::strcmp(s, "ok") == 0 ? 0 : 1;
 """
