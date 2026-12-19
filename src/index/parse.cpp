@@ -682,6 +682,16 @@ bool names_host(std::string_view url) {
          url.find('/') > colon;
 }
 
+std::vector<std::string_view> split(std::string_view text, char separator) {
+  std::vector<std::string_view> parts;
+  while (true) {
+    const std::size_t end = text.find(separator);
+    parts.push_back(text.substr(0, end));
+    if (end == std::string_view::npos) return parts;
+    text.remove_prefix(end + 1);
+  }
+}
+
 // Whether a `find-variables` name changes how a package is searched for or what a lookup
 // answers: CMake's own variables, pkg-config's, and the hints and results of find modules and
 // config lookups (`<Name>_DIR`, `<Name>_ROOT`, `<Name>_FOUND`, `<Name>_LIBRARY`, ...), by

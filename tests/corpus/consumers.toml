@@ -1278,6 +1278,7 @@ ts.Initialize(2);
 unsigned int n = ts.GetNumTaskThreads();
 ts.WaitforAllAndShutdown();
 return n >= 2 ? 0 : 1;
+"""
 
 [consumers.libffi]
 target = "libffi::libffi"

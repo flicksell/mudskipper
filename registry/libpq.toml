@@ -18,7 +18,7 @@ tools = ["sh", "make", "perl", "ar", "ranlib"]
 configure = [[
   "sh", "{source}/configure", "--prefix={prefix}",
   "BISON=echo bison GNU Bison 3.8", "FLEX=true",
-  "--without-ssl", "--without-icu", "--without-readline", "--without-zlib",
+  "--without-icu", "--without-readline", "--without-zlib",
   "--disable-nls", "--disable-rpath",
 ]]
 build = [
