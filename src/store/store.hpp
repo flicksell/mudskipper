@@ -133,6 +133,15 @@ struct PathNote {
   bool operator==(const PathNote&) const = default;
 };
 
+// A module that an installed `.pc` file requires (`Requires` or `Requires.private`) and that
+// neither the entry, what it was built against, nor the platform's `.pc` files provide.
+struct UnresolvedRequire {
+  std::string file;   // the `.pc` file, relative to the prefix
+  std::string module; // the module it names
+
+  bool operator==(const UnresolvedRequire&) const = default;
+};
+
 // A CMake package that mud wrote into an entry whose own install defines no target.
 struct GeneratedPackage {
   std::string find;               // its CMake package name
@@ -157,6 +166,7 @@ struct EntryMeta {
   std::vector<PathNote> tools_used;         // programs its configure located on the machine
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
+  std::vector<UnresolvedRequire> unresolved_requires; // modules its .pc files name that nothing provides
   std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
 
   bool operator==(const EntryMeta&) const = default;

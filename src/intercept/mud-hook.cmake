@@ -190,6 +190,23 @@ function(_mud_has_find_module out name)
   set(${out} ${found} PARENT_SCOPE)
 endfunction()
 
+# The store entries whose packages are being loaded: those of the store lookups in progress, and
+# of the lookups answered from their prefixes.
+function(_mud_loading_entries out)
+  set(entries "")
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
+  if(depth GREATER 0)
+    math(EXPR last "${depth} - 1")
+    foreach(d RANGE ${last})
+      get_property(p GLOBAL PROPERTY _MUD_FRAME_${d}_PKG)
+      if(p GREATER -1)
+        list(APPEND entries ${p})
+      endif()
+    endforeach()
+  endif()
+  set(${out} "${entries}" PARENT_SCOPE)
+endfunction()
+
 # Whether the library being configured ships a Find module for `name`: one on CMAKE_MODULE_PATH
 # inside its source tree, or inside the prefix of a store entry whose package is being loaded
 # (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed). A folder
@@ -199,16 +216,10 @@ endfunction()
 # outside listed before them supplies the file.
 function(_mud_library_module out dirs_out name)
   set(trees "${CMAKE_SOURCE_DIR}")
-  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
-  if(depth GREATER 0)
-    math(EXPR last "${depth} - 1")
-    foreach(d RANGE ${last})
-      get_property(p GLOBAL PROPERTY _MUD_FRAME_${d}_PKG)
-      if(p GREATER -1)
-        list(APPEND trees "${MUD_PKG_${p}_PREFIX}")
-      endif()
-    endforeach()
-  endif()
+  _mud_loading_entries(entries)
+  foreach(p IN LISTS entries)
+    list(APPEND trees "${MUD_PKG_${p}_PREFIX}")
+  endforeach()
   # The source tree first: a store entry's module answers only when the tree has none.
   set(found FALSE)
   set(dirs "")
@@ -266,9 +277,9 @@ function(_mud_without out keywords)
   set(${out} "${args}" PARENT_SCOPE)
 endfunction()
 
-# Whether `dir` lies inside the library's source or build tree, and not in the redirects folder,
-# where the hook's own answers are. Compared as given and with links resolved.
-function(_mud_in_library out dir)
+# Whether `dir` lies inside one of the folders in ARGN, and not in the redirects folder, where the
+# hook's own answers are. Compared as given and with links resolved.
+function(_mud_in_trees out dir)
   set(${out} FALSE PARENT_SCOPE)
   if(NOT IS_DIRECTORY "${dir}")
     return()
@@ -281,7 +292,10 @@ function(_mud_in_library out dir)
       return()
     endif()
   endif()
-  foreach(tree IN ITEMS "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+  foreach(tree IN LISTS ARGN)
+    if(NOT IS_DIRECTORY "${tree}")
+      continue()
+    endif()
     file(REAL_PATH "${tree}" real_tree)
     cmake_path(IS_PREFIX tree "${dir}" NORMALIZE as_given)
     cmake_path(IS_PREFIX real_tree "${real}" NORMALIZE as_real)
@@ -292,31 +306,55 @@ function(_mud_in_library out dir)
   endforeach()
 endfunction()
 
-# The folders the library itself points find_package(<name> ARGN) at that hold one of its config
-# files, when every such folder lies inside the library's source or build tree: <name>_DIR,
-# CMAKE_PREFIX_PATH and the call's PATHS and HINTS. A folder is searched as CMake searches a
-# prefix, so its config file may be a few levels down. Empty when there is none, or when
-# <name>_DIR points elsewhere, because CMake would read <name>_DIR first.
-function(_mud_library_config out name)
+# The folders that hold a config file of the library's own for find_package(<name> ARGN), each
+# searched as CMake searches a prefix, so that the file may be a few levels down; empty when
+# there is none, or when <name>_DIR points elsewhere, because CMake would read <name>_DIR first.
+# The library's own are those inside its source or build tree that it points the lookup at:
+# <name>_DIR, CMAKE_PREFIX_PATH and the call's PATHS and HINTS. While a store entry's package is
+# being loaded, its prefix and those of what it was built against are the entry's own trees, and
+# each of them is also searched as a prefix, pointed at or not: a config package the entry
+# installed is the entry's business, whether or not it loads alone (Qt's FindWrapZLIB.cmake looks
+# up the Qt6BundledZLIB that Qt installed beside it). `entry_out` receives the entry whose trees
+# hold the first such folder, or -1 for the library's own trees.
+function(_mud_library_config out entry_out name)
   set(${out} "" PARENT_SCOPE)
+  set(${entry_out} -1 PARENT_SCOPE)
+  set(library_trees "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+  set(store_trees "")
+  _mud_loading_entries(entries)
+  foreach(p IN LISTS entries)
+    list(APPEND store_trees ${MUD_PKG_${p}_ROOTS})
+  endforeach()
+
   set(dirs "")
   if(DEFINED ${name}_DIR AND ${name}_DIR AND NOT "${${name}_DIR}" MATCHES "-NOTFOUND$")
     get_filename_component(dir "${${name}_DIR}" ABSOLUTE)
-    _mud_in_library(inside "${dir}")
-    if(NOT inside)
-      return()
+    _mud_in_trees(inside "${dir}" ${library_trees} ${store_trees})
+    if(inside)
+      list(APPEND dirs "${dir}")
+    else()
+      # Left by a stub of an earlier refusal, the redirects folder is read before it anyway.
+      set(stub FALSE)
+      if(CMAKE_FIND_PACKAGE_REDIRECTS_DIR AND IS_DIRECTORY "${dir}")
+        file(REAL_PATH "${dir}" real)
+        file(REAL_PATH "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}" stubs)
+        cmake_path(COMPARE "${real}" EQUAL "${stubs}" stub)
+      endif()
+      if(NOT stub)
+        return()
+      endif()
     endif()
-    list(APPEND dirs "${dir}")
   endif()
   _mud_keyword_values(paths PATHS ${ARGN})
   _mud_keyword_values(hints HINTS ${ARGN})
   foreach(dir IN LISTS CMAKE_PREFIX_PATH paths hints)
     get_filename_component(dir "${dir}" ABSOLUTE)
-    _mud_in_library(inside "${dir}")
+    _mud_in_trees(inside "${dir}" ${library_trees} ${store_trees})
     if(inside)
       list(APPEND dirs "${dir}")
     endif()
   endforeach()
+  list(APPEND dirs ${store_trees})
   if(NOT dirs)
     return()
   endif()
@@ -343,6 +381,18 @@ function(_mud_library_config out name)
     endforeach()
   endforeach()
   list(REMOVE_DUPLICATES holding)
+  if(holding)
+    list(GET holding 0 first)
+    _mud_in_trees(own "${first}" ${library_trees})
+    if(NOT own)
+      foreach(p IN LISTS entries)
+        _mud_in_trees(inside "${first}" ${MUD_PKG_${p}_ROOTS})
+        if(inside)
+          set(${entry_out} ${p} PARENT_SCOPE)
+        endif()
+      endforeach()
+    endif()
+  endif()
   set(${out} "${holding}" PARENT_SCOPE)
 endfunction()
 
@@ -881,6 +931,7 @@ function(_mud_find_begin name)
   else()
     set(answer "not-found")
     set(own FALSE)
+    set(own_entry -1)
     # A name that means a mud package is the store's to answer: the library's own Find module
     # for it would search the machine.
     if(NOT mode STREQUAL "config" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
@@ -889,7 +940,7 @@ function(_mud_find_begin name)
     if(own)
       set(answer "library")
     elseif(NOT mode STREQUAL "module")
-      _mud_library_config(own_dirs "${name}" ${ARGN})
+      _mud_library_config(own_dirs own_entry "${name}" ${ARGN})
       if(own_dirs)
         set(answer "library")
       endif()
@@ -961,11 +1012,14 @@ function(_mud_find_begin name)
       list(APPEND args CONFIG NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH PATHS ${own_dirs})
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND TRUE)
+      # A config file of a store entry's: part of loading that entry, checked as its answers are.
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${own_entry})
     endif()
     # Nested in a lookup answered from the store, the machine is searched as the library asked
-    # for an allowlisted package or its own config file; its own Find module stays confined.
+    # for an allowlisted package or its own config file; its own Find module, and a store
+    # entry's config file, stay confined.
     get_property(confined GLOBAL PROPERTY _MUD_CONFINED)
-    if(confined GREATER 0 AND NOT (answer STREQUAL "library" AND own))
+    if(confined GREATER 0 AND NOT (answer STREQUAL "library" AND (own OR own_entry GREATER -1)))
       _mud_roots_save(_MUD_FRAME_SAVED_${depth})
       _mud_roots_load(_MUD_LIBRARY_ROOTS)
     endif()
@@ -1040,12 +1094,31 @@ function(_mud_find_end name)
     endif()
   endif()
 
+  # A config file of a store entry's answered it: its targets stay inside the entry's prefix and
+  # its dependencies' prefixes, as the entry's own answers do.
+  get_property(entry GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG)
+  if(answer STREQUAL "library" AND entry GREATER -1 AND found)
+    _mud_frame_targets(own created ${depth})
+    _mud_outside(outside "${MUD_PKG_${entry}_ROOTS}" "${name}" FALSE ${own})
+    if(NOT outside STREQUAL "")
+      set(found FALSE)
+      foreach(n IN ITEMS "${name}" "${upper}")
+        set(${n}_FOUND FALSE PARENT_SCOPE)
+      endforeach()
+      set(reason "the store's copy of ${MUD_PKG_${entry}_NAME} does not provide ${name}: ${outside}")
+    endif()
+  endif()
+
   # The library's own config files did not answer it: "not found", so that CMake, which goes on
   # with its own search when a provider finds nothing, does not reach the machine.
   get_property(stub GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND)
   if(stub AND NOT found)
     get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
-    _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${args})
+    if(reason STREQUAL "")
+      _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${args})
+    else()
+      _mud_write_stubs("${name}" "mud: ${reason}" ${args})
+    endif()
   endif()
 
   # Its own Find module ran. A REQUIRED lookup it let through is one the project goes on from,

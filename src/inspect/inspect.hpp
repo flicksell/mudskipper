@@ -254,14 +254,20 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 std::vector<Leak> check_headers(std::string_view ninja_deps_text,
                                 const std::filesystem::path& build_dir, const Roots& roots);
 
+struct InstalledFindings {
+  std::vector<Leak> leaks;
+  std::vector<UnresolvedRequire> unresolved;
+};
+
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`
 // files under `prefix`, and under the platform roots those that are not the platform's. With
 // `roots.platform_contents` set, a `.pc` file's `-l` flags must also name a library of `prefix`
-// or of `built_against` (install prefixes) or of the platform, and its Requires a `.pc` file of
-// one of those. A file that is a copy of a file of the same name under `sources` (the package's
-// source folder) is not reported: it holds what the package's authors wrote, not what the build
-// found on this machine.
-Result<std::vector<Leak>> check_installed_files(
+// or of `built_against` (install prefixes) or of the platform. A module a `.pc` file requires
+// that is a `.pc` file of none of those, nor of the platform's, is not a leak but `unresolved`:
+// the machine is not looked at for it. A file that is a copy of a file of the same name under
+// `sources` (the package's source folder) is not reported as leaking: it holds what the
+// package's authors wrote, not what the build found on this machine.
+Result<InstalledFindings> check_installed_files(
     const std::filesystem::path& prefix, const Roots& roots,
     const std::vector<std::filesystem::path>& built_against = {},
     const std::filesystem::path& sources = {});
