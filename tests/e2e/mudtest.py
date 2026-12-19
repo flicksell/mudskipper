@@ -104,6 +104,35 @@ def needs_command(command):
     return decorate
 
 
+# PROFILE (temporary): time of each mud invocation, by command and by whether it is the first
+# of its test, printed when the process ends.
+import atexit as _atexit  # noqa: E402
+import time as _time  # noqa: E402
+
+_PROFILE = {}
+
+
+def _profile(case, args, seconds):
+    words, skip = [], False
+    for a in map(str, args):
+        if skip or a.startswith("-"):
+            skip = a == "-C"
+            continue
+        words.append(a)
+    key = (words[0] if words else "-", "first" if not getattr(case, "_profiled", False) else "later")
+    case._profiled = True
+    count, total, peak = _PROFILE.get(key, (0, 0.0, 0.0))
+    _PROFILE[key] = (count + 1, total + seconds, max(peak, seconds))
+
+
+@_atexit.register
+def _print_profile():
+    if _PROFILE:
+        print("mud invocations: command, first-of-test, count, total s, mean s, max s", file=sys.stderr)
+        for (command, which), (count, total, peak) in sorted(_PROFILE.items(), key=lambda kv: -kv[1][1]):
+            print(f"  {command:10} {which:6} {count:4} {total:8.1f} {total / count:6.2f} {peak:6.2f}", file=sys.stderr)
+
+
 class MudTestCase(unittest.TestCase):
     """Each test gets its own temporary folder and its own MUD_HOME inside it."""
 
@@ -141,6 +170,7 @@ class MudTestCase(unittest.TestCase):
 
     def mud(self, *args, cwd=None, env=None, stdin=None):
         """Runs the mud binary. Returns a Completed with code, out and err."""
+        _started = _time.monotonic()
         result = subprocess.run(
             [str(MUD_BINARY), *map(str, args)],
             cwd=str(cwd or self.tmp),
@@ -150,6 +180,7 @@ class MudTestCase(unittest.TestCase):
             text=True,
             timeout=600,
         )
+        _profile(self, args, _time.monotonic() - _started)
         return Completed(result.returncode, result.stdout, result.stderr)
 
     # Fixture libraries: docs/contracts/testing.md, "Testing dependencies without the network".

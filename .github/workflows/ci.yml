@@ -91,9 +91,29 @@ jobs:
         name: Build
         run: cmake --build build -- -k 0
 
+      # PROFILE (temporary): where the time of the Windows job goes.
+      - name: Profile (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AMRunningMode, OnAccessProtectionEnabled | Format-List
+          Get-PSDrive -PSProvider FileSystem | Format-Table
+          python .github/scripts/profile_windows.py build/mud.exe build/mud_unit.exe
+
       - name: Unit tests
-        run: ctest --test-dir build --output-on-failure -R '^unit$'
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        shell: bash
+        working-directory: build
+        run: |
+          started=$SECONDS
+          code=0
+          ./mud_unit -d=true > unit.log 2>&1 || code=$?
+          if [ "$code" != 0 ]; then grep -vE '^[0-9.]+ s: ' unit.log; else tail -4 unit.log; fi
+          echo "unit tests took $((SECONDS - started)) s; slowest:"
+          { grep -E '^[0-9.]+ s: ' unit.log || true; } | sort -rn | sed -n '1,60p'
+          exit $code
 
       - name: End-to-end tests
         if: (success() || failure()) && steps.build.outcome == 'success'
-        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0
+        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 --durations 8

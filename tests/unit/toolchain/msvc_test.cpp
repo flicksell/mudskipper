@@ -198,6 +198,10 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   REQUIRE(compiler->environment.contains("INCLUDE"));
   CHECK_FALSE(contains(compiler->environment.at("INCLUDE"), "hostile"));
   CHECK(compiler->environment.contains("LIB"));
+  // PowerShell is off PATH while vcvarsall.bat runs, and back in its place afterwards.
+  const std::string root = mud::get_env("SystemRoot").value_or("C:\\Windows");
+  CHECK(contains(compiler->environment.at("PATH"),
+                 root + "\\System32\\Wbem;" + root + "\\System32\\WindowsPowerShell\\v1.0\\"));
 
   // Cached per Visual Studio install: the second time reads the file.
   std::vector<std::string> cached;

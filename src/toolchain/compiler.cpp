@@ -270,6 +270,15 @@ Result<internal::VisualStudio> find_visual_studio() {
 
 std::string_view msvc_arch() { return internal::host_arch() == Arch::arm64 ? "arm64" : "x64"; }
 
+// The folders of the base environment's PATH: the system's, then Windows PowerShell's.
+std::string system_folders() {
+  const std::string root = get_env("SystemRoot").value_or("C:\\Windows");
+  return root + "\\System32;" + root + ";" + root + "\\System32\\Wbem";
+}
+std::string powershell_folder() {
+  return get_env("SystemRoot").value_or("C:\\Windows") + "\\System32\\WindowsPowerShell\\v1.0\\";
+}
+
 // Runs vcvarsall.bat once and returns the environment it leaves behind.
 Result<std::map<std::string, std::string>> capture_vcvars(const internal::VisualStudio& studio) {
   const fs::path vcvarsall = studio.path / "VC" / "Auxiliary" / "Build" / "vcvarsall.bat";
@@ -286,12 +295,23 @@ Result<std::map<std::string, std::string>> capture_vcvars(const internal::Visual
   command.args = {"/d", "/s", "/u", "/c",
                   "\"\"" + vcvarsall.string() + "\" " + std::string(msvc_arch()) +
                       " >nul && set\""};
-  command.base_env = internal::windows_base_environment();
+  // vcvarsall.bat runs Visual Studio's vcpkg-init.cmd, which starts PowerShell on a script that
+  // takes up to half a minute and sets nothing a compiler uses. With no PowerShell on PATH it
+  // stops at once. PowerShell's folder is put back into the captured PATH below.
+  auto base = internal::windows_base_environment();
+  base["PATH"] = system_folders();
+  command.base_env = std::move(base);
   auto printed = capture(command);
   if (!printed) {
     return std::unexpected(printed.error());
   }
   auto environment = internal::parse_set_output(internal::utf16le_to_utf8(printed->out));
+  if (const auto path = environment.find("PATH"); path != environment.end()) {
+    const std::string folders = system_folders();
+    const std::size_t at = path->second.find(folders);
+    path->second.insert(at == std::string::npos ? path->second.size() : at + folders.size(),
+                        ";" + powershell_folder());
+  }
   if (printed->exit_code != 0 || !environment.contains("INCLUDE") ||
       !environment.contains("VCToolsInstallDir")) {
     const std::string reason = first_line(printed->err);
@@ -466,9 +486,7 @@ std::map<std::string, std::string> internal::windows_base_environment() {
       environment.emplace(std::string(name), std::move(*value));
     }
   }
-  const std::string root = get_env("SystemRoot").value_or("C:\\Windows");
-  environment["PATH"] = root + "\\System32;" + root + ";" + root + "\\System32\\Wbem;" + root +
-                        "\\System32\\WindowsPowerShell\\v1.0\\";
+  environment["PATH"] = system_folders() + ";" + powershell_folder();
   // vcvarsall.bat otherwise starts a telemetry program on every run.
   environment["VSCMD_SKIP_SENDTELEMETRY"] = "1";
   return environment;
