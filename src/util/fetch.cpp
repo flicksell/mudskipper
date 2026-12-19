@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <random>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -97,7 +98,16 @@ Result<void> extract_tar(const std::filesystem::path& archive,
   // it only warns about. Checking the listing first makes every such entry an error.
   Command list;
   list.program = tar_program();
-  list.args = {"-tf", archive_path};
+  std::vector<std::string> options;
+#ifdef _WIN32
+  // Windows' bsdtar reads the names in ustar and GNU headers in the system's code page, so a
+  // name outside ASCII would be unpacked under another spelling. Archives hold UTF-8.
+  if (list.program.has_parent_path()) {
+    options = {"--options", "hdrcharset=UTF-8"};
+  }
+#endif
+  list.args = options;
+  list.args.insert(list.args.end(), {"-tf", archive_path});
   auto listed = capture(list);
   if (!listed) {
     return std::unexpected(unpack_error(archive, listed.error().message));
@@ -122,8 +132,9 @@ Result<void> extract_tar(const std::filesystem::path& archive,
   Command unpack;
   unpack.program = list.program;
   // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
-  unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
-                 "-C", dest_dir.string()};
+  unpack.args = options;
+  unpack.args.insert(unpack.args.end(), {"-xf", archive_path, "--no-same-owner",
+                                         "--no-same-permissions", "-C", dest_dir.string()});
   auto unpacked = capture(unpack);
   if (!unpacked) {
     return std::unexpected(unpack_error(archive, unpacked.error().message));
