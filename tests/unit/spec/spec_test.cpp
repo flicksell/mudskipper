@@ -667,3 +667,21 @@ TEST_CASE("host_system names one of the systems a table can be given for") {
   const std::string_view host = mud::host_system();
   CHECK((host == "linux" || host == "macos" || host == "windows"));
 }
+
+TEST_CASE("check_subdir accepts a relative folder and names what is wrong") {
+  for (const char* subdir : {"", "cmake", "build/cmake", "a.b/c-d", "..x/y.."}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir).empty());
+  }
+  CHECK(mud::check_subdir("../x") == "must not contain `..`");
+  CHECK(mud::check_subdir("a/..") == "must not contain `..`");
+  CHECK(mud::check_subdir("/abs") == "must be relative to the source root");
+  CHECK(mud::check_subdir("C:/x") == "must be relative to the source root");
+  CHECK(mud::check_subdir("a\\b") == "must use `/` as the separator");
+  CHECK(mud::check_subdir("$<CONFIG>") ==
+        "contains `$<`, which CMake would read as a generator expression");
+  for (const char* subdir : {".", "./a", "a/", "a//b", "a/./b"}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir) == "must not have an empty or `.` part");
+  }
+}

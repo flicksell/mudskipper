@@ -12,12 +12,27 @@ namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
 
-// Writes atomically (temporary file, then rename), creating parent folders.
+// Writes atomically (temporary file, then rename), creating parent folders. A symbolic link at
+// `path` is replaced by the file, never written through.
 Result<void> write_file(const std::filesystem::path& path, std::string_view content);
 
 // Like write_file, but leaves the file untouched when it already holds `content`.
 // Returns true when the file was written.
 Result<bool> write_file_if_changed(const std::filesystem::path& path, std::string_view content);
+
+// What `relative` must be below `root`: a folder, or a file.
+enum class PathKind { folder, file };
+
+// Fails, naming the path, when a part of `relative` below `root` is a symbolic link (on Windows
+// also a junction), or is not a folder (the last part: not `kind`). Parts that do not exist are
+// fine. Used before writing or deleting below a folder whose contents a project or an archive
+// controls, so that nothing lands outside it through a link.
+Result<void> check_no_links(const std::filesystem::path& root,
+                            const std::filesystem::path& relative, PathKind kind);
+
+// Whether `path`, symbolic links followed, is `folder` or inside it (links in `folder` followed
+// too). A path that cannot be resolved is not inside.
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder);
 
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();

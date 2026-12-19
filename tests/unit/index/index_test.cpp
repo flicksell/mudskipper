@@ -337,6 +337,14 @@ TEST_CASE("index: validates repositories, find, module-only, targets and subdir"
                   "a.toml", "subdir");
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"$<CONFIG>\"\n"), "a.toml"),
                   "a.toml", "subdir");
+  // The rule of the manifest, word for word: one spelling for each folder.
+  for (const char* subdir : {"./cmake", "cmake/", "a//b", "."}) {
+    CAPTURE(subdir);
+    const mud::Error error = parse_err(
+        git_toml("a", "https://x/y/z", "subdir = \"" + std::string(subdir) + "\"\n"), "a.toml");
+    CHECK(error.message.find("`subdir` must not have an empty or `.` part: `" +
+                             std::string(subdir) + "`") != std::string::npos);
+  }
 }
 
 TEST_CASE("index: validates options including every reserved option") {

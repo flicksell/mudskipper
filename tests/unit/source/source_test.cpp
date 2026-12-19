@@ -549,6 +549,40 @@ TEST_CASE("ensure_source fetches archives, strips single top-level folder, and c
   CHECK(test::names_in(layout.src()).size() == 3);
 }
 
+TEST_CASE("ensure_source judges an archive's links where they are once its top folder is hoisted") {
+  if (test::on_windows) {
+    return; // the archive is made with the system tar from links on disk, a POSIX matter
+  }
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  // `top/up -> ..` leads to the folder the archive is unpacked into, inside it; once `top` is
+  // the source folder, it leads to the store's src/ and every other package's source.
+  const fs::path src = temp.path / "hoist-src";
+  test::put(src / "top" / "CMakeLists.txt", "project(top)\n");
+  fs::create_directory_symlink("..", src / "top" / "up");
+  fs::create_directory_symlink("../top/sub", src / "top" / "inside");
+  fs::create_directory(src / "top" / "sub");
+  const fs::path archive = temp.path / "hoist.tar.gz";
+  make_tar_gz(archive, src, {"top"});
+
+  auto pin = mud::pin_archive(file_url(archive));
+  REQUIRE(pin.has_value());
+  auto fetched = mud::ensure_source(layout, "hoist", *pin);
+  REQUIRE_FALSE(fetched.has_value());
+  check_single_line_error(fetched.error(), pin->url);
+  CHECK(fetched.error().message.find("entry up is a symbolic link to ..") != std::string::npos);
+  CHECK_FALSE(fs::exists(layout.source_dir("hoist", *pin)));
+
+  // Without it the same archive is hoisted, and its link that stays in `top` is kept.
+  fs::remove(src / "top" / "up");
+  make_tar_gz(temp.path / "fine.tar.gz", src, {"top"});
+  auto fine_pin = mud::pin_archive(file_url(temp.path / "fine.tar.gz"));
+  REQUIRE(fine_pin.has_value());
+  auto fine = mud::ensure_source(layout, "fine", *fine_pin);
+  REQUIRE_MESSAGE(fine.has_value(), error_of(fine));
+  CHECK(fs::is_symlink(fine->dir / "inside"));
+}
+
 TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor git") {
   test::TempDir temp;
   const mud::Layout layout{temp.path / "home"};

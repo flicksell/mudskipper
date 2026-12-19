@@ -47,7 +47,9 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
 2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
-   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry is checked against path traversal (and zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root.
+   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry name is checked before anything is unpacked (below; zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
+
+   An entry name is read as Windows reads a path, on every platform, so that what could lead out of the folder is refused everywhere (`:` and Windows device names, which are ordinary names on Linux and macOS, are refused on Windows only): `/` and `\` both separate parts, and a part ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\x`, `\\server\share`), a zero byte, a `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, the same with a superscript 1 to 3, `CONIN$`, `CONOUT$`; with or without an extension, in any case).
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 
 Rules that follow:
@@ -77,6 +79,7 @@ The `submodules` setting of a manifest dependency or an index entry ([manifest.m
 - Each submodule is fetched like the parent: the commit alone at depth 1, falling back to a fetch of all branches and tags when the remote does not serve an unadvertised commit; into the same staging folder, under the same source lock. Its `.git` folder is removed.
 - Its URL is the one `.gitmodules` of the pinned commit gives. A relative URL (`./x`, `../x`) is resolved against the parent's URL as git does: each `../` drops one path part. A URL with a `::` transport is refused, and so is a local path or `file:` URL under a parent fetched from a host.
 - A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
+- A submodule is never fetched through a symbolic link of the parent's checkout: a path whose folders include a link is an error that names it.
 
 ## Locks
 

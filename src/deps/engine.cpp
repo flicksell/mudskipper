@@ -35,6 +35,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -193,12 +194,6 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     }
   }
   return found;
-}
-
-Result<FileLock> lock_project(const fs::path& project_root) {
-  return lock_file(project_root / names::project_dir / names::project_lock, [] {
-    status("Waiting", "for another mud process to finish with this project");
-  });
 }
 
 // ---------------------------------------------------------------------------- the manifest
@@ -494,6 +489,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     build.vendored.push_back(vendored);
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
+  // check_subdir keeps the text inside the source; a link in the source could still lead out.
+  if (!settings.subdir.empty() && !resolves_inside(build.work_dir, source->dir)) {
+    return fail(ticked(name) + ": its `subdir` " + ticked(settings.subdir) +
+                    " leads outside its source through a symbolic link",
+                "`subdir` names a folder of the library's own source");
+  }
   const std::string& backend = settings.build;
   std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {
@@ -1000,6 +1001,16 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
       Command command;
       const auto tool = build.tools.find(words.front());
       command.program = tool != build.tools.end() ? tool->second : fs::path(expanded->front());
+      // Not a listed tool: the library's own script, which must be in its source or build
+      // folder once links are followed (backends.md, "commands").
+      if (tool == build.tools.end() && !resolves_inside(command.program, build.source_dir) &&
+          !resolves_inside(command.program, build_dir)) {
+        return fail(ticked(name) + ": the program " + ticked(words.front()) + " of its `commands` "
+                        "is " + command.program.string() + ", which is not in its source or "
+                        "build folder once links are followed",
+                    "a command starts with a tool in `commands.tools` or with the library's own "
+                    "script");
+      }
       command.args.assign(expanded->begin() + 1, expanded->end());
       command.cwd = build_dir;
       command.base_env = *env;

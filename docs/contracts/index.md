@@ -74,7 +74,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `components` | array of strings | The components its CMake packages are looked up with when one defines no target without components and its installed files do not name them ([interception.md](interception.md), "Target discovery") | none in the index yet: SFML's files name its components |
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
-| `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root | expat (`expat`), lz4 (`build/cmake`) |
+| `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root: the rule of [manifest.md](manifest.md) (no empty, `.` or `..` part, `/` only, no `$<`; empty means not set), and inside the fetched source with symbolic links followed | expat (`expat`), lz4 (`build/cmake`) |
 | `aliases` | table: string values | Further target names for a project that takes the library through `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"` |
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |

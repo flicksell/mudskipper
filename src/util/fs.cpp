@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <system_error>
 
@@ -65,6 +66,16 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
     }
   }
 
+  // The rename would replace a link at `path` too, but whether it does is the platform's
+  // choice: the link is taken away first, so that no platform writes through it.
+  if (std::filesystem::is_symlink(std::filesystem::symlink_status(path, error))) {
+    std::filesystem::remove(path, error);
+    if (error) {
+      return fail("cannot replace the symbolic link " + path.string() + ": " + os_message(error));
+    }
+  }
+  error.clear();
+
   // The temporary file is in the same folder so that the rename cannot cross file systems.
   std::filesystem::path temporary = path;
   temporary += ".tmp" + std::to_string(std::random_device{}());
@@ -96,6 +107,61 @@ Result<bool> write_file_if_changed(const std::filesystem::path& path, std::strin
     return std::unexpected(written.error());
   }
   return true;
+}
+
+Result<void> check_no_links(const std::filesystem::path& root,
+                            const std::filesystem::path& relative, PathKind kind) {
+  std::filesystem::path path = root;
+  std::filesystem::path shown;
+  for (auto part = relative.begin(); part != relative.end(); ++part) {
+    path /= *part;
+    shown /= *part;
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::symlink_status(path, error);
+    if (status.type() == std::filesystem::file_type::not_found) {
+      return {};
+    }
+    if (error) {
+      return fail("cannot read " + path.string() + ": " + os_message(error));
+    }
+    const std::string name = "`" + shown.generic_string() + "` in " + root.string();
+    if (std::filesystem::is_symlink(status)) {
+      const std::filesystem::path target = std::filesystem::read_symlink(path, error);
+      return fail(name + " is a symbolic link" + (error ? "" : " to " + target.string()) + ": " +
+                      std::string(names::tool) + " does not write or delete through links there",
+                  "remove the link; what it points at is not touched");
+    }
+#ifdef _MSC_VER
+    if (status.type() == std::filesystem::file_type::junction) {
+      return fail(name + " is a junction: " + std::string(names::tool) +
+                      " does not write or delete through links there",
+                  "remove the junction; what it points at is not touched");
+    }
+#endif
+    const bool last = std::next(part) == relative.end();
+    if (last && kind == PathKind::file) {
+      if (!std::filesystem::is_regular_file(status)) {
+        return fail(name + " is not a file", "remove it");
+      }
+    } else if (!std::filesystem::is_directory(status)) {
+      return fail(name + " is not a folder", "remove it");
+    }
+  }
+  return {};
+}
+
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
+  std::error_code error;
+  const std::filesystem::path resolved = std::filesystem::weakly_canonical(path, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path base = std::filesystem::weakly_canonical(folder, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path relative = resolved.lexically_relative(base);
+  return !relative.empty() && *relative.begin() != "..";
 }
 
 Result<std::filesystem::path> home_dir() {

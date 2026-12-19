@@ -11,7 +11,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
-| `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock` and `.mud/mud.lock`) and removes the root `compile_commands.json`. |
+| `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock` and `.mud/mud.lock` when they are files, not links) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
@@ -69,7 +69,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. It deletes nothing in the per-user folder: built dependencies stay.
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. It deletes nothing in the per-user folder: built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
 
 ### Dependencies in `build`, `run` and `test`
 

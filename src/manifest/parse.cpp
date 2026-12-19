@@ -214,23 +214,6 @@ std::string normalize_path(std::string& path) {
   return {};
 }
 
-// Checks a dependency's `subdir`: relative to the source root, `/` separator, no `..` segments.
-std::string normalize_subdir(std::string& path) {
-  if (path.find('\\') != std::string::npos) return "must use `/` as the separator";
-  const bool drive = path.size() >= 2 && path[1] == ':';
-  if (path[0] == '/' || drive) return "must be relative to the source root";
-
-  std::string normal;
-  for (std::string_view segment : split(path, '/')) {
-    if (segment.empty() || segment == ".") continue;
-    if (segment == "..") return "must not contain `..`";
-    if (!normal.empty()) normal += '/';
-    normal += segment;
-  }
-  path = normal.empty() ? "." : normal;
-  return {};
-}
-
 // The number of single-character edits (insert, delete, replace) between two keys.
 std::size_t edit_distance(std::string_view a, std::string_view b) {
   std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
@@ -816,22 +799,11 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   settings.cpp = spec.standard("cpp", cpp_standards);
 
   if (auto subdir = spec.string("subdir")) {
-    if (!subdir->empty()) {
-      const std::string original = *subdir;
-      if (original.find("$<") != std::string::npos) {
-        ctx.fail(spec.at("subdir"),
-                 spec.name_of("subdir") +
-                     " contains `$<`, which CMake would read as a generator expression: " +
-                     ticked(one_line(original)));
-      } else {
-        const std::string problem = normalize_subdir(*subdir);
-        if (!problem.empty()) {
-          ctx.fail(spec.at("subdir"),
-                   spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(original)));
-        } else {
-          settings.subdir = std::move(*subdir);
-        }
-      }
+    if (const std::string problem = check_subdir(*subdir); !problem.empty()) {
+      ctx.fail(spec.at("subdir"),
+               spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(*subdir)));
+    } else {
+      settings.subdir = std::move(*subdir);
     }
   }
 

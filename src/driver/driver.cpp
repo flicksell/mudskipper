@@ -27,6 +27,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -51,13 +52,6 @@ bool has_target(const std::vector<Target>& targets, std::string_view name) {
 }
 
 Result<Package> load(const BuildOptions& options) { return load_package(options.project_root); }
-
-// The project lock (store.md, "Locks"), held while the project's folders are worked on.
-Result<FileLock> lock_project(const fs::path& project_root) {
-  return lock_file(project_root / names::project_dir / names::project_lock, [] {
-    status("Waiting", "for another mud process to finish with this project");
-  });
-}
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
 struct State {
@@ -1385,12 +1379,25 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 Result<void> clean(const std::filesystem::path& project_root) {
   // Taken only when .mud/ exists, so that cleaning an unbuilt project creates nothing.
   // The lock file itself is never deleted (store.md, "Locks"), so .mud/ and .mud/lock remain.
+  // Links in .mud are removed, never followed, and never kept: cleaning is how a project gets
+  // rid of those lock_project refuses.
   const fs::path mud_dir = project_root / names::project_dir;
   FileLock lock;
   std::error_code status_error;
   const fs::file_status mud_status = fs::symlink_status(mud_dir, status_error);
   if (fs::is_directory(mud_status)) {
-    auto locked = lock_project(project_root);
+    const fs::path lock_path = mud_dir / names::project_lock;
+    if (fs::is_symlink(fs::symlink_status(lock_path, status_error))) {
+      status("Removing", std::string(names::project_dir) + "/" + std::string(names::project_lock));
+      std::error_code remove_error;
+      fs::remove(lock_path, remove_error);
+      if (remove_error) {
+        return fail("cannot remove " + lock_path.string() + ": " + os_message(remove_error));
+      }
+    }
+    auto locked = lock_file(lock_path, [] {
+      status("Waiting", "for another mud process to finish with this project");
+    });
     if (!locked) {
       return std::unexpected(locked.error());
     }
@@ -1401,8 +1408,11 @@ Result<void> clean(const std::filesystem::path& project_root) {
     for (fs::directory_iterator it(mud_dir, iter_error), end; !iter_error && it != end;
          it.increment(iter_error)) {
       // Without mud.toml, .mud/mud.lock is the project's lockfile, and is kept like mud.lock.
-      if (it->path().filename() != names::project_lock &&
-          it->path().filename() != names::lockfile) {
+      std::error_code type_error;
+      const bool kept = (it->path().filename() == names::project_lock ||
+                         it->path().filename() == names::lockfile) &&
+                        it->symlink_status(type_error).type() == fs::file_type::regular;
+      if (!kept) {
         entries.push_back(it->path());
       }
     }

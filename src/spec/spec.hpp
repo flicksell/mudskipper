@@ -157,10 +157,15 @@ std::string_view host_system();
 Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
                             std::string_view system);
 
+// What is wrong with a `subdir` setting, or an empty string: it must be relative, with `/`
+// separators, no empty, `.` or `..` part, and no `$<`. Empty is "not set". The same rule for
+// every source of settings: the manifest, the index, and check_build_settings.
+std::string check_subdir(std::string_view subdir);
+
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
-// globs and folders that stay inside the source folder, placeholders that exist. Returns what
-// is wrong, or an empty string.
+// globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
+// that check_subdir accepts. Returns what is wrong, or an empty string.
 std::string check_build_settings(const Settings& settings);
 
 // The placeholders of one argument of a `commands` recipe, in order, without braces
