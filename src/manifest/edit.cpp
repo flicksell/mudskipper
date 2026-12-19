@@ -582,4 +582,87 @@ Result<std::string> without_dependency(std::string_view toml_text, std::string_v
   return out;
 }
 
+// The byte offset of toml++'s (line, column), both counted from 1, the column in code points.
+std::size_t byte_offset(std::string_view text, std::size_t line, std::size_t column) {
+  std::size_t pos = 0;
+  for (std::size_t l = 1; l < line && pos < text.size(); ++l) {
+    const std::size_t newline = text.find('\n', pos);
+    pos = newline == std::string_view::npos ? text.size() : newline + 1;
+  }
+  for (std::size_t c = 1; c < column && pos < text.size(); ++c) {
+    ++pos; // the lead byte, then its continuation bytes
+    while (pos < text.size() && (static_cast<unsigned char>(text[pos]) & 0xC0) == 0x80) ++pos;
+  }
+  return pos;
+}
+
+Result<std::string> without_machine_entries(std::string_view toml_text, std::string_view key,
+                                            const std::vector<std::string>& names) {
+  const auto root = parse_toml_or_fail(toml_text);
+  if (!root) return std::unexpected(root.error());
+  const toml::node* node = root->at_path("cmake").as_table()
+                               ? root->at_path("cmake").as_table()->get(key)
+                               : nullptr;
+  if (node == nullptr || !node->is_array()) return std::string(toml_text);
+
+  // The byte ranges of the elements to remove, each with the comma that separates it.
+  std::vector<std::pair<std::size_t, std::size_t>> ranges;
+  for (const toml::node& element : *node->as_array()) {
+    const auto* item = element.as_string();
+    if (item == nullptr ||
+        std::find(names.begin(), names.end(), item->get()) == names.end()) {
+      continue;
+    }
+    const toml::source_region& at = element.source();
+    std::size_t begin = byte_offset(toml_text, at.begin.line, at.begin.column);
+    std::size_t end = byte_offset(toml_text, at.end.line, at.end.column);
+    if (begin >= end || end > toml_text.size() ||
+        (toml_text[begin] != '"' && toml_text[begin] != '\'')) {
+      return fail("cannot remove " + ticked(item->get()) + " from `cmake." + std::string(key) +
+                      "` automatically",
+                  "edit " + std::string(names::manifest) + " by hand", exit_usage);
+    }
+    std::size_t after = end;
+    skip_hspace(toml_text, after);
+    if (after < toml_text.size() && toml_text[after] == ',') {
+      end = after + 1;
+      skip_hspace(toml_text, end);
+    } else {
+      // The last element: the comma before it goes, when it is on the same line.
+      std::size_t before = begin;
+      while (before > 0 && (toml_text[before - 1] == ' ' || toml_text[before - 1] == '\t')) {
+        --before;
+      }
+      if (before > 0 && toml_text[before - 1] == ',') begin = before - 1;
+    }
+    // An element alone on its line takes the line with it.
+    const std::size_t line_start = begin == 0 ? std::string_view::npos
+                                              : toml_text.rfind('\n', begin - 1);
+    const std::size_t first = line_start == std::string_view::npos ? 0 : line_start + 1;
+    std::size_t rest = end;
+    skip_hspace(toml_text, rest);
+    const bool blank_before =
+        toml_text.substr(first, begin - first).find_first_not_of(" \t") == std::string_view::npos;
+    if (blank_before && first > 0 && rest < toml_text.size() &&
+        (toml_text[rest] == '\n' || toml_text[rest] == '\r')) {
+      begin = first;
+      end = toml_text.find('\n', rest) + 1;
+    }
+    ranges.emplace_back(begin, end);
+  }
+  std::sort(ranges.begin(), ranges.end());
+  std::string out;
+  std::size_t cursor = 0;
+  for (const auto& [begin, end] : ranges) {
+    if (begin > cursor) out.append(toml_text.substr(cursor, begin - cursor));
+    cursor = std::max(cursor, end);
+  }
+  if (cursor < toml_text.size()) out.append(toml_text.substr(cursor));
+  if (auto checked = parse_toml_or_fail(out); !checked) {
+    return fail("cannot remove entries from `cmake." + std::string(key) + "` automatically",
+                "edit " + std::string(names::manifest) + " by hand", exit_usage);
+  }
+  return out;
+}
+
 } // namespace mud

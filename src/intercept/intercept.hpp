@@ -78,7 +78,28 @@ struct HookState {
   std::vector<std::filesystem::path> platform_roots;
   std::vector<std::string> platform_libraries;
   std::vector<std::string> platform_headers;
+  // Adoption, the project's configure only (interception.md, "Left to the machine"): CMake
+  // package names whose find_package goes to CMake's own search as without mud, and with it
+  // every lookup nested in it that no store entry answers. A name that ends in '*' stands for
+  // any ending; "*" alone for every name (mud init's observing configure).
+  std::vector<std::string> machine;
+  // The user's environment variables that CMake's search and Find modules read, in place during
+  // such a lookup; a variable missing here is unset then.
+  std::vector<std::string> machine_environment_names;
+  std::map<std::string, std::string> machine_environment;
+  // The machine's pkg-config, which FindPkgConfig runs during such a lookup; or empty.
+  std::filesystem::path machine_pkg_config;
+  // mud init's observing configure: FetchContent declarations that the store does not answer
+  // are logged and the configure goes on to the end instead of stopping there.
+  bool observe = false;
 };
+
+// The names of the environment variables a lookup left to the machine sees as the user has
+// them: those CMake's search reads (PATH, CMAKE_PREFIX_PATH and its kin), pkg-config's, and
+// every variable of `environment` whose name ends in ROOT, DIR or _HOME (BOOST_ROOT, Qt6_DIR,
+// OPENSSL_ROOT_DIR), other than mud's own.
+std::vector<std::string> machine_environment_names(
+    const std::map<std::string, std::string>& environment);
 
 // Platform packages that are never built by mud, for `os`.
 std::vector<std::string> system_allowlist(Os os);
@@ -98,6 +119,7 @@ struct Request {
     not_found,      // refused, or not found by the library's own Find module or config file
     library,        // found by the library's own Find module or config file, for a name that
                     // means no package
+    machine,        // in [cmake] from-machine, or nested in such a lookup: CMake's own search
   };
 
   Kind kind = Kind::find_package;
@@ -118,6 +140,8 @@ struct Request {
   std::string from;     // the file that asked; for FetchContent, the CMakeLists.txt of the
                         // directory that asked (the provider cannot see an included file)
   std::string reason;   // why the hook refused or rejected it, when it says; else empty
+  std::string where;    // `machine` and found: its config folder, or a file or folder it gave
+  int depth = 0;        // how many lookups it is nested in
 };
 
 // Writes the embedded hook to `<home>/hook/mud-hook-<id>.cmake`, where <id> is the first 16
@@ -163,6 +187,30 @@ hook_environment(const std::filesystem::path& home,
 
 // The system .pc folder under `home` that hook_environment keeps on Linux.
 std::filesystem::path system_pc_dir(const std::filesystem::path& home);
+
+// The pkg-config modules `[cmake] pkg-config-from-machine` leaves to the machine
+// (interception.md, "Left to the machine"), made visible to the project's configure.
+struct MachinePkgConfig {
+  // Holds a copy of the machine's .pc file of each module the list names and of each module
+  // those require, transitively, with `${pcfiledir}` made the original's folder. Goes into
+  // PKG_CONFIG_LIBDIR after the store's folders.
+  std::filesystem::path folder;
+  std::vector<std::string> modules;   // the .pc names in it, sorted
+  std::vector<std::string> libraries; // the `-l` names they link
+  std::vector<std::string> headers;   // the first folder below an include folder of their -I
+};
+
+// Fills `folder` (created if missing, emptied of anything else) from the .pc folders pkg-config
+// searches with the user's `environment`: its PKG_CONFIG_PATH, then its PKG_CONFIG_LIBDIR or
+// else the default path of the pkg-config on its PATH. `patterns` are module names; one that
+// ends in '*' stands for every name that begins with what comes before it.
+Result<MachinePkgConfig> machine_pkg_config(const std::filesystem::path& folder,
+                                            const std::vector<std::string>& patterns,
+                                            const std::map<std::string, std::string>& environment);
+
+// The pkg-config program on the user's PATH in `environment`, or empty.
+std::filesystem::path machine_pkg_config_program(
+    const std::map<std::string, std::string>& environment);
 
 // The headers of the packages of the Linux system allowlist: the first component of each of
 // their paths below an include folder ("X11", "libudev.h"). A name that ends in '*' stands for

@@ -1217,3 +1217,68 @@ TEST_CASE("a stub left for one spelling of a name is not read for another") {
   CHECK(run.requests[1].answer == Answer::system);
   CHECK(run.requests[1].found);
 }
+
+// Adoption: a name in from-machine, and every lookup nested in it, searches the machine as CMake
+// does without mud; nothing else does, and the restrictions are back after it.
+TEST_CASE("a from-machine name searches the machine, with its nested lookups, and nothing else") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Listed", "1.0",
+                 "find_package(Inner QUIET)\n"
+                 "set(LISTED_SAW_INNER \"${Inner_FOUND}\")\n"
+                 "find_library(LISTED_LIBRARY NAMES decoylib)\n"
+                 "if(LISTED_LIBRARY)\n  set(LISTED_LIBRARY_FOUND TRUE)\nendif()\n" +
+                     defines("Listed::Listed"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  config_package(decoy, "Unlisted", "1.0", defines("Unlisted::Unlisted"));
+  config_package(decoy, "Wild2", "1.0", defines("Wild2::Wild2"));
+  test::put(decoy / "lib" / "libdecoylib.a", "");
+
+  mud::HookState state;
+  state.machine = {"Listed", "Wild*"};
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+
+  const itest::Run run = configure(temp.path, "machine", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Listed_FOUND=1"));
+  CHECK(printed(run, "nested Inner_FOUND=1"));
+  CHECK(printed(run, "nested library=TRUE"));
+  CHECK(printed(run, "Inner_FOUND=0"));
+  CHECK(printed(run, "Unlisted_FOUND=0"));
+  CHECK(printed(run, "Wild2_FOUND=1"));
+  CHECK(printed(run, "after: library not found"));
+  CHECK(printed(run, "after: ignored=" + decoy.generic_string()));
+  CHECK(printed(run, "after: environment restored"));
+
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].name == "Listed");
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[0].depth == 0);
+  CHECK(itest::contains(run.requests[0].where, "Listed"));
+  CHECK(run.requests[1].name == "Inner");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[1].depth == 1);
+  CHECK(run.requests[2].name == "Inner");
+  CHECK(run.requests[2].answer == Answer::not_found);
+  CHECK(run.requests[3].answer == Answer::not_found);
+  CHECK(run.requests[4].answer == Answer::machine);
+  CHECK(run.requests[4].found);
+}
+
+TEST_CASE("a from-machine name the machine lacks is not found, with mud's reason") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.machine = {"Unlisted"};
+  const itest::Run run = configure(temp.path, "machine", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Unlisted_FOUND=0"));
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[2].answer == Answer::machine);
+  CHECK_FALSE(run.requests[2].found);
+  CHECK(fs::exists(run.build / "CMakeFiles" / "pkgRedirects" / "UnlistedConfig.cmake"));
+}

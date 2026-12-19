@@ -85,7 +85,25 @@ struct Manifest {
   // whether the layout conventions apply. `conventions` is true only with `root`.
   std::optional<std::string> root;
   bool conventions = false;
+  // Adoption (docs/adopting.md): CMake package names and pkg-config modules that are left to
+  // CMake's own search of the machine, as without mud, until they are moved to [dependencies].
+  // An entry may end in '*', which stands for any ending. In manifest order.
+  std::vector<std::string> from_machine;
+  std::vector<std::string> pkg_config_from_machine;
+  // The project's own toolchain file, loaded by mud's: a path inside the project, an absolute
+  // path, or one that starts with `$env{NAME}`. As written; see resolve_toolchain.
+  std::optional<std::string> toolchain;
 };
+
+// Whether `name` is meant by the from-machine entry `pattern`: equal, or, for a pattern that
+// ends in '*', starting with what comes before it. Compared exactly.
+bool machine_pattern_matches(std::string_view pattern, std::string_view name);
+
+// The file `cmake.toolchain` names, for the project in `project_root`: `$env{NAME}` replaced by
+// the variable's value, a relative path made absolute. Errors (exit 2) for an unset variable and
+// a file that does not exist.
+Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& project_root,
+                                                std::string_view toolchain);
 
 // `file_name` is used in error messages only. Errors carry exit_usage.
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name);
@@ -97,5 +115,11 @@ Result<Manifest> load_manifest(const std::filesystem::path& path);
 Result<std::string> with_dependency(std::string_view toml_text, bool dev,
                                     const Dependency& dependency);
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name);
+
+// The manifest text with the entries in `names` removed from the array `cmake.<key>`
+// (`from-machine` or `pkg-config-from-machine`). Every other byte is unchanged. An entry that is
+// not there is ignored; an array written in a form this cannot edit is an error.
+Result<std::string> without_machine_entries(std::string_view toml_text, std::string_view key,
+                                            const std::vector<std::string>& names);
 
 } // namespace mud

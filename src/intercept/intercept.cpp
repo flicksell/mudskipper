@@ -201,6 +201,14 @@ Result<std::string> state_text(const HookState& state) {
     }
   }
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
+  out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
+  out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
+  for (const std::string& name : state.machine_environment_names) {
+    if (const auto it = state.machine_environment.find(name);
+        it != state.machine_environment.end()) {
+      out.set("MUD_MACHINE_ENV_VALUE_" + name, it->second);
+    }
+  }
 
   const std::pair<const char*, const std::vector<std::string>*> lists[] = {
       {"MUD_PACKAGES", &packages},           {"MUD_NAMES_LOWER", &names_lower},
@@ -210,6 +218,8 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
       {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
+      {"MUD_MACHINE", &state.machine},
+      {"MUD_MACHINE_ENV", &state.machine_environment_names},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
@@ -242,6 +252,9 @@ Result<Request::Answer> parse_answer(std::string_view text) {
   }
   if (text == "not-found") {
     return Answer::not_found;
+  }
+  if (text == "machine") {
+    return Answer::machine;
   }
   return fail("unknown answer '" + std::string(text) + "'");
 }
@@ -362,6 +375,13 @@ Result<Request> parse_request(const nlohmann::json& json) {
     }
     request.git = it->get<bool>();
   }
+  // Absent from a log written by an older hook.
+  if (const auto where = json.find("where"); where != json.end() && where->is_string()) {
+    request.where = where->get<std::string>();
+  }
+  if (const auto depth = json.find("depth"); depth != json.end() && depth->is_number_integer()) {
+    request.depth = depth->get<int>();
+  }
   request.url = *url;
   request.from = *from;
   request.answer = *answer;
@@ -439,6 +459,32 @@ std::vector<std::string> system_allowlist(Os os) {
     // framework. The SDK also has zlib, libxml2, sqlite3, curl, expat and xz, but those are in
     // the index and come from the store.
     names.insert(names.end(), {"Curses", "Cups", "GLUT", "OpenCL", "BLAS", "LAPACK"});
+  }
+  return names;
+}
+
+std::vector<std::string> machine_environment_names(
+    const std::map<std::string, std::string>& environment) {
+  std::vector<std::string> names = {"PATH",
+                                    "CMAKE_PREFIX_PATH",
+                                    "CMAKE_INCLUDE_PATH",
+                                    "CMAKE_LIBRARY_PATH",
+                                    "CMAKE_PROGRAM_PATH",
+                                    "CMAKE_FRAMEWORK_PATH",
+                                    "CMAKE_APPBUNDLE_PATH",
+                                    "PKG_CONFIG",
+                                    "PKG_CONFIG_PATH",
+                                    "PKG_CONFIG_LIBDIR",
+                                    "PKG_CONFIG_SYSROOT_DIR"};
+  for (const auto& [name, value] : environment) {
+    const bool identifier =
+        !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&
+        std::ranges::all_of(name, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+    const bool search = name.ends_with("ROOT") || name.ends_with("DIR") || name.ends_with("_HOME");
+    if (identifier && search && !name.starts_with("MUD_") &&
+        std::ranges::find(names, name) == names.end()) {
+      names.push_back(name);
+    }
   }
   return names;
 }
@@ -581,6 +627,129 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
 }
 
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
+
+fs::path machine_pkg_config_program(const std::map<std::string, std::string>& environment) {
+  const auto path = environment.find("PATH");
+  if (path == environment.end()) {
+    return {};
+  }
+#ifdef _WIN32
+  constexpr char separator = ';';
+  const std::vector<std::string> names = {"pkg-config.exe", "pkgconf.exe"};
+#else
+  constexpr char separator = ':';
+  const std::vector<std::string> names = {"pkg-config", "pkgconf"};
+#endif
+  for (const std::string& name : names) {
+    std::size_t start = 0;
+    const std::string& value = path->second;
+    while (start <= value.size()) {
+      const std::size_t end = std::min(value.find(separator, start), value.size());
+      const fs::path candidate = fs::path(value.substr(start, end - start)) / name;
+      std::error_code error;
+      if (end > start && candidate.is_absolute() && fs::is_regular_file(candidate, error)) {
+        return candidate;
+      }
+      start = end + 1;
+    }
+  }
+  return {};
+}
+
+Result<MachinePkgConfig> machine_pkg_config(const fs::path& folder,
+                                            const std::vector<std::string>& patterns,
+                                            const std::map<std::string, std::string>& environment) {
+#ifdef _WIN32
+  constexpr char separator = ';';
+#else
+  constexpr char separator = ':';
+#endif
+  const auto split = [](const std::string& value, char by) {
+    std::vector<fs::path> out;
+    std::size_t start = 0;
+    while (start <= value.size()) {
+      const std::size_t end = std::min(value.find(by, start), value.size());
+      if (end > start) {
+        out.emplace_back(value.substr(start, end - start));
+      }
+      start = end + 1;
+    }
+    return out;
+  };
+  const auto variable = [&](const char* name) {
+    const auto it = environment.find(name);
+    return it == environment.end() ? std::string() : it->second;
+  };
+  std::vector<fs::path> folders = split(variable("PKG_CONFIG_PATH"), separator);
+  if (const std::string libdir = variable("PKG_CONFIG_LIBDIR"); !libdir.empty()) {
+    for (fs::path& dir : split(libdir, separator)) {
+      folders.push_back(std::move(dir));
+    }
+  } else if (const fs::path program = machine_pkg_config_program(environment); !program.empty()) {
+    Command command;
+    command.program = program;
+    command.base_env = environment;
+    command.args = {"--variable", "pc_path", "pkg-config"};
+    if (const auto captured = capture(command); captured && captured->exit_code == 0) {
+      std::string out = captured->out;
+      std::erase(out, '\n');
+      std::erase(out, '\r');
+      for (fs::path& dir : split(out, separator)) {
+        folders.push_back(std::move(dir));
+      }
+    }
+  }
+
+  MachinePkgConfig result;
+  result.folder = folder;
+  std::map<std::string, std::string> copies;
+  for (const auto& [name, file] : pc_closure(pc_files_in(folders), patterns)) {
+    auto text = read_file(file);
+    if (!text) {
+      return std::unexpected(text.error());
+    }
+    // A copy elsewhere would move ${pcfiledir}, which relocatable .pc files (vcpkg's, Conan's)
+    // build their paths from.
+    std::string copy;
+    const std::string original = file.parent_path().generic_string();
+    for (std::size_t pos = 0;;) {
+      const std::size_t at = text->find("${pcfiledir}", pos);
+      copy += text->substr(pos, at == std::string::npos ? std::string::npos : at - pos);
+      if (at == std::string::npos) {
+        break;
+      }
+      copy += original;
+      pos = at + 12;
+    }
+    const PcLinks links = pc_links(copy);
+    result.libraries.insert(result.libraries.end(), links.libraries.begin(),
+                            links.libraries.end());
+    result.headers.insert(result.headers.end(), links.headers.begin(), links.headers.end());
+    result.modules.push_back(name);
+    copies.emplace(name + ".pc", std::move(copy));
+  }
+  std::error_code error;
+  fs::create_directories(folder, error);
+  if (error) {
+    return fail("cannot create " + folder.string() + ": " + os_message(error));
+  }
+  for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    if (!copies.contains(it->path().filename().string())) {
+      std::error_code ignored;
+      fs::remove_all(it->path(), ignored);
+    }
+  }
+  for (const auto& [name, text] : copies) {
+    if (auto written = write_file_if_changed(folder / name, text); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  for (auto* list : {&result.libraries, &result.headers}) {
+    std::ranges::sort(*list);
+    list->erase(std::unique(list->begin(), list->end()), list->end());
+  }
+  return result;
+}
 
 std::vector<std::string> system_header_names() {
   std::vector<std::string> names;

@@ -636,9 +636,19 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                  exit_failure};
   }
 
+  if (failed->answer == Request::Answer::machine) {
+    return Error{self + " requires the CMake package " + ticked(failed->name) +
+                     ", which [cmake] from-machine leaves to this machine, and it is not found here",
+                 mapped ? "install it as before, or move it to mud with: " + tool + " add " + *mapped
+                        : "install it as before: mud uses CMake's own search for it",
+                 exit_failure};
+  }
   if (failed->answer != Request::Answer::not_found) {
     return std::nullopt;
   }
+  // A project adopting mud may leave a package to the machine instead (docs/adopting.md).
+  const std::string or_machine = ", or leave it to this machine with `from-machine = [\"" +
+                                 failed->name + "\"]` under [cmake]";
 
   if (failed->kind == Request::Kind::fetch_content) {
     const std::string from = failed->url.empty() ? "" : " from " + failed->url;
@@ -668,11 +678,12 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                    ? ", which is in the index"
                                    : ", which is in the index as " + ticked(*mapped);
     return Error{self + " requires the CMake package " + ticked(failed->name) + suffix,
-                 "add it with: " + tool + " add " + *mapped, exit_failure};
+                 "add it with: " + tool + " add " + *mapped + or_machine, exit_failure};
   }
   return Error{self + " requires the CMake package " + ticked(failed->name) +
                    ", which is neither a dependency nor in the index",
-               "add it with: " + tool + " add " + dep_name_hint(failed->name) + " --git <url>",
+               "add it with: " + tool + " add " + dep_name_hint(failed->name) + " --git <url>" +
+                   or_machine,
                exit_failure};
 }
 

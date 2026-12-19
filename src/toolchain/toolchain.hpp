@@ -77,7 +77,13 @@ std::string profile_key(const Profile& profile);
 
 // The text of the toolchain file. Pure. Without `cxx_standard` it sets no CMAKE_CXX_STANDARD
 // default: a wrapped project whose manifest names no `cpp` keeps the standard its CMake chooses.
-std::string toolchain_file(const Profile& profile, bool cxx_standard = true);
+// `chained`, when not empty, is the project's own toolchain file ([cmake] toolchain), included
+// after mud's settings and before the search restrictions: what it sets wins, except the
+// compilers, which must stay mud's (the configure stops, writing `error_file` when it is given),
+// and the search restrictions, which are set after it.
+std::string toolchain_file(const Profile& profile, bool cxx_standard = true,
+                           const std::filesystem::path& chained = {},
+                           std::string_view error_file = {});
 
 // The whole environment of a CMake process mud starts (toolchain.md, "Build environment").
 // Used as Command::base_env. On Windows: the environment vcvarsall.bat is run in.
