@@ -34,6 +34,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
 | `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
+| `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
 
@@ -81,6 +82,17 @@ The `submodules` setting of a manifest dependency or an index entry ([manifest.m
 - A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
 - A submodule is never fetched through a symbolic link of the parent's checkout: a path whose folders include a link is an error that names it.
 
+### Path sources
+
+A `path` dependency ([manifest.md](manifest.md)) is a folder on this machine. It is not fetched and not copied: nothing goes into `src/`, and the build reads the folder where it is. Its entry is built into the store like any other, under a key whose source identity is `path+<absolute folder>#<fingerprint>`, so two projects that name the same folder share one entry, and a change to the folder builds a new one beside the old.
+
+- **The fingerprint** is the SHA-256 of one line per file under the folder, sorted: its path relative to the folder, its size and its modification time (a symbolic link: its target, not followed). Folders and files whose name starts with `.` (`.git`, `.mud`, editor files) are skipped, and so is every subfolder holding a `CMakeCache.txt` (a build folder of the library's own). Contents are not read and `.gitignore` is not consulted: a build folder that is neither hidden nor holds a CMake cache, or a file the library's build writes into its own tree, makes it rebuild every time.
+- **When it is computed.** At each build that resolves the graph, and at each `mud build` before the fast path: the project's `.mud/state.json` holds the fingerprint of each path source, and a change is a regeneration ([generated-cmake.md](generated-cmake.md), "Regeneration"). Metadata only, so the cost is one walk of the folder: on a 10,000-file folder, a build with nothing to do took 0.25 s against 0.06 s without it (an Apple laptop, warm file cache). Hashing contents would read every file at every build.
+- **Where it builds.** The build folder is `build/<name>-<key16>/` as for any source; only the sources are the folder itself. The folder receives nothing: a native `mud` project's generated files go to `build/<name>-<key16>.src/`.
+- **What it does not notice.** A file rewritten with the same size and its old modification time, and a file outside the folder that the library reaches through `../`.
+- The leak check ([interception.md](interception.md), "Leak checks") treats the folder as the package's source folder.
+- **A link.** A `path` that is a symbolic link (or passes through one) is the folder it leads to: the absolute folder in the source identity is the resolved one, so a link and the folder's own name share one entry, and the repository check of [lockfile.md](lockfile.md) is made on the resolved folder. `mud` writes nothing into the folder, so following the link cannot write anywhere it should not. Links inside the folder are fingerprinted by their target and not followed: an edit behind a linked subfolder is not noticed.
+
 ## Locks
 
 All locks are exclusive file locks held by the process (`util/filelock.hpp`): the operating system releases them when the process ends, however it ends. Lock files are never deleted.
@@ -125,6 +137,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
 - The settings are the combined ones, whichever layer wrote them: the library's own `mud-package.toml`, the index, `mud.toml` ([index.md](index.md), "The library's own file"). The same settings give the same key wherever they were written.
+- A native `mud` project ([manifest.md](manifest.md), "A mud project as a dependency") has the member `build` too: `{ "backend": "mud", "files": { "<file>": "<SHA-256 of its text>" } }`, one per file `mud` writes for it ([generated-cmake.md](generated-cmake.md), "A package built as a dependency"). Those files depend on what its dependencies export, which the key's `deps` do not fully say. Its `deps` start with the packages of its `[dependencies]`.
 
 Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
 
@@ -135,7 +148,7 @@ Two projects that need the same build share one entry. A different option, compi
 For package `D` with key `K`, the key of its current dependency set. Steps 1 to 3 are one pass of the discovery loop ([interception.md](interception.md)); a package with a valid recorded resolution and an existing entry never gets here.
 
 1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
-2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`.
+2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`. For a `sources` recipe and for a native `mud` project, the folder configured is `build/<name>-<key16>.src/`, which holds the files `mud` writes; a `mud` project's configure also gets `-DMUD_PROJECT_DIR=<its source folder>`.
 3. If the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
 4. Cache check.
 5. Build (`cmake --build`).
@@ -210,7 +223,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `unresolved_requires`: present only when not empty. Each module a `.pc` file of the entry requires that nothing in the build provides, with that file relative to the prefix ([interception.md](interception.md), "Leak checks"): gRPC's holds `{ "file": "lib/pkgconfig/grpc++.pc", "module": "openssl" }`.
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
-- `source` names the source folder: `src/<name>-<source id>/`. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
+- `source` names the source folder: `src/<name>-<source id>/`, or for a `path` source the folder itself. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
 - All paths inside the prefix are relative, with `/`. The entry itself cannot be moved: its own files hold its absolute path.
 
 Exported targets live here and not in the lockfile, because they vary by platform and options while the lockfile must be identical on every machine. The same holds for what a package was built against.

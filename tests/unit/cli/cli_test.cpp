@@ -250,9 +250,11 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"add"}), "needs a dependency name"));
     CHECK(contains(usage_error(project, {"add", "--dev"}), "needs a dependency name"));
     CHECK(contains(usage_error(project, {"add", "x", "--git", "https://a", "--url", "https://b"}),
-                   "`--git` and `--url`"));
+                   "only one of `--git`, `--url` and `--path`"));
     CHECK(contains(usage_error(project, {"add", "x", "--git=https://a", "--url=https://b"}),
-                   "`--git` and `--url`"));
+                   "only one of `--git`, `--url` and `--path`"));
+    CHECK(contains(usage_error(project, {"add", "x", "--path", "../x", "--url", "https://b"}),
+                   "only one of `--git`, `--url` and `--path`"));
     CHECK(contains(
         usage_error(project, {"add", "x", "--git", "https://a", "--tag", "v1", "--branch", "main"}),
         "`--tag`"));

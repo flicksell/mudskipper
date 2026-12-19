@@ -1007,8 +1007,74 @@ Result<Pin> pin_archive(const std::string& url) {
   return pin;
 }
 
+Result<std::string> path_fingerprint(const fs::path& dir) {
+  std::error_code error;
+  if (!fs::is_directory(dir, error)) {
+    return fail(dir.string() + " is not a folder");
+  }
+  // One line per entry: "<relative path>\t<f|l>\t<size or link target>\t<time>".
+  std::vector<std::string> lines;
+  std::vector<fs::path> pending = {fs::path()};
+  while (!pending.empty()) {
+    const fs::path relative = std::move(pending.back());
+    pending.pop_back();
+    const fs::path folder = dir / relative;
+    if (!relative.empty() && fs::is_regular_file(folder / "CMakeCache.txt", error)) {
+      continue; // a CMake build folder
+    }
+    for (fs::directory_iterator it(folder, error), end; it != end; it.increment(error)) {
+      if (error) {
+        break;
+      }
+      const std::string name = it->path().filename().string();
+      if (name.starts_with(".")) {
+        continue;
+      }
+      const fs::path child = relative / it->path().filename();
+      const fs::file_status status = it->symlink_status(error);
+      if (error) {
+        break;
+      }
+      if (fs::is_directory(status)) {
+        pending.push_back(child);
+        continue;
+      }
+      std::string line = child.generic_string() + '\t';
+      if (fs::is_symlink(status)) {
+        line += "l\t" + fs::read_symlink(it->path(), error).generic_string();
+      } else {
+        line += "f\t" + std::to_string(it->file_size(error)) + '\t' +
+                std::to_string(static_cast<long long>(
+                    it->last_write_time(error).time_since_epoch().count()));
+      }
+      if (error) {
+        break;
+      }
+      lines.push_back(std::move(line));
+    }
+    if (error) {
+      return fail("cannot read " + folder.string() + ": " + os_message(error));
+    }
+  }
+  std::sort(lines.begin(), lines.end());
+  std::string all;
+  for (const std::string& line : lines) {
+    all += line;
+    all += '\n';
+  }
+  return sha256_hex(all);
+}
+
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
                              const std::function<void()>& on_wait) {
+  if (pin.kind == Pin::Kind::path) {
+    std::error_code error;
+    if (!fs::is_directory(pin.dir, error)) {
+      return fail("the folder " + pin.url + " (" + pin.dir + ") does not exist",
+                  "a `path` is relative to the folder of the mud.toml that names it");
+    }
+    return Source{fs::path(pin.dir), false};
+  }
   if (pin.url.empty()) {
     return fail("cannot fetch source: URL is empty");
   }

@@ -246,6 +246,48 @@ TEST_CASE("lockfile: put replaces by name and erase reports what it removed") {
   CHECK_FALSE(mud::deps::erase_locked(lockfile, "a"));
 }
 
+TEST_CASE("pin: a path entry is kept for the same path, else replaced, never resolved") {
+  mud::Pin folder;
+  folder.kind = mud::Pin::Kind::path;
+  folder.url = "../mylib";
+  const mud::deps::ManifestDep dep = with_source("mylib", folder);
+  const auto spec = spec_of(&dep, nullptr, "mylib");
+  const mud::LockedPackage same = locked("mylib", "", folder);
+  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  mud::Pin moved = folder;
+  moved.url = "../libs/mylib";
+  const mud::LockedPackage other = locked("mylib", "", moved);
+  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package.source.url == "../mylib");
+  // From a git source to a folder, as an override of a local checkout does.
+  const mud::LockedPackage was_git = locked("mylib", "", git("u", "tag", "v1", commit_a));
+  CHECK(mud::deps::plan_pin(spec, &was_git).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, nullptr).action == PinPlan::Action::set);
+  CHECK(mud::deps::label(plan.package) == "mylib (../mylib)");
+}
+
+TEST_CASE("add: a path is written relative to the project") {
+  mud::AddRequest request = add_request("mylib");
+  request.project_root = "/work/app";
+  request.path = "/work/libs/mylib";
+  auto dep = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  REQUIRE(dep);
+  REQUIRE(dep->source);
+  CHECK(dep->source->kind == mud::Pin::Kind::path);
+  CHECK(dep->source->url == "../libs/mylib");
+
+  request.path = "/work/app/vendor/mylib";
+  CHECK(mud::deps::plan_add(request, {}, index_of({}), std::nullopt)->source->url ==
+        "vendor/mylib");
+
+  request.git = "https://example.com/mylib.git";
+  const auto both = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  REQUIRE_FALSE(both);
+  CHECK(both.error().exit_code == mud::exit_usage);
+  CHECK(both.error().message == "only one of `--git`, `--url` and `--path` may be used");
+}
+
 TEST_CASE("label: version, else tag, else ten characters of the commit, else the name") {
   CHECK(mud::deps::label(locked("fmt", "12.2.1", git("u", "tag", "12.2.1", commit_a))) ==
         "fmt 12.2.1");
@@ -317,7 +359,7 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   mud::AddRequest both = add_request("x");
   both.git = "https://a";
   both.url = "https://b";
-  CHECK(error(both).message == "`--git` and `--url` cannot be used together");
+  CHECK(error(both).message == "only one of `--git`, `--url` and `--path` may be used");
 
   mud::AddRequest tag_alone = add_request("x");
   tag_alone.ref_kind = "tag";

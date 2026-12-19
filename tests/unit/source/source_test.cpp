@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -866,4 +867,42 @@ TEST_CASE("ensure_source fetches listed submodules at their gitlinks, all of the
   for (const std::string& entry : test::names_in(layout.src())) {
     CHECK(entry.find(".tmp-") == std::string::npos);
   }
+}
+
+TEST_CASE("path_fingerprint: names, sizes and times of the files, without hidden and build folders") {
+  test::TempDir tmp;
+  const fs::path dir = tmp.path / "lib";
+  test::put(dir / "src" / "a.cpp", "int a() { return 1; }\n");
+  test::put(dir / "include" / "a.hpp", "int a();\n");
+  const auto first = mud::path_fingerprint(dir);
+  REQUIRE(first);
+  CHECK(first->size() == 64);
+  CHECK(*mud::path_fingerprint(dir) == *first); // nothing changed, nothing read twice differs
+
+  // What mud, git and a CMake build write into the folder is not its content.
+  test::put(dir / ".mud" / "build" / "dev" / "x.o", "object");
+  test::put(dir / ".git" / "HEAD", "ref");
+  test::put(dir / "build" / "CMakeCache.txt", "cache");
+  test::put(dir / "build" / "a.o", "object");
+  CHECK(*mud::path_fingerprint(dir) == *first);
+
+  // An edit that changes the size, a new file, a removed file.
+  test::put(dir / "src" / "a.cpp", "int a() { return 22; }\n");
+  const auto edited = mud::path_fingerprint(dir);
+  CHECK(*edited != *first);
+  test::put(dir / "src" / "b.cpp", "");
+  const auto added = mud::path_fingerprint(dir);
+  CHECK(*added != *edited);
+  fs::remove(dir / "src" / "b.cpp");
+  CHECK(*mud::path_fingerprint(dir) == *edited);
+
+  // The same size written later: the modification time tells it apart.
+  const auto before = fs::last_write_time(dir / "src" / "a.cpp");
+  test::put(dir / "src" / "a.cpp", "int a() { return 33; }\n");
+  fs::last_write_time(dir / "src" / "a.cpp", before + std::chrono::seconds(5));
+  CHECK(*mud::path_fingerprint(dir) != *edited);
+
+  const auto missing = mud::path_fingerprint(tmp.path / "nowhere");
+  REQUIRE_FALSE(missing);
+  CHECK(missing.error().message.find("is not a folder") != std::string::npos);
 }

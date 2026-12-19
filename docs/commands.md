@@ -48,6 +48,7 @@ Command-specific flags must follow the command name:
 | `--dev` | `add` | Add to `[dev-dependencies]` instead of `[dependencies]`. |
 | `--git <url>` | `add` | Git repository source. Optional `--tag <t>`, `--branch <b>`, or `--rev <40-char commit>` (at most one). |
 | `--url <url>` | `add` | Archive source. Optional `--sha256 <64-char hash>` (downloaded and hashed if omitted). |
+| `--path <folder>` | `add` | A folder on this machine, relative to the current folder. |
 
 - Long flags accept both `--flag value` and `--flag=value`. `-j` accepts `-j 4` and `-j4`.
 - `-q` and `-v` together is a usage error (exit `2`).
@@ -107,13 +108,15 @@ Empties `.mud/` (keeping `.mud/`, `.mud/lock`, and `.mud/mud.lock`) and deletes 
 mud add <name> [--dev]
 mud add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]
 mud add <name> --url <url> [--sha256 <hash>] [--dev]
+mud add <name> --path <folder> [--dev]
 ```
 
 Appends one entry to `[dependencies]` (or `[dev-dependencies]` with `--dev`) in `mud.toml`, leaving all other bytes and comments untouched, and pins it in `mud.lock`. Fetches and builds nothing.
 
-- Without `--git` or `--url`, looks up `<name>` in the built-in index (no network).
+- Without `--git`, `--url` or `--path`, looks up `<name>` in the built-in index (no network).
 - With `--git`, resolves `--tag`, `--branch`, or default branch via `git ls-remote`, or records `--rev`.
 - With `--url`, uses `--sha256` if provided, or downloads the archive once to hash it.
+- With `--path`, writes `{ path = "..." }` relative to the project, and warns when the folder is outside the project's git repository.
 - In a folder with `CMakeLists.txt` and no `mud.toml`, creates a wrapped `mud.toml` first (and moves `.mud/mud.lock` to `mud.lock` if present).
 
 ### `mud remove <name>...`
