@@ -39,6 +39,7 @@ source = "url+https://example.com/zlib-1.3.2.tar.gz#sha256=<64 hexadecimal chara
 | `version` | **Present exactly when the package was resolved from the index**: the index's version of it. A package whose source the manifest gives has no `version` |
 | `source` | A source string, below |
 | `declared` | `true` for an entry pinned for a `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations"); absent otherwise. Its source string keeps the declared ref as written; it has no `version` |
+| `url-hash` | Only on a `declared` entry with a `url+` source whose declaration gives a `URL_HASH` of another algorithm than SHA-256: that hash, `<algorithm>=<hash>` in lower case (`md5=…`, `sha3_256=…`). The archive was checked against it when it was pinned; the source string still pins its SHA-256 |
 
 A project without dependencies has no lockfile: `mud` does not create an empty one, and deletes the file when its last entry goes.
 
@@ -86,7 +87,7 @@ What "the index entry's source" allows, by the version the lockfile entry has:
 - A package the graph needs that `[overrides]` names follows the table above, as the manifest entry of that name: a changed override changes the pin at the next build, and removing it pins the package from the index again. An override the graph does not need is not pinned.
 - A `declared` entry is used before the project's configure makes its declaration only when a `FetchContent_Declare` in one of the project's CMake files writes its URL, and its `GIT_TAG` or `URL_HASH` unless those are variables. Otherwise it waits until a configure makes the declaration, and is used only if it pins what that declaration asks for (below). So a declared entry is never fetched for a source that the project's CMake does not name.
 - **A build never removes an entry** it did not need: another platform's build may need it. So the lockfile only grows between updates, and a build on a second platform may add entries to a lockfile written on the first. The exception is a `declared` entry, which a build deletes when the project's configure no longer makes its declaration and no `FetchContent_Declare` in the project's files names its source, and replaces when the declaration names another source.
-- A `declared` entry stands while its declaration asks for the same URL and `GIT_TAG` (or archive hash); a `GIT_TAG` that is a commit must be the pinned commit. It is never compared with `mud.toml`; when `mud.toml` names the package, the manifest's entry replaces it.
+- A `declared` entry stands while its declaration asks for the same URL and `GIT_TAG` (or archive hash: a SHA-256 must be the pinned one, another algorithm's must be its `url-hash`); a `GIT_TAG` that is a commit must be the pinned commit. It is never compared with `mud.toml`; when `mud.toml` names the package, the manifest's entry replaces it.
 - The file is rewritten only when its bytes change.
 - A manifest that asks for a higher version than the index has is an error (exit 2) that names both versions.
 

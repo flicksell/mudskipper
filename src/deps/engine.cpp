@@ -346,6 +346,7 @@ private:
   }
   Result<void> use_private_source(Build& build) const;
   Result<void> write_toolchain(Build& build, const std::string& text) const;
+  Result<std::pair<Pin, std::string>> pin_declared_archive(const Declaration& declaration) const;
   bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
@@ -883,6 +884,60 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
 // toolchain.md, "Toolchain file": the file is named by the hash of its text, so that one name
 // never holds two texts. Two compilers with one profile key (the same compiler at two paths)
 // get two files; two processes that write one file write the same bytes, each atomically.
+// lockfile.md, "Declared entries": an archive declared without a SHA-256 is pinned by the
+// SHA-256 of what is downloaded now, after it is checked against the hash the declaration gives
+// in another algorithm. CMake computes that hash, as FetchContent itself would. Returns the pin
+// and the hash to record, empty when none was declared.
+Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
+    const Declaration& declaration) const {
+  if (declaration.hash.empty()) {
+    auto archive = pin_archive(declaration.url);
+    if (!archive) {
+      return std::unexpected(archive.error());
+    }
+    return std::pair{std::move(*archive), std::string()};
+  }
+  const auto hash = deps::parse_url_hash(declaration.hash);
+  if (!hash) {
+    return fail("URL_HASH `" + declaration.hash + "` is not a hash CMake can check",
+                "give `<algorithm>=<hash>` with one of MD5, SHA1, SHA224, SHA256, SHA384, SHA512, "
+                "SHA3_224, SHA3_256, SHA3_384 or SHA3_512, and the hash in hexadecimal");
+  }
+  const auto check = [&](const fs::path& file) -> Result<void> {
+    const fs::path script = file.parent_path() / "url-hash.cmake";
+    if (auto written = write_file(script, "file(${ALGORITHM} \"${FILE}\" hash)\n"
+                                          "message(\"${hash}\")\n");
+        !written) {
+      return std::unexpected(written.error());
+    }
+    Command command;
+    command.program = tools_.cmake;
+    command.args = {"-DALGORITHM=" + hash->algorithm, "-DFILE=" + file.generic_string(), "-P",
+                    script.string()};
+    auto computed = capture(command);
+    if (!computed) {
+      return std::unexpected(computed.error());
+    }
+    std::string actual = computed->err;
+    while (!actual.empty() && (actual.back() == '\n' || actual.back() == '\r')) {
+      actual.pop_back();
+    }
+    if (computed->exit_code != 0 || deps::UrlHash{hash->algorithm, actual}.recorded() !=
+                                        hash->recorded()) {
+      return fail("the archive at " + declaration.url + " does not have the " + hash->algorithm +
+                      " its URL_HASH gives: expected " + hash->hex + ", found " +
+                      (computed->exit_code == 0 ? actual : computed->err),
+                  "check the URL and URL_HASH the declaration gives");
+    }
+    return {};
+  };
+  auto archive = pin_archive(declaration.url, check);
+  if (!archive) {
+    return std::unexpected(archive.error());
+  }
+  return std::pair{std::move(*archive), hash->recorded()};
+}
+
 Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
   build.toolchain = layout_.toolchain_file(sha256_hex(text));
   std::error_code error;
@@ -1324,6 +1379,9 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
   package.declared = is_declared(build.name);
+  if (package.declared) {
+    package.url_hash = declared_.at(build.name).url_hash;
+  }
   const ManifestDep* own = entry(build.name);
   // A declared package is linked by the project's own CMake, by the names it chooses.
   auto targets = deps::link_targets(build.name, package.settings, meta,
@@ -1410,12 +1468,12 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       pinned.source.url = declaration.url;
       pinned.source.sha256 = sha256;
     } else {
-      // No hash, or one of another algorithm: the archive is pinned by what it is now.
-      auto archive = pin_archive(declaration.url);
+      auto archive = pin_declared_archive(declaration);
       if (!archive) {
         return cannot_pin(archive.error());
       }
-      pinned.source = std::move(*archive);
+      pinned.source = std::move(archive->first);
+      pinned.url_hash = std::move(archive->second);
     }
     declared_[name] = std::move(pinned);
     announced_[name] = declaration.where;

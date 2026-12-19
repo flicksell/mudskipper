@@ -40,8 +40,11 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
 Result<std::string> resolve_submodule_url(std::string_view parent, std::string_view url);
 
 // Downloads the archive once and returns a pin with its SHA-256. For `mud add --url` without
-// `--sha256`. Leaves nothing in the store.
-Result<Pin> pin_archive(const std::string& url);
+// `--sha256`, and for a FetchContent declaration without a SHA-256. `check`, when given, is
+// called with the downloaded file before it is hashed, and its failure is the result. Leaves
+// nothing in the store.
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check = {});
 
 struct Source {
   std::filesystem::path dir; // layout.source_dir(name, pin)

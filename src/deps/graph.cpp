@@ -255,9 +255,12 @@ KnownPackage known_package(const ResolvedPackage& package,
   known.find_variables = package.settings.find_variables;
   if (package.declared) {
     const Pin& pin = package.pin;
+    std::string hash;
+    if (pin.kind == Pin::Kind::url) {
+      hash = package.url_hash.empty() ? "sha256=" + pin.sha256 : package.url_hash;
+    }
     known.declared = KnownPackage::Declared{
-        pin.url, pin.kind == Pin::Kind::git ? pin.ref : std::string(),
-        pin.kind == Pin::Kind::url ? pin.sha256 : std::string()};
+        pin.url, pin.kind == Pin::Kind::git ? pin.ref : std::string(), std::move(hash)};
   }
   return known;
 }

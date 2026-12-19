@@ -497,13 +497,37 @@ bool denied_write(std::string_view output) {
 
 // ---------------------------------------------------------------------------- declarations
 
-std::string declared_sha256(std::string_view hash) {
+std::string UrlHash::recorded() const {
+  return lower(algorithm) + "=" + hex;
+}
+
+std::optional<UrlHash> parse_url_hash(std::string_view hash) {
+  struct Algorithm {
+    std::string_view name;
+    std::size_t length;
+  };
+  static constexpr Algorithm algorithms[] = {
+      {"MD5", 32},      {"SHA1", 40},     {"SHA224", 56},   {"SHA256", 64},   {"SHA384", 96},
+      {"SHA512", 128},  {"SHA3_224", 56}, {"SHA3_256", 64}, {"SHA3_384", 96}, {"SHA3_512", 128}};
   const std::size_t equals = hash.find('=');
-  if (equals == std::string_view::npos || lower(hash.substr(0, equals)) != "sha256") {
-    return {};
+  if (equals == std::string_view::npos) {
+    return std::nullopt;
   }
+  std::string name(hash.substr(0, equals));
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
   const std::string_view value = hash.substr(equals + 1);
-  return is_hex(value, 64) ? lower(value) : std::string();
+  for (const Algorithm& algorithm : algorithms) {
+    if (algorithm.name == name && is_hex(value, algorithm.length)) {
+      return UrlHash{name, lower(value)};
+    }
+  }
+  return std::nullopt;
+}
+
+std::string declared_sha256(std::string_view hash) {
+  const auto parsed = parse_url_hash(hash);
+  return parsed && parsed->algorithm == "SHA256" ? parsed->hex : std::string();
 }
 
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked) {
@@ -514,9 +538,16 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
     return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref &&
            commit_fits_ref(locked.source);
   }
-  const std::string sha256 = declared_sha256(declaration.hash);
-  return locked.source.kind == Pin::Kind::url &&
-         (sha256.empty() || sha256 == locked.source.sha256);
+  if (locked.source.kind != Pin::Kind::url) {
+    return false;
+  }
+  if (declaration.hash.empty()) {
+    return true;
+  }
+  // Another algorithm's hash is the one recorded when the archive was checked against it.
+  const auto hash = parse_url_hash(declaration.hash);
+  return hash && (hash->algorithm == "SHA256" ? hash->hex == locked.source.sha256
+                                              : hash->recorded() == locked.url_hash);
 }
 
 bool declaration_written(const Declaration& written, const LockedPackage& locked) {

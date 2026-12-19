@@ -145,6 +145,18 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
 // project's configure makes that declaration only when one of its files writes it so.
 bool declaration_written(const Declaration& written, const LockedPackage& locked);
 
+// A FetchContent URL_HASH, `<algorithm>=<hash>`: the algorithm as CMake names it (MD5, SHA1,
+// SHA224, SHA256, SHA384, SHA512, SHA3_224, SHA3_256, SHA3_384, SHA3_512) and the hash in lower
+// case. Empty when the algorithm is none of those or the hash is not hexadecimal of its length.
+struct UrlHash {
+  std::string algorithm;
+  std::string hex;
+
+  // `<algorithm>=<hash>` in lower case, as the lockfile's `url-hash` records it.
+  std::string recorded() const;
+};
+std::optional<UrlHash> parse_url_hash(std::string_view hash);
+
 // The SHA-256 a URL_HASH declares, in lower case; empty when it declares none or another
 // algorithm.
 std::string declared_sha256(std::string_view hash);

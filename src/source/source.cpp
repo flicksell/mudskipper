@@ -972,7 +972,8 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
-Result<Pin> pin_archive(const std::string& url) {
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check) {
   if (url.empty()) {
     return fail("cannot download archive: URL is empty");
   }
@@ -985,6 +986,11 @@ Result<Pin> pin_archive(const std::string& url) {
   const fs::path archive_path = *temp_dir / archive_filename(url);
   if (auto downloaded = download(url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
+  }
+  if (check) {
+    if (auto checked = check(archive_path); !checked) {
+      return std::unexpected(checked.error());
+    }
   }
   auto hash = sha256_file(archive_path);
   if (!hash) {

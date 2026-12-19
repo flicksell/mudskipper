@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 
 #include <cctype>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
@@ -598,8 +599,16 @@ TEST_CASE("declarations: a recorded pin stands while the declaration asks for th
   CHECK(mud::deps::declaration_pinned(plain, tarball));
   plain.hash = "SHA256=" + hash_b;
   CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
-  plain.hash = "MD5=0123";
+  // A hash of another algorithm must be the one the archive was checked with when pinned.
+  const std::string md5_a = "0123456789abcdef0123456789abcdef";
+  plain.hash = "MD5=" + md5_a;
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  tarball.url_hash = "md5=" + md5_a;
   CHECK(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "md5=" + std::string(32, 'f');
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "MD5=0123";
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
 
   // A GIT_TAG that is a commit pins that commit.
   mud::LockedPackage by_commit =
@@ -619,6 +628,31 @@ TEST_CASE("declarations: a recorded pin stands while the declaration asks for th
   CHECK(mud::deps::declared_sha256("SHA512=" + hash_a).empty());
   CHECK(mud::deps::declared_sha256("SHA256=abc").empty());
   CHECK(mud::deps::declared_sha256("").empty());
+}
+
+TEST_CASE("parse_url_hash accepts the algorithms CMake checks, at their lengths") {
+  const auto md5 = mud::deps::parse_url_hash("md5=0123456789ABCDEF0123456789ABCDEF");
+  REQUIRE(md5);
+  CHECK(md5->algorithm == "MD5");
+  CHECK(md5->hex == "0123456789abcdef0123456789abcdef");
+  CHECK(md5->recorded() == "md5=0123456789abcdef0123456789abcdef");
+  for (const auto& [algorithm, length] :
+       std::vector<std::pair<std::string, std::size_t>>{{"SHA1", 40},
+                                                        {"SHA224", 56},
+                                                        {"SHA256", 64},
+                                                        {"SHA384", 96},
+                                                        {"SHA512", 128},
+                                                        {"SHA3_224", 56},
+                                                        {"SHA3_256", 64},
+                                                        {"SHA3_384", 96},
+                                                        {"SHA3_512", 128}}) {
+    CAPTURE(algorithm);
+    CHECK(mud::deps::parse_url_hash(algorithm + "=" + std::string(length, 'a')));
+    CHECK_FALSE(mud::deps::parse_url_hash(algorithm + "=" + std::string(length + 1, 'a')));
+  }
+  CHECK_FALSE(mud::deps::parse_url_hash("SHA2=" + std::string(64, 'a')));
+  CHECK_FALSE(mud::deps::parse_url_hash("MD5=" + std::string(31, 'a') + "g"));
+  CHECK_FALSE(mud::deps::parse_url_hash(std::string(32, 'a')));
 }
 
 TEST_CASE("combine: `submodules` needs a git source, the manifest's or the index's") {
