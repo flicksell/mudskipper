@@ -33,22 +33,43 @@ DEFAULT_CONSUMERS = SCRIPT_DIR / "consumers.toml"
 DEFAULT_CONSUMERS_DIR = SCRIPT_DIR / "consumers"
 DEFAULT_REGISTRY = REPO_ROOT / "registry"
 
+# What --bare keeps of an index entry: its identity and its source. Every setting, `find`
+# and `repositories` included, is dropped, so a dependency is found only under its own name
+# or its own URL.
 BARE_ALLOWED_KEYS = frozenset(
-    {
-        "name",
-        "version",
-        "source",
-        "git",
-        "tag",
-        "branch",
-        "rev",
-        "commit",
-        "url",
-        "sha256",
-        "find",
-        "repositories",
-    }
+    {"name", "version", "git", "tag", "branch", "rev", "url", "sha256"}
 )
+
+# The settings of an index entry, grouped into the kinds the bare measurement reports.
+SETTING_KINDS = {
+    "find": "find",
+    "module-only": "find",
+    "components": "components",
+    "options": "options",
+    "targets": "targets",
+    "subdir": "subdir",
+    "aliases": "aliases",
+    "find-variables": "find-variables",
+    "vendor": "vendor",
+    "submodules": "submodules",
+    "build": "build",
+    "sources": "build",
+    "commands": "build",
+}
+
+# Seconds a library took on a 4-core runner (corpus-linux-macos.md), or a guess for one never
+# timed there: shards are balanced on these, the rest count as DEFAULT_SECONDS.
+KNOWN_SECONDS = {
+    "grpc": 2200, "qt": 1400, "arrow": 900, "folly": 900, "opencv": 750, "protobuf": 670,
+    "boost": 240, "abseil": 240, "harfbuzz": 150, "curl": 120, "openssl": 100,
+}
+DEFAULT_SECONDS = 60
+
+# Left out of --bare: each takes from several minutes to an hour, and with its dependencies'.
+BARE_SLOW = frozenset({"grpc", "qt", "arrow", "folly", "opencv", "protobuf", "boost"})
+
+IS_WINDOWS = sys.platform == "win32"
+EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
 
 HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -269,16 +290,37 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
     return consumers
 
 
-def load_registry_index(registry_dir: Path | None) -> dict[str, Path]:
-    packages: dict[str, Path] = {}
+def load_registry_index(registry_dir: Path | None) -> dict[str, dict[str, Any]]:
+    """The index entries of a registry folder, by name."""
+    packages: dict[str, dict[str, Any]] = {}
     if registry_dir is None or not registry_dir.is_dir():
         return packages
     for toml_path in sorted(registry_dir.rglob("*.toml")):
         data = load_toml_file(toml_path)
         name = data.get("name")
         if isinstance(name, str) and name:
-            packages[name] = toml_path
+            packages[name] = data
     return packages
+
+
+def entry_source(entry: dict[str, Any]) -> dict[str, Any]:
+    """An index entry's source as a manifest entry gives it: git and rev, or url and sha256."""
+    if "url" in entry:
+        return {"url": entry["url"], "sha256": entry["sha256"]}
+    return {"git": entry["git"], "rev": entry["rev"]}
+
+
+def entry_settings(entry: dict[str, Any]) -> dict[str, Any]:
+    """Everything an index entry says beyond its identity, source and other URLs."""
+    return {k: v for k, v in entry.items() if k in SETTING_KINDS}
+
+
+def setting_kinds(settings: dict[str, Any]) -> list[str]:
+    return sorted({SETTING_KINDS[k] for k in settings})
+
+
+def entry_build(entry: dict[str, Any] | None) -> str:
+    return str(entry.get("build", "cmake")) if entry else "cmake"
 
 
 def prepare_bare_registry(source_registry: Path | None, dest_dir: Path) -> int:
@@ -298,6 +340,23 @@ def prepare_bare_registry(source_registry: Path | None, dest_dir: Path) -> int:
         else:
             shutil.copy2(toml_path, out_path)
     return count
+
+
+def prepare_deps_registry(source_registry: Path | None, dest_dir: Path, name: str) -> Path:
+    """The whole index, but `name`'s entry keeps only its identity and source."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if source_registry is None:
+        return dest_dir
+    for toml_path in sorted(source_registry.rglob("*.toml")):
+        out_path = dest_dir / toml_path.relative_to(source_registry)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        data = load_toml_file(toml_path)
+        if data.get("name") == name:
+            stripped = {k: v for k, v in data.items() if k in BARE_ALLOWED_KEYS}
+            out_path.write_text(dump_toml(stripped), encoding="utf-8")
+        else:
+            shutil.copy2(toml_path, out_path)
+    return dest_dir
 
 
 def render_consumer_from_entry(entry: dict[str, Any]) -> str:
@@ -389,11 +448,18 @@ def build_add_command(
     lib: dict[str, Any],
     *,
     bare: bool,
-    index_packages: dict[str, Path],
+    index_packages: dict[str, dict[str, Any]],
 ) -> tuple[list[str], str]:
     name = str(lib["name"])
-    if not bare and name in index_packages:
-        return ([mud_bin, "add", name], "index")
+    entry = index_packages.get(name)
+    if entry is not None:
+        if not bare:
+            return ([mud_bin, "add", name], "index")
+        # Bare: the entry's own source, and nothing else.
+        source = entry_source(entry)
+        if "url" in source:
+            return ([mud_bin, "add", name, "--url", source["url"], "--sha256", source["sha256"]], "bare")
+        return ([mud_bin, "add", name, "--git", source["git"], "--rev", source["rev"]], "bare")
 
     repo = str(lib.get("repository", ""))
     commit = str(lib.get("commit", ""))
@@ -404,6 +470,22 @@ def build_add_command(
     elif tag and tag != "unverified":
         cmd.extend(["--tag", tag])
     return (cmd, "bare" if bare else "git")
+
+
+def set_dependency(project_dir: Path, name: str, value: dict[str, Any]) -> None:
+    """Replaces the project's `[dependencies]` entry for `name` with `value`."""
+    manifest = project_dir / "mud.toml"
+    text = manifest.read_text(encoding="utf-8")
+    head, sep, deps = text.partition("[dependencies]")
+    if not sep:
+        raise RunnerError(f"{manifest} has no [dependencies] table")
+    key = format_toml_key(name)
+    line_re = re.compile(rf"^{re.escape(key)}\s*=.*$", re.MULTILINE)
+    replacement = f"{key} = {format_toml_value(value)}"
+    deps, count = line_re.subn(lambda _m: replacement, deps, count=1)
+    if count != 1:
+        raise RunnerError(f"{manifest} has no dependency line for {name}")
+    manifest.write_text(head + sep + deps, encoding="utf-8")
 
 
 def run_step(
@@ -738,14 +820,72 @@ def find_built_executable(project_dir: Path, lib_name: str, run_stderr: str) -> 
     pkg_name = safe_package_name(lib_name)
     for profile in ("dev", "release"):
         bin_dir = project_dir / ".mud" / "build" / profile / "bin"
-        direct = bin_dir / pkg_name
+        direct = bin_dir / (pkg_name + EXE_SUFFIX)
         if direct.is_file():
             return direct
         if bin_dir.is_dir():
             for child in sorted(bin_dir.iterdir()):
-                if child.is_file() and os.access(child, os.X_OK):
+                if not child.is_file():
+                    continue
+                if child.suffix.lower() == ".exe" if IS_WINDOWS else os.access(child, os.X_OK):
                     return child
     return None
+
+
+# DLLs of Windows and of the compiler's runtime: what any program built with MSVC loads.
+WINDOWS_RUNTIME_DLL_RE = re.compile(
+    r"^(api-ms-win-|ext-ms-|vcruntime|msvcp|ucrtbase|concrt|vcomp)", re.IGNORECASE
+)
+
+
+def pe_imported_dlls(binary_path: Path) -> list[str]:
+    """The DLL names in a PE file's import table (the loader's own list, as `dumpbin
+    /dependents` prints it), read directly so that no MSVC environment is needed."""
+    import struct
+
+    data = binary_path.read_bytes()
+    if data[:2] != b"MZ":
+        return []
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe : pe + 4] != b"PE\0\0":
+        return []
+    sections_count = struct.unpack_from("<H", data, pe + 6)[0]
+    optional_size = struct.unpack_from("<H", data, pe + 20)[0]
+    optional = pe + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    directories = optional + (112 if magic == 0x20B else 96)
+    import_rva = struct.unpack_from("<I", data, directories + 8)[0]
+    sections = []
+    table = optional + optional_size
+    for i in range(sections_count):
+        vsize, vaddr, _rsize, raw = struct.unpack_from("<IIII", data, table + 40 * i + 8)
+        sections.append((vaddr, max(vsize, _rsize), raw))
+
+    def offset(rva: int) -> int | None:
+        for vaddr, size, raw in sections:
+            if vaddr <= rva < vaddr + size:
+                return rva - vaddr + raw
+        return None
+
+    names: list[str] = []
+    pos = offset(import_rva) if import_rva else None
+    while pos is not None and pos + 20 <= len(data):
+        name_rva = struct.unpack_from("<I", data, pos + 12)[0]
+        if name_rva == 0:
+            break
+        name_pos = offset(name_rva)
+        if name_pos is not None:
+            end = data.index(b"\0", name_pos)
+            names.append(data[name_pos:end].decode("ascii", "replace"))
+        pos += 20
+    return names
+
+
+def is_windows_platform_dll(name: str) -> bool:
+    if WINDOWS_RUNTIME_DLL_RE.match(name):
+        return True
+    system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    return (system32 / name).is_file()
 
 
 def is_darwin_platform_lib(lib_path: str) -> bool:
@@ -760,7 +900,13 @@ def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
         return []
 
     non_platform: list[str] = []
-    if sys.platform == "darwin":
+    if IS_WINDOWS:
+        try:
+            dlls = pe_imported_dlls(binary_path)
+        except (OSError, ValueError, IndexError):
+            return []
+        non_platform = [dll for dll in dlls if not is_windows_platform_dll(dll)]
+    elif sys.platform == "darwin":
         otool = shutil.which("otool")
         if not otool:
             return []
@@ -838,9 +984,15 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
                 "no_cmake": "skipped (no CMake)",
                 "no_index_entry": "skipped (no index entry)",
                 "no_consumer": "skipped (no consumer)",
+                "not_on_windows": "not on Windows: commands recipe",
+                "slow": "skipped (slow)",
             }.get(reason, f"skipped ({reason})")
         else:
             result_label = result
+        settings = rec.get("settings")
+        if result == "fail" and isinstance(settings, dict):
+            needed = ", ".join(settings.get("needed", []))
+            result_label = f"fail; {settings.get('outcome')}" + (f": {needed}" if needed else "")
         stage = rec["failed_stage"] or "-"
         seconds = f"{rec['seconds']:.1f}s"
         pulled = ", ".join(rec["pulled_packages"]) if rec["pulled_packages"] else "-"
@@ -882,11 +1034,21 @@ def parse_shard(raw: str | None) -> tuple[int, int] | None:
 def shard_libraries(
     libs: list[dict[str, Any]],
     shard: tuple[int, int] | None,
+    seconds: Any = None,
 ) -> list[dict[str, Any]]:
+    """Shard I of N: the libraries are dealt, slowest first, to whichever shard has the least
+    work so far (`seconds(lib)`, KNOWN_SECONDS by default), and keep their order within it."""
     if shard is None:
         return libs
     index, total = shard
-    return [lib for idx, lib in enumerate(libs) if idx % total == (index - 1)]
+    cost = seconds or (lambda lib: KNOWN_SECONDS.get(str(lib["name"]), DEFAULT_SECONDS))
+    loads = [0.0] * total
+    owner: dict[str, int] = {}
+    for lib in sorted(libs, key=lambda lib: (-cost(lib), int(lib.get("rank", 0)), str(lib["name"]))):
+        chosen = min(range(total), key=lambda i: (loads[i], i))
+        loads[chosen] += cost(lib)
+        owner[str(lib["name"])] = chosen
+    return [lib for lib in libs if owner[str(lib["name"])] == index - 1]
 
 
 def discover_result_files(paths: list[Path]) -> list[Path]:
@@ -1079,14 +1241,50 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Keep the temporary workspace after the run finishes.",
     )
+    parser.add_argument(
+        "--with-consumer",
+        action="store_true",
+        help="Run every library that has both an index entry and a consumer (instead of --top).",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="Print the libraries the selection (and --shard) would run, one per line, and stop.",
+    )
     return parser.parse_args(argv)
+
+
+def with_index_entries(
+    all_libs: list[dict[str, Any]], index_packages: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The corpus, followed by the index entries it does not list (ranked from 101 in name
+    order), each described by its entry's source."""
+    known = {str(lib["name"]) for lib in all_libs}
+    last = max((int(lib.get("rank", 0)) for lib in all_libs), default=0)
+    extra: list[dict[str, Any]] = []
+    for offset, name in enumerate(sorted(n for n in index_packages if n not in known), start=1):
+        entry = index_packages[name]
+        extra.append(
+            {
+                "name": name,
+                "rank": last + offset,
+                "repository": entry.get("git", entry.get("url", "")),
+                "commit": entry.get("rev", ""),
+                "cmake": "yes" if entry_build(entry) == "cmake" else "no",
+            }
+        )
+    return all_libs + extra
 
 
 def select_libraries(
     all_libs: list[dict[str, Any]],
     top: int,
     only_raw: list[str],
+    *,
+    with_consumer: Any = None,
 ) -> list[dict[str, Any]]:
+    """`--only`'s names; else, with `with_consumer` (a predicate on the name), every library
+    with an index entry and a consumer; else ranks 1 to `top`."""
     if only_raw:
         requested: list[str] = []
         for item in only_raw:
@@ -1102,6 +1300,9 @@ def select_libraries(
             raise RunnerError(f"unknown library name(s) in --only: {', '.join(unknown)}")
         wanted = set(requested)
         return [lib for lib in all_libs if str(lib["name"]) in wanted]
+
+    if with_consumer is not None:
+        return [lib for lib in all_libs if with_consumer(str(lib["name"]))]
 
     if top < 1:
         raise RunnerError("--top must be at least 1")
@@ -1142,6 +1343,178 @@ def resolve_registry_dir(registry_arg: Path | None) -> Path | None:
     return None
 
 
+def skip_reason(
+    lib: dict[str, Any],
+    *,
+    bare: bool,
+    index_packages: dict[str, dict[str, Any]],
+    consumers_data: dict[str, dict[str, Any]],
+    consumers_dir: Path,
+) -> str | None:
+    """Why a library is not attempted on this machine, or None."""
+    name = str(lib["name"])
+    entry = index_packages.get(name)
+    # A library with no CMake build needs an index entry that says how to build it
+    # (`sources` or `commands`); --bare strips that, so it cannot run there.
+    if str(lib.get("cmake", "no")) == "no" and (bare or entry is None):
+        return "no_cmake" if bare else "no_index_entry"
+    if bare and entry_build(entry) != "cmake":
+        return "no_cmake"
+    if bare and name in BARE_SLOW:
+        return "slow"
+    if IS_WINDOWS and not bare and entry_build(entry) == "commands":
+        return "not_on_windows"
+    if resolve_consumer_source(name, consumers_data, consumers_dir) is None:
+        return "no_consumer"
+    return None
+
+
+def run_stages(
+    stages: list[tuple[str, list[str]]],
+    proj_dir: Path,
+    env: dict[str, str],
+    timeout: int,
+    label: str,
+) -> dict[str, Any]:
+    """Runs the stages in order until one fails, retrying transient network errors on `add`
+    and `build`."""
+    result: dict[str, Any] = {
+        "seconds": {},
+        "stderr": [],
+        "run_stderr": "",
+        "failed_stage": None,
+        "exit_code": 0,
+        "out": "",
+        "err": "",
+    }
+    for stage_name, cmd in stages:
+        stage_elapsed = 0.0
+        attempt = 0
+        while True:
+            rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, env, timeout)
+            stage_elapsed += elapsed
+            if (
+                rc != 0
+                and not timed_out
+                and stage_name in ("add", "build")
+                and attempt < len(NETWORK_RETRY_DELAYS)
+                and is_transient_network_error(err, out)
+            ):
+                delay = NETWORK_RETRY_DELAYS[attempt]
+                attempt += 1
+                sys.stderr.write(
+                    f"{label} ({stage_name}): transient network error, "
+                    f"retrying in {delay:.0f}s ({attempt}/{len(NETWORK_RETRY_DELAYS)})...\n"
+                )
+                time.sleep(delay)
+                continue
+            break
+        result["seconds"][stage_name] = round(stage_elapsed, 3)
+        if err:
+            result["stderr"].append(err)
+        if stage_name == "run":
+            result["run_stderr"] = err
+        if rc != 0:
+            result.update({"failed_stage": stage_name, "exit_code": rc, "out": out, "err": err})
+            break
+    return result
+
+
+NO_DEFAULT_TARGET = "has no default target to link"
+WINDOWS_REFUSES_COMMANDS = "which Windows does not support yet"
+
+
+def attribute_settings(
+    name: str,
+    entry: dict[str, Any],
+    consumer_entry: dict[str, Any] | None,
+    first: dict[str, Any],
+    *,
+    proj_dir: Path,
+    bare_env: dict[str, str],
+    deps_env: dict[str, str],
+    stages: list[tuple[str, list[str]]],
+    timeout: int,
+    logs_dir: Path | None,
+) -> dict[str, Any]:
+    """After a library failed with no settings: which settings of its index entry it needs.
+
+    In order, each a rebuild of the project with the library's manifest entry changed:
+    1. its entry's `targets`, or the consumer's target when it has none and mud said it
+       cannot choose one: `target` when that is enough;
+    2. its entry's settings, with the index still stripped; when that works, each kind of
+       setting is removed in turn, and the kinds whose removal breaks it are the ones needed:
+       `own_entry`;
+    3. the same with the whole index but its own entry stripped, so that its dependencies have
+       their settings: `dependencies` when that works, with the kinds of its own still needed
+       then, found as in 2;
+    4. otherwise `fails`.
+    """
+    source = entry_source(entry)
+    own = entry_settings(entry)
+    first_text = strip_ansi("\n".join(first["stderr"]) + "\n" + first["out"])
+    trials: list[dict[str, Any]] = []
+    known: dict[tuple[tuple[str, ...], str], bool] = {((), "bare"): False}
+
+    def trial(settings: dict[str, Any], index: str) -> bool:
+        key = (tuple(setting_kinds(settings)), index)
+        if key in known:
+            return known[key]
+        set_dependency(proj_dir, name, {**source, **settings})
+        env = deps_env if index == "deps" else bare_env
+        res = run_stages(stages, proj_dir, env, timeout, f"{name} trial {len(trials) + 1}")
+        ok = res["failed_stage"] is None
+        error_line = "" if ok else extract_error_lines(res["err"], res["out"])[0]
+        trials.append(
+            {
+                "kinds": list(key[0]),
+                "index": index,
+                "result": "pass" if ok else "fail",
+                "failed_stage": res["failed_stage"],
+                "seconds": round(sum(res["seconds"].values()), 3),
+                "error_line": error_line,
+            }
+        )
+        if not ok and logs_dir is not None:
+            save_failure(
+                logs_dir, name, f"trial{len(trials)}-{res['failed_stage']}", res["out"], res["err"], proj_dir
+            )
+        known[key] = ok
+        return ok
+
+    def without(settings: dict[str, Any], kind: str) -> dict[str, Any]:
+        return {k: v for k, v in settings.items() if SETTING_KINDS[k] != kind}
+
+    def needed_kinds(settings: dict[str, Any], index: str) -> list[str]:
+        kinds = setting_kinds(settings)
+        if len(kinds) <= 1:
+            return kinds
+        return [kind for kind in kinds if not trial(without(settings, kind), index)]
+
+    def done(outcome: str, needed: list[str]) -> dict[str, Any]:
+        return {"outcome": outcome, "needed": needed, "trials": trials}
+
+    if first["failed_stage"] not in ("build", "run"):
+        return done("fails", [])
+
+    targets = list(own.get("targets", []))
+    consumer_target = (consumer_entry or {}).get("target")
+    if not targets and NO_DEFAULT_TARGET in first_text and isinstance(consumer_target, str):
+        targets = [consumer_target]
+    if targets and trial({"targets": targets}, "bare"):
+        return done("target", ["targets"])
+
+    full = dict(own)
+    if targets:
+        full["targets"] = targets
+    if full and trial(full, "bare"):
+        return done("own_entry", needed_kinds(full, "bare"))
+    if trial(full, "deps"):
+        own_needed = [] if not full or trial({}, "deps") else needed_kinds(full, "deps")
+        return done("dependencies", ["dependencies"] + own_needed)
+    return done("fails", [])
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
@@ -1158,16 +1531,42 @@ def main(argv: list[str] | None = None) -> int:
             raise RunnerError("--embedded-index cannot be combined with --bare")
 
         shard = parse_shard(args.shard)
-        mud_bin = resolve_mud_binary(args.mud, args.dry_run)
-        all_libs = load_corpus(args.corpus)
-        selected = shard_libraries(select_libraries(all_libs, args.top, args.only), shard)
-        consumers_data = load_consumers(args.consumers)
-        consumers_dir = args.consumers.parent / "consumers"
         if args.embedded_index:
             registry_dir = DEFAULT_REGISTRY.resolve() if DEFAULT_REGISTRY.is_dir() else None
         else:
             registry_dir = resolve_registry_dir(args.registry)
         index_packages = load_registry_index(registry_dir)
+        all_libs = with_index_entries(load_corpus(args.corpus), index_packages)
+        consumers_data = load_consumers(args.consumers)
+        consumers_dir = args.consumers.parent / "consumers"
+
+        def reason_of(lib: dict[str, Any]) -> str | None:
+            return skip_reason(
+                lib,
+                bare=args.bare,
+                index_packages=index_packages,
+                consumers_data=consumers_data,
+                consumers_dir=consumers_dir,
+            )
+
+        def has_consumer(name: str) -> bool:
+            return name in index_packages and (
+                resolve_consumer_source(name, consumers_data, consumers_dir) is not None
+            )
+
+        selected = select_libraries(
+            all_libs, args.top, args.only, with_consumer=has_consumer if args.with_consumer else None
+        )
+        selected = shard_libraries(
+            selected,
+            shard,
+            lambda lib: 0 if reason_of(lib) else KNOWN_SECONDS.get(str(lib["name"]), DEFAULT_SECONDS),
+        )
+        if args.list:
+            for lib in selected:
+                sys.stdout.write(f"{lib['name']}\n")
+            return 0
+        mud_bin = resolve_mud_binary(args.mud, args.dry_run)
 
         if args.out is not None:
             try:
@@ -1190,7 +1589,7 @@ def main(argv: list[str] | None = None) -> int:
         mud_env["MUD_HOME"] = str(mud_home)
         mud_env["NO_COLOR"] = "1"
 
-        bare_registry_dir: Path | None = None
+
         if args.bare:
             bare_registry_dir = tmp_root / "bare-registry"
             stripped_count = prepare_bare_registry(registry_dir, bare_registry_dir)
@@ -1218,17 +1617,20 @@ def main(argv: list[str] | None = None) -> int:
 
         store_dir = mud_home / "store"
         build_dir = mud_home / "build"
+        logs_dir = args.out / "logs" if args.out is not None else None
         records: list[dict[str, Any]] = []
 
         for lib in selected:
             rank = int(lib["rank"])
             name = str(lib["name"])
             cmake_status = str(lib.get("cmake", "no"))
+            entry = index_packages.get(name)
 
             base_record: dict[str, Any] = {
                 "rank": rank,
                 "name": name,
                 "cmake": cmake_status,
+                "build": entry_build(entry) if entry else None,
                 "mode": "bare" if args.bare else "default",
                 "result": "skipped",
                 "reason": None,
@@ -1248,23 +1650,16 @@ def main(argv: list[str] | None = None) -> int:
                 "commands": [],
             }
 
-            # A library with no CMake build needs an index entry that says how to build it
-            # (`sources` or `commands`); --bare strips that, so it cannot run there.
-            if cmake_status == "no" and (args.bare or name not in index_packages):
-                base_record["reason"] = "no_cmake" if args.bare else "no_index_entry"
+            reason = reason_of(lib)
+            if reason is not None:
+                base_record["reason"] = reason
                 if args.dry_run:
-                    sys.stderr.write(f"[dry-run] #{rank:02d} {name}: skipped ({base_record['reason']})\n")
+                    sys.stderr.write(f"[dry-run] #{rank:02d} {name}: skipped ({reason})\n")
                 records.append(base_record)
                 continue
 
             consumer = resolve_consumer_source(name, consumers_data, consumers_dir)
-            if consumer is None:
-                base_record["reason"] = "no_consumer"
-                if args.dry_run:
-                    sys.stderr.write(f"[dry-run] #{rank:02d} {name}: skipped (no consumer program)\n")
-                records.append(base_record)
-                continue
-
+            assert consumer is not None
             source_relpath, source_content = consumer
             timeout = library_timeout(args.timeout, consumers_data.get(name))
             proj_dir = projects_dir / name
@@ -1295,63 +1690,34 @@ def main(argv: list[str] | None = None) -> int:
                 records.append(base_record)
                 continue
 
-            sys.stderr.write(f"[{rank:02d}] {name} ({dep_mode})...\n")
+            label = f"[{rank:02d}] {name}"
+            sys.stderr.write(f"{label} ({dep_mode})...\n")
             before_meta = snapshot_store_meta(store_dir)
             before_hooks = snapshot_hook_dirs(build_dir)
 
             total_start = time.monotonic()
-            stage_seconds: dict[str, float] = {}
-            all_stderr: list[str] = []
-            run_stderr = ""
-            failed_stage: str | None = None
-            exit_code = 0
-            error_line = ""
-            error_lines: list[str] = []
-
-            for stage_name, cmd in (
-                ("init", init_cmd),
-                ("add", add_cmd),
-                ("build", build_cmd),
-                ("run", run_cmd),
-            ):
-                stage_elapsed = 0.0
-                attempt = 0
-                while True:
-                    rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, mud_env, timeout)
-                    stage_elapsed += elapsed
-                    if (
-                        rc != 0
-                        and not timed_out
-                        and stage_name in ("add", "build")
-                        and attempt < len(NETWORK_RETRY_DELAYS)
-                        and is_transient_network_error(err, out)
-                    ):
-                        delay = NETWORK_RETRY_DELAYS[attempt]
-                        attempt += 1
-                        sys.stderr.write(
-                            f"[{rank:02d}] {name} ({stage_name}): transient network error, "
-                            f"retrying in {delay:.0f}s ({attempt}/{len(NETWORK_RETRY_DELAYS)})...\n"
-                        )
-                        time.sleep(delay)
-                        continue
-                    break
-
-                stage_seconds[stage_name] = round(stage_elapsed, 3)
-                if err:
-                    all_stderr.append(err)
-                if stage_name == "run":
-                    run_stderr = err
-                if rc != 0:
-                    failed_stage = stage_name
-                    exit_code = rc
-                    error_line, error_lines = extract_error_lines(err, out)
-                    if args.out is not None:
-                        save_failure(args.out / "logs", name, stage_name, out, err, proj_dir)
-                    break
-                if stage_name == "init" and source_relpath == "src/main.c":
+            first = run_stages([("init", init_cmd)], proj_dir, mud_env, timeout, label)
+            if first["failed_stage"] is None:
+                if source_relpath == "src/main.c":
                     starter_cpp = proj_dir / "src" / "main.cpp"
                     if starter_cpp.exists():
                         starter_cpp.unlink()
+                rest = run_stages(
+                    [("add", add_cmd), ("build", build_cmd), ("run", run_cmd)],
+                    proj_dir,
+                    mud_env,
+                    timeout,
+                    label,
+                )
+                rest["seconds"] = {**first["seconds"], **rest["seconds"]}
+                rest["stderr"] = first["stderr"] + rest["stderr"]
+                first = rest
+            failed_stage = first["failed_stage"]
+            error_line, error_lines = ("", [])
+            if failed_stage is not None:
+                error_line, error_lines = extract_error_lines(first["err"], first["out"])
+                if logs_dir is not None:
+                    save_failure(logs_dir, name, failed_stage, first["out"], first["err"], proj_dir)
 
             total_seconds = round(time.monotonic() - total_start, 3)
             lock_packages = parse_lockfile_packages(proj_dir / "mud.lock")
@@ -1365,7 +1731,7 @@ def main(argv: list[str] | None = None) -> int:
 
             new_hooks = sorted(snapshot_hook_dirs(build_dir) - before_hooks)
             hook_refusals = inspect_hook_dirs_for_refusals(new_hooks)
-            stderr_refusals = extract_refused_lookups_from_output("\n".join(all_stderr))
+            stderr_refusals = extract_refused_lookups_from_output("\n".join(first["stderr"]))
             refused_lookups = dedupe_preserve_order(
                 stderr_refusals + hook_refusals + opt_refusals
             )
@@ -1374,9 +1740,9 @@ def main(argv: list[str] | None = None) -> int:
             linked_libs: list[str] = []
             non_platform_shared: list[str] = []
             if failed_stage in (None, "run"):
-                exe_path = find_built_executable(proj_dir, name, run_stderr)
+                exe_path = find_built_executable(proj_dir, name, first["run_stderr"])
                 linked_libs = inspect_shared_libraries(exe_path)
-                if sys.platform == "darwin":
+                if sys.platform == "darwin" or IS_WINDOWS:
                     non_platform_shared = linked_libs
                 else:
                     non_platform_shared = [
@@ -1386,17 +1752,22 @@ def main(argv: list[str] | None = None) -> int:
                     ]
 
             works = failed_stage is None
+            result = "pass" if works else "fail"
+            # A dependency built with `commands`, which mud refuses on Windows by design.
+            if not works and IS_WINDOWS and WINDOWS_REFUSES_COMMANDS in "\n".join(first["stderr"]):
+                result = "skipped"
+                base_record["reason"] = "not_on_windows"
             base_record.update(
                 {
-                    "result": "pass" if works else "fail",
+                    "result": result,
                     "works": works,
                     "failed_stage": failed_stage,
-                    "exit_code": exit_code,
+                    "exit_code": first["exit_code"],
                     "error_line": error_line,
                     "error_lines": error_lines,
                     "refused_lookups": refused_lookups,
                     "seconds": total_seconds,
-                    "stage_seconds": stage_seconds,
+                    "stage_seconds": first["seconds"],
                     "pulled_packages": pulled_packages,
                     "tools_used": tools_used,
                     "system_paths": system_paths,
@@ -1406,6 +1777,29 @@ def main(argv: list[str] | None = None) -> int:
                     "entries": entry_records,
                 }
             )
+
+            if args.bare and entry is not None:
+                if works:
+                    base_record["settings"] = {"outcome": "none", "needed": [], "trials": []}
+                else:
+                    sys.stderr.write(f"{label}: finding the settings it needs...\n")
+                    deps_env = dict(mud_env)
+                    deps_env["MUD_REGISTRY"] = str(
+                        prepare_deps_registry(registry_dir, tmp_root / f"deps-registry-{name}", name)
+                    )
+                    base_record["settings"] = attribute_settings(
+                        name,
+                        entry,
+                        consumers_data.get(name),
+                        first,
+                        proj_dir=proj_dir,
+                        bare_env=mud_env,
+                        deps_env=deps_env,
+                        stages=[("build", build_cmd), ("run", run_cmd)],
+                        timeout=timeout,
+                        logs_dir=logs_dir,
+                    )
+                base_record["entry_kinds"] = setting_kinds(entry_settings(entry))
             records.append(base_record)
 
         markdown = render_markdown_table(records)

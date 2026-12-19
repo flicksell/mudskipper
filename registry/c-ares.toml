@@ -7,3 +7,4 @@ rev = "bc91829cce983a35ec01f5dbc05465858a3df469"
 
 find = ["Cares", "Libcares"]
 options = { CARES_BUILD_TOOLS = false, CARES_SHARED = false, CARES_STATIC = true }
+targets = ["c-ares::cares"]

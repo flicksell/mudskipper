@@ -4,15 +4,32 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Comma-separated library names to run (empty runs ranks 1 to 50)"
+        description: "Comma-separated library names to run (empty: see select)"
         required: false
         default: ""
         type: string
-      bare:
-        description: "Run in --bare (no-recipe) mode"
+      select:
+        description: "Without only: ranks 1 to 50 (top50), or every index entry with a consumer (with-consumer)"
         required: false
-        default: false
-        type: boolean
+        default: top50
+        type: choice
+        options: [top50, with-consumer]
+      mode:
+        description: "default (the index), bare (no settings), or both"
+        required: false
+        default: default
+        type: choice
+        options: [default, bare, both]
+      platforms:
+        description: "Comma-separated machine kinds: minimal, loaded, minimal-arm, macos, windows"
+        required: false
+        default: "minimal,loaded,minimal-arm,macos"
+        type: string
+      shards:
+        description: "Shards per machine kind and mode"
+        required: false
+        default: "6"
+        type: string
 
 permissions:
   contents: read
@@ -23,8 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      shards: ${{ steps.plan.outputs.shards }}
-      shard_count: ${{ steps.plan.outputs.shard_count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,64 +49,64 @@ jobs:
         shell: bash
         env:
           INPUT_ONLY: ${{ inputs.only }}
+          INPUT_SELECT: ${{ inputs.select }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_SHARDS: ${{ inputs.shards }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json
           import os
-          import sys
-          from pathlib import Path
+          import subprocess
 
-          sys.path.insert(0, str(Path("tests/corpus").resolve()))
-          import run as corpus_run
+          machines = {
+              "minimal": {"label": "Ubuntu 24.04", "os": "ubuntu-24.04", "container": "ubuntu:24.04"},
+              "loaded": {"label": "Ubuntu 24.04", "os": "ubuntu-24.04", "container": "ubuntu:24.04"},
+              "minimal-arm": {"label": "Ubuntu 24.04 arm64", "os": "ubuntu-24.04-arm", "container": "ubuntu:24.04"},
+              "macos": {"label": "macOS 15 arm64", "os": "macos-15", "container": ""},
+              "windows": {"label": "Windows (MSVC)", "os": "windows-latest", "container": ""},
+          }
+          profiles = [p.strip() for p in os.environ["INPUT_PLATFORMS"].split(",") if p.strip()]
+          unknown = [p for p in profiles if p not in machines]
+          if unknown or not profiles:
+              raise SystemExit(f"unknown or no machine kinds: {unknown}")
+          mode = os.environ["INPUT_MODE"]
+          modes = ["default", "bare"] if mode == "both" else [mode]
 
-          max_shards = 6
-          only_raw = os.environ.get("INPUT_ONLY", "").strip()
-          all_libs = corpus_run.load_corpus(corpus_run.DEFAULT_CORPUS)
-          selected = corpus_run.select_libraries(
-              all_libs,
-              top=50,
-              only_raw=[only_raw] if only_raw else [],
-          )
-          shard_count = min(max_shards, max(1, len(selected)))
-          shards = list(range(1, shard_count + 1))
+          args = ["python3", "tests/corpus/run.py", "--list"]
+          only = os.environ["INPUT_ONLY"].strip()
+          if only:
+              args += ["--only", only]
+          elif os.environ["INPUT_SELECT"] == "with-consumer":
+              args += ["--with-consumer"]
+          names = subprocess.run(args, check=True, capture_output=True, text=True).stdout.split()
+          shard_count = max(1, min(int(os.environ["INPUT_SHARDS"]), len(names)))
 
+          include = []
+          for profile in profiles:
+              for m in modes:
+                  for shard in range(1, shard_count + 1):
+                      include.append({"profile": profile, "mode": m, "shard": shard,
+                                      "shard_count": shard_count, **machines[profile]})
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"shards={json.dumps(shards)}\n")
-              fh.write(f"shard_count={shard_count}\n")
-          print(f"Selected {len(selected)} libraries across {shard_count} shards")
+              fh.write(f"matrix={json.dumps({'include': include})}\n")
+          print(f"Selected {len(names)} libraries; {len(include)} jobs of {shard_count} shards")
           PY
 
   corpus:
-    name: ${{ matrix.target.label }} (${{ matrix.target.profile }}, ${{ matrix.shard }}/${{ needs.plan.outputs.shard_count }})
+    name: ${{ matrix.label }} (${{ matrix.profile }}, ${{ matrix.mode }}, ${{ matrix.shard }}/${{ matrix.shard_count }})
     needs: plan
-    runs-on: ${{ matrix.target.os }}
+    runs-on: ${{ matrix.os }}
     # Linux runs in a bare Ubuntu image; macOS on the runner itself, with Homebrew's libraries
-    # installed, which the build must not pick up.
-    container: ${{ matrix.target.container }}
-    # Qt and gRPC alone take up to an hour on a 4-core runner (consumers.toml `timeout`).
-    timeout-minutes: 240
+    # installed, which the build must not pick up; Windows on the runner with its Visual Studio.
+    container: ${{ matrix.container }}
+    # Qt and gRPC alone take up to an hour on a 4-core runner (consumers.toml `timeout`), longer
+    # with MSVC; the shards are balanced so that each holds at most one of them.
+    timeout-minutes: 340
     strategy:
       fail-fast: false
-      matrix:
-        target:
-          - profile: minimal
-            label: Ubuntu 24.04
-            os: ubuntu-24.04
-            container: ubuntu:24.04
-          - profile: loaded
-            label: Ubuntu 24.04
-            os: ubuntu-24.04
-            container: ubuntu:24.04
-          - profile: minimal-arm
-            label: Ubuntu 24.04
-            os: ubuntu-24.04-arm
-            container: ubuntu:24.04
-          - profile: macos
-            label: macOS 15 arm64
-            os: macos-15
-            container: ""
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       DEBIAN_FRONTEND: noninteractive
 
@@ -136,7 +152,7 @@ jobs:
             xz-utils
 
       - name: Install corpus library development packages
-        if: matrix.target.profile == 'loaded'
+        if: matrix.profile == 'loaded'
         shell: bash
         run: |
           set -euo pipefail
@@ -193,45 +209,80 @@ jobs:
           command -v cmake >/dev/null || brew install cmake
           python3 -c 'import tomllib'
 
+      - name: Prepare the machine (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          git config --global core.longpaths true
+          # The scanner reads every file a build writes; it doubles build times on the runner.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          python -c "import tomllib"
+
       - uses: actions/checkout@v4
 
       - name: Build mud (Release)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target mud
 
+      # Only this step has the developer prompt's environment: mud finds MSVC by itself.
+      - name: Build mud (Release, Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run library corpus
         shell: bash
         env:
           MUD_REGISTRY: ${{ github.workspace }}/registry
           INPUT_ONLY: ${{ inputs.only }}
-          INPUT_BARE: ${{ inputs.bare }}
-          PROFILE: ${{ matrix.target.profile }}
+          INPUT_SELECT: ${{ inputs.select }}
+          MODE: ${{ matrix.mode }}
+          PROFILE: ${{ matrix.profile }}
           SHARD: ${{ matrix.shard }}
-          SHARD_COUNT: ${{ needs.plan.outputs.shard_count }}
+          SHARD_COUNT: ${{ matrix.shard_count }}
         run: |
           set -euo pipefail
           rm -rf corpus-out
           mkdir -p corpus-out
 
-          tmp_parent="$(mktemp -d)"
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            # A short root: the store's and the builds' paths must stay under 260 characters.
+            python=python
+            mud=build/mud.exe
+            tmp_parent="C:/mc"
+            rm -rf "${tmp_parent}"
+            mkdir -p "${tmp_parent}"
+          else
+            python=python3
+            mud=build/mud
+            tmp_parent="$(mktemp -d)"
+          fi
           trap 'rm -rf "${tmp_parent}"' EXIT
 
-          args=(--mud build/mud --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
+          args=(--mud "${mud}" --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
           only_trimmed="${INPUT_ONLY#"${INPUT_ONLY%%[![:space:]]*}"}"
           only_trimmed="${only_trimmed%"${only_trimmed##*[![:space:]]}"}"
           if [[ -n "${only_trimmed}" ]]; then
             args+=(--only "${only_trimmed}")
+          elif [[ "${INPUT_SELECT}" == "with-consumer" ]]; then
+            args+=(--with-consumer)
           fi
-          if [[ "${INPUT_BARE}" == "true" ]]; then
+          if [[ "${MODE}" == "bare" ]]; then
             args+=(--bare)
           fi
 
-          TMPDIR="${tmp_parent}" python3 tests/corpus/run.py "${args[@]}"
+          TMPDIR="${tmp_parent}" "${python}" tests/corpus/run.py "${args[@]}"
 
-          python3 - "${tmp_parent}" corpus-out <<'PY'
+          "${python}" - "${tmp_parent}" corpus-out <<'PY'
           import json
           import re
           import shutil
@@ -269,18 +320,19 @@ jobs:
 
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
             {
-              echo "## Corpus results (${PROFILE}, shard ${SHARD}/${SHARD_COUNT})"
+              echo "## Corpus results (${PROFILE}, ${MODE}, shard ${SHARD}/${SHARD_COUNT})"
               echo ""
               cat corpus-out/results.md
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
       - name: Upload corpus shard results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: corpus-${{ matrix.target.profile }}-shard-${{ matrix.shard }}
+          name: corpus-${{ matrix.profile }}-${{ matrix.mode }}-shard-${{ matrix.shard }}
           path: corpus-out
-          if-no-files-found: error
+          if-no-files-found: warn
 
   compare:
     name: Merge, and compare minimal vs loaded (Linux)
@@ -293,77 +345,45 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download minimal shards
+      - name: Download shards
         uses: actions/download-artifact@v4
         with:
-          pattern: corpus-minimal-shard-*
-          path: artifacts/minimal-shards
-
-      - name: Download loaded shards
-        uses: actions/download-artifact@v4
-        with:
-          pattern: corpus-loaded-shard-*
-          path: artifacts/loaded-shards
-
-      - name: Download minimal-arm shards
-        uses: actions/download-artifact@v4
-        with:
-          pattern: corpus-minimal-arm-shard-*
-          path: artifacts/minimal-arm-shards
-
-      - name: Download macOS shards
-        uses: actions/download-artifact@v4
-        with:
-          pattern: corpus-macos-shard-*
-          path: artifacts/macos-shards
+          pattern: corpus-*-shard-*
+          path: artifacts
 
       - name: Merge shard results
         shell: bash
         run: |
           set -euo pipefail
-          for profile in minimal loaded minimal-arm macos; do
-            echo "## Corpus results (${profile})" | tee -a "${GITHUB_STEP_SUMMARY}"
+          for group in $(ls artifacts | sed -E 's/^corpus-(.*)-shard-[0-9]+$/\1/' | sort -u); do
+            echo "## Corpus results (${group})" | tee -a "${GITHUB_STEP_SUMMARY}"
             echo "" | tee -a "${GITHUB_STEP_SUMMARY}"
+            mkdir -p "shards/${group}"
+            for dir in artifacts/corpus-"${group}"-shard-*; do
+              if [[ -f "${dir}/results.json" ]]; then
+                mv "${dir}" "shards/${group}/"
+              fi
+            done
             python3 tests/corpus/run.py \
-              --merge "artifacts/${profile}-shards" \
-              --out "merged/${profile}" \
+              --merge "shards/${group}" \
+              --out "merged/${group}" \
               | tee -a "${GITHUB_STEP_SUMMARY}"
             echo "" | tee -a "${GITHUB_STEP_SUMMARY}"
           done
 
-      - name: Upload merged minimal results
+      - name: Upload merged results
         uses: actions/upload-artifact@v4
         with:
-          name: corpus-minimal
-          path: merged/minimal
-          if-no-files-found: error
-
-      - name: Upload merged loaded results
-        uses: actions/upload-artifact@v4
-        with:
-          name: corpus-loaded
-          path: merged/loaded
-          if-no-files-found: error
-
-      - name: Upload merged minimal-arm results
-        uses: actions/upload-artifact@v4
-        with:
-          name: corpus-minimal-arm
-          path: merged/minimal-arm
-          if-no-files-found: error
-
-      - name: Upload merged macOS results
-        uses: actions/upload-artifact@v4
-        with:
-          name: corpus-macos
-          path: merged/macos
+          name: corpus-merged
+          path: merged
           if-no-files-found: error
 
       - name: Compare minimal and loaded results
+        if: ${{ hashFiles('merged/minimal-default/results.json') != '' && hashFiles('merged/loaded-default/results.json') != '' }}
         shell: bash
         run: |
           set -euo pipefail
           python3 tests/corpus/compare.py --fail-on-diff \
-            merged/minimal/results.json \
-            merged/loaded/results.json \
+            merged/minimal-default/results.json \
+            merged/loaded-default/results.json \
             | tee -a "${GITHUB_STEP_SUMMARY}"

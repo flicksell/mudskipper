@@ -117,34 +117,36 @@ Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`
 `tests/corpus/run.py` measures the promise the plan rests on: how many of the most-used libraries work. **Its count for ranks 1 to 50 of `corpus/libraries.toml` is milestone 1's exit measurement.** It is not part of `ctest` and does not gate a merge.
 
 ```
-python3 tests/corpus/run.py --mud build/mud [--top 50] [--only zlib,fmt] [--bare] [--shard I/N] [--embedded-index] [--out <folder>]
+python3 tests/corpus/run.py --mud build/mud [--top 50 | --with-consumer | --only zlib,fmt] [--bare] [--shard I/N] [--embedded-index] [--out <folder>]
+python3 tests/corpus/run.py [selection] [--shard I/N] --list
 python3 tests/corpus/run.py --merge <path>... --out <folder>
 ```
 
-For each library, in rank order:
+The libraries are ranks 1 to `--top` of `corpus/libraries.toml`; with `--with-consumer`, every index entry that has a consumer program, the entries the corpus does not list ranked after it in name order; with `--only`, the libraries named, from either. `--list` prints the selection and stops. For each library, in rank order:
 
 1. Make a project in a temporary folder with that one dependency and its consumer program (`tests/corpus/consumers/<name>.cpp` or `.c`, else generated from `[consumers.<name>]` in `tests/corpus/consumers.toml`): a few lines that include a header and call a function, exiting 0.
 2. The dependency is written by name when the index has the library; otherwise as `{ git = <repository>, rev = <commit> }` from the corpus.
 3. Run `mud build`, then `mud run` (retrying transient network errors up to three times on `add` and `build`). **The library works when both exit 0.**
-4. Record, from the project's `mud.lock` and the store: the other packages it pulled in, the `tools_used` and `system_paths` of every entry built, and any shared library the program is linked to outside the platform (`otool -L`, `ldd`).
+4. Record, from the project's `mud.lock` and the store: the other packages it pulled in, the `tools_used` and `system_paths` of every entry built, and any shared library the program is linked to outside the platform (`otool -L`, `ldd`, the import table of the `.exe` on Windows, where a DLL outside `System32` and the compiler's runtime is outside the platform).
 
 - One `MUD_HOME` per run, in a temporary folder, shared by all libraries of the run so that common dependencies build once. Never the user's.
 - By default the runner exports `MUD_REGISTRY` pointing at `--registry`, else the caller's `MUD_REGISTRY`, else the repository's `registry/` folder, so index edits take effect without rebuilding `mud`. Pass `--embedded-index` to unset `MUD_REGISTRY` and test the index compiled into the binary (cannot be combined with `--registry` or `--bare`).
-- `--shard I/N` runs 1-based shard `I` of `N` over the selected libraries (round-robin: index `% N == I - 1`). `--merge` combines shard `results.json` files (and any shard `logs/` folders) into one `results.json`, `results.md` and `logs/` under `--out`.
-- `--bare` measures the no-recipe case as the spike did: `MUD_REGISTRY` points at a copy of `registry/` in which every entry keeps only `name`, `version`, its source, `find` and `repositories`, and the library under test is written as a git dependency with no settings.
-- A library with no CMake build runs when the index has an entry for it, whatever its build (`sources`, `commands`); without one it is reported as having no index entry, and with `--bare` (which strips the `build` setting) as having no CMake build. A library with no consumer program yet is not attempted either. Neither counts as working.
+- `--shard I/N` runs 1-based shard `I` of `N` over the selected libraries: slowest first (Qt, gRPC and the others timed in `KNOWN_SECONDS`, a library not attempted counting as nothing), each library goes to the shard with the least work so far. `--merge` combines shard `results.json` files (and any shard `logs/` folders) into one `results.json`, `results.md` and `logs/` under `--out`.
+- `--bare` measures the no-recipe case: `MUD_REGISTRY` points at a copy of `registry/` in which every entry keeps only `name`, `version` and its source (`git`, `tag`, `branch`, `rev`, or `url`, `sha256`), so a dependency is found only under its own name or URL, and the library under test is written with its entry's source and no settings. Libraries with no CMake build, and the slow ones (`BARE_SLOW`: Qt, gRPC, Boost, OpenCV, protobuf, Arrow, Folly), are not attempted. When a library fails, the runner finds which settings of its entry it needs, each step a rebuild with its manifest entry changed: its `targets` (or the consumer's `target` when mud says it cannot choose one), then all its settings, and then each kind of setting removed in turn, then all its settings with the whole index. The record's `settings` holds the outcome (`none`, `target`, `own_entry`, `dependencies` or `fails`), the kinds needed, and every trial.
+- A library with no CMake build runs when the index has an entry for it, whatever its build (`sources`, `commands`); without one it is reported as having no index entry, and with `--bare` (which strips the `build` setting) as having no CMake build. On Windows an entry built with `commands`, or a library that needs one, is reported as "not on Windows: commands recipe". A library with no consumer program yet is not attempted either. None of these counts as working.
 - `--timeout` (default 1800 seconds) bounds each command; a library's `timeout` in `consumers.toml` raises it for that library (Qt, gRPC).
 - Output: `results.json` and `results.md` in `--out` (one record per library: result, the stage that failed and the first lines of the error, seconds, and the facts of step 4), and on stdout a Markdown table followed by one line: `<n> of <total> work`.
 - Exit code 0 when the run finished, whatever the count. 1 when the runner itself could not run.
 
-The manual corpus workflow (`.github/workflows/corpus.yml`) plans up to 6 shards and runs them on four machine kinds, the Linux ones in `ubuntu:24.04` containers:
+The manual corpus workflow (`.github/workflows/corpus.yml`) takes the libraries (`only`, else `select`: ranks 1 to 50 or every entry with a consumer), the `mode` (`default`, `bare` or `both`), the machine kinds (`platforms`) and the number of shards per machine kind and mode (`shards`). The Linux ones run in `ubuntu:24.04` containers:
 
 - `minimal` (`ubuntu-24.04`, x86-64): build toolchain and allowlisted platform development packages only;
 - `loaded` (`ubuntu-24.04`, x86-64): the same, plus the distribution `-dev` packages of the corpus libraries installed in `/usr`;
 - `minimal-arm` (`ubuntu-24.04-arm`, arm64): the minimal package set on arm64;
-- `macos` (`macos-15`, arm64): the runner as it is, with the many libraries its Homebrew holds, which a build must not pick up.
+- `macos` (`macos-15`, arm64): the runner as it is, with the many libraries its Homebrew holds, which a build must not pick up;
+- `windows` (`windows-latest`, x86-64): MSVC as the runner's Visual Studio has it, which `mud` finds itself; the workspace is `C:/mc`, to keep paths short.
 
-Its `compare` job downloads and merges each machine kind's shards (`tests/corpus/run.py --merge`), uploads the merged artifacts (`corpus-minimal`, `corpus-loaded`, `corpus-minimal-arm`, `corpus-macos`), and runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
+Its `compare` job merges each machine kind's and mode's shards (`tests/corpus/run.py --merge`) into `merged/<kind>-<mode>/` of the `corpus-merged` artifact, and, when both were run, runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
 
 Before milestone 1 was called done, results were recorded in `docs/notes/m1-corpus-*.md`. The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
 

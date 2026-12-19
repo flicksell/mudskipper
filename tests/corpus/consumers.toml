@@ -1,4 +1,4 @@
-# Minimal consumer snippets for corpus ranks 1 to 50.
+# Minimal consumer snippets for the corpus libraries and the index entries.
 # Each entry provides the headers and minimal main() body used by
 # tests/corpus/run.py to check that a library compiles, links, and exits 0.
 # `timeout`, in seconds, raises the runner's per-command --timeout for a slow library.
@@ -692,3 +692,324 @@ return rc == 0 ? 0 : 1;
 target = "libgpg-error::gpg-error"
 includes = ["<gpg-error.h>"]
 use = "return gpg_error_check_version(nullptr) != nullptr ? 0 : 1;"
+
+# Index entries outside corpus/libraries.toml, and those of ranks 51 to 100.
+
+[consumers.ada]
+target = "ada::ada"
+includes = ["<ada.h>"]
+use = """
+auto url = ada::parse<ada::url_aggregator>("https://example.com/a");
+return url && url->get_hostname() == "example.com" ? 0 : 1;
+"""
+
+[consumers.argparse]
+target = "argparse::argparse"
+includes = ["<argparse/argparse.hpp>"]
+use = """
+argparse::ArgumentParser parser("corpus");
+parser.add_argument("--n").default_value(1).scan<'i', int>();
+parser.parse_args({"corpus"});
+return parser.get<int>("--n") == 1 ? 0 : 1;
+"""
+
+[consumers.benchmark]
+target = "benchmark::benchmark"
+includes = ["<benchmark/benchmark.h>"]
+use = """
+int argc = 1;
+char arg0[] = "corpus";
+char* argv[] = {arg0, nullptr};
+benchmark::Initialize(&argc, argv);
+benchmark::Shutdown();
+return 0;
+"""
+
+[consumers.box2d]
+target = "box2d::box2d"
+includes = ["<box2d/box2d.h>"]
+use = """
+b2WorldDef def = b2DefaultWorldDef();
+b2WorldId world = b2CreateWorld(&def);
+bool ok = b2World_IsValid(world);
+b2DestroyWorld(world);
+return ok ? 0 : 1;
+"""
+
+[consumers.c-ares]
+target = "c-ares::cares"
+includes = ["<ares.h>"]
+use = "return ares_version(nullptr) != nullptr ? 0 : 1;"
+
+[consumers.catch2]
+target = "Catch2::Catch2"
+includes = ["<catch2/catch_version.hpp>"]
+use = "return Catch::libraryVersion().majorVersion == 3 ? 0 : 1;"
+
+[consumers.cereal]
+target = "cereal::cereal"
+includes = ["<sstream>", "<cereal/archives/json.hpp>"]
+use = """
+std::ostringstream os;
+{
+    cereal::JSONOutputArchive archive(os);
+    int x = 42;
+    archive(CEREAL_NVP(x));
+}
+return os.str().find("42") != std::string::npos ? 0 : 1;
+"""
+
+[consumers.cli11]
+target = "CLI11::CLI11"
+includes = ["<CLI/CLI.hpp>"]
+use = """
+CLI::App app{"corpus"};
+int n = 0;
+app.add_option("-n", n);
+app.parse(std::vector<std::string>{"5", "-n"});
+return n == 5 ? 0 : 1;
+"""
+
+[consumers.cpp-lazy]
+target = "cpp-lazy::cpp-lazy"
+includes = ["<Lz/range.hpp>"]
+use = """
+int sum = 0;
+for (int i : lz::range(4)) sum += i;
+return sum == 6 ? 0 : 1;
+"""
+
+[consumers.cpr]
+target = "cpr::cpr"
+includes = ["<cpr/cpr.h>"]
+use = """
+cpr::Url url{"http://localhost/"};
+return url.str() == "http://localhost/" ? 0 : 1;
+"""
+
+[consumers.crow]
+target = "Crow::Crow"
+includes = ["<crow.h>"]
+use = """
+crow::SimpleApp app;
+CROW_ROUTE(app, "/")([] { return "ok"; });
+return 0;
+"""
+
+[consumers.cxxopts]
+target = "cxxopts::cxxopts"
+includes = ["<cxxopts.hpp>"]
+use = """
+cxxopts::Options options("corpus");
+options.add_options()("n", "a number", cxxopts::value<int>()->default_value("1"));
+const char* argv[] = {"corpus"};
+auto result = options.parse(1, argv);
+return result["n"].as<int>() == 1 ? 0 : 1;
+"""
+
+[consumers.doctest]
+target = "doctest::doctest"
+defines = ["DOCTEST_CONFIG_IMPLEMENT"]
+includes = ["<doctest/doctest.h>"]
+use = """
+doctest::Context context;
+return context.run();
+"""
+
+[consumers.drogon]
+target = "Drogon::Drogon"
+includes = ["<drogon/drogon.h>"]
+use = "return drogon::getVersion() != nullptr ? 0 : 1;"
+
+[consumers.enet]
+target = "enet::enet"
+includes = ["<enet/enet.h>"]
+use = """
+if (enet_initialize() != 0) return 1;
+enet_deinitialize();
+return 0;
+"""
+
+[consumers.entt]
+target = "EnTT::EnTT"
+includes = ["<entt/entt.hpp>"]
+use = """
+entt::registry registry;
+auto entity = registry.create();
+registry.emplace<int>(entity, 42);
+return registry.get<int>(entity) == 42 ? 0 : 1;
+"""
+
+[consumers.flac]
+target = "FLAC::FLAC"
+includes = ["<FLAC/format.h>"]
+use = "return FLAC__VERSION_STRING != nullptr ? 0 : 1;"
+
+[consumers.ftxui]
+target = "ftxui::dom"
+includes = ["<ftxui/dom/elements.hpp>", "<ftxui/screen/screen.hpp>"]
+use = """
+auto document = ftxui::text("hi");
+auto screen = ftxui::Screen::Create(ftxui::Dimension::Fixed(4), ftxui::Dimension::Fixed(1));
+ftxui::Render(screen, document);
+return screen.ToString().find("hi") != std::string::npos ? 0 : 1;
+"""
+
+[consumers.gflags]
+target = "gflags::gflags"
+includes = ["<gflags/gflags.h>"]
+use = "return gflags::VersionString() != nullptr ? 0 : 1;"
+
+[consumers.glm]
+target = "glm::glm"
+includes = ["<glm/glm.hpp>"]
+use = """
+glm::vec3 v(3.0f, 4.0f, 0.0f);
+return glm::length(v) == 5.0f ? 0 : 1;
+"""
+
+[consumers.glog]
+target = "glog::glog"
+includes = ["<glog/logging.h>"]
+use = """
+google::InitGoogleLogging("corpus");
+google::ShutdownGoogleLogging();
+return 0;
+"""
+
+[consumers.libogg]
+target = "Ogg::ogg"
+includes = ["<ogg/ogg.h>"]
+use = """
+ogg_sync_state state;
+if (ogg_sync_init(&state) != 0) return 1;
+ogg_sync_clear(&state);
+return 0;
+"""
+
+[consumers.libsndfile]
+target = "SndFile::sndfile"
+includes = ["<sndfile.h>"]
+use = "return sf_version_string() != nullptr ? 0 : 1;"
+
+[consumers.msgpack-cxx]
+target = "msgpack-cxx"
+includes = ["<msgpack.hpp>"]
+use = """
+msgpack::sbuffer buffer;
+msgpack::pack(buffer, 42);
+msgpack::object_handle handle = msgpack::unpack(buffer.data(), buffer.size());
+return handle.get().as<int>() == 42 ? 0 : 1;
+"""
+
+[consumers.nanobench]
+target = "nanobench::nanobench"
+defines = ["ANKERL_NANOBENCH_IMPLEMENT"]
+includes = ["<nanobench.h>"]
+use = """
+ankerl::nanobench::Bench bench;
+return 0;
+"""
+
+[consumers.openal-soft]
+target = "OpenAL::OpenAL"
+includes = ["<AL/alc.h>"]
+use = "return alcGetString(nullptr, ALC_NO_ERROR) != nullptr ? 0 : 1;"
+
+[consumers.pugixml]
+target = "pugixml::pugixml"
+includes = ["<pugixml.hpp>"]
+use = """
+pugi::xml_document document;
+return document.load_string("<a/>") ? 0 : 1;
+"""
+
+[consumers.range-v3]
+target = "range-v3::range-v3"
+includes = ["<range/v3/numeric/accumulate.hpp>", "<range/v3/view/iota.hpp>"]
+use = "return ranges::accumulate(ranges::views::iota(0, 4), 0) == 6 ? 0 : 1;"
+
+[consumers.raylib]
+target = "raylib"
+includes = ["<raylib.h>"]
+use = "return TextLength(\"abc\") == 3 ? 0 : 1;"
+
+[consumers.re2]
+target = "re2::re2"
+includes = ["<re2/re2.h>"]
+use = "return RE2::FullMatch(\"hello\", \"h.*o\") ? 0 : 1;"
+
+[consumers.sdl3-ttf]
+target = "SDL3_ttf::SDL3_ttf"
+includes = ["<SDL3_ttf/SDL_ttf.h>"]
+use = "return TTF_Version() > 0 ? 0 : 1;"
+
+[consumers.sdl3_image]
+target = "SDL3_image::SDL3_image"
+includes = ["<SDL3_image/SDL_image.h>"]
+use = "return IMG_Version() > 0 ? 0 : 1;"
+
+[consumers.tinyxml2]
+target = "tinyxml2::tinyxml2"
+includes = ["<tinyxml2.h>"]
+use = """
+tinyxml2::XMLDocument document;
+return document.Parse("<a/>") == tinyxml2::XML_SUCCESS ? 0 : 1;
+"""
+
+[consumers.tl-expected]
+target = "tl::expected"
+includes = ["<tl/expected.hpp>"]
+use = """
+tl::expected<int, int> value = 42;
+return value && *value == 42 ? 0 : 1;
+"""
+
+[consumers.tomlplusplus]
+target = "tomlplusplus::tomlplusplus"
+includes = ["<toml++/toml.hpp>"]
+use = """
+auto table = toml::parse("a = 42");
+return table["a"].value_or(0) == 42 ? 0 : 1;
+"""
+
+[consumers.trantor]
+target = "Trantor::Trantor"
+includes = ["<trantor/utils/Date.h>"]
+use = "return trantor::Date::now().microSecondsSinceEpoch() > 0 ? 0 : 1;"
+
+[consumers.uriparser]
+target = "uriparser::uriparser"
+includes = ["<uriparser/Uri.h>"]
+use = """
+UriUriA uri;
+const char* error = nullptr;
+if (uriParseSingleUriA(&uri, "http://example.com/a", &error) != URI_SUCCESS) return 1;
+uriFreeUriMembersA(&uri);
+return 0;
+"""
+
+[consumers.xsimd]
+target = "xsimd"
+includes = ["<xsimd/xsimd.hpp>"]
+use = """
+xsimd::batch<float> b(1.0f);
+return xsimd::reduce_add(b) > 0.0f ? 0 : 1;
+"""
+
+[consumers.yaml-cpp]
+target = "yaml-cpp::yaml-cpp"
+includes = ["<yaml-cpp/yaml.h>"]
+use = """
+YAML::Node node = YAML::Load("a: 42");
+return node["a"].as<int>() == 42 ? 0 : 1;
+"""
+
+[consumers.zeromq]
+target = "libzmq-static"
+includes = ["<zmq.h>"]
+use = """
+int major = 0, minor = 0, patch = 0;
+zmq_version(&major, &minor, &patch);
+return major == 4 ? 0 : 1;
+"""
