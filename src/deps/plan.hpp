@@ -230,6 +230,9 @@ struct PassInput {
   std::set<std::string> roots;    // the names in [dependencies]
   std::vector<std::string> stack; // the packages whose resolution led here, outermost first
   bool configure_failed = false;
+  // What the failed configure wrote to stderr. A refused optional lookup is promoted only when
+  // its CMake errors name it; with none to read, the last one is.
+  std::string configure_errors = {};
 };
 
 struct Addition {

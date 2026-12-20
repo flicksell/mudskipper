@@ -99,6 +99,38 @@ std::optional<Request::Answer> answer_from(std::string_view text) {
   return std::nullopt;
 }
 
+// The text of the `CMake Error` messages in a configure's stderr, in lower case: each from its
+// first line to the next warning. Empty when there is none.
+std::string cmake_errors(std::string_view err) {
+  std::string out;
+  bool in_error = false;
+  std::size_t start = 0;
+  while (start < err.size()) {
+    std::size_t end = err.find('\n', start);
+    if (end == std::string_view::npos) {
+      end = err.size();
+    }
+    const std::string_view line = err.substr(start, end - start);
+    if (line.starts_with("CMake Error")) {
+      in_error = true;
+    } else if (line.starts_with("CMake Warning") || line.starts_with("CMake Deprecation Warning")) {
+      in_error = false;
+    }
+    if (in_error) {
+      out += lower(line);
+      out += '\n';
+    }
+    start = end + 1;
+  }
+  return out;
+}
+
+// Whether the errors name the lookup: its name as written or the package it maps to.
+bool names_lookup(const std::string& errors, const Lookup& lookup) {
+  return errors.find(lower(lookup.request.name)) != std::string::npos ||
+         (lookup.package && errors.find(lower(*lookup.package)) != std::string::npos);
+}
+
 } // namespace
 
 Error shared_url_error(std::string_view self, const Request& request,
@@ -215,12 +247,16 @@ Result<PassDecision> decide_pass(const PassInput& input) {
 
   if (input.configure_failed && decision.added.empty()) {
     if (!required_failed) {
+      // A configure that stops with an error of its own names what it missed. An error that
+      // names no refused lookup is not one a dependency fixes, and is shown as it is.
+      const std::string errors = cmake_errors(input.configure_errors);
       for (std::size_t i = input.lookups.size(); i-- > 0;) {
         const Lookup& lookup = input.lookups[i];
         const Request& request = lookup.request;
         if (request.required || request.answer != Request::Answer::not_found ||
             !lookup.package || *lookup.package == input.self ||
-            input.deps.contains(*lookup.package) || in_stack(*lookup.package)) {
+            input.deps.contains(*lookup.package) || in_stack(*lookup.package) ||
+            (!errors.empty() && !names_lookup(errors, lookup))) {
           continue;
         }
         decision.added.push_back(Addition{*lookup.package, request.name,
