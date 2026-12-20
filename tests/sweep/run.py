@@ -168,7 +168,8 @@ COMPILE_ERROR = re.compile(
     r"|ninja: error: .*)$", re.M)
 CMAKE_ERROR = re.compile(r"^CMake Error.*$", re.M)
 MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
-ADD_HELP = re.compile(r"^\s*help: add it with: mud add (\S+)\s*$", re.M)
+# "add it with: mud add <name>", or any help that ends in that command.
+ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add (\S+)\s*$", re.M)
 
 
 def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
@@ -480,6 +481,18 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         write_manifest(folder, project)
     release = ["--release"] if project.get("release") else []
     env = dict(os.environ)
+
+    # The libraries the project's instructions say to install, added as a user would.
+    given = project.get("add", [])
+    for package in given.get(system, []) if isinstance(given, dict) else given:
+        added = run([mud, "add", package], folder, log, max(60, deadline - time.monotonic()), env)
+        result["attempts"].append({"command": f"add {package}", **added})
+        if added["exit"] != 0:
+            result.update(classify(read(log), system, names, added["timed_out"]))
+            result.update({"class": "mud", "detail": f"`mud add {package}` failed"})
+            remove_tree(home)
+            return result
+        result["adds"].append(package)
 
     # Build; on an error that names an index library, add it and build again.
     build_started = time.monotonic()

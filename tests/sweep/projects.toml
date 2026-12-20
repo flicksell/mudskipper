@@ -18,6 +18,9 @@
 #             path relative to the clone
 # options     CMake options the project's instructions give; they need a manifest, which is written
 #             before the first build (the result says "options")
+# add         libraries of the index the project's instructions say to install, `mud add`ed before
+#             the first build (counted with the ones mud's errors ask for): a list, or a table of
+#             lists by system
 # release     build with --release
 # from        sweep-2: one of the 45 projects of the hand sweeps; new: added here
 
@@ -738,6 +741,8 @@ from = "new"
 # ---------------------------------------------------------------------------------------------
 # Web frameworks with many optional parts, built whole and from their own CMake.
 
+# Whole, as its instructions install it: the ORM with SQLite and PostgreSQL, Redis, TLS through
+# OpenSSL, brotli, c-ares and the YAML configuration. jsoncpp and zlib are asked for by mud.
 [[project]]
 name = "drogon"
 repo = "https://github.com/drogonframework/drogon"
@@ -746,6 +751,7 @@ systems = ["linux", "macos", "windows"]
 run = ["--bin", "drogon_ctl", "--", "version"]
 size = "medium"
 tests = false
+add = { linux = ["openssl", "sqlite3", "libpq", "hiredis", "brotli", "c-ares", "yaml-cpp"], macos = ["openssl", "sqlite3", "libpq", "hiredis", "brotli", "c-ares", "yaml-cpp"], windows = ["sqlite3", "hiredis", "brotli", "c-ares", "yaml-cpp"] }
 from = "new"
 
 # The core library alone: every driver and the test tooling off.
