@@ -181,35 +181,6 @@ Result<fs::path> find_git(std::string_view url, std::string_view verb) {
               git_install_help());
 }
 
-// Removes `path` recursively, relaxing read-only directory permissions if needed (e.g. git packs
-// or archive folders marked read-only).
-std::error_code remove_tree(const fs::path& path) {
-  std::error_code error;
-  fs::remove_all(path, error);
-  if (!error) {
-    return {};
-  }
-  std::error_code ignored;
-  fs::permissions(path, fs::perms::owner_all, fs::perm_options::add, ignored);
-  ignored.clear();
-  for (auto it = fs::recursive_directory_iterator(path, ignored);
-       !ignored && it != fs::recursive_directory_iterator(); it.increment(ignored)) {
-    std::error_code stat_err;
-    const fs::file_status st = fs::symlink_status(it->path(), stat_err);
-    if (!stat_err && st.type() == fs::file_type::directory) {
-      std::error_code perm_err;
-      fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_err);
-    } else if (!stat_err && st.type() != fs::file_type::symlink) {
-      // A read-only file of a source (Windows does not delete one).
-      std::error_code perm_err;
-      fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, perm_err);
-    }
-  }
-  error.clear();
-  fs::remove_all(path, error);
-  return error;
-}
-
 class CleanupDir {
 public:
   explicit CleanupDir(fs::path path) : path_(std::move(path)) {}

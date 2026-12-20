@@ -147,7 +147,6 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   const std::string name = archive.tool + "-" + archive.version;
   const fs::path folder = tools_dir / name;
   const fs::path executable = folder / archive.executable;
-  std::error_code ignored;
   // The folder only ever appears complete, by the rename below.
   if (is_executable_file(executable)) {
     return executable;
@@ -158,7 +157,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   // the rename cannot cross file systems. Being interrupted leaves only this folder behind.
   const fs::path staging = tools_dir / (name + ".tmp-" + std::to_string(process_id()));
   const fs::path unpacked = staging / "unpacked";
-  fs::remove_all(staging, ignored); // left by an earlier process that had our id
+  (void)remove_tree(staging); // left by an earlier process that had our id
   auto fetched = fetch(archive, staging, unpacked);
   std::error_code rename_error;
   if (fetched) {
@@ -166,7 +165,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
     // same check, so it is used and ours is dropped.
     rename_path(unpacked, folder, rename_error);
   }
-  fs::remove_all(staging, ignored);
+  (void)remove_tree(staging);
   if (!fetched) {
     return std::unexpected(fetched.error());
   }
