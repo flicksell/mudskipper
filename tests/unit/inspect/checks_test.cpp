@@ -94,6 +94,10 @@ TEST_CASE("check_cache classifies paths by the four-row rule and skips false pos
   cache += "IGNORED_STATIC:STATIC=" + leaked_a.string() + "\n";
   cache += "IGNORED_UNINITIALIZED:UNINITIALIZED=" + leaked_a.string() + "\n";
   cache += "IGNORED_UNTYPED=" + leaked_a.string() + "\n";
+  // Where a build writes, not what it took: CMake's default prefix of a nested build.
+  cache += "CMAKE_INSTALL_PREFIX:PATH=" + outside.string() + "\n";
+  cache += "CMAKE_STAGING_PREFIX:PATH=" + outside.string() + "\n";
+  cache += "CMAKE_INSTALL_LIBDIR:PATH=" + leaked_inc_dir.string() + "\n";
 
   const CacheFindings findings = mud::check_cache(cache, roots);
 

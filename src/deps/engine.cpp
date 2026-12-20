@@ -129,8 +129,8 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir,
 }
 
 // The CMake builds that a dependency's build started by itself (ExternalProject, a nested
-// `cmake`): every folder under its build folder, other than that folder, that holds a
-// CMakeCache.txt. Sorted, so the first leak reported is the same on every run.
+// `cmake`): every folder under its build folder, other than that folder and anything under a
+// CMakeFiles folder, that holds a CMakeCache.txt. Sorted, so the first leak reported is the same on every run.
 std::vector<fs::path> nested_builds(const fs::path& build_dir) {
   std::vector<fs::path> out;
   std::error_code error;
@@ -138,6 +138,14 @@ std::vector<fs::path> nested_builds(const fs::path& build_dir) {
            it(build_dir, fs::directory_options::skip_permission_denied, error),
        end;
        !error && it != end; it.increment(error)) {
+    // CMake's own check projects (check_language, try_compile: CMakeFiles/CheckCXX,
+    // CMakeScratch, CMakeTmp) give the configure that ran them only their result, which is in
+    // its own cache.
+    std::error_code not_folder;
+    if (it->path().filename() == "CMakeFiles" && it->is_directory(not_folder)) {
+      it.disable_recursion_pending();
+      continue;
+    }
     if (it->path().filename() == "CMakeCache.txt" && it->path().parent_path() != build_dir) {
       out.push_back(it->path().parent_path());
     }
