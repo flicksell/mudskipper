@@ -6,24 +6,33 @@ See also [Existing CMake projects](existing-cmake.md). The rules are in [contrac
 
 ## Five minutes
 
-Take mosquitto, an MQTT broker whose CMake needs OpenSSL and cJSON. On Ubuntu its README installs them with apt:
+Take mosquitto 2.1.4, an MQTT broker. Its CMake needs OpenSSL, cJSON, argon2, SQLite, libedit and, for its tests, GTest and CUnit. On Ubuntu 24.04, install what its README lists, as you would to build it without `mud`:
 
 ```
-sudo apt-get install libssl-dev libcjson-dev
+sudo apt-get install pkgconf libssl-dev libcjson-dev libsqlite3-dev libgmock-dev xsltproc \
+  docbook-xsl libedit-dev libargon2-dev libmicrohttpd-dev libcunit1-dev
 git clone --depth 1 --branch v2.1.4 https://github.com/eclipse-mosquitto/mosquitto
 cd mosquitto
 ```
 
-**1. `mud init`.** It configures the project once, the way it builds today, and watches every `find_package` and `pkg_check_modules`:
+**1. `mud init`.** It configures the project once, the way it builds today, and watches every `find_package` and `pkg_check_modules`. This is its output on a GitHub Actions runner (4 seconds):
 
 ```
 $ mud init
    Observing the configure of `mosquitto` on this machine
     Creating mud.toml for `mosquitto`
-Package    From                  To move it to mud
-OpenSSL    this machine: /usr    mud add openssl
-cJSON      this machine: /usr    mud add cjson
-Threads    the platform
+Package      From                To move it to mud
+cJSON        this machine: /usr  mud add cjson
+argon2       this machine: /usr  mud add argon2
+LineEditing  this machine: /usr  not in the index: mud add <name> --git <url>
+Threads      the platform
+OpenSSL      this machine: /usr  mud add openssl
+SQLite3      this machine: /usr  mud add sqlite3
+GTest        this machine: /usr  mud add googletest
+CUnit        this machine: /usr  not in the index: mud add <name> --git <url>
+cunit        pkg-config: /usr    not in the index: mud add <name> --git <url>
+openssl      pkg-config: /usr    mud add openssl
+sqlite3      pkg-config: /usr    mud add sqlite3
 ```
 
 and writes `mud.toml`:
@@ -37,38 +46,41 @@ version = "0.1.0"
 root = "CMakeLists.txt"
 # Found on this machine by `mud init`, which builds them as before. `mud status`
 # lists them; `mud add <name>` moves one to mud.
-from-machine = ["OpenSSL", "cJSON"]
+from-machine = ["CUnit", "GTest", "LineEditing", "OpenSSL", "SQLite3", "argon2", "cJSON"]
+pkg-config-from-machine = ["cunit", "openssl", "sqlite3"]
 ```
 
 Nothing else is added to the project but `.gitignore`.
 
-**2. `mud build`.** It builds, and says once that something still comes from the machine:
+**2. `mud build`.** It builds all 797 steps, and says once that something still comes from the machine:
 
 ```
 $ mud build
  Configuring mosquitto v0.1.0 (dev)
     Building mosquitto v0.1.0 (dev)
-       Using 2 packages from this machine, not isolated: see mud status
-    Finished dev in 41.20s
+       Using 10 packages from this machine, not isolated: see mud status
+    Finished dev in 58.46s
 ```
 
 **3. Move one library.** `mud add` puts it in `[dependencies]` and takes it off the list in one step; the next build takes it from mud's store, built with mud's compiler and settings, and the machine's copy is no longer visible to that lookup:
 
 ```
 $ mud add cjson
-      Adding cjson v1.7.18 to dependencies
+      Adding cjson 1.7.19 to dependencies
     Removing cJSON from [cmake] from-machine: cjson answers it now
 $ mud build
+       Using 9 packages from this machine, not isolated: see mud status
+    Finished dev in 58.51s
 ```
 
 **4. See where everything comes from.**
 
 ```
 $ mud status
-Package  From                                  To move it to mud
-cjson    mud store 1.7.18, isolated
-OpenSSL  this machine: /usr, not isolated      mud add openssl
-Threads  the platform
+Package      From                              To move it to mud
+cjson        mud store 1.7.19, isolated
+OpenSSL      this machine: /usr, not isolated  mud add openssl
+...
 ```
 
 That is the whole path: `mud init`, `mud build`, then `mud add <name>` for one library at a time, whenever you like. The end state is a `mud.toml` with an empty `from-machine` (delete the key), every library in `[dependencies]`, and a build that sees nothing of the machine but its compiler and platform.
@@ -115,7 +127,10 @@ A library the project keeps in its tree (a git submodule, a copied folder) and b
 
 - A listed package is searched as without `mud`: whatever its prefix holds is visible to that lookup, and the flags it adds reach every target that links it. Isolation applies to everything else.
 - Only `find_package` and `pkg_check_modules`/`pkg_search_module` are scoped by name. A `find_library`, `find_path` or `find_program` call the project makes directly, outside any `find_package`, stays under `mud`'s search restrictions: on Linux one that finds a non-platform library under `/usr` gets "not found", and on macOS Homebrew is not searched. Wrap such a call in a Find module of the project, or move the library to `mud`.
-- A `FetchContent` source is built by `mud` as a separate package; its own `find_package` calls do not see the project's `from-machine` list.
+- CMake's own `cmake_pkg_config()` command (CMake 3.31 and later, used by endless-sky) is not seen by `mud init`, and the modules it imports are not passed through.
+- Build tools (bison, flex, perl, git) are searched with your `PATH` only when listed: `mud init` lists one when your `PATH` finds it outside `/usr/bin` and `/bin`. pkg-config itself is always `mud`'s; list modules in `pkg-config-from-machine`.
+- A program the build runs gets `mud`'s clean environment, not yours: a variable it needs (`XML_CATALOG_FILES` for Homebrew's docbook) does not reach it.
+- A `FetchContent` or CPM source is built by `mud` as a separate package, offline; its own `find_package` calls do not see the project's `from-machine` list, and one that downloads during its own configure (PPQSort fetches `CPM.cmake`) fails.
 - `FetchContent_Populate` called directly (the old form) is not intercepted and cannot download in `mud`'s offline configure.
 - The observation runs on one machine. A package another developer's machine lacks is reported when they build, with the name of the package and how to move it to `mud`.
 - `mud init` does not touch an existing `mud.toml`; to observe again, move it away first.
