@@ -734,3 +734,37 @@ systems = ["windows"]
 size = "medium"
 tests = false
 from = "new"
+
+# ---------------------------------------------------------------------------------------------
+# Web frameworks with many optional parts, built whole and from their own CMake.
+
+[[project]]
+name = "drogon"
+repo = "https://github.com/drogonframework/drogon"
+tag = "v1.9.14"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "drogon_ctl", "--", "version"]
+size = "medium"
+tests = false
+from = "new"
+
+# The core library alone: every driver and the test tooling off.
+[[project]]
+name = "userver-core"
+repo = "https://github.com/userver-framework/userver"
+tag = "v3.3"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+options = { USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
+from = "new"
+
+# As its own instructions build it, with nothing switched off.
+[[project]]
+name = "userver"
+repo = "https://github.com/userver-framework/userver"
+tag = "v3.3"
+systems = ["linux"]
+size = "large"
+tests = false
+from = "new"
