@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -114,6 +115,14 @@ bool valid_vendor_name(std::string_view name) { return is_package_name(name); }
 
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
+// `{ unset = true }`: the value of an option that removes it (index.md, "Settings by system").
+bool is_unset(const toml::node& value) {
+  const toml::table* table = value.as_table();
+  if (table == nullptr || table->size() != 1) return false;
+  const toml::node* flag = table->get("unset");
+  return flag != nullptr && flag->as_boolean() != nullptr && flag->as_boolean()->get();
+}
+
 std::string one_line(std::string_view text) {
   std::string out;
   out.reserve(text.size());
@@ -205,23 +214,6 @@ std::string normalize_path(std::string& path) {
   return {};
 }
 
-// Checks a dependency's `subdir`: relative to the source root, `/` separator, no `..` segments.
-std::string normalize_subdir(std::string& path) {
-  if (path.find('\\') != std::string::npos) return "must use `/` as the separator";
-  const bool drive = path.size() >= 2 && path[1] == ':';
-  if (path[0] == '/' || drive) return "must be relative to the source root";
-
-  std::string normal;
-  for (std::string_view segment : split(path, '/')) {
-    if (segment.empty() || segment == ".") continue;
-    if (segment == "..") return "must not contain `..`";
-    if (!normal.empty()) normal += '/';
-    normal += segment;
-  }
-  path = normal.empty() ? "." : normal;
-  return {};
-}
-
 // The number of single-character edits (insert, delete, replace) between two keys.
 std::size_t edit_distance(std::string_view a, std::string_view b) {
   std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
@@ -273,6 +265,7 @@ std::string_view describe(const toml::node& node) {
 struct Context {
   std::string_view file;
   std::optional<Error> error;
+  std::string_view system; // whose `[linux]`, `[macos]` or `[windows]` settings apply
 
   void fail(const Region& at, std::string message, std::string help = {}) {
     if (error) return;
@@ -528,8 +521,10 @@ struct Section {
   enum class ReservedCheck { dep_option, find_variable };
 
   // `options` or `find-variables` of a dependency: CMake values stored as text.
+  // With `unset`, a value may also be `{ unset = true }`, whose name goes there.
   std::map<std::string, std::string> text_options(std::string_view key, ReservedCheck reserved,
-                                                  std::string_view noun) const {
+                                                  std::string_view noun,
+                                                  std::set<std::string>* unset = nullptr) const {
     std::map<std::string, std::string> out;
     const auto entries = child(key);
     if (!entries) return out;
@@ -567,8 +562,13 @@ struct Section {
         out.emplace(name.str(), flag->get() ? "ON" : "OFF");
       } else if (const auto* number = value.as_integer()) {
         out.emplace(name.str(), std::to_string(number->get()));
+      } else if (unset != nullptr && is_unset(value)) {
+        unset->insert(std::string(name.str()));
       } else {
-        entries->wrong_type(name.str(), value, "a string, a boolean or an integer");
+        entries->wrong_type(name.str(), value,
+                            unset != nullptr
+                                ? "a string, a boolean, an integer or `{ unset = true }`"
+                                : "a string, a boolean or an integer");
       }
     }
     return out;
@@ -756,82 +756,30 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
   return out;
 }
 
-Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
+// The settings of a dependency entry `spec`: its own keys (`top` null), or those of its
+// `[linux]`, `[macos]` or `[windows]` table, where `top` is the entry's own settings and `find`
+// is refused.
+Settings read_dep_settings(const Section& parent, const Section& spec, const Dependency& dep,
+                           bool has_git, bool has_url, const Settings* top,
+                           std::string_view system = {}) {
   Context& ctx = parent.ctx;
-  Dependency dep;
-  dep.name = key.str();
-  if (!is_package_name(dep.name)) {
-    ctx.fail(key.source(), "invalid dependency name " + ticked(dep.name) + " in " + parent.header,
-             "a dependency name starts with a lower-case letter or a digit and continues with "
-             "lower-case letters, digits, `_`, `.`, `+` or `-`");
-    return dep;
-  }
-  if (const auto* version = value.as_string()) {
-    check_dependency_version(ctx, value.source(), parent.name_of(dep.name), version->get(),
-                             dep.version);
-    return dep;
-  }
-  if (!value.is_table()) {
-    parent.wrong_type(dep.name, value, "a string or a table");
-    return dep;
-  }
-  const auto found = parent.child(dep.name);
-  if (!found) return dep;
-  const Section& spec = *found;
-  spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
-                   "cpp", "subdir", "find", "module-only", "components", "aliases",
-                   "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules"},
-                  {"path", "features", "default-features"});
-
-  const bool has_git = spec.has("git");
-  const bool has_url = spec.has("url");
-  if (has_git && has_url) {
-    ctx.fail(value.source(), parent.name_of(dep.name) + " cannot have both `git` and `url`");
-    return dep;
-  }
-
-  if (spec.has("version")) {
-    if (has_git || has_url) {
-      ctx.fail(spec.at("version"),
-               spec.name_of("version") + " cannot be used with `" +
-                   std::string(has_git ? "git" : "url") + "`");
-    } else if (const auto version = spec.string("version")) {
-      check_dependency_version(ctx, spec.at("version"), spec.name_of("version"), *version,
-                               dep.version);
+  Settings settings;
+  if (top != nullptr) {
+    for (auto&& [key, value] : spec.table) {
+      (void)value;
+      if (const std::string help = system_table_refusal(key.str()); !help.empty()) {
+        ctx.fail(key.source(), "unknown key " + spec.name_of(key.str()) + " in " + spec.header,
+                 help);
+      }
     }
+    spec.check_keys({"options", "targets", "cpp", "subdir", "module-only", "components",
+                     "aliases", "find-variables", "vendor", "build", "sources", "commands",
+                     "submodules"},
+                    {"features", "default-features"});
   }
-
-  const Keys refs = {"tag", "rev", "branch"};
-  if (has_git) {
-    const auto git = spec.text("git");
-    if (spec.has("tag") + spec.has("rev") + spec.has("branch") > 1) {
-      ctx.fail(value.source(),
-               parent.name_of(dep.name) + " takes at most one of `tag`, `rev` or `branch`");
-    }
-    const auto tag = spec.text("tag");
-    const std::string rev = check_hex(spec, "rev", 40);
-    const auto branch = spec.text("branch");
-    if (git) dep.source = GitSource{*git, tag.value_or(""), rev, branch.value_or("")};
-  } else {
-    for (std::string_view ref : refs) {
-      if (spec.has(ref)) ctx.fail(spec.at(ref), spec.name_of(ref) + " needs a `git` source");
-    }
-  }
-  if (has_url) {
-    const auto url = spec.text("url");
-    if (!spec.has("sha256")) {
-      ctx.fail(value.source(),
-               parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");
-    }
-    const std::string sha256 = check_hex(spec, "sha256", 64);
-    if (url) dep.source = UrlSource{*url, sha256};
-  } else if (spec.has("sha256")) {
-    ctx.fail(spec.at("sha256"), spec.name_of("sha256") + " needs a `url` source");
-  }
-
-  dep.settings.options =
-      spec.text_options("options", Section::ReservedCheck::dep_option, "option");
+  settings.options =
+      spec.text_options("options", Section::ReservedCheck::dep_option, "option",
+                        &settings.unset_options);
   const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
     if (item.empty()) {
       ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
@@ -847,26 +795,15 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                "digits, `_`, `.`, `+`, `-` or `::`");
     }
   });
-  if (targets) dep.settings.targets = *targets;
-  dep.settings.cpp = spec.standard("cpp", cpp_standards);
+  if (targets) settings.targets = *targets;
+  settings.cpp = spec.standard("cpp", cpp_standards);
 
   if (auto subdir = spec.string("subdir")) {
-    if (!subdir->empty()) {
-      const std::string original = *subdir;
-      if (original.find("$<") != std::string::npos) {
-        ctx.fail(spec.at("subdir"),
-                 spec.name_of("subdir") +
-                     " contains `$<`, which CMake would read as a generator expression: " +
-                     ticked(one_line(original)));
-      } else {
-        const std::string problem = normalize_subdir(*subdir);
-        if (!problem.empty()) {
-          ctx.fail(spec.at("subdir"),
-                   spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(original)));
-        } else {
-          dep.settings.subdir = std::move(*subdir);
-        }
-      }
+    if (const std::string problem = check_subdir(*subdir); !problem.empty()) {
+      ctx.fail(spec.at("subdir"),
+               spec.name_of("subdir") + " " + problem + ": " + ticked(one_line(*subdir)));
+    } else {
+      settings.subdir = std::move(*subdir);
     }
   }
 
@@ -881,7 +818,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                "letters, digits, `_`, `.`, `+` or `-`");
     }
   });
-  if (find) dep.settings.find = *find;
+  if (find) settings.find = *find;
 
   const auto components = spec.strings("components", [&](const Region& where, std::string& item) {
     if (!valid_cmake_package_name(item)) {
@@ -892,7 +829,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                "letters, digits, `_`, `.`, `+` or `-`");
     }
   });
-  if (components) dep.settings.components = *components;
+  if (components) settings.components = *components;
 
   const auto module_only =
       spec.strings("module-only", [&](const Region& where, std::string& item) {
@@ -910,12 +847,13 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
         }
         // An entry with no source of its own and no `find` overrides an index entry whose
         // `find` list is merged later; membership is checked after that merge.
-        if (!has_git && !has_url && dep.settings.find.empty()) {
+        const std::vector<std::string>& find_names = top != nullptr ? top->find : settings.find;
+        if (!has_git && !has_url && find_names.empty()) {
           return;
         }
         const std::string lower = ascii_lower(item);
         const bool in_find =
-            std::any_of(dep.settings.find.begin(), dep.settings.find.end(),
+            std::any_of(find_names.begin(), find_names.end(),
                         [&](const std::string& f) { return ascii_lower(f) == lower; });
         if (lower != ascii_lower(dep.name) && !in_find) {
           ctx.fail(where,
@@ -924,7 +862,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                    "add " + ticked(one_line(item)) + " to `find`, or remove it from `module-only`");
         }
       });
-  if (module_only) dep.settings.module_only = *module_only;
+  if (module_only) settings.module_only = *module_only;
 
   if (const auto aliases = spec.child("aliases")) {
     for (auto&& [alias_key, alias_val] : aliases->table) {
@@ -970,26 +908,145 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                  "digits, `_`, `.`, `+`, `-` or `::`");
         continue;
       }
-      dep.settings.aliases.emplace(alias, target_str->get());
+      settings.aliases.emplace(alias, target_str->get());
     }
   }
 
-  dep.settings.find_variables =
+  settings.find_variables =
       spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
-  dep.settings.vendor = read_vendor(spec);
-  dep.settings.submodules = spec.submodules("submodules");
+  settings.vendor = read_vendor(spec);
+  settings.submodules = spec.submodules("submodules");
+  if (auto problem = read_build_settings(spec.table, settings, system)) {
+    ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
+  }
+  return settings;
+}
+
+Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
+  Context& ctx = parent.ctx;
+  Dependency dep;
+  dep.name = key.str();
+  if (!is_package_name(dep.name)) {
+    ctx.fail(key.source(), "invalid dependency name " + ticked(dep.name) + " in " + parent.header,
+             "a dependency name starts with a lower-case letter or a digit and continues with "
+             "lower-case letters, digits, `_`, `.`, `+` or `-`");
+    return dep;
+  }
+  if (const auto* version = value.as_string()) {
+    check_dependency_version(ctx, value.source(), parent.name_of(dep.name), version->get(),
+                             dep.version);
+    return dep;
+  }
+  if (!value.is_table()) {
+    parent.wrong_type(dep.name, value, "a string or a table");
+    return dep;
+  }
+  const auto found = parent.child(dep.name);
+  if (!found) return dep;
+  const Section& spec = *found;
+  spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
+                   "cpp", "subdir", "find", "module-only", "components", "aliases",
+                   "find-variables", "vendor",
+                   "build", "sources", "commands", "submodules", "path", "linux", "macos",
+                   "windows"},
+                  {"features", "default-features"});
+
+  const bool has_git = spec.has("git");
+  const bool has_url = spec.has("url");
+  const bool has_path = spec.has("path");
+  if (has_git + has_url + has_path > 1) {
+    ctx.fail(value.source(),
+             parent.name_of(dep.name) + " takes only one of `git`, `url` and `path`");
+    return dep;
+  }
+
+  if (spec.has("version")) {
+    if (has_git || has_url || has_path) {
+      ctx.fail(spec.at("version"),
+               spec.name_of("version") + " cannot be used with `" +
+                   std::string(has_git ? "git" : has_url ? "url" : "path") + "`");
+    } else if (const auto version = spec.string("version")) {
+      check_dependency_version(ctx, spec.at("version"), spec.name_of("version"), *version,
+                               dep.version);
+    }
+  }
+
+  const Keys refs = {"tag", "rev", "branch"};
+  if (has_git) {
+    const auto git = spec.text("git");
+    if (spec.has("tag") + spec.has("rev") + spec.has("branch") > 1) {
+      ctx.fail(value.source(),
+               parent.name_of(dep.name) + " takes at most one of `tag`, `rev` or `branch`");
+    }
+    const auto tag = spec.text("tag");
+    const std::string rev = check_hex(spec, "rev", 40);
+    const auto branch = spec.text("branch");
+    if (git) dep.source = GitSource{*git, tag.value_or(""), rev, branch.value_or("")};
+  } else {
+    for (std::string_view ref : refs) {
+      if (spec.has(ref)) ctx.fail(spec.at(ref), spec.name_of(ref) + " needs a `git` source");
+    }
+  }
+  if (has_url) {
+    const auto url = spec.text("url");
+    if (!spec.has("sha256")) {
+      ctx.fail(value.source(),
+               parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");
+    }
+    const std::string sha256 = check_hex(spec, "sha256", 64);
+    if (url) dep.source = UrlSource{*url, sha256};
+  } else if (spec.has("sha256")) {
+    ctx.fail(spec.at("sha256"), spec.name_of("sha256") + " needs a `url` source");
+  }
+  if (has_path) {
+    // Relative to the manifest's folder, and free to leave it (manifest.md, "path").
+    if (const auto path = spec.text("path")) {
+      if (path->find('\\') != std::string::npos) {
+        ctx.fail(spec.at("path"), spec.name_of("path") + " must use `/` as the separator: " +
+                                      ticked(one_line(*path)));
+      } else if (path->find("$<") != std::string::npos) {
+        ctx.fail(spec.at("path"),
+                 spec.name_of("path") +
+                     " contains `$<`, which CMake would read as a generator expression: " +
+                     ticked(one_line(*path)));
+      } else {
+        dep.source = PathSource{*path};
+      }
+    }
+  }
+
+  dep.settings = read_dep_settings(parent, spec, dep, has_git, has_url, nullptr);
+  std::map<std::string, Settings> systems;
+  for (const std::string_view name : system_names) {
+    if (const auto table = spec.child(name)) {
+      systems[std::string(name)] =
+          read_dep_settings(parent, *table, dep, has_git, has_url, &dep.settings, name);
+    }
+  }
   if (!dep.settings.submodules.empty() && has_url) {
     ctx.fail(spec.at("submodules"), spec.name_of("submodules") + " needs a `git` source");
   }
-  if (auto problem = read_build_settings(spec.table, dep.settings)) {
-    ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
-  } else if (!dep.settings.build.empty()) {
-    // Complete only with `build`; otherwise the index's is laid under it and checked then.
+  if (ctx.error) return dep;
+  // Complete only with `build`; otherwise the index's is laid under it and checked then.
+  if (!dep.settings.build.empty()) {
     if (const std::string wrong = check_build_settings(dep.settings); !wrong.empty()) {
       ctx.fail(value.source(), parent.name_of(dep.name) + ": " + wrong,
                "see docs/contracts/backends.md");
     }
   }
+  for (const auto& each : systems) {
+    const std::string& name = each.first;
+    const Settings on = settings_on_system(dep.settings, systems, name);
+    if (!on.submodules.empty() && has_url) {
+      ctx.fail(spec.at(name), spec.name_of(name + ".submodules") + " needs a `git` source");
+    } else if (!on.build.empty()) {
+      if (const std::string wrong = check_build_settings(on); !wrong.empty()) {
+        ctx.fail(spec.at(name), parent.name_of(dep.name) + " on " + name + ": " + wrong,
+                 "see docs/contracts/backends.md");
+      }
+    }
+  }
+  dep.settings = settings_on_system(dep.settings, systems, ctx.system);
   return dep;
 }
 
@@ -1111,10 +1168,11 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 
 } // namespace
 
-Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name) {
+Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
+                                std::string_view system) {
   try {
     const toml::table root = toml::parse(toml_text);
-    Context ctx{file_name, std::nullopt};
+    Context ctx{file_name, std::nullopt, system};
     Manifest manifest = read_manifest(ctx, root);
     if (ctx.error) return std::unexpected(*ctx.error);
     return manifest;
@@ -1123,7 +1181,7 @@ Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view fil
     std::string what(error.description());
     std::replace(what.begin(), what.end(), '\n', ' ');
     if (!what.empty() && what[0] == 'E') what[0] = 'e';
-    Context ctx{file_name, std::nullopt};
+    Context ctx{file_name, std::nullopt, system};
     ctx.fail(error.source(), "invalid TOML: " + what);
     return std::unexpected(*ctx.error);
   }

@@ -12,12 +12,27 @@ namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
 
-// Writes atomically (temporary file, then rename), creating parent folders.
+// Writes atomically (temporary file, then rename), creating parent folders. A symbolic link at
+// `path` is replaced by the file, never written through.
 Result<void> write_file(const std::filesystem::path& path, std::string_view content);
 
 // Like write_file, but leaves the file untouched when it already holds `content`.
 // Returns true when the file was written.
 Result<bool> write_file_if_changed(const std::filesystem::path& path, std::string_view content);
+
+// What `relative` must be below `root`: a folder, or a file.
+enum class PathKind { folder, file };
+
+// Fails, naming the path, when a part of `relative` below `root` is a symbolic link (on Windows
+// also a junction), or is not a folder (the last part: not `kind`). Parts that do not exist are
+// fine. Used before writing or deleting below a folder whose contents a project or an archive
+// controls, so that nothing lands outside it through a link.
+Result<void> check_no_links(const std::filesystem::path& root,
+                            const std::filesystem::path& relative, PathKind kind);
+
+// Whether `path`, symbolic links followed, is `folder` or inside it (links in `folder` followed
+// too). A path that cannot be resolved is not inside.
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder);
 
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
@@ -40,6 +55,22 @@ std::optional<std::string> get_env(std::string_view name);
 // process, such as a virus scanner or the search indexer, holds the file open.
 void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
                  std::error_code& error);
+
+// Takes write permission from everyone on `root` and everything under it (on Windows: sets the
+// read-only attribute). Symbolic links are left alone. Undone by whoever deletes the tree.
+Result<void> make_read_only(const std::filesystem::path& root);
+
+// Whether the owner may not write to `path`. False when it cannot be read.
+bool is_read_only(const std::filesystem::path& path);
+
+// Whether a missing write permission stops this process: false for root on POSIX, which may write
+// anywhere.
+bool read_only_binds();
+
+// Copies the folder `from` to `to`, which must not exist, with every copy writable by the owner
+// whatever `from` allows. Symbolic links are copied as links. Files are cloned where the file
+// system can share their blocks (clonefile on macOS, FICLONE on Linux), else copied.
+Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.

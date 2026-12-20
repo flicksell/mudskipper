@@ -14,6 +14,7 @@ namespace {
 
 constexpr std::string_view git_prefix = "git+";
 constexpr std::string_view url_prefix = "url+";
+constexpr std::string_view path_prefix = "path+";
 constexpr std::string_view sha256_prefix = "sha256=";
 constexpr std::size_t commit_length = 40;
 constexpr std::size_t sha256_length = 64;
@@ -189,6 +190,17 @@ std::string check_commands(const CommandsRecipe& recipe) {
                " is not in `commands.tools`; a command starts with a tool or with "
                "`{source}/` or `{build}/`";
       }
+      // The library's own script stays inside its folder: `{source}/../x` is any program.
+      if (own_script) {
+        const std::string_view script = std::string_view(program).substr(program.find('/') + 1);
+        std::string problem = path_problem(script);
+        if (problem.empty() && script.find_first_of("{}") != std::string_view::npos) {
+          problem = "has a placeholder after `{source}/` or `{build}/`";
+        }
+        if (!problem.empty()) {
+          return where + ": the program " + ticked(program) + " " + problem;
+        }
+      }
       for (const std::string& argument : command) {
         auto names = placeholders_in(argument);
         if (!names) {
@@ -223,7 +235,38 @@ std::string check_commands(const CommandsRecipe& recipe) {
 
 } // namespace
 
+std::string check_subdir(std::string_view subdir) {
+  if (subdir.empty()) {
+    return {};
+  }
+  if (subdir.find("$<") != std::string_view::npos) {
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  if (subdir.find('\\') != std::string_view::npos) {
+    return "must use `/` as the separator";
+  }
+  if (subdir.front() == '/' || (subdir.size() >= 2 && subdir[1] == ':')) {
+    return "must be relative to the source root";
+  }
+  std::size_t begin = 0;
+  while (begin <= subdir.size()) {
+    const std::size_t end = std::min(subdir.find('/', begin), subdir.size());
+    const std::string_view part = subdir.substr(begin, end - begin);
+    if (part == "..") {
+      return "must not contain `..`";
+    }
+    if (part.empty() || part == ".") {
+      return "must not have an empty or `.` part";
+    }
+    begin = end + 1;
+  }
+  return {};
+}
+
 std::string check_build_settings(const Settings& settings) {
+  if (std::string problem = check_subdir(settings.subdir); !problem.empty()) {
+    return "`subdir` " + problem + ": " + ticked(settings.subdir);
+  }
   const std::string& build = settings.build;
   if (!build.empty() && build != "cmake" && build != "sources" && build != "commands") {
     return "`build` must be \"cmake\", \"sources\" or \"commands\", found " + ticked(build);
@@ -330,6 +373,9 @@ Result<std::string> expand_placeholders(std::string_view argument,
 }
 
 std::string to_source_string(const Pin& pin) {
+  if (pin.kind == Pin::Kind::path) {
+    return std::string(path_prefix).append(pin.url);
+  }
   if (pin.kind == Pin::Kind::url) {
     return source_identity(pin);
   }
@@ -349,12 +395,21 @@ Result<Pin> parse_source_string(std::string_view text) {
   };
 
   Pin pin;
+  if (text.starts_with(path_prefix)) {
+    // A folder is pinned to nothing: what follows is the path as written.
+    pin.kind = Pin::Kind::path;
+    pin.url = text.substr(path_prefix.size());
+    if (pin.url.empty()) {
+      return invalid("it has no path");
+    }
+    return pin;
+  }
   if (text.starts_with(git_prefix)) {
     pin.kind = Pin::Kind::git;
   } else if (text.starts_with(url_prefix)) {
     pin.kind = Pin::Kind::url;
   } else {
-    return invalid("it must start with \"git+\" or \"url+\"");
+    return invalid("it must start with \"git+\", \"url+\" or \"path+\"");
   }
   text.remove_prefix(git_prefix.size()); // both prefixes have the same length
 
@@ -409,6 +464,9 @@ Result<Pin> parse_source_string(std::string_view text) {
 }
 
 std::string source_identity(const Pin& pin) {
+  if (pin.kind == Pin::Kind::path) {
+    return std::string(path_prefix).append(pin.dir).append("#").append(pin.fingerprint);
+  }
   if (pin.kind == Pin::Kind::url) {
     return std::string(url_prefix).append(pin.url).append("#").append(sha256_prefix).append(
         pin.sha256);
@@ -460,7 +518,16 @@ std::string source_id(const Pin& pin) { return sha256_hex(source_identity(pin)).
 
 Settings merge_settings(const Settings& base, const Settings& over) {
   Settings merged = base;
+  for (const std::string& key : over.unset_options) {
+    merged.options.erase(key);
+  }
   lay_over(merged.options, over.options);
+  // What `over` unsets stays unset under whatever is laid over the result; what it sets is no
+  // longer unset.
+  for (const auto& entry : over.options) {
+    merged.unset_options.erase(entry.first);
+  }
+  merged.unset_options.insert(over.unset_options.begin(), over.unset_options.end());
   lay_over(merged.aliases, over.aliases);
   lay_over(merged.find_variables, over.find_variables);
   lay_over(merged.vendor, over.vendor);
@@ -495,6 +562,36 @@ Settings merge_settings(const Settings& base, const Settings& over) {
     merged.commands = over.commands;
   }
   return merged;
+}
+
+std::string_view host_system() {
+#if defined(_WIN32)
+  return "windows";
+#elif defined(__APPLE__)
+  return "macos";
+#else
+  return "linux";
+#endif
+}
+
+Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
+                            std::string_view system) {
+  const auto table = systems.find(std::string(system));
+  Settings settings = table == systems.end() ? top : merge_settings(top, table->second);
+  if (settings.sources) {
+    SourcesRecipe& recipe = *settings.sources;
+    if (const auto part = recipe.platform.find(std::string(system));
+        part != recipe.platform.end()) {
+      const auto append = [](std::vector<std::string>& onto, const std::vector<std::string>& from) {
+        onto.insert(onto.end(), from.begin(), from.end());
+      };
+      append(recipe.all.files, part->second.files);
+      append(recipe.all.defines, part->second.defines);
+      append(recipe.all.links, part->second.links);
+    }
+    recipe.platform.clear();
+  }
+  return settings;
 }
 
 bool is_package_name(std::string_view name) {

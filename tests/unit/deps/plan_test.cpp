@@ -1,12 +1,17 @@
 #include "doctest/doctest.h"
 
 #include <cctype>
+#include <cstddef>
+#include <map>
+#include <string_view>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "deps/plan.hpp"
+#include "index/index.hpp"
+#include "manifest/manifest.hpp"
 #include "helpers.hpp"
 
 using namespace deps_test;
@@ -125,10 +130,62 @@ TEST_CASE("pin: an index entry is kept when the lockfile's version is not lower"
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
   const mud::deps::ManifestDep dep = from_index("fmt", "12");
   const auto spec = spec_of(&dep, &fmt, "fmt");
-  const mud::LockedPackage old = locked("fmt", "12.0.0", git("https://old/fmt", "", "", commit_b));
+  // Behind the index, from the same repository: its commit is not known without the network.
+  const mud::LockedPackage old =
+      locked("fmt", "12.0.0", git("https://example.com/fmt", "tag", "12.0.0", commit_b));
   const PinPlan plan = mud::deps::plan_pin(spec, &old);
   CHECK(plan.action == PinPlan::Action::keep);
   CHECK(plan.package == old);
+  CHECK(plan.warning.empty());
+  // Ahead of the index (written by a newer mud), the same.
+  const mud::LockedPackage ahead =
+      locked("fmt", "12.3.0", git("https://example.com/fmt", "tag", "12.3.0", commit_b));
+  CHECK(mud::deps::plan_pin(spec, &ahead).action == PinPlan::Action::keep);
+  // The index's own version is its exact pin.
+  const mud::LockedPackage exact = locked("fmt", "12.2.1", fmt.source);
+  CHECK(mud::deps::plan_pin(spec, &exact).action == PinPlan::Action::keep);
+}
+
+TEST_CASE("pin: an index entry's lockfile entry from another source is pinned again") {
+  const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  const mud::deps::ManifestDep dep = from_index("fmt", "12");
+  const auto spec = spec_of(&dep, &fmt, "fmt");
+  const auto repinned = [&](const mud::LockedPackage& old) {
+    const PinPlan plan = mud::deps::plan_pin(spec, &old);
+    CHECK(plan.action == PinPlan::Action::set);
+    CHECK(plan.package == locked("fmt", "12.2.1", fmt.source));
+    CHECK(plan.warning.find("`fmt`") != std::string::npos);
+    CHECK(plan.warning.find(mud::to_source_string(old.source)) != std::string::npos);
+    CHECK(plan.warning.find("https://example.com/fmt") != std::string::npos);
+  };
+  // Another repository, at any version: what a hostile mud.lock would hold.
+  repinned(locked("fmt", "12.2.1", git("https://evil/fmt", "tag", "12.2.1", commit_a)));
+  repinned(locked("fmt", "12.0.0", git("https://evil/fmt", "tag", "12.0.0", commit_b)));
+  // The index's version with another commit or ref.
+  repinned(locked("fmt", "12.2.1", git("https://example.com/fmt", "tag", "12.2.1", commit_b)));
+  repinned(locked("fmt", "12.2.1", git("https://example.com/fmt", "branch", "main", commit_a)));
+  // Another kind of ref, or a rev that is not its commit.
+  repinned(locked("fmt", "12.0.0", git("https://example.com/fmt", "branch", "main", commit_b)));
+  // An archive for a git package.
+  repinned(locked("fmt", "12.2.1", archive("https://example.com/fmt.tgz", hash_a)));
+}
+
+TEST_CASE("pin: an index archive behind the index must come from the index's URL") {
+  mud::IndexEntry zlib = index_entry("zlib", "1.3.2");
+  zlib.source = archive("https://zlib.net/zlib-1.3.2.tar.gz", hash_a);
+  const auto spec = spec_of(nullptr, &zlib, "zlib");
+  const mud::LockedPackage behind =
+      locked("zlib", "1.3.1", archive("https://zlib.net/zlib-1.3.1.tar.gz", hash_b));
+  CHECK(mud::deps::plan_pin(spec, &behind).action == PinPlan::Action::keep);
+  const mud::LockedPackage elsewhere =
+      locked("zlib", "1.3.1", archive("https://evil.example/zlib-1.3.1.tar.gz", hash_b));
+  const PinPlan plan = mud::deps::plan_pin(spec, &elsewhere);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.warning.find("https://evil.example/zlib-1.3.1.tar.gz") != std::string::npos);
+  // The index's version with another hash.
+  const mud::LockedPackage other_hash =
+      locked("zlib", "1.3.2", archive("https://zlib.net/zlib-1.3.2.tar.gz", hash_b));
+  CHECK(mud::deps::plan_pin(spec, &other_hash).action == PinPlan::Action::set);
 }
 
 TEST_CASE("pin: an index entry is replaced when the lockfile's version is lower") {
@@ -151,11 +208,15 @@ TEST_CASE("pin: an index entry replaces a lockfile entry without a version") {
 TEST_CASE("pin: a package the loop needs keeps its lockfile entry and is pinned when absent") {
   const mud::IndexEntry zlib = index_entry("zlib", "1.3.2");
   const auto spec = spec_of(nullptr, &zlib, "zlib");
-  const mud::LockedPackage old = locked("zlib", "1.3.1", archive("https://z/z.tgz", hash_a));
+  const mud::LockedPackage old =
+      locked("zlib", "1.3.1", git("https://example.com/zlib", "tag", "1.3.1", commit_b));
   CHECK(mud::deps::plan_pin(spec, &old).action == PinPlan::Action::keep);
   const PinPlan fresh = mud::deps::plan_pin(spec, nullptr);
   CHECK(fresh.action == PinPlan::Action::set);
   CHECK(fresh.package.version == "1.3.2");
+  // The same rule as for a dependency: a lockfile cannot send it elsewhere.
+  const mud::LockedPackage moved = locked("zlib", "1.3.1", archive("https://z/z.tgz", hash_a));
+  CHECK(mud::deps::plan_pin(spec, &moved).action == PinPlan::Action::set);
 }
 
 TEST_CASE("pin: a git entry is kept for the same URL and ref, else resolved again") {
@@ -185,6 +246,21 @@ TEST_CASE("pin: a rev is pinned without asking the remote") {
   const PinPlan plan = mud::deps::plan_pin(spec_of(&dep, nullptr, "exact"), nullptr);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package.source.commit == commit_b);
+}
+
+TEST_CASE("pin: a lockfile entry for a rev must have pinned that commit") {
+  const mud::deps::ManifestDep dep =
+      with_source("exact", git("https://example.com/exact.git", "rev", commit_b));
+  const auto spec = spec_of(&dep, nullptr, "exact");
+  const mud::LockedPackage same =
+      locked("exact", "", git("https://example.com/exact.git", "rev", commit_b, commit_b));
+  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  const mud::LockedPackage other =
+      locked("exact", "", git("https://example.com/exact.git", "rev", commit_b, commit_a));
+  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package.source.commit == commit_b);
+  CHECK(plan.warning.find(commit_a) != std::string::npos);
 }
 
 TEST_CASE("pin: a url entry is kept for the same URL and hash, else replaced") {
@@ -240,6 +316,48 @@ TEST_CASE("lockfile: put replaces by name and erase reports what it removed") {
   CHECK(lockfile.packages[1].version == "2");
   CHECK(mud::deps::erase_locked(lockfile, "a"));
   CHECK_FALSE(mud::deps::erase_locked(lockfile, "a"));
+}
+
+TEST_CASE("pin: a path entry is kept for the same path, else replaced, never resolved") {
+  mud::Pin folder;
+  folder.kind = mud::Pin::Kind::path;
+  folder.url = "../mylib";
+  const mud::deps::ManifestDep dep = with_source("mylib", folder);
+  const auto spec = spec_of(&dep, nullptr, "mylib");
+  const mud::LockedPackage same = locked("mylib", "", folder);
+  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  mud::Pin moved = folder;
+  moved.url = "../libs/mylib";
+  const mud::LockedPackage other = locked("mylib", "", moved);
+  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  CHECK(plan.action == PinPlan::Action::set);
+  CHECK(plan.package.source.url == "../mylib");
+  // From a git source to a folder, as an override of a local checkout does.
+  const mud::LockedPackage was_git = locked("mylib", "", git("u", "tag", "v1", commit_a));
+  CHECK(mud::deps::plan_pin(spec, &was_git).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, nullptr).action == PinPlan::Action::set);
+  CHECK(mud::deps::label(plan.package) == "mylib (../mylib)");
+}
+
+TEST_CASE("add: a path is written relative to the project") {
+  mud::AddRequest request = add_request("mylib");
+  request.project_root = "/work/app";
+  request.path = "/work/libs/mylib";
+  auto dep = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  REQUIRE(dep);
+  REQUIRE(dep->source);
+  CHECK(dep->source->kind == mud::Pin::Kind::path);
+  CHECK(dep->source->url == "../libs/mylib");
+
+  request.path = "/work/app/vendor/mylib";
+  CHECK(mud::deps::plan_add(request, {}, index_of({}), std::nullopt)->source->url ==
+        "vendor/mylib");
+
+  request.git = "https://example.com/mylib.git";
+  const auto both = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  REQUIRE_FALSE(both);
+  CHECK(both.error().exit_code == mud::exit_usage);
+  CHECK(both.error().message == "only one of `--git`, `--url` and `--path` may be used");
 }
 
 TEST_CASE("label: version, else tag, else ten characters of the commit, else the name") {
@@ -313,7 +431,7 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   mud::AddRequest both = add_request("x");
   both.git = "https://a";
   both.url = "https://b";
-  CHECK(error(both).message == "`--git` and `--url` cannot be used together");
+  CHECK(error(both).message == "only one of `--git`, `--url` and `--path` may be used");
 
   mud::AddRequest tag_alone = add_request("x");
   tag_alone.ref_kind = "tag";
@@ -527,8 +645,25 @@ TEST_CASE("declarations: a recorded pin stands while the declaration asks for th
   CHECK(mud::deps::declaration_pinned(plain, tarball));
   plain.hash = "SHA256=" + hash_b;
   CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
-  plain.hash = "MD5=0123";
+  // A hash of another algorithm must be the one the archive was checked with when pinned.
+  const std::string md5_a = "0123456789abcdef0123456789abcdef";
+  plain.hash = "MD5=" + md5_a;
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  tarball.url_hash = "md5=" + md5_a;
   CHECK(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "md5=" + std::string(32, 'f');
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  plain.hash = "MD5=0123";
+  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+
+  // A GIT_TAG that is a commit pins that commit.
+  mud::LockedPackage by_commit =
+      locked("lib", "", git("https://e/lib", "rev", commit_a, commit_a));
+  by_commit.declared = true;
+  CHECK(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
+  by_commit.source.commit = commit_b;
+  CHECK_FALSE(
+      mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
 
   CHECK(mud::deps::declared_sha256("SHA256=" + hash_a) == hash_a);
   std::string upper = hash_a;
@@ -539,6 +674,31 @@ TEST_CASE("declarations: a recorded pin stands while the declaration asks for th
   CHECK(mud::deps::declared_sha256("SHA512=" + hash_a).empty());
   CHECK(mud::deps::declared_sha256("SHA256=abc").empty());
   CHECK(mud::deps::declared_sha256("").empty());
+}
+
+TEST_CASE("parse_url_hash accepts the algorithms CMake checks, at their lengths") {
+  const auto md5 = mud::deps::parse_url_hash("md5=0123456789ABCDEF0123456789ABCDEF");
+  REQUIRE(md5);
+  CHECK(md5->algorithm == "MD5");
+  CHECK(md5->hex == "0123456789abcdef0123456789abcdef");
+  CHECK(md5->recorded() == "md5=0123456789abcdef0123456789abcdef");
+  for (const auto& [algorithm, length] :
+       std::vector<std::pair<std::string, std::size_t>>{{"SHA1", 40},
+                                                        {"SHA224", 56},
+                                                        {"SHA256", 64},
+                                                        {"SHA384", 96},
+                                                        {"SHA512", 128},
+                                                        {"SHA3_224", 56},
+                                                        {"SHA3_256", 64},
+                                                        {"SHA3_384", 96},
+                                                        {"SHA3_512", 128}}) {
+    CAPTURE(algorithm);
+    CHECK(mud::deps::parse_url_hash(algorithm + "=" + std::string(length, 'a')));
+    CHECK_FALSE(mud::deps::parse_url_hash(algorithm + "=" + std::string(length + 1, 'a')));
+  }
+  CHECK_FALSE(mud::deps::parse_url_hash("SHA2=" + std::string(64, 'a')));
+  CHECK_FALSE(mud::deps::parse_url_hash("MD5=" + std::string(31, 'a') + "g"));
+  CHECK_FALSE(mud::deps::parse_url_hash(std::string(32, 'a')));
 }
 
 TEST_CASE("combine: `submodules` needs a git source, the manifest's or the index's") {
@@ -668,4 +828,143 @@ TEST_CASE("overrides: `update` treats an overridden package as one the graph nee
   const auto unknown = mud::deps::plan_update({"zlib"}, manifest, lockfile);
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "`zlib` is neither a dependency nor in mud.lock");
+}
+
+TEST_CASE("declarations: a recorded declaration is used early only when the project writes it") {
+  mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
+  pinned.declared = true;
+  CHECK(mud::deps::declaration_written(declared_git("lib", "https://e/lib", "v1"), pinned));
+  // A variable stands for whatever the configure gives it.
+  CHECK(mud::deps::declaration_written(declared_git("lib", "https://e/lib", "${LIB_TAG}"), pinned));
+  CHECK_FALSE(mud::deps::declaration_written(declared_git("lib", "https://e/lib", "v2"), pinned));
+  // A source the project does not write: what a hostile mud.lock would record.
+  CHECK_FALSE(mud::deps::declaration_written(declared_git("lib", "https://evil/lib", "v1"), pinned));
+  mud::Declaration as_archive{"lib", "https://e/lib", false, "", "", ""};
+  CHECK_FALSE(mud::deps::declaration_written(as_archive, pinned));
+  mud::LockedPackage not_declared = pinned;
+  not_declared.declared = false;
+  CHECK_FALSE(mud::deps::declaration_written(declared_git("lib", "https://e/lib", "v1"), not_declared));
+}
+
+TEST_CASE("a refused write is what a build that writes into its read-only source gets") {
+  CHECK(mud::deps::denied_write(
+      "CMake Error at CMakeLists.txt:10 (file):\n  file failed to open for writing (Permission "
+      "denied):\n    /home/u/.mud/src/srcmut-0123/include/srcmut_config.h\n"));
+  CHECK(mud::deps::denied_write("cp: ./src/x.o: Read-only file system\n"));
+  CHECK(mud::deps::denied_write("LINK : fatal error LNK1104: Access is denied.\n"));
+  CHECK_FALSE(mud::deps::denied_write("error: use of undeclared identifier 'x'\n"));
+}
+
+TEST_CASE("combine: on one system, each entry's table for it is laid over before they combine") {
+  const std::string index_text = "name = \"trantor\"\nversion = \"1.5\"\n"
+                                 "git = \"https://github.com/an-tao/trantor\"\n"
+                                 "rev = \"78e480f5e138acdc05f76c55a2716718cd846364\"\n"
+                                 "options = { BUILD_DOC = false, CMAKE_CXX_FLAGS = \"-Wno-x\", "
+                                 "TLS = \"none\" }\n"
+                                 "[windows]\noptions = { CMAKE_CXX_FLAGS = { unset = true } }\n";
+  const std::string manifest_text = "[package]\nname = \"game\"\nversion = \"0.1.0\"\n"
+                                    "[dependencies.trantor]\noptions = { TLS = \"openssl\" }\n"
+                                    "[dependencies.trantor.linux]\n"
+                                    "options = { BUILD_DOC = { unset = true } }\n";
+  for (const std::string_view system : {"linux", "macos", "windows"}) {
+    CAPTURE(system);
+    const auto index = mud::parse_index_entry(index_text, "trantor.toml", system);
+    const auto manifest = mud::parse_manifest(manifest_text, "mud.toml", system);
+    REQUIRE(index.has_value());
+    REQUIRE(manifest.has_value());
+    mud::deps::ManifestDep dep = from_index("trantor");
+    dep.settings = manifest->dependencies.front().settings;
+    const auto spec = spec_of(&dep, &*index, "trantor");
+    std::map<std::string, std::string> expected = {
+        {"BUILD_DOC", "OFF"}, {"CMAKE_CXX_FLAGS", "-Wno-x"}, {"TLS", "openssl"}};
+    if (system == "windows") {
+      expected.erase("CMAKE_CXX_FLAGS");
+    }
+    if (system == "linux") {
+      expected.erase("BUILD_DOC");
+    }
+    CHECK(spec.settings.options == expected);
+  }
+}
+
+// ---------------------------------------------------------------------------- the library's own file
+
+TEST_CASE("combine: the library's own file is the lowest layer, laid under the index and mud.toml") {
+  mud::Settings own;
+  own.options = {{"A", "own"}, {"B", "own"}, {"C", "own"}};
+  own.targets = {"their::core"};
+  own.find = {"Their"};
+
+  // Alone, with the project's source.
+  const mud::deps::ManifestDep bare =
+      with_source("their", git("https://example.com/their", "tag", "v1"));
+  auto alone = mud::deps::combine("their", &bare, nullptr, &own);
+  REQUIRE(alone);
+  CHECK(alone->settings == own);
+  CHECK(alone->source.url == "https://example.com/their");
+
+  // The index over it, key by key: the index corrects the file.
+  mud::IndexEntry indexed = index_entry("their", "1.0");
+  indexed.settings.options = {{"B", "index"}, {"C", "index"}};
+  indexed.settings.targets = {"their::all"};
+  auto over = mud::deps::combine("their", nullptr, &indexed, &own);
+  REQUIRE(over);
+  CHECK(over->from_index);
+  CHECK(over->settings.options ==
+        std::map<std::string, std::string>{{"A", "own"}, {"B", "index"}, {"C", "index"}});
+  CHECK(over->settings.targets == std::vector<std::string>{"their::all"});
+  CHECK(over->settings.find == std::vector<std::string>{"Their"});
+
+  // mud.toml over both, and [overrides] the same way.
+  for (const bool is_override : {false, true}) {
+    mud::deps::ManifestDep dep = from_index("their");
+    dep.is_override = is_override;
+    dep.settings.options = {{"C", "project"}};
+    auto top = mud::deps::combine("their", &dep, &indexed, &own);
+    REQUIRE(top);
+    CHECK(top->settings.options ==
+          std::map<std::string, std::string>{{"A", "own"}, {"B", "index"}, {"C", "project"}});
+  }
+}
+
+TEST_CASE("combine: a recipe in mud.toml or the index replaces the library's own whole") {
+  mud::Settings own;
+  own.build = "sources";
+  own.sources = mud::SourcesRecipe{};
+  own.sources->include = {"include"};
+  own.sources->all.files = {"src/*.c"};
+
+  mud::deps::ManifestDep dep = with_source("their", git("https://example.com/their", "", ""));
+  dep.settings.build = "sources";
+  dep.settings.sources = mud::SourcesRecipe{};
+  dep.settings.sources->include = {"."};
+  auto spec = mud::deps::combine("their", &dep, nullptr, &own);
+  REQUIRE(spec);
+  REQUIRE(spec->settings.sources);
+  CHECK(spec->settings.sources->include == std::vector<std::string>{"."});
+  CHECK(spec->settings.sources->all.files.empty());
+}
+
+TEST_CASE("combine: a bad combination with the library's own file names the file") {
+  mud::Settings own;
+  own.module_only = {"Mine"}; // the file gave no `name`, so nothing checked it
+  const mud::deps::ManifestDep dep =
+      with_source("their", git("https://example.com/their", "", ""));
+  auto spec = mud::deps::combine("their", &dep, nullptr, &own);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("mud-package.toml") != std::string::npos);
+  CHECK(spec.error().message.find("`Mine`") != std::string::npos);
+
+  mud::Settings commands;
+  commands.build = "commands";
+  commands.commands = mud::CommandsRecipe{};
+  commands.commands->tools = {"make"};
+  commands.commands->build = {mud::CommandsRecipe::Command{"make"}};
+  commands.commands->install = {mud::CommandsRecipe::Command{"make", "install"}};
+  mud::deps::ManifestDep with_options = dep;
+  with_options.settings.options = {{"X", "ON"}}; // there is no CMake configure to pass it to
+  auto clash = mud::deps::combine("their", &with_options, nullptr, &commands);
+  REQUIRE_FALSE(clash);
+  CHECK(clash.error().message.find("mud-package.toml") != std::string::npos);
+  CHECK(clash.error().message.find("`options`") != std::string::npos);
 }

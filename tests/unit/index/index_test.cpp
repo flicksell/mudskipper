@@ -337,6 +337,14 @@ TEST_CASE("index: validates repositories, find, module-only, targets and subdir"
                   "a.toml", "subdir");
   check_err_names(parse_err(git_toml("a", "https://x/y/z", "subdir = \"$<CONFIG>\"\n"), "a.toml"),
                   "a.toml", "subdir");
+  // The rule of the manifest, word for word: one spelling for each folder.
+  for (const char* subdir : {"./cmake", "cmake/", "a//b", "."}) {
+    CAPTURE(subdir);
+    const mud::Error error = parse_err(
+        git_toml("a", "https://x/y/z", "subdir = \"" + std::string(subdir) + "\"\n"), "a.toml");
+    CHECK(error.message.find("`subdir` must not have an empty or `.` part: `" +
+                             std::string(subdir) + "`") != std::string::npos);
+  }
 }
 
 TEST_CASE("index: validates options including every reserved option") {
@@ -847,4 +855,358 @@ TEST_CASE("index: submodules is true or a sorted list of paths, with a git sourc
                               "url = \"https://example.org/boost.tar.xz\"\nsha256 = \"" +
                               hash_a + "\"\nsubmodules = true\n";
   check_err_names(parse_err(archive, "boost.toml"), "boost.toml", "needs a `git` source");
+}
+
+// ------------------------------------------------------------------- settings by system
+
+namespace {
+
+mud::IndexEntry parse_on(std::string_view toml, std::string_view system) {
+  const auto result = mud::parse_index_entry(toml, "lib.toml", system);
+  if (!result) {
+    FAIL_CHECK("unexpected error: " << result.error().message);
+  }
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+mud::Error error_on(std::string_view toml, std::string_view system = "linux") {
+  const auto result = mud::parse_index_entry(toml, "lib.toml", system);
+  REQUIRE_FALSE(result.has_value());
+  return result.error();
+}
+
+} // namespace
+
+TEST_CASE("index: each system's table is laid over the top level on that system only") {
+  const std::string toml = git_toml("lib", "https://github.com/org/lib", R"(
+targets = ["lib::lib"]
+
+[options]
+BUILD_DOC = false
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+USE_OPENSSL = true
+
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true }, USE_OPENSSL = false, USE_SCHANNEL = true }
+targets = ["lib::lib_static"]
+find-variables = { LIB_STATIC = true }
+
+[linux]
+aliases = { libalias = "lib::lib" }
+submodules = ["third_party/wayland"]
+subdir = "cmake"
+components = ["core"]
+
+[macos]
+module-only = ["lib"]
+vendor.imgui = { git = "https://github.com/ocornut/imgui", rev = ")" + rev_b + R"(" }
+)");
+
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.options == std::map<std::string, std::string>{
+                                        {"BUILD_DOC", "OFF"},
+                                        {"USE_OPENSSL", "OFF"},
+                                        {"USE_SCHANNEL", "ON"},
+                                    });
+  CHECK(windows.settings.targets == std::vector<std::string>{"lib::lib_static"});
+  CHECK(windows.settings.find_variables ==
+        std::map<std::string, std::string>{{"LIB_STATIC", "ON"}});
+  CHECK(windows.settings.aliases.empty());
+  CHECK(windows.settings.submodules.empty());
+
+  const mud::IndexEntry on_linux = parse_on(toml, "linux");
+  CHECK(on_linux.settings.options == std::map<std::string, std::string>{
+                                         {"BUILD_DOC", "OFF"},
+                                         {"CMAKE_CXX_FLAGS", "-Wno-error=unused-result"},
+                                         {"USE_OPENSSL", "ON"},
+                                     });
+  CHECK(on_linux.settings.unset_options.empty());
+  CHECK(on_linux.settings.targets == std::vector<std::string>{"lib::lib"});
+  CHECK(on_linux.settings.aliases == std::map<std::string, std::string>{{"libalias", "lib::lib"}});
+  CHECK(on_linux.settings.submodules.paths == std::vector<std::string>{"third_party/wayland"});
+  CHECK(on_linux.settings.subdir == "cmake");
+  CHECK(on_linux.settings.components == std::vector<std::string>{"core"});
+  CHECK(on_linux.settings.find_variables.empty());
+
+  const mud::IndexEntry macos = parse_on(toml, "macos");
+  CHECK(macos.settings.options == on_linux.settings.options);
+  CHECK(macos.settings.module_only == std::vector<std::string>{"lib"});
+  CHECK(macos.settings.vendor.at("imgui").commit == rev_b);
+  CHECK(macos.settings.subdir.empty());
+
+  // Without the tables, the entry is the same on every system.
+  const std::string plain = git_toml("lib", "https://github.com/org/lib", "targets = [\"a\"]\n");
+  CHECK(parse_on(plain, "windows").settings == parse_on(plain, "linux").settings);
+}
+
+TEST_CASE("index: a recipe can replace the CMake build on one system") {
+  const std::string toml = git_toml("lib", "https://github.com/lsalzman/enet", R"(
+[windows]
+build = "sources"
+sources = { files = ["*.c"], include = ["include"], links = ["ws2_32", "winmm"] }
+)");
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.build == "sources");
+  REQUIRE(windows.settings.sources.has_value());
+  CHECK(windows.settings.sources->all.links == std::vector<std::string>{"ws2_32", "winmm"});
+  const mud::IndexEntry macos = parse_on(toml, "macos");
+  CHECK(macos.settings.build.empty());
+  CHECK_FALSE(macos.settings.sources.has_value());
+}
+
+TEST_CASE("index: a recipe's own system parts are folded in on that system") {
+  const std::string toml = git_toml("lib", "https://github.com/lua/lua", R"(
+build = "sources"
+
+[sources]
+files = ["*.c"]
+include = ["."]
+
+[sources.linux]
+links = ["m"]
+)");
+  const mud::IndexEntry on_linux = parse_on(toml, "linux");
+  CHECK(on_linux.settings.sources->all.links == std::vector<std::string>{"m"});
+  CHECK(on_linux.settings.sources->platform.empty());
+  const mud::IndexEntry windows = parse_on(toml, "windows");
+  CHECK(windows.settings.sources->all.links.empty());
+  CHECK(windows.settings.sources->platform.empty());
+}
+
+TEST_CASE("index: system tables are checked on every system, whichever is asked for") {
+  // An unknown system is an unknown key.
+  mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib",
+                                       "[freebsd]\noptions = { A = 1 }\n"));
+  CHECK(error.message == "lib.toml:5: unknown key `freebsd`");
+
+  // A key that is the same on every system.
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[windows]\nfind = [\"Lib\"]\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `windows.find`");
+  CHECK(error.help ==
+        "`find` says what a CMake package name means, which is the same on every system");
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[linux]\nrev = \"" + rev_b + "\"\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `linux.rev`");
+  CHECK(error.help.find("the same on every system") != std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[linux.windows]\n"));
+  CHECK(error.message == "lib.toml:5: unknown key `linux.windows`");
+  CHECK(error.help == "system tables do not nest");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[macos]\ncpp = 17\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `macos.cpp`");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "windows = 1\n"));
+  CHECK(error.message == "lib.toml:5: `windows` must be a table, found an integer");
+
+  // The ordinary rules hold inside, named by the table.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\noptions = { CMAKE_INSTALL_PREFIX = \"/x\" }\n"));
+  CHECK(error.message.find("`windows.options.CMAKE_INSTALL_PREFIX` is reserved") !=
+        std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nmodule-only = [\"Other\"]\n"));
+  CHECK(error.message.find("`windows.module-only` entry `Other`") != std::string::npos);
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nsources = { include = [\".\"], linux = { links = [\"m\"] } }\n"
+                            "build = \"sources\"\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `windows.sources.linux`");
+
+  // The settings on each system must be complete, though only one system's are kept.
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "[windows]\nbuild = \"sources\"\n"),
+                   "linux");
+  CHECK(error.message == "lib.toml:5: on windows: `build = \"sources\"` needs a `sources` table");
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "options = { A = 1 }\n[linux]\nbuild = \"commands\"\n"
+                            "commands = { build = [[\"make\"]], install = [[\"make\"]], tools = [\"make\"] }\n"),
+                   "macos");
+  CHECK(error.message.find("on linux: `options` cannot be used with `build = \"commands\"`") !=
+        std::string::npos);
+  const std::string archive = "name = \"lib\"\nversion = \"1.0\"\n"
+                              "url = \"https://example.org/lib.tar.xz\"\nsha256 = \"" +
+                              hash_a + "\"\n[linux]\nsubmodules = true\n";
+  error = error_on(archive, "windows");
+  CHECK(error.message == "lib.toml:5: `linux.submodules` needs a `git` source");
+}
+
+TEST_CASE("index: an option is unset with { unset = true }, in a system table only") {
+  const std::string top = "options = { A = { unset = true } }\n";
+  mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib", top));
+  CHECK(error.message ==
+        "lib.toml:5: `options` unsets `A`, but nothing lies under an index entry's top-level "
+        "settings");
+  for (const char* wrong : {"{ unset = false }", "{ unset = 1 }", "{}", "{ unset = true, x = 1 }",
+                            "{ remove = true }"}) {
+    CAPTURE(wrong);
+    error = error_on(git_toml("lib", "https://github.com/org/lib",
+                              "options = { A = 1 }\n[windows]\noptions = { A = " +
+                                  std::string(wrong) + " }\n"));
+    CHECK(error.message ==
+          "lib.toml:7: `windows.options.A` must be a string, a boolean, an integer or "
+          "`{ unset = true }`, found a table");
+  }
+  // find-variables take no unset form.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nfind-variables = { A = { unset = true } }\n"));
+  CHECK(error.message == "lib.toml:6: `windows.find-variables.A` must be a string, a boolean or "
+                         "an integer, found a table");
+}
+
+// ------------------------------------------------------------------------- parse_package_file
+
+namespace {
+
+mud::PackageFile own_ok(std::string_view toml) {
+  const auto result = mud::parse_package_file(toml, mud::names::package_file);
+  if (!result) {
+    FAIL_CHECK("unexpected error: " << result.error().message);
+  }
+  REQUIRE(result.has_value());
+  return *result;
+}
+
+mud::Error own_err(std::string_view toml) {
+  const auto result = mud::parse_package_file(toml, mud::names::package_file);
+  REQUIRE_FALSE(result.has_value());
+  return result.error();
+}
+
+} // namespace
+
+TEST_CASE("package file: reads the settings of an index entry, with no identity required") {
+  const auto file = own_ok(R"(
+find = ["Their"]
+module-only = ["Their"]
+options = { THEIR_TESTS = false, THEIR_LEVEL = 2 }
+targets = ["their::their"]
+aliases = { their = "their::their" }
+find-variables = { THEIR_STATIC = true }
+)");
+  CHECK(file.name.empty());
+  CHECK(file.version.empty());
+  CHECK(file.settings.find == std::vector<std::string>{"Their"});
+  CHECK(file.settings.module_only == std::vector<std::string>{"Their"});
+  CHECK(file.settings.options.at("THEIR_TESTS") == "OFF");
+  CHECK(file.settings.options.at("THEIR_LEVEL") == "2");
+  CHECK(file.settings.targets == std::vector<std::string>{"their::their"});
+  CHECK(file.settings.aliases.at("their") == "their::their");
+  CHECK(file.settings.find_variables.at("THEIR_STATIC") == "ON");
+}
+
+TEST_CASE("package file: `name` and `version` are informative but checked") {
+  const auto file = own_ok("name = \"theirlib\"\nversion = \"2.1\"\n");
+  CHECK(file.name == "theirlib");
+  CHECK(file.version == "2.1");
+  // Any file name: the package is named by the project that uses it.
+  CHECK(own_err("name = \"Their Lib\"\n").message.find("`name`") != std::string::npos);
+  CHECK(own_err("version = \"v2\"\n").message.find("`version`") != std::string::npos);
+}
+
+TEST_CASE("package file: a recipe is read and checked as in an index entry") {
+  const auto file = own_ok(R"(
+build = "sources"
+[sources]
+files = ["src/*.c"]
+include = ["include"]
+)");
+  CHECK(file.settings.build == "sources");
+  REQUIRE(file.settings.sources);
+  CHECK(file.settings.sources->include == std::vector<std::string>{"include"});
+
+  const auto missing = own_err("build = \"sources\"\n");
+  CHECK(missing.message.find("needs a `sources` table") != std::string::npos);
+  const auto escaping =
+      own_err("build = \"commands\"\n[commands]\nbuild = [[\"sh\", \"x\"]]\ninstall = [[\"make\"]]\n");
+  CHECK(escaping.message.find("`commands.tools`") != std::string::npos);
+}
+
+TEST_CASE("package file: the source keys and the keys needed to read it are refused") {
+  for (const std::string_view key :
+       {"git = \"https://example.com/x\"", "url = \"https://example.com/x.tar.gz\"",
+        "rev = \"cd952f49f95bb27154ae77dbb103032d95f6e580\"", "tag = \"v1\"",
+        "sha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"",
+        "repositories = [\"https://example.com/y\"]", "subdir = \"cmake\"",
+        "submodules = true"}) {
+    CAPTURE(key);
+    const auto error = own_err(std::string(key) + "\n");
+    const std::string name = std::string(key.substr(0, key.find(' ')));
+    CHECK(error.message.find("mud-package.toml:1: `" + name + "` cannot be set in a library's "
+                             "own mud-package.toml") == 0);
+    CHECK(error.help.find("mud.toml") != std::string::npos);
+  }
+}
+
+TEST_CASE("package file: unknown keys, wrong types and `cpp` fail as in an index file") {
+  const auto typo = own_err("optons = {}\n");
+  CHECK(typo.message.find("unknown key `optons`") != std::string::npos);
+  CHECK(typo.help.find("`options`") != std::string::npos);
+  CHECK(own_err("targets = \"a\"\n").message.find("`targets` must be an array of strings") !=
+        std::string::npos);
+  CHECK(own_err("cpp = 17\n").message.find("unknown key `cpp`") != std::string::npos);
+  CHECK(own_err("options = { CMAKE_INSTALL_PREFIX = \"/x\" }\n").message.find("reserved") !=
+        std::string::npos);
+}
+
+TEST_CASE("package file: `module-only` is checked against `name` when the file gives one") {
+  CHECK(own_ok("module-only = [\"Mine\"]\n").settings.module_only ==
+        std::vector<std::string>{"Mine"});
+  CHECK(own_err("name = \"theirs\"\nmodule-only = [\"Mine\"]\n").message.find("`module-only`") !=
+        std::string::npos);
+}
+
+TEST_CASE("package file: `find-variables` that steer a lookup are refused, others are read") {
+  CHECK(own_ok("find-variables = { THEIR_USE_INSTALLED_FMT = true }\n")
+            .settings.find_variables.at("THEIR_USE_INSTALLED_FMT") == "ON");
+  for (const std::string_view variable :
+       {"ZLIB_ROOT", "fmt_DIR", "ZLIB_LIBRARY", "ZLIB_LIBRARY_RELEASE", "ZLIB_INCLUDE_DIRS",
+        "PNG_FOUND", "CMAKE_LIBRARY_PATH", "PKG_CONFIG_EXECUTABLE",
+        "Python_EXECUTABLE", "LUA_MATH_LIBRARY"}) {
+    CAPTURE(variable);
+    const auto error =
+        own_err("find-variables = { " + std::string(variable) + " = \"/elsewhere\" }\n");
+    CHECK(error.message.find("`find-variables." + std::string(variable) +
+                             "` cannot be set in a library's own mud-package.toml") !=
+          std::string::npos);
+    CHECK(error.help.find("mud.toml") != std::string::npos);
+  }
+  // What mud reserves everywhere keeps its own message.
+  CHECK(own_err("find-variables = { CMAKE_FIND_ROOT_PATH = \"/x\" }\n").message.find("reserved") !=
+        std::string::npos);
+  // The index may set them: it is reviewed with mud.
+  CHECK(parse_ok(git_toml("lua", "https://github.com/lua/lua",
+                          "find-variables = { LUA_MATH_LIBRARY = \"m\" }\n"),
+                 "lua.toml")
+            .settings.find_variables.at("LUA_MATH_LIBRARY") == "m");
+}
+
+TEST_CASE("package file: a `vendor` source must name a host") {
+  const auto file = own_ok(
+      "[vendor.imgui]\ngit = \"https://github.com/ocornut/imgui\"\nrev = \"" + rev_a + "\"\n");
+  CHECK(file.settings.vendor.at("imgui").url == "https://github.com/ocornut/imgui");
+  CHECK(own_ok("[vendor.x]\ngit = \"git@example.com:team/x.git\"\nrev = \"" + rev_a + "\"\n")
+            .settings.vendor.contains("x"));
+  for (const std::string_view url :
+       {"file:///home/me/secret", "/home/me/secret", "../secret", "C:/secret",
+        "ext::sh -c touch% /tmp/x", "FILE:///x"}) {
+    CAPTURE(url);
+    const auto error =
+        own_err("[vendor.x]\ngit = \"" + std::string(url) + "\"\nrev = \"" + rev_a + "\"\n");
+    CHECK(error.message.find("`vendor.x` in a library's own mud-package.toml must name a host") !=
+          std::string::npos);
+  }
+  const auto archive =
+      own_err("[vendor.x]\nurl = \"file:///tmp/x.tar.gz\"\nsha256 = \"" + hash_a + "\"\n");
+  CHECK(archive.message.find("must name a host") != std::string::npos);
+}
+
+TEST_CASE("package file: system tables work as in an index file, with the same refusals") {
+  const std::string text = "options = { A = 1 }\n[linux]\noptions = { A = 2 }\n";
+  CHECK(mud::parse_package_file(text, "mud-package.toml", "linux")->settings.options.at("A") ==
+        "2");
+  CHECK(mud::parse_package_file(text, "mud-package.toml", "macos")->settings.options.at("A") ==
+        "1");
+  const auto subdir = own_err("[windows]\nsubdir = \"win\"\n");
+  CHECK(subdir.message.find("`windows.subdir` cannot be set in a library's own "
+                            "mud-package.toml") != std::string::npos);
+  const auto steering = own_err("[macos]\nfind-variables = { ZLIB_ROOT = \"/opt\" }\n");
+  CHECK(steering.message.find("`macos.find-variables.ZLIB_ROOT` cannot be set") !=
+        std::string::npos);
 }

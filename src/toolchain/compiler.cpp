@@ -131,6 +131,11 @@ Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot) {
     // Apple's compilers find the standard library only inside an SDK. CMake passes them one
     // when it builds; a compiler run directly has to be told.
     probe.env["SDKROOT"] = sysroot.string();
+    // The deployment target the builds use, so that the macros (some of libc++'s follow it)
+    // are the same on every update of this macOS release.
+    if (const auto target = internal::deployment_target()) {
+      probe.env["MACOSX_DEPLOYMENT_TARGET"] = *target;
+    }
   }
   auto printed = capture(probe);
   if (!printed) {
@@ -146,6 +151,7 @@ Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot) {
   if (!compiler) {
     return fail(failure + compiler.error().message);
   }
+  compiler->macros = internal::macros_hash(printed->out);
   return compiler;
 }
 
@@ -158,6 +164,9 @@ Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& s
   probe.base_env = build_environment();
   if (!sysroot.empty()) {
     probe.env["SDKROOT"] = sysroot.string();
+    if (const auto target = internal::deployment_target()) {
+      probe.env["MACOSX_DEPLOYMENT_TARGET"] = *target;
+    }
   }
   auto printed = capture(probe);
   if (!printed) {
@@ -173,6 +182,7 @@ Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& s
   if (!info) {
     return fail(failure + info.error().message);
   }
+  info->macros = internal::macros_hash(printed->out);
   return info;
 }
 
@@ -395,6 +405,7 @@ Result<internal::CCompilerInfo> identify_msvc(const fs::path& compiler, bool cxx
   if (!info) {
     return fail(failure + info.error().message);
   }
+  info->macros = internal::macros_hash(printed->out);
   return info;
 }
 
@@ -458,6 +469,8 @@ Result<Compiler> detect_windows_compiler() {
   compiler.c_id = std::move(c_info->id);
   compiler.c_version = std::move(c_info->version);
   compiler.c_frontend = std::move(c_info->frontend);
+  compiler.macros = std::move(cxx_info->macros);
+  compiler.c_macros = std::move(c_info->macros);
   if (const auto sdk = environment->find("WindowsSDKVersion"); sdk != environment->end()) {
     std::string version = sdk->second;
     while (!version.empty() && (version.back() == '\\' || version.back() == '/')) {
@@ -663,9 +676,29 @@ std::string internal::install_help(Os os, std::string_view os_release) {
   return "install a C++ compiler (GCC or Clang) with your distribution's package manager";
 }
 
+namespace {
+
+// The hashes of the two compiler files, which tell a wrapper script or another build of a
+// compiler from the compiler it says it is (toolchain.md, "Build profile").
+void hash_compiler_files(Compiler& compiler) {
+  auto home = home_dir();
+  if (!home) {
+    return;
+  }
+  const fs::path cache = *home / "toolchain" / "compilers.json";
+  compiler.file_hash = internal::compiler_file_hash(compiler.cxx, cache);
+  compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
+}
+
+} // namespace
+
 Result<Compiler> detect_compiler() {
   if (internal::host_os() == Os::windows) {
-    return detect_windows_compiler();
+    auto compiler = detect_windows_compiler();
+    if (compiler) {
+      hash_compiler_files(*compiler);
+    }
+    return compiler;
   }
   auto cxx = locate({"C++", "CXX", "clang++", "c++"});
   if (!cxx) {
@@ -698,8 +731,10 @@ Result<Compiler> detect_compiler() {
   compiler->c_id = std::move(c_compiler->id);
   compiler->c_version = std::move(c_compiler->version);
   compiler->c_frontend = std::move(c_compiler->frontend);
+  compiler->c_macros = std::move(c_compiler->macros);
   compiler->sysroot = std::move(sysroot);
   compiler->sdk_version = std::move(sdk_version);
+  hash_compiler_files(*compiler);
   return compiler;
 }
 

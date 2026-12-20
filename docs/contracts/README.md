@@ -65,7 +65,7 @@ Allowed dependencies between modules. A module may include the public headers of
 | `intercept` | `toolchain` |
 | `inspect` | `intercept`, `store` |
 | `gen` | `model`, and the types of `toolchain` |
-| `deps` | `manifest`, `index`, `lockfile`, `source`, `inspect` |
+| `deps` | `manifest`, `index`, `lockfile`, `source`, `inspect`, `gen` (to write the build of a library that is a `mud` project) |
 | `driver` | `deps`, `gen` |
 | `cli` | `driver` |
 
@@ -74,6 +74,7 @@ cli → driver → deps → inspect → intercept → toolchain → util
                       inspect → store → spec → util
                deps → source → store
                deps → index, lockfile, manifest → spec
+               deps → gen
       driver → gen → model → manifest
 ```
 

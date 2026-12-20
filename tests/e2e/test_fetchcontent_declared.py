@@ -1,6 +1,7 @@
 """FetchContent declarations of the project's own CMake: docs/contracts/wrapped.md,
 "FetchContent declarations". The declared sources are local git repositories and archives."""
 
+import hashlib
 import json
 import re
 import unittest
@@ -22,7 +23,7 @@ def _lock_entries(path):
         if line == "[[package]]":
             current = {}
             continue
-        match = re.fullmatch(r'(\w+) = (?:"(.*)"|(true|false))', line)
+        match = re.fullmatch(r'([\w-]+) = (?:"(.*)"|(true|false))', line)
         if current is not None and match:
             current[match.group(1)] = match.group(2) if match.group(2) is not None else match.group(3)
             if match.group(1) == "name":
@@ -358,6 +359,55 @@ class FetchContentDeclared(MudTestCase):
         # An archive declared without a hash is pinned by the hash of what was downloaded.
         locked = _lock_entries(proj / ".mud" / "mud.lock")
         self.assertEqual(locked["alpha"]["source"], f"url+{alpha_url}#sha256={alpha_sha}")
+
+    def test_an_archive_declared_with_another_hash_algorithm_is_checked_and_built(self):
+        alpha_url, alpha_sha = self.lib_archive("alpha")
+        data = (self.tmp / "archives" / "alpha.tar.gz").read_bytes()
+        self.registry({})
+        alpha_main = (
+            "#include <cstdio>\n"
+            "#include <alpha/alpha.h>\n"
+            'int main() { std::printf("%d\\n", alpha_value()); }\n'
+        )
+        for algorithm in ("MD5", "SHA3_256"):
+            digest = hashlib.new(algorithm.lower(), data).hexdigest()
+            proj = self.declaring_project(
+                f"decl-{algorithm.lower()}",
+                [
+                    f"FetchContent_Declare(alpha URL {alpha_url} URL_HASH {algorithm}={digest})",
+                    "FetchContent_MakeAvailable(alpha)",
+                ],
+                "alpha::alpha",
+                main=alpha_main,
+            )
+            ran = self.mud("run", cwd=proj)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, "11\n", msg=repr(ran))
+            locked = _lock_entries(proj / ".mud" / "mud.lock")["alpha"]
+            self.assertEqual(locked["source"], f"url+{alpha_url}#sha256={alpha_sha}")
+            self.assertEqual(locked["url-hash"], f"{algorithm.lower()}={digest}")
+            again = self.mud("run", cwd=proj)
+            self.assertOk(again)
+            self.assertEqual(again.out, "11\n", msg=repr(again))
+
+        # A hash the archive does not have stops the build, and one CMake cannot check too.
+        for declared, message in (
+            ("MD5=" + "0" * 32, "does not have the MD5 its URL_HASH gives"),
+            ("SHA2=" + "0" * 64, "is not a hash CMake can check"),
+        ):
+            proj = self.declaring_project(
+                f"decl-wrong-{declared.split('=')[0].lower()}",
+                [
+                    f"FetchContent_Declare(alpha URL {alpha_url} URL_HASH {declared})",
+                    "FetchContent_MakeAvailable(alpha)",
+                ],
+                "alpha::alpha",
+                main=alpha_main,
+            )
+            failed = self.mud("build", cwd=proj)
+            self.assertNotEqual(failed.code, 0, msg=repr(failed))
+            self.assertIn(message, failed.err, msg=repr(failed))
+            self.assertFalse((proj / ".mud" / "mud.lock").exists())
 
     def test_find_package_of_an_undeclared_name_is_still_an_error(self):
         url, v1 = self.lib_repo("ix-base")

@@ -35,6 +35,13 @@ struct Compiler {
   // Windows: the whole environment the compiler runs in, as vcvarsall.bat sets it up. Empty
   // elsewhere.
   std::map<std::string, std::string> environment;
+  // What tells two compilers of one id and version apart (toolchain.md, "Build profile"): the
+  // SHA-256 of what each printed when it was identified (its predefined macros), and of each
+  // compiler's file. Empty when not known.
+  std::string macros = {};
+  std::string c_macros = {};
+  std::string file_hash = {};
+  std::string c_file_hash = {};
 };
 
 struct Tools {

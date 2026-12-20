@@ -4,6 +4,8 @@
 // holding a substring of the error. A case with dependencies has a links.json beside project/,
 // holding the DependencyLinks that gen is given:
 //   {"finds": [{"name": "ZLIB", "module_mode": true}], "targets": [...], "dev_targets": [...]}
+// A case may also have expected-dependency/, the files generate_installable gives for the same
+// package and links: the form mud writes for it as another project's dependency.
 // MUD_UPDATE_GOLDEN=1 rewrites the expected files.
 #include "doctest/doctest.h"
 
@@ -61,6 +63,7 @@ TEST_CASE("golden: every case under tests/golden") {
   REQUIRE_FALSE(cases.empty());
 
   std::size_t rejected = 0;
+  std::size_t installable = 0;
   for (const fs::path& folder : cases) {
     CAPTURE(folder.filename().string());
     const fs::path expected = folder / "expected";
@@ -78,20 +81,27 @@ TEST_CASE("golden: every case under tests/golden") {
     }
 
     REQUIRE_MESSAGE(package.has_value(), (package ? "" : package.error().message));
-    const mud::Generated generated = mud::generate(*package, links_of(folder));
-    for (const auto& [name, content] : generated.files) {
-      CAPTURE(name);
-      if (update) {
-        REQUIRE(mud::write_file_if_changed(expected / name, content).has_value());
+    const auto compare = [&](const fs::path& into, const mud::Generated& generated) {
+      for (const auto& [name, content] : generated.files) {
+        CAPTURE(name);
+        if (update) {
+          REQUIRE(mud::write_file_if_changed(into / name, content).has_value());
+        }
+        const auto wanted = mud::read_file(into / name);
+        REQUIRE_MESSAGE(wanted.has_value(), "missing " << (into / name).string());
+        CHECK(content == *wanted);
       }
-      const auto wanted = mud::read_file(expected / name);
-      REQUIRE_MESSAGE(wanted.has_value(), "missing " << (expected / name).string());
-      CHECK(content == *wanted);
+      // And nothing is expected that gen does not produce.
+      CHECK(mud::list_files(into).size() == generated.files.size());
+    };
+    compare(expected, mud::generate(*package, links_of(folder)));
+    if (fs::is_directory(folder / "expected-dependency")) {
+      ++installable;
+      compare(folder / "expected-dependency", mud::generate_installable(*package, links_of(folder)));
     }
-    // And nothing is expected that gen does not produce.
-    CHECK(mud::list_files(expected).size() == generated.files.size());
   }
   // The runner itself is exercised both ways.
   CHECK(rejected >= 1);
+  CHECK(installable >= 1);
   CHECK(cases.size() > rejected);
 }
