@@ -92,6 +92,22 @@ target_include_directories(mud_core SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/t
 target_compile_definitions(mud_core PUBLIC MUD_VERSION="${PROJECT_VERSION}")
 target_compile_options(mud_core PRIVATE ${MUD_WARNINGS})
 
+# The commit `mud --version` names: given with -DMUD_COMMIT=<hash> (the release build does), or
+# read from git when this folder is a checkout. Read when CMake configures, so a commit made
+# after that shows only after the next configure.
+if(NOT DEFINED MUD_COMMIT)
+  set(MUD_COMMIT "")
+  find_package(Git QUIET)
+  if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=12 HEAD
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      OUTPUT_VARIABLE MUD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
+endif()
+# On this one file, so that a new commit recompiles nothing else.
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/cli/cli.cpp"
+  APPEND PROPERTY COMPILE_DEFINITIONS MUD_COMMIT="${MUD_COMMIT}")
+
 add_executable(mud src/main.cpp)
 target_link_libraries(mud PRIVATE mud_core)
 target_compile_options(mud PRIVATE ${MUD_WARNINGS})

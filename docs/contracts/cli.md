@@ -16,7 +16,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud help [<command>]`, `mud --help`, `mud` | Usage. |
-| `mud --version` | Prints `mud <version>`. |
+| `mud --version` | Prints `mud <version> (<commit> <target>)`, such as `mud 0.0.1 (9645c699ca8f x86_64-unknown-linux-musl)`: the commit, the first 12 characters, when it was built from a git checkout or given one; the target it was compiled for. |
 
 ### Flags
 

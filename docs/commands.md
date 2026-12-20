@@ -22,7 +22,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | `mud remove <name>...` | Remove dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Re-resolve dependencies and rewrite `mud.lock`. |
 | `mud help [<command>]`, `mud --help`, `mud` | Print usage text. |
-| `mud --version` | Print `mud <version>`. |
+| `mud --version` | Print `mud <version> (<commit> <target>)`. |
 
 ## Flags
 
@@ -34,7 +34,7 @@ Global flags are accepted before or after the command name:
 | `-v`, `--verbose` | Show the commands `mud` runs, full compiler command lines, and live dependency build output. |
 | `-q`, `--quiet` | Print nothing but errors, failing build/test output, and the program's output during `mud run`. |
 | `--help` | Show general usage or command usage (`mud <command> --help`). |
-| `--version` | Print `mud <version>` and exit. |
+| `--version` | Print `mud <version> (<commit> <target>)` and exit. |
 
 Command-specific flags must follow the command name:
 
@@ -132,7 +132,7 @@ Re-resolves dependencies and rewrites `mud.lock`. Fetches and builds nothing.
 
 ### `mud help [<command>]`, `mud --help`, `mud --version`
 
-Prints general help, command-specific help, or `mud <version>` to stdout.
+Prints general help, command-specific help, or `mud <version> (<commit> <target>)` to stdout: the commit `mud` was built from (when known) and the target it was compiled for, such as `mud 0.0.1 (9645c699ca8f aarch64-apple-darwin)`.
 
 ---
 

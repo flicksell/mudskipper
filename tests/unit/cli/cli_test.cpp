@@ -127,11 +127,13 @@ TEST_CASE("cli: usage goes to stdout and succeeds") {
   }
 }
 
-TEST_CASE("cli: --version prints the name and the version") {
+TEST_CASE("cli: --version prints the name, the version, the commit and the target") {
   test::TempDir temp;
   const Outcome outcome = mud_in(temp.path, {"--version"});
   CHECK(outcome.code == 0);
-  CHECK(outcome.out == std::string("mud ") + MUD_VERSION + "\n");
+  CHECK(outcome.out.starts_with(std::string("mud ") + MUD_VERSION + " ("));
+  CHECK(outcome.out.ends_with(")\n"));
+  CHECK((contains(outcome.out, "x86_64-") || contains(outcome.out, "aarch64-")));
   CHECK(outcome.err == "");
 }
 

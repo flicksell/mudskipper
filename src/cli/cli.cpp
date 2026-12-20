@@ -555,6 +555,32 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
   return 0;
 }
 
+// What `mud --version` prints: the version, the commit it was built from when known, and the
+// target it was compiled for (one slice of a universal macOS binary names its own).
+std::string version_text() {
+#if defined(__x86_64__) || defined(_M_X64)
+  const std::string arch = "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  const std::string arch = "aarch64";
+#else
+  const std::string arch = "unknown";
+#endif
+#if defined(__APPLE__)
+  const std::string system = "apple-darwin";
+#elif defined(_WIN32)
+  const std::string system = "pc-windows-msvc";
+#elif defined(__linux__) && defined(__GLIBC__)
+  const std::string system = "unknown-linux-gnu";
+#elif defined(__linux__)
+  const std::string system = "unknown-linux-musl";
+#else
+  const std::string system = "unknown";
+#endif
+  const std::string commit = MUD_COMMIT;
+  return tool + " " + MUD_VERSION + " (" + (commit.empty() ? "" : commit + " ") + arch + "-" +
+         system + ")\n";
+}
+
 // --- Dispatch -----------------------------------------------------------------------------
 
 Result<int> execute(const Args& args) {
@@ -562,7 +588,7 @@ Result<int> execute(const Args& args) {
                            : args.verbose ? Verbosity::verbose : Verbosity::normal);
   const std::string& command = args.command;
   if (args.version) {
-    return print(tool + " " + MUD_VERSION + "\n");
+    return print(version_text());
   }
   if (args.help || command.empty()) {
     return print(usage(command));
