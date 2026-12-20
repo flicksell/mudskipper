@@ -149,8 +149,16 @@ Shape shape_of(const Package& package) {
   return shape;
 }
 
+// A public include folder of a library that is installed: the source folder while it is
+// built, `include` once installed.
+std::string installable_path(std::string_view relative) {
+  return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + escape(relative, true) + ">\"";
+}
+
 // The library, executables and tests, the tests' registration, and the MUD_* target lists.
-std::string targets_text(const Package& package, const Shape& shape) {
+// `installable`: the library is installed and exported, so its public include folders and its
+// language standard are written for its users.
+std::string targets_text(const Package& package, const Shape& shape, bool installable = false) {
   std::string out;
   const Target* library = shape.library;
   const bool header_only = shape.header_only;
@@ -176,7 +184,8 @@ std::string targets_text(const Package& package, const Shape& shape) {
       out += "target_include_directories(" + lib + '\n';
       if (!library->public_includes.empty()) {
         out += std::string(header_only ? "  INTERFACE" : "  PUBLIC") +
-               joined(library->public_includes, project_path) + '\n';
+               joined(library->public_includes, installable ? installable_path : project_path) +
+               (installable ? " \"$<INSTALL_INTERFACE:include>\"" : "") + '\n';
       }
       if (has_private) {
         out += "  PRIVATE" + joined(library->private_includes, project_path) + '\n';
@@ -190,6 +199,21 @@ std::string targets_text(const Package& package, const Shape& shape) {
     if (has_deps) {
       out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
              " ${MUD_DEP_TARGETS})\n";
+    }
+    if (installable) {
+      // The package's language standards travel with its target to the projects that use it.
+      const Manifest& manifest = package.manifest;
+      std::string features;
+      if (shape.has_cxx || !shape.has_sources) {
+        features += " cxx_std_" + std::to_string(manifest.cpp);
+      }
+      if (shape.has_c && manifest.c) {
+        features += " c_std_" + std::to_string(*manifest.c);
+      }
+      if (!features.empty()) {
+        out += "target_compile_features(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
+               features + ")\n";
+      }
     }
     link = library->lib_type == LibType::static_lib ? "\"$<LINK_LIBRARY:WHOLE_ARCHIVE," + lib + ">\""
                                                     : lib;
@@ -380,19 +404,12 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
 
 } // namespace
 
-Generated generate(const Package& package, const DependencyLinks& links) {
+namespace {
+
+// The root CMakeLists.txt of native mode; `installable` writes the form of a package built as a
+// dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
+std::string native_text(const Package& package, const Shape& shape, bool installable) {
   const Manifest& manifest = package.manifest;
-  const Shape shape = shape_of(package);
-
-  Generated generated;
-  if (shape.has_deps) {
-    generated.files[std::string(deps_file)] = deps_text(links);
-  }
-  if (is_wrapped(package)) {
-    generated.files[std::string(wrapped_file)] = wrapped_text(package, shape);
-    return generated;
-  }
-
   const bool enable_cxx = shape.has_cxx || !shape.has_sources;
   std::string languages = enable_cxx ? "CXX" : "";
   if (shape.has_c) {
@@ -407,11 +424,21 @@ Generated generate(const Package& package, const DependencyLinks& links) {
   out += "if(POLICY CMP0156)\n";
   out += "  cmake_policy(SET CMP0156 NEW)\n";
   out += "endif()\n";
-  out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  if (installable) {
+    out += "if(NOT IS_DIRECTORY \"${MUD_PROJECT_DIR}\")\n";
+    out += "  message(FATAL_ERROR \"MUD_PROJECT_DIR must name the package's folder\")\n";
+    out += "endif()\n";
+  } else {
+    out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  }
   out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
   out += '\n';
   out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
   out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
+  if (installable) {
+    // For build.cmake: its executables and tests do not exist here.
+    out += "set(MUD_AS_DEPENDENCY TRUE)\n";
+  }
   out += "set(CMAKE_CXX_STANDARD " + std::to_string(manifest.cpp) + ")\n";
   out += "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n";
   out += "set(CMAKE_CXX_EXTENSIONS OFF)\n";
@@ -429,14 +456,98 @@ Generated generate(const Package& package, const DependencyLinks& links) {
   if (shape.has_deps) {
     out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
   }
-  out += targets_text(package, shape);
+  out += targets_text(package, shape, installable);
   out += settings_text(package, shape, enable_cxx, "");
+
+  if (installable) {
+    // generated-cmake.md, "A package built as a dependency": the library, its public headers
+    // and an exported package named after it.
+    const std::string& lib = shape.library->cmake_name;
+    const std::string config_dir = "lib/cmake/" + manifest.name;
+    out += '\n';
+    out += "include(CMakePackageConfigHelpers)\n";
+    out += "install(TARGETS " + lib + " EXPORT " + manifest.name + "-targets\n";
+    out += "  ARCHIVE DESTINATION lib\n";
+    out += "  LIBRARY DESTINATION lib\n";
+    out += "  RUNTIME DESTINATION bin\n";
+    out += ")\n";
+    for (const std::string& folder : shape.library->public_includes) {
+      out += "install(DIRECTORY \"${MUD_PROJECT_DIR}/" + escape(folder, false) +
+             "/\" DESTINATION include PATTERN \".*\" EXCLUDE)\n";
+    }
+    out += "install(EXPORT " + manifest.name + "-targets NAMESPACE " + manifest.name +
+           ":: DESTINATION " + config_dir + ")\n";
+    out += "write_basic_package_version_file(\"${CMAKE_CURRENT_BINARY_DIR}/" + manifest.name +
+           "-config-version.cmake\"\n";
+    out += "  VERSION " + version + " COMPATIBILITY AnyNewerVersion)\n";
+    out += "install(FILES\n";
+    out += "  \"${CMAKE_CURRENT_LIST_DIR}/" + manifest.name + "-config.cmake\"\n";
+    out += "  \"${CMAKE_CURRENT_BINARY_DIR}/" + manifest.name + "-config-version.cmake\"\n";
+    out += "  DESTINATION " + config_dir + "\n";
+    out += ")\n";
+  }
 
   if (package.script) {
     out += "\ninclude(\"${MUD_PROJECT_DIR}/" + escape(*package.script, false) + "\")\n";
   }
+  return out;
+}
 
-  generated.files["CMakeLists.txt"] = std::move(out);
+// <name>-config.cmake: the package's dependencies, looked up as its own build looked them up,
+// then its targets.
+std::string config_text(const Package& package, const DependencyLinks& links) {
+  std::string out = header_line();
+  if (!links.finds.empty()) {
+    out += "include(CMakeFindDependencyMacro)\n";
+  }
+  for (const auto& find : links.finds) {
+    out += "find_dependency(\"" + escape(find.name, false) + "\"" +
+           (find.module_mode ? " MODULE" : " CONFIG");
+    if (!find.components.empty()) {
+      out += " COMPONENTS" + joined(find.components, cmake_quoted);
+    }
+    out += ")\n";
+  }
+  out += "include(\"${CMAKE_CURRENT_LIST_DIR}/" + package.manifest.name + "-targets.cmake\")\n";
+  return out;
+}
+
+} // namespace
+
+Generated generate(const Package& package, const DependencyLinks& links) {
+  const Shape shape = shape_of(package);
+
+  Generated generated;
+  if (shape.has_deps) {
+    generated.files[std::string(deps_file)] = deps_text(links);
+  }
+  if (is_wrapped(package)) {
+    generated.files[std::string(wrapped_file)] = wrapped_text(package, shape);
+    return generated;
+  }
+  generated.files["CMakeLists.txt"] = native_text(package, shape, false);
+  return generated;
+}
+
+Generated generate_installable(const Package& package, const DependencyLinks& links) {
+  // Only what a user of the library needs: the library itself, built static, and what it links.
+  Package library = package;
+  library.executables.clear();
+  library.tests.clear();
+  library.manifest.dev_dependencies.clear();
+  if (library.library && library.library->lib_type == LibType::shared_lib) {
+    library.library->lib_type = LibType::static_lib;
+  }
+  const Shape shape = shape_of(library);
+
+  Generated generated;
+  if (shape.has_deps) {
+    DependencyLinks own = links;
+    own.dev_targets.clear();
+    generated.files[std::string(deps_file)] = deps_text(own);
+  }
+  generated.files["CMakeLists.txt"] = native_text(library, shape, true);
+  generated.files[library.manifest.name + "-config.cmake"] = config_text(library, links);
   return generated;
 }
 

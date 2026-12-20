@@ -43,7 +43,44 @@ struct CCompilerInfo {
   std::string id;
   std::string version;
   std::string frontend;
+  std::string macros = {}; // macros_hash() of what it printed
+  std::vector<std::filesystem::path> include_dirs = {};
 };
+
+// What a GCC-style compiler prints to standard error when run with -v: the folder of the real
+// compiler (Clang's "InstalledDir", which a wrapper script does not change) and the folders it
+// searches for `#include <...>`, in its order, as written.
+struct VerboseInfo {
+  std::filesystem::path installed_dir;
+  std::vector<std::filesystem::path> include_dirs;
+};
+VerboseInfo parse_verbose(std::string_view printed);
+
+// The archiver tool `name` ("ar", "ranlib") `compiler` would use on `os`, by CMake's names for
+// it (CMakeFindBinUtils.cmake): LLVM's for Clang (not its ar on macOS, whose linker does not
+// take that symbol table), the plain tool otherwise. It is looked for in `installed_dir` (the
+// real compiler's folder), then beside the compiler file links lead to, then beside the one
+// named, then in the PATH of `environment`: CMake itself looks only beside the compiler named,
+// and finds nothing beside a wrapper script or a compiler whose binary tools are elsewhere.
+// Empty when none is found.
+std::filesystem::path archiver_tool(std::string_view name, Os os, const Compiler& compiler,
+                                    const std::filesystem::path& installed_dir,
+                                    const std::map<std::string, std::string>& environment);
+
+// The SHA-256 of what a compiler printed to be identified: its lines, sorted, without empty
+// ones. The same compiler prints the same lines on every machine, given the same SDK and
+// deployment target, which identification passes on macOS.
+std::string macros_hash(std::string_view printed);
+
+// The SHA-256 of the compiler file `path` resolves to, from the cache `cache_file` when the
+// file's size and time are those recorded there; computed and recorded otherwise. Empty when
+// the file cannot be read.
+std::string compiler_file_hash(const std::filesystem::path& path,
+                               const std::filesystem::path& cache_file);
+
+// What identification passes as MACOSX_DEPLOYMENT_TARGET: the profile's deployment target.
+// Nothing elsewhere.
+std::optional<std::string> deployment_target();
 
 // Reads `id`, `version`, `frontend` and `stdlib` out of what
 // `<compiler> -x c++ -dM -E -include cstddef -` prints. The paths and C fields are left empty.

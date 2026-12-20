@@ -52,7 +52,7 @@ The second run skips dependency resolution and CMake configure, and any other pr
 - **Top 50 C++ libraries** ([`docs/notes/corpus-linux-macos.md`](docs/notes/corpus-linux-macos.md)): 42 of 50 pass on Linux x86-64 (both minimal containers and containers loaded with distribution `-dev` packages), Linux arm64, and macOS arm64. All 42 that have index entries pass; the other 8 have no index entry yet.
 - **Libraries outside the index** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): among CMake libraries tried bare with no index entry, 44% to 48% build with no settings at all (51 of 115 on Windows, 53 of 117 on Linux, 56 of 117 on macOS), and 51% to 56% need at most one line (a target name or CMake package name).
 - **Existing CMake projects** ([`docs/notes/wrapped-projects.md`](docs/notes/wrapped-projects.md)): 33 of 45 open-source CMake projects built in wrapped mode on macOS (16 with no `mud.toml`, 17 with a `mud.toml`). `FetchContent_Declare` / `FetchContent_MakeAvailable` declarations in a project's CMake are fetched and built through the store without adding a `mud.toml` entry.
-- **Dependency management:** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, git URLs (with optional `submodules`), archive URLs, `sources` and `commands` recipes, `mud.lock`, and automatic transitive discovery.
+- **Dependency management:** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, git URLs (with optional `submodules`), archive URLs, local folders (`path`), libraries that are `mud` projects, `sources` and `commands` recipes, `mud.lock`, and automatic transitive discovery.
 - **Platforms tested in CI:** macOS Apple Silicon and Intel (Apple Clang), Ubuntu x86-64 (GCC and Clang 19), Ubuntu arm64 (GCC), and Windows x86-64 (MSVC).
 
 ## What does not work yet
@@ -60,7 +60,7 @@ The second run skips dependency resolution and CMake configure, and any other pr
 - **Windows `commands` recipes:** libraries that need `configure` and `make` (or other `build = "commands"` recipes, such as `openssl` and `libsodium`) are not supported on Windows. This accounts for 14 of the 144 indexed libraries (including `curl` and `cpr`, which depend on `openssl`).
 - **Shared library dependencies:** all dependencies are built and linked statically. A dependency that installs a shared library (`.dylib`, `.so`, `.dll`, or `.framework`) is rejected. A project's own `[lib]` can set `type = "shared"`, though symbol exports are not generated automatically on Windows.
 - **No prebuilt release binaries yet:** build `mud` from source using the commands below.
-- **Not yet implemented:** local `path` dependencies, version ranges, library `features`, `[profile.*]` tables, and using a `mud` project as a dependency of another `mud` project.
+- **Not yet implemented:** workspaces, version ranges, library `features`, and `[profile.*]` tables.
 
 ## Building from source
 

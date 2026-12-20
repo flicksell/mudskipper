@@ -91,16 +91,18 @@ case "$kind" in
   alpine)
     # Ninja itself: samurai, Alpine's default `ninja`, has no `-t deps`, which mud's header
     # check runs. mud's own CMake and Ninja downloads are glibc programs, so the system's are used.
-    apk add --no-cache build-base clang cmake ninja-is-really-ninja python3 git
+    # clang-extra-tools has clang-scan-deps, which a library building C++20 modules (fmt) needs.
+    apk add --no-cache build-base clang clang-extra-tools cmake ninja-is-really-ninja python3 git
     case "$1" in
       gcc) compilers gcc g++; other clang clang++ ;;
       clang) compilers clang clang++; other gcc g++ ;;
     esac
     ;;
-  # The official `gcc` image: GCC built from source in /usr/local, beside Debian's own GCC.
+  # The official `gcc` image: GCC built from source in /usr/local; Debian's own GCC beside it is
+  # the other compiler.
   gcc-image)
     apt-get update -q
-    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends cmake ninja-build python3 git
+    DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends cmake ninja-build python3 git g++
     compilers /usr/local/bin/gcc /usr/local/bin/g++
     other /usr/bin/gcc /usr/bin/g++
     ;;

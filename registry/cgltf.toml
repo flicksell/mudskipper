@@ -1,0 +1,13 @@
+# Single-file headers; a program defines CGLTF_IMPLEMENTATION in one of its files.
+name = "cgltf"
+version = "1.15"
+
+git = "https://github.com/jkuhlmann/cgltf"
+tag = "v1.15"
+rev = "360db1a95480fe102ae9c69b27c5d101167ff5ba"
+
+build = "sources"
+
+[sources]
+include = ["."]
+headers = ["cgltf.h", "cgltf_write.h"]

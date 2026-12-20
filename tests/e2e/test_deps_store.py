@@ -9,6 +9,7 @@ import sys
 import threading
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -237,7 +238,7 @@ class StoreRecoveryTest(MudTestCase):
         shutil.rmtree(entry_path)
         src_dir = mud_home / "src"
         if src_dir.exists():
-            shutil.rmtree(src_dir)
+            mudtest.remove_tree(src_dir)
         refetched = self.mud("build", cwd=proj)
         self.assertOk(refetched)
         self.assertTrue(has_dep_status(refetched, "Fetching", "basic-leaf"), msg=repr(refetched))

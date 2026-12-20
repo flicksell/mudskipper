@@ -118,13 +118,14 @@ Each entry is `<name> = "<version>"` or `<name> = { ... }`:
 | Form / Key | Type | Meaning | Example |
 |---|---|---|---|
 | string shorthand | string | Built-in index package at or above this version (`"*"` or 1–4 dot-separated numbers). | `fmt = "12"` |
-| `version` | string | Same as the string shorthand, inside a table alongside settings. Cannot combine with `git` or `url`. | `curl = { version = "8.20", options = { CURL_ENABLE_SSL = true } }` |
+| `version` | string | Same as the string shorthand, inside a table alongside settings. Cannot combine with `git`, `url` or `path`. | `curl = { version = "8.20", options = { CURL_ENABLE_SSL = true } }` |
 | `git` | string | Git repository URL. Uses the default branch if none of `tag`, `branch`, `rev` is given. | `mylib = { git = "https://example.com/mylib.git" }` |
 | `tag` | string | Git tag (requires `git`; at most one of `tag`, `branch`, `rev`). | `mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }` |
 | `branch` | string | Git branch (requires `git`). | `other = { git = "https://example.com/other.git", branch = "main" }` |
 | `rev` | string | Exact 40-character hexadecimal git commit (requires `git`). | `exact = { git = "https://example.com/exact.git", rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90" }` |
 | `url` | string | Archive URL (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). Requires `sha256`. | `arch = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "3fd5fff0..." }` |
 | `sha256` | string | Exact 64-character hexadecimal SHA-256 of the archive (requires `url`). | `sha256 = "3fd5fff0b150e9bd8b88c19fed2a07bf70df19394c19aa003f13f55ab5389179"` |
+| `path` | string | A folder on this machine, relative to this `mud.toml`, with `/`. Only one of `git`, `url` and `path`; not inside a `[linux]`, `[macos]` or `[windows]` table. See [From a folder](dependencies.md#from-a-folder-path). | `near = { path = "../near" }` |
 
 ### Per-dependency settings
 
@@ -206,7 +207,7 @@ curl    = { options = { CURL_USE_LIBSSH2 = false } }
 
 These keys are recognised by the parser and rejected with `"is not supported yet"`:
 
-- `path`, `features`, and `default-features` inside a dependency or override table.
+- `features` and `default-features` inside a dependency or override table.
 - `[profile.*]` top-level tables.
 
 ---

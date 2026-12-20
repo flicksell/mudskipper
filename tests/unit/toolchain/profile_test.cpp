@@ -233,6 +233,67 @@ TEST_CASE("profile_key changes when any field of the profile changes") {
   CHECK(keys.size() == changes.size() + 1); // every key differs from every other
 }
 
+TEST_CASE("profile_key tells apart compilers that report the same id and version") {
+  Profile plain = macos_profile();
+  plain.compiler.macros = std::string(64, 'a');
+  plain.compiler.c_macros = std::string(64, 'b');
+  plain.compiler.file_hash = std::string(64, 'c');
+  plain.compiler.c_file_hash = std::string(64, 'd');
+  CHECK(contains(mud::profile_json(plain), R"("macros":")" + std::string(64, 'a') + "\""));
+  CHECK(contains(mud::profile_json(plain), R"("file":")" + std::string(64, 'd') + "\""));
+  const std::vector<std::function<void(Profile&)>> changes = {
+      [](Profile& p) { p.compiler.macros = std::string(64, 'e'); },   // -march, -D, -fsanitize=address
+      [](Profile& p) { p.compiler.c_macros = std::string(64, 'e'); },
+      [](Profile& p) { p.compiler.file_hash = std::string(64, 'e'); }, // a wrapper script
+      [](Profile& p) { p.compiler.c_file_hash = std::string(64, 'e'); },
+  };
+  std::set<std::string> keys = {mud::profile_key(plain)};
+  for (const auto& change : changes) {
+    Profile profile = plain;
+    change(profile);
+    keys.insert(mud::profile_key(profile));
+  }
+  CHECK(keys.size() == changes.size() + 1);
+  // Where the compiler is does not count: the same compiler elsewhere builds the same.
+  Profile moved = plain;
+  moved.compiler.cxx = "/home/alice/toolchains/clang++";
+  CHECK(mud::profile_key(moved) == mud::profile_key(plain));
+}
+
+TEST_CASE("macros_hash ignores the order and the blank lines of what a compiler printed") {
+  using mud::internal::macros_hash;
+  CHECK(macros_hash("#define A 1\n#define B 2\n") == macros_hash("#define B 2\r\n\n#define A 1"));
+  CHECK(macros_hash("#define A 1\n") != macros_hash("#define A 2\n"));
+  CHECK(macros_hash("#define A 1\n#define __SANITIZE_ADDRESS__ 1\n") != macros_hash("#define A 1\n"));
+}
+
+TEST_CASE("compiler_file_hash hashes the file once for its size and time") {
+  test::TempDir temp;
+  const std::filesystem::path compiler = temp.path / "cc";
+  const std::filesystem::path cache = temp.path / "compilers.json";
+  test::put(compiler, "#!/bin/sh\nexec clang \"$@\"\n");
+  const std::string first = mud::internal::compiler_file_hash(compiler, cache);
+  CHECK(first == mud::sha256_hex("#!/bin/sh\nexec clang \"$@\"\n"));
+  CHECK(std::filesystem::is_regular_file(cache));
+  // A link is the file it names.
+  std::error_code no_links;
+  std::filesystem::create_symlink(compiler, temp.path / "link", no_links);
+  if (!no_links) {
+    CHECK(mud::internal::compiler_file_hash(temp.path / "link", cache) == first);
+  }
+  // From the cache while size and time stay: a forged entry shows it is read.
+  const std::string text = test::get(cache);
+  const std::size_t at = text.find(first);
+  REQUIRE(at != std::string::npos);
+  test::put(cache, text.substr(0, at) + std::string(64, 'f') + text.substr(at + 64));
+  CHECK(mud::internal::compiler_file_hash(compiler, cache) == std::string(64, 'f'));
+  // A changed file is hashed again.
+  test::put(compiler, "#!/bin/sh\nexec clang -fsanitize=undefined \"$@\"\n");
+  CHECK(mud::internal::compiler_file_hash(compiler, cache) ==
+        mud::sha256_hex("#!/bin/sh\nexec clang -fsanitize=undefined \"$@\"\n"));
+  CHECK(mud::internal::compiler_file_hash(temp.path / "missing", cache).empty());
+}
+
 TEST_CASE("profile_key ignores what does not affect the binaries") {
   Profile moved = macos_profile();
   moved.compiler.cc = "/opt/toolchain/bin/clang";
@@ -314,6 +375,16 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "set(CMAKE_IGNORE_PREFIX_PATH "
         "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
         "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n");
+}
+
+TEST_CASE("toolchain_file names the archiver and ranlib detection found") {
+  mud::Profile profile = linux_profile();
+  profile.compiler.ar = "/usr/lib/llvm-22/bin/llvm-ar";
+  profile.compiler.ranlib = "/usr/lib/llvm-22/bin/llvm-ranlib";
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(text.ends_with("set(CMAKE_AR \"/usr/lib/llvm-22/bin/llvm-ar\")\n"
+                       "set(CMAKE_RANLIB \"/usr/lib/llvm-22/bin/llvm-ranlib\")\n"
+                       "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n"));
 }
 
 TEST_CASE("toolchain_file leaves module scanning on with MSVC") {

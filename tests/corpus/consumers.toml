@@ -69,7 +69,7 @@ includes = ["<zlib.h>"]
 use = "return zlibVersion() != nullptr ? 0 : 1;"
 
 [consumers.glib]
-target = ""
+target = "glib::glib-2.0"
 includes = ["<glib.h>"]
 use = """
 void *p = g_malloc(16);
@@ -83,9 +83,11 @@ includes = ["<lzma.h>"]
 use = "return lzma_version_number() > 0 ? 0 : 1;"
 
 [consumers.ffmpeg]
-target = ""
-extern_c_includes = ["<libavutil/avutil.h>"]
-use = "return avutil_version() > 0 ? 0 : 1;"
+target = "ffmpeg::libavutil"
+defines = ["__STDC_CONSTANT_MACROS"]
+includes = ["<cstdint>"]
+extern_c_includes = ["<libavutil/avutil.h>", "<libavcodec/avcodec.h>"]
+use = "return avutil_version() > 0 && avcodec_version() > 0 ? 0 : 1;"
 
 [consumers.opencv]
 target = "opencv_core"
@@ -157,7 +159,17 @@ use = "return SDL_GetVersion() > 0 ? 0 : 1;"
 [consumers.libpq]
 target = "PostgreSQL::PostgreSQL"
 includes = ["<libpq-fe.h>"]
-use = "return PQlibVersion() > 0 ? 0 : 1;"
+use = """
+if (PQlibVersion() <= 0) return 1;
+char *err = nullptr;
+PQconninfoOption *opts = PQconninfoParse("host=localhost", &err);
+if (!opts) {
+    if (err) PQfreemem(err);
+    return 1;
+}
+PQconninfoFree(opts);
+return 0;
+"""
 
 [consumers.libxml2]
 target = "LibXml2::LibXml2"
@@ -178,7 +190,7 @@ return pcre2_config(PCRE2_CONFIG_VERSION, buf) > 0 ? 0 : 1;
 """
 
 [consumers.icu]
-target = "ICU::uc"
+target = "icu::icu-uc"
 includes = ["<unicode/uversion.h>"]
 use = """
 UVersionInfo v{};
@@ -192,8 +204,8 @@ includes = ["<tiffio.h>"]
 use = "return TIFFGetVersion() != nullptr ? 0 : 1;"
 
 [consumers.libusb]
-target = ""
-includes = ["<libusb-1.0/libusb.h>"]
+target = "libusb::libusb-1.0"
+includes = ["<libusb.h>"]
 use = "return libusb_get_version() != nullptr ? 0 : 1;"
 
 [consumers.libwebp]
@@ -230,7 +242,7 @@ return 0;
 """
 
 [consumers.gmp]
-target = ""
+target = "gmp::gmp"
 includes = ["<gmp.h>"]
 use = """
 mpz_t x;
@@ -299,9 +311,15 @@ return !out.empty() ? 0 : 1;
 """
 
 [consumers.cairo]
-target = ""
-includes = ["<cairo/cairo.h>"]
-use = "return cairo_version() > 0 ? 0 : 1;"
+target = "cairo::cairo"
+includes = ["<cairo.h>"]
+use = """
+if (cairo_version() <= 0) return 1;
+cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
+int ok = (s != nullptr && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS);
+cairo_surface_destroy(s);
+return ok ? 0 : 1;
+"""
 
 [consumers.googletest]
 target = "GTest::gtest"
@@ -1014,4 +1032,271 @@ use = """
 int major = 0, minor = 0, patch = 0;
 zmq_version(&major, &minor, &patch);
 return major == 4 ? 0 : 1;
+"""
+
+[consumers.glad]
+target = "glad::glad"
+includes = ["<glad/glad.h>"]
+use = """
+auto loader = +[](const char*) -> void* { return nullptr; };
+return gladLoadGLLoader(loader) == 0 ? 0 : 1;
+"""
+
+[consumers.glew]
+target = "GLEW::glew_s"
+defines = ["GLEW_NO_GLU"]
+includes = ["<GL/glew.h>"]
+use = "return glewGetString(GLEW_VERSION) != nullptr ? 0 : 1;"
+
+[consumers.vulkan-headers]
+target = "Vulkan::Headers"
+includes = ["<vulkan/vulkan.h>"]
+use = """
+VkApplicationInfo info{};
+info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+info.apiVersion = VK_API_VERSION_1_0;
+return info.apiVersion == VK_API_VERSION_1_0 ? 0 : 1;
+"""
+
+[consumers.volk]
+target = "volk::volk"
+deps = ["vulkan-headers"]
+defines = ["VOLK_IMPLEMENTATION"]
+includes = ["<volk.h>"]
+use = "return volkGetInstanceVersion() == 0 ? 0 : 1;"
+
+[consumers.vulkan-memory-allocator]
+target = "GPUOpen::VulkanMemoryAllocator"
+deps = ["vulkan-headers"]
+defines = ["VMA_IMPLEMENTATION", "VMA_STATIC_VULKAN_FUNCTIONS 0", "VMA_DYNAMIC_VULKAN_FUNCTIONS 0"]
+includes = ["<vk_mem_alloc.h>"]
+use = """
+VmaVirtualBlockCreateInfo info{};
+info.size = 1024;
+VmaVirtualBlock block = nullptr;
+if (vmaCreateVirtualBlock(&info, &block) != VK_SUCCESS || !block) return 1;
+vmaDestroyVirtualBlock(block);
+return 0;
+"""
+
+[consumers.spirv-headers]
+target = "SPIRV-Headers::SPIRV-Headers"
+includes = ["<spirv/unified1/spirv.hpp>"]
+use = "return spv::MagicNumber == 0x07230203u ? 0 : 1;"
+
+[consumers.spirv-cross]
+target = "spirv-cross-core"
+includes = ["<cstdint>", "<vector>", "<spirv_cross.hpp>"]
+use = """
+std::vector<uint32_t> spv = {
+    0x07230203u, 0x00010000u, 0u, 5u, 0u,
+    (2u << 16) | 17u, 1u,
+    (3u << 16) | 14u, 0u, 1u,
+    (5u << 16) | 15u, 0u, 1u, 0x6E69616Du, 0u,
+    (2u << 16) | 19u, 2u,
+    (3u << 16) | 33u, 3u, 2u,
+    (5u << 16) | 54u, 2u, 1u, 0u, 3u,
+    (2u << 16) | 248u, 4u,
+    (1u << 16) | 253u,
+    (1u << 16) | 56u,
+};
+spirv_cross::Compiler compiler(spv);
+return compiler.get_entry_points_and_stages().size() == 1 ? 0 : 1;
+"""
+
+[consumers.glslang]
+target = "glslang::glslang"
+includes = ["<glslang/Public/ShaderLang.h>"]
+use = """
+if (!glslang::InitializeProcess()) return 1;
+glslang::FinalizeProcess();
+return 0;
+"""
+
+[consumers.joltphysics]
+target = "Jolt::Jolt"
+includes = ["<Jolt/Jolt.h>", "<Jolt/RegisterTypes.h>", "<Jolt/Core/Factory.h>"]
+use = """
+JPH::RegisterDefaultAllocator();
+JPH::Factory::sInstance = new JPH::Factory();
+JPH::RegisterTypes();
+JPH::UnregisterTypes();
+delete JPH::Factory::sInstance;
+JPH::Factory::sInstance = nullptr;
+return 0;
+"""
+
+[consumers.flecs]
+target = "flecs::flecs_static"
+includes = ["<flecs.h>"]
+use = """
+ecs_world_t* world = ecs_init();
+if (!world) return 1;
+ecs_entity_t e = ecs_new(world);
+bool alive = ecs_is_alive(world, e);
+ecs_fini(world);
+return alive ? 0 : 1;
+"""
+
+[consumers.recastnavigation]
+target = "RecastNavigation::Recast"
+includes = ["<Recast.h>"]
+use = """
+rcHeightfield* hf = rcAllocHeightfield();
+if (!hf) return 1;
+rcFreeHeightField(hf);
+return 0;
+"""
+
+[consumers.meshoptimizer]
+target = "meshoptimizer::meshoptimizer"
+includes = ["<meshoptimizer.h>"]
+use = """
+float vertices[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+unsigned int remap[3] = {};
+size_t unique = meshopt_generateVertexRemap(remap, nullptr, 3, vertices, 3, 3 * sizeof(float));
+return unique == 3 ? 0 : 1;
+"""
+
+[consumers.tinygltf]
+target = "tinygltf::tinygltf"
+includes = ["<cstring>", "<tiny_gltf_v3.h>"]
+use = """
+const char* json = "{\\"asset\\":{\\"version\\":\\"2.0\\"}}";
+tg3_parse_options opts;
+tg3_parse_options_init(&opts);
+tg3_model model{};
+tg3_error_stack errs{};
+tg3_error_code rc = tg3_parse(&model, &errs, reinterpret_cast<const uint8_t*>(json), std::strlen(json), nullptr, 0, &opts);
+tg3_model_free(&model);
+return rc == TG3_OK ? 0 : 1;
+"""
+
+[consumers.cgltf]
+target = "cgltf::cgltf"
+defines = ["CGLTF_IMPLEMENTATION"]
+includes = ["<cgltf.h>", "<cstring>"]
+use = """
+const char* json = "{\\"asset\\":{\\"version\\":\\"2.0\\"}}";
+cgltf_options options{};
+cgltf_data* data = nullptr;
+cgltf_result rc = cgltf_parse(&options, json, std::strlen(json), &data);
+if (rc != cgltf_result_success || !data) return 1;
+cgltf_free(data);
+return 0;
+"""
+
+[consumers.simdutf]
+target = "simdutf::simdutf"
+includes = ["<simdutf.h>"]
+use = 'return simdutf::validate_utf8("hello", 5) ? 0 : 1;'
+
+[consumers.fastgltf]
+target = "fastgltf::fastgltf"
+includes = ["<fastgltf/core.hpp>"]
+use = """
+fastgltf::Parser parser;
+return fastgltf::getErrorName(fastgltf::Error::None) == "None" ? 0 : 1;
+"""
+
+[consumers.tinyobjloader]
+target = "tinyobjloader::tinyobjloader"
+includes = ["<tiny_obj_loader.h>"]
+use = """
+tinyobj::ObjReader reader;
+bool ok = reader.ParseFromString("v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3\\n", "");
+return ok && reader.GetAttrib().vertices.size() == 9 ? 0 : 1;
+"""
+
+[consumers.miniaudio]
+target = "miniaudio::miniaudio"
+includes = ["<miniaudio.h>"]
+use = "return ma_version_string() != nullptr ? 0 : 1;"
+
+[consumers.soloud]
+target = "soloud::soloud"
+includes = ["<soloud.h>"]
+use = """
+SoLoud::Soloud soloud;
+return soloud.getVersion() == SOLOUD_VERSION ? 0 : 1;
+"""
+
+[consumers.physfs]
+target = "PhysFS::PhysFS-static"
+includes = ["<physfs.h>"]
+use = """
+PHYSFS_Version ver{};
+PHYSFS_getLinkedVersion(&ver);
+return ver.major == 3 ? 0 : 1;
+"""
+
+[consumers.cglm]
+target = "cglm::cglm"
+includes = ["<cglm/call.h>"]
+use = """
+vec3 a = {1.0f, 2.0f, 3.0f};
+vec3 b = {4.0f, 5.0f, 6.0f};
+return glmc_vec3_dot(a, b) == 32.0f ? 0 : 1;
+"""
+
+[consumers.nuklear]
+target = "nuklear::nuklear"
+defines = ["NK_IMPLEMENTATION"]
+includes = ["<nuklear.h>"]
+use = """
+static unsigned char mem[4096];
+nk_context ctx{};
+if (!nk_init_fixed(&ctx, mem, sizeof(mem), nullptr)) return 1;
+nk_free(&ctx);
+return 0;
+"""
+
+[consumers.tracy]
+target = "Tracy::TracyClient"
+includes = ["<common/TracySystem.hpp>"]
+use = "return tracy::GetThreadHandle() != 0 ? 0 : 1;"
+
+[consumers.ktx]
+target = "KTX::ktx"
+includes = ["<ktx.h>"]
+use = "return ktxErrorString(KTX_SUCCESS) != nullptr ? 0 : 1;"
+
+[consumers.basis_universal]
+target = "basis_universal::basis_universal"
+includes = ["<transcoder/basisu_transcoder.h>"]
+use = """
+basist::basisu_transcoder_init();
+return basist::basis_get_bytes_per_block_or_pixel(basist::transcoder_texture_format::cTFRGBA32) == 4 ? 0 : 1;
+"""
+
+[consumers.enkits]
+target = "enkiTS::enkiTS"
+includes = ["<TaskScheduler.h>"]
+use = """
+enki::TaskScheduler ts;
+ts.Initialize(2);
+unsigned int n = ts.GetNumTaskThreads();
+ts.WaitforAllAndShutdown();
+return n >= 2 ? 0 : 1;
+"""
+
+[consumers.libffi]
+target = "libffi::libffi"
+includes = ["<ffi.h>"]
+use = """
+ffi_cif cif{};
+return ffi_prep_cif(&cif, FFI_DEFAULT_ABI, 0, &ffi_type_void, nullptr) == FFI_OK ? 0 : 1;
+"""
+
+[consumers.pixman]
+target = "pixman::pixman-1"
+includes = ["<pixman.h>"]
+use = "return pixman_version() > 0 ? 0 : 1;"
+
+[consumers.proxy-libintl]
+target = "proxy-libintl::proxy-libintl"
+includes = ["<cstring>", "<libintl.h>"]
+use = """
+const char *s = gettext("ok");
+return s != nullptr && std::strcmp(s, "ok") == 0 ? 0 : 1;
 """

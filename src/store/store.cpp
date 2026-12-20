@@ -18,6 +18,7 @@
 #include <windows.h>
 #else
 #include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -43,6 +44,21 @@ fs::path meta_path(const Layout& layout, std::string_view name, std::string_view
 bool present(const fs::path& path) {
   std::error_code ignored;
   return fs::exists(fs::symlink_status(path, ignored));
+}
+
+// Why `path` is not one of this user's own files or folders, or empty when it is.
+std::string not_own(const fs::path& path) {
+  std::error_code error;
+  if (fs::is_symlink(fs::symlink_status(path, error))) {
+    return "is a symbolic link";
+  }
+#ifndef _WIN32
+  struct stat info {};
+  if (::lstat(path.c_str(), &info) == 0 && info.st_uid != ::geteuid()) {
+    return "belongs to another user";
+  }
+#endif
+  return {};
 }
 
 Result<void> remove_tree(const fs::path& path) {
@@ -388,10 +404,17 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
 // ---------------------------------------------------------------------------- entries
 
 Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_view name,
-                                            std::string_view key) {
+                                            std::string_view key, std::string_view source) {
   const fs::path path = meta_path(layout, name, key);
   if (!present(path)) {
     return std::nullopt;
+  }
+  // A store entry is used as it is: one that this user's builds did not make is not used.
+  for (const fs::path& own : {layout.entry_dir(name, key), path}) {
+    if (const std::string why = not_own(own); !why.empty()) {
+      return fail(own.string() + " " + why + ", so it was not made by mud for this user",
+                  "delete " + layout.entry_dir(name, key).string() + " to build it again");
+    }
   }
   auto text = read_file(path);
   if (!text) {
@@ -405,6 +428,11 @@ Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_vi
   if (meta->name != name || meta->key != key) {
     return fail("the entry " + layout.entry_dir(name, key).string() + " holds " + meta->name +
                     " with key " + meta->key + ", not key " + std::string(key),
+                "delete that folder to build it again");
+  }
+  if (!source.empty() && meta->source != source) {
+    return fail("the entry " + layout.entry_dir(name, key).string() + " was built from " +
+                    meta->source + ", not " + std::string(source),
                 "delete that folder to build it again");
   }
   return std::optional<EntryMeta>(std::move(*meta));

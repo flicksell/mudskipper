@@ -15,3 +15,19 @@ BUILD_OPENGL3_DEMOS = false
 BUILD_PYBULLET = false
 BUILD_UNIT_TESTS = false
 INSTALL_LIBS = true
+
+# With MSVC, Bullet installs static libraries with no CMake targets and skips bullet.pc
+# (`IF(NOT MSVC)`), leaving nothing to generate a package from.
+[windows]
+build = "sources"
+
+[windows.sources]
+files = [
+  "src/LinearMath/**/*.cpp",
+  "src/BulletCollision/**/*.cpp",
+  "src/BulletDynamics/**/*.cpp",
+  "src/BulletSoftBody/**/*.cpp",
+  "src/BulletInverseDynamics/**/*.cpp",
+  "src/Bullet3Common/**/*.cpp",
+]
+include = ["src"]

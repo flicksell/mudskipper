@@ -33,6 +33,21 @@ std::string first_line(std::string_view text) {
   return std::string(text.substr(begin, text.find_first_of("\r\n", begin) - begin));
 }
 
+// Why a compiler run with -v failed: the first line that says "error", the first line when
+// none does (-v prints the compiler's version and commands before it).
+std::string error_line(std::string_view text) {
+  std::size_t begin = 0;
+  while (begin < text.size()) {
+    const std::size_t end = std::min(text.find('\n', begin), text.size());
+    if (const std::string_view line = text.substr(begin, end - begin);
+        line.find("error") != std::string_view::npos) {
+      return first_line(line);
+    }
+    begin = end + 1;
+  }
+  return first_line(text);
+}
+
 // What `xcrun <args>` prints on its first line. Nothing when xcrun is missing or fails, as it
 // does on a Mac without the developer tools. Clears SDKROOT so a variable in the user's
 // environment cannot redirect SDK lookups.
@@ -124,7 +139,8 @@ Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot,
   probe.program = cxx;
   // Every predefined macro, plus those of a standard library header: the library says which
   // one it is there. The source is the empty standard input.
-  probe.args = {"-x", "c++", "-dM", "-E", "-include", "cstddef", "-"};
+  // -v lists the folders it searches, on standard error.
+  probe.args = {"-v", "-x", "c++", "-dM", "-E", "-include", "cstddef", "-"};
   // -include looks in the working directory first. The compiler's own folder is the one place
   // where a file of that name is no less trusted than the compiler.
   probe.cwd = cxx.parent_path();
@@ -133,6 +149,11 @@ Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot,
     // Apple's compilers find the standard library only inside an SDK. CMake passes them one
     // when it builds; a compiler run directly has to be told.
     probe.env["SDKROOT"] = sysroot.string();
+    // The deployment target the builds use, so that the macros (some of libc++'s follow it)
+    // are the same on every update of this macOS release.
+    if (const auto target = internal::deployment_target()) {
+      probe.env["MACOSX_DEPLOYMENT_TARGET"] = *target;
+    }
   }
   auto printed = capture(probe);
   if (!printed) {
@@ -140,13 +161,23 @@ Result<Compiler> identify_cxx(const fs::path& cxx, const fs::path& sysroot,
   }
   const std::string failure = "cannot identify the compiler " + cxx.string() + ": ";
   if (printed->exit_code != 0) {
-    const std::string reason = first_line(printed->err);
+    const std::string reason = error_line(printed->err);
     return fail(failure +
                 (reason.empty() ? "exit code " + std::to_string(printed->exit_code) : reason));
   }
   auto compiler = internal::parse_compiler_macros(printed->out);
   if (!compiler) {
     return fail(failure + compiler.error().message);
+  }
+  compiler->macros = internal::macros_hash(printed->out);
+  if (internal::host_os() != Os::windows) {
+    compiler->cxx = cxx;
+    auto verbose = internal::parse_verbose(printed->err);
+    compiler->include_dirs = std::move(verbose.include_dirs);
+    const Os os = internal::host_os();
+    compiler->ar = internal::archiver_tool("ar", os, *compiler, verbose.installed_dir, environment);
+    compiler->ranlib =
+        internal::archiver_tool("ranlib", os, *compiler, verbose.installed_dir, environment);
   }
   return compiler;
 }
@@ -156,11 +187,14 @@ Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& s
                                            const std::map<std::string, std::string>& environment) {
   Command probe;
   probe.program = cc;
-  probe.args = {"-x", "c", "-dM", "-E", "-"};
+  probe.args = {"-v", "-x", "c", "-dM", "-E", "-"};
   probe.cwd = cc.parent_path();
   probe.base_env = environment;
   if (!sysroot.empty()) {
     probe.env["SDKROOT"] = sysroot.string();
+    if (const auto target = internal::deployment_target()) {
+      probe.env["MACOSX_DEPLOYMENT_TARGET"] = *target;
+    }
   }
   auto printed = capture(probe);
   if (!printed) {
@@ -168,7 +202,7 @@ Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& s
   }
   const std::string failure = "cannot identify the compiler " + cc.string() + ": ";
   if (printed->exit_code != 0) {
-    const std::string reason = first_line(printed->err);
+    const std::string reason = error_line(printed->err);
     return fail(failure +
                 (reason.empty() ? "exit code " + std::to_string(printed->exit_code) : reason));
   }
@@ -176,6 +210,8 @@ Result<internal::CCompilerInfo> identify_c(const fs::path& cc, const fs::path& s
   if (!info) {
     return fail(failure + info.error().message);
   }
+  info->macros = internal::macros_hash(printed->out);
+  info->include_dirs = internal::parse_verbose(printed->err).include_dirs;
   return info;
 }
 
@@ -460,6 +496,7 @@ Result<Compiler> identify_windows(const fs::path& compiler, bool cxx,
     identified.version = std::move(info->version);
     identified.frontend = std::move(info->frontend);
     identified.stdlib = "msvc";
+    identified.macros = internal::macros_hash(printed->out);
     return identified;
   }
   std::string reason = first_line(printed->err + printed->out);
@@ -473,6 +510,7 @@ Result<Compiler> identify_windows(const fs::path& compiler, bool cxx,
     gnu->id = std::move(info->id);
     gnu->version = std::move(info->version);
     gnu->frontend = std::move(info->frontend);
+    gnu->macros = std::move(info->macros);
   } else {
     gnu = std::unexpected(info.error());
   }
@@ -609,6 +647,7 @@ Result<Compiler> detect_windows_compiler() {
   compiler->c_id = std::move(c_info->id);
   compiler->c_version = std::move(c_info->version);
   compiler->c_frontend = std::move(c_info->frontend);
+  compiler->c_macros = std::move(c_info->macros);
   if (uses_msvc) {
     if (const auto sdk = environment.find("WindowsSDKVersion"); sdk != environment.end()) {
       std::string version = sdk->second;
@@ -887,6 +926,18 @@ std::string internal::install_help(Os os, std::string_view os_release) {
 
 namespace {
 
+// The hashes of the two compiler files, which tell a wrapper script or another build of a
+// compiler from the compiler it says it is (toolchain.md, "Build profile").
+void hash_compiler_files(Compiler& compiler) {
+  auto home = home_dir();
+  if (!home) {
+    return;
+  }
+  const fs::path cache = *home / "toolchain" / "compilers.json";
+  compiler.file_hash = internal::compiler_file_hash(compiler.cxx, cache);
+  compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
+}
+
 Result<Compiler> detect_posix_compiler() {
   auto cxx = locate({"C++", "CXX", "clang++", "c++"});
   if (!cxx) {
@@ -920,12 +971,85 @@ Result<Compiler> detect_posix_compiler() {
   compiler->c_id = std::move(c_compiler->id);
   compiler->c_version = std::move(c_compiler->version);
   compiler->c_frontend = std::move(c_compiler->frontend);
+  compiler->c_macros = std::move(c_compiler->macros);
+  for (fs::path& folder : c_compiler->include_dirs) {
+    if (std::find(compiler->include_dirs.begin(), compiler->include_dirs.end(), folder) ==
+        compiler->include_dirs.end()) {
+      compiler->include_dirs.push_back(std::move(folder));
+    }
+  }
   compiler->sysroot = std::move(sysroot);
   compiler->sdk_version = std::move(sdk_version);
   return compiler;
 }
 
 } // namespace
+
+fs::path internal::archiver_tool(std::string_view name, Os os, const Compiler& compiler,
+                                 const fs::path& installed_dir,
+                                 const std::map<std::string, std::string>& environment) {
+  std::vector<std::string> names;
+  if (compiler.id == "Clang" && (name == "ranlib" || os != Os::macos)) {
+    const std::string major = compiler.version.substr(0, compiler.version.find('.'));
+    names.push_back("llvm-" + std::string(name) + "-" + major);
+    names.push_back("llvm-" + std::string(name));
+  }
+  names.emplace_back(name);
+  std::vector<fs::path> folders = {installed_dir};
+  std::error_code error;
+  if (const fs::path real = fs::canonical(compiler.cxx, error); !error) {
+    folders.push_back(real.parent_path());
+  }
+  folders.push_back(compiler.cxx.parent_path());
+  if (const auto path = environment.find("PATH"); path != environment.end()) {
+    std::string_view list = path->second;
+    while (!list.empty()) {
+      const std::size_t end = std::min(list.find(':'), list.size());
+      folders.emplace_back(list.substr(0, end));
+      list.remove_prefix(std::min(end + 1, list.size()));
+    }
+  }
+  for (const fs::path& folder : folders) {
+    if (folder.empty() || !folder.is_absolute()) {
+      continue;
+    }
+    for (const std::string& candidate : names) {
+      const fs::path tool = folder / candidate;
+      if (fs::is_regular_file(tool, error)) {
+        return tool;
+      }
+    }
+  }
+  return {};
+}
+
+internal::VerboseInfo internal::parse_verbose(std::string_view printed) {
+  VerboseInfo info;
+  bool listing = false;
+  while (!printed.empty()) {
+    const std::size_t end = std::min(printed.find('\n'), printed.size());
+    std::string_view line = printed.substr(0, end);
+    printed.remove_prefix(std::min(end + 1, printed.size()));
+    if (line.ends_with('\r')) {
+      line.remove_suffix(1);
+    }
+    if (line.starts_with("InstalledDir: ")) {
+      info.installed_dir = line.substr(14);
+    } else if (line == "#include <...> search starts here:") {
+      listing = true;
+    } else if (line == "End of search list.") {
+      listing = false;
+    } else if (listing && line.starts_with(' ')) {
+      line.remove_prefix(1);
+      constexpr std::string_view framework = " (framework directory)";
+      if (line.ends_with(framework)) {
+        line.remove_suffix(framework.size());
+      }
+      info.include_dirs.emplace_back(line);
+    }
+  }
+  return info;
+}
 
 std::string internal::describe(const Compiler& compiler) {
   std::string text = "compiler: C++ " + compiler.id + " " + compiler.version + " (" +
@@ -942,6 +1066,7 @@ Result<Compiler> detect_compiler() {
   auto compiler =
       internal::host_os() == Os::windows ? detect_windows_compiler() : detect_posix_compiler();
   if (compiler) {
+    hash_compiler_files(*compiler);
     detail(internal::describe(*compiler));
   }
   return compiler;

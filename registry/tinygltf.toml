@@ -1,0 +1,13 @@
+name = "tinygltf"
+version = "3.1.0"
+
+git = "https://github.com/syoyo/tinygltf"
+tag = "v3.1.0"
+rev = "97789b346ed792f413b9520c80bb479f3b63368f"
+
+build = "sources"
+
+[sources]
+files = ["tiny_gltf_v3.c"]
+include = ["."]
+headers = ["tiny_gltf_v3.h", "tinygltf_json_c.h"]

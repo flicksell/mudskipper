@@ -290,6 +290,7 @@ Variables defined for `build.cmake`:
 | `MUD_TARGETS` | All targets combined |
 | `MUD_DEP_TARGETS` | Dependency targets linked into every target (defined only with dependencies) |
 | `MUD_DEV_DEP_TARGETS` | Extra dependency targets linked into tests (defined only with dependencies) |
+| `MUD_AS_DEPENDENCY` | `TRUE` when the package is built as another project's dependency; its executables and tests do not exist then |
 
 Example `build.cmake` generating a version header and turning on UndefinedBehaviorSanitizer in `dev` builds:
 

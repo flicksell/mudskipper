@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import mudtest
 from mudtest import MudTestCase
@@ -233,3 +234,106 @@ class BuildAndCleanTest(MudTestCase):
         os.utime(program, ns=(program.stat().st_atime_ns, program.stat().st_mtime_ns + 10**9))
         build()
         self.assertEqual(generated.read_text(encoding="utf-8"), wanted)
+
+    def _link(self, target, link):
+        try:
+            os.symlink(target, link, target_is_directory=Path(target).is_dir())
+        except OSError as error:
+            self.skipTest(f"cannot make symbolic links here: {error}")
+
+    def _victim(self):
+        """Folders outside the project that links in it point at, and what they hold."""
+        victim = self.tmp / "victim"
+        (victim / "dev").mkdir(parents=True)
+        (victim / "dev" / "thesis.txt").write_text("precious\n", encoding="utf-8")
+        (victim / "otherproj").mkdir()
+        (victim / "otherproj" / "CMakeLists.txt").write_text("project(mine)\n", encoding="utf-8")
+        (victim / "shared.toml").write_text("# theirs\n", encoding="utf-8")
+        return victim
+
+    def _contents(self, root):
+        return {
+            path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+            for path in sorted(root.rglob("*"))
+        }
+
+    def test_links_in_the_mud_folder_are_refused_and_never_followed(self):
+        # A cloned project can commit links under .mud/: building it must not write or delete
+        # through them (`.mud/build` emptied victim/dev, `.mud/gen` overwrote another project).
+        victim = self._victim()
+        before = self._contents(victim)
+        cases = {
+            ".mud": victim,
+            ".mud/build": victim,
+            ".mud/build/dev": victim / "dev",
+            ".mud/gen": victim / "otherproj",
+            ".mud/toolchain": victim / "otherproj",
+            ".mud/build/dev/.mud-hook": victim / "dev",
+            ".mud/lock": victim / "lockfile",
+        }
+        for number, (link, target) in enumerate(cases.items()):
+            with self.subTest(link=link):
+                proj = self.tmp / f"proj{number}"
+                shutil.copytree(mudtest.FIXTURES / "exe-only", proj)
+                (proj / link).parent.mkdir(parents=True, exist_ok=True)
+                self._link(target, proj / link)
+                res = self.mud("build", cwd=proj)
+                self.assertExit(res, 1)
+                message, _ = self.assertErrorFormat(res, require_help=True)
+                self.assertIn(f"`{link}` in ", message)
+                self.assertIn("is a symbolic link", message)
+                self.assertEqual(self._contents(victim), before)
+                self.assertFalse((victim / "lockfile").exists())
+
+                # `mud clean` removes the link, not what it points at, and the build then works.
+                self.assertOk(self.mud("clean", cwd=proj))
+                self.assertEqual(self._contents(victim), before)
+                self.assertFalse((proj / link).is_symlink())
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(self._contents(victim), before)
+
+    def test_root_files_that_are_links_are_replaced_not_written_through(self):
+        victim = self._victim()
+        proj = self.project("exe-only")
+        (victim / "cc.json").write_text("[]\n", encoding="utf-8")
+        before = self._contents(victim)
+        self._link(victim / "cc.json", proj / "compile_commands.json")
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertFalse((proj / "compile_commands.json").is_symlink())
+        self.assertIn("main.cpp", (proj / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertEqual(self._contents(victim), before)
+
+        # `mud remove` writes mud.toml as a new file: the shared one it linked to stays as it was.
+        (victim / "shared.toml").write_text(
+            (proj / "mud.toml").read_text(encoding="utf-8")
+            + '\n[dependencies]\nfoo = { git = "file:///nowhere", rev = "' + "a" * 40 + '" }\n',
+            encoding="utf-8",
+        )
+        before = self._contents(victim)
+        (proj / "mud.toml").unlink()
+        self._link(victim / "shared.toml", proj / "mud.toml")
+        self.assertOk(self.mud("remove", "foo", cwd=proj))
+        self.assertFalse((proj / "mud.toml").is_symlink())
+        self.assertNotIn("foo", (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertEqual(self._contents(victim), before)
+
+    def test_a_mud_folder_that_git_tracks_is_warned_about(self):
+        proj = self.project("exe-only")
+        (proj / ".mud").mkdir()
+        (proj / ".mud" / "state.json").write_text("{}\n", encoding="utf-8")
+        self._git(proj, "init", "--quiet")
+        self._git(proj, "add", "--all")
+        self._git(proj, "commit", "--quiet", "--message", "x")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("warning: git tracks files in .mud/ in this project", res.err)
+
+        shutil.copytree(mudtest.FIXTURES / "exe-only", self.tmp / "untracked")
+        (self.tmp / "untracked" / ".gitignore").write_text(".mud/\n", encoding="utf-8")
+        self._git(self.tmp / "untracked", "init", "--quiet")
+        self._git(self.tmp / "untracked", "add", "--all")
+        self._git(self.tmp / "untracked", "commit", "--quiet", "--message", "x")
+        self.assertOk(self.mud("build", cwd=self.tmp / "untracked"))
+        res = self.mud("build", cwd=self.tmp / "untracked")
+        self.assertOk(res)
+        self.assertNotIn("warning", res.err)

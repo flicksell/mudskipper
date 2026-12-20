@@ -282,10 +282,19 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
     if not isinstance(consumers, dict):
         raise RunnerError(f"{consumers_path} must define a [consumers.*] table")
     for name, entry in consumers.items():
-        own = entry.get("timeout") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        own = entry.get("timeout")
         if own is not None and (not isinstance(own, int) or isinstance(own, bool) or own < 1):
             raise RunnerError(
                 f"{consumers_path}: consumers.{name}.timeout must be a positive number of seconds"
+            )
+        deps = entry.get("deps")
+        if deps is not None and (
+            not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps)
+        ):
+            raise RunnerError(
+                f"{consumers_path}: consumers.{name}.deps must be an array of package names"
             )
     return consumers
 
@@ -575,6 +584,13 @@ def extract_refused_lookups_from_output(stderr: str) -> list[str]:
             pat.search(stripped) for pat in LOOKUP_ERROR_PATTERNS
         ):
             found.append(stripped)
+    return dedupe_preserve_order(found)
+
+
+def extract_copied_sources(stderr: str) -> list[str]:
+    """The packages whose build wrote into its read-only source and was run again in a copy
+    (store.md, "Builds that write into their source"), as their status lines label them."""
+    found = re.findall(r"Copying the source of (.+?), which its build writes into", strip_ansi(stderr))
     return dedupe_preserve_order(found)
 
 
@@ -1024,6 +1040,8 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
         notes_parts: list[str] = []
         if rec["refused_lookups"]:
             notes_parts.append("refused: " + "; ".join(rec["refused_lookups"][:3]))
+        if rec.get("writes_into_source"):
+            notes_parts.append("writes into its source: " + ", ".join(rec["writes_into_source"]))
         if rec["error_line"]:
             notes_parts.append(rec["error_line"])
         notes = escape_md_cell(" | ".join(notes_parts)) if notes_parts else "-"
@@ -1678,6 +1696,7 @@ def main(argv: list[str] | None = None) -> int:
                 "error_line": "",
                 "error_lines": [],
                 "refused_lookups": [],
+                "writes_into_source": [],
                 "seconds": 0.0,
                 "stage_seconds": {},
                 "pulled_packages": [],
@@ -1707,6 +1726,13 @@ def main(argv: list[str] | None = None) -> int:
             add_cmd, dep_mode = build_add_command(
                 mud_bin, lib, bare=args.bare, index_packages=index_packages
             )
+            consumer_entry = consumers_data.get(name)
+            extra_deps = (
+                list(consumer_entry.get("deps", []))
+                if isinstance(consumer_entry, dict)
+                else []
+            )
+            extra_add_cmds = [[mud_bin, "add", dep] for dep in extra_deps]
             build_cmd = [mud_bin, "build"]
             if args.jobs is not None:
                 build_cmd.extend(["-j", str(args.jobs)])
@@ -1715,6 +1741,7 @@ def main(argv: list[str] | None = None) -> int:
             base_record["mode"] = dep_mode
             base_record["commands"] = [
                 shlex.join(init_cmd),
+                *[shlex.join(cmd) for cmd in extra_add_cmds],
                 shlex.join(add_cmd),
                 shlex.join(build_cmd),
                 shlex.join(run_cmd),
@@ -1740,8 +1767,12 @@ def main(argv: list[str] | None = None) -> int:
                     starter_cpp = proj_dir / "src" / "main.cpp"
                     if starter_cpp.exists():
                         starter_cpp.unlink()
+                stages = (
+                    [("add", cmd) for cmd in extra_add_cmds]
+                    + [("add", add_cmd), ("build", build_cmd), ("run", run_cmd)]
+                )
                 rest = run_stages(
-                    [("add", add_cmd), ("build", build_cmd), ("run", run_cmd)],
+                    stages,
                     proj_dir,
                     mud_env,
                     timeout,
@@ -1804,6 +1835,7 @@ def main(argv: list[str] | None = None) -> int:
                     "error_line": error_line,
                     "error_lines": error_lines,
                     "refused_lookups": refused_lookups,
+                    "writes_into_source": extract_copied_sources("\n".join(first["stderr"])),
                     "seconds": total_seconds,
                     "stage_seconds": first["seconds"],
                     "pulled_packages": pulled_packages,

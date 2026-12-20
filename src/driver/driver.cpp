@@ -21,12 +21,14 @@
 #include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "nlohmann/json.hpp"
+#include "source/source.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -52,13 +54,6 @@ bool has_target(const std::vector<Target>& targets, std::string_view name) {
 
 Result<Package> load(const BuildOptions& options) { return load_package(options.project_root); }
 
-// The project lock (store.md, "Locks"), held while the project's folders are worked on.
-Result<FileLock> lock_project(const fs::path& project_root) {
-  return lock_file(project_root / names::project_dir / names::project_lock, [] {
-    status("Waiting", "for another mud process to finish with this project");
-  });
-}
-
 // `.mud/state.json`: what the generated files and each build directory were last made from.
 struct State {
   std::string hash;                                     // the input hash of the last generation
@@ -68,6 +63,9 @@ struct State {
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
   std::map<std::string, std::vector<std::string>> pkgconfig;
+  // The folder of each path source of the graph -> its fingerprint when it was last built
+  // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
+  std::map<std::string, std::string> paths;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -132,6 +130,13 @@ State read_state(const fs::path& path) {
   }
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
+  if (const auto all = json.find("paths"); all != json.end() && all->is_object()) {
+    for (const auto& [folder, fingerprint] : all->items()) {
+      if (fingerprint.is_string()) {
+        state.paths[folder] = fingerprint.get<std::string>();
+      }
+    }
+  }
   return state;
 }
 
@@ -143,6 +148,7 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["roots"] = state.roots;
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
+  json["paths"] = state.paths;
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
 }
@@ -516,6 +522,19 @@ std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
   return out;
 }
 
+// Every FetchContent_Declare the project's own CMake files write, as written.
+std::vector<Declaration> written_declarations_of(const fs::path& project_root) {
+  std::vector<Declaration> out;
+  for (const fs::path& file : project_cmake_files(project_root)) {
+    if (auto text = read_file(file)) {
+      for (Declaration& declaration : wrapped::written_declarations(*text)) {
+        out.push_back(std::move(declaration));
+      }
+    }
+  }
+  return out;
+}
+
 std::string declaration_place(const fs::path& project_root, const Request& request) {
   const auto place = [&](const fs::path& file) -> std::optional<std::string> {
     auto text = read_file(file);
@@ -875,6 +894,25 @@ Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
   return detect_compiler();
 }
 
+// The path sources of the graph, as the build used them.
+std::map<std::string, std::string> path_sources(const Graph& graph) {
+  std::map<std::string, std::string> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    if (package.pin.kind == Pin::Kind::path) {
+      out[package.pin.dir] = package.pin.fingerprint;
+    }
+  }
+  return out;
+}
+
+// Whether every path source the last build used still has the fingerprint it had.
+bool paths_unchanged(const State& state) {
+  return std::all_of(state.paths.begin(), state.paths.end(), [](const auto& recorded) {
+    const auto now = path_fingerprint(recorded.first);
+    return now && *now == recorded.second;
+  });
+}
+
 // Whether every store entry the last build of `profile` used is still there. An entry exists
 // only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
@@ -904,7 +942,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::error_code ignored;
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
-                       prefixes_exist(state, profile_name) &&
+                       prefixes_exist(state, profile_name) && paths_unchanged(state) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          !foreign_toolchain(build_dir,
@@ -932,6 +970,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // "FetchContent declarations").
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<Declaration> declared;
+  std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
     declared = declarations_of(options.project_root, pending);
@@ -956,14 +995,19 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         compiler = std::move(*found);
         have_compiler = true;
       }
+      if (!written_declarations) {
+        written_declarations = written_declarations_of(options.project_root);
+      }
       auto graph = ensure_dependencies(
           package.manifest,
-          DepsRequest{options.project_root, options.profile, options.jobs, declared}, compiler,
-          tools);
+          DepsRequest{options.project_root, options.profile, options.jobs, declared,
+                      *written_declarations},
+          compiler, tools);
       if (!graph) {
         return std::unexpected(graph.error());
       }
       hash = input_hash(options, package, tools);
+      state.paths = path_sources(*graph);
       std::vector<Request> pending;
       auto done =
           regenerate(options, package, tools, compiler, *graph, title, hash, state, pending);
@@ -1421,12 +1465,25 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 Result<void> clean(const std::filesystem::path& project_root) {
   // Taken only when .mud/ exists, so that cleaning an unbuilt project creates nothing.
   // The lock file itself is never deleted (store.md, "Locks"), so .mud/ and .mud/lock remain.
+  // Links in .mud are removed, never followed, and never kept: cleaning is how a project gets
+  // rid of those lock_project refuses.
   const fs::path mud_dir = project_root / names::project_dir;
   FileLock lock;
   std::error_code status_error;
   const fs::file_status mud_status = fs::symlink_status(mud_dir, status_error);
   if (fs::is_directory(mud_status)) {
-    auto locked = lock_project(project_root);
+    const fs::path lock_path = mud_dir / names::project_lock;
+    if (fs::is_symlink(fs::symlink_status(lock_path, status_error))) {
+      status("Removing", std::string(names::project_dir) + "/" + std::string(names::project_lock));
+      std::error_code remove_error;
+      fs::remove(lock_path, remove_error);
+      if (remove_error) {
+        return fail("cannot remove " + lock_path.string() + ": " + os_message(remove_error));
+      }
+    }
+    auto locked = lock_file(lock_path, [] {
+      status("Waiting", "for another mud process to finish with this project");
+    });
     if (!locked) {
       return std::unexpected(locked.error());
     }
@@ -1437,8 +1494,11 @@ Result<void> clean(const std::filesystem::path& project_root) {
     for (fs::directory_iterator it(mud_dir, iter_error), end; !iter_error && it != end;
          it.increment(iter_error)) {
       // Without mud.toml, .mud/mud.lock is the project's lockfile, and is kept like mud.lock.
-      if (it->path().filename() != names::project_lock &&
-          it->path().filename() != names::lockfile) {
+      std::error_code type_error;
+      const bool kept = (it->path().filename() == names::project_lock ||
+                         it->path().filename() == names::lockfile) &&
+                        it->symlink_status(type_error).type() == fs::file_type::regular;
+      if (!kept) {
         entries.push_back(it->path());
       }
     }

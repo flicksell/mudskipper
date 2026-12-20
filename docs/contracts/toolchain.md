@@ -59,8 +59,8 @@ The profile is the set of facts that decide whether two compiled libraries can b
 {
   "os": "macos | linux | windows",
   "arch": "arm64 | x86_64",
-  "compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
-  "c_compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
+  "compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc", "macros": "<sha256>", "file": "<sha256>" },
+  "c_compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc", "macros": "<sha256>", "file": "<sha256>" },
   "stdlib": "libc++ | libstdc++ | msvc",
   "cpp": 23,
   "build_type": "Debug | Release | RelWithDebInfo",
@@ -78,9 +78,28 @@ The profile is the set of facts that decide whether two compiled libraries can b
 - Fields that do not apply to the platform are omitted.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
+- `macros` and `file` tell apart two compilers that report the same id and version; see "What identifies a compiler" below.
 - `macos_sdk` is the SDK's version, not its path: the SDK ships zlib, curl, sqlite and more, and a library may pick those up ([interception.md](interception.md), "Leak checks"), so two SDK versions are two profiles.
 - **A dependency's profile** is this object with the build type from the dependency column below and with that dependency's `cpp`. Its key is the `profile` of the build key ([store.md](store.md)).
-- **Known gap on Linux:** the profile does not record the C library or the distribution. A store entry is therefore trusted only on the machine that built it.
+- **Known gap on Linux:** the profile does not record the C library or the distribution. A store entry is therefore trusted only on the machine that built it. The compiler's macros record the glibc version (`__GLIBC__`, `__GLIBC_MINOR__`), but not which musl.
+
+### What identifies a compiler
+
+The key holds what changes the binaries a compiler makes, and nothing that only says where the compiler is, so that the same compiler installed at another path, or on another machine, gives the same key.
+
+| Fact | In the key as | Why |
+|---|---|---|
+| Id, version, frontend | `id`, `version`, `frontend` | As before. |
+| Target, defaults, flags a wrapper adds | `macros`: the SHA-256 of the macros the compiler predefines (`-dM -E`, with `<cstddef>` included for C++ so the standard library's own macros count; MSVC: the probe file's), one per line, sorted | A wrapper that adds `-march=native`, `-fsanitize=address`, `-O2`, `-fno-exceptions` or a `-D` changes them, and so does another target. The target triple is not added on its own: the macros already name the architecture, the OS and the C library, and Apple's `darwin` triple carries the version of the machine's OS, which would split the key between machines that build the same binaries. |
+| The executable itself | `file`: the SHA-256 of the compiler file, after symbolic links are resolved | A wrapper that adds `-fsanitize=undefined`, `-fsanitize=thread`, `-g` or `-stdlib=` leaves the macros unchanged. The same compiler at another path has the same bytes. |
+| The SDK | `macos_sdk`, its version | The path of the SDK only locates it. |
+| The compiler's path, the SDK's path | not in the key | They locate; the toolchain file, named by its text, records them. |
+
+- The macros are read when the compiler is identified, which already runs it, so they cost no extra process. On macOS the compiler is run with `MACOSX_DEPLOYMENT_TARGET` set to the profile's deployment target, because libc++ and clang predefine macros that follow it, and the same compiler must give the same macros whatever the shell has set.
+- Hashing the compiler file reads it (Apple's clang is over 100 MB). The hash is cached in `<home>/toolchain/compilers.json` by the file's resolved path, size and modification time, and read again only when one of them changes.
+- Neither runs on a build whose inputs have not changed: that build does not detect the compiler ([generated-cmake.md](generated-cmake.md), "Regeneration"). A no-op `mud build` therefore costs what it did. An updated compiler at the same path is noticed at the next build that detects the compiler.
+- **Cost of the change:** entries built before the key held `macros` and `file` are not found under the new key, so each dependency is built once more, at the next `mud build` of each project that detects the compiler. The old entries stay in `<home>/store` until the user deletes them.
+- **Known gap:** a wrapper that reads an environment variable at each run (for example `ccache` with `CCACHE_*` settings) is identified by its file and macros at detection, not by that variable.
 
 ### User-facing profiles
 
@@ -98,7 +117,9 @@ The project and every dependency are configured with a toolchain file generated 
 | For | Written to |
 |---|---|
 | The project | `.mud/toolchain/<profile>.cmake` |
-| Dependencies built with one dependency profile | `<home>/toolchain/<first 16 characters of that profile's key>.cmake` |
+| Dependencies built with one dependency profile | `<home>/toolchain/<first 16 characters of the SHA-256 of its text>.cmake` |
+
+A dependency's toolchain file is named by its own text, so two compilers that share a profile key (the same compiler at two paths) never rewrite each other's file, and a file is never changed once written. It is written to a temporary file and renamed into place, only when it is absent.
 
 It sets only:
 
@@ -107,6 +128,7 @@ It sets only:
 - `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it). Not in the toolchain file of a wrapped project whose manifest has no `package.cpp` (or that has no manifest): its own CMake chooses its standard ([wrapped.md](wrapped.md)).
 - `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks. Not with MSVC, which scans with `cl` itself: a library that uses modules there (openal-soft) needs the scan.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
+- On macOS and Linux, `CMAKE_AR` and `CMAKE_RANLIB`: the archiver and ranlib the real compiler would use. CMake looks for them only beside the compiler it is given, and finds none beside a wrapper script, Homebrew's LLVM and GCC, or GCC in `/usr/local`. `mud` takes CMake's names for them (`llvm-ar` and `llvm-ranlib` for Clang, with its major version first, `llvm-ar` not on macOS; `ar` and `ranlib` otherwise) and looks in the folder Clang reports as `InstalledDir` when identified with `-v` (the real compiler's, which a wrapper script does not change), then beside the compiler file links lead to, then beside the compiler named, then on the build environment's `PATH`. Neither is set when none is found.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows.
 - `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
 - `CMAKE_OSX_SYSROOT` on macOS: the SDK path, as a cache entry. CMake 4 leaves it empty otherwise.
@@ -128,7 +150,7 @@ In every toolchain file, on every platform:
 | `CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH` | `OFF` | Everything reachable through `PATH` |
 | `CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH` | `OFF` | `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_PROGRAM_PATH` and `<Name>_DIR` from the environment |
 | `CMAKE_IGNORE_PREFIX_PATH` | `/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew` | Homebrew, MacPorts and hand-installed libraries. Called the *ignored prefixes* below |
-| `CMAKE_SYSTEM_PROGRAM_PATH` (macOS and Linux) | `/usr/bin;/bin` | Nothing: it puts back the folders of the build environment's `PATH` for `find_program`. CMake looks for the archiver and the other binary tools beside the compiler and then on `PATH`, before any other search path is set up; a compiler whose folder has no `ar` (Homebrew's LLVM and GCC, GCC in `/usr/local`, a wrapper script) would otherwise get `CMAKE_AR-NOTFOUND` |
+| `CMAKE_SYSTEM_PROGRAM_PATH` (macOS and Linux) | `/usr/bin;/bin` | Nothing: it puts back the folders of the build environment's `PATH` for `find_program`, where CMake finds the binary tools other than the archiver and ranlib (`nm`, `strip`, `objcopy`) for a compiler whose folder has none |
 | `CMAKE_IGNORE_PATH` (macOS only) | `/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks` | Frameworks outside the SDK, which the row above does not cover |
 
 - `CMAKE_FIND_FRAMEWORK NEVER` is not an option: glfw, SDL and curl look up SDK frameworks with `find_library`.
@@ -165,7 +187,7 @@ Used by the leak checks ([interception.md](interception.md)). A path is under a 
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
+| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root; and the folders the compilers list as searched for `#include <...>` when identified with `-v`, except the `include` folder of one of those (`/usr/local/include`) and its multiarch folder, and the SDK's | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root of the first kind, but GCC in `/usr/local` adds its `/usr/local/lib/gcc/<triple>/<version>/include` and `/usr/local/include/c++/<version>`) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
 | **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
 
 ## Configure command
