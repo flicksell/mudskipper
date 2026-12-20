@@ -35,6 +35,7 @@ compiles the files into one static library (none: header-only):
   headers = ["include/*.h"]     what to install; default: all under include
   defines = ["TINY_NO_IO"]      public definitions
   links = []                    system libraries its users link
+  deps = ["imgui"]              packages it is built against and links
 
   [dependencies.tiny.sources.linux]     added on linux, macos or windows
   links = ["m"]
@@ -73,4 +74,5 @@ it writes one from its .pc files, or from its headers and its one static
 library. A library must be static: set its own shared-build option to false.
 
 An entry of the index (registry/<name>.toml in mud's repository, which mud
-fetches) takes the same keys, plus name, version and a pinned source.
+fetches) takes the same keys, plus name, version and a pinned source, and
+systems = ["windows"] for a library built on some systems only.

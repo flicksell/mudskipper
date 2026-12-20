@@ -56,6 +56,7 @@ repositories = [                # optional. Other URLs that mean this library
   "https://github.com/glennrp/libpng",
   "https://git.code.sf.net/p/libpng/code",
 ]
+# systems = ["windows"]         # optional. The systems it is built on; left out: all three
 
 # Settings. All optional. The same keys, with the same meaning, as in a manifest entry.
 find = ["PNG"]
@@ -83,6 +84,7 @@ options = { PNG_HARDWARE_OPTIMIZATIONS = false }
 | `git`, `rev`, `tag` | A git source. `rev` is required and is the full 40-character commit, so the index never needs the network to pin anything. `tag` is for the reader and for the lockfile's source string |
 | `url`, `sha256` | An archive source. Used where a git checkout cannot be built, or where the archive is much smaller than the repository with its submodules (Boost's CMake archive) |
 | `repositories` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
+| `systems` | The systems the library is built on, of `linux`, `macos` and `windows`; left out, all three. For a library that exists on some systems only (pthreads4w, which POSIX systems provide as `Threads`): "Systems", below |
 
 Exactly one of `git` and `url` is given.
 
@@ -98,7 +100,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
 | `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root: the rule of [manifest.md](manifest.md) (no empty, `.` or `..` part, `/` only, no `$<`; empty means not set), and inside the fetched source with symbolic links followed | expat (`expat`), lz4 (`build/cmake`) |
-| `aliases` | table: string values | Further target names for a project that takes the library through `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"` |
+| `aliases` | table: string values | Further target names, defined whenever the library's package is answered, by `find_package` or `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"`, `"PThreads4W::PThreads4W" = "pthreads4w::pthreads4w"` |
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
@@ -119,6 +121,7 @@ What each setting does during a build is specified in [interception.md](intercep
   - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
   - `targets` entries, and both the alias keys and target values in `aliases`, match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$` (and reject `$<`).
   - `vendor` request names are lower-case package names matching `^[a-z0-9][a-z0-9_.+-]*$`.
+- `systems` is a non-empty array of `linux`, `macos` and `windows`, each once. A `[linux]`, `[macos]` or `[windows]` table for a system it leaves out is an error: the entry is never built there.
 - No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
 - No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`, unless their tags or branches tell them apart ("Shared repositories", below).
 
@@ -148,6 +151,26 @@ options = { CMAKE_CXX_FLAGS = { unset = true } }   # given to cl, it replaces CM
 - **Checked on every system.** When an entry is read, its settings on each of the three systems are checked as a whole (the `build` rules of [backends.md](backends.md), `module-only`, `submodules` with a `git` source), whichever system `mud` runs on, so an entry that is wrong on Windows is an error on Linux too. The message names the system (``on windows: `build = "sources"` needs a `sources` table``). Only the settings of the system `mud` runs on are kept. A manifest entry laid over an index entry is checked once more after combining, for that system only.
 - **The build key** holds the settings that apply on the system the build runs on, and nothing of another's ([store.md](store.md), "Build key"): changing `[windows]` builds nothing new on Linux.
 - **No compiler tables.** There are no `[msvc]`, `[gcc]` or `[clang]` tables. The one compiler-specific setting the index has met (trantor's GCC flag, which Clang accepts) differs between systems because `mud` uses one compiler family per system: MSVC on Windows, GCC or Clang elsewhere. A table per compiler waits for an entry that needs one setting for GCC and another for Clang on the same system.
+
+## Systems
+
+An entry with `systems` is built on those systems only. It is not a setting: it says where a release exists, so it is not a key of a manifest entry, of a system table or of a library's own file, and a lockfile's recorded entry must give the index's ([lockfile.md](lockfile.md), "Index entries").
+
+```toml
+name = "pthreads4w"
+systems = ["windows"]
+find = ["PThreads4W"]
+build = "sources"
+```
+
+On a system it leaves out:
+
+- **Its names still mean it.** The name map holds its names and URLs as on any system, so what asks for it is told why it is missing rather than that the index lacks it.
+- **A manifest entry that names it is left out**, with the status line ``Skipping `pthreads4w`, which the index builds on windows only``. It is pinned in `mud.lock` as on any system, so the lockfile is the same on every machine, but it is not built, linked or offered to any lookup. The manifest has no dependencies by system, so a project that needs the library on one system names it, and looks it up only there (`if(WIN32)`).
+- **An optional lookup is not found**, as for any package that is not a dependency of the build: the library or project goes on without it.
+- **A required lookup is an error** (exit 1) that says where it is built: ``error: `<library>` requires `PThreads4W`, and the index builds `pthreads4w` on windows only``, whose help says to switch off what needs it on this system. The same holds for a `deps` entry of a recipe ([backends.md](backends.md)).
+
+The check names the system `mud` runs on; nothing else about the entry changes there.
 
 ## How a manifest entry and an index entry combine
 

@@ -85,7 +85,7 @@ The index changes after a project is locked: an entry's `options` or `targets` c
 - **A recorded entry is not trusted.** Like the rest of a cloned project's lockfile, it may not say where a package comes from, nor give it a recipe. It is used only when the index in use has an entry of that name, and then only when:
   - it is the release the lockfile entry pins: its `version`, and its `git`, `tag` and `rev` (or `url` and `sha256`), are the lockfile entry's;
   - the lockfile entry is one the index entry's source allows ("Behaviour", below), which a build checks against the index's entry, not the recorded one;
-  - it gives the same `repositories`, `find`, `module-only`, `vendor`, `submodules`, `build`, `sources` and `commands` as the index's entry. So it can differ only in how the pinned source is built (`options`, `targets`, `components`, `subdir`, `aliases`, `find-variables`).
+  - it gives the same `repositories`, `systems`, `find`, `module-only`, `vendor`, `submodules`, `build`, `sources` (with its `deps`) and `commands` as the index's entry. So it can differ only in how the pinned source is built (`options`, `targets`, `components`, `subdir`, `aliases`, `find-variables`, `trim`): never in where the release exists, what it is built against, what it runs or what it answers to.
 
   Otherwise the index's entry is used, as for a lockfile without entries. A recorded entry that does not parse gives a warning and is not used. A package the index no longer has is pinned again: the lockfile alone does not describe it.
 - The recorded entry takes the index entry's place among the settings: below `mud.toml`'s entry and `[overrides]`, above the library's own `mud-package.toml` ([index.md](index.md), "The library's own file").

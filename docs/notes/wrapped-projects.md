@@ -101,14 +101,31 @@ Windows only, so not checked on the Mac; the ten logs show "`<project>` requires
 
 ### 3. Index entries that do not build or do not answer: 10 projects (19 project-systems)
 
-- `curl` is answered from its own config file, which does not set FindCURL's `CURL_INCLUDE_DIR`; projects that use the variable compile without curl's headers: yquake2 (Linux, Windows) and Craft (Windows), "`curl/curl.h`: No such file or directory". (On macOS the SDK's `curl.h` hides it.) Still open: forcing `FindCURL` via `CURL_NO_CURL_CMAKE` drops static link dependencies and `CURL_STATICLIB`, and the index format has no post-lookup variable setting to expose `CURL_INCLUDE_DIR` alongside `CURLConfig.cmake`.
-- **Fixed** (corpus runs [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639)): `libsodium` now answers `sodium` (with alias `sodium -> libsodium::libsodium`; Linux and macOS, skipped on Windows as a `commands` recipe), and `libuv` now answers `UV` (with aliases `uv` and `libuv::libuv -> libuv::uv_a`; all three systems).
+- **Fixed** (by a rule, no entry line): `curl` is answered from its own config file, which does not set FindCURL's `CURL_INCLUDE_DIR`; projects that use the variable compiled without curl's headers: yquake2 (Linux, Windows) and Craft (Windows), "`curl/curl.h`: No such file or directory". (On macOS the SDK's `curl.h` hid it.) A `find_package` answered from the store now sets the result variables of CMake's Find modules that the answer left unset, from the package's linked targets ([interception.md](../contracts/interception.md), "Result variables"): `CURL_INCLUDE_DIR` and `CURL_LIBRARY` for curl. See "Find-module variables" below.
+- **Fixed** (corpus runs [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639)): `libsodium` now answers `sodium` (with alias `sodium -> libsodium::libsodium`; Linux and macOS, skipped on Windows as a `commands` recipe), and `libuv` now answers `UV` (with aliases `uv` and `libuv::libuv -> libuv::uv_a`; all three systems). An entry's `aliases` were made for `FetchContent` only; they are now made for a plain `find_package` too, so `find_package(sodium)` gives `sodium` and `find_package(PThreads4W)` gives `PThreads4W::PThreads4W`.
 - `inih` has no `INIReader` library: exiv2 (all three; its `Findinih.cmake` looks for both). Checked: with `mud add inih`, `find_library(INIREADER_LIB NAMES INIReader REQUIRED)` fails.
 - Boost's `regex` component ("`boost_regex` installs nothing", slang on Linux and macOS): not a fault in `registry/boost.toml`. `boost`'s superproject installs `boost_regex` and the other header-only components (`boost::regex` verified in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490) on all three systems). Slang instead declares standalone `MikePopoloski/regex` with `FetchContent_Declare(... SOURCE_SUBDIR _no_build_)`, which has no `install()` rules outside Boost (same FetchContent class as problem 6).
 - `openal-soft` does not compile with this MSVC (`alc.cpp(1784): error C3889`, a ranges call): dhewm3 and woof on Windows.
 - `hwloc` is built with `commands`, which Windows does not support yet: xmrig on Windows.
 - A version check the store's copy fails, on Windows only: i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy").
 - **Fixed** (corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)): static `sdl2` on macOS now builds with `-fmodules`, embedding Mach-O framework autolink records into `libSDL2.a` so projects whose own `FindSDL2.cmake` links the archive directly (dhewm3) still pick up CoreHaptics, GameController, Metal, CoreVideo, ForceFeedback and the other frameworks. Verified on all three systems with `SDL_Init(0)`.
+
+### Find-module variables
+
+Many projects read the variables of CMake's old Find modules instead of linking targets. Which of them a store answer gives was measured with CMake 4.1.2 on macOS: a wrapped project that names each library of the index that one of CMake's own Find modules is for, looks each up as `find_package(<Name>)`, and prints every result variable the module documents and its `_INCLUDE_DIR` and `_LIBRARY` cache entries, once with the rule and once without it. Where a Find module of CMake's answers itself, it sets its own variables and the rule adds nothing to them; the rule fills what an answer from the library's config file leaves out, and never changes a variable already set (FindPNG's `PNG_LIBRARIES` is the same with and without it).
+
+| Name | Answered by | Documented, unset without the rule | Unset with it |
+|---|---|---|---|
+| CURL | curl's `CURLConfig.cmake`, through `FindCURL` | `CURL_INCLUDE_DIR`, `CURL_LIBRARY` (read from its config file; curl is too large to build here) | none |
+| ZLIB, BZip2 | `FindZLIB`, `FindBZip2` (Module-only) | none | none |
+| PNG | `FindPNG` | `PNG_DEFINITIONS` | `PNG_DEFINITIONS`: set by the module for a shared libpng only, empty in plain CMake too |
+| JPEG, Freetype, EXPAT, LibLZMA, SQLite3 | the module | none | none |
+| GTest | GTest's config, through `FindGTest` | `GTEST_INCLUDE_DIRS` | none |
+| LibXml2 | `FindLibXml2` | not measured: the store answer is rejected on macOS, because the module's `find_program` finds `/usr/bin/xmllint` outside the store | `LIBXML2_DEFINITIONS` is empty without pkg-config, as in plain CMake |
+| TIFF | Tiff's config, through `FindTIFF` | not measured: the answer is rejected on macOS, because `FindTIFF` copies the SDK's `libm.tbd` from the target into `TIFF_LIBRARIES` | — |
+| OpenSSL | `FindOpenSSL` | not measured (too large to build here); the module answers itself | — |
+
+No variable is left that a rule could know and an entry has to name, so there is no new key: a constant one (`GTEST_BOTH_LIBRARIES`, which `FindGTest` sets) could be given with `find-variables`, which are set before the lookup and so never replace what the package's files set. The two rejected answers are faults of their own, open: a store answer that reaches the SDK's `libm.tbd` or a program in `/usr/bin` is refused, though neither is a library the store should have built.
 
 ### 4. Downloads during configure: 2 projects (6 project-systems), fixed
 
@@ -200,7 +217,8 @@ Most wanted first.
 | GTK 3, poppler (and GLib) | xournalpp (Linux, macOS), textadept's GTK front end | pkg-config | GLib is in; GTK and poppler are not |
 | Cap'n Proto | Bitcoin Core (Linux, macOS: its IPC is on by default) | `find_package(CapnProto)` | **Added** (`capnproto`, with `capnp` and `capnpc-c++` tools; Linux, macOS and Windows pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
 | libgcrypt, gnutls | weechat (Linux, macOS) | pkg-config | `gnutls` not added (requires Nettle/GMP plus a large autotools build); `libgcrypt` left to its own change |
-| CUnit, PThreads4W | mosquitto (its tests on macOS; its threads on Windows) | `find_package` | **Added** (`cunit` passes on all three systems; `pthreads4w` passes on Windows in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
+| CUnit, PThreads4W | mosquitto (its tests on macOS; its threads on Windows) | `find_package` | **Added** (`cunit` passes on all three systems; `pthreads4w` passes on Windows in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)). Its entry now says `systems = ["windows"]`: elsewhere a project that names it builds without it, and the corpus skips it there without a setting of its own |
+| implot, ImGuizmo | Box2D's samples (`implot`), projects with an ImGui editor | `FetchContent`, a copy of their files | **Added**: both are a few source files built against imgui, written as `sources` recipes with `deps = ["imgui"]` |
 | libepoxy | mGBA on Windows | its own module | **Added** (`libepoxy`, Meson `commands` recipe; macOS passes in [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), Linux passes in [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639); skipped on Windows as a `commands` recipe) |
 | GLEW | endless-sky (all three) | `find_package(GLEW)` | in since; endless-sky now stops at problem 1 |
 

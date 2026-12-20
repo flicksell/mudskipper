@@ -162,6 +162,9 @@ Notice that `greeter` was not rebuilt in step 4: `targets` changes how your proj
 - `find = ["OtherName"]` if another dependency looks this library up under a different `find_package` name.
 - `submodules = ["third_party/foo"]` (or `true`) if the repository uses git submodules.
 - `cpp = 17` if the library does not compile under your project's `package.cpp`.
+- `aliases = { "Foo::Foo" = "foo::foo" }` if projects link the library under a target name its own build does not export. The alias is there however the library is reached, by `find_package` or by `FetchContent`.
+
+A project that reads the variables of CMake's old Find modules (`${FOO_INCLUDE_DIRS}`, `${FOO_LIBRARIES}`) needs nothing: when `mud` answers `find_package(Foo)` it sets those the library's own files leave out, from its linked targets.
 
 ---
 
@@ -240,6 +243,7 @@ Keys inside `[dependencies.<name>.sources]`:
 - `headers`: optional globs of headers (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`) to install. Default: every header under `include`. Every matched header must lie under an `include` folder and keeps its relative path beneath the deepest matching `include` folder.
 - `defines`: optional public compile definitions (`["SQLITE_ENABLE_FTS5"]`).
 - `links`: optional system libraries users link (`["m", "dl", "pthread"]`).
+- `deps`: optional packages the library is built against, by `mud` name (`["imgui"]`). Each is built first; its headers and targets are there when the files compile, and the library links it, so a project that links `<name>::<name>` gets it too.
 
 For platform-specific files, defines, or system libraries, add `[dependencies.<name>.sources.linux]`, `.macos`, or `.windows` (these accept `files`, `defines`, and `links` only):
 
@@ -266,7 +270,21 @@ version = "63"
 targets = ["inih::INIReader"]
 ```
 
-`sources` builds libraries with no dependencies of their own, and works on macOS, Linux, and Windows.
+A library that needs another names it in `deps`. implot and imguizmo are a few source files that include `imgui.h`:
+
+```toml
+[dependencies.implot]
+git = "https://github.com/epezent/implot"
+tag = "v1.1"
+build = "sources"
+
+[dependencies.implot.sources]
+files = ["implot*.cpp"]
+include = ["."]
+deps = ["imgui"]
+```
+
+`sources` works on macOS, Linux, and Windows.
 
 ---
 
