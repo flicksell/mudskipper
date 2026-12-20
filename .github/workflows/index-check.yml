@@ -133,7 +133,9 @@ jobs:
           mkdir -p "out/results-${MACHINE}"
           TMPDIR="${tmp_parent}" "${python}" tests/corpus/run.py --mud "${mud}" \
             --only "${NAMES}" --out "out/results-${MACHINE}"
-          rm -rf "${tmp_parent}"
+          # The store's sources are read-only: make them writable before removing them.
+          chmod -R u+w "${tmp_parent}" 2>/dev/null || true
+          rm -rf "${tmp_parent}" || true
           {
             echo "## ${MACHINE}"
             echo ""
