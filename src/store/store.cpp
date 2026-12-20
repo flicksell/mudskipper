@@ -520,6 +520,64 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
   return remove_tree(stage);
 }
 
+Result<void> check_install(const Layout& layout, std::string_view name, std::string_view key,
+                           const fs::path& manifest) {
+  const fs::path entry = normalize_absolute(layout.entry_dir(name, key));
+  const auto failed = [&](std::string message, std::string help) -> Result<void> {
+    (void)discard_entry(layout, name, key);
+    return fail(std::move(message), std::move(help));
+  };
+
+  // One installed file per line; a missing manifest lists nothing. CMake writes the paths
+  // from the prefix it was given, but Windows paths compare without regard to case.
+  const auto folded = [](const fs::path& path) {
+    std::string text = path.generic_string();
+#ifdef _WIN32
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    });
+#endif
+    return fs::path(text);
+  };
+  const fs::path inside_root = folded(entry);
+  std::string listed;
+  if (present(manifest)) {
+    auto text = read_file(manifest);
+    if (!text) {
+      return failed(text.error().message, text.error().help);
+    }
+    listed = std::move(*text);
+  }
+  std::size_t start = 0;
+  while (start < listed.size()) {
+    std::size_t end = listed.find('\n', start);
+    if (end == std::string::npos) {
+      end = listed.size();
+    }
+    std::string line = listed.substr(start, end - start);
+    start = end + 1;
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    if (line.empty()) {
+      continue;
+    }
+    const fs::path file = normalize_absolute(fs::path(line));
+    const fs::path inside = folded(file).lexically_relative(inside_root);
+    if (inside.empty() || *inside.begin() == "..") {
+      return failed("`" + std::string(name) + "` installs " + file.generic_string() +
+                        ", outside its prefix " + entry.string(),
+                    "an install rule of the library uses an absolute destination; the file "
+                    "was written there");
+    }
+  }
+  if (files_under(entry).empty()) {
+    return failed("`" + std::string(name) + "` installs nothing",
+                  "the library has no install rules, or they are behind an option");
+  }
+  return {};
+}
+
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
   const fs::path entry = layout.entry_dir(meta.name, meta.key);
   std::error_code error;

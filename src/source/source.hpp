@@ -68,11 +68,12 @@ struct Source {
 // parent's tree records for it (with `all`, recursively). An error when what was fetched is
 // not that commit, or a listed path is not a submodule of it (the help lists those that are).
 // url: the archive is downloaded, an error when its SHA-256 is not `pin.sha256`, then
-// unpacked; when it holds a single top-level folder and nothing else, that folder's contents
-// become the source root.
+// unpacked (a tar archive on Windows with `cmake`, util/fetch.hpp); when it holds a single
+// top-level folder and nothing else, that folder's contents become the source root.
 // path: nothing is fetched or copied: the source is the folder `pin.dir` itself, which must
 // exist.
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait = {});
+                             const std::function<void()>& on_wait = {},
+                             const std::filesystem::path& cmake = {});
 
 } // namespace mud

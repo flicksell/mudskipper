@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <optional>
 #include <random>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -11,6 +12,12 @@
 #include "miniz/miniz.h"
 #include "util/fs.hpp"
 #include "util/process.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+
+#include "util/win32.hpp"
+#endif
 
 namespace mud {
 namespace {
@@ -69,6 +76,59 @@ std::optional<Error> entry_error(const std::filesystem::path& archive,
   return unpack_error(archive, "entry " + std::string(entry_name) + " " + problem);
 }
 
+// The lines of a listing, without the `\r` that ends them on Windows.
+std::vector<std::string_view> lines_of(std::string_view text) {
+  std::vector<std::string_view> lines;
+  while (!text.empty()) {
+    std::string_view line = text.substr(0, text.find('\n'));
+    text.remove_prefix(std::min(line.size() + 1, text.size()));
+    if (line.ends_with('\r')) {
+      line.remove_suffix(1);
+    }
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+// Runs a tar command; its standard output, or the first line of its error.
+Result<std::string> run_tar(const std::filesystem::path& archive, Command command) {
+  auto ran = capture(command);
+  if (!ran) {
+    return std::unexpected(unpack_error(archive, ran.error().message));
+  }
+  if (ran->exit_code != 0) {
+    return std::unexpected(unpack_error(archive, first_line(ran->err, ran->exit_code)));
+  }
+  return std::move(ran->out);
+}
+
+#ifdef _WIN32
+// An entry name with `.` and empty parts left out, its parts joined by `/`: `./a//b/` is `a/b`.
+std::string clean_name(std::string_view name) {
+  std::string clean;
+  while (!name.empty()) {
+    const std::size_t end = std::min(name.find('/'), name.find('\\'));
+    const std::string_view part = name.substr(0, end);
+    name.remove_prefix(std::min(part.size() + 1, name.size()));
+    if (!part.empty() && part != ".") {
+      clean += (clean.empty() ? "" : "/") + std::string(part);
+    }
+  }
+  return clean;
+}
+
+// Whether `name` starts with `prefix`, compared as Windows compares file names: without regard
+// to case.
+bool starts_with_folded(const std::string& name, const std::string& prefix) {
+  const std::wstring wide_name = win32::wide(name);
+  const std::wstring wide_prefix = win32::wide(prefix);
+  return wide_name.size() >= wide_prefix.size() &&
+         CompareStringOrdinal(wide_name.data(), static_cast<int>(wide_prefix.size()),
+                              wide_prefix.data(), static_cast<int>(wide_prefix.size()),
+                              TRUE) == CSTR_EQUAL;
+}
+#endif
+
 // On Windows the system's own tar, in System32 since Windows 10: a GNU tar from Git or MSYS
 // that comes first on PATH reads an archive name with a drive letter as a remote host.
 std::filesystem::path tar_program() {
@@ -84,8 +144,13 @@ std::filesystem::path tar_program() {
   return "tar";
 }
 
+// Unpacks with the system's `tar`. On Windows with `cmake -E tar` when `cmake` is given: Windows'
+// own tar.exe (bsdtar) reads the names in ustar and GNU headers in the system's code page, so a
+// name outside ASCII is unpacked under another spelling, or skipped when that code page cannot
+// hold it. cmake.exe runs with UTF-8 as its code page and reads names as UTF-8.
 Result<void> extract_tar(const std::filesystem::path& archive,
-                         const std::filesystem::path& dest_dir) {
+                         const std::filesystem::path& dest_dir,
+                         [[maybe_unused]] const std::filesystem::path& cmake) {
   std::error_code error;
   // Absolute, because GNU tar reads an archive name containing ':' as a remote host.
   const std::string archive_path = std::filesystem::absolute(archive, error).string();
@@ -93,43 +158,78 @@ Result<void> extract_tar(const std::filesystem::path& archive,
     return std::unexpected(unpack_error(archive, os_message(error)));
   }
 
+#ifdef _WIN32
+  const bool with_cmake = !cmake.empty();
+#else
+  const bool with_cmake = false;
+#endif
+  Command list;
+  Command unpack;
+  if (with_cmake) {
+    list.program = cmake;
+    list.args = {"-E", "tar", "tf", archive_path};
+    unpack.program = cmake;
+    unpack.args = {"-E", "tar", "xf", archive_path};
+    unpack.cwd = dest_dir;
+  } else {
+    list.program = tar_program();
+    list.args = {"-tf", archive_path};
+    unpack.program = list.program;
+    // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
+    unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
+                   "-C", dest_dir.string()};
+  }
+
   // tar itself refuses most escaping entries, but not the same ones on every system, and some
   // it only warns about. Checking the listing first makes every such entry an error.
-  Command list;
-  list.program = tar_program();
-  list.args = {"-tf", archive_path};
-  auto listed = capture(list);
+  auto listed = run_tar(archive, list);
   if (!listed) {
-    return std::unexpected(unpack_error(archive, listed.error().message));
+    return std::unexpected(listed.error());
   }
-  if (listed->exit_code != 0) {
-    return std::unexpected(unpack_error(archive, first_line(listed->err, listed->exit_code)));
-  }
-  std::string_view names = listed->out;
-  while (!names.empty()) {
-    std::string_view name = names.substr(0, names.find('\n'));
-    names.remove_prefix(std::min(name.size() + 1, names.size()));
-#ifdef _WIN32
-    if (name.ends_with('\r')) {
-      name.remove_suffix(1);
-    }
-#endif
+  const std::vector<std::string_view> names = lines_of(*listed);
+  for (const std::string_view name : names) {
     if (auto refused = entry_error(archive, name)) {
       return std::unexpected(std::move(*refused));
     }
   }
 
-  Command unpack;
-  unpack.program = list.program;
-  // GNU tar run as root would otherwise restore owners and setuid bits from the archive.
-  unpack.args = {"-xf", archive_path, "--no-same-owner", "--no-same-permissions",
-                 "-C", dest_dir.string()};
-  auto unpacked = capture(unpack);
-  if (!unpacked) {
-    return std::unexpected(unpack_error(archive, unpacked.error().message));
+#ifdef _WIN32
+  // tar refuses to write through a symbolic link the archive made; CMake does not. Its verbose
+  // listing has one line per entry, in the same order, and a link's line starts with `l`.
+  if (with_cmake) {
+    Command verbose = list;
+    verbose.args = {"-E", "tar", "tvf", archive_path};
+    auto described = run_tar(archive, verbose);
+    if (!described) {
+      return std::unexpected(described.error());
+    }
+    const std::vector<std::string_view> lines = lines_of(*described);
+    if (lines.size() != names.size()) {
+      return std::unexpected(unpack_error(archive, "its two listings do not match"));
+    }
+    std::vector<std::string> links;
+    for (std::size_t index = 0; index < names.size(); ++index) {
+      if (lines[index].starts_with('l')) {
+        links.push_back(clean_name(names[index]) + "/");
+      }
+    }
+    for (const std::string_view name : names) {
+      const std::string clean = clean_name(name);
+      for (const std::string& link : links) {
+        if (starts_with_folded(clean, link)) {
+          return std::unexpected(
+              unpack_error(archive, "entry " + std::string(name) +
+                                        " would be written through the symbolic link " +
+                                        link.substr(0, link.size() - 1)));
+        }
+      }
+    }
   }
-  if (unpacked->exit_code != 0) {
-    return std::unexpected(unpack_error(archive, first_line(unpacked->err, unpacked->exit_code)));
+#endif
+
+  auto unpacked = run_tar(archive, unpack);
+  if (!unpacked) {
+    return std::unexpected(unpacked.error());
   }
   return {};
 }
@@ -387,7 +487,8 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   return fail("cannot download " + url + ": " + reason, help);
 }
 
-Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir) {
+Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
+                     const std::filesystem::path& cmake) {
   std::error_code ignored;
   if (!std::filesystem::is_regular_file(archive, ignored)) {
     return std::unexpected(unpack_error(archive, "no such file"));
@@ -425,7 +526,7 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
         unpack_error(archive, "cannot create " + staging.string() + ": " + os_message(error)));
   }
 
-  auto result = is_zip ? extract_zip(archive, staging) : extract_tar(archive, staging);
+  auto result = is_zip ? extract_zip(archive, staging) : extract_tar(archive, staging, cmake);
   if (result) {
     result = check_links(archive, staging);
   }

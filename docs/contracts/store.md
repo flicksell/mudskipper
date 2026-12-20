@@ -36,7 +36,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 | Source | Pinned by | Fetched with |
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
-| `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
+| `url` | The SHA-256 of the archive | `curl`, then `tar` (on Windows `cmake -E tar`) or the built-in zip reader |
 | `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
@@ -170,18 +170,21 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 4. Cache check.
 5. Build (`cmake --build`).
 6. Header check.
-7. Install into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>` and `cmake --install <build folder>`, with no `--prefix`. The files land in `<staging folder>/<absolute final path>`, and every install script sees the final prefix.
-8. Move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``).
+7. Install, with `cmake --install <build folder>` and no `--prefix`, so that every install script sees the final prefix:
+   - On Linux and macOS into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>`. The files land in `<staging folder>/<absolute final path>`.
+   - On Windows straight into the final path, with `DESTDIR` unset.
+8. On Linux and macOS, move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. On Windows, read the build folder's `install_manifest.txt`. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``): a file in the staging folder but not under `<absolute final path>`, or on Windows a file the manifest names outside the final path.
 9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
 10. Write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
 11. Release the lock. Delete the build folder, the hook folder and the log.
 
-When any step fails: the entry folder, if step 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
+When any step fails: the entry folder, if step 7 or 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
 
 Why it is done this way:
 
 - **Configured for the final path.** Files that record their own location at configure time, such as most `.pc` files, point at the final path.
 - **`DESTDIR`, not `--prefix`.** Files written by install scripts record the prefix the script sees. Catch2 writes its `.pc` files that way; installed with `--prefix <temporary>` they named a folder that no longer existed. `DESTDIR` also keeps an install rule with an absolute destination from writing to the machine.
+- **No `DESTDIR` on Windows.** CMake's own install rules drop the prefix's drive before adding `DESTDIR` (`<stage>/Users/...`), but an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` itself, as Catch2's and Qt's SBOM do, gets a path with two drives (`C:/stageC:/prefix`) and fails. Installing into the final path needs no staging folder, because the metadata file, not the folder, marks a complete entry (below), and nothing can record a staging path. What Windows loses is the guard against an absolute destination: such a file is written where the rule says, and step 8 finds it in the manifest and fails the build afterwards (files written by an install script are not in the manifest). Linux and macOS keep `DESTDIR`: there the join is a valid path, and absolute destinations (`/etc`, `/usr/lib/udev`) are common in libraries written for them.
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
 - A staging folder whose process is gone is left over from a crash and is deleted when next seen.
 
@@ -195,7 +198,7 @@ An entry is used, rather than built, only when all of these hold; otherwise it i
 
 These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
 
-*To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows: CMake puts `DESTDIR` in front of the install path with its drive left out (`<stage>/Users/...` for `C:/Users/...`), which is where the move looks for it, so staging works as elsewhere. The staged path is the entry's path twice over, which counts against the 260-character limit when long paths are not enabled.
+Proven on the library corpus of [recipe-size.md](../notes/recipe-size.md) on all three systems; on Windows, the install into the final path by Catch2 and Qt (see [m2-windows.md](../notes/m2-windows.md)).
 
 ### Output
 

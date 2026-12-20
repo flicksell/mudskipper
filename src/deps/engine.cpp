@@ -688,7 +688,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
     status("Waiting", "for " + build.label + ", which another mud process is fetching");
-  });
+  }, tools_.cmake);
   if (!source) {
     return std::unexpected(about(name, source.error()));
   }
@@ -737,7 +737,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     auto vendor_source = ensure_source(layout_, vendored, vendor_pin, [&] {
       status("Waiting", "for " + vendored + " (for " + name + "), which another mud process is "
                         "fetching");
-    });
+    }, tools_.cmake);
     if (!vendor_source) {
       return std::unexpected(about(name, vendor_source.error()));
     }
@@ -1370,27 +1370,41 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(leak_error(leaks));
   }
 
-  // 7 and 8. Install into a staging folder, then move it into place.
+  // 7 and 8. Install into a staging folder, then move it into place. On Windows, straight
+  // into the entry's place: an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}`
+  // would join two drive paths there (store.md).
   Command install;
   install.program = tools_.cmake;
   install.base_env = *env;
-  install.base_env->insert_or_assign("DESTDIR", stage_dir(layout_, name, build.key).string());
   install.args = {"--install", build_dir.string()};
+#ifdef _WIN32
+  install.base_env->erase("DESTDIR");
+#else
+  install.base_env->insert_or_assign("DESTDIR", stage_dir(layout_, name, build.key).string());
+#endif
   auto installed = run_logged(install, log);
   if (!installed) {
     return std::unexpected(installed.error());
   }
   if (installed->exit_code != 0) {
     remove_quietly(stage_dir(layout_, name, build.key));
+    (void)discard_entry(layout_, name, build.key);
     if (wants_private_source(build)) {
       return fail("installing " + ticked(name) + " failed", see_log);
     }
     print_output(*installed);
     return fail("installing " + ticked(name) + " failed", see_log);
   }
+#ifdef _WIN32
+  if (auto adopted = check_install(layout_, name, build.key, build_dir / "install_manifest.txt");
+      !adopted) {
+    return std::unexpected(adopted.error());
+  }
+#else
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
     return std::unexpected(adopted.error());
   }
+#endif
 
   return inspect_entry(build, *env, roots, std::move(findings));
 }

@@ -86,6 +86,8 @@ install(CODE [[file(WRITE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/x.txt" "x")]])
 
   `cmake -S . -B b -G Ninja -DCMAKE_INSTALL_PREFIX=C:/p`, then `set DESTDIR=C:/stage` and `cmake --install b`: `file failed to create directory: C:/stageC:/p`. Fixing this means installing on Windows without `DESTDIR`, for example straight into a staging prefix that is then checked and moved. That is not small.
 
+  Fixed afterwards on branch `windows-install`: on Windows mud installs straight into the entry, without `DESTDIR` (store.md, "Building an entry"), and Qt's SBOM is on again. catch2 and Qt then pass on Windows with the index: [50527211795](https://github.com/flicksell/mudskipper/actions/runs/50527211795). Tar archives are now unpacked on Windows with `cmake -E tar`, which keeps Boost's UTF-8 folder name ([50535337652](https://github.com/flicksell/mudskipper/actions/runs/50535337652)).
+
 ## (b) Bare: no index entry
 
 `--bare` points `MUD_REGISTRY` at a copy of the index in which every entry keeps only `name`, `version` and its source: `git`, `tag`, `branch` and `rev`, or `url` and `sha256`. The library under test is added by that source alone, so nothing of its entry is left, not even a find name. Its dependencies are found only under their own names.
