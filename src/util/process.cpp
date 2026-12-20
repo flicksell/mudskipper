@@ -404,6 +404,11 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
   return search_path(name, get_env("PATH").value_or(""));
 }
 
+std::map<std::string, std::string> inherited_environment() {
+  const Environment environment = child_environment(Command{});
+  return {environment.begin(), environment.end()};
+}
+
 } // namespace mud
 
 #else
@@ -742,6 +747,10 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
     return !error && is_executable_file(absolute) ? std::optional(absolute) : std::nullopt;
   }
   return search_path(name, get_env("PATH").value_or(""));
+}
+
+std::map<std::string, std::string> inherited_environment() {
+  return child_environment(Command{});
 }
 
 } // namespace mud

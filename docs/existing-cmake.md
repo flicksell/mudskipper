@@ -8,6 +8,8 @@ You can adopt `mud` in stages and stop at any stage:
 2. Add a small `mud.toml` with `[cmake] root = "CMakeLists.txt"` for `[dependencies]` and `[cmake] options`.
 3. Optionally define additional targets in `mud.toml` alongside your CMake targets.
 
+A project that takes its libraries from the system, vcpkg or Conan today can keep them while it moves to `mud` one library at a time: `mud init` writes a `mud.toml` that builds it as before, and `mud add <name>` moves one library. See [Adopting mud in an existing project](adopting.md).
+
 ## What works with no `mud.toml`
 
 Run `mud build`, `mud run`, `mud test`, or `mud clean` from the folder containing the project's top-level `CMakeLists.txt`:

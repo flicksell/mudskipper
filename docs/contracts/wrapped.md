@@ -24,7 +24,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 | Neither | The usual "no `mud.toml` found" error, exit 2 | |
 
 - Without a manifest only the starting folder is looked at: run `mud` in the folder of the project's top-level `CMakeLists.txt`. When neither is found, the help mentions `mud init`, `mud new <name>`, and running in a folder with a `CMakeLists.txt`.
-- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with the name of [cli.md](cli.md), `mud init`: `--name`, else the `project()` name or the folder name, made into a valid package name when neither is one, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files.
+- Without a manifest, `mud init` writes a wrapped manifest (`[package]` with the name of [cli.md](cli.md), `mud init`: `--name`, else the `project()` name or the folder name, made into a valid package name when neither is one, `version = "0.1.0"` and no `cpp`, so that the project keeps its own C++ standard; `[cmake] root = "CMakeLists.txt"`) and `.gitignore`, with no starter source files. Before writing it, `mud init` observes the project's configure and adds what reproduces today's build ("Adoption" below).
 - Without a manifest, `mud add` creates the same wrapped manifest, adds the dependency, and prints a `Creating` status line for `mud.toml` before `Adding`. It also moves `.mud/mud.lock` ("FetchContent declarations" below) to `mud.lock`. `remove` and `update` still need `mud.toml` and give the usual error.
 - The mixed case is an error and not a silent choice, because either guess builds something other than what the user may expect. Message: `` `CMakeLists.txt` is beside mud.toml, which has no `cmake.root` ``. Help: ``add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone``.
 
@@ -193,6 +193,56 @@ Project configures in both native and wrapped mode run with the same download-bl
 
 - **Protected from:** `find_package` and `FetchContent_MakeAvailable` (including CPM.cmake via `CPM_USE_LOCAL_PACKAGES=ON`) are intercepted by the dependency hook; `FetchContent_Populate` is stopped by `FETCHCONTENT_FULLY_DISCONNECTED=ON`; `file(DOWNLOAD)`, `ExternalProject`, and network `git` clones are stopped by the offline environment (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and lower-case equivalents set to `http://127.0.0.1:9`, `GIT_ALLOW_PROTOCOL=file`, `GIT_CEILING_DIRECTORIES=<home>`), except that a `file(DOWNLOAD)` with a hash into the build folder is fetched by `mud` and given to the configure, and a failed configure names the downloads it stopped ([interception.md](interception.md), "Downloads during a configure"); CMake search commands and the compiler are narrowed by the toolchain search restrictions and the clean build environment; and pre-`project()` static and configure-time checks block wrapped escapes before `project()`.
 - **Not protected from:** the three dependency leak checks of [interception.md](interception.md) (cache check, header check, and installed-files check) do **not** run on the project itself and stay out of scope; the offline environment is not a network sandbox (a script or tool that ignores proxy and git settings and opens a socket directly is not stopped); Linux bare `find_library` / `-l` platform-root limits are the same as in [interception.md](interception.md); and vendored `add_subdirectory` sources inside the project tree are part of the project itself.
+
+## Adoption
+
+What is not moved to `mud` yet keeps coming from where it came from before, by name and visibly; every dependency moved to `mud` is as isolated as in any other project. A project that uses none of the keys below is built exactly as before them. The walk-through is [docs/adopting.md](../adopting.md).
+
+### Keys
+
+In `[cmake]`, wrapped mode only (each needs `root`):
+
+| Key | Type | Meaning |
+|---|---|---|
+| `from-machine` | array of strings | CMake package names whose `find_package` goes to CMake's own search on this machine, with the lookups nested in it ([interception.md](interception.md), "Left to the machine"). A name may end in `*`, standing for any ending (`Qt6*`); `*` alone is not accepted |
+| `pkg-config-from-machine` | array of strings | pkg-config modules the project's `pkg_check_modules` and `pkg_search_module` find on this machine, with the modules they require. The same `*` rule |
+| `variables-from-machine` | array of strings | Result variables (`LIBMAD_INCLUDE_DIR`) of the project's own `find_library`, `find_path`, `find_file` and `find_program` calls outside any `find_package`: when `mud`'s search leaves one not found, it searches again as CMake does without `mud` ([interception.md](interception.md), "Left to the machine"). A name may end in `*`; `*` alone is not accepted |
+| `toolchain` | string | The project's own toolchain file, chained from `mud`'s ([toolchain.md](toolchain.md), "A chained toolchain file"): a path inside the project, an absolute path, or `$env{NAME}` followed by nothing or `/` and a path. No other `$`, no `\`, no `$<` |
+
+Why a trailing `*` and nothing more: Qt, Boost and KDE packages come in families whose members the project's CMake names one by one, and a list of forty Qt modules helps nobody. A pattern anywhere else would make it hard to see what one entry covers. `*` alone would turn isolation off without saying which packages it covers; `mud init` writes the names instead.
+
+Errors, exit 2, before anything is fetched:
+
+| Situation | Message | Help |
+|---|---|---|
+| `*` alone | ``mud.toml:<line>: `cmake.from-machine` cannot be `*` alone: that would leave every package to the machine`` (`module` for the pkg-config key) | ``list the names: `mud init` writes the list of what the project finds on the machine`` |
+| A name that is not a CMake package name, with an optional trailing `*` | ``mud.toml:<line>: `cmake.from-machine` has an invalid CMake package name `<name>` `` | |
+| A name listed twice | ``mud.toml:<line>: `cmake.from-machine` lists `<name>` twice`` | |
+| A `from-machine` entry without `*` that is, ignoring case, the name or a `find` name of an entry of `[dependencies]`, `[dev-dependencies]` or `[overrides]`, or (found when building) a `find` name the index gives a dependency | ``mud.toml:<line>: `<name>` is in both [cmake] from-machine and [<table>] (as `<dependency>`)`` | ``remove it from `from-machine`: the dependency answers it now`` |
+| A `toolchain` value of another form | ``mud.toml:<line>: `cmake.toolchain` <what is wrong>: `<value>` `` | ``name the file inside the project, by an absolute path, or as `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake` `` |
+| `toolchain` names `$env{NAME}` and `NAME` is not set | ``the file named by `cmake.toolchain` names `$env{NAME}`, which is not set`` | |
+| `toolchain` names no file | ``the file named by `cmake.toolchain` does not exist: `<path>` `` | |
+| A listed package the machine does not have, looked up `REQUIRED` | ``` `<project>` requires the CMake package `<Name>`, which [cmake] from-machine leaves to this machine, and it is not found here ``` (exit 1) | ``install it as before, or move it to mud with: mud add <package>`` (when the index has it), else ``install it as before: mud uses CMake's own search for it`` |
+
+### What `mud init` writes
+
+In a folder with a `CMakeLists.txt` and no `mud.toml`, `mud init` runs one **observing configure** of the project, into `.mud/observe`, and removes it afterwards (and `.mud/` itself when it was not there before), so that `mud init` adds only `mud.toml` and `.gitignore`:
+
+- `Observing the configure of `<name>` on this machine` is printed first; with `-v` the command too.
+- Every `find_package` is left to the machine (as `from-machine` would), the hook's Linux `find_library` judgement is off, pkg-config is the user's (their program, `PKG_CONFIG_PATH` and `PKG_CONFIG_LIBDIR`), and a `FetchContent` declaration that no store entry answers is fetched by `FetchContent` as without `mud` (no offline variables). The project's own toolchain file is chained when one is found: the first of a configure preset of `CMakePresets.json` that names one (`toolchainFile`, or `CMAKE_TOOLCHAIN_FILE` in `cacheVariables`; `${sourceDir}/` and `$penv{}` are understood), the `CMAKE_TOOLCHAIN_FILE` environment variable, vcpkg's (`$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake`) when there is a `vcpkg.json` and `VCPKG_ROOT` is set (not `VCPKG_INSTALLATION_ROOT`, which CI images set whether or not the project uses vcpkg), and `conan_toolchain.cmake` in `build/`, `build/generators`, `build/Release/generators` or `build/Debug/generators`. A `Using the toolchain file ...` line names it.
+- `from-machine` lists, sorted, each package the project's own CMake found (not a lookup nested in another, nor one of a `FetchContent` source's) that is outside the project, or inside it in a build folder (one with a `CMakeCache.txt` or `conan_toolchain.cmake`, a `vcpkg_installed` folder, `.mud/`). A package found elsewhere inside the project is the project's own: the hook lets its own Find module or config file answer it (`library`), so it is not listed. `variables-from-machine` lists each result variable of the project's own `find_library`, `find_path`, `find_file` or `find_program` (outside any `find_package`, not in CMake's own modules, not `CMAKE_*` or FindPkgConfig's `pkgcfg_lib_*`, and only names of letters, digits and `_`) that `mud`'s search left not found and the machine's search found (on Linux, the hook's judgement of `/usr` stays on for those calls, so a library it refuses there is listed). `pkg-config-from-machine` lists each module a `pkg_check_modules` or `pkg_search_module` found (FindPkgConfig's `<prefix>_MODULE_NAME` cache entries). A comment above them says where they came from. `toolchain` names the file found. A build tool of the tool allowlist is listed only when the user's `PATH` found it outside `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` (never on Windows, and never `PkgConfig`), or when the lookup asked for a component besides `Interpreter` (Python's `Development.Embed` is a library): elsewhere `mud`'s build finds the same one. Platform packages (the system allowlist) and `FetchContent` declarations are not listed: the first are allowed, the second are built by `mud` from the declared source as usual.
+- After the `Creating` line, a table on stdout, one row per package: `Package`, `From` (`this machine: <prefix>`, `vcpkg`, `Conan: <folder>`, `a build folder: <folder>`, `the project: <folder>`, `pkg-config: <prefix>`, `the platform`, `FetchContent: <url>`, `vendored: <folder>`, `not found here, and not required`), and `To move it to mud` (`mud add <package>` when the index has it, else `not in the index: mud add <name> --git <url>`).
+- When the observing configure fails, `mud init` writes nothing, shows CMake's output from its first `CMake Error` (else its last 40 lines), and runs plain CMake (the user's environment, no hook, `mud`'s compiler and Ninja, the chained toolchain file if any) to say whose failure it is: ``` `<name>` does not configure on this machine, with mud or without ``` (help: install what it is missing, then run `mud init` again) or ``CMake alone configures `<name>` on this machine, and mud's observing configure does not`` (help: that is a fault of `mud`'s). Exit 1.
+
+The result builds with `mud build` and nothing else, on the machine `mud init` ran on.
+
+### Vendored code
+
+Code the project keeps in its tree (a submodule or a copied folder built with `add_subdirectory`) is part of the project: `mud` builds it untouched, and its own `find_package` calls are the project's. `mud status` lists each folder with its own `project()` call that the File API reply names, and the index's name for it when the index has one. Moving one to `mud`: `mud add <package>`, then change the project's CMake to `find_package` it instead of `add_subdirectory` (the hook answers it from the store), and remove the folder.
+
+### Status
+
+`mud build` prints `Using <N> package(s) from this machine, not isolated: see mud status` before `Finished` when `from-machine`, `pkg-config-from-machine` or `variables-from-machine` is not empty (N counts their entries), and nothing more. `mud status` ([cli.md](cli.md)) lists every dependency and where it comes from.
 
 ## Commands
 

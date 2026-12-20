@@ -31,6 +31,7 @@ constexpr int c_standards[] = {99, 11, 17, 23};
 
 bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool is_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 bool is_alnum(char c) { return is_lower(c) || is_digit(c) || (c >= 'A' && c <= 'Z'); }
 bool is_hex_digit(char c) {
   return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
@@ -1064,6 +1065,135 @@ std::vector<Dependency> read_dependencies(const Section& top, std::string_view k
   return deps;
 }
 
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$, optionally followed by one '*'.
+bool valid_machine_pattern(std::string_view pattern) {
+  if (pattern.ends_with('*')) pattern.remove_suffix(1);
+  return valid_cmake_package_name(pattern);
+}
+
+// `cmake.toolchain`: a relative path inside the project, an absolute path, or `$env{NAME}`
+// followed by nothing or by `/` and a path. Empty when it is valid, else what is wrong.
+std::string toolchain_problem(std::string_view text) {
+  if (text.empty()) return "must not be empty";
+  if (text.find("$<") != std::string_view::npos) {
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  if (text.find('\\') != std::string_view::npos) return "must use `/`, not `\\`";
+  if (text.starts_with("$env{")) {
+    const std::size_t close = text.find('}');
+    const std::string_view name =
+        close == std::string_view::npos ? std::string_view() : text.substr(5, close - 5);
+    const bool valid_name = !name.empty() && !is_digit(name[0]) &&
+                            all_of(name, [](char c) { return is_alnum(c) || c == '_'; });
+    if (!valid_name) return "must start `$env{NAME}` with a variable name";
+    const std::string_view rest = text.substr(close + 1);
+    if (!rest.empty() && rest[0] != '/') return "must continue `$env{NAME}` with `/`";
+    return {};
+  }
+  if (text.find('$') != std::string_view::npos) {
+    return "may use `$` only in a leading `$env{NAME}`";
+  }
+  const bool absolute = text[0] == '/' || (text.size() > 2 && is_alpha(text[0]) &&
+                                           text[1] == ':' && text[2] == '/');
+  if (absolute) return {};
+  std::string path(text);
+  return normalize_path(path);
+}
+
+// A CMake variable name, ending in '*' or not.
+bool valid_variable_pattern(std::string_view pattern) {
+  if (pattern.ends_with('*')) pattern.remove_suffix(1);
+  return !pattern.empty() && !is_digit(pattern[0]) &&
+         all_of(pattern, [](char c) { return is_alnum(c) || c == '_'; });
+}
+
+// [cmake] from-machine, pkg-config-from-machine, variables-from-machine and toolchain
+// (docs/adopting.md).
+void read_adoption(const Section& cmake, Manifest& manifest) {
+  Context& ctx = cmake.ctx;
+  struct List {
+    std::string_view key;
+    std::vector<std::string>* names;
+    std::string_view what;  // "every <what> to the machine"
+    std::string_view named; // "an invalid <named> name"
+    bool (*valid)(std::string_view);
+    std::string_view rule;
+  };
+  const std::string_view package_rule =
+      "a name has letters, digits, `_`, `.`, `+` and `-`, and may end in `*` to stand for any "
+      "ending";
+  for (const List& list :
+       {List{"from-machine", &manifest.from_machine, "package", "CMake package",
+             valid_machine_pattern, package_rule},
+        List{"pkg-config-from-machine", &manifest.pkg_config_from_machine, "module",
+             "pkg-config module", valid_machine_pattern, package_rule},
+        List{"variables-from-machine", &manifest.variables_from_machine, "variable",
+             "CMake variable", valid_variable_pattern,
+             "a name has letters, digits and `_`, and may end in `*` to stand for any ending"}}) {
+    const std::string_view key = list.key;
+    std::set<std::string> seen;
+    *list.names = cmake.strings(key, [&](const Region& where, std::string& item) {
+                   if (item == "*") {
+                     ctx.fail(where,
+                              cmake.name_of(key) + " cannot be `*` alone: that would leave every " +
+                                  std::string(list.what) + " to the machine",
+                              "list the names: `mud init` writes the list of what the project "
+                              "finds on the machine");
+                   } else if (!list.valid(item)) {
+                     ctx.fail(where,
+                              cmake.name_of(key) + " has an invalid " + std::string(list.named) +
+                                  " name " + ticked(one_line(item)),
+                              std::string(list.rule));
+                   } else if (!seen.insert(item).second) {
+                     ctx.fail(where, cmake.name_of(key) + " lists " + ticked(item) + " twice");
+                   }
+                 }).value_or(std::vector<std::string>());
+  }
+  if (cmake.has("toolchain")) {
+    if (auto toolchain = cmake.string("toolchain")) {
+      if (const std::string problem = toolchain_problem(*toolchain); !problem.empty()) {
+        ctx.fail(cmake.at("toolchain"),
+                 "`cmake.toolchain` " + problem + ": " + ticked(one_line(*toolchain)),
+                 "name the file inside the project, by an absolute path, or as "
+                 "`$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake`");
+      } else {
+        manifest.toolchain = std::move(*toolchain);
+      }
+    }
+  }
+}
+
+// A from-machine name that is also a dependency's name or `find` name is an error: the
+// dependency answers it.
+void check_machine_names(const Section& top, const Manifest& manifest) {
+  const auto cmake = top.child("cmake");
+  if (!cmake || !cmake->has("from-machine")) return;
+  const toml::array* array = cmake->table.get("from-machine")->as_array();
+  if (!array) return;
+  for (const auto& [table, deps] :
+       {std::pair<std::string_view, const std::vector<Dependency>*>{"dependencies",
+                                                                     &manifest.dependencies},
+        {"dev-dependencies", &manifest.dev_dependencies},
+        {"overrides", &manifest.overrides}}) {
+    for (const Dependency& dep : *deps) {
+      std::vector<std::string> names = {dep.name};
+      names.insert(names.end(), dep.settings.find.begin(), dep.settings.find.end());
+      for (const toml::node& element : *array) {
+        const auto* item = element.as_string();
+        if (!item || item->get().ends_with('*')) continue;
+        for (const std::string& name : names) {
+          if (ascii_lower(name) != ascii_lower(item->get())) continue;
+          top.ctx.fail(element.source(),
+                       ticked(item->get()) + " is in both [cmake] from-machine and [" +
+                           std::string(table) + "] (as " + ticked(dep.name) + ")",
+                       "remove it from `from-machine`: the dependency answers it now");
+          return;
+        }
+      }
+    }
+  }
+}
+
 Manifest read_manifest(Context& ctx, const toml::table& root) {
   const Section top{ctx, root, "", ""};
   top.check_keys(
@@ -1143,7 +1273,9 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
   }
 
   if (const auto cmake = top.child("cmake")) {
-    cmake->check_keys({"options", "script", "root", "conventions"});
+    cmake->check_keys({"options", "script", "root", "conventions", "from-machine",
+                       "pkg-config-from-machine", "variables-from-machine", "toolchain"});
+    read_adoption(*cmake, manifest);
     manifest.cmake_options = cmake->options("options");
     manifest.script = cmake->file_path("script");
     manifest.root = cmake->file_path("root");
@@ -1163,11 +1295,26 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
       }
       manifest.conventions = *conventions;
     }
+    for (const char* key :
+         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "toolchain"}) {
+      if (cmake->has(key) && !manifest.root) {
+        ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
+      }
+    }
   }
+  if (!ctx.error) check_machine_names(top, manifest);
   return manifest;
 }
 
 } // namespace
+
+bool machine_pattern_matches(std::string_view pattern, std::string_view name) {
+  if (pattern.ends_with('*')) {
+    pattern.remove_suffix(1);
+    return name.starts_with(pattern);
+  }
+  return name == pattern;
+}
 
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
                                 std::string_view system) {
