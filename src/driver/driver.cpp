@@ -4,6 +4,7 @@
 #include "driver/driver.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -575,6 +576,34 @@ std::vector<Declaration> declarations_of(const fs::path& project_root,
   return out;
 }
 
+// The help for a declaration the project's configure asked for again after mud built it: a
+// project that builds the declared source on its own (userver runs OpenSSL's `./config` in the
+// fetched folder) takes an installed copy instead when its own lookup finds one, and the index's
+// package is that copy.
+std::string declined_declaration_help(const Declaration& declaration) {
+  std::optional<std::string> package;
+  if (auto index = load_index()) {
+    if (auto names = make_name_map(*index, {})) {
+      package = names->package_for_url(normalize_url(declaration.url), declaration.ref,
+                                       declaration.name);
+      if (!package) {
+        std::string lower = declaration.name;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (const auto it = names->by_find.find(lower); it != names->by_find.end()) {
+          package = it->second;
+        }
+      }
+    }
+  }
+  if (package) {
+    return "the index's " + ticked(*package) +
+           " answers the project's own lookup of it instead: mud add " + *package;
+  }
+  return "add it to mud.toml with the settings it needs, which takes the place of the "
+         "declaration";
+}
+
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
 // and its stderr to stderr.
 Result<int> run_hidden(const Command& command, std::FILE* out) {
@@ -1011,7 +1040,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (!handled.insert(id).second) {
         return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
                         (declaration.where.empty() ? "" : " at " + declaration.where) +
-                        " with FetchContent, and its configure did not take what mud built");
+                        " with FetchContent, and its configure did not take what mud built",
+                    declined_declaration_help(declaration));
       }
     }
     return {};

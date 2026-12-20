@@ -567,6 +567,26 @@ class FetchContentSourceOnly(MudTestCase):
         )
         self.assertBuiltByTheProject(proj, "bes", rev)
 
+    def test_an_archive_of_a_recipe_library_declared_with_sha512_is_fetched_once(self):
+        # userver declares OpenSSL's release archive with a SHA512 URL_HASH; the index builds
+        # OpenSSL from a `commands` recipe, so the declaration is only fetched.
+        url, sha = self.lib_archive("be-sources")
+        data = (self.tmp / "archives" / "be-sources.tar.gz").read_bytes()
+        digest = hashlib.sha512(data).hexdigest()
+        self.registry(
+            {"bes": {"version": "1.2.0", "url": url, "sha256": sha, "build": "sources",
+                     "sources": {"files": ["src/*.c"], "include": ["include"]}}}
+        )
+        proj = self.project_compiling(
+            "decl-sha512", "bes",
+            f"FetchContent_Declare(bes URL {url} URL_HASH SHA512={digest.upper()})",
+        )
+        self.assertBuiltByTheProject(proj, "bes", sha)
+        (proj / "CMakeLists.txt").write_text(
+            (proj / "CMakeLists.txt").read_text(encoding="utf-8") + "# touched\n", encoding="utf-8")
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+
     def test_an_index_name_from_another_source_takes_its_place(self):
         # textadept declares lua from lua.org, which the index has from elsewhere, and compiles it.
         url, rev = self.lib_repo("be-sources")
