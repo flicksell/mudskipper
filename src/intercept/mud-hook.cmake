@@ -56,6 +56,13 @@ endfunction()
 foreach(_mud_name IN LISTS MUD_SYSTEM_ALLOWLIST MUD_TOOL_ALLOWLIST)
   _mud_check_name("${_mud_name}" "allowlisted name")
 endforeach()
+# mud answered these lookups "not found" before project(), where the hook was not loaded yet, with
+# CMAKE_DISABLE_FIND_PACKAGE_<Name> in the cache. From here on the hook answers them, so that
+# variable is switched off for the rest of the configure: this is the top-level directory's scope.
+foreach(_mud_name IN LISTS MUD_NOT_FOUND_BEFORE_PROJECT)
+  _mud_check_name("${_mud_name}" "CMake package name")
+  set(CMAKE_DISABLE_FIND_PACKAGE_${_mud_name} FALSE)
+endforeach()
 list(LENGTH MUD_PACKAGES _mud_count)
 math(EXPR _mud_count "${_mud_count} - 1")
 if(_mud_count GREATER_EQUAL 0)

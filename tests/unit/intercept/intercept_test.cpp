@@ -185,9 +185,12 @@ TEST_CASE("the allowlists") {
                                  "LAPACK"});
   CHECK(mud::system_allowlist(Os::linux_os).size() == 17);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
-  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON"});
-  CHECK(mud::tool_allowlist(true) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "Python3",
-                                                              "Python", "PythonInterp"});
+  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX",
+                                                               "BISON", "CCache", "ccache",
+                                                               "sccache"});
+  CHECK(mud::tool_allowlist(true) ==
+        std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "CCache", "ccache",
+                                 "sccache", "Python3", "Python", "PythonInterp"});
 }
 
 TEST_CASE("the system .pc folder: the allowlist's .pc files and what they require") {

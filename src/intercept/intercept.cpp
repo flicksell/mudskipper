@@ -210,6 +210,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
       {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
+      {"MUD_NOT_FOUND_BEFORE_PROJECT", &state.not_found_before_project},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
@@ -445,8 +446,10 @@ std::vector<std::string> system_allowlist(Os os) {
 
 std::vector<std::string> tool_allowlist(bool python_chosen) {
   // FLEX and BISON are found under /usr/bin: the Xcode command line tools have both, and a Linux
-  // distribution's packages install them there.
-  std::vector<std::string> names = {"PkgConfig", "Git", "Perl", "FLEX", "BISON"};
+  // distribution's packages install them there. A compiler cache, under the names projects give
+  // their own Find modules for it, changes no output (OpenRCT2 looks CCache up before project()).
+  std::vector<std::string> names = {"PkgConfig", "Git",    "Perl",   "FLEX",
+                                    "BISON",     "CCache", "ccache", "sccache"};
   if (python_chosen) {
     names.insert(names.end(), {"Python3", "Python", "PythonInterp"});
   }

@@ -31,6 +31,8 @@ struct BeforeProject {
   std::size_t line = 0;
   bool is_unset = false;
   std::string package = {}; // find_package: the package it names
+  bool required = false;    // find_package: REQUIRED is among its arguments
+  std::vector<std::string> programs = {}; // find_program: the names it looks for
 };
 
 // What `mud` needs to know of a top-level CMakeLists.txt before configuring it.
@@ -72,6 +74,12 @@ bool newer(std::string_view a, std::string_view b);
 // look up before project().
 Result<void> check(std::string_view cmakelists, std::string_view file,
                    std::string_view cmake_version, const std::vector<std::string>& tools);
+
+// The find_package lookups before project() that the checks let through and mud answers "not
+// found" (wrapped.md, "Checks before configuring"): optional ones of a name that is not a tool.
+// In order, each name once.
+std::vector<BeforeProject> not_found_before_project(const Scan& scan,
+                                                    const std::vector<std::string>& tools);
 
 // The File API query of wrapped.md, in a build directory.
 std::filesystem::path query_file(const std::filesystem::path& build_dir);
