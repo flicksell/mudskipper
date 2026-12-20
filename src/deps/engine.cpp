@@ -86,6 +86,9 @@ void remove_quietly(const fs::path& path) {
 }
 
 void print_output(const Captured& captured) {
+  if (verbosity() == Verbosity::verbose) {
+    return; // shown as it arrived
+  }
   std::fwrite(captured.out.data(), 1, captured.out.size(), stderr);
   std::fwrite(captured.err.data(), 1, captured.err.size(), stderr);
   std::fflush(stderr);
@@ -106,19 +109,18 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
     return std::unexpected(captured.error());
   }
   std::ofstream(log, std::ios::app) << captured->out << captured->err;
-  if (verbose) {
-    return Captured{captured->exit_code, {}, {}}; // shown already
-  }
   return captured;
 }
 
 // The help of a failed configure, build or install of the package whose source is in
 // `source_dir`: the log, and how to fetch submodules when the source has some that were not.
-std::string failure_help(const fs::path& log, const fs::path& source_dir,
-                         const Submodules& fetched) {
+std::string failure_help(const fs::path& log, const fs::path& source_dir, const Pin& pin) {
   std::string help = "see " + log.string();
   std::error_code error;
-  if (!fetched.all && fs::exists(source_dir / ".gitmodules", error)) {
+  const Submodules& fetched = pin.submodules;
+  // An archive holds what it holds: `submodules` is for a git source only.
+  if (pin.kind == Pin::Kind::git && !fetched.all &&
+      fs::exists(source_dir / ".gitmodules", error)) {
     help += fetched.paths.empty()
                 ? "; its source has submodules, which were not fetched: list those it needs in "
                   "`submodules`, or set `submodules = true`"
@@ -126,6 +128,25 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir,
                   "`submodules`";
   }
   return help;
+}
+
+// What a declared PATCH_COMMAND applies, for messages: the names of the patch files it names, or
+// the command itself when it names none.
+std::string patch_files(const std::string& command) {
+  std::string files;
+  std::size_t start = 0;
+  while (start < command.size()) {
+    std::size_t end = command.find(' ', start);
+    if (end == std::string::npos) {
+      end = command.size();
+    }
+    const fs::path word(command.substr(start, end - start));
+    if (word.extension() == ".patch" || word.extension() == ".diff") {
+      files += (files.empty() ? "" : ", ") + word.filename().string();
+    }
+    start = end + 1;
+  }
+  return files.empty() ? "`" + command + "`" : files;
 }
 
 // The CMake builds that a dependency's build started by itself (ExternalProject, a nested
@@ -541,6 +562,7 @@ private:
   // to them too, so that the hook gives the project's request to it.
   std::map<std::string, std::vector<std::string>> claimed_urls_;
   std::map<std::string, std::string> announced_;  // new declarations: package -> where
+  std::map<std::string, std::string> patches_;    // new declarations: package -> PATCH_COMMAND
   Layout layout_;
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
@@ -1199,6 +1221,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     pass.roots = roots_;
     pass.stack.assign(stack_.begin(), stack_.end() - 1);
     pass.configure_failed = configured->exit_code != 0;
+    pass.configure_errors = configured->err;
     auto decision = deps::decide_pass(pass);
     if (!decision) {
       return std::unexpected(decision.error());
@@ -1289,7 +1312,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         return std::unexpected(std::move(stopped));
       }
       return fail("configuring " + ticked(name) + " failed",
-                  failure_help(log, source->dir, build.pin.submodules));
+                  failure_help(log, source->dir, build.pin));
     }
 
     // Step 6: the dependency set is final.
@@ -1450,7 +1473,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path hook_dir = layout_.hook_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
+  const std::string see_log = failure_help(log, build.source_dir, build.pin);
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
@@ -1608,7 +1631,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const CommandsRecipe& recipe = *build.spec.settings.commands;
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
+  const std::string see_log = failure_help(log, build.source_dir, build.pin);
   // Its commands run on this machine: say where they come from (index.md, "The library's own
   // file").
   if (build.recipe_from_own) {
@@ -2009,6 +2032,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     }
     declared_[name] = std::move(pinned);
     announced_[name] = declaration.where;
+    if (!declaration.patch.empty()) {
+      patches_[name] = declaration.patch;
+    }
   }
   for (const auto& [name, locked] : declared_) {
     ManifestDep dep;
@@ -2027,6 +2053,16 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
 // A declared package that mud cannot build or link: the way out is mud.toml, which takes the
 // place of the declaration.
 Error Engine::declared_error(const std::string& name, Error error) const {
+  if (const auto patch = patches_.find(name);
+      patch != patches_.end() && error.message.find(ticked(name)) != std::string::npos) {
+    error.help += (error.help.empty() ? "" : "; ") + ("its declaration patches its source (" +
+                  patch_files(patch->second) + "), which mud does not apply");
+    if (index_.find(name) != nullptr) {
+      error.help += "; the index's " + ticked(name) + " answers the project's own lookup of it "
+                    "instead: mud add " + name;
+    }
+    return error;
+  }
   for (const std::string_view cannot :
        {"installs no CMake package", "installs no usable CMake package", "defines no target",
         "installs nothing", "has no CMakeLists.txt"}) {
@@ -2181,6 +2217,10 @@ Result<Graph> Engine::run() {
       if (const auto it = announced_.find(dep.name); it != announced_.end()) {
         status("Using", deps::label(declared_.at(dep.name)) + ", declared " +
                             (it->second.empty() ? "with FetchContent" : "at " + it->second));
+        if (const auto patch = patches_.find(dep.name); patch != patches_.end()) {
+          warning(ticked(dep.name) + " is declared with a patch (" + patch_files(patch->second) +
+                  "), which mud does not apply: it is built as released");
+        }
       }
       if (auto ensured = ensure(dep.name); !ensured) {
         return std::unexpected(dep.declared ? declared_error(dep.name, ensured.error())

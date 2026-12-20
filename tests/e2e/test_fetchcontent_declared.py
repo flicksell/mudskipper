@@ -332,6 +332,49 @@ class FetchContentDeclared(MudTestCase):
         self.assertOk(self.mud("build", cwd=proj))
         self.assertFalse(lock.exists())
 
+    def test_a_declaration_with_a_patch_is_built_unpatched_and_the_error_says_so(self):
+        # userver declares Boost through CPM.cmake with PATCHES, behind a find_package of it:
+        # mud does not apply the patch, and when the source fails without it, the error says so
+        # and names the index's copy, which answers the find_package instead.
+        url, v1, _ = self.base_repo()
+        original = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit(
+            "ix-base",
+            {"CMakeLists.txt": original + 'message(FATAL_ERROR "this source needs fix.patch")\n'},
+        )
+        self._git(self.tmp / "libs" / "ix-base", "tag", "v3")
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
+        )
+        proj = self.declaring_project(
+            "decl-patched",
+            [
+                "find_package(IxBase QUIET)",
+                "if(NOT IxBase_FOUND)",
+                f"  FetchContent_Declare(my_base GIT_REPOSITORY {url} GIT_TAG v3",
+                "    PATCH_COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/fix.patch)",
+                "  FetchContent_MakeAvailable(my_base)",
+                "endif()",
+            ],
+            "IxBase::ix-base",
+            extra=(),
+        )
+        (proj / "fix.patch").write_text("", encoding="utf-8")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertIn("`ix-base` is declared with a patch (fix.patch), which mud does not apply",
+                      failed.err, msg=repr(failed))
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("configuring `ix-base` failed", message, msg=repr(failed))
+        self.assertIn("patches its source (fix.patch)", help_line, msg=repr(failed))
+        self.assertTrue(help_line.endswith(": mud add ix-base"), msg=repr(failed))
+
+        self.assertOk(self.mud("add", "ix-base", cwd=proj))
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertNotIn("Using", ran.err, msg=repr(ran))
+
     def test_two_declarations_are_built_after_one_configure(self):
         base_url, _, _ = self.base_repo()
         alpha_url, alpha_sha = self.lib_archive("alpha")

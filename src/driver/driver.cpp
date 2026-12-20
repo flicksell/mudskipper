@@ -570,7 +570,7 @@ std::vector<Declaration> declarations_of(const fs::path& project_root,
   std::vector<Declaration> out;
   for (const Request& request : pending) {
     out.push_back(Declaration{request.name, request.url, request.git, request.ref, request.hash,
-                              declaration_place(project_root, request)});
+                              declaration_place(project_root, request), request.patch});
   }
   return out;
 }
