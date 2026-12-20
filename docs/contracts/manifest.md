@@ -61,10 +61,11 @@ root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMak
 conventions = false             # wrapped mode only: apply the layout conventions
 from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine
 pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
+variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
 toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file
 ```
 
-The last three are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
+The last four are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
 
 `[profile.*]` is *reserved*.
 

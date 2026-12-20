@@ -120,6 +120,12 @@ bool tool_from_platform(const Request& request) {
   const std::vector<std::string> tools = tool_allowlist(true);
   if (std::ranges::find(tools, request.name) == tools.end()) return false;
   if (request.name == "PkgConfig") return true;
+  // A component besides the interpreter is a library (Python's Development.Embed): the build
+  // judges it as any library, so it is left to the machine.
+  if (std::ranges::any_of(request.components,
+                          [](const std::string& component) { return component != "Interpreter"; })) {
+    return false;
+  }
 #ifdef _WIN32
   // The build environment's PATH there is the one the compiler's environment gives, the user's.
   return true;
@@ -261,6 +267,13 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     if (!module.prefix.empty()) source += ": " + module.prefix;
     add_row(adoption.rows, seen, {module.name, source, move_hint(map, module.name)});
   }
+  std::vector<std::string> variables;
+  for (const auto& [variable, value] : observed->lookups.variables) {
+    variables.push_back(variable);
+    add_row(adoption.rows, seen,
+            {variable, "this machine: " + fs::path(value).generic_string(),
+             "a library or header the project finds itself"});
+  }
   for (const wrapped::Subproject& subproject : observed->lookups.subprojects) {
     if (built_subproject(subproject)) continue;
     add_row(adoption.rows, seen,
@@ -271,12 +284,14 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   }
   std::ranges::sort(machine);
   if (toolchain) manifest += "toolchain = " + toml_string(toolchain->entry) + "\n";
-  if (!machine.empty() || !modules.empty()) {
+  std::ranges::sort(variables);
+  if (!machine.empty() || !modules.empty() || !variables.empty()) {
     manifest += "# Found on this machine by `mud init`, which builds them as before. `mud status`\n"
                 "# lists them; `mud add <name>` moves one to mud.\n";
   }
   if (!machine.empty()) manifest += "from-machine = " + toml_list(machine) + "\n";
   if (!modules.empty()) manifest += "pkg-config-from-machine = " + toml_list(modules) + "\n";
+  if (!variables.empty()) manifest += "variables-from-machine = " + toml_list(variables) + "\n";
   if (auto parsed = parse_manifest(manifest, names::manifest); !parsed) {
     return std::unexpected(parsed.error());
   }
@@ -386,6 +401,10 @@ Result<int> status(const fs::path& project_root) {
       }
     }
     add_row(rows, seen, {module, source, module.ends_with('*') ? "" : move_hint(map, module)});
+  }
+  for (const std::string& variable : manifest.variables_from_machine) {
+    add_row(rows, seen, {variable, "this machine (the project's own find), not isolated",
+                         "a library or header the project finds itself"});
   }
   if (rows.empty()) {
     mud::status("Nothing", last ? "the project uses no dependency"

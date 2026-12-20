@@ -139,6 +139,7 @@ Lookups lookups_of(const fs::path& build_dir) {
     lookups.requests = std::move(*requests);
   }
   lookups.modules = found_modules(build_dir);
+  lookups.variables = read_machine_variables(build_dir / names::project_hook_dir);
   if (wrapped::has_reply(build_dir)) {
     if (auto subprojects = wrapped::subprojects(build_dir)) {
       lookups.subprojects = std::move(*subprojects);
@@ -219,9 +220,12 @@ Result<Observation> observe(const fs::path& project_root,
 
   // Every lookup goes to the machine: what is found there is what the project uses today.
   const std::map<std::string, std::string> user = inherited_environment();
+  // On Linux the hook's judgement of what find_library and kin find under /usr stays on: what it
+  // refuses is what the project's own calls find only on the machine. Inside find_package, where
+  // everything is the machine's, it is off.
   hook->machine = {"*"};
+  hook->machine_variables = {"*"};
   hook->observe = true;
-  hook->platform_roots.clear();
   hook->machine_environment_names = machine_environment_names(user);
   for (const std::string& name : hook->machine_environment_names) {
     if (const auto it = user.find(name); it != user.end()) {

@@ -112,3 +112,14 @@ TEST_CASE("manifest adoption: without_machine_entries removes exactly the named 
   REQUIRE(edited.has_value());
   CHECK(*edited == text);
 }
+
+TEST_CASE("manifest adoption: variables-from-machine") {
+  CHECK(parse_ok(wrapped("variables-from-machine = [\"LIBMAD_*\", \"OPENAL_INCLUDE_DIR\"]\n"))
+            .variables_from_machine ==
+        std::vector<std::string>{"LIBMAD_*", "OPENAL_INCLUDE_DIR"});
+  CHECK(has(message(wrapped("variables-from-machine = [\"*\"]\n")), "every variable"));
+  CHECK(has(message(wrapped("variables-from-machine = [\"A-B\"]\n")), "invalid CMake variable"));
+  CHECK(has(message(wrapped("variables-from-machine = [\"1A\"]\n")), "invalid CMake variable"));
+  CHECK(has(message(package + "\n[cmake]\nvariables-from-machine = [\"A\"]\n"),
+            "needs `cmake.root`"));
+}

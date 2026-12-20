@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "driver/wrapped.hpp"
@@ -65,6 +66,9 @@ struct FoundModule {
 struct Lookups {
   std::vector<Request> requests;                // the hook's log, in order
   std::vector<FoundModule> modules;             // sorted by name
+  // The observing configure's variables that find_library and kin found only on the machine,
+  // with what each found.
+  std::vector<std::pair<std::string, std::string>> variables;
   std::vector<wrapped::Subproject> subprojects; // empty without a File API reply
 };
 

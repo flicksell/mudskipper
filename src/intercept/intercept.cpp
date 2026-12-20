@@ -33,6 +33,7 @@ namespace fs = std::filesystem;
 constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.json"; // written by the hook
+constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
 
 // A CMake quoted argument holding `text` exactly.
 std::string quoted(std::string_view text) {
@@ -220,6 +221,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
       {"MUD_MACHINE", &state.machine},
       {"MUD_MACHINE_ENV", &state.machine_environment_names},
+      {"MUD_MACHINE_VARIABLES", &state.machine_variables},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
@@ -526,9 +528,11 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
-  fs::remove(hook_dir / log_file, error);
-  if (error) {
-    return fail("cannot remove " + (hook_dir / log_file).string() + ": " + os_message(error));
+  for (const std::string_view file : {log_file, machine_variables_file}) {
+    fs::remove(hook_dir / file, error);
+    if (error) {
+      return fail("cannot remove " + (hook_dir / file).string() + ": " + os_message(error));
+    }
   }
   // Unchanged bytes keep their time: the hook includes this file, so CMake would otherwise
   // re-run a configure that has nothing new to learn.
@@ -537,6 +541,25 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
     return std::unexpected(written.error());
   }
   return {};
+}
+
+std::vector<std::pair<std::string, std::string>> read_machine_variables(const fs::path& hook_dir) {
+  std::vector<std::pair<std::string, std::string>> found;
+  const std::string text = read_file(hook_dir / machine_variables_file).value_or("");
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    std::string line = text.substr(start, end - start);
+    start = end + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::size_t equals = line.find('=');
+    if (equals == std::string::npos || equals == 0) continue;
+    std::string name = line.substr(0, equals);
+    if (std::ranges::none_of(found, [&](const auto& entry) { return entry.first == name; })) {
+      found.emplace_back(std::move(name), line.substr(equals + 1));
+    }
+  }
+  return found;
 }
 
 bool has_requests(const fs::path& hook_dir) {

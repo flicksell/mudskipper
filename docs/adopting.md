@@ -87,6 +87,7 @@ That is the whole path: `mud init`, `mud build`, then `mud add <name>` for one l
 
 ## What `mud init` decides
 
+- **The project's own `find_library` and `find_path`** calls that find something only outside `mud`'s search go into `variables-from-machine`, by their result variable.
 - **Packages found outside the project** (`/usr`, Homebrew, a prefix on `CMAKE_PREFIX_PATH`, vcpkg's or Conan's folders) go into `from-machine`. A `pkg-config` module found by `pkg_check_modules` goes into `pkg-config-from-machine`.
 - **Packages found inside the project** (a Find module of the project that finds a vendored copy) are the project's own and are not listed: `mud` lets the project's own Find module or config file answer them.
 - **`FetchContent` declarations** are not listed. `mud` builds each from the declared source into its store, isolated, exactly as without adoption. `mud status` shows them.
@@ -126,7 +127,7 @@ A library the project keeps in its tree (a git submodule, a copied folder) and b
 ## Limits
 
 - A listed package is searched as without `mud`: whatever its prefix holds is visible to that lookup, and the flags it adds reach every target that links it. Isolation applies to everything else.
-- Only `find_package` and `pkg_check_modules`/`pkg_search_module` are scoped by name. A `find_library`, `find_path` or `find_program` call the project makes directly, outside any `find_package`, stays under `mud`'s search restrictions: on Linux one that finds a non-platform library under `/usr` gets "not found", and on macOS Homebrew is not searched. Wrap such a call in a Find module of the project, or move the library to `mud`.
+- A `find_library`, `find_path`, `find_file` or `find_program` call the project makes directly, outside any `find_package`, is scoped by its result variable: `mud init` lists in `variables-from-machine` each one that `mud`'s search does not find and the machine's does (endless-sky's `LIBMAD_INCLUDE_DIR`). The library such a call finds reaches the build as a bare path, so `mud add` cannot take its place until the project's CMake uses `find_package` for it.
 - CMake's own `cmake_pkg_config()` command (CMake 3.31 and later, used by endless-sky) is not seen by `mud init`, and the modules it imports are not passed through.
 - Build tools (bison, flex, perl, git) are searched with your `PATH` only when listed: `mud init` lists one when your `PATH` finds it outside `/usr/bin` and `/bin`. pkg-config itself is always `mud`'s; list modules in `pkg-config-from-machine`.
 - A program the build runs gets `mud`'s clean environment, not yours: a variable it needs (`XML_CATALOG_FILES` for Homebrew's docbook) does not reach it.

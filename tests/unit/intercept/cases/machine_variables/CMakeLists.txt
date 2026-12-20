@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.28)
+project(machine_variables LANGUAGES NONE)
+# mud's search restrictions, as its toolchain file sets them.
+set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)
+set(CMAKE_IGNORE_PREFIX_PATH "${DECOY}")
+find_path(LISTED_INCLUDE_DIR listed.h)
+message(STATUS "R LISTED_INCLUDE_DIR=${LISTED_INCLUDE_DIR}")
+find_path(OTHER_INCLUDE_DIR listed.h)
+message(STATUS "R OTHER_INCLUDE_DIR=${OTHER_INCLUDE_DIR}")
+message(STATUS "R ignored=${CMAKE_IGNORE_PREFIX_PATH}")

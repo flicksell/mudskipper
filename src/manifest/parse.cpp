@@ -1108,29 +1108,50 @@ std::string toolchain_problem(std::string_view text) {
   return normalize_path(path);
 }
 
-// [cmake] from-machine, pkg-config-from-machine and toolchain (docs/adopting.md).
+// A CMake variable name, ending in '*' or not.
+bool valid_variable_pattern(std::string_view pattern) {
+  if (pattern.ends_with('*')) pattern.remove_suffix(1);
+  return !pattern.empty() && !is_digit(pattern[0]) &&
+         all_of(pattern, [](char c) { return is_alnum(c) || c == '_'; });
+}
+
+// [cmake] from-machine, pkg-config-from-machine, variables-from-machine and toolchain
+// (docs/adopting.md).
 void read_adoption(const Section& cmake, Manifest& manifest) {
   Context& ctx = cmake.ctx;
-  for (const auto& [key, list] :
-       {std::pair<std::string_view, std::vector<std::string>*>{"from-machine",
-                                                                &manifest.from_machine},
-        {"pkg-config-from-machine", &manifest.pkg_config_from_machine}}) {
-    const bool modules = key != "from-machine";
+  struct List {
+    std::string_view key;
+    std::vector<std::string>* names;
+    std::string_view what;  // "every <what> to the machine"
+    std::string_view named; // "an invalid <named> name"
+    bool (*valid)(std::string_view);
+    std::string_view rule;
+  };
+  const std::string_view package_rule =
+      "a name has letters, digits, `_`, `.`, `+` and `-`, and may end in `*` to stand for any "
+      "ending";
+  for (const List& list :
+       {List{"from-machine", &manifest.from_machine, "package", "CMake package",
+             valid_machine_pattern, package_rule},
+        List{"pkg-config-from-machine", &manifest.pkg_config_from_machine, "module",
+             "pkg-config module", valid_machine_pattern, package_rule},
+        List{"variables-from-machine", &manifest.variables_from_machine, "variable",
+             "CMake variable", valid_variable_pattern,
+             "a name has letters, digits and `_`, and may end in `*` to stand for any ending"}}) {
+    const std::string_view key = list.key;
     std::set<std::string> seen;
-    *list = cmake.strings(key, [&](const Region& where, std::string& item) {
+    *list.names = cmake.strings(key, [&](const Region& where, std::string& item) {
                    if (item == "*") {
                      ctx.fail(where,
                               cmake.name_of(key) + " cannot be `*` alone: that would leave every " +
-                                  (modules ? "module" : "package") + " to the machine",
+                                  std::string(list.what) + " to the machine",
                               "list the names: `mud init` writes the list of what the project "
                               "finds on the machine");
-                   } else if (!valid_machine_pattern(item)) {
+                   } else if (!list.valid(item)) {
                      ctx.fail(where,
-                              cmake.name_of(key) + " has an invalid " +
-                                  (modules ? "pkg-config module" : "CMake package") + " name " +
-                                  ticked(one_line(item)),
-                              "a name has letters, digits, `_`, `.`, `+` and `-`, and may end "
-                              "in `*` to stand for any ending");
+                              cmake.name_of(key) + " has an invalid " + std::string(list.named) +
+                                  " name " + ticked(one_line(item)),
+                              std::string(list.rule));
                    } else if (!seen.insert(item).second) {
                      ctx.fail(where, cmake.name_of(key) + " lists " + ticked(item) + " twice");
                    }
@@ -1261,7 +1282,7 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 
   if (const auto cmake = top.child("cmake")) {
     cmake->check_keys({"options", "script", "root", "conventions", "from-machine",
-                       "pkg-config-from-machine", "toolchain"});
+                       "pkg-config-from-machine", "variables-from-machine", "toolchain"});
     read_adoption(*cmake, manifest);
     manifest.cmake_options = cmake->options("options");
     manifest.script = cmake->file_path("script");
@@ -1282,7 +1303,8 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
       }
       manifest.conventions = *conventions;
     }
-    for (const char* key : {"from-machine", "pkg-config-from-machine", "toolchain"}) {
+    for (const char* key :
+         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "toolchain"}) {
       if (cmake->has(key) && !manifest.root) {
         ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
       }

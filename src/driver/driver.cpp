@@ -375,7 +375,8 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
 Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_dirs,
                          const fs::path& project_root, const Manifest& manifest,
                          const Graph& graph) {
-  if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty()) {
+  if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty() &&
+      manifest.variables_from_machine.empty()) {
     return {};
   }
   // A name a dependency answers is the dependency's: listing it too is an error, found here for
@@ -408,6 +409,7 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
   }
   const std::map<std::string, std::string> user = inherited_environment();
   hook.machine = manifest.from_machine;
+  hook.machine_variables = manifest.variables_from_machine;
   hook.machine_environment_names = machine_environment_names(user);
   for (const std::string& name : hook.machine_environment_names) {
     if (const auto it = user.find(name); it != user.end()) {
@@ -740,6 +742,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
   for (const std::string& name : hook->machine) {
     configure_input += "machine " + name + '\n';
+  }
+  for (const std::string& name : hook->machine_variables) {
+    configure_input += "machine variable " + name + '\n';
+  }
+  for (const std::string& name : package.manifest.pkg_config_from_machine) {
+    configure_input += "machine module " + name + '\n';
   }
   for (const auto& [name, content] : generated.files) {
     configure_input += name + '\n' + content;
@@ -1136,7 +1144,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
   // One line, never more, while anything is left to the machine (docs/adopting.md).
   if (const std::size_t machine = package.manifest.from_machine.size() +
-                                  package.manifest.pkg_config_from_machine.size();
+                                  package.manifest.pkg_config_from_machine.size() +
+                                  package.manifest.variables_from_machine.size();
       machine > 0) {
     status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
                         " from this machine, not isolated: see " + std::string(names::tool) +

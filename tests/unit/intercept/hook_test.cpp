@@ -1314,3 +1314,19 @@ TEST_CASE("a build tool left to the machine is the machine's, but never PkgConfi
   CHECK(run.requests[0].answer == Answer::tool);
   CHECK(run.requests[1].answer == Answer::machine);
 }
+
+TEST_CASE("a listed variable of the project's own find_path searches the machine, no other") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "listed.h", "");
+  mud::HookState state;
+  state.machine_variables = {"LISTED_*"};
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+  const itest::Run run = configure(temp.path, "machine_variables", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "LISTED_INCLUDE_DIR=" + (decoy / "include").generic_string()));
+  CHECK(printed(run, "OTHER_INCLUDE_DIR=OTHER_INCLUDE_DIR-NOTFOUND"));
+  CHECK(printed(run, "ignored=" + decoy.generic_string()));
+}

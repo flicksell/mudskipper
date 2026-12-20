@@ -143,3 +143,28 @@ class AdoptionTest(MudTestCase):
         self.assertOk(res)
         self.assertIn("custompkg", res.out)
         self.assertStatusLine(res, "Note")
+
+    def test_init_leaves_the_projects_own_find_path_to_the_machine(self):
+        prefix = self.machine_prefix()
+        proj = self.make_project(
+            "own-find",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(ownfind CXX)\n"
+                                  "find_path(BASIC_FIND_INCLUDE_DIR basic_find.hpp)\n"
+                                  "if(NOT BASIC_FIND_INCLUDE_DIR)\n"
+                                  "  message(FATAL_ERROR \"basic_find.hpp not found\")\nendif()\n"
+                                  "add_executable(ownfind main.cpp)\n"
+                                  "target_include_directories(ownfind PRIVATE "
+                                  "${BASIC_FIND_INCLUDE_DIR})\n",
+                "main.cpp": MAIN,
+            },
+        )
+        machine = self.env()
+        machine["CMAKE_PREFIX_PATH"] = str(prefix)
+        res = self.mud("init", cwd=proj, env=machine)
+        self.assertOk(res)
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('variables-from-machine = ["BASIC_FIND_INCLUDE_DIR"]', text)
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))

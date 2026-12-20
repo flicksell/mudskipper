@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "toolchain/toolchain.hpp"
@@ -89,6 +90,11 @@ struct HookState {
   std::map<std::string, std::string> machine_environment;
   // The machine's pkg-config, which FindPkgConfig runs during such a lookup; or empty.
   std::filesystem::path machine_pkg_config;
+  // The result variables of the project's find_library, find_path, find_file and find_program
+  // calls outside any find_package that search the machine as without mud when mud's search
+  // finds nothing ('*' at the end: any ending; "*" alone: every one, for the observing
+  // configure, which records those it found so into machine_variables_file).
+  std::vector<std::string> machine_variables;
   // mud init's observing configure: FetchContent declarations that the store does not answer
   // are logged and left to FetchContent, which fetches them as it does without mud.
   bool observe = false;
@@ -157,6 +163,11 @@ Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookS
 // stopped with an error. A missing log is an empty list: the configure failed before the hook
 // was read. A log that does not parse is an error, never an empty list.
 Result<std::vector<Request>> read_requests(const std::filesystem::path& hook_dir);
+
+// The variables an observing configure's find_library and kin found only on the machine, with
+// what each found, in the order found, each once.
+std::vector<std::pair<std::string, std::string>>
+read_machine_variables(const std::filesystem::path& hook_dir);
 
 // Whether a configure wrote a request log into `hook_dir` since write_hook_state removed the
 // last one.

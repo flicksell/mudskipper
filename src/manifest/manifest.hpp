@@ -90,6 +90,9 @@ struct Manifest {
   // An entry may end in '*', which stands for any ending. In manifest order.
   std::vector<std::string> from_machine;
   std::vector<std::string> pkg_config_from_machine;
+  // The result variables of the project's own find_library, find_path, find_file and
+  // find_program calls outside any find_package that may search the machine (docs/adopting.md).
+  std::vector<std::string> variables_from_machine;
   // The project's own toolchain file, loaded by mud's: a path inside the project, an absolute
   // path, or one that starts with `$env{NAME}`. As written; see resolve_toolchain.
   std::optional<std::string> toolchain;
