@@ -1380,6 +1380,7 @@ includes = ["<ev.h>"]
 use = "return ev_version_major() > 0 ? 0 : 1;"
 
 [consumers.jemalloc]
+platforms = ["linux"]
 target = "jemalloc::jemalloc"
 includes = ["<cstddef>", "<jemalloc/jemalloc.h>"]
 use = """
