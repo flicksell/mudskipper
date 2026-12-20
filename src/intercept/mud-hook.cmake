@@ -1981,9 +1981,10 @@ if(_mud_machine_variables)
   macro(_mud_find_machine kind var code)
     get_property(_mud_listed GLOBAL PROPERTY _MUD_STATE_MUD_MACHINE_VARIABLES)
     get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)
-    # The project's own calls: not CMake's modules' (CMAKE_INSTALL_NAME_TOOL).
+    # The project's own calls: not CMake's modules' (CMAKE_INSTALL_NAME_TOOL), nor those
+    # pkg_check_modules makes for a module's libraries, which pkg-config-from-machine covers.
     cmake_path(IS_PREFIX CMAKE_ROOT "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_cmake_own)
-    if(var MATCHES "^_?CMAKE_")
+    if(var MATCHES "^_?CMAKE_" OR var MATCHES "^pkgcfg_lib_")
       set(_mud_cmake_own TRUE)
     endif()
     if(_mud_in_lookup EQUAL 0 AND NOT _mud_cmake_own AND

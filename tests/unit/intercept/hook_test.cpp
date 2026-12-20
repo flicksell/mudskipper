@@ -1330,3 +1330,24 @@ TEST_CASE("a listed variable of the project's own find_path searches the machine
   CHECK(printed(run, "OTHER_INCLUDE_DIR=OTHER_INCLUDE_DIR-NOTFOUND"));
   CHECK(printed(run, "ignored=" + decoy.generic_string()));
 }
+
+TEST_CASE("every variable listed leaves out FindPkgConfig's and CMake's own") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "listed.h", "");
+  mud::HookState state;
+  state.machine_variables = {"*"};
+  state.observe = true;
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+  const itest::Run run = configure(temp.path, "machine_variables", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "OTHER_INCLUDE_DIR=" + (decoy / "include").generic_string()));
+  CHECK(printed(run, "pkgcfg=pkgcfg_lib_X_x-NOTFOUND"));
+  CHECK(printed(run, "cmake=CMAKE_MUD_TEST_DIR-NOTFOUND"));
+  const auto recorded = mud::read_machine_variables(temp.path / "hook");
+  REQUIRE(recorded.size() == 2);
+  CHECK(recorded[0].first == "LISTED_INCLUDE_DIR");
+  CHECK(recorded[1].first == "OTHER_INCLUDE_DIR");
+}

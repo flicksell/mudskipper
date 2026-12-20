@@ -269,6 +269,11 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   }
   std::vector<std::string> variables;
   for (const auto& [variable, value] : observed->lookups.variables) {
+    // Only a name mud.toml can hold: letters, digits and `_`.
+    if (variable.empty() || std::isdigit(static_cast<unsigned char>(variable[0])) ||
+        !std::ranges::all_of(variable, [](unsigned char c) { return std::isalnum(c) || c == '_'; })) {
+      continue;
+    }
     variables.push_back(variable);
     add_row(adoption.rows, seen,
             {variable, "this machine: " + fs::path(value).generic_string(),

@@ -8,3 +8,8 @@ message(STATUS "R LISTED_INCLUDE_DIR=${LISTED_INCLUDE_DIR}")
 find_path(OTHER_INCLUDE_DIR listed.h)
 message(STATUS "R OTHER_INCLUDE_DIR=${OTHER_INCLUDE_DIR}")
 message(STATUS "R ignored=${CMAKE_IGNORE_PREFIX_PATH}")
+# FindPkgConfig's own, and CMake's: never searched again.
+find_path(pkgcfg_lib_X_x listed.h)
+message(STATUS "R pkgcfg=${pkgcfg_lib_X_x}")
+find_path(CMAKE_MUD_TEST_DIR listed.h)
+message(STATUS "R cmake=${CMAKE_MUD_TEST_DIR}")
