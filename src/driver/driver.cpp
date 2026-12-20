@@ -315,6 +315,7 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   add(tools.cmake.string());
   add(tools.cmake_version);
   add(tools.ninja.string());
+  add(tools.python.string());
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
@@ -658,8 +659,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure.args.push_back(std::move(argument));
   }
   if (!tools.python.empty()) {
+    // With '/': a project may write the path into CMake code it reads again, where a
+    // backslash (C:\Users) starts an escape sequence.
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
+      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.generic_string());
     }
   }
   configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");

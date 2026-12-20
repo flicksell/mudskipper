@@ -280,7 +280,7 @@ struct Fixture {
     REQUIRE(ensured.has_value());
     if (!ensured->python.empty()) {
       for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-        call.push_back("-D" + std::string(name) + "=" + ensured->python.string());
+        call.push_back("-D" + std::string(name) + "=" + ensured->python.generic_string());
       }
     }
     call.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
