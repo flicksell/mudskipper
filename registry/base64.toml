@@ -6,7 +6,5 @@ tag = "v0.6.0"
 rev = "1bb3b649affeda1ca9d6b69110fe9f02c533ba77"
 
 [options]
-BASE64_BUILD_CLI = false
-BASE64_BUILD_TESTS = false
 BASE64_WERROR = false
 BASE64_WITH_OpenMP = false

@@ -10,7 +10,6 @@ repositories = ["https://github.com/webmproject/libwebp"]
 find = ["WebP"]
 
 [options]
-WEBP_BUILD_ANIM_UTILS = false
 WEBP_BUILD_CWEBP = false
 WEBP_BUILD_DWEBP = false
 WEBP_BUILD_EXTRAS = false

@@ -5,4 +5,4 @@ git = "https://github.com/pybind/pybind11"
 tag = "v3.1.0"
 rev = "97bf890db679505a14dfe547a5e77bb2bd05dc90"
 
-options = { PYBIND11_NOPYTHON = true, PYBIND11_TEST = false }
+options = { PYBIND11_NOPYTHON = true }

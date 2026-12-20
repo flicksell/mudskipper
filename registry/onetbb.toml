@@ -12,4 +12,3 @@ repositories = [
 ]
 
 find = ["TBB"]
-options = { TBB_TEST = false }

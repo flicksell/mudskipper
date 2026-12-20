@@ -8,6 +8,4 @@ rev = "fcf0c360b15fc245d884c71340b08ac20403ba36"
 find = ["Crow"]
 
 [options]
-CROW_BUILD_EXAMPLES = false
-CROW_BUILD_TESTS = false
 CROW_USE_BOOST = true

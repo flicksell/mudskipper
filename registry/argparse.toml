@@ -4,5 +4,3 @@ version = "3.2.0"
 git = "https://github.com/p-ranav/argparse"
 tag = "v3.2"
 rev = "3eda91b2e1ce7d569f84ba295507c4cd8fd96910"
-
-options = { ARGPARSE_BUILD_SAMPLES = false, ARGPARSE_BUILD_TESTS = false }

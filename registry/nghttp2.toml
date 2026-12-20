@@ -9,6 +9,5 @@ find = ["libnghttp2"]
 
 [options]
 BUILD_STATIC_LIBS = true
-ENABLE_DOC = false
 ENABLE_FAILMALLOC = false
 ENABLE_LIB_ONLY = true

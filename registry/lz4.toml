@@ -7,4 +7,3 @@ rev = "aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
 
 find = ["LibLZ4"]
 subdir = "build/cmake"
-options = { LZ4_BUILD_CLI = false }

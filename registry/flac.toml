@@ -6,9 +6,3 @@ tag = "1.5.0"
 rev = "1507800de4b70e21be71f38caa0d9079d0bc6e45"
 
 find = ["FLAC"]
-
-[options]
-BUILD_DOCS = false
-BUILD_EXAMPLES = false
-BUILD_PROGRAMS = false
-INSTALL_MANPAGES = false

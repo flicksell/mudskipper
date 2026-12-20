@@ -6,7 +6,5 @@ tag = "v1.3.2"
 rev = "ebef1e929807629befafbb2918ea1a08c7194554"
 
 [options]
-BUILD_DOC = false
 BUILD_SANDBOX = false
-BUILD_TESTS = false
 SKIP_PERFORMANCE_COMPARISON = true

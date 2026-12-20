@@ -10,9 +10,5 @@ submodules = ["3ps/wayland-protocols"]
 find = ["nfd"]
 
 [options]
-NFD_BUILD_GLFW3_TESTS = false
-NFD_BUILD_SDL2_TESTS = false
-NFD_BUILD_SDL3_TESTS = false
-NFD_BUILD_TESTS = false
 NFD_INSTALL = true
 NFD_PORTAL = true

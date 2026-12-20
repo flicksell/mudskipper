@@ -12,4 +12,4 @@ targets = ["Qt6::Core"]
 # On Apple platforms Qt builds its modules as frameworks, static ones included, which a
 # dependency may not install. Its SQL drivers look for database clients on the machine
 # (PostgreSQL on the Windows runner).
-options = { QT_BUILD_DOCS = false, FEATURE_framework = false, FEATURE_sql = false }
+options = { FEATURE_framework = false, FEATURE_sql = false }

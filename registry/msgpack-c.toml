@@ -5,7 +5,3 @@ version = "7.0.2"
 git = "https://github.com/msgpack/msgpack-c"
 tag = "c-7.0.2"
 rev = "e17beb371b59459a13b48e166a11e123bda5bf93"
-
-[options]
-MSGPACK_BUILD_EXAMPLES = false
-MSGPACK_BUILD_TESTS = false

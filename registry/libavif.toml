@@ -8,10 +8,6 @@ rev = "c5240fc79fe5c2407e10afd35f5505ef6333ea49"
 aliases = { avif = "libavif::libavif" }
 
 [options]
-AVIF_BUILD_APPS = false
-AVIF_BUILD_EXAMPLES = false
-AVIF_BUILD_MAN_PAGES = false
-AVIF_BUILD_TESTS = false
 AVIF_CODEC_AOM = "OFF"
 AVIF_CODEC_AVM = "OFF"
 AVIF_CODEC_DAV1D = "OFF"

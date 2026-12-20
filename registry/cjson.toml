@@ -9,5 +9,4 @@ find = ["cJSON"]
 
 [options]
 BUILD_SHARED_AND_STATIC_LIBS = false
-ENABLE_CJSON_TEST = false
 ENABLE_CJSON_UNINSTALL = false

@@ -10,4 +10,3 @@ find = ["Deflate"]
 [options]
 LIBDEFLATE_BUILD_GZIP = false
 LIBDEFLATE_BUILD_SHARED_LIB = false
-LIBDEFLATE_BUILD_TESTS = false

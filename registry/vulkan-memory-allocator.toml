@@ -6,4 +6,3 @@ tag = "v3.5.0"
 rev = "0f1a757da579831283413295cc7f3b47eb521c77"
 
 find = ["VulkanMemoryAllocator"]
-options = { VMA_BUILD_DOCUMENTATION = false, VMA_BUILD_SAMPLES = false }

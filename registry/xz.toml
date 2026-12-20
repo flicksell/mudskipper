@@ -13,7 +13,6 @@ repositories = [
 find = ["LibLZMA"]
 
 [options]
-XZ_DOC = false
 XZ_TOOL_LZMADEC = false
 XZ_TOOL_LZMAINFO = false
 XZ_TOOL_SCRIPTS = false

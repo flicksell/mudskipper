@@ -6,8 +6,3 @@ tag = "uriparser-1.0.2"
 rev = "9b2bed92f5deecf740819f9bf27724bee2fe9c12"
 
 find = ["uriparserAlt"]
-
-[options]
-URIPARSER_BUILD_DOCS = false
-URIPARSER_BUILD_TESTS = false
-URIPARSER_BUILD_TOOLS = false

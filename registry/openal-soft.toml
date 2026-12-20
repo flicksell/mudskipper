@@ -8,12 +8,7 @@ rev = "b2c48f7718ef3fcf67921a8b6534c4914e328970"
 find = ["OpenAL"]
 
 [options]
-ALSOFT_EXAMPLES = false
-ALSOFT_INSTALL_EXAMPLES = false
-ALSOFT_INSTALL_UTILS = false
 # OSS is probed through a header path outside the build's roots on Linux; the other backends remain.
 ALSOFT_BACKEND_OSS = false
-ALSOFT_TESTS = false
-ALSOFT_UTILS = false
 HAVE_WFUNCTION_EFFECTS = false
 LIBTYPE = "STATIC"

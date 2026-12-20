@@ -8,7 +8,4 @@ rev = "24176582e5e4093f02399d726d04f25db1772fe3"
 targets = ["hdf5-static"]
 
 [options]
-HDF5_BUILD_DOC = false
-HDF5_BUILD_EXAMPLES = false
-HDF5_BUILD_TOOLS = false
 HDF5_NO_PACKAGES = true

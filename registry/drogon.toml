@@ -9,8 +9,6 @@ find = ["Drogon"]
 
 [options]
 BUILD_CTL = false
-BUILD_DOC = false
-BUILD_EXAMPLES = false
 BUILD_MYSQL = false
 BUILD_ORM = false
 BUILD_POSTGRESQL = false

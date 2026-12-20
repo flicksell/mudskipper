@@ -6,4 +6,3 @@ tag = "v5.0.1"
 rev = "fbd20b8e8c52cba04dbc869cc9068a7800a5665d"
 
 find = ["Microsoft.GSL"]
-options = { GSL_TEST = false }

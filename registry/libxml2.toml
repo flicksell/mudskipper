@@ -7,4 +7,4 @@ rev = "96498992efa48d52b0e8b83058bd88dbdaf153c1"
 
 repositories = ["https://github.com/GNOME/libxml2"]
 
-options = { LIBXML2_WITH_ICONV = false, LIBXML2_WITH_PROGRAMS = false, LIBXML2_WITH_TESTS = false }
+options = { LIBXML2_WITH_ICONV = false }

@@ -16,5 +16,3 @@ aliases = { png = "PNG::PNG" }
 [options]
 PNG_FRAMEWORK = false
 PNG_SHARED = false
-PNG_TESTS = false
-PNG_TOOLS = false

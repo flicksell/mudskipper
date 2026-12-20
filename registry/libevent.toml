@@ -8,9 +8,5 @@ rev = "79ddfb460847999b807cba76d04e73891f29c6ee"
 targets = ["libevent::core"]
 
 [options]
-EVENT__DISABLE_BENCHMARK = true
 EVENT__DISABLE_OPENSSL = true
-EVENT__DISABLE_REGRESS = true
-EVENT__DISABLE_SAMPLES = true
-EVENT__DISABLE_TESTS = true
 EVENT__LIBRARY_TYPE = "STATIC"

@@ -8,7 +8,4 @@ rev = "bbdb35e85b68284cb20ad8876c56e9b80175babb"
 subdir = "expat"
 
 [options]
-EXPAT_BUILD_DOCS = false
-EXPAT_BUILD_EXAMPLES = false
-EXPAT_BUILD_TESTS = false
 EXPAT_BUILD_TOOLS = false

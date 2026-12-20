@@ -4,5 +4,3 @@ version = "0.19"
 git = "https://github.com/json-c/json-c"
 tag = "json-c-0.19-20260627"
 rev = "aa716cd8d663c976b99b0f30f102ee1d8ef63146"
-
-options = { BUILD_APPS = false }

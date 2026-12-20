@@ -8,9 +8,6 @@ rev = "7b2387161c542fa9f427352dcdef76097d0d692b"
 find = ["minizip-ng"]
 
 [options]
-MZ_BUILD_FUZZ_TESTS = false
-MZ_BUILD_TESTS = false
-MZ_BUILD_UNIT_TESTS = false
 # The compatibility layer compiles a zip.h shim that picks up the system zlib.h on Linux.
 MZ_COMPAT = false
 MZ_FETCH_LIBS = false

@@ -10,9 +10,6 @@ targets = ["CURL::libcurl"]
 
 [options]
 BUILD_CURL_EXE = false
-BUILD_EXAMPLES = false
-BUILD_LIBCURL_DOCS = false
-BUILD_MISC_DOCS = false
 CURL_DISABLE_LDAP = true
 CURL_DISABLE_LDAPS = true
 CURL_ENABLE_SSL = true

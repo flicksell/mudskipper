@@ -6,5 +6,3 @@ url = "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedt
 sha256 = "1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18"
 
 repositories = ["https://github.com/ARMmbed/mbedtls"]
-
-options = { ENABLE_PROGRAMS = false, ENABLE_TESTING = false }

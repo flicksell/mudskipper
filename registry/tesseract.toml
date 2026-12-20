@@ -8,6 +8,4 @@ rev = "4292f6890aa86ef64eba32090358f40f69dd6d28"
 find = ["Tesseract"]
 
 [options]
-BUILD_TESTS = false
-BUILD_TRAINING_TOOLS = false
 ENABLE_CCACHE = false
