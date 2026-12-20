@@ -11,6 +11,5 @@ find = ["Qt6"]
 targets = ["Qt6::Core"]
 # On Apple platforms Qt builds its modules as frameworks, static ones included, which a
 # dependency may not install. Its SQL drivers look for database clients on the machine
-# (PostgreSQL on the Windows runner). The SBOM is written by an install script that joins
-# DESTDIR and the prefix, which on Windows makes a path with two drives.
-options = { QT_BUILD_DOCS = false, FEATURE_framework = false, FEATURE_sql = false, QT_GENERATE_SBOM = false }
+# (PostgreSQL on the Windows runner).
+options = { QT_BUILD_DOCS = false, FEATURE_framework = false, FEATURE_sql = false }

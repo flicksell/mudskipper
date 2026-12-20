@@ -36,9 +36,9 @@ Two projects on the same machine that need the same build share one store entry.
 
 ### Atomic staging and locks
 
-A dependency is configured with `CMAKE_INSTALL_PREFIX` set to its final store path (`store/<name>-<key16>`), then installed with `DESTDIR` pointing at a temporary staging folder. Configuring for the final prefix keeps paths inside installed `.cmake` and `.pc` files valid, while `DESTDIR` prevents an install rule from writing outside the staging directory.
+A dependency is configured with `CMAKE_INSTALL_PREFIX` set to its final store path (`store/<name>-<key16>`), then installed with `DESTDIR` pointing at a temporary staging folder. Configuring for the final prefix keeps paths inside installed `.cmake` and `.pc` files valid, while `DESTDIR` prevents an install rule from writing outside the staging directory. On Windows the install goes straight to the final store path, without `DESTDIR`, because there an install script joining `DESTDIR` and the prefix gets a path with two drives; files outside the prefix are found in CMake's `install_manifest.txt`.
 
-After staging, `mud` moves the prefix into place, runs its checks and target discovery, and writes `.mud-meta.json` last. An entry counts as complete **only** if `.mud-meta.json` is present; a crashed build leaves no usable entry and is cleaned up on the next attempt. Exclusive OS file locks under `locks/` ensure that two concurrent `mud` processes never build the same entry twice and never deadlock (a process releases a package's lock before building any of its dependencies).
+After staging, `mud` moves the prefix into place (on Windows it is already there), runs its checks and target discovery, and writes `.mud-meta.json` last. An entry counts as complete **only** if `.mud-meta.json` is present; a crashed build leaves no usable entry and is cleaned up on the next attempt. Exclusive OS file locks under `locks/` ensure that two concurrent `mud` processes never build the same entry twice and never deadlock (a process releases a package's lock before building any of its dependencies).
 
 ## Why builds do not see the machine's libraries
 

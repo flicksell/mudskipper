@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "util/names.hpp"
+
 namespace mud::deps {
 namespace {
 
@@ -34,6 +36,9 @@ bool is_hex(std::string_view text, std::size_t length) {
 
 std::string table_of(bool dev) { return dev ? "dev-dependencies" : "dependencies"; }
 
+constexpr std::string_view denials[] = {"Permission denied", "Read-only file system",
+                                        "Access is denied"};
+
 // The [dependencies] or [dev-dependencies] entry of `name`, or null: an [overrides] entry is not
 // a dependency.
 const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::string_view name) {
@@ -47,44 +52,12 @@ const IndexEntry* find_entry(const Index& index, std::string_view name) {
   return it == index.entries.end() ? nullptr : &*it;
 }
 
-std::size_t edit_distance(std::string_view a, std::string_view b) {
-  std::vector<std::size_t> row(b.size() + 1);
-  for (std::size_t j = 0; j <= b.size(); ++j) {
-    row[j] = j;
-  }
-  for (std::size_t i = 1; i <= a.size(); ++i) {
-    std::size_t diagonal = row[0];
-    row[0] = i;
-    for (std::size_t j = 1; j <= b.size(); ++j) {
-      const std::size_t above = row[j];
-      row[j] = std::min({row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
-      diagonal = above;
-    }
-  }
-  return row[b.size()];
-}
-
 // The help for `mud add <name>` with no source when the index has no such package.
 std::string not_in_index_help(std::string_view name, const Index& index) {
-  const std::string wanted = lower(name);
-  for (const IndexEntry& entry : index.entries) {
-    for (const std::string& find : entry.settings.find) {
-      if (lower(find) == wanted) {
-        return "the package is called " + ticked(entry.name) + ": mud add " + entry.name;
-      }
-    }
-  }
-  const IndexEntry* closest = nullptr;
-  std::size_t best = 3;
-  for (const IndexEntry& entry : index.entries) {
-    const std::size_t distance = edit_distance(name, entry.name);
-    if (distance < best) {
-      best = distance;
-      closest = &entry;
-    }
-  }
-  if (closest != nullptr) {
-    return "did you mean " + ticked(closest->name) + "?";
+  if (const std::optional<PackageGuess> guess = guess_package(index, name)) {
+    return guess->by_find
+               ? "the package is called " + ticked(guess->name) + ": mud add " + guess->name
+               : "did you mean " + ticked(guess->name) + "?";
   }
   return "give its source: mud add " + std::string(name) + " --git <url>";
 }
@@ -95,15 +68,30 @@ std::string not_in_index_help(std::string_view name, const Index& index) {
 
 namespace {
 
+// Where the settings a build uses came from, for messages: mud.toml's over the index's, and
+// over those of the library's own file when it has one.
+std::string settings_of(std::string_view name, bool own) {
+  return own ? "the settings of " + ticked(name) + " (" + std::string(names::manifest) +
+                   " and the index over its own " + std::string(names::package_file) + ")"
+             : std::string(names::manifest) + ": the settings of " + ticked(name);
+}
+
 // A manifest entry that replaces `find` can leave a `module-only` inherited from the index
-// naming something it no longer has; each list was checked only on its own.
-Result<void> check_merged_module_only(std::string_view name, const Settings& settings) {
+// naming something it no longer has; each list was checked only on its own. A library's own
+// file is checked here against the name the project gives the package.
+Result<void> check_merged_module_only(std::string_view name, const Settings& settings,
+                                      bool own) {
   for (const std::string& module_only : settings.module_only) {
     const std::string wanted = lower(module_only);
     const bool known = wanted == lower(name) ||
                        std::any_of(settings.find.begin(), settings.find.end(),
                                    [&](const std::string& find) { return lower(find) == wanted; });
     if (!known) {
+      if (own) {
+        return fail(settings_of(name, own) + ": `module-only` names " + ticked(module_only) +
+                        ", which is not " + ticked(name) + " or in `find`",
+                    "add " + ticked(module_only) + " to `find`", exit_usage);
+      }
       return fail("mud.toml: the `module-only` of " + ticked(name) + " names " +
                       ticked(module_only) + ", which is not " + ticked(name) +
                       " or in the `find` that mud.toml sets",
@@ -115,10 +103,10 @@ Result<void> check_merged_module_only(std::string_view name, const Settings& set
 }
 
 // The backend rules on the settings a build uses: those of mud.toml over those of the index.
-Result<void> check_build(std::string_view name, const Settings& settings) {
+Result<void> check_build(std::string_view name, const Settings& settings, bool own) {
   if (const std::string wrong = check_build_settings(settings); !wrong.empty()) {
-    return fail("mud.toml: the settings of " + ticked(name) + ": " + wrong,
-                "see docs/contracts/backends.md", exit_usage);
+    return fail(settings_of(name, own) + ": " + wrong, "see docs/contracts/backends.md",
+                exit_usage);
   }
   return {};
 }
@@ -141,23 +129,31 @@ const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::
 }
 
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
-                            const IndexEntry* index) {
+                            const IndexEntry* index, const Settings* own) {
   PackageSpec spec;
   spec.name = std::string(name);
-  if (manifest != nullptr && index != nullptr) {
-    spec.settings = merge_settings(index->settings, manifest->settings);
-    if (auto checked = check_merged_module_only(name, spec.settings); !checked) {
+  const bool has_own = own != nullptr;
+  // Lowest to highest: the library's own file, the index entry, mud.toml's entry. Laying
+  // settings over empty ones gives them unchanged.
+  Settings layered = has_own ? *own : Settings{};
+  if (index != nullptr) {
+    layered = merge_settings(layered, index->settings);
+  }
+  if (manifest != nullptr) {
+    layered = merge_settings(layered, manifest->settings);
+  }
+  spec.settings = std::move(layered);
+  if ((manifest != nullptr && index != nullptr) || has_own) {
+    if (auto checked = check_merged_module_only(name, spec.settings, has_own); !checked) {
       return std::unexpected(checked.error());
     }
-  } else if (manifest != nullptr) {
-    spec.settings = manifest->settings;
   }
   if (manifest != nullptr && manifest->source) {
     spec.source = *manifest->source;
     if (auto checked = check_submodules(name, spec); !checked) {
       return std::unexpected(checked.error());
     }
-    if (auto checked = check_build(name, spec.settings); !checked) {
+    if (auto checked = check_build(name, spec.settings, has_own); !checked) {
       return std::unexpected(checked.error());
     }
     return spec;
@@ -170,9 +166,6 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.from_index = true;
   spec.source = index->source;
   spec.index_version = index->version;
-  if (manifest == nullptr) {
-    spec.settings = index->settings;
-  }
   if (manifest != nullptr && manifest->version != "*") {
     spec.min_version = manifest->version;
   }
@@ -185,7 +178,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   if (auto checked = check_submodules(name, spec); !checked) {
     return std::unexpected(checked.error());
   }
-  if (auto checked = check_build(name, spec.settings); !checked) {
+  if (auto checked = check_build(name, spec.settings, has_own); !checked) {
     return std::unexpected(checked.error());
   }
   return spec;
@@ -193,14 +186,67 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
 
 // ---------------------------------------------------------------------------- the lockfile
 
+namespace {
+
+// `text` with every occurrence of `from` replaced by `to`.
+std::string replace_all(std::string text, std::string_view from, std::string_view to) {
+  if (from.empty()) {
+    return text;
+  }
+  for (std::size_t at = text.find(from); at != std::string::npos;
+       at = text.find(from, at + to.size())) {
+    text.replace(at, from.size(), to);
+  }
+  return text;
+}
+
+// A git pin whose ref is a commit must have pinned that commit.
+bool commit_fits_ref(const Pin& pin) {
+  return pin.kind != Pin::Kind::git || pin.ref_kind != "rev" || lower(pin.ref) == pin.commit;
+}
+
+// Whether `locked`, an entry with a version, comes from where the index entry of `spec`
+// names (lockfile.md, "Behaviour"). The index's own version must be its exact pin. Another
+// version (a lockfile behind the index, or written with a newer index) must come from the same
+// repository and the same kind of ref, or from the archive URL the index entry gives with its
+// version replaced by the locked one; its commit or hash cannot be checked without the network.
+bool from_index_source(const PackageSpec& spec, const LockedPackage& locked) {
+  const Pin& index = spec.source;
+  const Pin& pin = locked.source;
+  if (pin.kind != index.kind) {
+    return false;
+  }
+  if (locked.version == spec.index_version) {
+    return index.kind == Pin::Kind::git
+               ? pin.url == index.url && pin.ref_kind == index.ref_kind && pin.ref == index.ref &&
+                     pin.commit == index.commit
+               : pin.url == index.url && pin.sha256 == index.sha256;
+  }
+  if (index.kind == Pin::Kind::git) {
+    return pin.url == index.url && pin.ref_kind == index.ref_kind && commit_fits_ref(pin);
+  }
+  return pin.url == replace_all(index.url, spec.index_version, locked.version);
+}
+
+std::string refused(const LockedPackage& locked, std::string_view instead) {
+  return "mud.lock pinned " + ticked(locked.name) + " to " + to_source_string(locked.source) +
+         ", which is not " + std::string(instead) + "; it is pinned again";
+}
+
+} // namespace
+
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
   PinPlan plan;
   if (spec.from_index) {
     if (locked != nullptr && is_version(locked->version) &&
         (spec.min_version.empty() || !is_version(spec.min_version) ||
          compare_versions(locked->version, spec.min_version) >= 0)) {
-      plan.package = *locked;
-      return plan;
+      if (from_index_source(spec, *locked)) {
+        plan.package = *locked;
+        return plan;
+      }
+      plan.warning = refused(*locked, "where the index's " + ticked(spec.name) + " comes from (" +
+                                          spec.source.url + ")");
     }
     plan.action = PinPlan::Action::set;
     plan.package = LockedPackage{spec.name, spec.index_version, spec.source};
@@ -213,9 +259,12 @@ PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
                           ? locked->source.ref_kind == wanted.ref_kind &&
                                 locked->source.ref == wanted.ref
                           : locked->source.sha256 == wanted.sha256;
-    if (same) {
+    if (same && commit_fits_ref(locked->source)) {
       plan.package = *locked;
       return plan;
+    }
+    if (same) {
+      plan.warning = refused(*locked, "the commit mud.toml gives");
     }
   }
   plan.package = LockedPackage{spec.name, {}, wanted};
@@ -263,6 +312,9 @@ std::string label(const LockedPackage& package) {
   if (!package.version.empty()) {
     return package.name + " " + package.version;
   }
+  if (package.source.kind == Pin::Kind::path) {
+    return package.name + " (" + package.source.url + ")";
+  }
   if (package.source.kind == Pin::Kind::git) {
     if (package.source.ref_kind == "tag") {
       return package.name + " " + package.source.ref;
@@ -306,8 +358,8 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
                 "digit",
                 exit_usage);
   }
-  if (!request.git.empty() && !request.url.empty()) {
-    return fail("`--git` and `--url` cannot be used together", {}, exit_usage);
+  if (!request.git.empty() + !request.url.empty() + !request.path.empty() > 1) {
+    return fail("only one of `--git`, `--url` and `--path` may be used", {}, exit_usage);
   }
   if (!request.ref_kind.empty() && request.ref_kind != "tag" && request.ref_kind != "branch" &&
       request.ref_kind != "rev") {
@@ -342,6 +394,15 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
   ManifestDep dep;
   dep.name = name;
   dep.dev = request.dev;
+  if (!request.path.empty()) {
+    // Written relative to the project when it can be, as `mud.toml` should hold it.
+    const std::filesystem::path relative = request.path.lexically_relative(request.project_root);
+    Pin source;
+    source.kind = Pin::Kind::path;
+    source.url = (relative.empty() ? request.path : relative).generic_string();
+    dep.source = std::move(source);
+    return dep;
+  }
   if (request.git.empty() && request.url.empty()) {
     const IndexEntry* entry = find_entry(index, name);
     if (entry == nullptr) {
@@ -429,15 +490,46 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
                     {redeclare.begin(), redeclare.end()}};
 }
 
+bool denied_write(std::string_view output) {
+  // EACCES and EROFS as the C library spells them, and ERROR_ACCESS_DENIED on Windows.
+  return std::any_of(std::begin(denials), std::end(denials), [&](std::string_view denial) {
+    return output.find(denial) != std::string_view::npos;
+  });
+}
+
 // ---------------------------------------------------------------------------- declarations
 
-std::string declared_sha256(std::string_view hash) {
+std::string UrlHash::recorded() const {
+  return lower(algorithm) + "=" + hex;
+}
+
+std::optional<UrlHash> parse_url_hash(std::string_view hash) {
+  struct Algorithm {
+    std::string_view name;
+    std::size_t length;
+  };
+  static constexpr Algorithm algorithms[] = {
+      {"MD5", 32},      {"SHA1", 40},     {"SHA224", 56},   {"SHA256", 64},   {"SHA384", 96},
+      {"SHA512", 128},  {"SHA3_224", 56}, {"SHA3_256", 64}, {"SHA3_384", 96}, {"SHA3_512", 128}};
   const std::size_t equals = hash.find('=');
-  if (equals == std::string_view::npos || lower(hash.substr(0, equals)) != "sha256") {
-    return {};
+  if (equals == std::string_view::npos) {
+    return std::nullopt;
   }
+  std::string name(hash.substr(0, equals));
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
   const std::string_view value = hash.substr(equals + 1);
-  return is_hex(value, 64) ? lower(value) : std::string();
+  for (const Algorithm& algorithm : algorithms) {
+    if (algorithm.name == name && is_hex(value, algorithm.length)) {
+      return UrlHash{name, lower(value)};
+    }
+  }
+  return std::nullopt;
+}
+
+std::string declared_sha256(std::string_view hash) {
+  const auto parsed = parse_url_hash(hash);
+  return parsed && parsed->algorithm == "SHA256" ? parsed->hex : std::string();
 }
 
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked) {
@@ -445,11 +537,35 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
     return false;
   }
   if (declaration.git) {
-    return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref;
+    return locked.source.kind == Pin::Kind::git && locked.source.ref == declaration.ref &&
+           commit_fits_ref(locked.source);
   }
-  const std::string sha256 = declared_sha256(declaration.hash);
-  return locked.source.kind == Pin::Kind::url &&
-         (sha256.empty() || sha256 == locked.source.sha256);
+  if (locked.source.kind != Pin::Kind::url) {
+    return false;
+  }
+  if (declaration.hash.empty()) {
+    return true;
+  }
+  // Another algorithm's hash is the one recorded when the archive was checked against it.
+  const auto hash = parse_url_hash(declaration.hash);
+  return hash && (hash->algorithm == "SHA256" ? hash->hex == locked.source.sha256
+                                              : hash->recorded() == locked.url_hash);
+}
+
+bool declaration_written(const Declaration& written, const LockedPackage& locked) {
+  if (!locked.declared || written.url != locked.source.url ||
+      written.git != (locked.source.kind == Pin::Kind::git)) {
+    return false;
+  }
+  // What a variable gives is known only to the configure, which makes the declaration itself.
+  Declaration literal = written;
+  if (literal.ref.find("${") != std::string::npos) {
+    literal.ref = locked.source.ref;
+  }
+  if (literal.hash.find("${") != std::string::npos) {
+    literal.hash.clear();
+  }
+  return declaration_pinned(literal, locked);
 }
 
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,

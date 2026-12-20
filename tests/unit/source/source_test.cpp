@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include "spec/spec.hpp"
 #include "store/store.hpp"
 #include "util/filelock.hpp"
+#include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/process.hpp"
 
@@ -549,6 +551,40 @@ TEST_CASE("ensure_source fetches archives, strips single top-level folder, and c
   CHECK(test::names_in(layout.src()).size() == 3);
 }
 
+TEST_CASE("ensure_source judges an archive's links where they are once its top folder is hoisted") {
+  if (test::on_windows) {
+    return; // the archive is made with the system tar from links on disk, a POSIX matter
+  }
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  // `top/up -> ..` leads to the folder the archive is unpacked into, inside it; once `top` is
+  // the source folder, it leads to the store's src/ and every other package's source.
+  const fs::path src = temp.path / "hoist-src";
+  test::put(src / "top" / "CMakeLists.txt", "project(top)\n");
+  fs::create_directory_symlink("..", src / "top" / "up");
+  fs::create_directory_symlink("../top/sub", src / "top" / "inside");
+  fs::create_directory(src / "top" / "sub");
+  const fs::path archive = temp.path / "hoist.tar.gz";
+  make_tar_gz(archive, src, {"top"});
+
+  auto pin = mud::pin_archive(file_url(archive));
+  REQUIRE(pin.has_value());
+  auto fetched = mud::ensure_source(layout, "hoist", *pin);
+  REQUIRE_FALSE(fetched.has_value());
+  check_single_line_error(fetched.error(), pin->url);
+  CHECK(fetched.error().message.find("entry up is a symbolic link to ..") != std::string::npos);
+  CHECK_FALSE(fs::exists(layout.source_dir("hoist", *pin)));
+
+  // Without it the same archive is hoisted, and its link that stays in `top` is kept.
+  fs::remove(src / "top" / "up");
+  make_tar_gz(temp.path / "fine.tar.gz", src, {"top"});
+  auto fine_pin = mud::pin_archive(file_url(temp.path / "fine.tar.gz"));
+  REQUIRE(fine_pin.has_value());
+  auto fine = mud::ensure_source(layout, "fine", *fine_pin);
+  REQUIRE_MESSAGE(fine.has_value(), error_of(fine));
+  CHECK(fs::is_symlink(fine->dir / "inside"));
+}
+
 TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor git") {
   test::TempDir temp;
   const mud::Layout layout{temp.path / "home"};
@@ -573,6 +609,9 @@ TEST_CASE("ensure_source fetching twice is a no-op and needs neither remote nor 
   CHECK_FALSE(second->fetched);
   CHECK(second->dir == first->dir);
   CHECK(test::get(second->dir / "hello.txt") == "world\n");
+  // Shared by every build, so read-only.
+  CHECK(mud::is_read_only(second->dir));
+  CHECK(mud::is_read_only(second->dir / "hello.txt"));
 
   // A different ref_kind pointing to the same (url, commit) has the same source_id and reuses it.
   mud::Pin pin_rev = *pin_tag;
@@ -672,6 +711,7 @@ TEST_CASE("two processes fetching the same source at once both succeed and fetch
     const fs::path stage = layout.src() / (folder_name + ".holder-tmp");
     test::put(stage / "file.txt", "from-holder\n");
     fs::rename(stage, layout.source_dir("waitpkg", *pin));
+    REQUIRE(mud::make_read_only(layout.source_dir("waitpkg", *pin))); // as a fetch leaves it
     held->release();
 
     CHECK(to_parent.receive() == 'o');
@@ -832,4 +872,64 @@ TEST_CASE("ensure_source fetches listed submodules at their gitlinks, all of the
   for (const std::string& entry : test::names_in(layout.src())) {
     CHECK(entry.find(".tmp-") == std::string::npos);
   }
+}
+
+TEST_CASE("path_fingerprint: names, sizes and times of the files, without hidden and build folders") {
+  test::TempDir tmp;
+  const fs::path dir = tmp.path / "lib";
+  test::put(dir / "src" / "a.cpp", "int a() { return 1; }\n");
+  test::put(dir / "include" / "a.hpp", "int a();\n");
+  const auto first = mud::path_fingerprint(dir);
+  REQUIRE(first);
+  CHECK(first->size() == 64);
+  CHECK(*mud::path_fingerprint(dir) == *first); // nothing changed, nothing read twice differs
+
+  // What mud, git and a CMake build write into the folder is not its content.
+  test::put(dir / ".mud" / "build" / "dev" / "x.o", "object");
+  test::put(dir / ".git" / "HEAD", "ref");
+  test::put(dir / "build" / "CMakeCache.txt", "cache");
+  test::put(dir / "build" / "a.o", "object");
+  CHECK(*mud::path_fingerprint(dir) == *first);
+
+  // An edit that changes the size, a new file, a removed file.
+  test::put(dir / "src" / "a.cpp", "int a() { return 22; }\n");
+  const auto edited = mud::path_fingerprint(dir);
+  CHECK(*edited != *first);
+  test::put(dir / "src" / "b.cpp", "");
+  const auto added = mud::path_fingerprint(dir);
+  CHECK(*added != *edited);
+  fs::remove(dir / "src" / "b.cpp");
+  CHECK(*mud::path_fingerprint(dir) == *edited);
+
+  // The same size written later: the modification time tells it apart.
+  const auto before = fs::last_write_time(dir / "src" / "a.cpp");
+  test::put(dir / "src" / "a.cpp", "int a() { return 33; }\n");
+  fs::last_write_time(dir / "src" / "a.cpp", before + std::chrono::seconds(5));
+  CHECK(*mud::path_fingerprint(dir) != *edited);
+
+  const auto missing = mud::path_fingerprint(tmp.path / "nowhere");
+  REQUIRE_FALSE(missing);
+  CHECK(missing.error().message.find("is not a folder") != std::string::npos);
+}
+
+TEST_CASE("ensure_source fetches again a source folder that is not read-only") {
+  test::TempDir temp;
+  const mud::Layout layout{temp.path / "home"};
+  const fs::path tar_src = temp.path / "tar-src";
+  test::put(tar_src / "lib" / "CMakeLists.txt", "project(lib)\n");
+  const fs::path tar_file = temp.path / "lib.tar.gz";
+  make_tar_gz(tar_file, tar_src, {"lib"});
+  auto pin = mud::pin_archive(file_url(tar_file));
+  REQUIRE(pin.has_value());
+
+  // What an older mud left, or a build changed: a writable folder with a file it wrote.
+  const fs::path dest = layout.source_dir("lib", *pin);
+  test::put(dest / "CMakeLists.txt", "project(changed)\n");
+  test::put(dest / "generated.h", "#define X 1\n");
+  auto fetched = mud::ensure_source(layout, "lib", *pin);
+  REQUIRE_MESSAGE(fetched.has_value(), error_of(fetched));
+  CHECK(fetched->fetched);
+  CHECK(test::get(dest / "CMakeLists.txt") == "project(lib)\n");
+  CHECK_FALSE(fs::exists(dest / "generated.h"));
+  CHECK(mud::is_read_only(dest));
 }

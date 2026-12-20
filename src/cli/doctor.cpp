@@ -1,0 +1,332 @@
+// `mud doctor`: checks what building needs on this machine, one line each with what to do.
+// Rules: docs/contracts/cli.md, `mud doctor`.
+#include "cli/commands.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "index/index.hpp"
+#include "source/source.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+
+namespace mud::cli {
+namespace {
+
+namespace fs = std::filesystem;
+
+enum class Status { ok, warn, fail };
+
+struct Check {
+  Status status = Status::ok;
+  std::string name;
+  std::string finding;
+  std::string fix; // empty: nothing to do
+};
+
+std::string tool() { return std::string(names::tool); }
+
+// The first line of what `<program> --version` prints, or empty.
+std::string version_line(const fs::path& program) {
+  Command command;
+  command.program = program;
+  command.args = {"--version"};
+  auto printed = capture(command);
+  if (!printed || printed->exit_code != 0) {
+    return {};
+  }
+  std::string line = printed->out.substr(0, printed->out.find_first_of("\r\n"));
+  for (const std::string_view prefix : {"cmake version ", "git version "}) {
+    if (line.starts_with(prefix)) {
+      line.erase(0, prefix.size());
+    }
+  }
+  return line;
+}
+
+// The oldest version of each compiler that supports C++20, mud's default standard.
+std::optional<std::string> minimum_version(std::string_view id) {
+  static const std::map<std::string, std::string, std::less<>> minimum = {
+      {"AppleClang", "12"}, {"Clang", "10"}, {"GNU", "10"}, {"MSVC", "19.29"}};
+  const auto found = minimum.find(id);
+  if (found == minimum.end()) {
+    return std::nullopt;
+  }
+  return found->second;
+}
+
+Check compiler_check(const Result<Compiler>& compiler) {
+  if (!compiler) {
+    return {Status::fail, "compiler", compiler.error().message, compiler.error().help};
+  }
+  Check check{Status::ok, "compiler",
+              compiler->id + " " + compiler->version + ", " + compiler->cxx.string(), ""};
+  if (const auto minimum = minimum_version(compiler->id)) {
+    // Only the leading numbers count: "19.44.35211" is compared as written, "21.0.0git" not.
+    if (is_version(compiler->version) && compare_versions(compiler->version, *minimum) < 0) {
+      check.status = Status::warn;
+      check.finding += "; older than " + *minimum + ", the first with C++20, " + tool() +
+                       "'s default standard";
+      check.fix = "install a newer compiler, or choose one with CXX and CC";
+    } else {
+      check.finding += "; C++20 needs " + *minimum + " or newer";
+    }
+  }
+  return check;
+}
+
+#if defined(__APPLE__)
+// macOS: the Xcode command line tools, which hold the compiler and the SDK.
+Check xcode_check(const Result<Compiler>& compiler) {
+  Command command;
+  command.program = "/usr/bin/xcode-select";
+  command.args = {"-p"};
+  auto printed = capture(command);
+  if (!printed || printed->exit_code != 0) {
+    return {Status::fail, "xcode", "the Xcode command line tools are not installed",
+            "xcode-select --install"};
+  }
+  std::string finding = printed->out.substr(0, printed->out.find_first_of("\r\n"));
+  if (compiler && !compiler->sdk_version.empty()) {
+    finding += ", macOS SDK " + compiler->sdk_version;
+  }
+  return {Status::ok, "xcode", finding, ""};
+}
+
+#endif
+
+#if defined(_WIN32)
+// Windows: the Visual Studio install the compiler comes from, and its Windows SDK.
+Check visual_studio_check(const Result<Compiler>& compiler) {
+  if (!compiler) {
+    return {Status::fail, "msvc", compiler.error().message, compiler.error().help};
+  }
+  std::string finding;
+  if (const auto install = compiler->environment.find("VSINSTALLDIR");
+      install != compiler->environment.end()) {
+    finding = "Visual Studio in " + install->second;
+  } else {
+    finding = "the compiler is not Visual Studio's";
+  }
+  if (compiler->sdk_version.empty()) {
+    return {Status::fail, "msvc", finding + ", no Windows SDK",
+            "add a Windows SDK to Visual Studio with its installer"};
+  }
+  return {Status::ok, "msvc", finding + ", Windows SDK " + compiler->sdk_version, ""};
+}
+
+#endif
+
+Check tool_check(const ToolChoice& choice) {
+  if (choice.overridden) {
+    if (!choice.present) {
+      return {Status::fail, choice.tool,
+              choice.variable + " is set to " + choice.value + ", which is not an executable file",
+              "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
+    }
+    const std::string version = version_line(choice.path);
+    Check check{Status::ok, choice.tool,
+                (version.empty() ? "" : version + ", ") + "from " + choice.variable + ", " +
+                    choice.path.string(),
+                ""};
+    // The generated project, the hook and wrapped mode need CMake 3.28 (interception.md).
+    if (choice.tool == "cmake" && is_version(version) && compare_versions(version, "3.28") < 0) {
+      check.status = Status::fail;
+      check.finding += "; older than 3.28";
+      check.fix = "point " + choice.variable + " at CMake 3.28 or newer, or unset it";
+    }
+    return check;
+  }
+  if (choice.present) {
+    return {Status::ok, choice.tool,
+            choice.managed_version + ", managed, " + choice.path.string(), ""};
+  }
+  return {Status::ok, choice.tool,
+          choice.managed_version + ", managed: downloaded by the first build", ""};
+}
+
+Check git_check() {
+  const std::optional<fs::path> git = find_program("git");
+  if (!git) {
+    return {Status::warn, "git", "not found: needed for libraries with a git source",
+            git_install_help()};
+  }
+  const std::string version = version_line(*git);
+  return {Status::ok, "git", (version.empty() ? "" : version + ", ") + git->string(), ""};
+}
+
+std::string size_text(std::uintmax_t bytes) {
+  constexpr const char* units[] = {"bytes", "KB", "MB", "GB", "TB"};
+  double value = static_cast<double>(bytes);
+  std::size_t unit = 0;
+  while (value >= 1024 && unit + 1 < std::size(units)) {
+    value /= 1024;
+    ++unit;
+  }
+  char text[32];
+  std::snprintf(text, sizeof text, unit == 0 ? "%.0f %s" : "%.1f %s", value, units[unit]);
+  return text;
+}
+
+// The bytes of the regular files under `folder`, symbolic links not followed.
+std::uintmax_t size_on_disk(const fs::path& folder) {
+  std::uintmax_t total = 0;
+  std::error_code error;
+  fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied,
+                                      error);
+  for (; !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
+    std::error_code entry_error;
+    if (it->is_regular_file(entry_error) && !it->is_symlink(entry_error)) {
+      total += it->file_size(entry_error);
+    }
+  }
+  return total;
+}
+
+std::string age_text(fs::file_time_type time) {
+  const auto days = std::chrono::duration_cast<std::chrono::hours>(
+                        fs::file_time_type::clock::now() - time)
+                        .count() /
+                    24;
+  return days <= 0 ? "today" : days == 1 ? "1 day ago" : std::to_string(days) + " days ago";
+}
+
+Check home_check() {
+  auto home = home_dir();
+  if (!home) {
+    return {Status::fail, "home", home.error().message, home.error().help};
+  }
+  std::error_code error;
+  if (!fs::exists(*home, error)) {
+    return {Status::ok, "home", home->string() + " does not exist yet: the first build makes it",
+            ""};
+  }
+  const fs::path probe = *home / (".doctor-" + std::to_string(std::chrono::steady_clock::now()
+                                                                  .time_since_epoch()
+                                                                  .count()));
+  if (!write_file(probe, "")) {
+    return {Status::fail, "home", home->string() + " is not writable",
+            "make it writable, or set " + std::string(names::env_home) +
+                " to a folder that is"};
+  }
+  fs::remove(probe, error);
+  const std::uintmax_t total = size_on_disk(*home);
+  const std::uintmax_t scratch = size_on_disk(*home / "build");
+  return {Status::ok, "home",
+          home->string() + ", writable, " + size_text(total) + " (build/ " +
+              size_text(scratch) + "); deleting its build/, src/ or store/ frees space, and "
+              "builds make again what they need",
+          ""};
+}
+
+Check index_check() {
+  auto index = load_index();
+  if (!index) {
+    return {Status::fail, "index", index.error().message, index.error().help};
+  }
+  const std::string count = std::to_string(index->entries.size()) + " libraries";
+  std::error_code error;
+  if (const auto registry = get_env(names::env_registry); registry && !registry->empty()) {
+    std::optional<fs::file_time_type> newest;
+    for (const fs::directory_entry& entry : fs::directory_iterator(*registry, error)) {
+      if (entry.path().extension() == ".toml") {
+        const fs::file_time_type time = entry.last_write_time(error);
+        if (!error && (!newest || time > *newest)) {
+          newest = time;
+        }
+      }
+    }
+    return {Status::ok, "index",
+            "the folder " + std::string(names::env_registry) + " names (" + *registry + "), " +
+                count + (newest ? ", last changed " + age_text(*newest) : ""),
+            ""};
+  }
+  std::string age;
+  if (auto self = current_executable()) {
+    const fs::file_time_type time = fs::last_write_time(*self, error);
+    if (!error) {
+      age = ", as old as this " + tool() + " binary: " + age_text(time);
+    }
+  }
+  return {Status::ok, "index", "built into " + tool() + ", " + count + age, ""};
+}
+
+// Whether github.com, where the managed tools and most sources come from, answers. Never a
+// failure: a project whose sources are fetched builds offline.
+Check network_check() {
+  const std::optional<fs::path> curl = find_program("curl");
+  if (!curl) {
+    return {Status::warn, "network", "curl is not installed: " + tool() +
+                                         " downloads with it",
+            "install curl"};
+  }
+  Command command;
+  command.program = *curl;
+  command.args = {"-sSI", "--max-time", "5", "https://github.com"};
+  auto answered = capture(command);
+  if (!answered || answered->exit_code != 0) {
+    return {Status::warn, "network",
+            "github.com does not answer: fetching sources and tools needs the network",
+            "check the connection or the proxy; a project whose sources are fetched builds "
+            "offline"};
+  }
+  return {Status::ok, "network", "github.com answers", ""};
+}
+
+} // namespace
+
+Result<int> doctor_command() {
+  // Looked at first: on Windows, compiler detection caches the Visual Studio environment in
+  // the per-user folder, and the check reports the folder as the user left it.
+  Check home = home_check();
+  const Result<Compiler> compiler = detect_compiler();
+  std::vector<Check> checks;
+  checks.push_back(compiler_check(compiler));
+#if defined(__APPLE__)
+  checks.push_back(xcode_check(compiler));
+#elif defined(_WIN32)
+  checks.push_back(visual_studio_check(compiler));
+#endif
+  if (auto choices = tool_choices()) {
+    for (const ToolChoice& choice : *choices) {
+      checks.push_back(tool_check(choice));
+    }
+  }
+  checks.push_back(git_check());
+  checks.push_back(std::move(home));
+  checks.push_back(index_check());
+  checks.push_back(network_check());
+
+  std::string out;
+  bool failed = false;
+  for (const Check& check : checks) {
+    std::string status = check.status == Status::ok     ? "ok"
+                         : check.status == Status::warn ? "warn"
+                                                        : "fail";
+    failed = failed || check.status == Status::fail;
+    status.resize(6, ' ');
+    std::string name = check.name;
+    name.resize(10, ' ');
+    out += status + name + check.finding + (check.fix.empty() ? "" : "; fix: " + check.fix) +
+           "\n";
+  }
+  std::fwrite(out.data(), 1, out.size(), stdout);
+  std::fflush(stdout);
+  if (failed) {
+    return fail("building is not possible until the checks marked `fail` are fixed");
+  }
+  return 0;
+}
+
+} // namespace mud::cli

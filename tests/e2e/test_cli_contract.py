@@ -358,13 +358,14 @@ class NewInitDetailsTest(MudTestCase):
         self.assertOk(self.mud("new", "app"))
         self.assertEqual(
             self.project_entries(self.tmp / "app", ignore_mud=False),
-            {".gitignore", "mud.toml", "src", "src/main.cpp"},
+            {".gitignore", "AGENTS.md", "mud.toml", "src", "src/main.cpp"},
         )
         self.assertOk(self.mud("new", "lib", "--lib"))
         self.assertEqual(
             self.project_entries(self.tmp / "lib", ignore_mud=False),
             {
                 ".gitignore",
+                "AGENTS.md",
                 "mud.toml",
                 "include",
                 "include/lib",

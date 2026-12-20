@@ -1,6 +1,8 @@
 """End-to-end tests of adoption: `mud init` in a CMake project that finds a package on the
 machine, `mud status`, and moving that package to mud with `mud add` (docs/adopting.md)."""
 
+import os
+
 from mudtest import MudTestCase
 
 CONFIG = """\
@@ -54,9 +56,9 @@ class AdoptionTest(MudTestCase):
         self.assertOk(res)
         self.assertStatusLine(res, "Observing")
         self.assertStatusLine(res, "Creating")
-        # Nothing but mud.toml and .gitignore is left behind, .mud/ included.
+        # Nothing but mud.toml, .gitignore and AGENTS.md is left behind, .mud/ included.
         self.assertEqual(sorted(p.name for p in proj.iterdir()),
-                         [".gitignore", "CMakeLists.txt", "main.cpp", "mud.toml"])
+                         [".gitignore", "AGENTS.md", "CMakeLists.txt", "main.cpp", "mud.toml"])
         text = (proj / "mud.toml").read_text(encoding="utf-8")
         self.assertIn('from-machine = ["custompkg"]', text)
         self.assertNotIn("NotOnThisMachine", text)
@@ -168,3 +170,18 @@ class AdoptionTest(MudTestCase):
         ran = self.mud("run", cwd=proj, env=machine)
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+
+    def test_init_and_status_refuse_a_linked_mud_folder(self):
+        if os.name == "nt":
+            self.skipTest("symbolic links need privileges on Windows")
+        outside = self.make_project("outside", {"observe/keep.txt": "keep\n"})
+        proj = self.make_project("linked", {"CMakeLists.txt": CMAKELISTS, "main.cpp": MAIN})
+        os.symlink(outside, proj / ".mud")
+        for command in ("init", "status"):
+            with self.subTest(command=command):
+                res = self.mud(command, cwd=proj)
+                self.assertFailed(res)
+                self.assertErrorFormat(res)
+                self.assertIn(".mud", res.err, msg=repr(res))
+        self.assertTrue((outside / "observe" / "keep.txt").exists())
+        self.assertFalse((proj / "mud.toml").exists())

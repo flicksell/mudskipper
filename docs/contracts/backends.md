@@ -12,9 +12,9 @@ A dependency is built by its own CMake build ([store.md](store.md), "Building an
 | `sources` | table | The recipe for `build = "sources"`. Required with it, an error without it |
 | `commands` | table | The recipe for `build = "commands"`. Required with it, an error without it |
 
-They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file and a manifest entry take the same keys, and a manifest entry that sets one of them replaces the index's whole (the tables are not merged key by key). The same holds for an entry's system tables ([index.md](index.md), "Settings by system"): `[windows]` may set `build` and its recipe, which replace the top level's on Windows, so a library can be built with CMake on two systems and from a recipe on the third. `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
+They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file, a manifest entry and a library's own `mud-package.toml` take the same keys, and a higher layer that sets one of them replaces the lower one's whole (the tables are not merged key by key). The same holds for an entry's system tables ([index.md](index.md), "Settings by system"): `[windows]` may set `build` and its recipe, which replace the top level's on Windows, so a library can be built with CMake on two systems and from a recipe on the third. A recipe in a library's own file is how its author makes a library without a CMake build usable with `mud add <name> --git <url>` alone; a `commands` recipe from there follows the rules below unchanged, its build is announced as coming from that file, and `MUD_NO_PACKAGE_COMMANDS` refuses it ([index.md](index.md), "The library's own file", "Trust"). `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
 
-With `build = "commands"`, `options` and `vendor` are errors: there is no CMake configure for them to reach. The rules above are checked when the index loads, on the entry as it is on each of the three systems, and again on the settings a manifest entry lays over it (exit 2).
+With `build = "commands"`, `options` and `vendor` are errors: there is no CMake configure for them to reach. The rules above are checked when the index loads, on the entry as it is on each of the three systems, and again on the settings a manifest entry lays over it (exit 2), and on a library's own file when it is read and again once combined (exit 1: found by fetching).
 
 ## `sources`
 
@@ -37,7 +37,7 @@ links = ["m", "dl", "pthread"]         # `files`, `defines` and `links` only
 - A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
 - A header is one of `.h .hh .hpp .hxx .inl .ipp`. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.
 - **What `mud` writes**: `build/<name>-<key16>.src/CMakeLists.txt`. It lists every file the globs matched, sorted, by absolute path into `mud`'s source folder; it defines a `STATIC` library `<name>` (`INTERFACE` with no files) with the include folders, definitions and links `PUBLIC`; it installs the library to `lib`, the headers under `include`, and an exported package `<name>` with the target `<name>::<name>` (`lib/cmake/<name>/<name>-config.cmake`, plus a version file when the entry has a version).
-- That folder is the `-S` of the ordinary configure. Everything else is unchanged: the toolchain file, the hook, the default options, the discovery loop, the cache and header checks, `DESTDIR` staging, target discovery. The folder is an allowed root of the leak checks and is deleted with the build folder.
+- That folder is the `-S` of the ordinary configure. Everything else is unchanged: the toolchain file, the hook, the default options, the discovery loop, the cache and header checks, the install step, target discovery. The folder is an allowed root of the leak checks and is deleted with the build folder.
 
 ## `commands`
 
@@ -52,7 +52,7 @@ build = [["make", "-j{jobs}"]]
 install = [["make", "install_sw", "DESTDIR={destdir}"]]
 ```
 
-`configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script).
+`configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script). What follows `{source}/` or `{build}/` is a relative path with `/` and no `..`, `\`, placeholder or leading `/`; checked with the other settings. When the command runs, the expanded path is resolved, symbolic links followed, and must be inside the library's source folder (the whole fetched source, not only `subdir`) or its build folder: a link in the source to another program is an error that names the program, and nothing runs.
 
 ### Placeholders
 

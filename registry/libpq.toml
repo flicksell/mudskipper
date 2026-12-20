@@ -1,0 +1,33 @@
+name = "libpq"
+version = "19.0"
+
+url = "https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2"
+sha256 = "a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d"
+
+repositories = [
+  "https://github.com/postgres/postgres",
+  "https://git.postgresql.org/git/postgresql.git",
+]
+
+find = ["PostgreSQL"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "perl", "ar", "ranlib"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "BISON=echo bison GNU Bison 3.8", "FLEX=true",
+  "--without-icu", "--without-readline", "--without-zlib",
+  "--disable-nls", "--disable-rpath",
+]]
+build = [
+  ["make", "-j{jobs}", "-C", "src/backend/utils", "../../../src/include/utils/header-stamp"],
+  ["make", "-j{jobs}", "-C", "src/port", "libpgport_shlib.a", "pg_config_paths.h"],
+  ["make", "-j{jobs}", "-C", "src/common", "libpgcommon_shlib.a"],
+  ["make", "-j{jobs}", "-C", "src/interfaces/libpq", "SHLIB_PREREQS=", "libpq.a", "libpq.pc"],
+]
+install = [[
+  "sh", "-ec",
+  "rm -rf _merge && mkdir -p _merge/pq _merge/c _merge/p \"{destdir}{prefix}/lib/pkgconfig\" \"{destdir}{prefix}/include/libpq\"; (cd _merge/pq && ar x ../../src/interfaces/libpq/libpq.a); (cd _merge/c && ar x ../../src/common/libpgcommon_shlib.a); (cd _merge/p && ar x ../../src/port/libpgport_shlib.a); ar rcs \"{destdir}{prefix}/lib/libpq.a\" _merge/pq/*.o _merge/c/*.o _merge/p/*.o; ranlib \"{destdir}{prefix}/lib/libpq.a\"; cp \"{source}/src/interfaces/libpq/libpq-fe.h\" \"{source}/src/interfaces/libpq/libpq-events.h\" \"{source}/src/include/postgres_ext.h\" \"{source}/src/include/pg_config_manual.h\" src/include/pg_config.h src/include/pg_config_os.h \"{destdir}{prefix}/include/\"; cp \"{source}/src/include/libpq/libpq-fs.h\" \"{destdir}{prefix}/include/libpq/\"; sed -e 's/-lpgcommon//g' -e 's/-lpgport//g' src/interfaces/libpq/libpq.pc > \"{destdir}{prefix}/lib/pkgconfig/libpq.pc\"",
+]]

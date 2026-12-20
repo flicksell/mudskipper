@@ -74,7 +74,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `components` | array of strings | The components its CMake packages are looked up with when one defines no target without components and its installed files do not name them ([interception.md](interception.md), "Target discovery") | none in the index yet: SFML's files name its components |
 | `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
 | `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
-| `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root | expat (`expat`), lz4 (`build/cmake`) |
+| `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root: the rule of [manifest.md](manifest.md) (no empty, `.` or `..` part, `/` only, no `$<`; empty means not set), and inside the fetched source with symbolic links followed | expat (`expat`), lz4 (`build/cmake`) |
 | `aliases` | table: string values | Further target names for a project that takes the library through `FetchContent`: alias → exported target | `zlibstatic = "ZLIB::ZLIB"` |
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
@@ -133,7 +133,7 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
 | **Version** | `I`'s, when the source is `I`'s. Otherwise none |
-| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins, and an option `M` sets to `{ unset = true }` is removed; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing. Each of `I` and `M` is first taken as it is on the system `mud` runs on: its table for that system laid over its top level ("Settings by system") |
+| **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins, and an option `M` sets to `{ unset = true }` is removed; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing. Each of `I` and `M` is first taken as it is on the system `mud` runs on: its table for that system laid over its top level ("Settings by system"). Once the source is fetched, both are laid over the library's own file in the same way ("The library's own file", below) |
 
 So:
 
@@ -141,6 +141,78 @@ So:
 - `curl = { options = { CURL_ENABLE_SSL = true } }` takes the index's source and changes one option, keeping the others.
 - `zlib = { git = "https://github.com/me/zlib", branch = "fix" }` builds the user's fork with the index's settings and still answers `find_package(ZLIB)`.
 - A package that only the discovery loop reaches, and the manifest does not name, is the index's entry unchanged.
+
+## The library's own file
+
+A library's author can keep its settings in the library's own repository, so that `mud add theirlib --git <url>` works with nothing written by the user and without an index entry. The file is **`mud-package.toml`**, at the root of the library's source: the folder `subdir` names, when the index entry or the manifest entry sets one (a library in a folder of a larger repository keeps its file in that folder). For a `url` source, the root is the one an archive unpacks to ([store.md](store.md), "Sources").
+
+It is not `mud.toml`: that name means "this folder is a `mud` project" and has the manifest's format; a library's own file describes how other projects build and use it. The `mud-` prefix keeps it apart from other tools' files.
+
+```toml
+name = "theirlib"                   # optional, informative
+version = "2.1.0"                   # optional, informative
+find = ["TheirLib"]
+options = { THEIRLIB_TESTS = false }
+targets = ["TheirLib::theirlib"]
+# or a whole recipe for a library with no CMake build
+# build = "sources"
+# [sources]
+# files = ["src/*.c"]
+# include = ["include"]
+```
+
+### What it may hold
+
+The settings of an index file ("Settings", above), read by the same code with the same rules and errors, less these keys, each an error that names it:
+
+| Key | Why it cannot be set there |
+|---|---|
+| `git`, `url`, `rev`, `tag`, `sha256` | The file is part of the source it would name |
+| `repositories` | URLs are mapped to packages before any source is fetched |
+| `subdir` | The file is read from the folder `subdir` names |
+| `submodules` | Submodules are fetched with the source, before the file is read |
+
+The `[linux]`, `[macos]` and `[windows]` tables work as in an index entry ("Settings by system"): the file's settings are taken as they are on the system `mud` runs on, then combined. The keys above are refused in them too, and the rules below hold in each.
+
+The index is reviewed with `mud` and the manifest is the user's own; a library's own file is neither, so two settings are narrower there, each an error that names it:
+
+- **`find-variables`** may not change how packages are searched for or what a lookup finds: no name that starts with `CMAKE_` or `PKG_CONFIG`, or that has one of the parts `DIR`, `DIRS`, `ROOT`, `FOUND`, `LIBRARY`, `LIBRARIES`, `INCLUDE`, `EXECUTABLE`, `PATH`, `PATHS`, `PROGRAM`, `MODULE` between underscores, ignoring case (`ZLIB_ROOT`, `fmt_DIR`, `ZLIB_LIBRARY_RELEASE`, `PNG_FOUND`). A switch the library's own config file reads (`THEIRLIB_USE_INSTALLED_FMT = true`) is fine. The names `mud` reserves everywhere stay reserved.
+- **`vendor`** sources must name a host: a `<scheme>://` URL other than `file://`, or git's `user@host:path`. A local path, a `file:` URL and a `<transport>::` address are refused.
+
+The index or the user's `mud.toml` can still set either for the package.
+
+- `name` and `version` are optional. When given they must be a valid package name and version; neither is compared with anything, since the project that uses the library names the package.
+- `cpp` is not a key, as in an index file.
+- A `module-only` entry is checked against `name` when the file gives one, and always, once combined, against the name the project gives the package.
+
+### When it is read
+
+1. The package's source is pinned and fetched as without the file: with the `subdir` and `submodules` of the index entry and the manifest entry.
+2. The file is read from it. A file that does not parse or breaks a rule above is an error (exit 1: it is found by fetching) that names the package and `mud-package.toml` with its line.
+3. Its settings are the lowest layer. Lowest to highest: **the library's own file, the index entry of that name, the project's `[dependencies]` or `[dev-dependencies]` entry, or its `[overrides]` entry** (one name is never in two of the tables). Each layer is laid over the one below with the rules of "How a manifest entry and an index entry combine": tables key by key, anything else replaced when set. So when the index and the file both exist, the index wins key by key, which lets the index correct a wrong file; and a recipe (`sources`, `commands`) in a higher layer replaces the file's whole.
+4. The combined settings are checked again as a manifest entry's are (the rules of [backends.md](backends.md), `module-only`); the error names the file.
+
+Because the file cannot change what is fetched or where the file is, one fetch is enough.
+
+### Pinning and build keys
+
+The file is part of the source, which is pinned by commit or archive hash: `mud.lock` needs nothing new, and another version of the file is another pin. Its settings are part of the package's settings from step 3 on, so they are in the build key ([store.md](store.md), "Build key") exactly as if `mud.toml` had set them: the same settings give the same key wherever they were written.
+
+### What its settings reach
+
+Everything that follows the fetch: the configure options, the recipe, `vendor`, target discovery (`find`, `module-only`, `components`), the targets linked, and the names, aliases and variables the hook is given for the package once it is built, which is how the project that depends on it sees it. It does not reach the name map ("Name map", below), which is made before anything is fetched: a `find` name in the file serves the library's build and the project that uses it, while another library of the graph that looks the library up by that name finds it only through the index or a `find` in `mud.toml`.
+
+### Trust
+
+A `commands` recipe in the file runs commands on the user's machine during `mud build`. Building any library already runs that library's own build scripts, so this exposes nothing new; the rules are those of an index `commands` recipe ([backends.md](backends.md), "`commands`"): only the listed `tools` or the library's own scripts, no shell, the clean build environment. When the recipe that is built is the file's (neither the index nor `mud.toml` gives one), the status line before `Building` says so: ``Using the `commands` recipe of `<name>`'s own mud-package.toml``.
+
+The user can refuse such recipes: with `MUD_NO_PACKAGE_COMMANDS` set to anything but an empty string, a package whose `commands` recipe would come from its own file is an error before any command runs (exit 1): ``error: `<name>` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses``, whose help says to give the package a recipe in `mud.toml`, which then replaces the file's. A recipe from the index or from `mud.toml` is not affected.
+
+The file is read from the pinned source only: the source folder holds exactly the commit (or archive) that `mud.lock` pins, never a branch tip, so a branch that moves changes nothing until `mud update` pins it again.
+
+### Checking a file
+
+There is no command for it yet. An author checks the file from a scratch project: `mud add theirlib --git <the repository's URL> --branch <branch>`, then `mud build`. The errors that say how to choose targets or a recipe name the file as the place an author puts them.
 
 ## Name map
 

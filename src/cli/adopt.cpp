@@ -22,6 +22,7 @@
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud::adopt {
 namespace {
@@ -327,6 +328,12 @@ void print_rows(const std::vector<Row>& rows) {
 Result<int> status(const fs::path& project_root) {
   Manifest manifest;
   std::error_code error;
+  // Reads only, and so creates no `.mud`; one that is there must not be a link.
+  if (fs::exists(fs::symlink_status(project_root / names::project_dir, error))) {
+    if (auto prepared = prepare_project_dir(project_root); !prepared) {
+      return std::unexpected(prepared.error());
+    }
+  }
   if (fs::is_regular_file(project_root / names::manifest, error)) {
     auto package = load_package(project_root);
     if (!package) return std::unexpected(package.error());

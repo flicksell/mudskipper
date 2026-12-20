@@ -562,7 +562,9 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(printed(run, "Sys_DIR=" + (decoy / "lib" / "cmake" / "Sys").generic_string()));
   CHECK(printed(run, "CMAKE_FIND_ROOT_PATH="));
 
-  REQUIRE(run.requests.size() == 5);
+  // Omega's own Find module answers it, so Alpha is not loaded before: Omega's search reaches
+  // Alpha's prefix all the same.
+  REQUIRE(run.requests.size() == 4);
   CHECK(run.requests[0].name == "Bzz");
   CHECK(run.requests[0].answer == Answer::store_rejected);
   CHECK_FALSE(run.requests[0].found);
@@ -576,10 +578,9 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(run.requests[2].name == "Omega");
   CHECK(run.requests[2].answer == Answer::store);
   CHECK(run.requests[2].found);
-  CHECK(run.requests[3].name == "Alpha");
-  CHECK(run.requests[4].name == "Sys");
-  CHECK(run.requests[4].answer == Answer::system);
-  CHECK(run.requests[4].found);
+  CHECK(run.requests[3].name == "Sys");
+  CHECK(run.requests[3].answer == Answer::system);
+  CHECK(run.requests[3].found);
 
   // Asked again, with the rejected target still defined: refused without a search.
   fs::remove_all(run.build);
@@ -589,10 +590,10 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(required.exit_code != 0);
   CHECK(contains(required.output, "mud: the store's copy of escape does not provide Escape"));
   CHECK_FALSE(contains(required.output, "R not reached"));
-  REQUIRE(required.requests.size() == 6);
-  CHECK(required.requests[5].answer == Answer::store_rejected);
-  CHECK(required.requests[5].required);
-  CHECK(required.requests[5].reason == run.requests[1].reason);
+  REQUIRE(required.requests.size() == 5);
+  CHECK(required.requests[4].answer == Answer::store_rejected);
+  CHECK(required.requests[4].required);
+  CHECK(required.requests[4].reason == run.requests[1].reason);
 }
 
 TEST_CASE("a name that could reach a file name or a command is refused") {
@@ -785,7 +786,10 @@ TEST_CASE("a config package nested in a store entry's loading is answered from i
   }
 }
 
-TEST_CASE("the library's own Find module for an entry with dependencies gives way to its config") {
+// As SFML's FindVorbis, which defines Ogg::ogg, and FindHarfBuzz, whose HarfBuzz::HarfBuzz the
+// installed config file does not define: the library's own module answers, and the entry's
+// dependencies are not loaded before it.
+TEST_CASE("the library's own Find module answers for an entry with dependencies, loaded after") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
   const mud::KnownPackage ogg =
@@ -804,16 +808,19 @@ TEST_CASE("the library's own Find module for an entry with dependencies gives wa
   const itest::Run run = configure(temp.path, "store_own_module", state);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "Vorbis=1 module="));
+  CHECK(printed(run, "Vorbis=TRUE module=TRUE"));
   CHECK(printed(run, "Shaper=TRUE module=TRUE"));
+  CHECK(printed(run, "Ogg=1"));
   REQUIRE(run.requests.size() == 3);
   CHECK(run.requests[0].name == "Vorbis");
   CHECK(run.requests[0].answer == Answer::store);
-  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Vorbis::vorbis"});
-  CHECK(run.requests[1].name == "Ogg");
-  CHECK(run.requests[2].name == "Shaper");
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Ogg::ogg", "Vorbis::vorbis"});
+  CHECK(run.requests[1].name == "Shaper");
+  CHECK(run.requests[1].answer == Answer::store);
+  CHECK(targets(run.requests[1]) == std::vector<std::string>{"Shaper::Shaper"});
+  CHECK(run.requests[2].name == "Ogg");
   CHECK(run.requests[2].answer == Answer::store);
-  CHECK(targets(run.requests[2]) == std::vector<std::string>{"Shaper::Shaper"});
+  CHECK(run.requests[2].found);
 }
 
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
@@ -1050,8 +1057,9 @@ TEST_CASE("a library's own Find module is its tree's, and stays confined inside 
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "OwnMod_WHERE=tree"));
-  // The module path is the library's again after the lookup.
-  CHECK(printed(run, "CMAKE_MODULE_PATH=" + (decoy / "cmake").generic_string() + ";" +
+  // The module path is the library's again after the lookup, behind the hook's own folder.
+  CHECK(printed(run, "CMAKE_MODULE_PATH=" + (temp.path / "hook" / "modules").generic_string() +
+                         ";" + (decoy / "cmake").generic_string() + ";" +
                          (itest::case_dir("library_module_confined") / "cmake").generic_string()));
   CHECK(printed(run, "LibOnly_FOUND=FALSE"));
   CHECK(printed(run, "LibOnly_INCLUDE_DIR=LibOnly_INCLUDE_DIR-NOTFOUND"));
@@ -1350,4 +1358,213 @@ TEST_CASE("every variable listed leaves out FindPkgConfig's and CMake's own") {
   REQUIRE(recorded.size() == 2);
   CHECK(recorded[0].first == "LISTED_INCLUDE_DIR");
   CHECK(recorded[1].first == "OTHER_INCLUDE_DIR");
+}
+
+namespace {
+
+// The "-- R " lines of a configure's output, in order.
+std::vector<std::string> result_lines(const std::string& output) {
+  std::vector<std::string> lines;
+  std::size_t start = 0;
+  while (start < output.size()) {
+    std::size_t end = output.find('\n', start);
+    if (end == std::string::npos) {
+      end = output.size();
+    }
+    const std::string line = output.substr(start, end - start);
+    if (line.starts_with("-- R ")) {
+      lines.push_back(line);
+    }
+    start = end + 1;
+  }
+  return lines;
+}
+
+} // namespace
+
+// The provider is a function, so arguments reach it as written; a macro's would be read again,
+// and C:\Users would hold the escape \U. What the lookup sets reaches the caller as it would
+// without the hook, which the same project configured without it shows.
+TEST_CASE("arguments pass through the hook as written, and results reach the caller") {
+  test::TempDir temp;
+  const itest::Run run = configure(temp.path, "arguments", mud::HookState{});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "components=<C:\\Users\\nobody\\sdk><a><b><><x\"y><$<CONFIG:Debug>>"
+                     "<${NOT_EXPANDED}><]=];[[><%5C%25><trailing\\>"));
+  CHECK(printed(run, "OwnArgs_PATH=C:\\Users\\nobody\\sdk"));
+  CHECK(printed(run, "OwnArgs_LIST=x;y\\;z (2)"));
+  CHECK(printed(run, "OwnArgs_EMPTY is defined"));
+  CHECK(printed(run, "OwnArgs_CHANGED=after"));
+  CHECK(printed(run, "OwnArgs_GONE is unset"));
+  CHECK(printed(run, "OwnArgs_CACHED after FORCE=forced"));
+  CHECK(printed(run, "hello from the module"));
+  CHECK(printed(run, "OwnConfig_VALUE=D:\\sdk\\$<CONFIG>"));
+  CHECK(printed(run, "in a function: look_up ARGC=2 ARGV0=given ARGN=extra first=given"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::library);
+  // Logged as written, one item per argument.
+  CHECK(run.requests[0].components ==
+        std::vector<std::string>{"C:\\Users\\nobody\\sdk", "a;b", "", "x\"y", "$<CONFIG:Debug>",
+                                 "${NOT_EXPANDED}", "]=]", "[[", "%5C%25", "trailing\\"});
+  CHECK(run.requests[1].answer == Answer::library);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[2].components == std::vector<std::string>{"D:\\x"});
+
+  mud::Command plain;
+  plain.program = MUD_TEST_CMAKE;
+  plain.args = {"-S", itest::case_dir("arguments").string(), "-B", (temp.path / "plain").string(),
+                "-G", "Ninja", std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA};
+  const auto without = mud::capture(plain);
+  REQUIRE(without.has_value());
+  REQUIRE(without->exit_code == 0);
+  CHECK(result_lines(run.output) == result_lines(without->out + without->err));
+}
+
+TEST_CASE("arguments with backslashes reach store, refused and FetchContent requests") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "alpha";
+  mud::HookState state;
+  state.known.push_back(known(
+      "alpha", prefix, "Alpha",
+      config_package(prefix, "Alpha", "1.2.0",
+                     "foreach(c IN LISTS ${CMAKE_FIND_PACKAGE_NAME}_FIND_COMPONENTS)\n"
+                     "  message(STATUS \"R component <${c}>\")\n"
+                     "endforeach()\n" +
+                         defines("Alpha::alpha"))));
+
+  const itest::Run run = configure(temp.path, "arguments_store", state);
+  INFO(run.output);
+  CHECK(run.exit_code != 0);
+  CHECK(printed(run, "component <C:\\Program Files\\x>"));
+  CHECK(printed(run, "component <$<CONFIG:Debug>>"));
+  CHECK(printed(run, "alpha_FOUND=1"));
+  CHECK(printed(run, "Nothing_FOUND=0"));
+  CHECK_FALSE(contains(run.output, "R not reached"));
+  CHECK_FALSE(contains(run.output, "Invalid character escape"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[0].version == "1.0");
+  CHECK(run.requests[0].components ==
+        std::vector<std::string>{"C:\\Program Files\\x", "$<CONFIG:Debug>"});
+  CHECK(run.requests[1].answer == Answer::not_found);
+  CHECK(run.requests[2].kind == Kind::fetch_content);
+  CHECK(run.requests[2].url == "C:\\Users\\nobody\\gamma.zip");
+  CHECK(run.requests[2].answer == Answer::not_found);
+}
+
+// With platform roots the hook replaces find_library, find_path and find_file. Their arguments
+// reach CMake's own commands as written and are never read as code, as the same project
+// configured without the hook shows.
+TEST_CASE("arguments of the replaced find commands are passed on, never run") {
+  test::TempDir temp;
+  const fs::path usr = temp.path / "usr";
+  test::put(usr / "include" / "found.h", "/* */");
+  test::put(usr / "lib" / "keep", "");
+  mud::HookState state;
+  state.platform_roots = {usr};
+  state.platform_headers = {"found.h"};
+  const std::string root = "-DROOT=" + usr.generic_string();
+
+  const itest::Run run = configure(temp.path, "platform_arguments", state, {root});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK_FALSE(contains(run.output, "INJECTED"));
+  CHECK(printed(run, "FOUND_H=found"));
+  CHECK(printed(run, "FOUND_DIR=found"));
+  CHECK(printed(run, "NOSUCH_LIB=not found"));
+  CHECK_FALSE(printed(run, "FOUND_DIR is cached"));
+  CHECK(printed(run, "doc=doc ]==] ${NOT_EXPANDED} $<CONFIG> \"q\" C:\\U ;"));
+
+  mud::Command plain;
+  plain.program = MUD_TEST_CMAKE;
+  plain.args = {"-S", itest::case_dir("platform_arguments").string(),
+                "-B", (temp.path / "plain").string(),
+                "-G", "Ninja",
+                std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
+                root};
+  const auto without = mud::capture(plain);
+  REQUIRE(without.has_value());
+  REQUIRE(without->exit_code == 0);
+  CHECK(result_lines(run.output) == result_lines(without->out + without->err));
+}
+
+namespace {
+
+// A stand-in FreeType under `prefix`, as CMake's FindFreetype looks for it.
+void freetype_files(const fs::path& prefix, const std::string& minor) {
+  test::put(prefix / "include" / "freetype2" / "ft2build.h", "");
+  test::put(prefix / "include" / "freetype2" / "freetype" / "config" / "ftheader.h", "");
+  test::put(prefix / "include" / "freetype2" / "freetype" / "freetype.h",
+            "#define FREETYPE_MAJOR 2\n#define FREETYPE_MINOR " + minor +
+                "\n#define FREETYPE_PATCH 0\n");
+  test::put(prefix / "lib" / "libfreetype.a", "");
+  test::put(prefix / "lib" / "freetype.lib", "");
+}
+
+} // namespace
+
+// include(FindFreetype) bypasses the provider. The hook's folder, first on CMAKE_MODULE_PATH,
+// answers it as find_package(Freetype) would be answered.
+TEST_CASE("a Find module included by name is answered as find_package would be") {
+  test::TempDir temp;
+  freetype_files(temp.path / "decoy", "1");
+  mud::HookState state;
+  state.tool_allowlist = {"PkgConfig"};
+  state.system_allowlist = {"Pike"};
+  const fs::path cases = itest::case_dir("include_find") / "CMakeLists.txt";
+
+  SUBCASE("a package of this build, from the store") {
+    const fs::path prefix = temp.path / "store" / "freetype";
+    freetype_files(prefix, "13");
+    state.known.push_back(known("freetype", prefix, "Freetype"));
+
+    const itest::Run run = configure(temp.path, "include_find", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "FREETYPE_FOUND=TRUE"));
+    CHECK(contains(run.output, "R FREETYPE_INCLUDE_DIRS=" +
+                                   (prefix / "include" / "freetype2").generic_string()));
+#ifdef _WIN32
+    const char* const library = "freetype.lib";
+#else
+    const char* const library = "libfreetype.a";
+#endif
+    CHECK(printed(run, "FREETYPE_LIBRARIES=" + (prefix / "lib" / library).generic_string()));
+    CHECK(printed(run, "target=yes"));
+    CHECK(printed(run, "helper=yes"));
+    CHECK(printed(run, "pkg-config module=yes"));
+    CHECK(printed(run, "PIKE_FOUND="));
+    CHECK(printed(run, "PIKE_FOUND after include="));
+    REQUIRE(run.requests.size() == 4);
+    for (std::size_t i : {2, 3}) {
+      CHECK(run.requests[i].name == "Pike");
+      CHECK(run.requests[i].answer == Answer::system);
+      CHECK_FALSE(run.requests[i].found);
+    }
+    CHECK(run.requests[0].name == "Freetype");
+    CHECK(run.requests[0].answer == Answer::store);
+    CHECK(run.requests[0].found);
+    CHECK_FALSE(run.requests[0].required);
+    CHECK(run.requests[0].from == cases.generic_string());
+    CHECK(targets(run.requests[0]) == std::vector<std::string>{"Freetype::Freetype"});
+    CHECK(run.requests[1].name == "PkgConfig");
+    CHECK(run.requests[1].answer == Answer::tool);
+  }
+
+  SUBCASE("a name that means nothing in this build is refused, and logged for mud") {
+    const itest::Run run = configure(temp.path, "include_find", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "FREETYPE_FOUND="));
+    CHECK_FALSE(contains(run.output, "decoy"));
+    CHECK(printed(run, "helper=yes"));
+    CHECK(printed(run, "pkg-config module=yes"));
+    REQUIRE(run.requests.size() == 4);
+    CHECK(run.requests[0].name == "Freetype");
+    CHECK(run.requests[0].answer == Answer::not_found);
+    CHECK_FALSE(run.requests[0].required);
+    CHECK(run.requests[0].from == cases.generic_string());
+  }
 }

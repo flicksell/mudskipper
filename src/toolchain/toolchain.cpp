@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -52,6 +53,21 @@ std::optional<std::string> default_macos_deployment_target() {
 std::vector<std::string> sorted(std::vector<std::string> values) {
   std::sort(values.begin(), values.end());
   return values;
+}
+
+// One compiler's identity in the profile: what it is, and what tells it apart from another
+// compiler that says the same (toolchain.md, "Build profile").
+nlohmann::json compiler_json(const std::string& id, const std::string& version,
+                             const std::string& frontend, const std::string& macros,
+                             const std::string& file_hash) {
+  nlohmann::json json = {{"id", id}, {"version", version}, {"frontend", frontend}};
+  if (!macros.empty()) {
+    json["macros"] = macros;
+  }
+  if (!file_hash.empty()) {
+    json["file"] = file_hash;
+  }
+  return json;
 }
 
 // `text` as a CMake quoted argument.
@@ -205,14 +221,12 @@ std::string profile_json(const Profile& profile) {
   nlohmann::json json = {
       {"os", to_string(profile.os)},
       {"arch", to_string(profile.arch)},
-      {"compiler",
-       {{"id", profile.compiler.id},
-        {"version", profile.compiler.version},
-        {"frontend", profile.compiler.frontend}}},
-      {"c_compiler",
-       {{"id", profile.compiler.c_id},
-        {"version", profile.compiler.c_version},
-        {"frontend", profile.compiler.c_frontend}}},
+      {"compiler", compiler_json(profile.compiler.id, profile.compiler.version,
+                                 profile.compiler.frontend, profile.compiler.macros,
+                                 profile.compiler.file_hash)},
+      {"c_compiler", compiler_json(profile.compiler.c_id, profile.compiler.c_version,
+                                   profile.compiler.c_frontend, profile.compiler.c_macros,
+                                   profile.compiler.c_file_hash)},
       {"stdlib", profile.compiler.stdlib},
       {"cpp", profile.cpp},
       {"build_type", profile.build_type},
@@ -238,6 +252,71 @@ std::string profile_json(const Profile& profile) {
 }
 
 std::string profile_key(const Profile& profile) { return sha256_hex(profile_json(profile)); }
+
+std::optional<std::string> internal::deployment_target() {
+  return default_macos_deployment_target();
+}
+
+std::string internal::macros_hash(std::string_view printed) {
+  std::vector<std::string> lines;
+  std::size_t begin = 0;
+  while (begin < printed.size()) {
+    std::size_t end = printed.find('\n', begin);
+    if (end == std::string_view::npos) {
+      end = printed.size();
+    }
+    std::string_view line = printed.substr(begin, end - begin);
+    if (line.ends_with('\r')) {
+      line.remove_suffix(1);
+    }
+    if (!line.empty()) {
+      lines.emplace_back(line);
+    }
+    begin = end + 1;
+  }
+  std::sort(lines.begin(), lines.end());
+  std::string joined;
+  for (const std::string& line : lines) {
+    joined += line;
+    joined += '\n';
+  }
+  return sha256_hex(joined);
+}
+
+std::string internal::compiler_file_hash(const fs::path& path, const fs::path& cache_file) {
+  std::error_code error;
+  const fs::path file = fs::canonical(path, error);
+  if (error) {
+    return {};
+  }
+  const auto size = fs::file_size(file, error);
+  const auto time = fs::last_write_time(file, error);
+  if (error) {
+    return {};
+  }
+  const std::string key = file.generic_string();
+  const auto stamp = static_cast<long long>(time.time_since_epoch().count());
+  // Hashing a compiler takes as long as reading it (Apple's clang is 120 MB), so it is done
+  // once per file, size and time.
+  nlohmann::json cache = nlohmann::json::parse(read_file(cache_file).value_or(""), nullptr, false);
+  if (!cache.is_object()) {
+    cache = nlohmann::json::object();
+  }
+  if (const auto it = cache.find(key); it != cache.end() && it->is_object() &&
+                                       it->value("size", std::uintmax_t{0}) == size &&
+                                       it->value("time", 0LL) == stamp &&
+                                       it->value("sha256", std::string()).size() == 64) {
+    return it->value("sha256", std::string());
+  }
+  auto hash = sha256_file(file);
+  if (!hash) {
+    return {};
+  }
+  cache[key] = {{"size", size}, {"time", stamp}, {"sha256", *hash}};
+  (void)write_file(cache_file, cache.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) +
+                                   "\n");
+  return *hash;
+}
 
 std::string toolchain_file(const Profile& profile, bool cxx_standard,
                            const std::filesystem::path& chained, std::string_view error_file) {

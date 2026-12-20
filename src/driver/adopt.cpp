@@ -24,6 +24,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -205,18 +206,25 @@ Result<Observation> observe(const fs::path& project_root,
   const bool had_dir = fs::exists(dir, error);
   const fs::path build_dir = dir / "observe";
   const fs::path plain_dir = dir / "observe-plain";
-  remove_quietly(build_dir);
-  remove_quietly(plain_dir);
-  // Whatever happens, nothing of the observation stays.
+  // Whatever happens, nothing of the observation stays. Declared before the project lock, so that
+  // the lock is let go of first and `.mud` can go too.
   struct Cleanup {
     fs::path dir, build_dir, plain_dir;
     bool had_dir;
+    bool armed = false; // only once `.mud` is known not to be a link
     ~Cleanup() {
+      if (!armed) return;
       remove_quietly(build_dir);
       remove_quietly(plain_dir);
       if (!had_dir) remove_quietly(dir);
     }
   } cleanup{dir, build_dir, plain_dir, had_dir};
+  // `.mud` as every command takes it: refused when it is a link (generated-cmake.md).
+  auto lock = lock_project(project_root);
+  if (!lock) return std::unexpected(lock.error());
+  cleanup.armed = true;
+  remove_quietly(build_dir);
+  remove_quietly(plain_dir);
 
   // Every lookup goes to the machine: what is found there is what the project uses today.
   const std::map<std::string, std::string> user = inherited_environment();

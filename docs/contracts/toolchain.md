@@ -10,7 +10,7 @@ Milestone 1 added: the SDK root, the search restrictions, the build environment,
 
 - Pinned versions and the SHA-256 of each platform's archive are compiled into `mud`.
 - On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error.
-- Downloads use `curl`. `.tar.*` archives are unpacked with the system `tar`; `.zip` archives are unpacked in-process, because GNU `tar` on Linux cannot read them.
+- Downloads use `curl`. `.tar.*` archives are unpacked with the system `tar`, on Windows, once CMake is there, with `cmake -E tar` (Windows' own `tar.exe` reads entry names in the system's code page, not as UTF-8); `.zip` archives are unpacked in-process, because GNU `tar` on Linux cannot read them.
 - Platforms: macOS (universal), Linux x86-64, Linux arm64, Windows x86-64, Windows arm64.
 
 Overrides, for tests, offline use and unusual machines:
@@ -52,8 +52,8 @@ The profile is the set of facts that decide whether two compiled libraries can b
 {
   "os": "macos | linux | windows",
   "arch": "arm64 | x86_64",
-  "compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
-  "c_compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc" },
+  "compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc", "macros": "<sha256>", "file": "<sha256>" },
+  "c_compiler": { "id": "AppleClang | Clang | GNU | MSVC", "version": "21.0.0", "frontend": "gnu | msvc", "macros": "<sha256>", "file": "<sha256>" },
   "stdlib": "libc++ | libstdc++ | msvc",
   "cpp": 23,
   "build_type": "Debug | Release | RelWithDebInfo",
@@ -71,9 +71,28 @@ The profile is the set of facts that decide whether two compiled libraries can b
 - Fields that do not apply to the platform are omitted.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
+- `macros` and `file` tell apart two compilers that report the same id and version; see "What identifies a compiler" below.
 - `macos_sdk` is the SDK's version, not its path: the SDK ships zlib, curl, sqlite and more, and a library may pick those up ([interception.md](interception.md), "Leak checks"), so two SDK versions are two profiles.
 - **A dependency's profile** is this object with the build type from the dependency column below and with that dependency's `cpp`. Its key is the `profile` of the build key ([store.md](store.md)).
-- **Known gap on Linux:** the profile does not record the C library or the distribution. A store entry is therefore trusted only on the machine that built it.
+- **Known gap on Linux:** the profile does not record the C library or the distribution. A store entry is therefore trusted only on the machine that built it. The compiler's macros record the glibc version (`__GLIBC__`, `__GLIBC_MINOR__`), but not which musl.
+
+### What identifies a compiler
+
+The key holds what changes the binaries a compiler makes, and nothing that only says where the compiler is, so that the same compiler installed at another path, or on another machine, gives the same key.
+
+| Fact | In the key as | Why |
+|---|---|---|
+| Id, version, frontend | `id`, `version`, `frontend` | As before. |
+| Target, defaults, flags a wrapper adds | `macros`: the SHA-256 of the macros the compiler predefines (`-dM -E`, with `<cstddef>` included for C++ so the standard library's own macros count; MSVC: the probe file's), one per line, sorted | A wrapper that adds `-march=native`, `-fsanitize=address`, `-O2`, `-fno-exceptions` or a `-D` changes them, and so does another target. The target triple is not added on its own: the macros already name the architecture, the OS and the C library, and Apple's `darwin` triple carries the version of the machine's OS, which would split the key between machines that build the same binaries. |
+| The executable itself | `file`: the SHA-256 of the compiler file, after symbolic links are resolved | A wrapper that adds `-fsanitize=undefined`, `-fsanitize=thread`, `-g` or `-stdlib=` leaves the macros unchanged. The same compiler at another path has the same bytes. |
+| The SDK | `macos_sdk`, its version | The path of the SDK only locates it. |
+| The compiler's path, the SDK's path | not in the key | They locate; the toolchain file, named by its text, records them. |
+
+- The macros are read when the compiler is identified, which already runs it, so they cost no extra process. On macOS the compiler is run with `MACOSX_DEPLOYMENT_TARGET` set to the profile's deployment target, because libc++ and clang predefine macros that follow it, and the same compiler must give the same macros whatever the shell has set.
+- Hashing the compiler file reads it (Apple's clang is over 100 MB). The hash is cached in `<home>/toolchain/compilers.json` by the file's resolved path, size and modification time, and read again only when one of them changes.
+- Neither runs on a build whose inputs have not changed: that build does not detect the compiler ([generated-cmake.md](generated-cmake.md), "Regeneration"). A no-op `mud build` therefore costs what it did. An updated compiler at the same path is noticed at the next build that detects the compiler.
+- **Cost of the change:** entries built before the key held `macros` and `file` are not found under the new key, so each dependency is built once more, at the next `mud build` of each project that detects the compiler. The old entries stay in `<home>/store` until the user deletes them.
+- **Known gap:** a wrapper that reads an environment variable at each run (for example `ccache` with `CCACHE_*` settings) is identified by its file and macros at detection, not by that variable.
 
 ### User-facing profiles
 
@@ -91,7 +110,9 @@ The project and every dependency are configured with a toolchain file generated 
 | For | Written to |
 |---|---|
 | The project | `.mud/toolchain/<profile>.cmake` |
-| Dependencies built with one dependency profile | `<home>/toolchain/<first 16 characters of that profile's key>.cmake` |
+| Dependencies built with one dependency profile | `<home>/toolchain/<first 16 characters of the SHA-256 of its text>.cmake` |
+
+A dependency's toolchain file is named by its own text, so two compilers that share a profile key (the same compiler at two paths) never rewrite each other's file, and a file is never changed once written. It is written to a temporary file and renamed into place, only when it is absent.
 
 It sets only:
 

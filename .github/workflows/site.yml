@@ -1,8 +1,12 @@
 name: Documentation site
 
+# Only where the site can change: GitHub runs a limited number of jobs at once, and every branch
+# push would otherwise take one.
 on:
   push:
+    branches: [main]
   pull_request:
+    paths: ["docs/**", "site/**", "registry/**", "README.md", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 concurrency:

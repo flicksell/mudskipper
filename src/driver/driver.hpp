@@ -92,4 +92,9 @@ Result<Observation> observe(const std::filesystem::path& project_root,
 // reports it; nothing when neither was configured.
 std::optional<Lookups> last_configure(const std::filesystem::path& project_root);
 
+// The store entries (install prefixes) the last build of `profile` used, as `.mud/state.json`
+// records them; nullopt when no build of that profile has recorded any. Reads only.
+std::optional<std::vector<std::filesystem::path>>
+recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile);
+
 } // namespace mud

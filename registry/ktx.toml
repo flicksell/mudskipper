@@ -1,0 +1,15 @@
+name = "ktx"
+version = "4.4.2"
+
+git = "https://github.com/KhronosGroup/KTX-Software"
+tag = "v4.4.2"
+rev = "4d6fc70eaf62ad0558e63e8d97eb9766118327a6"
+
+find = ["Ktx"]
+targets = ["KTX::ktx"]
+
+[options]
+BASISU_SUPPORT_OPENCL = false
+KTX_FEATURE_DOC = false
+KTX_FEATURE_TESTS = false
+KTX_FEATURE_TOOLS = false

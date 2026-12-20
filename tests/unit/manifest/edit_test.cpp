@@ -106,6 +106,12 @@ TEST_CASE("manifest edit: with_dependency formats index, git, url and quoted nam
         base + "arch = { url = \"https://example.com/a.tar.gz\", sha256 = \"" + valid_sha +
             "\" }\n");
 
+  mud::Dependency local;
+  local.name = "local";
+  local.source = mud::PathSource{"../local lib"};
+  CHECK(edit_ok(mud::with_dependency(base, false, local)) ==
+        base + "local = { path = \"../local lib\" }\n");
+
   // Names with '+' or '.' must be quoted to stay valid TOML keys.
   const std::string quoted = edit_ok(mud::with_dependency(base, false, index_dep("lib++", "1.0")));
   CHECK(quoted == base + "\"lib++\" = \"1.0\"\n");

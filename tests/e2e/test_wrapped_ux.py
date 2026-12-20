@@ -39,8 +39,11 @@ class WrappedUxTest(MudTestCase):
         self.assertStatusLine(res, "Creating")
         self.assertIn("mud.toml", res.err, msg=repr(res))
 
-        # Only mud.toml and .gitignore are added; no starter source files.
-        self.assertEqual(self.project_entries(proj) - before, {"mud.toml", ".gitignore"})
+        # Only mud.toml, .gitignore and AGENTS.md are added; no starter source files.
+        self.assertEqual(
+            self.project_entries(proj) - before, {"mud.toml", ".gitignore", "AGENTS.md"}
+        )
+        self.assertIn("mud help existing-cmake", (proj / "AGENTS.md").read_text(encoding="utf-8"))
         manifest = (proj / "mud.toml").read_text(encoding="utf-8")
         # Name comes from project(plain LANGUAGES CXX) in CMakeLists.txt, not the folder plain-exe.
         self.assertIn('name = "plain"', manifest)

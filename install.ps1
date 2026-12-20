@@ -1,0 +1,59 @@
+# Installs mud on Windows (x86-64) from a GitHub release. Never needs an administrator.
+#
+#   irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+#
+# MUD_INSTALL_DIR   the folder to install into (default: ~\.local\bin)
+# MUD_DOWNLOAD_URL  the folder that holds the archives (default: the latest release); for one
+#                   release: https://github.com/flicksell/mudskipper/releases/download/<tag>
+#
+# Everything happens in Install-Mud, called on the last line: a download cut short runs nothing.
+
+function Install-Mud {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $base = $env:MUD_DOWNLOAD_URL
+  if (-not $base) { $base = 'https://github.com/flicksell/mudskipper/releases/latest/download' }
+  $dir = $env:MUD_INSTALL_DIR
+  if (-not $dir) { $dir = Join-Path $env:USERPROFILE '.local\bin' }
+
+  if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    throw "mud-install: there is no mud build for $env:PROCESSOR_ARCHITECTURE Windows, only for x86-64"
+  }
+  $archive = 'mud-x86_64-pc-windows-msvc.zip'
+
+  # Windows PowerShell 5.1 does not offer TLS 1.2, which GitHub requires, unless asked.
+  [Net.ServicePointManager]::SecurityProtocol =
+    [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mud-install-' + [guid]::NewGuid())
+  New-Item -ItemType Directory -Path $tmp | Out-Null
+  try {
+    Write-Host "mud-install: downloading $base/$archive"
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile "$tmp\$archive"
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive.sha256" -OutFile "$tmp\$archive.sha256"
+    $expected = ((Get-Content -Raw "$tmp\$archive.sha256").Trim() -split '\s+')[0].ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA256 "$tmp\$archive").Hash.ToLowerInvariant()
+    if ($expected -ne $actual) {
+      throw "mud-install: the checksum of $archive does not match (expected $expected, got $actual)"
+    }
+
+    Expand-Archive -Path "$tmp\$archive" -DestinationPath "$tmp\unpacked"
+    if (-not (Test-Path "$tmp\unpacked\mud.exe")) { throw "mud-install: $archive holds no mud.exe" }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Move-Item -Force "$tmp\unpacked\mud.exe" (Join-Path $dir 'mud.exe')
+    $version = & (Join-Path $dir 'mud.exe') --version
+    Write-Host "mud-install: installed $version to $(Join-Path $dir 'mud.exe')"
+  } finally {
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  }
+
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if (-not (($userPath -split ';') -contains $dir)) {
+    Write-Host "mud-install: $dir is not on your PATH. To add it, run this, then open a new terminal:"
+    Write-Host ""
+    Write-Host "    [Environment]::SetEnvironmentVariable('Path', `"$dir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+    Write-Host ""
+  }
+}
+
+Install-Mud

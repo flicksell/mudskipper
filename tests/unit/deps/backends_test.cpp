@@ -220,6 +220,26 @@ TEST_CASE("backends: the rules of the build setting") {
   script.configure = {{"{source}/configure", "--prefix={prefix}"}};
   CHECK(mud::check_build_settings(with_commands(script)).empty());
 
+  // The library's own script stays in its folder: `{source}/..` would reach any program.
+  for (const char* program : {"{source}/../../../../bin/sh", "{build}/x/../../y", "{source}/",
+                              "{source}//bin/sh", "{source}/{prefix}/x", "{build}/a\\b"}) {
+    CAPTURE(program);
+    CommandsRecipe outside = commands();
+    outside.build = {{program, "-c", "true"}};
+    CHECK(mud::check_build_settings(with_commands(outside))
+              .starts_with("`commands.build`: the program `" + std::string(program) + "` "));
+  }
+  CommandsRecipe nested = commands();
+  nested.build = {{"{build}/tools/./gen.sh"}};
+  CHECK(mud::check_build_settings(with_commands(nested)).empty());
+
+  // `subdir` is checked here too, for any source of settings.
+  Settings subdir;
+  subdir.subdir = "build/../..";
+  CHECK(mud::check_build_settings(subdir) == "`subdir` must not contain `..`: `build/../..`");
+  subdir.subdir = "build/cmake";
+  CHECK(mud::check_build_settings(subdir).empty());
+
   CommandsRecipe no_install = commands();
   no_install.install.clear();
   CHECK_FALSE(mud::check_build_settings(with_commands(no_install)).empty());

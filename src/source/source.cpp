@@ -71,6 +71,8 @@ std::string_view trim_line(std::string_view text) {
   return text;
 }
 
+} // namespace
+
 std::string git_install_help() {
 #if defined(__APPLE__)
   return "xcode-select --install";
@@ -108,6 +110,8 @@ std::string git_install_help() {
   return "install git with your distribution's package manager";
 #endif
 }
+
+namespace {
 
 std::string clean_stderr_line(std::string_view line) {
   // Progress lines use carriage returns to overwrite themselves; keep only the final segment.
@@ -195,6 +199,10 @@ std::error_code remove_tree(const fs::path& path) {
     if (!stat_err && st.type() == fs::file_type::directory) {
       std::error_code perm_err;
       fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_err);
+    } else if (!stat_err && st.type() != fs::file_type::symlink) {
+      // A read-only file of a source (Windows does not delete one).
+      std::error_code perm_err;
+      fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, perm_err);
     }
   }
   error.clear();
@@ -602,6 +610,11 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
                   ": refusing its URL " + *sub_url);
     }
     const fs::path sub_dir = dir / fs::path(path);
+    // A folder of the parent on the way that is a link would take the checkout outside it.
+    if (auto checked = check_no_links(dir, fs::path(path), PathKind::folder); !checked) {
+      return fail("cannot fetch submodule `" + path + "` of " + std::string(url) + ": " +
+                  checked.error().message);
+    }
     const auto about_submodule = [&](const Error& error) {
       return Error{error.message + " (submodule `" + path + "` of " + std::string(url) + ")",
                    error.help, error.exit_code};
@@ -666,7 +679,7 @@ std::string strip_unpack_prefix(std::string_view message, const fs::path& archiv
 }
 
 Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
-                                  std::string_view expected_sha) {
+                                  std::string_view expected_sha, const fs::path& cmake) {
   const fs::path archive_path = staging / archive_filename(pin.url);
   if (auto downloaded = download(pin.url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
@@ -686,7 +699,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   }
 
   const fs::path unpacked = staging / "unpacked";
-  auto extracted = extract(archive_path, unpacked);
+  auto extracted = extract(archive_path, unpacked, cmake);
   std::error_code ignored;
   fs::remove(archive_path, ignored);
   if (!extracted) {
@@ -717,7 +730,16 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   if (iter_err) {
     return fail("cannot inspect unpacked " + pin.url + ": " + os_message(iter_err));
   }
-  return single_dir.empty() ? unpacked : single_dir;
+  if (single_dir.empty()) {
+    return unpacked;
+  }
+  // extract() judged the links against the folder it unpacked into: one in the top folder that
+  // leads to that folder (`up -> ..`) would lead outside the source once the top folder is it.
+  if (auto checked = check_links(archive_path, single_dir); !checked) {
+    return fail("cannot unpack " + pin.url + ": " +
+                strip_unpack_prefix(checked.error().message, archive_path));
+  }
+  return single_dir;
 }
 
 Result<fs::path> make_temp_dir(std::string_view url) {
@@ -968,7 +990,8 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
-Result<Pin> pin_archive(const std::string& url) {
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check) {
   if (url.empty()) {
     return fail("cannot download archive: URL is empty");
   }
@@ -982,6 +1005,11 @@ Result<Pin> pin_archive(const std::string& url) {
   if (auto downloaded = download(url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
   }
+  if (check) {
+    if (auto checked = check(archive_path); !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
   auto hash = sha256_file(archive_path);
   if (!hash) {
     return fail("cannot hash " + url + ": " + hash.error().message);
@@ -993,8 +1021,74 @@ Result<Pin> pin_archive(const std::string& url) {
   return pin;
 }
 
+Result<std::string> path_fingerprint(const fs::path& dir) {
+  std::error_code error;
+  if (!fs::is_directory(dir, error)) {
+    return fail(dir.string() + " is not a folder");
+  }
+  // One line per entry: "<relative path>\t<f|l>\t<size or link target>\t<time>".
+  std::vector<std::string> lines;
+  std::vector<fs::path> pending = {fs::path()};
+  while (!pending.empty()) {
+    const fs::path relative = std::move(pending.back());
+    pending.pop_back();
+    const fs::path folder = dir / relative;
+    if (!relative.empty() && fs::is_regular_file(folder / "CMakeCache.txt", error)) {
+      continue; // a CMake build folder
+    }
+    for (fs::directory_iterator it(folder, error), end; it != end; it.increment(error)) {
+      if (error) {
+        break;
+      }
+      const std::string name = it->path().filename().string();
+      if (name.starts_with(".")) {
+        continue;
+      }
+      const fs::path child = relative / it->path().filename();
+      const fs::file_status status = it->symlink_status(error);
+      if (error) {
+        break;
+      }
+      if (fs::is_directory(status)) {
+        pending.push_back(child);
+        continue;
+      }
+      std::string line = child.generic_string() + '\t';
+      if (fs::is_symlink(status)) {
+        line += "l\t" + fs::read_symlink(it->path(), error).generic_string();
+      } else {
+        line += "f\t" + std::to_string(it->file_size(error)) + '\t' +
+                std::to_string(static_cast<long long>(
+                    it->last_write_time(error).time_since_epoch().count()));
+      }
+      if (error) {
+        break;
+      }
+      lines.push_back(std::move(line));
+    }
+    if (error) {
+      return fail("cannot read " + folder.string() + ": " + os_message(error));
+    }
+  }
+  std::sort(lines.begin(), lines.end());
+  std::string all;
+  for (const std::string& line : lines) {
+    all += line;
+    all += '\n';
+  }
+  return sha256_hex(all);
+}
+
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait) {
+                             const std::function<void()>& on_wait, const fs::path& cmake) {
+  if (pin.kind == Pin::Kind::path) {
+    std::error_code error;
+    if (!fs::is_directory(pin.dir, error)) {
+      return fail("the folder " + pin.url + " (" + pin.dir + ") does not exist",
+                  "a `path` is relative to the folder of the mud.toml that names it");
+    }
+    return Source{fs::path(pin.dir), false};
+  }
   if (pin.url.empty()) {
     return fail("cannot fetch source: URL is empty");
   }
@@ -1015,9 +1109,12 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     expected_id_hex = ascii_lower(pin.sha256);
   }
 
+  // A source folder is read-only from the moment it is complete (store.md, "Sources"). One that
+  // is not was unpacked by an older mud, or changed since: it is fetched again.
   const fs::path dest = layout.source_dir(name, pin);
   std::error_code stat_err;
-  if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err) {
+  if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err &&
+      is_read_only(dest)) {
     return Source{dest, false};
   }
 
@@ -1032,9 +1129,14 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   stat_err.clear();
   const fs::file_status dest_status = fs::symlink_status(dest, stat_err);
   if (!stat_err && dest_status.type() == fs::file_type::directory) {
-    return Source{dest, false};
-  }
-  if (!stat_err && fs::exists(dest_status)) {
+    if (is_read_only(dest)) {
+      return Source{dest, false};
+    }
+    if (const std::error_code rm_err = remove_tree(dest); rm_err) {
+      return fail("cannot fetch " + pin.url + ": cannot remove " + dest.string() +
+                  ", which is not read-only: " + os_message(rm_err));
+    }
+  } else if (!stat_err && fs::exists(dest_status)) {
     return fail("cannot fetch " + pin.url + ": " + dest.string() + " exists and is not a folder");
   }
 
@@ -1065,7 +1167,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     }
     ready_root = staging;
   } else {
-    auto fetched = fetch_url_source(staging, pin, expected_id_hex);
+    auto fetched = fetch_url_source(staging, pin, expected_id_hex, cmake);
     if (!fetched) {
       return std::unexpected(fetched.error());
     }
@@ -1079,6 +1181,10 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   }
   if (ready_root == staging) {
     cleanup.dismiss();
+  }
+  // Shared by every build of this source, so no build may change it.
+  if (auto locked = make_read_only(dest); !locked) {
+    return fail("cannot fetch " + pin.url + ": " + locked.error().message);
   }
   return Source{dest, true};
 }

@@ -27,11 +27,15 @@ struct UrlSource {
   std::string url;
   std::string sha256;
 };
+// A folder on disk: relative to the manifest's folder, or absolute; `/` separators.
+struct PathSource {
+  std::string path;
+};
 
 struct Dependency {
   std::string name;
   // Unset: the package comes from the index.
-  std::optional<std::variant<GitSource, UrlSource>> source;
+  std::optional<std::variant<GitSource, UrlSource, PathSource>> source;
   // Index dependencies only: the lowest version accepted. Empty = any ("*").
   std::string version;
   Settings settings; // those that apply on one system: its `[<system>]` table laid over the rest

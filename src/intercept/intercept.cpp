@@ -198,7 +198,7 @@ Result<std::string> state_text(const HookState& state) {
     if (package.declared) {
       out.set(prefix + "DECLARED_URL", package.declared->url);
       out.set(prefix + "DECLARED_REF", package.declared->ref);
-      out.set(prefix + "DECLARED_SHA256", package.declared->sha256);
+      out.set(prefix + "DECLARED_HASH", package.declared->hash);
     }
   }
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");

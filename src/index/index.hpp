@@ -27,11 +27,35 @@ struct Index {
   const IndexEntry* find(std::string_view name) const; // null when absent
 };
 
+// The package a name that is not in the index most likely means, for the help of an error:
+// the entry that has it among its `find` names (case ignored), else the entry whose name is
+// closest to it, within two edits. Nullopt when neither exists.
+struct PackageGuess {
+  std::string name;
+  bool by_find = false; // `name` is a CMake package name of the entry
+};
+std::optional<PackageGuess> guess_package(const Index& index, std::string_view name);
+
 // Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
 // and used in error messages. Every system's settings are checked; the entry holds those that
 // apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
                                      std::string_view system = host_system());
+
+// A library's own file, `mud-package.toml` at the root of its source (index.md, "The
+// library's own file"): the settings of an index entry, without a source.
+struct PackageFile {
+  std::string name;    // optional and informative: empty when not given
+  std::string version; // the same
+  Settings settings;   // never sets `cpp`, `subdir` or `submodules`
+};
+
+// Parses a library's own file with the rules of an index file, less the source keys and the
+// keys needed before the file can be read (`subdir`, `submodules`, `repositories`), which are
+// errors that name the key. `file_name` is used in error messages. As for an index file, every
+// system's table is checked and the result holds the settings that apply on `system`.
+Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
+                                       std::string_view system = host_system());
 
 // Sorts the entries and checks the rules that span files: no two entries with the same name or
 // the same CMake package name (compared without regard to case), and no two with the same
