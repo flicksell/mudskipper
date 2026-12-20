@@ -823,6 +823,34 @@ TEST_CASE("the library's own Find module answers for an entry with dependencies,
   CHECK(run.requests[2].found);
 }
 
+// With MSVC zstd installs zstd_static.lib, and a Find module that looks for zstd finds it there.
+TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "squash";
+  const fs::path library =
+      prefix / "lib" / (test::on_windows ? "squash_static.lib" : "libsquash.a");
+  test::put(library, "");
+  mud::HookState state;
+  state.known.push_back(known("squash", prefix, "Squash"));
+
+  const itest::Run run = configure(temp.path, "store_static_name", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SQUASH_LIBRARY=" + library.generic_string()));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  // Only inside the lookup: the project's own searches keep CMake's names.
+  const std::size_t before = run.output.find("R before=");
+  const std::size_t after = run.output.find("R after=");
+  REQUIRE(before != std::string::npos);
+  REQUIRE(after != std::string::npos);
+  const auto line = [&](std::size_t at, std::size_t skip) {
+    return run.output.substr(at + skip, run.output.find('\n', at) - at - skip);
+  };
+  CHECK(line(before, 9) == line(after, 8));
+}
+
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
   test::TempDir temp;
   mud::HookState state;

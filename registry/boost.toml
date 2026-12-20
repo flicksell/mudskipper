@@ -6,3 +6,6 @@ url = "https://github.com/boostorg/boost/releases/download/boost-1.93.0/boost-1.
 sha256 = "86e28244650fe9204838a7e74fd08e3a31ba4913cafe9cd9e4da30fa192646e5"
 
 targets = ["Boost::filesystem"]
+# The store's Boost is static. Its version files refuse a static library when this is OFF, as a
+# project that wants Boost's DLLs sets it (i2pd on Windows).
+find-variables = { Boost_USE_STATIC_LIBS = true }

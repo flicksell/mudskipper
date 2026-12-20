@@ -871,7 +871,19 @@ endfunction()
 # nested in it that is not answered from the store searches as the library asked.
 set_property(GLOBAL PROPERTY _MUD_ROOT_VARIABLES CMAKE_FIND_ROOT_PATH
   CMAKE_FIND_ROOT_PATH_MODE_INCLUDE CMAKE_FIND_ROOT_PATH_MODE_LIBRARY
-  CMAKE_FIND_ROOT_PATH_MODE_PACKAGE)
+  CMAKE_FIND_ROOT_PATH_MODE_PACKAGE CMAKE_FIND_LIBRARY_SUFFIXES)
+
+# The library file names a search confined to the store takes, in `out`. With MSVC a library
+# that also builds a DLL names its static library <name>_static.lib, as the DLL's import library
+# takes <name>.lib (zstd). The store holds static libraries only, so there a find_library of
+# <name>, as a Find module writes it for every system, also takes <name>_static.lib.
+function(_mud_store_suffixes out)
+  set(suffixes "${CMAKE_FIND_LIBRARY_SUFFIXES}")
+  if(WIN32 AND CMAKE_STATIC_LIBRARY_SUFFIX STREQUAL ".lib" AND NOT "_static.lib" IN_LIST suffixes)
+    list(APPEND suffixes "_static.lib")
+  endif()
+  set(${out} "${suffixes}" PARENT_SCOPE)
+endfunction()
 
 # Saves the search-root variables as the calling function sees them under `key`. A macro, like
 # the one below, so that it reads and sets the scope of the function that calls it.
@@ -1141,6 +1153,8 @@ function(_mud_find_begin name)
     foreach(kind INCLUDE LIBRARY PACKAGE)
       set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY PARENT_SCOPE)
     endforeach()
+    _mud_store_suffixes(suffixes)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES "${suffixes}" PARENT_SCOPE)
   elseif(answer STREQUAL "not-found")
     _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})
@@ -1617,6 +1631,7 @@ function(_mud_fetchcontent name)
   foreach(kind INCLUDE LIBRARY PACKAGE)
     set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY)
   endforeach()
+  _mud_store_suffixes(CMAKE_FIND_LIBRARY_SUFFIXES)
   # Config mode first where there is a config file: the library's own target names exist only
   # there (PNG::png_static, freetype). Then the default lookup, for a Find module's names.
   set(found FALSE)
