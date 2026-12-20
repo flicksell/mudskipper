@@ -55,7 +55,9 @@ PROJECTS = {
                 "libmicrohttpd-dev", "libcunit1-dev"],
         "brew": ["cjson", "googletest", "libedit", "libmicrohttpd", "openssl@3", "argon2",
                  "sqlite", "docbook-xsl", "cunit"],
-        "env_commands": {"brew": {"OPENSSL_ROOT_DIR": "brew --prefix openssl@3"}},
+        "env_commands": {"brew": {"OPENSSL_ROOT_DIR": "brew --prefix openssl@3",
+                                  # Homebrew's docbook, for the man pages.
+                                  "XML_CATALOG_FILES": 'echo "$(brew --prefix)/etc/xml/catalog"'}},
         # Its own vcpkg.json lists the ports: vcpkg's manifest mode installs them.
         "vcpkg": [], "vcpkg_toolchain": True,
         "add": "cjson",
@@ -66,6 +68,8 @@ PROJECTS = {
                 "libglew-dev", "libminizip-dev", "libopenal-dev", "libmad0-dev",
                 "libflac++-dev", "uuid-dev", "catch2"],
         "brew": ["mad", "libpng", "jpeg-turbo", "sdl2", "minizip", "libavif", "catch2", "flac"],
+        # vcpkg's openal-soft config asks for a CMake older than the runner's CMake 4 accepts.
+        "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"}},
     },
     "transmission": {
         "repo": "https://github.com/transmission/transmission", "ref": "4.1.5",
