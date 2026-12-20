@@ -71,7 +71,7 @@ A path source string pins nothing: `<path>` is the folder as the manifest gives 
 ## What is in it
 
 - One entry for every dependency in `[dependencies]` and `[dev-dependencies]`.
-- One entry for every package the project's CMake declares with `FetchContent` and `mud.toml` does not name, once it is built, marked `declared`.
+- One entry for every package the project's CMake declares with `FetchContent` and `mud.toml` does not name, once it is built (or, for a library with no CMake build of its own, which is only fetched, once it is fetched), marked `declared`. Its name is the index package's when the declaration takes that package's place ([wrapped.md](wrapped.md), "FetchContent declarations").
 - One entry for every other package a build needed: the ones the discovery loop found ([interception.md](interception.md)), and the packages of the `[dependencies]` of a library that is a `mud` project ([manifest.md](manifest.md), "A mud project as a dependency"). Such a package's entry follows that library's entry of it as the table below follows the manifest's, unless the project's own `mud.toml` names the package. The library's own `mud.lock` is never read: the project's lockfile pins the whole graph, as in Cargo. Those come from the index, so they have a `version`, unless the manifest's `[overrides]` gives the package a source of its own ([manifest.md](manifest.md), "Overrides"); its entry is then written as a `git` or `url` dependency's is, without a `version`.
 
 It does **not** record which package depends on which. That is learned from each library's configure step, and it differs between platforms and options; it is recorded per build in the store ([store.md](store.md)).

@@ -379,8 +379,11 @@ class InterceptEnvAndAllowlists(MudTestCase):
 
             failed = self.mud("build", cwd=proj)
             self.assertExit(failed, 1)
-            err, _ = self.assertErrorFormat(failed)
+            err, help_line = self.assertErrorFormat(failed, require_help=True)
             self.assertIn("`ix-dl-file`", err, msg=repr(failed))
+            # Named, with where it was asked for and what to do; never fetched: it has no hash.
+            self.assertIn(f"mud stopped a download it made: {dl_url}, at CMakeLists.txt:11", err)
+            self.assertIn("`options`", help_line, msg=repr(failed))
             self.assertEqual(requests_seen, [], msg=f"server received unexpected requests: {requests_seen!r}")
             self.assertEqual(_entry_metas(self.entries("ix-dl-file")), [])
         finally:
@@ -409,8 +412,14 @@ class InterceptEnvAndAllowlists(MudTestCase):
 
             failed = self.mud("build", cwd=proj)
             self.assertExit(failed, 1)
-            err, _ = self.assertErrorFormat(failed)
+            err, help_line = self.assertErrorFormat(failed, require_help=True)
             self.assertIn("`ix-dl-fc-populate`", err, msg=repr(failed))
+            self.assertIn(
+                f"`ix_unintercepted_pop` with FetchContent_Populate from {dl_url}, at "
+                "CMakeLists.txt:20",
+                err,
+            )
+            self.assertIn("`vendor`", help_line, msg=repr(failed))
             self.assertEqual(requests_seen, [], msg=f"server received unexpected requests: {requests_seen!r}")
             self.assertEqual(_entry_metas(self.entries("ix-dl-fc-populate")), [])
         finally:

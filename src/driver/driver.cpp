@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "deps/deps.hpp"
+#include "deps/downloads.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -663,6 +664,29 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
   configure.args.push_back("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
+  // Optional lookups before project(), where nothing of mud's is loaded yet, are not found
+  // (wrapped.md, "Checks before configuring"); the hook switches the variable off once it loads.
+  std::vector<wrapped::BeforeProject> not_found;
+  if (wrapped) {
+    auto root_text = read_file(options.project_root / *package.manifest.root);
+    if (!root_text) {
+      return std::unexpected(root_text.error());
+    }
+    not_found = wrapped::not_found_before_project(wrapped::scan(*root_text),
+                                                  tool_allowlist(!tools.python.empty()));
+  }
+  std::set<std::string> current_options = option_names(package.manifest.cmake_options);
+  std::vector<std::string> not_found_names;
+  for (const wrapped::BeforeProject& lookup : not_found) {
+    const std::string variable = "CMAKE_DISABLE_FIND_PACKAGE_" + lookup.package;
+    // An option of mud.toml that sets the variable is the user's to keep.
+    if (current_options.contains(variable)) {
+      continue;
+    }
+    configure.args.push_back("-D" + variable + "=ON");
+    current_options.insert(variable);
+    not_found_names.push_back(lookup.package);
+  }
   if (wrapped) {
     configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
@@ -687,7 +711,6 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       build_exists &&
       ((previous_root != state.roots.end() && previous_root->second != root_path) ||
        cache_moved(build_dir, source_dir));
-  const std::set<std::string> current_options = option_names(package.manifest.cmake_options);
   // Options removed from mud.toml stay in CMake's cache unless unset with -U. If the build
   // directory has no recorded options (e.g. a missing state file) or a removed name has glob
   // characters that -U would expand, start the build directory afresh instead.
@@ -776,6 +799,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (!hook) {
     return std::unexpected(hook.error());
   }
+  hook->not_found_before_project = not_found_names;
   if (auto written = write_hook_state(hook_dir, *hook); !written) {
     return written;
   }
@@ -799,27 +823,42 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
     }
     status("Configuring", title);
+    for (const wrapped::BeforeProject& lookup : not_found) {
+      if (std::find(not_found_names.begin(), not_found_names.end(), lookup.package) !=
+          not_found_names.end()) {
+        warning("`" + *package.manifest.root + ":" + std::to_string(lookup.line) + "` looks " +
+                ticked(lookup.package) + " up before project(), where mud cannot answer it: " +
+                "there it is not found");
+      }
+    }
     // CMake's own output is noise unless something is wrong or it was asked for.
     const bool verbose = verbosity() == Verbosity::verbose;
-    detail(display(configure));
-    int exit_code = 0;
-    std::optional<Captured> captured;
-    if (verbose) {
-      configure.stdout_to_stderr = true;
-      auto code = run(configure);
-      if (!code) {
-        return std::unexpected(code.error());
+    // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
+    // during a configure"): each one found makes one more configure.
+    std::vector<Download> given;
+    for (;;) {
+      detail(display(configure));
+      int exit_code = 0;
+      std::optional<Captured> captured;
+      if (verbose) {
+        Command shown = configure;
+        shown.stdout_to_stderr = true;
+        auto code = run(shown);
+        if (!code) {
+          return std::unexpected(code.error());
+        }
+        exit_code = *code;
+      } else {
+        auto result = capture(configure);
+        if (!result) {
+          return std::unexpected(result.error());
+        }
+        exit_code = result->exit_code;
+        captured = std::move(*result);
       }
-      exit_code = *code;
-    } else {
-      auto result = capture(configure);
-      if (!result) {
-        return std::unexpected(result.error());
+      if (exit_code == 0) {
+        break;
       }
-      exit_code = result->exit_code;
-      captured = std::move(*result);
-    }
-    if (exit_code != 0) {
       // The toolchain and hook checks of wrapped.md say what went wrong themselves.
       if (wrapped) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
@@ -833,10 +872,33 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
         return std::unexpected(std::move(*diagnosed));
       }
+      auto downloads = handle_downloads(
+          package.manifest.name, options.project_root, build_dir, options.project_root, false,
+          given,
+          [&](const std::vector<std::string>& trace) -> Result<int> {
+            Command traced = configure;
+            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+            detail(display(traced));
+            auto ran = capture(traced);
+            if (!ran) {
+              return std::unexpected(ran.error());
+            }
+            return ran->exit_code;
+          },
+          *home, tools.cmake);
+      if (!downloads) {
+        return std::unexpected(downloads.error());
+      }
+      if (downloads->retry) {
+        continue;
+      }
       if (captured) {
         std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
         std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
         std::fflush(stderr);
+      }
+      if (downloads->error) {
+        return std::unexpected(std::move(*downloads->error));
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed");
     }

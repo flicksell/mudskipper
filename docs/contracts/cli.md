@@ -297,6 +297,7 @@ On stderr, one line, same style as an error message. Hidden by `-q`. A warning n
 | A refresh of the index failed (outside `mud index update`) | The source's URL and git's reason, or that the fetched index does not load |
 | The fetched copy of the index does not load with this `mud` | That the built-in index is used, and why |
 | A `path` dependency is pinned (by a build or `mud add`) whose folder is outside the project's repository ([lockfile.md](lockfile.md), "Source strings") | The dependency, its path, and that `mud.lock` records only the path |
+| The top-level `CMakeLists.txt` of a wrapped project looks a package up, optionally, before `project()` ([wrapped.md](wrapped.md), "Checks before configuring"), at each configure | The file and line, the package, and that it is not found there |
 
 ### Dependency errors
 

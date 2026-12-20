@@ -181,8 +181,8 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
     CHECK_FALSE(result.error().help.empty());
   };
 
-  for (const char* cmd : {"find_package(ZLIB)", "find_library(Z z)", "find_path(I zlib.h)",
-                          "find_file(F zlib.h)", "find_program(P gcc)"}) {
+  for (const char* cmd : {"find_package(ZLIB REQUIRED)", "find_library(Z z)",
+                          "find_path(I zlib.h)", "find_file(F zlib.h)", "find_program(P gcc)"}) {
     must_reject("cmake_minimum_required(VERSION 3.20)\n" + std::string(cmd) + "\nproject(x)\n",
                 "`CMakeLists.txt:2`", std::string(cmd).substr(0, std::string(cmd).find('(')));
   }
@@ -217,12 +217,12 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
   // block() does not hide a toolchain or search escape; if(FALSE) project() does not end scan.
   must_reject("block()\n  set(CMAKE_TOOLCHAIN_FILE x.cmake)\nendblock()\nproject(x)\n",
               "`CMakeLists.txt:2`", "CMAKE_TOOLCHAIN_FILE");
-  must_reject("if(FALSE)\n  project(fake)\nendif()\nfind_package(ZLIB)\nproject(real)\n",
+  must_reject("if(FALSE)\n  project(fake)\nendif()\nfind_package(ZLIB REQUIRED)\nproject(real)\n",
               "`CMakeLists.txt:4`", "find_package");
 
   // A library looked up in a condition escapes as much as one outside it.
-  must_reject("if(USE_ZLIB)\n  find_package(ZLIB)\nendif()\nproject(x)\n", "`CMakeLists.txt:2`",
-              "find_package");
+  must_reject("if(USE_ZLIB)\n  find_package(ZLIB 1.2 REQUIRED)\nendif()\nproject(x)\n",
+              "`CMakeLists.txt:2`", "find_package");
   // A tool may be looked up before project(), by find_package only: upx looks Git up in an if.
   CHECK(check("cmake_minimum_required(VERSION 3.10)\n"
               "if(IS_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/.git\")\n"
@@ -232,14 +232,61 @@ TEST_CASE("wrapped check: rejects escapes before top-level project() with file a
               "endif()\n"
               "project(upx VERSION 5.0 LANGUAGES C CXX)\n",
               "CMakeLists.txt", "4.1.2", tools));
-  must_reject("find_package(Git)\nfind_package(ZLIB)\nproject(x)\n", "`CMakeLists.txt:2`",
-              "find_package");
+  must_reject("find_package(Git)\nfind_package(ZLIB REQUIRED)\nproject(x)\n",
+              "`CMakeLists.txt:2`", "find_package");
   must_reject("find_program(GIT git)\nproject(x)\n", "`CMakeLists.txt:1`", "find_program");
   // Compared exactly, as the hook compares the allowlist; Python only with an interpreter.
-  must_reject("find_package(git)\nproject(x)\n", "`CMakeLists.txt:1`", "find_package");
-  must_reject("find_package(Python3)\nproject(x)\n", "`CMakeLists.txt:1`", "find_package");
-  CHECK(check("find_package(Python3)\nproject(x)\n", "CMakeLists.txt", "4.1.2",
+  must_reject("find_package(git REQUIRED)\nproject(x)\n", "`CMakeLists.txt:1`", "find_package");
+  must_reject("find_package(Python3 REQUIRED)\nproject(x)\n", "`CMakeLists.txt:1`",
+              "find_package");
+  CHECK(check("find_package(Python3 REQUIRED)\nproject(x)\n", "CMakeLists.txt", "4.1.2",
               Strings{"Git", "Python3"}));
+}
+
+TEST_CASE("wrapped check: an optional lookup before project() is let through, as not found") {
+  // OpenRCT2 looks for CCache in an if that is on by default; a compiler cache is a tool.
+  const std::string openrct2 = "cmake_minimum_required(VERSION 3.20)\n"
+                               "option(USE_CCACHE \"\" ON)\n"
+                               "if(USE_CCACHE)\n"
+                               "  find_package(CCache)\n"
+                               "endif()\n"
+                               "project(preproj C)\n";
+  const Strings with_caches = {"PkgConfig", "Git", "CCache", "ccache", "sccache"};
+  CHECK(check(openrct2, "CMakeLists.txt", "4.1.2", with_caches));
+  CHECK(not_found_before_project(scan(openrct2), with_caches).empty());
+  // Not a tool: let through all the same, and answered "not found".
+  CHECK(check(openrct2, "CMakeLists.txt", "4.1.2", tools));
+  const auto answered = not_found_before_project(scan(openrct2), tools);
+  REQUIRE(answered.size() == 1);
+  CHECK(answered[0].package == "CCache");
+  CHECK(answered[0].line == 4);
+
+  // Each name once, in order; tools and lookups after project() are not among them.
+  const Scan found = scan("find_package(ZLIB)\nfind_package(Git)\nfind_package(PNG QUIET)\n"
+                          "find_package(ZLIB 1.2)\nproject(x)\nfind_package(BZip2)\n");
+  const auto names = not_found_before_project(found, tools);
+  REQUIRE(names.size() == 2);
+  CHECK(names[0].package == "ZLIB");
+  CHECK(names[1].package == "PNG");
+  CHECK_FALSE(found.before_project[0].required);
+
+  // A name mud cannot know before the configure is refused, optional or not.
+  const auto refused = check("find_package(${DEP})\nproject(x)\n", "CMakeLists.txt", "4.1.2",
+                             tools);
+  CHECK_FALSE(refused);
+  // A required lookup is refused, and the help says why.
+  const auto required = check("find_package(ZLIB REQUIRED)\nproject(x)\n", "CMakeLists.txt",
+                              "4.1.2", tools);
+  REQUIRE_FALSE(required);
+  CHECK(required.error().help.find("optional") != std::string::npos);
+
+  // find_program of a compiler cache is a tool lookup; of anything else it is refused.
+  CHECK(check("find_program(CCACHE_PROGRAM ccache)\nproject(x)\n", "CMakeLists.txt", "4.1.2",
+              tools));
+  CHECK(check("find_program(CACHE NAMES sccache ccache DOC \"a cache\")\nproject(x)\n",
+              "CMakeLists.txt", "4.1.2", tools));
+  CHECK_FALSE(check("find_program(CACHE NAMES ccache gcc)\nproject(x)\n", "CMakeLists.txt",
+                    "4.1.2", tools));
 }
 
 TEST_CASE("wrapped: the executables of a captured File API reply") {

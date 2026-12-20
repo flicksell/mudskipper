@@ -606,23 +606,37 @@ TEST_CASE("declarations: the package a declaration means") {
   REQUIRE(listed);
   CHECK_FALSE(listed->has_value());
 
-  // Another project under the name of an index package, or of one of its CMake names.
-  for (const char* name : {"zlib", "ZLIB", "gtest"}) {
+  // Another source under the name of an index package, or of one of its CMake names, takes that
+  // package's place: the project was written against what it declares (textadept's lua).
+  for (const auto& [name, package] : {std::pair{"zlib", "zlib"}, std::pair{"ZLIB", "zlib"},
+                                      std::pair{"gtest", "googletest"}}) {
     auto taken = mud::deps::declared_package(
         declared_git(name, "https://example.org/other/zlib-ng", "v2"), map, {});
-    REQUIRE_FALSE(taken);
-    CHECK(taken.error().exit_code == mud::exit_failure);
-    CHECK(taken.error().message.find("CMakeLists.txt:7") != std::string::npos);
-    CHECK(taken.error().help.find("mud add <another name> --git "
-                                  "https://example.org/other/zlib-ng") != std::string::npos);
+    REQUIRE(taken);
+    CHECK(*taken == std::optional<std::string>(package));
   }
   auto bad = mud::deps::declared_package(
       declared_git("my lib", "https://example.org/me/mylib", "v1"), map, {});
   REQUIRE_FALSE(bad);
-  auto clash = mud::deps::declared_package(
-      declared_git("mylib", "https://example.org/me/mylib", "v1"), map,
-      {with_source("mylib", git("https://example.org/fork/mylib"))});
-  REQUIRE_FALSE(clash);
+  CHECK(bad.error().message.find("CMakeLists.txt:7") != std::string::npos);
+  CHECK(bad.error().help.find("--git https://example.org/me/mylib") != std::string::npos);
+
+  // mud.toml, a dependency or an override, takes the place of a declaration of its name from
+  // another source, also by one of its CMake package names.
+  const std::vector<mud::deps::ManifestDep> fork{
+      with_source("mylib", git("https://example.org/fork/mylib"))};
+  const mud::Declaration mine = declared_git("mylib", "https://example.org/me/mylib", "v1");
+  auto replaced = mud::deps::declared_package(mine, map, fork);
+  REQUIRE(replaced);
+  CHECK_FALSE(replaced->has_value());
+  CHECK(mud::deps::declared_entry(mine, map, fork) == &fork[0]);
+  const std::vector<mud::deps::ManifestDep> zlib{from_index("zlib")};
+  const mud::Declaration upper = declared_git("ZLIB", "https://example.org/other/zlib-ng", "v2");
+  auto by_find = mud::deps::declared_package(upper, map, zlib);
+  REQUIRE(by_find);
+  CHECK_FALSE(by_find->has_value());
+  CHECK(mud::deps::declared_entry(upper, map, zlib) == &zlib[0]);
+  CHECK(mud::deps::declared_entry(mine, map, zlib) == nullptr);
 }
 
 TEST_CASE("declarations: a recorded pin stands while the declaration asks for the same") {

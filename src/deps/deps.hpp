@@ -62,6 +62,9 @@ struct ResolvedPackage {
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
   std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
+  // Declared, and only fetched: it has no CMake build of its own, so FetchContent would only have
+  // populated it, and the project compiles its files. No store entry; `prefix` is empty.
+  bool source_only = false;
 };
 
 struct Graph {

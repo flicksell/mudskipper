@@ -211,6 +211,59 @@ std::optional<std::string_view> find_command_name(std::string_view lower_name) {
   return std::nullopt;
 }
 
+// A keyword of find_program that ends its list of NAMES.
+bool is_find_keyword(std::string_view arg) {
+  for (const std::string_view keyword :
+       {"NAMES_PER_DIR", "HINTS", "PATHS", "PATH_SUFFIXES", "DOC", "NO_CACHE", "REQUIRED",
+        "OPTIONAL", "VALIDATOR", "REGISTRY_VIEW", "ENV", "NO_DEFAULT_PATH",
+        "NO_PACKAGE_ROOT_PATH", "NO_CMAKE_PATH", "NO_CMAKE_ENVIRONMENT_PATH",
+        "NO_SYSTEM_ENVIRONMENT_PATH", "NO_CMAKE_SYSTEM_PATH", "NO_CMAKE_INSTALL_PREFIX",
+        "CMAKE_FIND_ROOT_PATH_BOTH", "ONLY_CMAKE_FIND_ROOT_PATH", "NO_CMAKE_FIND_ROOT_PATH"}) {
+    if (arg == keyword) return true;
+  }
+  return false;
+}
+
+// Compiler caches: what a project looks for before project() so that project() can put it in
+// front of the compiler. Finding one on the machine changes no output.
+bool is_compiler_cache(std::string_view program) {
+  return program == "ccache" || program == "sccache";
+}
+
+// A name mud can pass to CMake as part of a variable name.
+bool is_plain_name(std::string_view name) {
+  return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '+' ||
+           c == '-';
+  });
+}
+
+// What becomes of a command before project() (wrapped.md, "Checks before configuring").
+enum class Early {
+  allowed,   // a tool, looked for on the machine as after project()
+  not_found, // an optional find_package, answered "not found"
+  refused,   // the check fails
+};
+
+Early classify(const BeforeProject& item, const std::vector<std::string>& tools) {
+  if (item.kind != BeforeProject::Kind::find_command) {
+    return Early::refused;
+  }
+  if (item.name == "find_program") {
+    return !item.programs.empty() &&
+                   std::all_of(item.programs.begin(), item.programs.end(), is_compiler_cache)
+               ? Early::allowed
+               : Early::refused;
+  }
+  if (item.name != "find_package" || !is_plain_name(item.package)) {
+    return Early::refused;
+  }
+  if (std::find(tools.begin(), tools.end(), item.package) != tools.end()) {
+    return Early::allowed;
+  }
+  return item.required ? Early::refused : Early::not_found;
+}
+
 std::optional<std::string_view> fetch_command_name(std::string_view lower_name) {
   if (lower_name == "fetchcontent_makeavailable") return "FetchContent_MakeAvailable";
   if (lower_name == "fetchcontent_populate") return "FetchContent_Populate";
@@ -307,9 +360,22 @@ Scan scan(std::string_view cmakelists) {
     if (after_project()) continue;
 
     if (const auto cmd = find_command_name(name)) {
-      result.before_project.push_back(
-          {BeforeProject::Kind::find_command, std::string(*cmd), command->line, false,
-           *cmd == "find_package" && !command->args.empty() ? command->args.front() : ""});
+      BeforeProject item{BeforeProject::Kind::find_command, std::string(*cmd), command->line};
+      const auto& args = command->args;
+      if (*cmd == "find_package" && !args.empty()) {
+        item.package = args.front();
+        item.required = std::find(args.begin(), args.end(), "REQUIRED") != args.end();
+      } else if (*cmd == "find_program" && args.size() > 1) {
+        // find_program(<var> <name>) or find_program(<var> NAMES <name>... <keyword> ...)
+        if (args[1] != "NAMES") {
+          item.programs.push_back(args[1]);
+        } else {
+          for (std::size_t i = 2; i < args.size() && !is_find_keyword(args[i]); ++i) {
+            item.programs.push_back(args[i]);
+          }
+        }
+      }
+      result.before_project.push_back(std::move(item));
     } else if (const auto fetch = fetch_command_name(name)) {
       result.before_project.push_back(
           {BeforeProject::Kind::fetch_content, std::string(*fetch), command->line, false});
@@ -425,12 +491,11 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                 exit_usage);
   }
   // A lookup of a tool is passed to CMake's own search after project() too: before it, it
-  // escapes nothing (upx looks Git up first).
+  // escapes nothing (upx looks Git up first). An optional lookup of anything else is answered
+  // "not found"; only a required one cannot be answered at all.
   const auto refused = std::find_if(
-      found.before_project.begin(), found.before_project.end(), [&](const BeforeProject& item) {
-        return item.kind != BeforeProject::Kind::find_command || item.package.empty() ||
-               std::find(tools.begin(), tools.end(), item.package) == tools.end();
-      });
+      found.before_project.begin(), found.before_project.end(),
+      [&](const BeforeProject& item) { return classify(item, tools) == Early::refused; });
   if (refused != found.before_project.end()) {
     const BeforeProject& item = *refused;
     const std::string where = "`" + std::string(file) + ":" + std::to_string(item.line) + "`";
@@ -463,7 +528,12 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
     case BeforeProject::Kind::find_command:
       return fail(where + " calls " + item.name +
                       "() before project(), before mud's toolchain and hook are loaded",
-                  "move the " + item.name + "() call after the first project() call", exit_usage);
+                  item.name == "find_package" && item.required
+                      ? "move the find_package() call after the first project() call: there "
+                        "mud answers it; before it, only an optional lookup is let through, as "
+                        "not found"
+                      : "move the " + item.name + "() call after the first project() call",
+                  exit_usage);
     case BeforeProject::Kind::fetch_content:
       break;
     }
@@ -477,6 +547,19 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                 "set MUD_CMAKE to a newer cmake");
   }
   return {};
+}
+
+std::vector<BeforeProject> not_found_before_project(const Scan& scan,
+                                                    const std::vector<std::string>& tools) {
+  std::vector<BeforeProject> out;
+  for (const BeforeProject& item : scan.before_project) {
+    if (classify(item, tools) == Early::not_found &&
+        std::none_of(out.begin(), out.end(),
+                     [&](const BeforeProject& seen) { return seen.package == item.package; })) {
+      out.push_back(item);
+    }
+  }
+  return out;
 }
 
 fs::path query_file(const fs::path& build_dir) {

@@ -59,6 +59,9 @@ struct KnownPackage {
     std::string hash;
   };
   std::optional<Declared> declared;
+  // Declared and only fetched (no CMake build of its own): a FetchContent request for it gets
+  // the source folder and nothing else, as FetchContent itself would give. No names, no prefix.
+  bool source_only = false;
 };
 
 // Everything the hook is told for one configure.
@@ -80,6 +83,11 @@ struct HookState {
   std::vector<std::filesystem::path> platform_roots;
   std::vector<std::string> platform_libraries;
   std::vector<std::string> platform_headers;
+  // The project's own configure: CMake package names that its top-level CMakeLists.txt looks up,
+  // optionally, before project(), where nothing of mud's is loaded. mud passes
+  // CMAKE_DISABLE_FIND_PACKAGE_<Name> so that they are not found there; the hook switches it
+  // off again when it loads, so that every later lookup of the name is answered as usual.
+  std::vector<std::string> not_found_before_project = {};
 };
 
 // Platform packages that are never built by mud, for `os`.

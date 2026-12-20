@@ -90,10 +90,13 @@ $ mud run
 
 How `mud` picks source and settings for a `FetchContent` declaration:
 
-- If `mud.toml` lists that library in `[dependencies]` or `[dev-dependencies]`, `mud.toml` wins (source and settings).
+- If `mud.toml` lists that library in `[dependencies]` or `[dev-dependencies]`, by its URL or by the declared name, `mud.toml` wins (source and settings).
 - If `mud.toml` lists it in `[overrides]`, the override wins without making it a direct dependency.
 - If the declared URL matches an entry in the built-in index, `mud` uses the **declared** tag/commit/archive with the **index entry's** build settings.
+- If the declared name is that of an index library but the URL is another (textadept declares `lua` from lua.org), the declaration wins: the project was written against that source, so `mud` builds it from there, without the index entry's settings, in that library's place.
 - Otherwise, `mud` builds it as a plain CMake library from the declared source.
+
+A library that `FetchContent` itself would not build, because it has no `CMakeLists.txt` (Box2D's samples declare `implot` and `imgui` and compile their files themselves), is only fetched and pinned: the project gets `<name>_SOURCE_DIR`, `<name>_BINARY_DIR` and `<name>_POPULATED` as from `FetchContent`, and no targets. The same holds for an index library that `mud` would otherwise build from a recipe, such as `imgui` or `lua`.
 
 `mud clean` keeps `.mud/mud.lock` so pinned declarations are not lost. If you remove the `FetchContent_Declare` from your CMake files, the next completed configure removes its `declared = true` entry from the lockfile.
 
@@ -102,7 +105,14 @@ How `mud` picks source and settings for a `FetchContent` declaration:
 - **Variables set before `FetchContent_MakeAvailable` do not reach the library.** Because the library is built as an isolated store entry, cache variables set in your `CMakeLists.txt` before the call (such as `set(BUILD_GMOCK OFF)`) do not apply to it. To pass options to that library, list it in `mud.toml` with `options = { ... }`.
 - **`SOURCE_SUBDIR` and `GIT_SUBMODULES` are not read** from `FetchContent_Declare`; use `subdir` and `submodules` in `mud.toml` instead.
 - **Install rules are required:** the library must install a usable CMake package (or `.pc` files, headers alone, or headers plus one static library).
-- **`FetchContent_Populate` and `ExternalProject` stay blocked** by `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the offline build environment.
+- **`FetchContent_Populate` and `ExternalProject` stay blocked** by `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the offline build environment. When a configure fails after `mud` stopped a `FetchContent_Populate`, the error names what it fetches and the line that asked (for CPM.cmake before 0.40, the `CPMAddPackage` line).
+
+## Downloads during the configure
+
+The configure runs offline, so that a build is reproducible. A `file(DOWNLOAD)` that the project's CMake makes itself is stopped, and so is one in a dependency's configure.
+
+- **With a hash** (`EXPECTED_HASH`, or `EXPECTED_MD5`), into the build folder: `mud` fetches the file once into `~/.mud/downloads/`, checks it against the hash, and puts it where the configure asked for it; CMake then finds it with that hash and does not download it. This is how projects fetch `CPM.cmake` (CPM's `get_cpm.cmake`), so CPM itself works, and the packages it adds reach `FetchContent_MakeAvailable`, which `mud` answers. The hash is in the project's own files, so the build stays reproducible.
+- **Without a hash**, or to a folder outside the build folder: the configure fails, and the error names the URL and the file and line that asked: ``configuring `ogre` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMake/Dependencies.cmake:118``. `mud` cannot check what such a download gives, and CMake downloads it again at every configure, so there is no setting that lets it through. Look for the project's option that uses an installed copy instead (Ogre has `OGRE_BUILD_DEPENDENCIES`), set it under `[cmake] options`, and `mud add` the libraries it then looks up.
 
 ## When `mud add` or `mud.toml` is needed
 
@@ -174,7 +184,9 @@ In wrapped mode, automatic target discovery (`src/`, `include/`, `tests/`) is **
 | `` `CMakeLists.txt:<line>` sets CMAKE_CXX_COMPILER before project(), which would replace mud's compiler `` | `2` | Same for `CMAKE_C_COMPILER`, `CMAKE_OBJC_COMPILER`, `CMAKE_OBJCXX_COMPILER`. Remove the line and select compilers with `CC` and `CXX`. |
 | `` `CMakeLists.txt:<line>` sets CMAKE_PROJECT_TOP_LEVEL_INCLUDES before project(), which would disable mud's hook or target integration `` | `2` | Same for `CMAKE_PROJECT_INCLUDE` and `CMAKE_PROJECT_INCLUDE_BEFORE`, or configure-time `the project disabled or replaced mud's dependency hook`. Remove the line that overwrites the variable. |
 | `` `CMakeLists.txt:<line>` sets CMAKE_PREFIX_PATH before project(), which would override mud's search restrictions `` | `2` | Same for `CMAKE_IGNORE_*`, `CMAKE_SYSTEM_IGNORE_*`, `CMAKE_FIND_USE_*`, `CMAKE_FIND_ROOT_PATH*`, and `CMAKE_FIND_FRAMEWORK`. Remove the line or move it after `project()`. |
-| `` `CMakeLists.txt:<line>` calls find_package() before project(), before mud's toolchain and hook are loaded `` | `2` | Same for `find_library`, `find_path`, `find_file`, `find_program`, `FetchContent_MakeAvailable`, and `FetchContent_Populate` before `project()` (allowlisted tools such as `find_package(Git)` are permitted before `project()`). Move the call after `project()`. |
+| `` `CMakeLists.txt:<line>` calls find_package() before project(), before mud's toolchain and hook are loaded `` | `2` | A `REQUIRED` `find_package` before `project()`, where `mud` cannot answer it yet; same for `find_library`, `find_path`, `find_file`, `find_program`, `FetchContent_MakeAvailable`, and `FetchContent_Populate`. Tools are let through (`find_package(Git)`, `find_package(CCache)`, `find_program(... ccache)`), and so is an optional `find_package`, answered "not found" with a warning. Move the call after `project()`. |
+| `` warning: `CMakeLists.txt:<line>` looks `<Pkg>` up before project(), where mud cannot answer it: there it is not found `` | `0` | An optional `find_package` before `project()`. It is not found there; after `project()` the same name is answered as usual. Move it after `project()` to have it answered from the store. |
+| `` configuring `<proj>` failed, and mud stopped a download it made: <url>, at <file>:<line> `` | `1` | The configure downloads something itself, with no hash `mud` can check (see "Downloads during the configure"). Set the project's option that uses an installed copy, and `mud add` that library. |
 | `` `CMakeLists.txt` requires CMake <min> or newer, and mud's CMake is <version> `` | `1` | The project's `cmake_minimum_required` is newer than `mud`'s CMake. Point `MUD_CMAKE` at a newer `cmake`. |
 | `` `<proj>` requires the CMake package `<Pkg>`, which is in the index `` | `1` | Third-party library needed by `find_package`. Run the suggested `mud add <name>`. |
 | `` `<proj>` requires the CMake package `<Pkg>`, which is neither a dependency nor in the index `` | `1` | Third-party library not in the index. Add it with `mud add <name> --git <url>`, or turn off the feature in `[cmake] options`. |

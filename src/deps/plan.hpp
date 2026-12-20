@@ -38,6 +38,9 @@ struct ManifestDep {
   // Not in mud.toml: declared with FetchContent by the project's CMake. `source` is then the
   // complete pin, and the package is linked by the project, not by mud's targets.
   bool declared = false;
+  // Declared from a source that is not the index entry's of the same name: built from that
+  // source as the declaration builds it, without the index entry's settings.
+  bool unindexed = false;
 };
 
 // What one package is built from: a manifest entry laid over an index entry, laid over the
@@ -143,16 +146,16 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
 // ---------------------------------------------------------------------------- declarations
 
 // The package a FetchContent declaration of the project means, under `map` (index and
-// mud.toml): the package its URL belongs to, else its own name in lower case. Empty when
-// mud.toml names that package, which then takes the place of the declaration. Errors (exit
-// failure): a name that is not a valid package name, or one that an index package or a
-// mud.toml dependency of another source already has.
+// mud.toml): the package its URL belongs to, else the index package whose name or CMake package
+// name it has (the declaration's source then takes that package's place), else its own name in
+// lower case. Empty when mud.toml names that package, by its URL or by name, which then takes
+// the place of the declaration. Error (exit failure): a name that is not a valid package name.
 Result<std::optional<std::string>> declared_package(const Declaration& declaration,
                                                     const NameMap& map,
                                                     const std::vector<ManifestDep>& manifest);
 
-// The entry of mud.toml that a declaration names, by its URL's index package or by its own
-// name; null when mud.toml names neither.
+// The entry of mud.toml that a declaration names: by its URL's package, else by its own name,
+// else by the package that has its name as a CMake package name; null when there is none.
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest);
 

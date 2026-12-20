@@ -126,7 +126,7 @@ class WrappedErrors(MudTestCase):
 
     def test_escape_before_project_is_rejected(self):
         cases = {
-            "find-package": (TOP + "find_package(ZLIB)\nproject(x CXX)\n", "CMakeLists.txt:2", "find_package"),
+            "find-package": (TOP + "find_package(ZLIB REQUIRED)\nproject(x CXX)\n", "CMakeLists.txt:2", "find_package"),
             "find-library": (TOP + "find_library(Z z)\nproject(x CXX)\n", "CMakeLists.txt:2", "find_library"),
             "in-block": (
                 TOP + "block()\n  set(CMAKE_PROJECT_TOP_LEVEL_INCLUDES \"\")\nendblock()\nproject(x CXX)\n",
@@ -153,13 +153,13 @@ class WrappedErrors(MudTestCase):
                 "CMAKE_PROJECT_INCLUDE",
             ),
             "library-in-an-if": (
-                TOP + "if(WITH_ZLIB)\n  find_package(ZLIB)\nendif()\nproject(x CXX)\n",
+                TOP + "if(WITH_ZLIB)\n  find_package(ZLIB REQUIRED)\nendif()\nproject(x CXX)\n",
                 "CMakeLists.txt:3",
                 "find_package",
             ),
             "project-in-one-branch": (
                 TOP + "if(A)\n  project(a CXX)\nelseif(B)\n  message(b)\nelse()\n  project(c CXX)\n"
-                "endif()\nfind_package(ZLIB)\n",
+                "endif()\nfind_package(ZLIB REQUIRED)\n",
                 "CMakeLists.txt:9",
                 "find_package",
             ),
@@ -185,6 +185,39 @@ class WrappedErrors(MudTestCase):
         res = self.mud("run", cwd=proj)
         self.assertOk(res)
         self.assertIn("upx-shape", res.out)
+
+    def test_an_optional_lookup_before_project_is_not_found_there_and_answered_after(self):
+        # OpenRCT2: find_package(CCache) in an if that is on by default, before project(). A
+        # compiler cache is a tool; the optional lookup of alpha is not found before project()
+        # and is answered from the store after it.
+        url, _ = self.lib_repo("alpha")
+        proj = self.project("wrapped/openrct2-shape")
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "openrct2-shape"\nversion = "0.1.0"\n\n'
+            '[cmake]\nroot = "CMakeLists.txt"\n\n'
+            f'[dependencies]\nalpha = {{ git = "{url}", tag = "v1" }}\n',
+            encoding="utf-8",
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "alpha_value() = 11\n", msg=repr(res))
+        self.assertIn(
+            "warning: `CMakeLists.txt:17` looks `alpha` up before project(), where mud cannot "
+            "answer it: there it is not found",
+            res.err,
+            msg=repr(res),
+        )
+        self.assertNotIn("CCache", res.err, msg=repr(res))
+
+        # Without the optional lookup the variable is gone from the cache, and nothing is said.
+        cmakelists = proj / "CMakeLists.txt"
+        text = cmakelists.read_text(encoding="utf-8")
+        cmakelists.write_text(text.replace("find_package(alpha CONFIG QUIET)", ""), encoding="utf-8")
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("warning", again.err, msg=repr(again))
+        cache = (proj / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
+        self.assertNotIn("CMAKE_DISABLE_FIND_PACKAGE_alpha", cache)
 
     def test_project_called_only_in_the_branches_of_an_if(self):
         # SkyEmu: project() in each branch of an if/else, lookups after it.
