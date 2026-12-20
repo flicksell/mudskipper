@@ -17,11 +17,11 @@ To repeat: `gh workflow run sweep.yml -f projects=<names, or name@system>` once 
 
 | | Linux | macOS | Windows |
 |---|---:|---:|---:|
-| **Built** | **40 / 67** | **38 / 67** | **30 / 65** |
+| **Built** | **40 / 67** | **38 / 67** | **31 / 65** |
 | with no manifest | 28 | 26 | 22 |
 | with the project's own options | 8 | 8 | 7 |
-| after `mud add` (adds) | 4 (9) | 4 (9) | 1 (2) |
-| Failed: problem in mud | 18 | 20 | 27 |
+| after `mud add` (adds) | 4 (9) | 4 (9) | 2 (6) |
+| Failed: problem in mud | 18 | 20 | 26 |
 | Failed: missing from the index | 5 | 6 | 3 |
 | Failed: not on this system, or needs what no build tool provides | 4 | 3 | 5 |
 | Failed: time cap or runner | 0 | 0 | 0 |
@@ -30,13 +30,13 @@ The 45 projects of the hand sweeps, against the second hand sweep on a Mac (33 o
 
 | | Linux | macOS | Windows | Mac, sweep 2 by hand |
 |---|---:|---:|---:|---:|
-| Built | 26 / 45 | 26 / 45 | 16 / 38 | 33 / 45 |
+| Built | 26 / 45 | 26 / 45 | 17 / 38 | 33 / 45 |
 | with no manifest | 24 | 22 | 16 | 16 |
-| after `mud add` (adds) | 2 (6) | 4 (9) | 0 | 17 (a manifest by hand) |
+| after `mud add` (adds) | 2 (6) | 4 (9) | 1 (4) | 17 (a manifest by hand) |
 
 The automated loop adds only what an error names. The hand sweep also read the projects' CMake, set options and added libraries no error named; that is most of the difference, and it is problem 1 below. With no manifest, more projects build than in sweep 2 (24 and 22 against 16): FetchContent declarations are now built automatically (ninja, btop, jsonnet), capitals in project names, BLAS, FLEX and BISON and the narrowed checks (upx, SkyEmu) all show.
 
-Every second `mud build` with nothing changed took under 3 s, except DuckDB on Linux (43 s: its own generators run again). Of the projects with tests, these fail some: libarchive 1134 of 1137 on Linux and macOS (it times out at 15 minutes on Windows), ccache 48 of 56 on Linux, uncrustify 13 of 14 on macOS. mGBA builds on Linux without its SDL front end, so there is no `mgba` to run (problem 1). Notepad++ and the other Windows GUI programs are never started.
+Every second `mud build` with nothing changed took under 3 s, except DuckDB on Linux (43 s: its own generators run again). Of the projects with tests, these fail some: libarchive 1134 of 1137 on Linux and macOS (it times out at 15 minutes on Windows), ccache 48 of 56 on Linux and 49 of 56 on Windows, uncrustify 13 of 14 on macOS. mGBA builds on Linux without its SDL front end, so there is no `mgba` to run (problem 1). Notepad++ and the other Windows GUI programs are never started.
 
 ## Large projects
 
@@ -107,7 +107,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 - Boost's `regex` component ("`boost_regex` installs nothing", slang on Linux and macOS): not a fault in `registry/boost.toml`. `boost`'s superproject installs `boost_regex` and the other header-only components (`boost::regex` verified in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490) on all three systems). Slang instead declares standalone `MikePopoloski/regex` with `FetchContent_Declare(... SOURCE_SUBDIR _no_build_)`, which has no `install()` rules outside Boost (same FetchContent class as problem 6).
 - `openal-soft` does not compile with this MSVC (`alc.cpp(1784): error C3889`, a ranges call): dhewm3 and woof on Windows.
 - `hwloc` is built with `commands`, which Windows does not support yet: xmrig on Windows.
-- A version check the store's copy fails, on Windows only (**fixed**, run [50653430620](https://github.com/flicksell/mudskipper/actions/runs/50653430620)): i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy"). No version was the cause: `mud` says "version" whenever the refused call names one. i2pd sets `Boost_USE_STATIC_LIBS OFF` on Windows only, and the version file of each of Boost's static libraries refuses itself then; `registry/boost.toml` now sets it `ON` as a find-variable, as the store's Boost is static. Behind that, i2pd's `find_package(Boost COMPONENTS ...)` read CMake's own FindBoost through the hook's folder of Find modules, which under the hook's policies (`CMP0167`) stops with an error, on every system; that folder now leaves out the modules a policy removes. ccache's own `FindZstd` looks for a library called `zstd`, and with MSVC zstd names its static library `zstd_static.lib`; the next one, `FindHiredis`, looks for `hiredis`, and hiredis built for the dev profile, Debug on Windows, is `hiredisd.lib`. A search confined to the store now also takes `<name>_static.lib`, `<name>d.lib` and `<name>_staticd.lib` on Windows ([interception.md](../contracts/interception.md), "From the store", step 5). Both now stop later: i2pd at OpenSSL, which is built with `commands` (not on Windows yet), and ccache at its link, because it links MSVC's static runtime on Windows (`CMAKE_MSVC_RUNTIME_LIBRARY` `MultiThreaded`) and the store's libraries use the DLL runtime (`hiredisd.lib(async.c.obj) : error LNK2019: unresolved external symbol __imp_stricmp`).
+- A version check the store's copy fails, on Windows only (**fixed**, run [50653430620](https://github.com/flicksell/mudskipper/actions/runs/50653430620)): i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy"). No version was the cause: `mud` says "version" whenever the refused call names one. i2pd sets `Boost_USE_STATIC_LIBS OFF` on Windows only, and the version file of each of Boost's static libraries refuses itself then; `registry/boost.toml` now sets it `ON` as a find-variable, as the store's Boost is static. Behind that, i2pd's `find_package(Boost COMPONENTS ...)` read CMake's own FindBoost through the hook's folder of Find modules, which under the hook's policies (`CMP0167`) stops with an error, on every system; that folder now leaves out the modules a policy removes. ccache's own `FindZstd` looks for a library called `zstd`, and with MSVC zstd names its static library `zstd_static.lib`; the next one, `FindHiredis`, looks for `hiredis`, and hiredis built for the dev profile, Debug on Windows, is `hiredisd.lib`. A search confined to the store now also takes `<name>_static.lib`, `<name>d.lib` and `<name>_staticd.lib` on Windows ([interception.md](../contracts/interception.md), "From the store", step 5). Both now stop later: i2pd at OpenSSL, which is built with `commands` (not on Windows yet), and ccache at its link, because it links MSVC's static runtime on Windows (`CMAKE_MSVC_RUNTIME_LIBRARY` `MultiThreaded`) and the store's libraries use the DLL runtime (`hiredisd.lib(async.c.obj) : error LNK2019: unresolved external symbol __imp_stricmp`). **Fixed** on the `windows-commands` branch: dependencies are built for the runtime the project's compile commands use ([toolchain.md](../contracts/toolchain.md), "MSVC runtime library"), and ccache builds and runs on Windows in run [50666416291](https://github.com/flicksell/mudskipper/actions/runs/50666416291) (49 of its 56 tests pass, 48 on Linux).
 - **Fixed** (corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)): static `sdl2` on macOS now builds with `-fmodules`, embedding Mach-O framework autolink records into `libSDL2.a` so projects whose own `FindSDL2.cmake` links the archive directly (dhewm3) still pick up CoreHaptics, GameController, Metal, CoreVideo, ForceFeedback and the other frameworks. Verified on all three systems with `SDL_Init(0)`.
 
 ### 4. Downloads during configure: 2 projects (6 project-systems), fixed
@@ -241,7 +241,7 @@ Every project on every system, as `run.py --merge` prints it from both runs. "Cl
 | btop | v1.4.8 | macos | builds with no manifest |  | 30.1s | 0.1s | pass (3) | pass |  |  |
 | ccache | v4.14.4 | linux | builds after adds | xxhash, zstd, doctest, hiredis | 1m31s | 0.0s | fail 48/56 | pass |  |  |
 | ccache | v4.14.4 | macos | builds after adds | xxhash, zstd, doctest, hiredis | 1m09s | 0.1s | pass (56) | pass |  |  |
-| ccache | v4.14.4 | windows | fails | xxhash, zstd, doctest, hiredis | 2m37s |  |  |  | unclassified: | hiredisd.lib(async.c.obj) : error LNK2019: unresolved external symbol __imp_stricmp referenced in function __redisGetSubscribeCallback |
+| ccache | v4.14.4 | windows | builds after adds | xxhash, zstd, doctest, hiredis | 2m25s | 0.2s | fail 49/56 | pass |  |  |
 | civetweb | v1.16 | linux | fails |  | 1.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
 | civetweb | v1.16 | macos | fails |  | 6.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
 | civetweb | v1.16 | windows | fails |  | 9.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/check.lib', needed by 'unittest/main-c-unit-test.exe', missing and no known rule to make it |

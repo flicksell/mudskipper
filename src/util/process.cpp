@@ -414,10 +414,12 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
       end = path_variable.size();
     }
     if (auto found = search_path(name, path_variable.substr(begin, end - begin))) {
+      // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it.
       std::error_code error;
       const fs::path folder = found->parent_path();
       if (!fs::exists(folder / "msys-2.0.dll", error) &&
-          !fs::exists(folder / "cygwin1.dll", error)) {
+          !fs::exists(folder / "cygwin1.dll", error) &&
+          !fs::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error)) {
         return found;
       }
       if (passed_over != nullptr && passed_over->empty()) {

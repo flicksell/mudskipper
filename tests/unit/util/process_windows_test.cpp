@@ -333,6 +333,13 @@ TEST_CASE("find_program in a PATH passes over MSYS and Cygwin programs") {
   CHECK(passed_over == temp.path / "msys" / "perl.exe");
   CHECK(mud::find_program("perl", (temp.path / "windows").string()) ==
         temp.path / "windows" / "perl.exe");
+
+  // Git's bin\sh.exe, which starts usr\bin\sh.exe.
+  test::put(temp.path / "git" / "bin" / "sh.exe", "");
+  test::put(temp.path / "git" / "usr" / "bin" / "msys-2.0.dll", "");
+  passed_over.clear();
+  CHECK_FALSE(mud::find_program("sh", (temp.path / "git" / "bin").string(), &passed_over));
+  CHECK(passed_over == temp.path / "git" / "bin" / "sh.exe");
 }
 
 TEST_CASE("display quotes only what needs quoting") {
