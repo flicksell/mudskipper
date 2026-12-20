@@ -6,7 +6,7 @@ An index entry does three things:
 
 1. Maps CMake `find_package` names and repository URLs to a `mud` package name.
 2. Lets users run `mud add <name>` without typing a URL.
-3. Holds the minimum settings the library needs to build statically without tests, examples, or leaks.
+3. Holds the minimum settings the library needs to build statically without leaks or unwanted optional features.
 
 ## File format
 
@@ -50,7 +50,7 @@ Every setting key has the same meaning as in [`mud.toml`](manifest.md) (except `
 - `find`: CMake `find_package` names besides `name` (for example `["PNG"]` for `libpng`, `["absl"]` for `abseil`). When a `find` name differs from `name` only in case, the `find` spelling takes precedence (important on case-sensitive Linux filesystems).
 - `module-only`: names answered by CMake's own Find module rather than a config file (each must match `name` or an entry in `find`).
 - `components`: component names when a package defines no targets without `COMPONENTS` and its installed files do not list them.
-- `options`: CMake cache variables (booleans, strings, or integers). Keep these minimal: turn off shared libraries, tests, examples, docs, and unindexed optional features that leak or fail.
+- `options`: CMake cache variables (booleans, strings, or integers). Keep these minimal: turn off shared libraries and unindexed optional features that leak or fail. `mud` switches off a library's own tests, examples, benchmarks, docs, fuzzers, and tools automatically after the first configure, so only list those when trimming does not reach them (for example, an option marked advanced or with a non-standard name).
 - `targets`: exported CMake targets to link when the default-target rule cannot pick one or picks the wrong one.
 - `subdir`: relative subfolder containing `CMakeLists.txt` (such as `"expat"` or `"build/cmake"`).
 - `aliases`: target aliases exposed when another library pulls this one through `FetchContent`.

@@ -351,7 +351,7 @@ Everything above is written by the library's users, in each of their `mud.toml` 
 # mud-package.toml, in the library's repository
 name = "greeter"                     # optional, for the reader
 version = "1.2.0"                    # optional, for the reader
-options = { GREETER_BUILD_TESTS = false, GREETER_SHARED = false }
+options = { GREETER_SHARED = false }
 targets = ["greeter::core"]
 ```
 

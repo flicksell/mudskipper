@@ -521,4 +521,33 @@ Moved:
 
 What the "options needed" row still holds, on Linux (22): a library-specific switch for its shared build in 12 (`ZLIB_BUILD_SHARED`, `LIBDEFLATE_BUILD_SHARED_LIB`, `MI_BUILD_SHARED`, zstd, libuv, c-ares, lcms2, libjpeg-turbo, portaudio, zeromq, tidy-html5, and eigen's BLAS), OpenSSL behind a feature in 2 (libevent, nghttp2), and one each of a build error (bullet3, cereal), an install switch (entt's `ENTT_INSTALL`), a missing codec (libavif) and a header from the machine (openal-soft). Windows is similar, with 9 shared-build switches.
 
-Of the 414 `options` lines of the CMake entries in `registry/`, 198 (in 94 entries) are what the rule itself would pass: the same option at the same value. For 118 of them the library's default is on (or on when it is the top-level project), so trimming is what makes them redundant; 58 were already the default, and for 22 the default is set through a macro or the library is one of the slow ones not fetched for this count. They are left in the index.
+Of the 414 `options` lines of the CMake entries in `registry/`, 198 (in 94 entries) are what the rule itself would pass: the same option at the same value. For 118 of them the library's default is on (or on when it is the top-level project), so trimming is what makes them redundant; 58 were already the default, and for 22 the default is set through a macro or the library is one of the slow ones not fetched for this count. They were left in the index during that measurement and removed in part (f).
+
+## (f) Index entries after removing redundant options
+
+With the index grown to 187 entries (146 CMake, 15 `sources`, 26 `commands`), every option in `registry/*.toml` matched by `mud::deps::trim_value` at the same boolean value (232 options in 112 entries) was checked against the library's own `CMakeLists.txt` and included `.cmake` files at the pinned revision.
+
+- **224 options removed** across **110 entries**, dropping **180 non-blank TOML lines** (including **34** `[options]` tables or inline `options = { ... }` lines that became empty).
+- **8 matching options kept** across **5 entries** because trimming does not reach them:
+  - `assimp` (`ASSIMP_BUILD_ASSIMP_TOOLS`) and `expat` (`EXPAT_BUILD_TOOLS`): both end in `TOOLS` and their helpstrings contain `"library"`, which matches the `librar` tool guard.
+  - `cpptrace` (`CPPTRACE_BUILD_BENCHMARKING`, `CPPTRACE_BUILD_TESTING`, `CPPTRACE_BUILD_TOOLS`) and `physfs` (`PHYSFS_BUILD_TEST`): marked advanced via `mark_as_advanced` (and two of `cpptrace`'s options also have empty helpstrings).
+  - `cunit` (`CUNIT_DISABLE_EXAMPLES`, `CUNIT_DISABLE_TESTS`): declared as `CACHE INTERNAL`, not `BOOL`.
+
+`python3 tests/corpus/entry_size.py` before (`integration`) and after (`index-slim`):
+
+| Build | Entries | Lines (mean / median / max) | Beyond name, version, source | Of those, none | Settings (without `repositories`) | Of those, none |
+|---|---:|---|---|---:|---|---:|
+| cmake | 146 | 9.6 / 8 / 26 → **8.4 / 7 / 22** | 4.6 / 3 / 21 → **3.4 / 2 / 17** | 4 → **18** | 4.3 / 3 / 21 → **3.1 / 2 / 17** | 4 → **21** |
+| sources | 15 | 17.5 / 12 / 51 | 12.7 / 7 / 47 | 0 | 12.5 / 7 / 46 | 0 |
+| commands | 26 | 18.7 / 18 / 28 | 14.3 / 13 / 24 | 0 | 13.7 / 12.5 / 20 | 0 |
+| all | 187 | 11.5 / 10 / 51 → **10.5 / 8 / 51** | 6.6 / 5 / 47 → **5.7 / 3 / 47** | 4 → **18** | 6.3 / 5 / 46 → **5.3 / 3 / 46** | 4 → **21** |
+
+Entries setting `options` fell from **132 to 98**, and lines belonging to `options` from **485 to 305**.
+
+Verified with `.github/workflows/corpus.yml` (`mode = default`, `platforms = minimal,macos,windows`) on all 110 changed entries:
+
+- [50659725493](https://github.com/flicksell/mudskipper/actions/runs/50659725493): all 110 changed entries on branch `index-slim` (10 shards per system).
+- [50670628987](https://github.com/flicksell/mudskipper/actions/runs/50670628987): baseline run on `integration` for the 8 entries that did not pass on at least one system (`arrow`, `crow`, `libjpeg-turbo`, `opencv`, `pcre2`, `qt`, `sdl2_image`, `tesseract`).
+- [50672833014](https://github.com/flicksell/mudskipper/actions/runs/50672833014): `arrow` and `crow` on `index-slim` after merging `integration` (which fixed `FindBoost` under `CMP0167`), passing on all three systems.
+
+No changed entry regressed on any system; every remaining failure matched the baseline on `integration` identically (`pybind11` on all systems, `openal-soft` and `opencv` on Windows, and the pre-existing nested-cache `/usr/local` `CMAKE_INSTALL_PREFIX` check failure on Linux/macOS).
