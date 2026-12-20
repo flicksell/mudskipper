@@ -236,6 +236,24 @@ In a folder with a `CMakeLists.txt` and no `mud.toml`, `mud init` runs one **obs
 
 The result builds with `mud build` and nothing else, on the machine `mud init` ran on.
 
+### Lookups answered not found
+
+A lookup that is optional, or that is not a `find_package` at all, gets "not found" without an error; the project then may stop with a message of its own that names nothing to add. After every configure of the project `mud` gathers the lookups it answered "not found":
+
+| Kind | From |
+|---|---|
+| `find_package` (optional or required, not nested in another lookup) | the hook's log |
+| `find_library`, `find_path`, `find_file`, `find_program` of the project's own files, outside any lookup, not `CMAKE_*` or `pkgcfg_lib_*` | the hook, which defines those commands in the project's configure on every system and records each call that ends not found, with the names it looked for (`missing.txt`) |
+| `pkg_check_modules`, `pkg_search_module`, `cmake_pkg_config()` | CMake's output, which `mud` keeps (`configure-output.txt` in the hook folder); a `QUIET` one prints nothing and is not seen |
+| `check_include_file`, `check_include_files`, `check_include_file_cxx` of the project's own files | CMake's configure log, `CMakeFiles/CMakeConfigureLog.yaml` |
+
+Each is matched to the index: a package name by its CMake name (`find`), a module, header or file name by itself, without its folder and extension, without a version after a `-` and a trailing `+`, and with or without `lib` (`pcre2.h` gives `pcre2`; `gtk+-3.0` gives `gtk`). One the build already has is left out, and so is one the index does not have, unless CMake's error names it. Each is then said with what to do: ``mud add <package>``, else the [cmake] line that leaves it to the machine (`from-machine`, `pkg-config-from-machine`, `variables-from-machine`; nothing for a header). The order puts the likely cause first: those CMake's error output names (case ignored, names of three characters or more), then the required ones, then the rest in the order the configure made them.
+
+- When the configure fails and no required lookup explains it, `mud` shows CMake's output, then one status line per lookup, ``Missing `<name>` (<kind>[ of <first name looked for>][, optional]): <what to do>``, and the error ``configuring `<name>` failed`` with the help ``mud answered `<name>` "not found": <what to do>`` for the first. In a project with no `mud.toml`, the help adds that `mud init` writes one that takes from the machine what the project finds there today. `mud build` does not run the observing configure by itself: it would write the project's files, and a configure that takes a minute twice.
+- `mud status` lists the same lookups of the last configure, `not found: <kind>`, with what to do.
+- `mud init`'s observing configure, where everything is left to the machine, lists what the machine lacks too, with `mud add` when the index has it.
+- Nothing is ever added to the build by itself: turning an optional feature on changes what is built.
+
 ### Vendored code
 
 Code the project keeps in its tree (a submodule or a copied folder built with `add_subdirectory`) is part of the project: `mud` builds it untouched, and its own `find_package` calls are the project's. `mud status` lists each folder with its own `project()` call that the File API reply names, and the index's name for it when the index has one. Moving one to `mud`: `mud add <package>`, then change the project's CMake to `find_package` it instead of `add_subdirectory` (the hook answers it from the store), and remove the folder.

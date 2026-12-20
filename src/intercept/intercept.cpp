@@ -34,6 +34,8 @@ constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.json"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
+constexpr std::string_view missing_file = "missing.txt";                     // the same
+constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
 
 // A CMake quoted argument holding `text` exactly.
 std::string quoted(std::string_view text) {
@@ -532,7 +534,7 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
-  for (const std::string_view file : {log_file, machine_variables_file}) {
+  for (const std::string_view file : {log_file, machine_variables_file, missing_file, output_file}) {
     fs::remove(hook_dir / file, error);
     if (error) {
       return fail("cannot remove " + (hook_dir / file).string() + ": " + os_message(error));
@@ -565,6 +567,36 @@ std::vector<std::pair<std::string, std::string>> read_machine_variables(const fs
   }
   return found;
 }
+
+std::vector<MissingFind> read_missing_finds(const fs::path& hook_dir) {
+  std::vector<MissingFind> found;
+  const std::string text = read_file(hook_dir / missing_file).value_or("");
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    std::string line = text.substr(start, end - start);
+    start = end + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::size_t tab = line.find('\t');
+    const std::size_t second = tab == std::string::npos ? tab : line.find('\t', tab + 1);
+    if (second == std::string::npos) continue;
+    MissingFind find{line.substr(0, tab), line.substr(tab + 1, second - tab - 1), {}};
+    if (find.variable.empty() ||
+        std::ranges::any_of(found, [&](const MissingFind& f) { return f.variable == find.variable; })) {
+      continue;
+    }
+    const std::string names = line.substr(second + 1);
+    for (std::size_t at = 0; at <= names.size();) {
+      const std::size_t next = std::min(names.find(';', at), names.size());
+      if (next > at) find.names.push_back(names.substr(at, next - at));
+      at = next + 1;
+    }
+    found.push_back(std::move(find));
+  }
+  return found;
+}
+
+fs::path configure_output_file(const fs::path& hook_dir) { return hook_dir / output_file; }
 
 bool has_requests(const fs::path& hook_dir) {
   std::error_code error;

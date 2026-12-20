@@ -2416,12 +2416,52 @@ if(_mud_machine_variables)
   endmacro()
 endif()
 
-if(_mud_platform OR _mud_machine_variables)
+# In the project's own configure, a call of the project's left not found is recorded, with the
+# names it looked for, so that mud can say which library would answer it (wrapped.md, "Lookups
+# answered not found"): `missing.txt` in the hook folder, one "<kind>\t<variable>\t<names>" line
+# each.
+get_property(_mud_record GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+if(_mud_record)
+  macro(_mud_find_record kind)
+    get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)
+    if(_mud_in_lookup EQUAL 0 AND NOT _mud_var MATCHES "^_?CMAKE_" AND
+        NOT _mud_var MATCHES "^pkgcfg_lib_" AND
+        ("${${_mud_var}}" STREQUAL "" OR "${${_mud_var}}" MATCHES "-NOTFOUND$"))
+      cmake_path(IS_PREFIX CMAKE_ROOT "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_cmake_own)
+      if(NOT _mud_cmake_own)
+        # The names: those after NAMES, else the first argument.
+        _mud_decode_list(_mud_items ${_mud_rest})
+        set(_mud_names "")
+        set(_mud_in_names FALSE)
+        set(_mud_first TRUE)
+        foreach(_mud_item IN LISTS _mud_items)
+          if(_mud_first AND NOT _mud_item STREQUAL "NAMES")
+            set(_mud_names "${_mud_item}")
+            break()
+          endif()
+          set(_mud_first FALSE)
+          if(_mud_item STREQUAL "NAMES")
+            set(_mud_in_names TRUE)
+          elseif(_mud_item MATCHES "^(HINTS|PATHS|PATH_SUFFIXES|DOC|NO_CACHE|REQUIRED|NAMES_PER_DIR|VALIDATOR|REGISTRY_VIEW|NO_[A-Z_]+|CMAKE_FIND_ROOT_PATH_BOTH|ONLY_CMAKE_FIND_ROOT_PATH)$")
+            break()
+          elseif(_mud_in_names)
+            list(APPEND _mud_names "${_mud_item}")
+          endif()
+        endforeach()
+        string(REPLACE "\t" " " _mud_names "${_mud_names}")
+        string(REPLACE "\n" " " _mud_names "${_mud_names}")
+        file(APPEND "${MUD_HOOK_DIR}/missing.txt" "${kind}\t${_mud_var}\t${_mud_names}\n")
+      endif()
+    endif()
+  endmacro()
+endif()
+
+if(_mud_platform OR _mud_machine_variables OR _mud_record)
   # The commands themselves. Each passes its arguments on exactly as written, none of them ever
   # read as code: each is a bracket argument whose closing bracket it does not contain. They are
   # read only as encoded items: a list of them as written splits wrongly after an unbalanced ']'.
   set(_mud_kinds library path file)
-  if(_mud_machine_variables)
+  if(_mud_machine_variables OR _mud_record)
     list(APPEND _mud_kinds program)
   endif()
   foreach(_mud_kind IN LISTS _mud_kinds)
@@ -2432,6 +2472,9 @@ if(_mud_platform OR _mud_machine_variables)
     set(_mud_again "")
     if(_mud_machine_variables)
       set(_mud_again "_mud_find_machine()")
+    endif()
+    if(_mud_record)
+      string(APPEND _mud_again "\n_mud_find_record(${_mud_kind})")
     endif()
     cmake_language(EVAL CODE "
       function(find_${_mud_kind} _mud_var)
@@ -2460,5 +2503,6 @@ if(_mud_platform OR _mud_machine_variables)
 endif()
 unset(_mud_platform)
 unset(_mud_machine_variables)
+unset(_mud_record)
 
 cmake_policy(POP)

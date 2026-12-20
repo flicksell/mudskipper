@@ -179,6 +179,20 @@ Result<std::vector<Request>> read_requests(const std::filesystem::path& hook_dir
 std::vector<std::pair<std::string, std::string>>
 read_machine_variables(const std::filesystem::path& hook_dir);
 
+// A find_library, find_path, find_file or find_program call of the project's own, outside any
+// lookup, that ended not found: its kind ("library"...), its result variable and the names it
+// looked for. In the order made, each variable once.
+struct MissingFind {
+  std::string kind;
+  std::string variable;
+  std::vector<std::string> names;
+};
+std::vector<MissingFind> read_missing_finds(const std::filesystem::path& hook_dir);
+
+// Where mud keeps CMake's output of the last configure that used `hook_dir`; write_hook_state
+// removes it.
+std::filesystem::path configure_output_file(const std::filesystem::path& hook_dir);
+
 // Whether a configure wrote a request log into `hook_dir` since write_hook_state removed the
 // last one.
 bool has_requests(const std::filesystem::path& hook_dir);

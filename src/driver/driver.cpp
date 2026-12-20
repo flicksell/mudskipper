@@ -774,8 +774,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   std::vector<std::string> not_found_names;
   for (const wrapped::BeforeProject& lookup : not_found) {
     const std::string variable = "CMAKE_DISABLE_FIND_PACKAGE_" + lookup.package;
-    // An option of mud.toml that sets the variable is the user's to keep.
-    if (current_options.contains(variable)) {
+    // An option of mud.toml that sets the variable is the user's to keep, and a package the
+    // project leaves to the machine is found there, as without mud (adopting.md).
+    if (current_options.contains(variable) ||
+        std::ranges::any_of(package.manifest.from_machine, [&](const std::string& pattern) {
+          return machine_pattern_matches(pattern, lookup.package);
+        })) {
       continue;
     }
     configure.args.push_back("-D" + variable + "=ON");
@@ -955,6 +959,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         }
         exit_code = result->exit_code;
         captured = std::move(*result);
+        // Kept for what mud says about lookups it answered "not found" (wrapped.md).
+        (void)write_file(configure_output_file(hook_dir), captured->out + captured->err);
       }
       if (exit_code == 0) {
         break;
@@ -1000,7 +1006,29 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (downloads->error) {
         return std::unexpected(std::move(*downloads->error));
       }
-      return fail("configuring " + ticked(package.manifest.name) + " failed");
+      // Lookups mud answered "not found" that something could answer, the likely cause first
+      // (wrapped.md, "Lookups answered not found"). Nothing is added to the build by itself.
+      std::set<std::string> dependencies;
+      for (const ResolvedPackage& dep : graph.packages) {
+        dependencies.insert(dep.name);
+      }
+      const std::vector<MissingLookup> missing = missing_lookups(build_dir, dependencies);
+      for (const MissingLookup& lookup : missing) {
+        status("Missing", missing_text(lookup));
+      }
+      std::string help;
+      if (!missing.empty()) {
+        const std::string hint = missing_hint(missing.front());
+        help = "mud answered `" + missing.front().name + "` \"not found\"" +
+               (hint.empty() ? "" : ": " + hint);
+      }
+      std::error_code manifest_error;
+      if (wrapped && !fs::exists(options.project_root / names::manifest, manifest_error)) {
+        help += std::string(help.empty() ? "" : "; ") + "`" + std::string(names::tool) +
+                " init` writes a mud.toml that takes from this machine what the project finds "
+                "there today";
+      }
+      return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
   }
 
