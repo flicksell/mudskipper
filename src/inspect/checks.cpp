@@ -428,6 +428,10 @@ public:
         }
         return first >= parts.size() || matches_name(parts[first], contents_->headers);
       }
+      // The kernel's interface as Debian 13 installs it, which include/<triple>/asm links to.
+      if (parts.size() > 3 && parts[0] == "lib" && parts[1] == "linux" && parts[2] == "uapi") {
+        return true;
+      }
       // The compiler's own folders: lib/gcc/<triple>/<version>/include,
       // lib/llvm-<version>/lib/clang/<version>/include.
       for (std::size_t i = 0; i < parts.size() && i < 3; ++i) {

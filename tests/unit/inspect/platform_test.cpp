@@ -58,6 +58,8 @@ struct FakeUsr {
       test::put(include / header, "/* */");
     }
     test::put(usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h", "/* */");
+    // Debian 13's kernel headers, which /usr/include/x86_64-linux-gnu/asm links to.
+    test::put(usr / "lib/linux/uapi/x86/asm/errno.h", "/* */");
     test::put(lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", "/* */");
     test::put(lib / "glib-2.0/include/glibconfig.h", "/* */");
     fs::create_directories(usr / "share/wayland-protocols");
@@ -163,7 +165,7 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
        {usr.include / "stdio.h", usr.include / "x86_64-linux-gnu/bits/types.h",
         usr.include / "c++/13/vector", usr.include / "x86_64-linux-gnu/c++/13/bits/c++config.h",
         usr.include / "X11/Xlib.h", usr.usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h",
-        usr.lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", usr.include / "brotli/decode.h",
+        usr.usr / "lib/linux/uapi/x86/asm/errno.h", usr.lib / "dbus-1.0/include/dbus/dbus-arch-deps.h", usr.include / "brotli/decode.h",
         usr.include / "zlib.h", usr.lib / "glib-2.0/include/glibconfig.h",
         // Linker inputs, which CMake records too when the linker writes dependencies.
         usr.lib / "Scrt1.o", usr.usr / "lib/gcc/x86_64-linux-gnu/13/crtbeginS.o",

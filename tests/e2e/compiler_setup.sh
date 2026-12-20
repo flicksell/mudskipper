@@ -104,7 +104,9 @@ case "$kind" in
     apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends cmake ninja-build python3 git g++
     compilers /usr/local/bin/gcc /usr/local/bin/g++
-    other /usr/bin/gcc /usr/bin/g++
+    # The image diverts /usr/bin/gcc and /usr/bin/g++ to its own; Debian's keep their versions.
+    gxx=$(ls /usr/bin/g++-[0-9]* | sort -V | tail -1)
+    other "${gxx/g++-/gcc-}" "$gxx"
     ;;
   # macOS runners.
   apple-clang)

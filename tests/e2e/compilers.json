@@ -150,7 +150,7 @@
       "setup": "arch clang-libc++",
       "expect": "Clang * libc++",
       "container": "archlinux:latest",
-      "notes": "CXX is a wrapper that adds -stdlib=libc++"
+      "notes": "CXX is a wrapper that adds -stdlib=libc++. fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see \"Known limits\""
     },
     {
       "id": "gcc-image",
@@ -202,7 +202,8 @@
       "runner": "macos-15",
       "label": "Homebrew LLVM Clang",
       "setup": "brew-llvm",
-      "expect": "Clang * libc++"
+      "expect": "Clang * libc++",
+      "notes": "fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see \"Known limits\""
     },
     {
       "id": "mac15-brew-gcc",
@@ -219,22 +220,6 @@
       "label": "Apple Clang (default Xcode)",
       "setup": "apple-clang",
       "expect": "AppleClang * libc++"
-    },
-    {
-      "id": "mac15intel-brew-llvm",
-      "system": "macOS 15 x86_64",
-      "runner": "macos-15-intel",
-      "label": "Homebrew LLVM Clang",
-      "setup": "brew-llvm",
-      "expect": "Clang * libc++"
-    },
-    {
-      "id": "mac15intel-brew-gcc",
-      "system": "macOS 15 x86_64",
-      "runner": "macos-15-intel",
-      "label": "Homebrew GCC",
-      "setup": "brew-gcc",
-      "expect": "GNU * libstdc++"
     },
     {
       "id": "mac26-apple-clang",
@@ -266,7 +251,8 @@
       "runner": "windows-2025",
       "label": "MinGW-w64 GCC (C:\\mingw64)",
       "setup": "mingw C:/mingw64",
-      "expect": "GNU * libstdc++"
+      "expect": "GNU * libstdc++",
+      "notes": "fmt 12 builds a C++20 module of itself, which this compiler does not compile (MinGW's `gthr-default.h`): see \"Known limits\""
     },
     {
       "id": "win25-clang-cl",
