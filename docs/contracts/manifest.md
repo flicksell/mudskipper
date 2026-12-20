@@ -34,6 +34,7 @@ repository = "https://..."      # optional, not used by the build
 defines = ["NAME", "NAME=VALUE"]  # private compile definitions
 warnings = "default"            # "none" | "default" | "all". Default "default"
 warnings-as-errors = false
+msvc-runtime = "dll"            # "dll" | "static": the MSVC runtime library of the project and its dependencies. Default "dll"
 
 [lib]                           # optional. Overrides the library conventions
 type = "static"                 # "static" | "shared" | "header-only"
@@ -163,7 +164,7 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | Of its manifest | When built as a dependency |
   |---|---|
   | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
-  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is |
+  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is. `msvc-runtime` does not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library") |
   | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
   | `[dependencies]` | Join the graph, below |
   | `[dev-dependencies]` | Ignored, without a message |

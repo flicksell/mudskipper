@@ -9,8 +9,10 @@ from mudtest import MudTestCase
 
 OS = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 
-# backends.md: `commands` recipes run Unix build tools, which Windows does not have.
-posix_commands = unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
+WINDOWS = sys.platform == "win32"
+
+# Tests whose recipe needs a Unix shell, `make` or a symbolic link.
+posix_commands = unittest.skipIf(WINDOWS, "the recipe needs a Unix shell")
 
 SOURCES = {
     "files": ["src/*.c"],
@@ -22,13 +24,26 @@ SOURCES = {
 }
 
 
+# On Windows the fixture is configured by Python, as OpenSSL is by Perl, and built with
+# Visual Studio's nmake, in the Visual Studio environment; elsewhere by sh and make.
+TOOLS = ["python", "nmake"] if WINDOWS else ["sh", "make"]
+if WINDOWS:
+    CONFIGURE = ["python", "{source}/configure.py", "--prefix={prefix}"]
+    BUILD = ["nmake", "/nologo"]
+    INSTALL = [["nmake", "/nologo", "install"]]
+else:
+    CONFIGURE = ["sh", "{source}/configure", "--prefix={prefix}"]
+    BUILD = ["make", "-f", "{source}/Makefile"]
+    INSTALL = [["make", "-f", "{source}/Makefile", "install"]]
+
+
 def commands(**overrides):
-    recipe = {
-        "tools": ["sh", "make"],
-        "configure": [["sh", "{source}/configure", "--prefix={prefix}"]],
-        "build": [["make", "-f", "{source}/Makefile", "-j{jobs}", "CFLAGS={cflags} -DBE_COMMANDS_FLAG=2"]],
-        "install": [["make", "-f", "{source}/Makefile", "install"]],
-    }
+    if WINDOWS:
+        # NMake reads CC and CFLAGS from the environment, which mud sets.
+        build = BUILD + ["EXTRA=/DBE_COMMANDS_FLAG=2"]
+    else:
+        build = BUILD + ["-j{jobs}", "CFLAGS={cflags} -DBE_COMMANDS_FLAG=2"]
+    recipe = {"tools": TOOLS, "configure": [CONFIGURE], "build": [build], "install": INSTALL}
     recipe.update(overrides)
     return recipe
 
@@ -174,7 +189,6 @@ class DepsBackends(MudTestCase):
         self.assertIn("`missing/*.c`", err, msg=repr(failed))
         self.assertIn("matches no file", err, msg=repr(failed))
 
-    @posix_commands
     def test_commands_library_with_pc_file(self):
         self.registry({"be-commands": self.commands_entry()})
         proj = self.project(
@@ -191,24 +205,18 @@ class DepsBackends(MudTestCase):
         entry = self.only_meta("be-commands")
         self.assertEqual(entry.meta["generated"]["from"], "pkg-config")
         self.assertEqual(entry.meta["default_targets"], ["be-commands::becommands"])
-        self.assertEqual(sorted(t["entry"] for t in entry.meta["tools_used"]), ["make", "sh"])
+        self.assertEqual(sorted(t["entry"] for t in entry.meta["tools_used"]), sorted(TOOLS))
         self.assertEqual(list((self.home / "build").glob("be-commands-*")), [])
 
         # A changed command is a different build, which the project notices with mud.toml unchanged.
-        self.registry(
-            {"be-commands": self.commands_entry(commands=commands(build=[["make", "-f", "{source}/Makefile"]]))}
-        )
+        self.registry({"be-commands": self.commands_entry(commands=commands(build=[BUILD]))})
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "30", msg=repr(run))
         self.assertEqual(len(self.entries("be-commands")), 2)
 
-    @posix_commands
     def test_commands_with_a_dependency(self):
-        recipe = commands(
-            deps=["be-sources"],
-            configure=[["sh", "{source}/configure", "--prefix={prefix}", "--with-dep={deps.be-sources}"]],
-        )
+        recipe = commands(deps=["be-sources"], configure=[CONFIGURE + ["--with-dep={deps.be-sources}"]])
         self.registry(
             {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
         )
@@ -223,9 +231,8 @@ class DepsBackends(MudTestCase):
         sources = self.only_meta("be-sources")
         self.assertEqual(self.only_meta("be-commands").meta["deps"], {"be-sources": sources.meta["key"]})
 
-    @posix_commands
     def test_commands_missing_tool(self):
-        self.registry({"be-commands": self.commands_entry(commands=commands(tools=["sh", "make", "mud-no-such-tool"]))})
+        self.registry({"be-commands": self.commands_entry(commands=commands(tools=TOOLS + ["mud-no-such-tool"]))})
         proj = self.project("no-tool", 'be-commands = "1"', "int main() { return 0; }\n")
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
@@ -233,9 +240,12 @@ class DepsBackends(MudTestCase):
         self.assertIn("`be-commands` needs `mud-no-such-tool`, which is not installed", err)
         self.assertIn("mud-no-such-tool", help_line)
 
-    @posix_commands
     def test_commands_failure_names_the_command(self):
-        recipe = commands(configure=[["sh", "-c", "echo broken >&2; exit 3"]])
+        if WINDOWS:
+            failing = ["python", "-c", "import sys; print('broken', file=sys.stderr); sys.exit(3)"]
+        else:
+            failing = ["sh", "-c", "echo broken >&2; exit 3"]
+        recipe = commands(configure=[failing])
         self.registry({"be-commands": self.commands_entry(commands=recipe)})
         proj = self.project("cmd-fails", 'be-commands = "1"', "int main() { return 0; }\n")
         failed = self.mud("build", cwd=proj)
@@ -270,21 +280,40 @@ class DepsBackends(MudTestCase):
         self.assertEqual(run.out.strip(), "32", msg=repr(run))
 
     def test_unknown_placeholder_is_an_index_error(self):
-        recipe = commands(build=[["make", "{nope}"]])
+        recipe = commands(build=[[TOOLS[1], "{nope}"]])
         self.registry({"be-commands": self.commands_entry(commands=recipe)})
         proj = self.project("bad-placeholder", 'be-commands = "1"', "int main() { return 0; }\n")
         failed = self.mud("build", cwd=proj)
         self.assertFailed(failed)
         self.assertIn("unknown placeholder `{nope}`", failed.err)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows refuses `commands` recipes")
-    def test_commands_refused_on_windows(self):
-        self.registry({"be-commands": self.commands_entry()})
-        proj = self.project("refused", 'be-commands = "1"', "int main() { return 0; }\n")
+    @unittest.skipUnless(WINDOWS, "installs go through a staging folder elsewhere")
+    def test_commands_install_into_the_prefix_on_windows(self):
+        # No DESTDIR on Windows: the install writes into `{prefix}`, and `{destdir}` is empty.
+        recipe = commands(
+            install=INSTALL
+            + [["python", "-c", "import sys; open(sys.argv[1], 'w').write(repr(sys.argv[2]))", "{prefix}/destdir.txt", "{destdir}"]]
+        )
+        self.registry({"be-commands": self.commands_entry(commands=recipe)})
+        proj = self.project(
+            "prefix",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+        entry = self.only_meta("be-commands")
+        self.assertEqual((entry.path / "destdir.txt").read_text(encoding="utf-8"), "''")
+        self.assertTrue((entry.path / "lib" / "becommands.lib").is_file())
+
+        # An install that writes nothing is an error, and leaves no entry.
+        self.registry({"be-commands": self.commands_entry(commands=commands(install=[BUILD]))})
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
-        err, _ = self.assertErrorFormat(failed)
-        self.assertIn("`be-commands` is built with `commands`, which Windows does not support", err)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`be-commands` installs nothing", err)
+        self.assertEqual(len(self.entries("be-commands")), 1)
 
     def test_manifest_recipe_over_a_git_source(self):
         url, rev = self.repo("be-sources")

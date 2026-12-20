@@ -248,6 +248,8 @@ Code the project keeps in its tree (a submodule or a copied folder built with `a
 
 **`mud build`** configures when needed, builds every target of the default `all`, and copies `compile_commands.json` to the project root, as in native mode.
 
+With MSVC, the runtime library the project's compile commands use (`/MD`, `/MT` and their debug variants, however the project chose it) is read from that file after each configure, and the dependencies are built for it ([toolchain.md](toolchain.md), "MSVC runtime library").
+
 **`mud run`** builds, then runs one executable of the project, `mud`'s or the project's own:
 
 - The executables are read from the File API reply: every target of type `EXECUTABLE`, each with its target name and its file.

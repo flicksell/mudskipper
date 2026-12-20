@@ -184,35 +184,28 @@ std::string os_release() {
 }
 
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
-// environment's PATH and then in the user's.
+// environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's.
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
-                                                   const std::vector<std::string>& tools) {
-  std::vector<fs::path> dirs;
-  for (const std::string& path : {build_environment()["PATH"], get_env("PATH").value_or("")}) {
-    std::size_t begin = 0;
-    while (begin <= path.size()) {
-      const std::size_t end = std::min(path.find(':', begin), path.size());
-      if (end > begin) {
-        dirs.emplace_back(path.substr(begin, end - begin));
-      }
-      begin = end + 1;
-    }
-  }
+                                                   const std::vector<std::string>& tools,
+                                                   const Compiler& compiler) {
+  const std::string paths[] = {build_environment(compiler)["PATH"],
+                               get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
   for (const std::string& tool : tools) {
-    for (const fs::path& dir : dirs) {
-      std::error_code error;
-      const fs::path candidate = dir / tool;
-      const fs::file_status status = fs::status(candidate, error);
-      if (!error && fs::is_regular_file(status) &&
-          (status.permissions() & fs::perms::owner_exec) != fs::perms::none) {
-        found[tool] = candidate;
+    fs::path passed_over; // Windows: an MSYS or Cygwin program of that name
+    for (const std::string& path : paths) {
+      if (auto program = find_program(tool, path, &passed_over)) {
+        found[tool] = std::move(*program);
         break;
       }
     }
     if (!found.contains(tool)) {
+      std::string help = deps::tool_install_help(tool, current_os(), os_release(), true);
+      if (!passed_over.empty()) {
+        help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
+      }
       return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
-                  deps::tool_install_help(tool, current_os(), os_release(), true));
+                  std::move(help));
     }
   }
   return found;
@@ -868,10 +861,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
-    if (current_os() == Os::windows) {
-      return fail(ticked(name) + " is built with `commands`, which Windows does not support yet");
-    }
-    auto tools = find_tools(name, settings.commands->tools);
+    auto tools = find_tools(name, settings.commands->tools, compiler_);
     if (!tools) {
       return std::unexpected(tools.error());
     }
@@ -890,7 +880,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                           ? project->manifest.cpp
                           : project_cpp_;
   const Profile profile =
-      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true);
+      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
+                   request_.msvc_runtime);
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
   build.profile = profile;
@@ -1663,6 +1654,18 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
 
   std::error_code error;
   fs::create_directories(build_dir, error);
+  if (error) {
+    return fail("cannot create " + build_dir.string() + ": " + os_message(error));
+  }
+  const auto closure = closure_of(build.deps);
+  auto env = environment(closure, build.toolchain);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+#ifndef _WIN32
+  // The tools, linked into one folder put first on PATH. Windows makes links only with a
+  // privilege, and a program there finds its DLLs beside itself: each tool runs from where it
+  // was found, and PATH stays the build environment's (backends.md, "Running").
   const fs::path bin = tools_dir(build);
   fs::create_directories(bin, error);
   if (error) {
@@ -1675,14 +1678,9 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
                   error.message());
     }
   }
-
-  const auto closure = closure_of(build.deps);
-  auto env = environment(closure, build.toolchain);
-  if (!env) {
-    return std::unexpected(env.error());
-  }
-  const deps::CompilerFlags flags = deps::profile_flags(build.profile);
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
+#endif
+  const deps::CompilerFlags flags = deps::profile_flags(build.profile);
   (*env)["CC"] = compiler_.cc.string();
   (*env)["CXX"] = compiler_.cxx.string();
   (*env)["CFLAGS"] = flags.cflags;
@@ -1690,7 +1688,13 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   (*env)["LDFLAGS"] = flags.ldflags;
 
   const unsigned processors = std::max(1U, std::thread::hardware_concurrency());
+  // On Windows the install goes straight into the entry's place, as a CMake build's does
+  // (store.md, step 7), and `{destdir}` is empty.
+#ifdef _WIN32
+  const fs::path stage;
+#else
   const fs::path stage = stage_dir(layout_, name, build.key);
+#endif
   std::map<std::string, std::string> values = {
       {"prefix", layout_.entry_dir(name, build.key).string()},
       {"destdir", stage.string()},
@@ -1731,7 +1735,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
       command.args.assign(expanded->begin() + 1, expanded->end());
       command.cwd = build_dir;
       command.base_env = *env;
-      if (step == &recipe.install) {
+      if (step == &recipe.install && !stage.empty()) {
         command.base_env->insert_or_assign("DESTDIR", stage.string());
       }
       auto ran = run_logged(command, log);
@@ -1739,7 +1743,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         return std::unexpected(about(name, ran.error()));
       }
       if (ran->exit_code != 0) {
-        remove_quietly(stage);
+        if (stage.empty()) {
+          (void)discard_entry(layout_, name, build.key);
+        } else {
+          remove_quietly(stage);
+        }
         if (wants_private_source(build)) {
           return fail(std::string(verb) + " " + ticked(name) + " failed", see_log);
         }
@@ -1754,6 +1762,12 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
       }
     }
   }
+#ifdef _WIN32
+  // No install manifest: only whether it installed anything is checked.
+  if (auto adopted = check_install(layout_, name, build.key, fs::path()); !adopted) {
+    return std::unexpected(adopted.error());
+  }
+#else
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
     // An install that ignored DESTDIR wrote straight into the entry's final place.
     const fs::path prefix = layout_.entry_dir(name, build.key);
@@ -1765,6 +1779,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
     }
     return std::unexpected(adopted.error());
   }
+#endif
   CacheFindings findings;
   for (const auto& [tool, path] : build.tools) {
     findings.tools_used.push_back(PathNote{tool, path.generic_string()});

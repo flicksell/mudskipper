@@ -1042,7 +1042,6 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
                 "no_cmake": "skipped (no CMake)",
                 "no_index_entry": "skipped (no index entry)",
                 "no_consumer": "skipped (no consumer)",
-                "not_on_windows": "not on Windows: commands recipe",
                 "wrong_platform": "skipped (other platform)",
                 "slow": "skipped (slow)",
             }.get(reason, f"skipped ({reason})")
@@ -1434,8 +1433,6 @@ def skip_reason(
         current = "windows" if IS_WINDOWS else "macos" if sys.platform == "darwin" else "linux"
         if current not in entry["systems"]:
             return "wrong_platform"
-    if IS_WINDOWS and not bare and entry_build(entry) == "commands":
-        return "not_on_windows"
     if resolve_consumer_source(name, consumers_data, consumers_dir) is None:
         return "no_consumer"
     return None
@@ -1493,7 +1490,6 @@ def run_stages(
 
 
 NO_DEFAULT_TARGET = "has no default target to link"
-WINDOWS_REFUSES_COMMANDS = "which Windows does not support yet"
 
 
 def attribute_settings(
@@ -1850,10 +1846,6 @@ def main(argv: list[str] | None = None) -> int:
 
             works = failed_stage is None
             result = "pass" if works else "fail"
-            # A dependency built with `commands`, which mud refuses on Windows by design.
-            if not works and IS_WINDOWS and WINDOWS_REFUSES_COMMANDS in "\n".join(first["stderr"]):
-                result = "skipped"
-                base_record["reason"] = "not_on_windows"
             base_record.update(
                 {
                     "result": result,

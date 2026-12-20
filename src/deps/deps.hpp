@@ -42,6 +42,9 @@ struct DepsRequest {
   // a declaration the lockfile records is used before the configure makes it only when one of
   // these names its source.
   std::vector<Declaration> written = {};
+  // The MSVC runtime library the project links, which its dependencies are built for
+  // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
+  MsvcRuntime msvc_runtime = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without

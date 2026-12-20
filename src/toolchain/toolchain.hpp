@@ -73,6 +73,25 @@ struct Profile {
   std::string cmake_version;
 };
 
+// Which MSVC runtime library a build links (toolchain.md, "MSVC runtime library"). Read only
+// with the MSVC runtime; nothing else has a choice.
+struct MsvcRuntime {
+  bool static_library = false; // /MT, not the DLL runtime /MD (CMake's default)
+  std::optional<bool> debug = {}; // its debug variant (/MDd, /MTd); unset: in a Debug build
+  bool operator==(const MsvcRuntime&) const = default;
+};
+
+// "MD" | "MDd" | "MT" | "MTd" for `runtime` in a build of `build_type`.
+std::string msvc_runtime_flag(const MsvcRuntime& runtime, std::string_view build_type);
+
+// The runtime "MD", "MDd", "MT" or "MTd" names; nothing for any other text.
+std::optional<MsvcRuntime> parse_msvc_runtime(std::string_view flag);
+
+// How many compile commands of compile_commands.json's text `json` use each runtime ("MD",
+// "MDd", "MT", "MTd"): the last /MD, -MD, /MT ... flag of each command, as cl.exe takes the
+// last. Commands that name none are not counted; text that does not parse counts nothing.
+std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json);
+
 // Returns CMake and Ninja, downloading the pinned versions on first use unless
 // MUD_CMAKE / MUD_NINJA point at existing executables.
 Result<Tools> ensure_tools();
@@ -94,9 +113,10 @@ Result<std::vector<ToolChoice>> tool_choices();
 // Errors carry the platform's install command as `help`.
 Result<Compiler> detect_compiler();
 
-// `for_dependency` selects the dependency column of the build-type table.
+// `for_dependency` selects the dependency column of the build-type table. `runtime` is the
+// MSVC runtime library, read only when the compiler uses that runtime.
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
-                     bool for_dependency);
+                     bool for_dependency, const MsvcRuntime& runtime = {});
 
 // Canonical JSON (sorted keys, no whitespace) and its SHA-256.
 std::string profile_json(const Profile& profile);

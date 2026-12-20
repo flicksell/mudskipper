@@ -409,6 +409,33 @@ std::map<std::string, std::string> inherited_environment() {
   return {environment.begin(), environment.end()};
 }
 
+std::optional<std::filesystem::path> find_program(std::string_view name,
+                                                  std::string_view path_variable,
+                                                  std::filesystem::path* passed_over) {
+  std::size_t begin = 0;
+  while (begin <= path_variable.size()) {
+    std::size_t end = path_variable.find(';', begin);
+    if (end == std::string_view::npos) {
+      end = path_variable.size();
+    }
+    if (auto found = search_path(name, path_variable.substr(begin, end - begin))) {
+      // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it.
+      std::error_code error;
+      const fs::path folder = found->parent_path();
+      if (!fs::exists(folder / "msys-2.0.dll", error) &&
+          !fs::exists(folder / "cygwin1.dll", error) &&
+          !fs::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error)) {
+        return found;
+      }
+      if (passed_over != nullptr && passed_over->empty()) {
+        *passed_over = *found;
+      }
+    }
+    begin = end + 1;
+  }
+  return std::nullopt;
+}
+
 } // namespace mud
 
 #else
@@ -751,6 +778,12 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
 
 std::map<std::string, std::string> inherited_environment() {
   return child_environment(Command{});
+}
+
+std::optional<std::filesystem::path> find_program(std::string_view name,
+                                                  std::string_view path_variable,
+                                                  std::filesystem::path* /*passed_over*/) {
+  return search_path(name, path_variable);
 }
 
 } // namespace mud

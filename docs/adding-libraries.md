@@ -292,7 +292,7 @@ deps = ["imgui"]
 
 When a library has an autotools `./configure`, a `Makefile`, or a Perl configure script (such as OpenSSL or libsodium) and cannot be compiled with a simple `sources` list, use `build = "commands"`.
 
-> Note: `commands` runs on macOS and Linux only. On Windows it is refused with an error.
+> Note: on Windows the commands run in Visual Studio's environment with no shell, so a recipe written for `sh` and `make` needs one for Windows in a `windows` table (OpenSSL's runs `perl Configure VC-WIN64A ...` and `nmake`). There the install writes straight into `{prefix}` and `{destdir}` is empty.
 
 Example for a small Makefile library (`tinyc`):
 

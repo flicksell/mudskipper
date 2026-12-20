@@ -160,6 +160,79 @@ TEST_CASE("make_profile fills the MSVC runtime and the Windows SDK for an MSVC c
   CHECK_FALSE(mud::make_profile(msvc, tools, ProfileName::dev, 23, false).windows_sdk.has_value());
 }
 
+TEST_CASE("make_profile takes the MSVC runtime library it is given") {
+  mud::Compiler msvc;
+  msvc.id = "MSVC";
+  msvc.frontend = "msvc";
+  msvc.stdlib = "msvc";
+  const mud::Tools tools{"cmake", "ninja", "4.5.1", {}};
+  const auto runtime = [&](ProfileName name, bool dependency, mud::MsvcRuntime chosen) {
+    return mud::make_profile(msvc, tools, name, 23, dependency, chosen).msvc_runtime.value_or("");
+  };
+  // The static runtime follows the build type unless the variant is given.
+  CHECK(runtime(ProfileName::dev, false, {true}) == "MTd");
+  CHECK(runtime(ProfileName::dev, true, {true}) == "MTd");
+  CHECK(runtime(ProfileName::release, true, {true}) == "MT");
+  CHECK(runtime(ProfileName::dev, true, {true, false}) == "MT");
+  CHECK(runtime(ProfileName::release, true, {false, true}) == "MDd");
+  // The default is the one every key had before: the DLL runtime.
+  CHECK(runtime(ProfileName::dev, true, {}) == "MDd");
+  CHECK(runtime(ProfileName::release, false, {}) == "MD");
+
+  // Each is another profile, and so another build key.
+  const Profile dll = mud::make_profile(msvc, tools, ProfileName::dev, 23, true);
+  const Profile static_runtime = mud::make_profile(msvc, tools, ProfileName::dev, 23, true, {true});
+  CHECK(mud::profile_key(dll) != mud::profile_key(static_runtime));
+  CHECK(contains(mud::toolchain_file(static_runtime),
+                 "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDebug\")\n"));
+
+  // Not read without the MSVC runtime: Linux and macOS profiles and keys stay as they were.
+  mud::Compiler clang;
+  clang.id = "Clang";
+  clang.frontend = "gnu";
+  clang.stdlib = "libc++";
+  const Profile plain = mud::make_profile(clang, tools, ProfileName::dev, 23, true);
+  const Profile asked = mud::make_profile(clang, tools, ProfileName::dev, 23, true, {true, true});
+  CHECK_FALSE(asked.msvc_runtime.has_value());
+  CHECK(mud::profile_json(plain) == mud::profile_json(asked));
+}
+
+TEST_CASE("parse_msvc_runtime and msvc_runtime_flag read and write the four runtimes") {
+  for (const char* flag : {"MD", "MDd", "MT", "MTd"}) {
+    CAPTURE(flag);
+    const auto parsed = mud::parse_msvc_runtime(flag);
+    REQUIRE(parsed.has_value());
+    CHECK(mud::msvc_runtime_flag(*parsed, "Release") == flag);
+    CHECK(mud::msvc_runtime_flag(*parsed, "Debug") == flag);
+  }
+  for (const char* other : {"", "md", "MP", "MDD", "/MD", "MTd "}) {
+    CAPTURE(other);
+    CHECK_FALSE(mud::parse_msvc_runtime(other).has_value());
+  }
+}
+
+TEST_CASE("msvc_runtimes_used counts the runtime of each compile command") {
+  // Ninja's compile_commands.json with cl: CMake's -MDd, a project's own /MT after it (cl takes
+  // the last), the static runtime of CMAKE_MSVC_RUNTIME_LIBRARY, and a command with none.
+  const std::string json = R"([
+{ "directory": "C:/p/build", "file": "C:/p/a.c", "output": "a.c.obj",
+  "command": "C:\\PROGRA~1\\cl.exe  /nologo -DWIN32 /Zi /Ob0 /Od /RTC1 -MDd /showIncludes /FoCMakeFiles\\a.c.obj /FdTARGET_COMPILE_PDB /FS -c C:\\p\\a.c" },
+{ "directory": "C:/p/build", "file": "C:/p/b.c",
+  "command": "cl.exe /nologo -MDd /MT /c C:\\p\\b.c" },
+{ "directory": "C:/p/build", "file": "C:/p/c.cpp",
+  "command": "\"C:/Program Files/cl.exe\" /nologo /TP -MTd /MP /EHsc /c C:\\p\\c.cpp" },
+{ "directory": "C:/p/build", "file": "C:/p/d.cpp",
+  "arguments": ["clang-cl.exe", "/nologo", "-MTd", "-c", "C:/p/d.cpp"] },
+{ "directory": "C:/p/build", "file": "C:/p/e.rc",
+  "command": "rc.exe /nologo -DWIN32 /fo e.res C:\\p\\e.rc" }
+])";
+  const auto used = mud::msvc_runtimes_used(json);
+  CHECK(used == std::map<std::string, std::size_t>{{"MDd", 1}, {"MT", 1}, {"MTd", 2}});
+  CHECK(mud::msvc_runtimes_used("").empty());
+  CHECK(mud::msvc_runtimes_used("{\"not\": \"a list\"}").empty());
+  CHECK(mud::msvc_runtimes_used("[{\"command\": \"cc -O2 -c x.c\"}]").empty());
+}
+
 TEST_CASE("toolchain_file on Windows names the resource compiler and the manifest tool") {
   Profile profile;
   profile.os = Os::windows;

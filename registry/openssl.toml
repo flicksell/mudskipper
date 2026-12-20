@@ -21,3 +21,15 @@ configure = [[
 build = [["make", "-j{jobs}", "build_libs"]]
 # Its Makefile sets DESTDIR itself, which hides the environment's.
 install = [["make", "install_dev", "DESTDIR={destdir}"]]
+
+# OpenSSL's own build for Visual C++: Perl from PATH (Strawberry Perl) and Visual Studio's nmake.
+# Without assembly, so that no NASM is needed.
+[windows.commands]
+tools = ["perl", "nmake"]
+configure = [[
+  "perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl",
+  "--libdir=lib", "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm",
+  "no-makedepend",
+]]
+build = [["nmake", "/nologo", "build_libs"]]
+install = [["nmake", "/nologo", "install_dev"]]
