@@ -1,0 +1,24 @@
+# Upstream CMake builds only a shared library; compile the static loader for FindVulkan.
+name = "vulkan-loader"
+version = "1.4.370.0"
+
+git = "https://github.com/KhronosGroup/Vulkan-Loader"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "664d675319b3b59671709f9af46563ac65a51e6b"
+
+find = ["Vulkan", "VulkanLoader"]
+targets = ["Vulkan::Vulkan"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "ar"]
+deps = ["vulkan-headers"]
+build = [[
+  "sh", "-ec",
+  '''srcs='allocation.c cJSON.c debug_utils.c extension_manual.c loader_environment.c generated/vk_loader_core_trampolines.c gpa_helper.c loader.c log.c loader_json.c settings.c terminator.c trampoline.c unknown_function_handling.c vk_loader_platform.c wsi.c'; set -- -std=c99 -DVK_ENABLE_BETA_EXTENSIONS -DHAVE_REALPATH '-DFALLBACK_CONFIG_DIRS="/etc/xdg"' '-DFALLBACK_DATA_DIRS="/usr/local/share:/usr/share"' '-DSYSCONFDIR="/etc"' -D_GNU_SOURCE '-DGIT_BRANCH_NAME=""' '-DGIT_TAG_INFO="vulkan-sdk-1.4.370.0"' -I"{source}/loader" -I"{source}/loader/generated" -I"{deps.vulkan-headers}/include"; if [ "$(uname -s)" = Darwin ]; then set -- "$@" -DAPPLE_STATIC_LOADER -DVK_USE_PLATFORM_METAL_EXT -DVK_USE_PLATFORM_MACOS_MVK; printf '%s\n' '__asm__(".linker_option \"-framework\", \"CoreFoundation\"");' > cf.h; else set -- "$@" -DLOADER_ENABLE_LINUX_SORT -DHAVE_SECURE_GETENV -DVK_USE_PLATFORM_XCB_KHR -DVK_USE_PLATFORM_XLIB_KHR -DVK_USE_PLATFORM_XLIB_XRANDR_EXT -DVK_USE_PLATFORM_WAYLAND_KHR; srcs="$srcs loader_linux.c"; fi; objs=''; for s in $srcs; do o="$(basename "$s" .c).o"; if [ "$s" = loader.c ] && [ -f cf.h ]; then "{cc}" $CFLAGS "$@" -include cf.h -c "{source}/loader/$s" -o "$o"; else "{cc}" $CFLAGS "$@" -c "{source}/loader/$s" -o "$o"; fi; objs="$objs $o"; done; ar rcs libvulkan.a $objs''',
+]]
+install = [[
+  "sh", "-ec",
+  '''mkdir -p "{destdir}{prefix}/lib/pkgconfig"; cp libvulkan.a "{destdir}{prefix}/lib/libvulkan.a"; if [ "$(uname -s)" = Darwin ]; then lp='-framework CoreFoundation'; else lp='-ldl -lpthread -lm'; fi; printf 'prefix={prefix}\nlibdir=${{prefix}}/lib\nName: vulkan\nDescription: Vulkan Loader\nVersion: 1.4.370.0\nLibs: -L${{libdir}} -lvulkan\nLibs.private: %s\nCflags: -I{deps.vulkan-headers}/include\n' "$lp" > "{destdir}{prefix}/lib/pkgconfig/vulkan.pc"''',
+]]
