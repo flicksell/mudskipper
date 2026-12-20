@@ -26,7 +26,7 @@ on:
     paths: [.github/workflows/sweep.yml]
 
 env:
-  PUSH_PROJECTS: "i2pd,ccache"
+  PUSH_PROJECTS: "z3,shaderc,luau,wabt,uncrustify,i2pd,ccache"
   PUSH_SYSTEMS: "windows"
   PUSH_SHARDS: "3"
 
