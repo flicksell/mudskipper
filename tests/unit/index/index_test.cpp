@@ -874,6 +874,122 @@ TEST_CASE("index: submodules is true or a sorted list of paths, with a git sourc
   check_err_names(parse_err(archive, "boost.toml"), "boost.toml", "needs a `git` source");
 }
 
+// ---------------------------------------------------------------------------- fetched index
+
+TEST_CASE("index: read_index_entry keeps the text with `\\n` line ends") {
+  const std::string text = git_toml("fmt");
+  std::string crlf;
+  for (const char c : text) {
+    crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+  }
+  const auto entry = mud::read_index_entry(crlf, "fmt.toml");
+  REQUIRE(entry);
+  CHECK(entry->text == text);
+  CHECK(mud::parse_index_entry(text, "fmt.toml")->text.empty());
+}
+
+TEST_CASE("index: recorded entries stand in for the index's, and push out what they claim") {
+  const auto entry = [](std::string_view name, std::string_view url, std::string_view extra) {
+    auto parsed = mud::read_index_entry(git_toml(name, url, extra), std::string(name) + ".toml");
+    REQUIRE(parsed);
+    return *parsed;
+  };
+  auto index = mud::make_index({
+      entry("libpng", "https://github.com/pnggroup/libpng", "options = { NEW = true }\n"),
+      entry("zlib", "https://github.com/madler/zlib", ""),
+      // Claims a name the recorded `libpng` claims: left out.
+      entry("png-ng", "https://github.com/other/png-ng", "find = [\"PNG\"]\n"),
+      // Claims the recorded `libpng`'s old repository: left out.
+      entry("png-mirror", "https://github.com/glennrp/libpng", ""),
+  });
+  REQUIRE(index);
+  const mud::IndexEntry old_png =
+      entry("libpng", "https://github.com/pnggroup/libpng",
+            "find = [\"PNG\"]\nrepositories = [\"https://github.com/glennrp/libpng\"]\n");
+  const auto overlaid = mud::with_locked_entries(*index, {old_png});
+  REQUIRE_MESSAGE(overlaid, (overlaid ? std::string() : overlaid.error().message));
+  REQUIRE(overlaid->find("libpng") != nullptr);
+  CHECK(overlaid->find("libpng")->text == old_png.text);
+  CHECK(overlaid->find("libpng")->settings.options.empty());
+  CHECK(overlaid->find("zlib") != nullptr);
+  CHECK(overlaid->find("png-ng") == nullptr);
+  CHECK(overlaid->find("png-mirror") == nullptr);
+
+  // A recorded entry the index no longer has is still there.
+  const auto gone = mud::with_locked_entries(mud::Index{}, {old_png});
+  REQUIRE(gone);
+  CHECK(gone->find("libpng") != nullptr);
+}
+
+TEST_CASE("index: an index source is a repository, a branch and a folder") {
+  const auto source = [](std::string_view text) {
+    auto parsed = mud::parse_index_source(text);
+    REQUIRE_MESSAGE(parsed, (parsed ? std::string() : parsed.error().message));
+    return *parsed;
+  };
+  CHECK(source(mud::names::default_index) ==
+        mud::IndexSource{"https://github.com/flicksell/mudskipper", "main", "registry"});
+  CHECK(source("https://example.com/index.git") ==
+        mud::IndexSource{"https://example.com/index.git", "", ""});
+  CHECK(source("git@example.com:team/index#stable") ==
+        mud::IndexSource{"git@example.com:team/index", "stable", ""});
+  CHECK(source("file:///srv/index#:libs/index/") ==
+        mud::IndexSource{"file:///srv/index", "", "libs/index"});
+  for (const std::string_view bad : {"", "#main", "https://e/x#main:../up", "https://e/x#:a//b",
+                                     "https://e/x#:/abs", "https://e/x#ma in"}) {
+    CAPTURE(bad);
+    const auto parsed = mud::parse_index_source(bad);
+    REQUIRE_FALSE(parsed);
+    CHECK(parsed.error().message.find("MUD_INDEX") != std::string::npos);
+  }
+}
+
+TEST_CASE("index: the source is MUD_INDEX, the default, or none") {
+  test::ScopedEnv no_registry(std::string(mud::names::env_registry), std::nullopt);
+  {
+    test::ScopedEnv unset(std::string(mud::names::env_index), std::nullopt);
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    REQUIRE(source->has_value());
+    CHECK((*source)->url == "https://github.com/flicksell/mudskipper");
+  }
+  {
+    test::ScopedEnv own(std::string(mud::names::env_index), std::string("/srv/index#main"));
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK(**source == mud::IndexSource{"/srv/index", "main", ""});
+  }
+  {
+    test::ScopedEnv builtin(std::string(mud::names::env_index), std::string("builtin"));
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK_FALSE(source->has_value());
+    const auto updated = mud::update_index();
+    REQUIRE_FALSE(updated);
+    CHECK(updated.error().exit_code == mud::exit_usage);
+    CHECK_FALSE(mud::refresh_index(mud::IndexRefresh::always));
+  }
+  {
+    test::TempDir dir;
+    test::ScopedEnv own(std::string(mud::names::env_index), std::string("/srv/index"));
+    test::ScopedEnv registry(std::string(mud::names::env_registry), dir.path.string());
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK_FALSE(source->has_value()); // MUD_REGISTRY replaces everything
+  }
+}
+
+TEST_CASE("index: when a refresh is due") {
+  using namespace std::chrono_literals;
+  const auto now = std::filesystem::file_time_type::clock::now();
+  CHECK(mud::refresh_due(mud::IndexRefresh::always, now, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, std::nullopt, now));
+  CHECK_FALSE(mud::refresh_due(mud::IndexRefresh::if_stale, now - 1h, now));
+  CHECK_FALSE(mud::refresh_due(mud::IndexRefresh::if_stale, now - 23h, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now - 24h, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now + 1h, now)); // a clock that was wrong
+}
+
 TEST_CASE("index: guess_package prefers a CMake package name, then a name within two edits") {
   const auto built = mud::make_index({
       parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng", "find = [\"PNG\"]\n"),

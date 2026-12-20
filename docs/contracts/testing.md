@@ -61,6 +61,7 @@ A case whose `project/` must be rejected has `expected/error.txt` containing a s
 - `self.project(fixture)` copies `tests/fixtures/<fixture>/` to a fresh temporary folder and returns its path.
 - `self.mud(*args, cwd=...)` runs the binary and returns exit code, stdout and stderr.
 - Each test gets its own `MUD_HOME` in a temporary folder. The real `~/.mud` is never touched.
+- `MUD_INDEX` is `builtin`, so that nothing fetches the index; a test of fetching sets it to a local git repository (`test_index_fetch.py`). The unit tests run with `MUD_INDEX=builtin` too.
 - `MUD_CMAKE` and `MUD_NINJA` are set from the machine's own tools when present, so tests do not download anything. Tests that exercise downloading are marked with `@network` and skipped unless `MUD_TEST_NETWORK=1`.
 
 Fixtures are small, each exercising one thing, and each checks behaviour by running what was built, not by inspecting generated files.
@@ -150,6 +151,10 @@ The manual corpus workflow (`.github/workflows/corpus.yml`) takes the libraries 
 Its `compare` job merges each machine kind's and mode's shards (`tests/corpus/run.py --merge`) into `merged/<kind>-<mode>/` of the `corpus-merged` artifact, and, when both were run, runs `tests/corpus/compare.py` on `minimal` against `loaded` to report any library that worked in one run and not the other and every difference in `system_paths` or non-platform linked shared libraries.
 
 Before milestone 1 was called done, results were recorded in `docs/notes/m1-corpus-*.md`. The spike's figures, for comparison: 25 of 35 libraries worked with no settings (21 of them linked statically and to the right target), 35 of 35 with settings, on macOS only.
+
+### Index entry check
+
+`.github/workflows/index-check.yml` runs on every pull request that touches `registry/*.toml` or the consumers (`tests/corpus/consumers.toml`, `tests/corpus/consumers/`). `tests/corpus/check_entries.py plan` lists the entries it adds or changes (an entry whose consumer changed counts), refuses one without a consumer, and checks each pin: the tag points at `rev` (`git ls-remote`), a `rev` without a tag can be fetched, an archive has its `sha256`. Each entry with a consumer is then run by `tests/corpus/run.py --only` on Linux (an `ubuntu:24.04` container), macOS and Windows on standard runners; `check_entries.py report` writes one table of consumer, pin and each machine's result into the run's summary and fails the run when any of them failed. It runs on `pull_request` with a read-only token and no secrets, so it is safe for pull requests from forks; names from the pull request reach scripts through environment variables only, after `check_entries.py` checked them against the package-name rule.
 
 ## Rules
 

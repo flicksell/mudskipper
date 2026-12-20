@@ -1962,6 +1962,50 @@ Error Engine::declared_error(const std::string& name, Error error) const {
 }
 
 Result<Graph> Engine::run() {
+  lock_path_ = lockfile_path(request_.project_root);
+  auto lockfile = load_lockfile_at(lock_path_);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  lockfile_ = std::move(*lockfile);
+  // The index entries the lockfile records stand in for the index's (lockfile.md, "Index
+  // entries"), unless the manifest now asks for a higher version than the recorded one has.
+  // A recorded entry is not trusted: it is used only where the index's own entry of that name
+  // allows it. MUD_REGISTRY's folder, which is for trying entries out, answers instead of them.
+  const auto registry = get_env(names::env_registry);
+  const bool trying = registry && !registry->empty();
+  std::vector<IndexEntry> recorded;
+  for (const LockedPackage& locked : lockfile_.packages) {
+    if (trying || locked.entry.empty() || locked.declared) {
+      continue;
+    }
+    const IndexEntry* indexed = index_.find(locked.name);
+    if (indexed == nullptr) {
+      continue;
+    }
+    auto parsed = read_index_entry(locked.entry, locked.name + ".toml");
+    if (!parsed) {
+      warning(lock_path_.string() + ": the index entry recorded for " + ticked(locked.name) +
+              " does not load, so the index's is used: " + parsed.error().message);
+      continue;
+    }
+    const ManifestDep* dep = entry(locked.name);
+    if (dep != nullptr && !dep->source && is_version(dep->version) &&
+        compare_versions(parsed->version, dep->version) < 0) {
+      continue;
+    }
+    if (deps::recorded_entry_usable(*parsed, *indexed, locked)) {
+      recorded.push_back(std::move(*parsed));
+    }
+  }
+  if (!recorded.empty()) {
+    auto index = with_locked_entries(index_, std::move(recorded));
+    if (!index) {
+      return std::unexpected(index.error());
+    }
+    index_ = std::move(*index);
+  }
+
   // Everything that can be wrong with the manifest, found before anything is fetched.
   std::vector<NameSource> sources;
   for (const ManifestDep& dep : entries_) {
@@ -1982,12 +2026,6 @@ Result<Graph> Engine::run() {
   if (!names) {
     return std::unexpected(names.error());
   }
-  lock_path_ = lockfile_path(request_.project_root);
-  auto lockfile = load_lockfile_at(lock_path_);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
-  }
-  lockfile_ = std::move(*lockfile);
   // The packages the project's CMake declares answer to their names and URLs as well.
   if (auto pinned = pin_declarations(*names); !pinned) {
     return std::unexpected(pinned.error());
@@ -2169,6 +2207,17 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   if (!index) {
     return std::unexpected(index.error());
   }
+  // A dependency that the lockfile does not pin yet may need a newer index; a locked build
+  // never asks for one (index.md, "When it is refreshed").
+  if (const auto lockfile = load_lockfile_at(lockfile_path(request.project_root)); lockfile) {
+    if (const auto when = deps::index_refresh_for(entries, *lockfile, *index);
+        when && refresh_index(*when)) {
+      index = load_index();
+      if (!index) {
+        return std::unexpected(index.error());
+      }
+    }
+  }
   if (request.declared.empty() &&
       !fs::exists(lockfile_path(request.project_root), ignored) &&
       std::all_of(entries.begin(), entries.end(),
@@ -2265,6 +2314,10 @@ Result<Added> add_dependency(const AddRequest& request) {
   }
   if (!files) {
     return std::unexpected(files.error());
+  }
+  // A package added from the index is pinned from the newest index there is.
+  if (request.git.empty() && request.url.empty()) {
+    refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
   if (!index) {
@@ -2397,6 +2450,13 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   auto plan = deps::plan_update(names, files->entries, *lockfile);
   if (!plan) {
     return std::unexpected(plan.error());
+  }
+  // A package from the index is pinned again from the newest index there is.
+  if (std::any_of(plan->repin.begin(), plan->repin.end(), [&](const std::string& name) {
+        const ManifestDep* dep = deps::manifest_entry(files->entries, name);
+        return dep != nullptr && !dep->source;
+      })) {
+    refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
   if (!index) {

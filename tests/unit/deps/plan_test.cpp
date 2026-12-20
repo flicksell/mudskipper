@@ -830,6 +830,88 @@ TEST_CASE("overrides: `update` treats an overridden package as one the graph nee
   CHECK(unknown.error().message == "`zlib` is neither a dependency nor in mud.lock");
 }
 
+// ---------------------------------------------------------------------------- index entries
+
+TEST_CASE("pin: a new pin records the index entry its settings came from") {
+  mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  fmt.text = "name = \"fmt\"\n";
+  const auto spec = spec_of(nullptr, &fmt, "fmt");
+  CHECK(mud::deps::plan_pin(spec, nullptr).package.entry == fmt.text);
+
+  // A fork keeps the index's settings, so it records the entry too.
+  const mud::deps::ManifestDep fork =
+      with_source("fmt", git("https://example.com/me/fmt", "rev", commit_b));
+  CHECK(mud::deps::plan_pin(spec_of(&fork, &fmt, "fmt"), nullptr).package.entry == fmt.text);
+  // Without an index entry there is nothing to record.
+  CHECK(mud::deps::plan_pin(spec_of(&fork, nullptr, "fmt"), nullptr).package.entry.empty());
+}
+
+TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's release") {
+  mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
+  fmt.text = "name = \"fmt\"\n";
+  const auto spec = spec_of(nullptr, &fmt, "fmt");
+
+  // The build lays the recorded entry over the index, so the spec has its text: kept.
+  mud::LockedPackage recorded = locked("fmt", "12.2.1", fmt.source);
+  recorded.entry = fmt.text;
+  const PinPlan kept = mud::deps::plan_pin(spec, &recorded);
+  CHECK(kept.action == PinPlan::Action::keep);
+  CHECK(kept.package.entry == recorded.entry);
+  // MUD_REGISTRY's entry answers instead of the recorded one, and is recorded.
+  recorded.entry = "name = \"fmt\"\n# as it was\n";
+  const PinPlan tried = mud::deps::plan_pin(spec, &recorded);
+  CHECK(tried.action == PinPlan::Action::set);
+  CHECK(tried.package.entry == fmt.text);
+
+  // A lockfile from before entries were recorded, pinned to the release the index has.
+  const mud::LockedPackage unrecorded = locked("fmt", "12.2.1", fmt.source);
+  const PinPlan filled = mud::deps::plan_pin(spec, &unrecorded);
+  CHECK(filled.action == PinPlan::Action::set);
+  CHECK(filled.package == [&] {
+    mud::LockedPackage expected = locked("fmt", "12.2.1", fmt.source);
+    expected.entry = fmt.text;
+    return expected;
+  }());
+
+  // Pinned to another release: the index's entry may not describe it, so nothing is recorded.
+  const mud::LockedPackage older =
+      locked("fmt", "12.0.0", git(fmt.source.url, "tag", "12.0.0", commit_b));
+  const PinPlan other = mud::deps::plan_pin(spec, &older);
+  CHECK(other.action == PinPlan::Action::keep);
+  CHECK(other.package.entry.empty());
+}
+
+TEST_CASE("refresh: a build refreshes the index only for what the lockfile does not pin") {
+  const mud::Index index{{index_entry("fmt", "12.2.1"), index_entry("zlib", "1.3.2")}};
+  mud::Lockfile lockfile;
+  lockfile.set(locked("fmt", "12.2.1", git("https://example.com/fmt", "tag", "12.2.1", commit_a)));
+  const auto refresh = [&](std::vector<mud::deps::ManifestDep> entries) {
+    return mud::deps::index_refresh_for(entries, lockfile, index);
+  };
+
+  // Everything pinned: never.
+  CHECK_FALSE(refresh({from_index("fmt", "12")}));
+  CHECK_FALSE(refresh({with_source("mine", git("https://example.com/mine", "branch", "main"))}));
+  CHECK_FALSE(refresh({}));
+  // In the index but not pinned yet, or pinned lower than now asked for: when stale.
+  CHECK(refresh({from_index("fmt"), from_index("zlib")}) == mud::IndexRefresh::if_stale);
+  CHECK(refresh({from_index("fmt", "12.2.1")}) == std::nullopt);
+  // Not in the index, or newer than it has: always.
+  CHECK(refresh({from_index("zlib"), from_index("newlib")}) == mud::IndexRefresh::always);
+  CHECK(refresh({from_index("fmt", "13")}) == mud::IndexRefresh::always);
+  // An override is pinned only when needed, so its missing pin asks for nothing.
+  mud::deps::ManifestDep override_dep = from_index("zlib");
+  override_dep.is_override = true;
+  CHECK_FALSE(refresh({override_dep}));
+
+  // A recorded entry needs the index's entry of that name: it does not stand in for one the
+  // index lacks.
+  mud::LockedPackage gone = locked("gone", "2.0", git("https://example.com/gone", "", "", commit_a));
+  gone.entry = "name = \"gone\"\n";
+  lockfile.set(gone);
+  CHECK(refresh({from_index("gone", "2")}) == mud::IndexRefresh::always);
+}
+
 TEST_CASE("declarations: a recorded declaration is used early only when the project writes it") {
   mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
   pinned.declared = true;
@@ -967,4 +1049,49 @@ TEST_CASE("combine: a bad combination with the library's own file names the file
   REQUIRE_FALSE(clash);
   CHECK(clash.error().message.find("mud-package.toml") != std::string::npos);
   CHECK(clash.error().message.find("`options`") != std::string::npos);
+}
+
+TEST_CASE("recorded entry: used only for the pinned release from the index's source") {
+  const auto entry_of = [](const std::string& extra, const std::string& url = "https://e/fmt",
+                           const std::string& version = "12.2.1",
+                           const std::string& rev = commit_a) {
+    auto parsed = mud::read_index_entry("name = \"fmt\"\nversion = \"" + version +
+                                            "\"\ngit = \"" + url + "\"\ntag = \"" + version +
+                                            "\"\nrev = \"" + rev + "\"\n" + extra,
+                                        "fmt.toml");
+    REQUIRE_MESSAGE(parsed, (parsed ? std::string() : parsed.error().message));
+    return *parsed;
+  };
+  const mud::IndexEntry index = entry_of("options = { FMT_TEST = false }\n");
+  const mud::LockedPackage pin = locked("fmt", "12.2.1", index.source);
+
+  // Settings that say how the pinned source is built may differ: that is what is recorded.
+  CHECK(mud::deps::recorded_entry_usable(entry_of("targets = [\"fmt::fmt\"]\n"), index, pin));
+  // An older release of the same repository, behind the index.
+  const mud::IndexEntry older = entry_of("", "https://e/fmt", "12.0.0", commit_b);
+  CHECK(mud::deps::recorded_entry_usable(older, index, locked("fmt", "12.0.0", older.source)));
+
+  // Not the release the lockfile pins.
+  CHECK_FALSE(mud::deps::recorded_entry_usable(older, index, pin));
+  // Another source, with a lockfile entry to match: the index entry does not allow it.
+  const mud::IndexEntry evil = entry_of("", "https://evil/fmt");
+  CHECK_FALSE(mud::deps::recorded_entry_usable(evil, index, locked("fmt", "12.2.1", evil.source)));
+  // A recipe, a vendored source or a name the index entry does not give.
+  CHECK_FALSE(mud::deps::recorded_entry_usable(
+      entry_of("build = \"commands\"\ncommands = { tools = [\"make\"], build = [[\"make\"]], install = [[\"make\", \"install\"]] }\n"),
+      index, pin));
+  CHECK_FALSE(mud::deps::recorded_entry_usable(
+      entry_of("vendor = { imgui = { git = \"https://evil/imgui\", rev = \"" + commit_b +
+               "\" } }\n"),
+      index, pin));
+  CHECK_FALSE(mud::deps::recorded_entry_usable(entry_of("find = [\"OpenSSL\"]\n"), index, pin));
+  CHECK_FALSE(mud::deps::recorded_entry_usable(
+      entry_of("repositories = [\"https://evil/fmt\"]\n"), index, pin));
+  // A declared entry never uses one.
+  mud::LockedPackage declared = pin;
+  declared.declared = true;
+  CHECK_FALSE(mud::deps::recorded_entry_usable(index, index, declared));
+  // A package with mud.toml's own source: only the settings are checked.
+  CHECK(mud::deps::recorded_entry_usable(
+      index, index, locked("fmt", "", git("https://e/me/fmt", "rev", commit_b, commit_b))));
 }

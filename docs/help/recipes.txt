@@ -72,5 +72,5 @@ After the build, mud uses the CMake package the library installs; without one,
 it writes one from its .pc files, or from its headers and its one static
 library. A library must be static: set its own shared-build option to false.
 
-An entry of the index built into mud (registry/<name>.toml in its sources)
-takes the same keys, plus name, version and a pinned source.
+An entry of the index (registry/<name>.toml in mud's repository, which mud
+fetches) takes the same keys, plus name, version and a pinned source.

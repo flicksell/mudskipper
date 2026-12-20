@@ -47,7 +47,7 @@ The second run skips dependency resolution and CMake configure, and any other pr
 
 ## What works today
 
-- **Built-in index:** 144 libraries in [`registry/`](registry/) — 124 CMake libraries, 8 `sources` recipes (such as `sqlite3`, `stb`, `imgui`, `lua`), and 12 `commands` recipes (such as `openssl`, `libsodium`).
+- **Index:** 144 libraries in [`registry/`](registry/), which `mud` fetches from this repository (a copy is compiled into `mud` for use without the network; a library is added by pull request: [CONTRIBUTING.md](CONTRIBUTING.md)) — 124 CMake libraries, 8 `sources` recipes (such as `sqlite3`, `stb`, `imgui`, `lua`), and 12 `commands` recipes (such as `openssl`, `libsodium`).
 - **Measured library pass rates** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): 143 of 144 indexed libraries build and link on macOS, 141 of 144 on minimal Linux x86-64, and 121 of 144 on Windows (MSVC). 119 of 144 work unchanged on all three systems.
 - **Top 50 C++ libraries** ([`docs/notes/corpus-linux-macos.md`](docs/notes/corpus-linux-macos.md)): 42 of 50 pass on Linux x86-64 (both minimal containers and containers loaded with distribution `-dev` packages), Linux arm64, and macOS arm64. All 42 that have index entries pass; the other 8 have no index entry yet.
 - **Libraries outside the index** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): among CMake libraries tried bare with no index entry, 44% to 48% build with no settings at all (51 of 115 on Windows, 53 of 117 on Linux, 56 of 117 on macOS), and 51% to 56% need at most one line (a target name or CMake package name).

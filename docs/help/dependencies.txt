@@ -2,7 +2,7 @@ dependencies: adding libraries, their settings, overrides and mud.lock
 
 Add a library with a command, or by writing its line in mud.toml:
 
-  mud search json                 look for one in the index built into mud
+  mud search json                 look for one in the index
   mud info nlohmann-json          its source, names, settings and pin
   mud add fmt                     from the index
   mud add mylib --git https://example.com/mylib.git --tag v1.2
@@ -60,5 +60,14 @@ machine builds the same sources. Commit it; mud writes it, never edit it.
   mud update fmt      only fmt
   mud remove fmt      take fmt out of mud.toml and mud.lock
   mud tree            what depends on what, as the last build found it
+  mud index update    fetch the newest index now
 
 Packages that only another library needs are pinned by the next build.
+
+The index is the registry/ folder of mud's repository. mud keeps a copy of it,
+fetched with git by mud add, mud update, mud index update, and by a build that
+pins a package from it; a build whose mud.lock pins everything never fetches
+it, and mud.lock records the index entry of each package. A failed fetch is a
+warning: the copy in hand, or the one built into mud, answers. MUD_INDEX names
+another index (<git repository>#<branch>:<folder>); MUD_INDEX=builtin never
+fetches.

@@ -252,6 +252,13 @@ Check index_check() {
                 count + (newest ? ", last changed " + age_text(*newest) : ""),
             ""};
   }
+  if (const IndexOrigin origin = index_origin(); origin.kind == IndexOrigin::Kind::fetched) {
+    return {Status::ok, "index",
+            "fetched from " + origin.where + " at " + origin.commit.substr(0, 10) + ", " + count +
+                (origin.fetched_at ? ", fetched " + age_text(*origin.fetched_at) : "") +
+                "; `" + tool() + " index update` fetches it again",
+            ""};
+  }
   std::string age;
   if (auto self = current_executable()) {
     const fs::file_time_type time = fs::last_write_time(*self, error);

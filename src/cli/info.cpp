@@ -170,12 +170,14 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
     out = std::string(name) + "\n";
     line(out, "from", "not in the index");
   } else {
-    const std::optional<std::string> registry = get_env(names::env_registry);
+    const IndexOrigin origin = index_origin();
     out = entry->name + " " + entry->version + "\n";
-    line(out, "from", registry && !registry->empty()
-                          ? "the index in " + *registry + " (" +
-                                std::string(names::env_registry) + ")"
-                          : "the index built into " + std::string(names::tool));
+    line(out, "from",
+         origin.kind == IndexOrigin::Kind::registry
+             ? "the index in " + origin.where + " (" + std::string(names::env_registry) + ")"
+         : origin.kind == IndexOrigin::Kind::fetched
+             ? "the index fetched from " + origin.where + " at " + origin.commit.substr(0, 10)
+             : "the index built into " + std::string(names::tool));
     source_lines(out, entry->source);
     for (const std::string& url : entry->repositories) {
       line(out, "also", url);

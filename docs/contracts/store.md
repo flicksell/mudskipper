@@ -23,6 +23,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
+  index/<key16>/                the index fetched from one source: <commit>/ folders, `current`, `attempted` (index.md)
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
 ```
 
@@ -118,6 +119,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 |---|---|
 | `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
+| `<home>/locks/index-<key16>.lock` | While the index is fetched from one source ([index.md](index.md)) |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.

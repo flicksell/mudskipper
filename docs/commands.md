@@ -26,6 +26,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | `mud info <name>` | Show a library's index entry and its pin in this project. |
 | `mud doctor` | Check what building needs on this machine. |
 | `mud completions <shell>` | Print a completion script for `bash`, `zsh`, `fish`, or `powershell`. |
+| `mud index update` | Fetch the newest library index. |
 | `mud help [<command> \| <topic>] [--all]`, `mud --help`, `mud` | Print usage text or a help topic. |
 | `mud --version` | Print `mud <version> (<commit> <target>)`. |
 
@@ -123,7 +124,7 @@ mud add <name> --path <folder> [--dev]
 
 Appends one entry to `[dependencies]` (or `[dev-dependencies]` with `--dev`) in `mud.toml`, leaving all other bytes and comments untouched, and pins it in `mud.lock`. Fetches and builds nothing.
 
-- Without `--git`, `--url` or `--path`, looks up `<name>` in the built-in index (no network).
+- Without `--git`, `--url` or `--path`, fetches the index first (a failed fetch is a warning) and looks up `<name>` in it.
 - With `--git`, resolves `--tag`, `--branch`, or default branch via `git ls-remote`, or records `--rev`.
 - With `--url`, uses `--sha256` if provided, or downloads the archive once to hash it.
 - With `--path`, writes `{ path = "..." }` relative to the project, and warns when the folder is outside the project's git repository.
@@ -139,6 +140,10 @@ Re-resolves dependencies and rewrites `mud.lock`. Fetches and builds nothing.
 
 - Without names: updates every dependency in `mud.toml` and every `declared = true` entry, and drops all other entries (transitive and overridden) so the next build re-pins only what is still needed.
 - With names: updates only those packages (dropping named transitive/overridden entries).
+
+### `mud index update`
+
+Fetches the library index from its source (`MUD_INDEX`) into `~/.mud/index/` now, and prints the commit and the number of libraries. A failed fetch is an error here; the copy in use stays. With `MUD_REGISTRY` set or `MUD_INDEX=builtin`, there is nothing to fetch (exit 2).
 
 ### `mud tree [--why <name>]`
 
@@ -208,7 +213,8 @@ Colour is used only when stderr is a terminal and `NO_COLOR` is unset.
 | `MUD_HOME` | Per-user store folder. Default: `~/.mud` (macOS/Linux), `%LOCALAPPDATA%\mud` (Windows). |
 | `MUD_CMAKE` | Path to a `cmake` executable to use instead of the managed download (`ctest` expected beside it). |
 | `MUD_NINJA` | Path to a `ninja` executable to use instead of the managed download. |
-| `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the built-in index. |
+| `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the index; nothing is fetched. |
+| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#<branch>:<folder>]`. Default `https://github.com/flicksell/mudskipper#main:registry`. `builtin` uses only the copy inside `mud`. |
 | `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse a `commands` recipe that comes from a library's own `mud-package.toml`. |
 | `CC`, `CXX` | C and C++ compiler executables. |
 | `MUD_NO_AGENTS` | When non-empty, `mud new` and `mud init` do not write `AGENTS.md`. |

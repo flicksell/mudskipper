@@ -132,6 +132,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index, const Settings* own) {
   PackageSpec spec;
   spec.name = std::string(name);
+  if (index != nullptr) {
+    spec.index_entry = index->text;
+  }
   const bool has_own = own != nullptr;
   // Lowest to highest: the library's own file, the index entry, mud.toml's entry. Laying
   // settings over empty ones gives them unchanged.
@@ -233,9 +236,8 @@ std::string refused(const LockedPackage& locked, std::string_view instead) {
          ", which is not " + std::string(instead) + "; it is pinned again";
 }
 
-} // namespace
-
-PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
+// plan_pin without the index entry: what the source is pinned to.
+PinPlan plan_source(const PackageSpec& spec, const LockedPackage* locked) {
   PinPlan plan;
   if (spec.from_index) {
     if (locked != nullptr && is_version(locked->version) &&
@@ -279,6 +281,81 @@ PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
     plan.action = PinPlan::Action::set;
   }
   return plan;
+}
+
+} // namespace
+
+PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
+  PinPlan plan = plan_source(spec, locked);
+  if (plan.action != PinPlan::Action::keep) {
+    plan.package.entry = spec.index_entry;
+  } else if (plan.package.entry != spec.index_entry && !spec.index_entry.empty() &&
+             (!spec.from_index || (locked->version == spec.index_version &&
+                                   to_source_string(locked->source) ==
+                                       to_source_string(spec.source)))) {
+    // The entry the settings came from is recorded: one written before mud.lock recorded
+    // entries, or MUD_REGISTRY's, which answers instead of the recorded one (lockfile.md,
+    // "Index entries"); when the index still has the release that is pinned.
+    plan.package.entry = spec.index_entry;
+    plan.action = PinPlan::Action::set;
+  }
+  return plan;
+}
+
+bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
+                           const LockedPackage& locked) {
+  if (recorded.name != locked.name || index.name != locked.name || locked.declared) {
+    return false;
+  }
+  const Settings& mine = recorded.settings;
+  const Settings& theirs = index.settings;
+  if (recorded.repositories != index.repositories || mine.find != theirs.find ||
+      mine.module_only != theirs.module_only || mine.vendor != theirs.vendor ||
+      mine.submodules != theirs.submodules || mine.build != theirs.build ||
+      mine.sources != theirs.sources || mine.commands != theirs.commands) {
+    return false;
+  }
+  if (locked.version.empty()) {
+    return true; // the source is mud.toml's; the entry gives only settings
+  }
+  // The release the lockfile pins, and nothing else.
+  const Pin& pin = locked.source;
+  const Pin& own = recorded.source;
+  const bool same_release =
+      recorded.version == locked.version && own.kind == pin.kind && own.url == pin.url &&
+      (pin.kind == Pin::Kind::git
+           ? own.ref_kind == pin.ref_kind && own.ref == pin.ref && own.commit == pin.commit
+           : own.sha256 == pin.sha256);
+  PackageSpec spec;
+  spec.name = index.name;
+  spec.from_index = true;
+  spec.source = index.source;
+  spec.index_version = index.version;
+  return same_release && from_index_source(spec, locked);
+}
+
+std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& entries,
+                                              const Lockfile& lockfile, const Index& index) {
+  std::optional<IndexRefresh> refresh;
+  for (const ManifestDep& dep : entries) {
+    if (dep.source || dep.declared) {
+      continue;
+    }
+    const bool any_version = dep.version.empty() || !is_version(dep.version);
+    const LockedPackage* locked = lockfile.find(dep.name);
+    const bool pinned = locked != nullptr && !locked->declared && is_version(locked->version) &&
+                        (any_version || compare_versions(locked->version, dep.version) >= 0);
+    const IndexEntry* entry = index.find(dep.name);
+    if (entry == nullptr ||
+        (!any_version && compare_versions(entry->version, dep.version) < 0)) {
+      return IndexRefresh::always;
+    }
+    // An override is pinned only when the graph needs it, so a missing pin says nothing.
+    if (!pinned && !dep.is_override) {
+      refresh = IndexRefresh::if_stale;
+    }
+  }
+  return refresh;
 }
 
 const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name) {

@@ -990,6 +990,79 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
+Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
+                                     const std::string& folder, const fs::path& dest) {
+  auto git = find_git(url, "fetch");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+  std::random_device random;
+  const fs::path clone = dest.parent_path() / (dest.filename().string() + ".clone-" +
+                                               std::to_string(process_id()) + "-" +
+                                               std::to_string(random()));
+  const auto failed = [&](const std::string& reason) -> std::unexpected<Error> {
+    remove_tree(clone);
+    return fail("cannot fetch " + url + ": " + reason);
+  };
+  const auto git_run = [&](std::vector<std::string> args, const fs::path& cwd) {
+    return capture(make_git_command(*git, std::move(args), cwd));
+  };
+
+  // Without blobs and with only the root's files checked out, then the folder's: the download
+  // is the commit's trees and that folder's files.
+  std::vector<std::string> args = {"-c",      "init.templateDir=",       "-c",
+                                   "http.lowSpeedLimit=1000",          "-c",
+                                   "http.lowSpeedTime=30",             "clone",
+                                   "--quiet", "--depth",                 "1",
+                                   "--no-tags", "--filter=blob:none",
+                                   "--config",  "core.autocrlf=false"};
+  if (!folder.empty()) {
+    args.push_back("--sparse");
+  }
+  if (!branch.empty()) {
+    args.insert(args.end(), {"--branch", branch});
+  }
+  args.insert(args.end(), {"--", url, clone.string()});
+  auto cloned = git_run(std::move(args), {});
+  if (!cloned) {
+    return failed(cloned.error().message);
+  }
+  if (cloned->exit_code != 0) {
+    return failed(git_error_reason(cloned->err, cloned->exit_code));
+  }
+  if (!folder.empty()) {
+    auto sparse = git_run({"sparse-checkout", "set", "--", folder}, clone);
+    if (!sparse) {
+      return failed(sparse.error().message);
+    }
+    if (sparse->exit_code != 0) {
+      return failed(git_error_reason(sparse->err, sparse->exit_code));
+    }
+  }
+  auto head = git_run({"rev-parse", "--verify", "--quiet", "HEAD"}, clone);
+  if (!head) {
+    return failed(head.error().message);
+  }
+  std::string commit = head->out.substr(0, head->out.find_first_of("\r\n"));
+  if (head->exit_code != 0 || !is_hex(commit, commit_length)) {
+    return failed("the clone has no commit");
+  }
+  const fs::path from = folder.empty() ? clone : clone / fs::path(folder);
+  std::error_code error;
+  if (!fs::is_directory(from, error)) {
+    return failed("commit " + commit.substr(0, 10) + " has no folder " + folder);
+  }
+  if (folder.empty()) {
+    remove_tree(clone / ".git");
+  }
+  rename_path(from, dest, error);
+  if (error) {
+    return failed("cannot move the files to " + dest.string() + ": " + os_message(error));
+  }
+  remove_tree(clone);
+  return ascii_lower(commit);
+}
+
 Result<Pin> pin_archive(const std::string& url,
                         const std::function<Result<void>(const std::filesystem::path&)>& check) {
   if (url.empty()) {

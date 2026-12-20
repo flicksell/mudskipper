@@ -20,6 +20,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud completions <shell>` | Prints a completion script for `bash`, `zsh`, `fish` or `powershell`. |
 | `mud search [<text>]` | Lists the libraries of the index that match. |
 | `mud info <name>` | Shows one library of the index, and what the project pins for it. |
+| `mud index update` | Fetches the newest library index ([index.md](index.md), "Where it comes from"). |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
 | `mud --version` | Prints `mud <version> (<commit> <target>)`, such as `mud 0.0.1 (9645c699ca8f x86_64-unknown-linux-musl)`: the commit, the first 12 characters, when it was built from a git checkout or given one; the target it was compiled for. |
 
@@ -100,7 +101,7 @@ Before the project is configured, `mud` makes every dependency exist in the stor
 
 When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry the last build used still has its `.mud-meta.json`, none of this runs.
 
-- **Network.** Needed to resolve a tag or branch that `mud.lock` does not pin (also one a `FetchContent` declaration of the project names, [wrapped.md](wrapped.md)), and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
+- **Network.** Needed to refresh the index when a dependency from it is not pinned yet ([index.md](index.md), "When it is refreshed"; a failure is a warning), to resolve a tag or branch that `mud.lock` does not pin (also one a `FetchContent` declaration of the project names, [wrapped.md](wrapped.md)), and to fetch a source that is not in the store. A project whose lockfile is complete and whose sources are fetched builds without it.
 - **`-j`** applies to each dependency's build as well. Dependencies are built one after another.
 - **Output.** CMake's and the compiler's output for a dependency is written to a log file and not shown. With `-v` it is streamed to stderr as it arrives and also written to its log file. When a step fails, that step's output is printed to stderr (unless `-v` already showed it), and the error's help names the log file.
 - **Two `mud` processes** never build the same thing twice and never work in the same project folder at once: the second waits, prints one `Waiting` line, and carries on when the first is done ([store.md](store.md), "Locks").
@@ -156,6 +157,13 @@ Usage errors (exit 2), with nothing changed:
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
+### `mud index update`
+
+- Needs no project. Fetches the index from its source now, whatever the age of the local copy, and prints `Updating index from <source>`, then `Finished index at <commit, 10 characters>, <n> libraries`.
+- A failed fetch, or a fetched index that does not load with this `mud`, is an error (exit 1); the copy in use stays.
+- With `MUD_REGISTRY` set, or `MUD_INDEX=builtin`, there is nothing to fetch: a usage error (exit 2) whose help says which variable to unset.
+- `mud index` without `update`, or with another word, is a usage error.
+
 ### `mud tree`
 
 Which package depends on which is learned by configuring each library and is not in `mud.lock` ([lockfile.md](lockfile.md)): it is recorded per build in the store. Each entry's `.mud-meta.json` lists, in `deps`, the entries it was built against ([store.md](store.md)), and `.mud/state.json` lists the entries the last build of each profile used ([generated-cmake.md](generated-cmake.md)). `mud tree` reads those records: the dev profile's, else the release profile's. **It fetches, resolves and builds nothing and needs no network**, so it answers at once; before a build, only what `mud.toml` and the lockfile say is known.
@@ -201,7 +209,7 @@ ok    network   github.com answers
 | `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
 | `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | It exists and a file cannot be written in it |
-| `index` | The index, loaded as every command loads it: where it comes from (built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (the `mud` binary's, or the newest file's in that folder) | It does not load |
+| `index` | The index, loaded as every command loads it: where it comes from (the copy fetched from `MUD_INDEX`'s source with its commit, built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (when it was fetched, the `mud` binary's, or the newest file's in that folder). Nothing is fetched | It does not load |
 | `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |
 
 - Nothing is written but a probe file in the per-user folder, which is deleted at once, and what compiler detection caches there under `toolchain/` ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
@@ -223,7 +231,7 @@ No shell, or another one, is a usage error whose help lists these four. The scri
 
 ### `mud search` and `mud info`
 
-Both read the index through the function every command loads it with ([index.md](index.md)), so `MUD_REGISTRY` applies. They need no network and no project, write nothing, and print on stdout.
+Both read the index through the function every command loads it with ([index.md](index.md)): the fetched copy, or `MUD_REGISTRY`'s folder, or the built-in one. They never fetch it. They need no network and no project, write nothing, and print on stdout.
 
 `mud search [<text>]` lists every library of the index whose name, one of its `find` names, or its source or `repositories` URL contains `<text>`, case ignored; without `<text>`, every library. One line each, sorted by name, in aligned columns: name, version, how it is built (`cmake`, `sources` or `commands`), source URL:
 
@@ -233,7 +241,7 @@ nlohmann-json  3.12.0  cmake     https://github.com/nlohmann/json
 
 When nothing matches, stdout is empty, a warning says so (``no library in the index matches `<text>` ``), and the exit code is 0.
 
-`mud info <name>` prints the entry: a first line `<name> <version>`, then one `<label>  <value>` line each, indented two spaces with the label padded to ten columns: `from` (the index built into `mud`, or the folder `MUD_REGISTRY` names), `source` (`git <url>, tag <tag>` or `url <url>`), `commit` or `sha256`, `also` for each further repository URL, `find` (its own name and its `find` names: what `find_package` calls it by), `targets` (the index's `targets`, else that the default-target rule chooses them when it is built), `build`, and each other setting the entry sets. In a project (found as for `build`, wrapped mode included) that names the package in `mud.toml` or pins it in its lockfile, a section `In this project (<root>):` follows: `table` (the table of `mud.toml` that names it), `pinned` (the version when it has one, and the lockfile's path; or that the next build pins it), and the pinned `source` and `commit` or `sha256`. A name the index lacks that the project pins is shown with `from  not in the index` and that section. A name neither has is a usage error (exit 2), ``` `<name>` is not in the index ```, whose help is the package the name means as a CMake package name (``the package is called `libpng`: mud info libpng``), else an index name within two edits, else `mud search`. A project whose `mud.toml` or lockfile does not load is ignored, not an error.
+`mud info <name>` prints the entry: a first line `<name> <version>`, then one `<label>  <value>` line each, indented two spaces with the label padded to ten columns: `from` (the index fetched from its source, with the commit; the index built into `mud`; or the folder `MUD_REGISTRY` names), `source` (`git <url>, tag <tag>` or `url <url>`), `commit` or `sha256`, `also` for each further repository URL, `find` (its own name and its `find` names: what `find_package` calls it by), `targets` (the index's `targets`, else that the default-target rule chooses them when it is built), `build`, and each other setting the entry sets. In a project (found as for `build`, wrapped mode included) that names the package in `mud.toml` or pins it in its lockfile, a section `In this project (<root>):` follows: `table` (the table of `mud.toml` that names it), `pinned` (the version when it has one, and the lockfile's path; or that the next build pins it), and the pinned `source` and `commit` or `sha256`. A name the index lacks that the project pins is shown with `from  not in the index` and that section. A name neither has is a usage error (exit 2), ``` `<name>` is not in the index ```, whose help is the package the name means as a CMake package name (``the package is called `libpng`: mud info libpng``), else an index name within two edits, else `mud search`. A project whose `mud.toml` or lockfile does not load is ignored, not an error.
 
 ## Output
 
@@ -286,6 +294,8 @@ On stderr, one line, same style as an error message. Hidden by `-q`. A warning n
 | The discovery loop promoted an optional lookup after a failed configure ([interception.md](interception.md)) | The dependency, the package it was given, and that this is a guess |
 | A dependency looked for a package that is in the graph only because another package requires it, and was not given it | Both dependencies and the name to add to `[dependencies]` |
 | An optional cycle was cut | The package built without the other |
+| A refresh of the index failed (outside `mud index update`) | The source's URL and git's reason, or that the fetched index does not load |
+| The fetched copy of the index does not load with this `mud` | That the built-in index is used, and why |
 | A `path` dependency is pinned (by a build or `mud add`) whose folder is outside the project's repository ([lockfile.md](lockfile.md), "Source strings") | The dependency, its path, and that `mud.lock` records only the path |
 
 ### Dependency errors
@@ -355,7 +365,8 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 |---|---|
 | `MUD_HOME` | Location of the per-user folder. Default `~/.mud`, `%LOCALAPPDATA%\mud` on Windows. |
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
-| `MUD_REGISTRY` | A folder of index files to use instead of the built-in index ([index.md](index.md)). |
+| `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
+| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper#main:registry` ([index.md](index.md)). |
 | `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from a library's own `mud-package.toml` ([index.md](index.md), "The library's own file"). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
