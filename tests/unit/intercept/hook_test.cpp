@@ -1238,6 +1238,7 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
                      "set(Gamma_INCLUDE_DIRS \"from-config\")\n")));
   state.known[0].link_targets = {"Gamma::gamma"};
   state.known[0].aliases = {{"gamma", "Gamma::gamma"}};
+  state.known[0].built_against = {"delta"};
   const fs::path gtest = temp.path / "store" / "googletest";
   test::put(gtest / "include" / "gtest" / "gtest.h", "");
   state.known.push_back(known(
@@ -1277,10 +1278,12 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
   CHECK(printed(run, "GTEST_FOUND=TRUE"));
   CHECK(printed(run, "GTEST_VERSION_STRING=1.17.0"));
 
+  CHECK(printed(run, "closure loaded without aliases"));
   CHECK(printed(run, "sub sees Delta::Delta"));
   CHECK_FALSE(printed(run, "top sees Delta::Delta"));
   // The alias is part of what its lookup created.
-  REQUIRE(run.requests.size() == 3);
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].name == "Gamma");
   CHECK(std::ranges::find(run.requests[0].targets, "gamma") != run.requests[0].targets.end());
 }
 

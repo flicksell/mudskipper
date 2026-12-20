@@ -3,6 +3,10 @@ project(store_results LANGUAGES NONE)
 # Set before the lookup: never replaced.
 set(Gamma_LIBRARY "set-by-project")
 find_package(Gamma)
+# Gamma was built against delta, which the hook loaded first: delta's aliases are not made.
+if(TARGET delta::delta AND NOT TARGET Delta::Delta)
+  message(STATUS "R closure loaded without aliases")
+endif()
 foreach(suffix IN ITEMS FOUND INCLUDE_DIR INCLUDE_DIRS LIBRARY LIBRARIES VERSION_STRING)
   message(STATUS "R Gamma_${suffix}=${Gamma_${suffix}}")
   message(STATUS "R GAMMA_${suffix}=${GAMMA_${suffix}}")
