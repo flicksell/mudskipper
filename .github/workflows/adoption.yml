@@ -71,20 +71,3 @@ jobs:
       - name: Plain CMake, then mud init and mud build
         shell: bash
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/adoption/projects.py --mud "$MUD" --project ${{ matrix.project }} --work "$RUNNER_TEMP/project"
-
-  debug-gettext:
-    name: debug weechat's dgettext check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/adoption-setup
-      - shell: bash
-        run: |
-          sudo apt-get install -y gettext
-          mkdir -p "$RUNNER_TEMP/g/cmake" && cd "$RUNNER_TEMP/g"
-          curl -sL https://raw.githubusercontent.com/weechat/weechat/v4.10.6/cmake/FindGettext.cmake -o cmake/FindGettext.cmake
-          printf 'cmake_minimum_required(VERSION 3.20)\nproject(g C)\nlist(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)\nfind_package(Gettext REQUIRED)\n' > CMakeLists.txt
-          printf '[package]\nname = "g"\nversion = "0.1.0"\n\n[cmake]\nroot = "CMakeLists.txt"\nfrom-machine = ["Gettext"]\n' > mud.toml
-          "$MUD" -v build || true
-          grep -n -B5 -A60 "dgettext" .mud/build/dev/CMakeFiles/CMakeConfigureLog.yaml | head -200

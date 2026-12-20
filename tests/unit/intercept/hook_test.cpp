@@ -1282,3 +1282,35 @@ TEST_CASE("a from-machine name the machine lacks is not found, with mud's reason
   CHECK_FALSE(run.requests[2].found);
   CHECK(fs::exists(run.build / "CMakeFiles" / "pkgRedirects" / "UnlistedConfig.cmake"));
 }
+
+TEST_CASE("a from-machine name's Find module decides, as without mud") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.machine = {"Silent", "Missing"};
+  const itest::Run run = configure(temp.path, "machine_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // The module ran once, and its REQUIRED lookup went on.
+  CHECK(printed(run, "Silent_RAN=1"));
+  CHECK(printed(run, "Missing_FOUND=FALSE"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].found);
+  CHECK_FALSE(run.requests[1].found);
+}
+
+TEST_CASE("a build tool left to the machine is the machine's, but never PkgConfig") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.tool_allowlist = mud::tool_allowlist(false);
+  state.tool_allowlist.push_back("HelperTool");
+  state.machine = {"*"};
+  const itest::Run run = configure(temp.path, "machine_tools", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "HelperTool_FOUND=TRUE"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].name == "PkgConfig");
+  CHECK(run.requests[0].answer == Answer::tool);
+  CHECK(run.requests[1].answer == Answer::machine);
+}
