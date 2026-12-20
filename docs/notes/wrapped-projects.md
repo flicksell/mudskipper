@@ -196,7 +196,7 @@ Most wanted first.
 
 | Library | Blocks | Asked for as | On today's `main` |
 |---|---|---|---|
-| Vulkan loader (and `Vulkan` as a name) | Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux; MoltenVK on macOS) | `find_package(Vulkan)`, `find_library(vulkan)` | **Added** (`vulkan-loader`, answering `Vulkan` with `Vulkan::Vulkan` and `Vulkan::Headers` via `vulkan-headers`; Linux and macOS pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490); skipped on Windows as a `commands` recipe) |
+| Vulkan loader (and `Vulkan` as a name) | Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux; MoltenVK on macOS) | `find_package(Vulkan)`, `find_library(vulkan)` | Open: the loader belongs to the machine's graphics driver or SDK, like OpenGL, and is to be taken from there rather than built |
 | GTK 3, poppler (and GLib) | xournalpp (Linux, macOS), textadept's GTK front end | pkg-config | GLib is in; GTK and poppler are not |
 | Cap'n Proto | Bitcoin Core (Linux, macOS: its IPC is on by default) | `find_package(CapnProto)` | **Added** (`capnproto`, with `capnp` and `capnpc-c++` tools; Linux, macOS and Windows pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
 | libgcrypt, gnutls | weechat (Linux, macOS) | pkg-config | `gnutls` not added (requires Nettle/GMP plus a large autotools build); `libgcrypt` left to its own change |

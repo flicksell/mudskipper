@@ -1331,14 +1331,6 @@ const char *s = gettext("ok");
 return s != nullptr && std::strcmp(s, "ok") == 0 ? 0 : 1;
 """
 
-[consumers.vulkan-loader]
-target = "Vulkan::Vulkan"
-includes = ["<cstdint>", "<vulkan/vulkan.h>"]
-use = """
-uint32_t ver = 0;
-return vkEnumerateInstanceVersion(&ver) == VK_SUCCESS && ver >= VK_API_VERSION_1_0 ? 0 : 1;
-"""
-
 [consumers.capnproto]
 target = "CapnProto::capnp"
 includes = ["<capnp/message.h>", "<kj/common.h>"]
