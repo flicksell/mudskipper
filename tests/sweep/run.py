@@ -486,8 +486,7 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
     while True:
         say("mud build" + (f" (after adding {', '.join(result['adds'])})" if result["adds"] else ""))
         mark = log.stat().st_size
-        verbose = ["-v"] if project["name"] == "i2pd" else []  # temporary: CMake's output
-        attempt = run([mud, *verbose, "build", *release], folder, log, deadline - time.monotonic(), env)
+        attempt = run([mud, "build", *release], folder, log, deadline - time.monotonic(), env)
         result["attempts"].append({"command": "build", **attempt})
         if attempt["exit"] == 0:
             result["status"] = "built"

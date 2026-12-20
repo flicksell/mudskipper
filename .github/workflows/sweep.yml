@@ -19,16 +19,6 @@ on:
         required: false
         default: "6"
         type: string
-  # workflow_dispatch finds a workflow only on the default branch. Until this file is there, a
-  # push to windows-python that changes it runs the selection in `env` below.
-  push:
-    branches: [windows-python]
-    paths: [.github/workflows/sweep.yml]
-
-env:
-  PUSH_PROJECTS: "z3,shaderc,luau,wabt,uncrustify,i2pd,ccache"
-  PUSH_SYSTEMS: "windows"
-  PUSH_SHARDS: "3"
 
 permissions:
   contents: read
@@ -48,17 +38,11 @@ jobs:
         name: Plan the jobs
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          INPUT_PROJECTS: ${{ inputs.projects }}
-          INPUT_SYSTEMS: ${{ inputs.systems }}
-          INPUT_SHARDS: ${{ inputs.shards }}
+          PROJECTS: ${{ inputs.projects }}
+          SYSTEMS: ${{ inputs.systems }}
+          SHARDS: ${{ inputs.shards }}
         run: |
           set -euo pipefail
-          if [[ "${EVENT}" == workflow_dispatch ]]; then
-            PROJECTS="${INPUT_PROJECTS}"; SYSTEMS="${INPUT_SYSTEMS}"; SHARDS="${INPUT_SHARDS}"
-          else
-            PROJECTS="${PUSH_PROJECTS}"; SYSTEMS="${PUSH_SYSTEMS}"; SHARDS="${PUSH_SHARDS}"
-          fi
           python3 tests/sweep/test_run.py
           matrix=$(python3 tests/sweep/run.py --plan --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
           # One matrix per system, empty for a system with nothing to build.
