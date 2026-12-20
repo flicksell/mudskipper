@@ -44,6 +44,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("manifest", "Manifest (mud.toml)", "Every mud.toml table and key with one-line examples", "Reference"),
     ("commands", "Command reference", "All commands, flags, status lines, exit codes, and environment variables", "Reference"),
     ("platforms", "Platform notes", "macOS, Linux, and Windows behaviour and current limits", "Reference"),
+    ("compilers", "Compilers and platforms", "Which compilers, in which versions, build projects with mud, tested weekly", "Reference"),
     ("troubleshooting", "Troubleshooting", "Error messages, warnings, and how to fix them", "Reference"),
     ("how-it-works", "How it works", "The per-user store, build isolation, and leak checks", "Internals"),
     ("for-contributors", "For contributors", "Contracts, measurement notes, tests, and site generator", "Internals"),

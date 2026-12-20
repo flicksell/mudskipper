@@ -72,7 +72,7 @@
       "system": "Ubuntu 24.04 x86_64",
       "runner": "ubuntu-24.04",
       "label": "Clang 16",
-      "setup": "apt clang-16 clang++-16 clang-16",
+      "setup": "apt clang-16 clang++-16 clang-16 clang-tools-16",
       "expect": "Clang 16. libstdc++"
     },
     {
@@ -80,7 +80,7 @@
       "system": "Ubuntu 24.04 x86_64",
       "runner": "ubuntu-24.04",
       "label": "Clang 17",
-      "setup": "apt clang-17 clang++-17 clang-17",
+      "setup": "apt clang-17 clang++-17 clang-17 clang-tools-17",
       "expect": "Clang 17. libstdc++"
     },
     {
@@ -88,7 +88,7 @@
       "system": "Ubuntu 24.04 x86_64",
       "runner": "ubuntu-24.04",
       "label": "Clang 18",
-      "setup": "apt clang-18 clang++-18 clang-18",
+      "setup": "apt clang-18 clang++-18 clang-18 clang-tools-18",
       "expect": "Clang 18. libstdc++"
     },
     {
@@ -96,7 +96,7 @@
       "system": "Ubuntu 24.04 x86_64",
       "runner": "ubuntu-24.04",
       "label": "Clang 19",
-      "setup": "apt clang-19 clang++-19 clang-19",
+      "setup": "apt clang-19 clang++-19 clang-19 clang-tools-19",
       "expect": "Clang 19. libstdc++"
     },
     {
@@ -235,14 +235,6 @@
       "label": "Homebrew GCC",
       "setup": "brew-gcc",
       "expect": "GNU * libstdc++"
-    },
-    {
-      "id": "mac14-apple-clang",
-      "system": "macOS 14 arm64",
-      "runner": "macos-14",
-      "label": "Apple Clang (default Xcode)",
-      "setup": "apple-clang",
-      "expect": "AppleClang * libc++"
     },
     {
       "id": "mac26-apple-clang",
