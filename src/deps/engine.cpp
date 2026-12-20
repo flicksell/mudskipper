@@ -553,7 +553,8 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
-  // Set when a step of the build at hand failed because it writes into its read-only source.
+  // Set when a step of the build at hand failed because it writes into its read-only source,
+  // and cleared by whoever starts the build again in a copy.
   bool copy_wanted_ = false;
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
   // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
@@ -1251,7 +1252,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     if (decision->configure_error) {
       if (wants_private_source(build)) {
-        // Configured again in a copy of the source; this pass's lookups are seen again.
+        // Configured again in a copy of the source; this pass's lookups are seen again. The
+        // copy is made now, so a later failure of this build is not a reason for another.
+        copy_wanted_ = false;
         seen.resize(seen.size() - decision->record.size());
         remove_scratch(build);
         lock->release();

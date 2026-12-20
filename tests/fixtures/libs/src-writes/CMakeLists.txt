@@ -17,6 +17,13 @@ elseif(SRCWRITES_WHEN STREQUAL "install")
 else()
   message(FATAL_ERROR "SRCWRITES_WHEN is configure, build or install, not ${SRCWRITES_WHEN}")
 endif()
+# A library of the machine's, found after the write: the leak check refuses the build that the
+# copy of the source was made for.
+set(SRCWRITES_LEAK_DIR "" CACHE STRING "Folder a find_library searches")
+if(SRCWRITES_LEAK_DIR)
+  find_library(SRCWRITES_LEAKED_LIB NAMES ix_decoy PATHS "${SRCWRITES_LEAK_DIR}/lib" NO_DEFAULT_PATH
+               NO_CMAKE_FIND_ROOT_PATH)
+endif()
 add_library(srcwrites STATIC srcwrites.c)
 target_include_directories(srcwrites PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                             $<INSTALL_INTERFACE:include>)
