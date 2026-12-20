@@ -11,8 +11,9 @@ concurrency:
 
 jobs:
   # Which machines this run uses (.github/ci-matrix.json). GitHub runs few macOS jobs at a time,
-  # so only `main` and `integration` use every macOS machine and split their tests across
-  # several; any other branch uses one Apple Silicon job. Every branch uses all the others.
+  # so only `main` uses every macOS machine; `integration` leaves the Intel ones out and splits
+  # its tests across two Apple Silicon jobs; any other branch uses one Apple Silicon job. Every
+  # branch uses all the others.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
@@ -24,8 +25,9 @@ jobs:
         run: |
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, os
-          wanted = "main" if os.environ["GITHUB_REF"] in ("refs/heads/main", "refs/heads/integration") else "branch"
-          rows = [row for row in json.load(open(".github/ci-matrix.json")) if row.pop("scope", wanted) == wanted]
+          ref = os.environ["GITHUB_REF"]
+          wanted = {"refs/heads/main": ("main", "main-only"), "refs/heads/integration": ("main",)}.get(ref, ("branch",))
+          rows = [row for row in json.load(open(".github/ci-matrix.json")) if row.pop("scope", wanted[0]) in wanted]
           print("matrix=" + json.dumps({"include": rows}))
           EOF
 

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.21)
+project(pmdemo CXX)
+find_package(fmt CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+add_executable(pmdemo main.cpp)
+target_compile_features(pmdemo PRIVATE cxx_std_17)
+target_link_libraries(pmdemo PRIVATE fmt::fmt nlohmann_json::nlohmann_json)

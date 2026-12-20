@@ -316,6 +316,7 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   add(tools.cmake.string());
   add(tools.cmake_version);
   add(tools.ninja.string());
+  add(tools.python.string());
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
@@ -352,7 +353,7 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 // project configures and reconfigures off the network.
 Result<std::map<std::string, std::string>>
 cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs,
-                  const fs::path& toolchain, const Tools& tools) {
+                  const fs::path& toolchain, const Tools& tools, const Manifest& manifest) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -369,10 +370,83 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
   }
-  for (const auto& [name, value] : offline_environment(*home)) {
-    env[name] = value;
+  // A project that keeps its own toolchain file keeps the package manager behind it, which
+  // fetches what it provides during the configure (vcpkg's manifest mode): no offline variables
+  // for its configure and build (docs/adopting.md).
+  if (!manifest.toolchain) {
+    for (const auto& [name, value] : offline_environment(*home)) {
+      env[name] = value;
+    }
   }
   return env;
+}
+
+// The project's configure under adoption (interception.md, "Left to the machine"): what the
+// hook leaves to the machine, with the user's search variables for those lookups, and the
+// pkg-config modules of `pkg-config-from-machine`, whose folder is appended to `pkgconfig_dirs`.
+Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_dirs,
+                         const fs::path& project_root, const Manifest& manifest,
+                         const Graph& graph) {
+  if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty() &&
+      manifest.variables_from_machine.empty()) {
+    return {};
+  }
+  // A name a dependency answers is the dependency's: listing it too is an error, found here for
+  // the CMake names the index gives a dependency (manifest.md checks those mud.toml gives).
+  const auto lowered = [](std::string text) {
+    for (char& c : text) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+  };
+  for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *deps) {
+      const auto resolved = std::ranges::find(graph.packages, dep.name, &ResolvedPackage::name);
+      if (resolved == graph.packages.end()) {
+        continue;
+      }
+      std::vector<std::string> claims = resolved->settings.find;
+      claims.push_back(dep.name);
+      for (const std::string& entry : manifest.from_machine) {
+        if (std::ranges::any_of(claims, [&](const std::string& claim) {
+              return lowered(claim) == lowered(entry);
+            })) {
+          return fail(ticked(entry) + " is in both [cmake] from-machine and [" +
+                          (deps == &manifest.dependencies ? "dependencies" : "dev-dependencies") +
+                          "] (as " + ticked(dep.name) + ")",
+                      "remove it from `from-machine`: the dependency answers it now", exit_usage);
+        }
+      }
+    }
+  }
+  const std::map<std::string, std::string> user = inherited_environment();
+  hook.machine = manifest.from_machine;
+  hook.machine_variables = manifest.variables_from_machine;
+  hook.machine_environment_names = machine_environment_names(user);
+  for (const std::string& name : hook.machine_environment_names) {
+    if (const auto it = user.find(name); it != user.end()) {
+      hook.machine_environment.emplace(name, it->second);
+    }
+  }
+  hook.machine_pkg_config = machine_pkg_config_program(user);
+  if (manifest.pkg_config_from_machine.empty()) {
+    return {};
+  }
+  auto modules = machine_pkg_config(project_root / names::project_dir / "machine-pc",
+                                    manifest.pkg_config_from_machine, user);
+  if (!modules) {
+    return std::unexpected(modules.error());
+  }
+  pkgconfig_dirs.push_back(modules->folder.string());
+  // On Linux what those modules link and include under /usr is not refused by the hook's
+  // find_library and find_path either.
+  if (!hook.platform_roots.empty()) {
+    hook.platform_libraries.insert(hook.platform_libraries.end(), modules->libraries.begin(),
+                                   modules->libraries.end());
+    hook.platform_headers.insert(hook.platform_headers.end(), modules->headers.begin(),
+                                 modules->headers.end());
+  }
+  return {};
 }
 
 // Reads the error file written by mud-targets.cmake when the toolchain or hook check fails, and
@@ -649,7 +723,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       make_profile(compiler, tools, options.profile, package.manifest.cpp, false);
   // A wrapped project keeps the standard its own CMake chooses unless mud.toml names one.
   const bool wrapped = is_wrapped(package);
-  const std::string toolchain = toolchain_file(profile, !wrapped || package.manifest.cpp_set);
+  fs::path chained;
+  if (package.manifest.toolchain) {
+    auto resolved = resolve_toolchain(options.project_root, *package.manifest.toolchain);
+    if (!resolved) {
+      return std::unexpected(resolved.error());
+    }
+    chained = std::move(*resolved);
+  }
+  const std::string toolchain = toolchain_file(profile, !wrapped || package.manifest.cpp_set,
+                                               chained, wrapped_error_file);
   const Generated generated = generate(package, dependency_links(graph));
 
   auto home = home_dir();
@@ -661,8 +744,17 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     return std::unexpected(hook_file.error());
   }
   const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
-  const std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
-  auto env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools);
+  std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
+  auto hook = hook_state(graph, tools, compiler);
+  if (!hook) {
+    return std::unexpected(hook.error());
+  }
+  if (auto machine =
+          add_machine(*hook, graph_pkgconfig, options.project_root, package.manifest, graph);
+      !machine) {
+    return machine;
+  }
+  auto env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -687,8 +779,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure.args.push_back(std::move(argument));
   }
   if (!tools.python.empty()) {
+    // With '/': a project may write the path into CMake code it reads again, where a
+    // backslash (C:\Users) starts an escape sequence.
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
+      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.generic_string());
     }
   }
   configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
@@ -724,6 +818,15 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
   // A build directory is up to date when it was configured from these bytes by this command.
   std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
+  for (const std::string& name : hook->machine) {
+    configure_input += "machine " + name + '\n';
+  }
+  for (const std::string& name : hook->machine_variables) {
+    configure_input += "machine variable " + name + '\n';
+  }
+  for (const std::string& name : package.manifest.pkg_config_from_machine) {
+    configure_input += "machine module " + name + '\n';
+  }
   for (const auto& [name, content] : generated.files) {
     configure_input += name + '\n' + content;
   }
@@ -823,10 +926,6 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   if (auto written = write_file_if_changed(toolchain_path, toolchain); !written) {
     return std::unexpected(written.error());
-  }
-  auto hook = hook_state(graph, tools, compiler);
-  if (!hook) {
-    return std::unexpected(hook.error());
   }
   hook->not_found_before_project = not_found_names;
   if (auto written = write_hook_state(hook_dir, *hook); !written) {
@@ -1106,7 +1205,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     status("Building", title);
     auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
-                                 dir / "toolchain" / (profile_name + ".cmake"), tools);
+                                 dir / "toolchain" / (profile_name + ".cmake"), tools,
+                                 package.manifest);
     if (!env) {
       return std::unexpected(env.error());
     }
@@ -1194,6 +1294,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
+  // One line, never more, while anything is left to the machine (docs/adopting.md).
+  if (const std::size_t machine = package.manifest.from_machine.size() +
+                                  package.manifest.pkg_config_from_machine.size() +
+                                  package.manifest.variables_from_machine.size();
+      machine > 0) {
+    status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
+                        " from this machine, not isolated: see " + std::string(names::tool) +
+                        " status");
+  }
   status("Finished", profile_name + " in " + seconds);
   return BuildResult{std::move(package), build_dir};
 }
@@ -1330,7 +1439,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
       pkgconfig == state.pkgconfig.end() ? std::vector<std::string>() : pkgconfig->second,
       options.project_root / names::project_dir / "toolchain" /
           (std::string(to_string(options.profile)) + ".cmake"),
-      tools);
+      tools, built.package.manifest);
   if (!env) {
     return std::unexpected(env.error());
   }

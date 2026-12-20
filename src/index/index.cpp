@@ -548,6 +548,10 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
     for (const std::string& repo : entry.repositories) {
       add_index_url(repo);
     }
+    if (!entry.systems.empty() &&
+        std::ranges::find(entry.systems, host_system()) == entry.systems.end()) {
+      map.elsewhere[entry.name] = entry.systems;
+    }
   }
 
   std::set<std::string> index_keys;

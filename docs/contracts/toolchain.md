@@ -131,6 +131,18 @@ It must be safe to read more than once, because CMake re-reads it for every comp
 
 Not in the toolchain file: the build type, the generator, the Ninja path and `CMAKE_PREFIX_PATH`. Those are passed on the configure command line; `CMAKE_PREFIX_PATH` differs for every dependency. One line names Ninja for a CMake process that a build starts by itself, which is given none: with the Ninja generator and no `CMAKE_MAKE_PROGRAM`, it sets `CMAKE_MAKE_PROGRAM` from `$ENV{MUD_NINJA}` ("Build environment" below).
 
+### A chained toolchain file
+
+A wrapped project may keep its own toolchain file ([manifest.md](manifest.md), `[cmake] toolchain`): vcpkg's, Conan's `conan_toolchain.cmake`, or one of its own. Only the project's toolchain file chains it; a dependency's never does. It is included after the settings above and before the search restrictions, so:
+
+| What | Who wins |
+|---|---|
+| Anything the file sets that `mud` does not (`CMAKE_PREFIX_PATH`, `CMAKE_FIND_ROOT_PATH`, `VCPKG_*`, flags, `CMAKE_MSVC_RUNTIME_LIBRARY`, `CMAKE_OSX_*`) | The file |
+| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A bare name equal to the file name of `mud`'s compiler, ignoring case and extension (Conan writes `cl`), means `mud`'s and is replaced by its path. A file that sets another stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
+| The search restrictions below | `mud`: they are set after the file. A package the file's package manager provides reaches the project only through `[cmake] from-machine` ([interception.md](interception.md), "Left to the machine"), which lifts them for that lookup |
+
+The path is resolved when the toolchain file is written: `$env{NAME}` at its start is the variable's value then, and a relative path is relative to the project root. A project with a chained toolchain file gets no offline variables in its configure and build: vcpkg's manifest mode installs its packages during the configure. Its dependencies' builds stay offline.
+
 ### Search restrictions
 
 In every toolchain file, on every platform:
@@ -173,7 +185,7 @@ So a nested configure has the same compiler, search restrictions, generator and 
 Why nothing else: no CMake setting covers what Find modules and compilers read from the environment by themselves. In the spike `OPENSSL_ROOT_DIR` found Homebrew's OpenSSL with every search restriction on, and `CPATH` and `LIBRARY_PATH` made `check_include_file(png.h)` succeed. The same goes for `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `PKG_CONFIG_PATH`, `CMAKE_*`, `<Name>_ROOT` and `<Name>_DIR`. A list of variables to remove would always miss one.
 
 - The fixed `PATH` means a build script that runs `perl`, `python3`, `git` or `awk` by bare name gets the system's, not Homebrew's.
-- **The chosen Python** is the first `python3` in that `PATH`, if there is one ([interception.md](interception.md), "Allowlists").
+- **The chosen Python** is the first `python3` in that `PATH`, if there is one ([interception.md](interception.md), "Allowlists"). Windows has no system Python, and the captured environment's `PATH` has none: there it is the first `python.exe` or `python3.exe` in the user's `PATH`, leaving out the `WindowsApps` folders (without the Microsoft Store's Python, the files of those names there only open the Store), and failing that the interpreter that the first Python launcher (`py.exe`) in that `PATH` starts for `py -3`, which finds a Python installed without being put on `PATH`, the installer's default. The build environment's `PATH` is not changed for it: a build script on Windows that runs `python` by bare name does not get the chosen interpreter, as one that uses `Python3_EXECUTABLE` or the `Python3::Interpreter` target does.
 - `CC` and `CXX` are read by `mud` to choose the compiler and are not passed on.
 - A program started by `mud run`, and the tests started by `mud test`, get the user's environment unchanged.
 - Windows (M2): the environment captured from `vcvarsall.bat` takes the place of this table.

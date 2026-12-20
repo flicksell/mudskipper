@@ -59,7 +59,13 @@ options = { MYAPP_GPU = true }  # CMake cache variables for the project's own co
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
 root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMakeLists.txt
 conventions = false             # wrapped mode only: apply the layout conventions
+from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine
+pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
+variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
+toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file
 ```
+
+The last four are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
 
 `[profile.*]` is *reserved*.
 
@@ -104,7 +110,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]`. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module, never by its config file. Each must be the dependency's name or in `find` (compared without regard to case; for an index dependency that sets no `find` in `mud.toml`, checked after merging with the index) |
 | `components` | array of strings | The components to look its CMake package up with when the package defines no target unless asked for components and its installed files do not name them ([interception.md](interception.md), "Target discovery"). Default: the components its files name |
-| `aliases` | table: string values | Further target names for libraries that take it through `FetchContent`: alias → exported target |
+| `aliases` | table: string values | Further target names, defined whenever its package is answered, by `find_package` or `FetchContent`: alias → exported target |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
 | `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |

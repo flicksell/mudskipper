@@ -99,6 +99,7 @@ struct SourcesRecipe {
   std::vector<std::string> headers; // globs; empty = every header under `include`
   std::map<std::string, SourcesPart> platform; // "linux" | "macos" | "windows"
   std::map<std::string, SourcesLibrary> libraries; // by library name, as written
+  std::vector<std::string> deps; // packages it is built against and links, by mud name
 
   bool operator==(const SourcesRecipe&) const = default;
 };

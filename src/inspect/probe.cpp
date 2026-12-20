@@ -1114,6 +1114,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   KnownPackage self_pkg = request.entry;
   self_pkg.prefix = abs_prefix;
   self_pkg.names.clear();
+  // The probe learns what the package's own files define: not the aliases mud adds to them.
+  self_pkg.aliases.clear();
   std::unordered_set<std::string> added_names;
   for (const KnownPackage& dep : state.known) {
     for (const KnownName& kn : dep.names) {
@@ -1194,7 +1196,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   const std::vector<std::string> hargs = hook_arguments(request.hook_file, hook_dir, prefixes);
   cmd.args.insert(cmd.args.end(), hargs.begin(), hargs.end());
   if (!request.tools.python.empty()) {
-    const std::string py = request.tools.python.string();
+    const std::string py = request.tools.python.generic_string();
     cmd.args.push_back("-DPython3_EXECUTABLE=" + py);
     cmd.args.push_back("-DPython_EXECUTABLE=" + py);
     cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);

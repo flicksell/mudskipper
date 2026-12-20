@@ -29,7 +29,7 @@
     "cc": "clang",
     "cxx": "clang++",
     "shard": "1/3",
-    "scope": "main"
+    "scope": "main-only"
   },
   {
     "name": "macOS Intel (Apple Clang) 2/3",
@@ -38,7 +38,7 @@
     "cxx": "clang++",
     "shard": "2/3",
     "units": "no",
-    "scope": "main"
+    "scope": "main-only"
   },
   {
     "name": "macOS Intel (Apple Clang) 3/3",
@@ -47,7 +47,7 @@
     "cxx": "clang++",
     "shard": "3/3",
     "units": "no",
-    "scope": "main"
+    "scope": "main-only"
   },
   {
     "name": "Ubuntu (GCC)",

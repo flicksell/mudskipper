@@ -93,6 +93,9 @@ void settings_lines(std::string& out, const Settings& settings) {
     line(out, "files", settings.sources->all.files.empty() ? "none: headers only"
                                                             : joined(settings.sources->all.files));
     line(out, "include", joined(settings.sources->include));
+    if (!settings.sources->deps.empty()) {
+      line(out, "deps", joined(settings.sources->deps));
+    }
   }
   if (settings.commands) {
     line(out, "tools", joined(settings.commands->tools));
@@ -181,6 +184,9 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
     source_lines(out, entry->source);
     for (const std::string& url : entry->repositories) {
       line(out, "also", url);
+    }
+    if (!entry->systems.empty()) {
+      line(out, "systems", joined(entry->systems) + " only");
     }
     std::vector<std::string> finds = {entry->name};
     finds.insert(finds.end(), entry->settings.find.begin(), entry->settings.find.end());

@@ -1,0 +1,187 @@
+"""End-to-end tests of adoption: `mud init` in a CMake project that finds a package on the
+machine, `mud status`, and moving that package to mud with `mud add` (docs/adopting.md)."""
+
+import os
+
+from mudtest import MudTestCase
+
+CONFIG = """\
+add_library(custompkg::custompkg INTERFACE IMPORTED)
+set_target_properties(custompkg::custompkg PROPERTIES
+  INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include")
+set(custompkg_FOUND TRUE)
+"""
+
+CMAKELISTS = """\
+cmake_minimum_required(VERSION 3.20)
+project(adoptee CXX)
+find_package(custompkg REQUIRED)
+find_package(NotOnThisMachine QUIET)
+add_executable(adoptee main.cpp)
+target_link_libraries(adoptee PRIVATE custompkg::custompkg)
+"""
+
+MAIN = """\
+#include <basic_find.hpp>
+#include <cstdio>
+int main() { std::printf("value=%d\\n", basic_find_value()); }
+"""
+
+
+class AdoptionTest(MudTestCase):
+    def machine_prefix(self):
+        """A package `custompkg` installed on "the machine": a config file and a header whose
+        function returns 7 (the index's basic-find returns 66)."""
+        prefix = self.make_project(
+            "machine",
+            {
+                "lib/cmake/custompkg/custompkg-config.cmake": CONFIG,
+                "include/basic_find.hpp": "#pragma once\ninline int basic_find_value() { return 7; }\n",
+            },
+        )
+        return prefix
+
+    def test_init_leaves_the_machine_package_to_the_machine_and_add_moves_it(self):
+        url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry(
+            {"basic-find": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                            "find": ["custompkg"]}}
+        )
+        prefix = self.machine_prefix()
+        proj = self.make_project("adoptee", {"CMakeLists.txt": CMAKELISTS, "main.cpp": MAIN})
+        machine = self.env()
+        machine["CMAKE_PREFIX_PATH"] = str(prefix)
+
+        res = self.mud("init", cwd=proj, env=machine)
+        self.assertOk(res)
+        self.assertStatusLine(res, "Observing")
+        self.assertStatusLine(res, "Creating")
+        # Nothing but mud.toml, .gitignore and AGENTS.md is left behind, .mud/ included.
+        self.assertEqual(sorted(p.name for p in proj.iterdir()),
+                         [".gitignore", "AGENTS.md", "CMakeLists.txt", "main.cpp", "mud.toml"])
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('from-machine = ["custompkg"]', text)
+        self.assertNotIn("NotOnThisMachine", text)
+        # The table: where it came from, and that the index has it.
+        row = next(line for line in res.out.splitlines() if line.startswith("custompkg "))
+        self.assertIn("this machine", row)
+        self.assertIn("mud add basic-find", row)
+
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+        self.assertIn("1 package from this machine", ran.err)
+
+        status = self.mud("status", cwd=proj, env=machine)
+        self.assertOk(status)
+        row = next(line for line in status.out.splitlines() if line.startswith("custompkg "))
+        self.assertIn("not isolated", row)
+        self.assertIn("mud add basic-find", row)
+
+        # Moving it: one step, and the machine's copy is no longer used. An entry that is the
+        # dependency's own name goes too.
+        manifest_path = proj / "mud.toml"
+        manifest_path.write_text(
+            manifest_path.read_text(encoding="utf-8").replace(
+                'from-machine = ["custompkg"]', 'from-machine = ["custompkg", "basic-find"]'),
+            encoding="utf-8")
+        added = self.mud("add", "basic-find", cwd=proj, env=machine)
+        self.assertOk(added)
+        self.assertStatusLine(added, "Removing")
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertNotIn('"custompkg"', text)
+        self.assertNotIn('from-machine = ["basic-find"]', text)
+        self.assertEqual(added.err.count("Removing"), 2, msg=repr(added))
+        self.assertIn("basic-find", text)
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=66\n", msg=repr(ran))
+        self.assertNotIn("from this machine", ran.err)
+        status = self.mud("status", cwd=proj)
+        self.assertOk(status)
+        row = next(line for line in status.out.splitlines() if line.startswith("basic-find "))
+        self.assertIn("mud store", row)
+
+    def test_a_listed_package_the_machine_lacks_is_reported(self):
+        proj = self.make_project(
+            "lacks",
+            {
+                "CMakeLists.txt": CMAKELISTS,
+                "main.cpp": MAIN,
+                "mud.toml": '[package]\nname = "lacks"\nversion = "0.1.0"\n\n[cmake]\n'
+                            'root = "CMakeLists.txt"\nfrom-machine = ["custompkg"]\n',
+            },
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        message, _ = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("custompkg", message)
+        self.assertIn("from-machine", message)
+
+    def test_init_says_when_the_project_does_not_configure_here_at_all(self):
+        proj = self.make_project(
+            "broken",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(broken CXX)\n"
+                                  "find_package(NotOnThisMachine REQUIRED)\n",
+            },
+        )
+        res = self.mud("init", cwd=proj)
+        self.assertExit(res, 1)
+        message, _ = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("with mud or without", message)
+        self.assertEqual(sorted(p.name for p in proj.iterdir()), ["CMakeLists.txt"])
+
+    def test_status_before_any_build(self):
+        proj = self.make_project(
+            "fresh",
+            {
+                "CMakeLists.txt": CMAKELISTS,
+                "mud.toml": '[package]\nname = "fresh"\nversion = "0.1.0"\n\n[cmake]\n'
+                            'root = "CMakeLists.txt"\nfrom-machine = ["custompkg"]\n',
+            },
+        )
+        res = self.mud("status", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("custompkg", res.out)
+        self.assertStatusLine(res, "Note")
+
+    def test_init_leaves_the_projects_own_find_path_to_the_machine(self):
+        prefix = self.machine_prefix()
+        proj = self.make_project(
+            "own-find",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(ownfind CXX)\n"
+                                  "find_path(BASIC_FIND_INCLUDE_DIR basic_find.hpp)\n"
+                                  "if(NOT BASIC_FIND_INCLUDE_DIR)\n"
+                                  "  message(FATAL_ERROR \"basic_find.hpp not found\")\nendif()\n"
+                                  "add_executable(ownfind main.cpp)\n"
+                                  "target_include_directories(ownfind PRIVATE "
+                                  "${BASIC_FIND_INCLUDE_DIR})\n",
+                "main.cpp": MAIN,
+            },
+        )
+        machine = self.env()
+        machine["CMAKE_PREFIX_PATH"] = str(prefix)
+        res = self.mud("init", cwd=proj, env=machine)
+        self.assertOk(res)
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('variables-from-machine = ["BASIC_FIND_INCLUDE_DIR"]', text)
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+
+    def test_init_and_status_refuse_a_linked_mud_folder(self):
+        if os.name == "nt":
+            self.skipTest("symbolic links need privileges on Windows")
+        outside = self.make_project("outside", {"observe/keep.txt": "keep\n"})
+        proj = self.make_project("linked", {"CMakeLists.txt": CMAKELISTS, "main.cpp": MAIN})
+        os.symlink(outside, proj / ".mud")
+        for command in ("init", "status"):
+            with self.subTest(command=command):
+                res = self.mud(command, cwd=proj)
+                self.assertFailed(res)
+                self.assertErrorFormat(res)
+                self.assertIn(".mud", res.err, msg=repr(res))
+        self.assertTrue((outside / "observe" / "keep.txt").exists())
+        self.assertFalse((proj / "mud.toml").exists())

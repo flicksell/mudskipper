@@ -29,7 +29,8 @@ std::string lower(std::string_view text) {
 
 bool answered(Request::Answer answer) {
   return answer == Request::Answer::store || answer == Request::Answer::system ||
-         answer == Request::Answer::tool || answer == Request::Answer::library;
+         answer == Request::Answer::tool || answer == Request::Answer::library ||
+         answer == Request::Answer::machine;
 }
 
 std::string describe(const Request& request) {
@@ -83,6 +84,7 @@ const char* answer_text(Request::Answer answer) {
   case Request::Answer::system: return "system";
   case Request::Answer::tool: return "tool";
   case Request::Answer::library: return "library";
+  case Request::Answer::machine: return "machine";
   case Request::Answer::not_found: break;
   }
   return "not-found";
@@ -91,7 +93,8 @@ const char* answer_text(Request::Answer answer) {
 std::optional<Request::Answer> answer_from(std::string_view text) {
   for (Request::Answer answer :
        {Request::Answer::store, Request::Answer::store_rejected, Request::Answer::system,
-        Request::Answer::tool, Request::Answer::not_found, Request::Answer::library}) {
+        Request::Answer::tool, Request::Answer::not_found, Request::Answer::library,
+        Request::Answer::machine}) {
     if (text == answer_text(answer)) {
       return answer;
     }

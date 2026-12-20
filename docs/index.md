@@ -27,6 +27,7 @@ Hello from hello!
 
 - [Getting started](getting-started.md) — build `mud` from source, create your first application or library, project layout conventions, `build.cmake`, and editor setup.
 - [Dependencies](dependencies.md) — add libraries by index name, git URL, or archive URL; tune settings; use `[dev-dependencies]`, `[overrides]`, `mud.lock`, and `mud update`.
+- [Adopting mud in an existing project](adopting.md) — `mud init` keeps today's system, vcpkg and Conan libraries, then `mud add` moves them one at a time.
 - [Existing CMake projects](existing-cmake.md) — use `mud` on an existing `CMakeLists.txt` unchanged, how `FetchContent` declarations work, when to add `mud.toml`, and wrapped-mode errors.
 - [Adding a library not in the index](adding-libraries.md) — step-by-step tutorial for CMake libraries, libraries that need `options` and `targets`, `sources` recipes for libraries with no build system, `commands` recipes, and the `mud-package.toml` a library's author can keep in its repository.
 - [Contributing an entry to the index](contributing-to-index.md) — add and test a library entry in `registry/`.

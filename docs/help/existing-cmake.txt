@@ -25,7 +25,9 @@ To give it options or dependencies, add a manifest:
   fmt = "12"
 
 The project's own find_package(fmt) and FetchContent_MakeAvailable(fmt) are
-then answered from mud's store: the CMake files need no change. A
+then answered from mud's store: the CMake files need no change. The variables
+CMake's old Find modules set (CURL_INCLUDE_DIRS, ZLIB_LIBRARIES) are set too,
+from the package's targets, where its own files leave them out. A
 FetchContent_Declare with a GIT_REPOSITORY or URL needs no line in mud.toml:
 mud builds what it declares and pins it in mud.lock (in .mud/mud.lock when
 there is no mud.toml). A line in mud.toml for the same library wins.

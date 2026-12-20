@@ -21,6 +21,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | `mud add <name> [source] [--dev]` | Add a dependency to `mud.toml` and pin it in `mud.lock`. |
 | `mud remove <name>...` | Remove dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Re-resolve dependencies and rewrite `mud.lock`. |
+| `mud status` | List every dependency and where it comes from. |
 | `mud tree [--why <name>]` | Show the dependency tree, or why a package is in it. |
 | `mud search <text>` | Find libraries in the index. |
 | `mud info <name>` | Show a library's index entry and its pin in this project. |
@@ -83,7 +84,7 @@ Writes:
 
 Creates the same starter files in the current directory without overwriting or editing any existing file (`.gitignore` included).
 
-- If a `CMakeLists.txt` exists in the current directory, `mud init` writes a wrapped manifest (`[cmake] root = "CMakeLists.txt"`, no `cpp`, no starter source files) and `.gitignore`. It derives the package name from `--name`, else the first `project()` call or the folder name (normalizing uppercase letters and punctuation into `-` when needed).
+- If a `CMakeLists.txt` exists in the current directory, `mud init` writes a wrapped manifest (`[cmake] root = "CMakeLists.txt"`, no `cpp`, no starter source files) and `.gitignore`. It derives the package name from `--name`, else the first `project()` call or the folder name (normalizing uppercase letters and punctuation into `-` when needed). Without a `mud.toml` there it first configures the project once and records what it finds on this machine (`[cmake] from-machine`, `pkg-config-from-machine`, and the project's own toolchain file), then prints a table of where each package came from. See [Adopting mud](adopting.md).
 - Otherwise, it takes the package name from `--name` or the folder name.
 - Writes `AGENTS.md` as `mud new` does (a variant for wrapped CMake projects), unless one exists.
 
@@ -129,6 +130,11 @@ Appends one entry to `[dependencies]` (or `[dev-dependencies]` with `--dev`) in 
 - With `--url`, uses `--sha256` if provided, or downloads the archive once to hash it.
 - With `--path`, writes `{ path = "..." }` relative to the project, and warns when the folder is outside the project's git repository.
 - In a folder with `CMakeLists.txt` and no `mud.toml`, creates a wrapped `mud.toml` first (and moves `.mud/mud.lock` to `mud.lock` if present).
+- Takes the names the dependency answers to off `[cmake] from-machine` and `pkg-config-from-machine` in the same step, printing a `Removing` line for each.
+
+### `mud status`
+
+Lists every dependency and where it comes from: the `mud` store, the project's `FetchContent` declarations, vendored folders with their own `project()`, the platform, and this machine (not isolated), with what moving each machine package to `mud` takes. Reads the last build's configure; builds nothing.
 
 ### `mud remove <name>...`
 

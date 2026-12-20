@@ -42,6 +42,25 @@ std::vector<std::filesystem::path> system_pc_folders(const std::optional<std::st
 std::map<std::string, std::filesystem::path>
 system_pc_files(const std::vector<std::filesystem::path>& folders);
 
+// Every .pc file in `folders` by name; the first file of a name wins, as in pkg-config.
+std::map<std::string, std::filesystem::path>
+pc_files_in(const std::vector<std::filesystem::path>& folders);
+
+// Of `available`, the files `names` name (a name that ends in '*' stands for every name that
+// begins with what comes before it) and those they name in Requires and Requires.private,
+// transitively. A name that is not available is left out.
+std::map<std::string, std::filesystem::path>
+pc_closure(const std::map<std::string, std::filesystem::path>& available,
+           const std::vector<std::string>& names);
+
+// What a .pc file links: the `-l` names of Libs and Libs.private, and the first folder below
+// an include folder of each `-I` of Cflags, with its variables expanded.
+struct PcLinks {
+  std::vector<std::string> libraries;
+  std::vector<std::string> headers;
+};
+PcLinks pc_links(std::string_view text);
+
 // Makes `folder` hold exactly one link <name>.pc to each of `files`, created if missing. Safe
 // when another process does the same at the same time.
 Result<void> link_pc_files(const std::filesystem::path& folder,

@@ -1,4 +1,6 @@
 // Managed CMake and Ninja. See docs/contracts/toolchain.md, "Managed tools".
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -229,21 +231,96 @@ internal::ToolArchive internal::ninja_archive(Os os, Arch arch) {
   return archive_for(ninja_release, os, arch);
 }
 
-fs::path internal::find_python(std::string_view path_list) {
+namespace {
+
+// The folders of a PATH value, in order, empty entries left out: `;`-separated on Windows, where
+// a folder may be quoted, and `:`-separated elsewhere.
+std::vector<fs::path> path_folders(std::string_view path_list) {
+#ifdef _WIN32
+  constexpr char separator = ';';
+#else
+  constexpr char separator = ':';
+#endif
+  std::vector<fs::path> folders;
   std::size_t begin = 0;
   while (begin <= path_list.size()) {
-    std::size_t end = path_list.find(':', begin);
+    std::size_t end = path_list.find(separator, begin);
     if (end == std::string_view::npos) {
       end = path_list.size();
     }
-    const std::string_view folder = path_list.substr(begin, end - begin);
+    std::string_view folder = path_list.substr(begin, end - begin);
+    if (separator == ';' && folder.size() >= 2 && folder.front() == '"' && folder.back() == '"') {
+      folder = folder.substr(1, folder.size() - 2);
+    }
     if (!folder.empty()) {
-      const fs::path candidate = fs::path(folder) / "python3";
-      if (auto found = find_program(candidate.string())) {
+      folders.emplace_back(folder);
+    }
+    begin = end + 1;
+  }
+  return folders;
+}
+
+// Windows: whether `folder` is a WindowsApps folder. Without the Microsoft Store's Python, its
+// python.exe and python3.exe only open the Store.
+bool is_windows_apps(const fs::path& folder) {
+  std::string name = folder.filename().string();
+  if (name.empty()) {
+    name = folder.parent_path().filename().string(); // a folder written with a final separator
+  }
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return name == "windowsapps";
+}
+
+// Windows: the interpreter that the Python launcher `launcher` starts for `py -3`, or empty.
+fs::path launcher_python(const fs::path& launcher) {
+  Command command;
+  command.program = launcher;
+  // -X utf8: the path is printed in UTF-8, the narrow encoding of this process.
+  command.args = {"-3", "-X", "utf8", "-c", "import sys; print(sys.executable)"};
+  auto printed = capture(command);
+  if (!printed || printed->exit_code != 0) {
+    return {};
+  }
+  std::string_view line = printed->out;
+  line = line.substr(0, line.find_first_of("\r\n"));
+  const fs::path python(line);
+  if (!python.is_absolute()) {
+    return {};
+  }
+  return find_program(python.string()).value_or(fs::path());
+}
+
+} // namespace
+
+fs::path internal::find_python(std::string_view path_list) {
+  const std::vector<fs::path> folders = path_folders(path_list);
+  if (host_os() != Os::windows) {
+    for (const fs::path& folder : folders) {
+      if (auto found = find_program((folder / "python3").string())) {
         return *found;
       }
     }
-    begin = end + 1;
+    return {};
+  }
+  for (const fs::path& folder : folders) {
+    if (is_windows_apps(folder)) {
+      continue;
+    }
+    for (const std::string_view name : {"python.exe", "python3.exe"}) {
+      if (auto found = find_program((folder / name).string())) {
+        return *found;
+      }
+    }
+  }
+  // A Python installed without being put on PATH, which is the installer's default: the
+  // launcher it installs knows where.
+  for (const fs::path& folder : folders) {
+    if (auto launcher = find_program((folder / "py.exe").string())) {
+      if (fs::path python = launcher_python(*launcher); !python.empty()) {
+        return python;
+      }
+    }
   }
   return {};
 }
@@ -261,10 +338,11 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
   if (!version) {
     return std::unexpected(version.error());
   }
-  fs::path python;
-  if (internal::host_os() != Os::windows) {
-    python = internal::find_python(internal::build_path);
-  }
+  // On Linux and macOS the system's python3, from the build environment's PATH. Windows has no
+  // system Python, and the build environment's PATH holds none: the user's PATH says which.
+  fs::path python = internal::find_python(internal::host_os() == Os::windows
+                                              ? get_env("PATH").value_or("")
+                                              : std::string(internal::build_path));
   return Tools{*cmake_path, *ninja_path, *version, std::move(python)};
 }
 

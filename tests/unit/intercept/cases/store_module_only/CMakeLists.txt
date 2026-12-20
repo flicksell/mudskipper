@@ -5,7 +5,9 @@ set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)
 # The store's Gamma has a config file that stops with an error; Gamma is Module-only.
 find_package(Gamma CONFIG REQUIRED)
 message(STATUS "R Gamma_INCLUDE_DIR=${Gamma_INCLUDE_DIR}")
-# Zeta's config needs ZETA_FLAVOUR, a find-variable of its entry.
+# Zeta's config needs ZETA_FLAVOUR, a find-variable of its entry, which wins over the project's
+# own value (a project sets Boost_USE_STATIC_LIBS OFF, and the store's Boost is static).
+set(ZETA_FLAVOUR machine)
 find_package(Zeta REQUIRED)
 message(STATUS "R Zeta_FOUND=${Zeta_FOUND}")
 # Config-mode keywords for a Module-only name: dropped with their values, not passed with MODULE.

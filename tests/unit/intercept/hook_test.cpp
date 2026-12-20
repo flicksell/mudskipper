@@ -2,6 +2,7 @@
 // into a temporary store. Rules: docs/contracts/interception.md.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -873,6 +874,59 @@ TEST_CASE("the library's own Find module answers for an entry with dependencies,
   CHECK(run.requests[2].found);
 }
 
+// On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
+// A Find module that looks for zstd and hiredis finds them there.
+TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "squash";
+  const fs::path library =
+      prefix / "lib" / (test::on_windows ? "squash_static.lib" : "libsquash.a");
+  const fs::path extra =
+      prefix / "lib" / (test::on_windows ? "squashextrad.lib" : "libsquashextra.a");
+  test::put(library, "");
+  test::put(extra, "");
+  mud::HookState state;
+  state.known.push_back(known("squash", prefix, "Squash"));
+
+  const itest::Run run = configure(temp.path, "store_static_name", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SQUASH_LIBRARY=" + library.generic_string()));
+  CHECK(printed(run, "SQUASH_EXTRA_LIBRARY=" + extra.generic_string()));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  // Only inside the lookup: the project's own searches keep CMake's names.
+  const std::size_t before = run.output.find("R before=");
+  const std::size_t after = run.output.find("R after=");
+  REQUIRE(before != std::string::npos);
+  REQUIRE(after != std::string::npos);
+  const auto line = [&](std::size_t at, std::size_t skip) {
+    return run.output.substr(at + skip, run.output.find('\n', at) - at - skip);
+  };
+  CHECK(line(before, 9) == line(after, 8));
+}
+
+// CMake's own FindBoost stops with an error under CMP0167, which the hook's policies set; under
+// them CMake skips it and reads Boost's config file.
+TEST_CASE("a package whose CMake module a policy removes is answered from its config file") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "boost";
+  mud::HookState state;
+  state.known.push_back(known("boost", prefix, "Boost",
+                              config_package(prefix, "Boost", "1.93.0",
+                                             "set(Boost_atomic_FOUND TRUE)\n" +
+                                                 defines("Boost::atomic"))));
+
+  const itest::Run run = configure(temp.path, "store_removed_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Boost_FOUND=1 atomic=TRUE"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+}
+
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
   test::TempDir temp;
   mud::HookState state;
@@ -1213,6 +1267,79 @@ TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not fou
         "the store's copy of ghost does not provide it: no lookup of Ghost found it");
 }
 
+TEST_CASE("a store answer gives the result variables it left unset, and the entry's aliases") {
+  test::TempDir temp;
+  mud::HookState state;
+  const fs::path gamma = temp.path / "store" / "gamma";
+  test::put(gamma / "include" / "gamma.h", "");
+  test::put(gamma / "include" / "base" / "base.h", "");
+  const std::string root = gamma.generic_string();
+  state.known.push_back(known(
+      "gamma", gamma, "Gamma",
+      config_package(gamma, "Gamma", "2.5.0",
+                     "if(NOT TARGET Gamma::base)\n"
+                     "  add_library(Gamma::base INTERFACE IMPORTED)\n"
+                     "  set_target_properties(Gamma::base PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + root + "/include/base\")\n"
+                     "endif()\n"
+                     "if(NOT TARGET Gamma::gamma)\n"
+                     "  add_library(Gamma::gamma INTERFACE IMPORTED)\n"
+                     "  set_target_properties(Gamma::gamma PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + root + "/include\" INTERFACE_LINK_LIBRARIES"
+                     " \"$<LINK_ONLY:Gamma::base>\")\n"
+                     "endif()\n"
+                     "set(Gamma_INCLUDE_DIRS \"from-config\")\n")));
+  state.known[0].link_targets = {"Gamma::gamma"};
+  state.known[0].aliases = {{"gamma", "Gamma::gamma"}};
+  state.known[0].built_against = {"delta"};
+  const fs::path gtest = temp.path / "store" / "googletest";
+  test::put(gtest / "include" / "gtest" / "gtest.h", "");
+  state.known.push_back(known(
+      "googletest", gtest, "GTest",
+      config_package(gtest, "GTest", "1.17.0",
+                     "if(NOT TARGET GTest::gtest)\n"
+                     "  add_library(GTest::gtest INTERFACE IMPORTED)\n"
+                     "  set_target_properties(GTest::gtest PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + gtest.generic_string() + "/include\")\n"
+                     "endif()\n")));
+  state.known[1].link_targets = {"GTest::gtest"};
+  const fs::path delta = temp.path / "store" / "delta";
+  state.known.push_back(
+      known("delta", delta, "delta", config_package(delta, "delta", "1.0", defines("delta::delta"))));
+  state.known[2].link_targets = {"delta::delta"};
+  state.known[2].aliases = {{"Delta::Delta", "delta::delta"}};
+
+  const itest::Run run = configure(temp.path, "store_results", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // What the config file set stays; so does what the project set before the lookup.
+  CHECK(printed(run, "Gamma_INCLUDE_DIRS=from-config"));
+  CHECK(printed(run, "Gamma_LIBRARY=set-by-project"));
+  CHECK(printed(run, "Gamma_FOUND=1"));
+  CHECK(printed(run, "Gamma_INCLUDE_DIR=" + root + "/include"));
+  CHECK(printed(run, "Gamma_LIBRARIES=Gamma::gamma"));
+  CHECK(printed(run, "Gamma_VERSION_STRING=2.5.0"));
+  // CMake ships no FindGamma.cmake: no upper-case names.
+  CHECK(printed(run, "GAMMA_LIBRARIES="));
+  CHECK(printed(run, "GAMMA_INCLUDE_DIR="));
+  // The alias, seen in its directory only, as the target it names is.
+  CHECK(printed(run, "alias gamma global=FALSE links=Gamma::gamma"));
+
+  CHECK(printed(run, "GTest_LIBRARIES=GTest::gtest"));
+  CHECK(printed(run, "GTEST_LIBRARIES=GTest::gtest"));
+  CHECK(printed(run, "GTEST_INCLUDE_DIRS=" + gtest.generic_string() + "/include"));
+  CHECK(printed(run, "GTEST_FOUND=TRUE"));
+  CHECK(printed(run, "GTEST_VERSION_STRING=1.17.0"));
+
+  CHECK(printed(run, "closure loaded without aliases"));
+  CHECK(printed(run, "sub sees Delta::Delta"));
+  CHECK_FALSE(printed(run, "top sees Delta::Delta"));
+  // The alias is part of what its lookup created.
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].name == "Gamma");
+  CHECK(std::ranges::find(run.requests[0].targets, "gamma") != run.requests[0].targets.end());
+}
+
 TEST_CASE("a store answer whose links or Find-module results leave the store is rejected") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
@@ -1274,6 +1401,140 @@ TEST_CASE("a stub left for one spelling of a name is not read for another") {
   CHECK(run.requests[0].answer == Answer::not_found);
   CHECK(run.requests[1].answer == Answer::tool);
   CHECK(run.requests[1].found);
+}
+
+// Adoption: a name in from-machine, and every lookup nested in it, searches the machine as CMake
+// does without mud; nothing else does, and the restrictions are back after it.
+TEST_CASE("a from-machine name searches the machine, with its nested lookups, and nothing else") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Listed", "1.0",
+                 "find_package(Inner QUIET)\n"
+                 "set(LISTED_SAW_INNER \"${Inner_FOUND}\")\n"
+                 "find_library(LISTED_LIBRARY NAMES decoylib)\n"
+                 "if(LISTED_LIBRARY)\n  set(LISTED_LIBRARY_FOUND TRUE)\nendif()\n" +
+                     defines("Listed::Listed"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  config_package(decoy, "Unlisted", "1.0", defines("Unlisted::Unlisted"));
+  config_package(decoy, "Wild2", "1.0", defines("Wild2::Wild2"));
+  test::put(decoy / "lib" / "libdecoylib.a", "");
+
+  mud::HookState state;
+  state.machine = {"Listed", "Wild*"};
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+
+  const itest::Run run = configure(temp.path, "machine", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Listed_FOUND=1"));
+  CHECK(printed(run, "nested Inner_FOUND=1"));
+  CHECK(printed(run, "nested library=TRUE"));
+  CHECK(printed(run, "Inner_FOUND=0"));
+  CHECK(printed(run, "Unlisted_FOUND=0"));
+  CHECK(printed(run, "Wild2_FOUND=1"));
+  CHECK(printed(run, "after: library not found"));
+  CHECK(printed(run, "after: ignored=" + decoy.generic_string()));
+  CHECK(printed(run, "after: environment restored"));
+
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].name == "Listed");
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[0].depth == 0);
+  CHECK(itest::contains(run.requests[0].where, "Listed"));
+  CHECK(run.requests[1].name == "Inner");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[1].depth == 1);
+  CHECK(run.requests[2].name == "Inner");
+  CHECK(run.requests[2].answer == Answer::not_found);
+  CHECK(run.requests[3].answer == Answer::not_found);
+  CHECK(run.requests[4].answer == Answer::machine);
+  CHECK(run.requests[4].found);
+}
+
+TEST_CASE("a from-machine name the machine lacks is not found, with mud's reason") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.machine = {"Unlisted"};
+  const itest::Run run = configure(temp.path, "machine", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Unlisted_FOUND=0"));
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[2].answer == Answer::machine);
+  CHECK_FALSE(run.requests[2].found);
+  CHECK(fs::exists(run.build / "CMakeFiles" / "pkgRedirects" / "UnlistedConfig.cmake"));
+}
+
+TEST_CASE("a from-machine name's Find module decides, as without mud") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.machine = {"Silent", "Missing"};
+  const itest::Run run = configure(temp.path, "machine_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // The module ran once, and its REQUIRED lookup went on.
+  CHECK(printed(run, "Silent_RAN=1"));
+  CHECK(printed(run, "Missing_FOUND=FALSE"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].found);
+  CHECK_FALSE(run.requests[1].found);
+}
+
+TEST_CASE("a build tool left to the machine is the machine's, but never PkgConfig") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.tool_allowlist = mud::tool_allowlist(false);
+  state.tool_allowlist.push_back("HelperTool");
+  state.machine = {"*"};
+  const itest::Run run = configure(temp.path, "machine_tools", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "HelperTool_FOUND=TRUE"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].name == "PkgConfig");
+  CHECK(run.requests[0].answer == Answer::tool);
+  CHECK(run.requests[1].answer == Answer::machine);
+}
+
+TEST_CASE("a listed variable of the project's own find_path searches the machine, no other") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "listed.h", "");
+  mud::HookState state;
+  state.machine_variables = {"LISTED_*"};
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+  const itest::Run run = configure(temp.path, "machine_variables", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "LISTED_INCLUDE_DIR=" + (decoy / "include").generic_string()));
+  CHECK(printed(run, "OTHER_INCLUDE_DIR=OTHER_INCLUDE_DIR-NOTFOUND"));
+  CHECK(printed(run, "ignored=" + decoy.generic_string()));
+}
+
+TEST_CASE("every variable listed leaves out FindPkgConfig's and CMake's own") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "listed.h", "");
+  mud::HookState state;
+  state.machine_variables = {"*"};
+  state.observe = true;
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+  const itest::Run run = configure(temp.path, "machine_variables", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "OTHER_INCLUDE_DIR=" + (decoy / "include").generic_string()));
+  CHECK(printed(run, "pkgcfg=pkgcfg_lib_X_x-NOTFOUND"));
+  CHECK(printed(run, "cmake=CMAKE_MUD_TEST_DIR-NOTFOUND"));
+  const auto recorded = mud::read_machine_variables(temp.path / "hook");
+  REQUIRE(recorded.size() == 2);
+  CHECK(recorded[0].first == "LISTED_INCLUDE_DIR");
+  CHECK(recorded[1].first == "OTHER_INCLUDE_DIR");
 }
 
 namespace {

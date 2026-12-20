@@ -54,6 +54,8 @@ struct PackageSpec {
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
   Settings settings;
   std::string index_entry;   // the text of the index entry the settings came from, if any
+  // The systems that index entry is built on; empty: every one.
+  std::vector<std::string> systems = {};
 };
 
 // The entry the manifest gives for package `name`: its [dependencies], [dev-dependencies] or

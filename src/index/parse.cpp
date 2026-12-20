@@ -796,9 +796,9 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
                    /*top_level=*/true);
   } else {
     top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
-                    "find", "module-only", "components", "options", "targets", "subdir",
-                    "aliases", "find-variables", "vendor", "build", "sources", "commands",
-                    "submodules", "trim", "linux", "macos", "windows"},
+                    "systems", "find", "module-only", "components", "options", "targets",
+                    "subdir", "aliases", "find-variables", "vendor", "build", "sources",
+                    "commands", "submodules", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   }
 
@@ -848,6 +848,35 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
             ctx.fail(where, "`repositories` must not contain an empty URL");
           }
         });
+
+    // The systems it is built on, when not every one.
+    entry.systems = top.strings("systems", [&](const Region& where, std::string& item) {
+      const bool known = std::ranges::find(system_names, item) != std::end(system_names);
+      if (!known) {
+        ctx.fail(where, "`systems` has an unknown system: " + ticked(one_line(item)),
+                 "the systems are `linux`, `macos` and `windows`");
+      }
+    });
+    if (top.has("systems") && !ctx.error) {
+      std::vector<std::string> sorted = entry.systems;
+      std::sort(sorted.begin(), sorted.end());
+      if (sorted.empty()) {
+        ctx.fail(top.at("systems"), "`systems` must not be empty",
+                 "leave it out for an entry built on every system");
+      } else if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) {
+        ctx.fail(top.at("systems"), "`systems` names a system twice");
+      }
+      for (const std::string_view name : system_names) {
+        if (top.has(name) && std::ranges::find(sorted, name) == sorted.end()) {
+          ctx.fail(top.at(name),
+                   "the table " + ticked("[" + std::string(name) + "]") +
+                       " is for a system that `systems` leaves out",
+                   "the entry is built on " + ticked(name) + " only when `systems` names it");
+          break;
+        }
+      }
+      entry.systems = std::move(sorted);
+    }
   }
 
   // Settings: the top level, then each system's table over it.

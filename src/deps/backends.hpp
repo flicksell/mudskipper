@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "deps/deps.hpp"
 #include "spec/spec.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/result.hpp"
@@ -32,6 +33,10 @@ struct SourcesLayout {
   // The entry's other libraries (backends.md, "More libraries"), sorted by name; each without
   // a version or libraries of its own.
   std::vector<SourcesLayout> libraries;
+  // From the recipe's `deps`, once they are built: the lookups that define their targets,
+  // dependencies first, and the targets the main library links.
+  std::vector<LinkPlan::Find> finds = {};
+  std::vector<std::string> dep_targets = {};
 };
 
 // `files_on_disk` is list_files(root). Errors: a glob that matches no file, a header under no

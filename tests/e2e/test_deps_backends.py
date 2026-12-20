@@ -69,6 +69,37 @@ class DepsBackends(MudTestCase):
         self.assertEqual(len(entries), 1, msg=repr(entries))
         return entries[0]
 
+    def test_sources_library_with_deps(self):
+        user_url, user_rev = self.repo("be-sources-user")
+        self.registry(
+            {
+                "be-sources": self.sources_entry(),
+                "be-sources-user": {
+                    "version": "0.3.0",
+                    "git": user_url,
+                    "rev": user_rev,
+                    "build": "sources",
+                    "sources": {"files": ["src/*.c"], "include": ["include"], "deps": ["be-sources"]},
+                },
+            }
+        )
+        proj = self.project(
+            "use-sources-user",
+            'be-sources-user = "0.3"',
+            '#include <iostream>\n#include "be_user/user.h"\n'
+            "int main() { std::cout << be_user_answer() << ' ' << be_sources_answer() << '\\n'; }\n",
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        # be-sources is built first; its headers and its library reach both builds.
+        self.assertEqual(res.out, "142 42\n", msg=repr(res))
+        user = self.only_meta("be-sources-user")
+        self.assertEqual(user.meta["deps"], {"be-sources": self.only_meta("be-sources").meta["key"]})
+        config = (user.path / "lib/cmake/be-sources-user/be-sources-user-config.cmake").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('find_dependency("be-sources" CONFIG)', config)
+
     def test_sources_library(self):
         self.registry({"be-sources": self.sources_entry()})
         proj = self.project(

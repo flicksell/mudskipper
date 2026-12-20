@@ -284,6 +284,28 @@ target = ""
 includes = ["<imgui.h>"]
 use = "return ImGui::GetVersion() != nullptr ? 0 : 1;"
 
+[consumers.implot]
+target = "implot::implot"
+includes = ["<imgui.h>", "<implot.h>"]
+use = """
+ImGui::CreateContext();
+ImPlot::CreateContext();
+const bool made = ImPlot::GetCurrentContext() != nullptr;
+ImPlot::DestroyContext();
+ImGui::DestroyContext();
+return made ? 0 : 1;
+"""
+
+[consumers.imguizmo]
+target = "imguizmo::imguizmo"
+includes = ["<imgui.h>", "<ImGuizmo.h>"]
+use = """
+ImGui::CreateContext();
+ImGuizmo::SetOrthographic(true);
+ImGui::DestroyContext();
+return 0;
+"""
+
 [consumers.onetbb]
 target = "TBB::tbb"
 includes = ["<oneapi/tbb/version.h>"]
@@ -1357,7 +1379,6 @@ return 0;
 """
 
 [consumers.pthreads4w]
-platforms = ["windows"]
 target = "pthreads4w::pthreads4w"
 includes = ["<pthread.h>"]
 use = """

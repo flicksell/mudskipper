@@ -94,6 +94,16 @@ struct Executable {
 // Every EXECUTABLE target of the latest reply, sorted by name.
 Result<std::vector<Executable>> executables(const std::filesystem::path& build_dir);
 
+// A project() of the latest reply other than the top-level one, in a folder inside the source
+// tree: vendored code the project builds as its own (docs/adopting.md, "Vendored code").
+struct Subproject {
+  std::string name;
+  std::string folder; // relative to the top-level source folder, with '/'
+  std::size_t targets = 0;
+};
+// Those projects, sorted by folder.
+Result<std::vector<Subproject>> subprojects(const std::filesystem::path& build_dir);
+
 struct Test {
   std::string name;
   std::string command; // the program, as CTest lists it; empty when it has none
