@@ -101,14 +101,14 @@ Windows only, so not checked on the Mac; the ten logs show "`<project>` requires
 
 ### 3. Index entries that do not build or do not answer: 10 projects (19 project-systems)
 
-- `curl` is answered from its own config file, which does not set FindCURL's `CURL_INCLUDE_DIR`; projects that use the variable compile without curl's headers: yquake2 (Linux, Windows) and Craft (Windows), "`curl/curl.h`: No such file or directory". (On macOS the SDK's `curl.h` hides it.) Not checked on the Mac: building curl and OpenSSL is not small; on Windows it is the next error of both projects once curl builds with Schannel on today's `main`.
-- `libsodium` is not found under its CMake name `sodium`, nor `libuv` under `UV`: devilutionX (all three), xmrig (Linux, macOS). Checked: `find_package(sodium REQUIRED)` is "neither a dependency nor in the index".
+- `curl` is answered from its own config file, which does not set FindCURL's `CURL_INCLUDE_DIR`; projects that use the variable compile without curl's headers: yquake2 (Linux, Windows) and Craft (Windows), "`curl/curl.h`: No such file or directory". (On macOS the SDK's `curl.h` hides it.) Still open: forcing `FindCURL` via `CURL_NO_CURL_CMAKE` drops static link dependencies and `CURL_STATICLIB`, and the index format has no post-lookup variable setting to expose `CURL_INCLUDE_DIR` alongside `CURLConfig.cmake`.
+- **Fixed** (corpus runs [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639)): `libsodium` now answers `sodium` (with alias `sodium -> libsodium::libsodium`; Linux and macOS, skipped on Windows as a `commands` recipe), and `libuv` now answers `UV` (with aliases `uv` and `libuv::libuv -> libuv::uv_a`; all three systems).
 - `inih` has no `INIReader` library: exiv2 (all three; its `Findinih.cmake` looks for both). Checked: with `mud add inih`, `find_library(INIREADER_LIB NAMES INIReader REQUIRED)` fails.
-- Boost's `regex` component: "`boost_regex` installs nothing": slang (Linux, macOS).
+- Boost's `regex` component ("`boost_regex` installs nothing", slang on Linux and macOS): not a fault in `registry/boost.toml`. `boost`'s superproject installs `boost_regex` and the other header-only components (`boost::regex` verified in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490) on all three systems). Slang instead declares standalone `MikePopoloski/regex` with `FetchContent_Declare(... SOURCE_SUBDIR _no_build_)`, which has no `install()` rules outside Boost (same FetchContent class as problem 6).
 - `openal-soft` does not compile with this MSVC (`alc.cpp(1784): error C3889`, a ranges call): dhewm3 and woof on Windows.
 - `hwloc` is built with `commands`, which Windows does not support yet: xmrig on Windows.
 - A version check the store's copy fails, on Windows only: i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy").
-- Static SDL2 on macOS does not bring its frameworks to a project that links `${SDL2_LIBRARIES}`: dhewm3 ("Undefined symbols ... _CHHapticEventTypeHapticContinuous").
+- **Fixed** (corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)): static `sdl2` on macOS now builds with `-fmodules`, embedding Mach-O framework autolink records into `libSDL2.a` so projects whose own `FindSDL2.cmake` links the archive directly (dhewm3) still pick up CoreHaptics, GameController, Metal, CoreVideo, ForceFeedback and the other frameworks. Verified on all three systems with `SDL_Init(0)`.
 
 ### 4. Downloads during configure: 2 projects (6 project-systems)
 
@@ -190,12 +190,12 @@ Most wanted first.
 
 | Library | Blocks | Asked for as | On today's `main` |
 |---|---|---|---|
-| Vulkan loader (and `Vulkan` as a name) | Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux; MoltenVK on macOS) | `find_package(Vulkan)`, `find_library(vulkan)` | `vulkan-headers` and `volk` are in, under `VulkanHeaders` and `volk`; `find_package(Vulkan)` is still refused (checked) |
+| Vulkan loader (and `Vulkan` as a name) | Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux; MoltenVK on macOS) | `find_package(Vulkan)`, `find_library(vulkan)` | **Added** (`vulkan-loader`, answering `Vulkan` with `Vulkan::Vulkan` and `Vulkan::Headers` via `vulkan-headers`; Linux and macOS pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490); skipped on Windows as a `commands` recipe) |
 | GTK 3, poppler (and GLib) | xournalpp (Linux, macOS), textadept's GTK front end | pkg-config | GLib is in; GTK and poppler are not |
-| Cap'n Proto | Bitcoin Core (Linux, macOS: its IPC is on by default) | `find_package(CapnProto)` | not in |
-| libgcrypt, gnutls | weechat (Linux, macOS) | pkg-config | not in |
-| CUnit, PThreads4W | mosquitto (its tests on macOS; its threads on Windows) | `find_package` | not in |
-| libepoxy | mGBA on Windows | its own module | not in |
+| Cap'n Proto | Bitcoin Core (Linux, macOS: its IPC is on by default) | `find_package(CapnProto)` | **Added** (`capnproto`, with `capnp` and `capnpc-c++` tools; Linux, macOS and Windows pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
+| libgcrypt, gnutls | weechat (Linux, macOS) | pkg-config | `gnutls` not added (requires Nettle/GMP plus a large autotools build); `libgcrypt` left to its own change |
+| CUnit, PThreads4W | mosquitto (its tests on macOS; its threads on Windows) | `find_package` | **Added** (`cunit` passes on all three systems; `pthreads4w` passes on Windows in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
+| libepoxy | mGBA on Windows | its own module | **Added** (`libepoxy`, Meson `commands` recipe; macOS passes in [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), Linux passes in [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639); skipped on Windows as a `commands` recipe) |
 | GLEW | endless-sky (all three) | `find_package(GLEW)` | in since; endless-sky now stops at problem 1 |
 
 ## Not on this system, or needs what no build tool provides

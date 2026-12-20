@@ -296,6 +296,14 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
             raise RunnerError(
                 f"{consumers_path}: consumers.{name}.deps must be an array of package names"
             )
+        platforms = entry.get("platforms")
+        if platforms is not None and (
+            not isinstance(platforms, list)
+            or not all(p in ("linux", "macos", "windows") for p in platforms)
+        ):
+            raise RunnerError(
+                f"{consumers_path}: consumers.{name}.platforms must name linux, macos or windows"
+            )
     return consumers
 
 
@@ -1043,6 +1051,7 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
                 "no_index_entry": "skipped (no index entry)",
                 "no_consumer": "skipped (no consumer)",
                 "not_on_windows": "not on Windows: commands recipe",
+                "wrong_platform": "skipped (other platform)",
                 "slow": "skipped (slow)",
             }.get(reason, f"skipped ({reason})")
         else:
@@ -1430,6 +1439,11 @@ def skip_reason(
         return "slow"
     if IS_WINDOWS and not bare and entry_build(entry) == "commands":
         return "not_on_windows"
+    consumer_entry = consumers_data.get(name)
+    if isinstance(consumer_entry, dict) and consumer_entry.get("platforms"):
+        current = "windows" if IS_WINDOWS else "macos" if sys.platform == "darwin" else "linux"
+        if current not in consumer_entry["platforms"]:
+            return "wrong_platform"
     if resolve_consumer_source(name, consumers_data, consumers_dir) is None:
         return "no_consumer"
     return None

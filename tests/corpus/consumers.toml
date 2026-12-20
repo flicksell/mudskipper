@@ -138,8 +138,11 @@ use = 'return absl::StrCat("a", "b") == "ab" ? 0 : 1;'
 
 [consumers.boost]
 target = "Boost::headers"
-includes = ["<boost/version.hpp>"]
-use = "return BOOST_VERSION > 0 ? 0 : 1;"
+includes = ["<boost/version.hpp>", "<boost/regex.hpp>"]
+use = """
+boost::regex rx("h.llo");
+return BOOST_VERSION > 0 && boost::regex_match("hello", rx) ? 0 : 1;
+"""
 
 [consumers.brotli]
 target = ""
@@ -362,9 +365,12 @@ target = "SDL2::SDL2"
 defines = ["SDL_MAIN_HANDLED"]
 includes = ["<SDL2/SDL.h>"]
 use = """
+SDL_SetMainReady();
 SDL_version v{};
 SDL_GetVersion(&v);
-return v.major == 2 ? 0 : 1;
+if (v.major != 2 || SDL_Init(0) != 0) return 1;
+SDL_Quit();
+return 0;
 """
 
 [consumers.sdl2_image]
@@ -1323,4 +1329,55 @@ includes = ["<cstring>", "<libintl.h>"]
 use = """
 const char *s = gettext("ok");
 return s != nullptr && std::strcmp(s, "ok") == 0 ? 0 : 1;
+"""
+
+[consumers.vulkan-loader]
+target = "Vulkan::Vulkan"
+includes = ["<cstdint>", "<vulkan/vulkan.h>"]
+use = """
+uint32_t ver = 0;
+return vkEnumerateInstanceVersion(&ver) == VK_SUCCESS && ver >= VK_API_VERSION_1_0 ? 0 : 1;
+"""
+
+[consumers.capnproto]
+target = "CapnProto::capnp"
+includes = ["<capnp/message.h>", "<kj/common.h>"]
+use = """
+capnp::MallocMessageBuilder msg;
+return CAPNP_VERSION >= 1000000 && msg.getSegmentsForOutput().size() == 0 ? 0 : 1;
+"""
+
+[consumers.libepoxy]
+target = "libepoxy::epoxy"
+includes = ["<epoxy/gl.h>"]
+use = """
+return epoxy_extension_in_string("GL_ARB_foo GL_ARB_bar", "GL_ARB_bar") &&
+       !epoxy_extension_in_string("GL_ARB_foo GL_ARB_bar", "GL_ARB_baz") ? 0 : 1;
+"""
+
+[consumers.cunit]
+target = "cunit"
+includes = ["<CUnit/CUnit.h>"]
+use = """
+if (CU_initialize_registry() != CUE_SUCCESS) return 1;
+CU_cleanup_registry();
+return 0;
+"""
+
+[consumers.pthreads4w]
+platforms = ["windows"]
+target = "pthreads4w::pthreads4w"
+includes = ["<pthread.h>"]
+use = """
+pthread_mutex_t m;
+if (pthread_mutex_init(&m, nullptr) != 0) return 1;
+pthread_mutex_lock(&m);
+pthread_mutex_unlock(&m);
+pthread_mutex_destroy(&m);
+pthread_t tid;
+auto fn = +[](void *p) -> void * { *static_cast<int *>(p) = 42; return nullptr; };
+int v = 0;
+if (pthread_create(&tid, nullptr, fn, &v) != 0) return 1;
+pthread_join(tid, nullptr);
+return v == 42 ? 0 : 1;
 """
