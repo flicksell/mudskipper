@@ -362,10 +362,14 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
   DownloadOutcome outcome;
   std::vector<Download> stopped;
   for (const Download& download : traced_downloads(text, source_root, build_dir)) {
+    // Given before: CMake found it and did not download it. Compared as the paths resolve, as
+    // CMake may name the build folder by another path than mud; a download given again would
+    // make every pass retry.
+    const fs::path destination = fs::weakly_canonical(download.destination, ignored);
     if (std::any_of(provided.begin(), provided.end(), [&](const Download& given) {
-          return given.destination == download.destination;
+          return fs::weakly_canonical(given.destination, ignored) == destination;
         })) {
-      continue; // given before: CMake found it and did not download it
+      continue;
     }
     if (!can_provide(download, build_dir)) {
       stopped.push_back(download);
