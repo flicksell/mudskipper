@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
@@ -148,6 +150,14 @@ TEST_CASE("compiler identification goes by the macros that are defined") {
     CHECK(compiler->id == "Clang");
     CHECK(compiler->stdlib == "libc++");
   }
+  SUBCASE("Clang's own driver targeting MSVC uses MSVC's library") {
+    const auto compiler = parse_compiler_macros(clang + "#define _MSC_VER 1944\n"
+                                                        "#define _MSVC_STL_VERSION 143\n");
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->id == "Clang");
+    CHECK(compiler->frontend == "gnu");
+    CHECK(compiler->stdlib == "msvc");
+  }
   SUBCASE("neither Clang nor GCC") {
     for (const std::string text : {"", "hello", "#define _MSC_VER 1944\n"}) {
       const auto compiler = parse_compiler_macros(text);
@@ -227,6 +237,13 @@ TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
     CHECK(fs::canonical(compiler->sysroot) == compiler->sysroot);
     CHECK_FALSE(compiler->sdk_version.empty());
   } else {
+    CHECK(compiler->sysroot.empty());
+  }
+  // What the toolchain file names as the archiver, and the folders the compiler lists.
+  CHECK(fs::is_regular_file(compiler->ar));
+  CHECK(fs::is_regular_file(compiler->ranlib));
+  CHECK_FALSE(compiler->include_dirs.empty());
+  if (mud::internal::host_os() != Os::macos) {
     CHECK((compiler->id == "GNU" || compiler->id == "Clang"));
     CHECK((compiler->c_id == "GNU" || compiler->c_id == "Clang"));
     CHECK(compiler->cxx == mud::find_program("c++").value_or(""));
@@ -234,6 +251,76 @@ TEST_CASE("detect_compiler finds and identifies this machine's compiler") {
     CHECK(compiler->sysroot.empty());
     CHECK(compiler->sdk_version.empty());
   }
+}
+
+TEST_CASE("parse_verbose reads the real compiler's folder and the folders it searches") {
+  SUBCASE("GCC") {
+    const auto info = mud::internal::parse_verbose(
+        "Using built-in specs.\n"
+        "COLLECT_GCC=/usr/local/bin/g++\n"
+        "gcc version 16.2.0 (GCC) \n"
+        "ignoring nonexistent directory \"/usr/local/include/x86_64-linux-gnu\"\n"
+        "#include \"...\" search starts here:\n"
+        "#include <...> search starts here:\n"
+        " /usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/../../../../include/c++/16.2.0\n"
+        " /usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/include\n"
+        " /usr/local/include\n"
+        " /usr/include\n"
+        "End of search list.\n");
+    CHECK(info.installed_dir.empty());
+    CHECK(info.include_dirs ==
+          std::vector<fs::path>{
+              "/usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/../../../../include/c++/16.2.0",
+              "/usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/include", "/usr/local/include",
+              "/usr/include"});
+  }
+  SUBCASE("Clang, with Windows line ends and framework folders") {
+    const auto info = mud::internal::parse_verbose(
+        "Homebrew clang version 23.1.5\r\n"
+        "InstalledDir: /opt/homebrew/Cellar/llvm/23.1.5_1/bin\r\n"
+        "#include <...> search starts here:\r\n"
+        " /opt/homebrew/Cellar/llvm/23.1.5_1/lib/clang/23/include\r\n"
+        " /SDK/System/Library/Frameworks (framework directory)\r\n"
+        "End of search list.\r\n");
+    CHECK(info.installed_dir == "/opt/homebrew/Cellar/llvm/23.1.5_1/bin");
+    CHECK(info.include_dirs ==
+          std::vector<fs::path>{"/opt/homebrew/Cellar/llvm/23.1.5_1/lib/clang/23/include",
+                                "/SDK/System/Library/Frameworks"});
+  }
+}
+
+TEST_CASE("archiver_tool takes the real compiler's tools, by CMake's names") {
+  test::TempDir temp;
+  const fs::path real = temp.path / "llvm-22/bin";
+  const fs::path wrapper = temp.path / "wrapper/bin";
+  const fs::path system = temp.path / "usr/bin";
+  for (const fs::path& tool :
+       {real / "clang++", real / "llvm-ar", real / "llvm-ranlib", wrapper / "clang++",
+        system / "ar", system / "ranlib", system / "llvm-ar-22"}) {
+    test::put(tool, "");
+  }
+  mud::Compiler clang;
+  clang.id = "Clang";
+  clang.version = "22.1.8";
+  clang.cxx = wrapper / "clang++";
+  const std::map<std::string, std::string> environment = {{"PATH", system.string() + ":/bin"}};
+  using mud::internal::archiver_tool;
+
+  // The folder the real compiler reports comes first, ahead of an LLVM tool on PATH.
+  CHECK(archiver_tool("ar", Os::linux_os, clang, real, environment) == real / "llvm-ar");
+  CHECK(archiver_tool("ranlib", Os::linux_os, clang, real, environment) == real / "llvm-ranlib");
+  // On macOS CMake never takes llvm-ar: Apple's linker refuses its symbol table.
+  CHECK(archiver_tool("ar", Os::macos, clang, real, environment) == system / "ar");
+  CHECK(archiver_tool("ranlib", Os::macos, clang, real, environment) == real / "llvm-ranlib");
+  // Not told where the real compiler is: the versioned name on PATH.
+  CHECK(archiver_tool("ar", Os::linux_os, clang, {}, environment) == system / "llvm-ar-22");
+
+  mud::Compiler gcc;
+  gcc.id = "GNU";
+  gcc.version = "16.2.0";
+  gcc.cxx = real / "clang++";
+  CHECK(archiver_tool("ar", Os::linux_os, gcc, {}, environment) == system / "ar");
+  CHECK(archiver_tool("ar", Os::linux_os, gcc, {}, {}).empty());
 }
 
 TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by name") {

@@ -336,6 +336,7 @@ TEST_CASE("toolchain_file on macOS") {
       "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
       "set(CMAKE_IGNORE_PREFIX_PATH "
       "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
+      "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n"
       "set(CMAKE_IGNORE_PATH "
       "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
   CHECK(mud::toolchain_file(macos_profile()) == expected);
@@ -343,6 +344,7 @@ TEST_CASE("toolchain_file on macOS") {
   // Pure: changing HOME does not change the generated text ($ENV{HOME} is left for CMake).
   test::ScopedEnv home("HOME", "/some/other/home");
   CHECK(mud::toolchain_file(macos_profile()) == expected);
+
 }
 
 TEST_CASE("toolchain_file without a C++ standard sets no CMAKE_CXX_STANDARD") {
@@ -379,7 +381,18 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n"
         "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n"
         "set(CMAKE_IGNORE_PREFIX_PATH "
-        "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n");
+        "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n"
+        "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n");
+}
+
+TEST_CASE("toolchain_file names the archiver and ranlib detection found") {
+  mud::Profile profile = linux_profile();
+  profile.compiler.ar = "/usr/lib/llvm-22/bin/llvm-ar";
+  profile.compiler.ranlib = "/usr/lib/llvm-22/bin/llvm-ranlib";
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(text.ends_with("set(CMAKE_AR \"/usr/lib/llvm-22/bin/llvm-ar\")\n"
+                       "set(CMAKE_RANLIB \"/usr/lib/llvm-22/bin/llvm-ranlib\")\n"
+                       "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n"));
 }
 
 TEST_CASE("toolchain_file leaves module scanning on with MSVC") {

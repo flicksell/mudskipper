@@ -454,6 +454,20 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
   text += "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n";
   text += "set(CMAKE_IGNORE_PREFIX_PATH "
           "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n";
+  if (profile.os != Os::windows) {
+    // CMake looks for the archiver and the other binary tools beside the compiler only, and a
+    // compiler whose folder has none (a wrapper script, Homebrew's LLVM and GCC, GCC in
+    // /usr/local) gets none. The archiver and ranlib are the ones the real compiler would use,
+    // as detection found them; the other tools come from the build environment's PATH.
+    if (!profile.compiler.ar.empty()) {
+      text += "set(CMAKE_AR " + cmake_quoted(profile.compiler.ar.generic_string()) + ")\n";
+    }
+    if (!profile.compiler.ranlib.empty()) {
+      text +=
+          "set(CMAKE_RANLIB " + cmake_quoted(profile.compiler.ranlib.generic_string()) + ")\n";
+    }
+    text += "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n";
+  }
   if (profile.os == Os::macos) {
     text += "set(CMAKE_IGNORE_PATH "
             "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
@@ -587,6 +601,25 @@ std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compil
     if (std::find(roots.begin(), roots.end(), root) == roots.end()) {
       roots.push_back(root);
     }
+  }
+  // The folders the compilers search by themselves, but not a prefix's include folder (as
+  // /usr/local/include, which Apple's Clang lists), its multiarch folder, nor the SDK's: what is
+  // there is not the compiler's. GCC in /usr/local has its own headers below
+  // /usr/local/lib/gcc and /usr/local/include/c++, an ignored prefix.
+  const auto general = [&](const fs::path& include) {
+    return include.filename() == "include" &&
+           is_disallowed_compiler_root(include.parent_path(), platform);
+  };
+  for (const fs::path& listed : compiler.include_dirs) {
+    const fs::path folder = resolve_path(listed);
+    if (folder.empty() || folder == folder.root_path() || general(folder) ||
+        (general(folder.parent_path()) &&
+         folder.filename().string().find("-linux-") != std::string::npos) ||
+        (!compiler.sysroot.empty() && under_any(folder, {resolve_path(compiler.sysroot)})) ||
+        under_any(folder, roots)) {
+      continue;
+    }
+    roots.push_back(folder);
   }
   return roots;
 }

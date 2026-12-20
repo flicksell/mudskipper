@@ -258,6 +258,33 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     }
   }
 
+  SUBCASE("the folders a compiler searches by itself, not a prefix's, multiarch or the SDK's") {
+    Compiler gcc;
+    gcc.cc = "/usr/local/bin/mud-no-such-gcc";
+    gcc.cxx = "/usr/local/bin/mud-no-such-g++";
+    gcc.include_dirs = {
+        "/usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/../../../../include/c++/16.2.0",
+        "/usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/include",
+        "/usr/local/include",
+        "/usr/include/x86_64-linux-gnu",
+        "/usr/include",
+    };
+    CHECK(compiler_roots_for(Os::linux_os, gcc) ==
+          std::vector<fs::path>{"/usr/local/include/c++/16.2.0",
+                                "/usr/local/lib/gcc/x86_64-linux-gnu/16.2.0/include"});
+
+    test::TempDir temp;
+    Compiler clang;
+    clang.cc = "/mud-no-such-tools/usr/bin/clang";
+    clang.cxx = "/mud-no-such-tools/usr/bin/clang++";
+    clang.sysroot = temp.path;
+    clang.include_dirs = {"/usr/local/include", temp.path / "usr/include",
+                          "/mud-no-such-tools/usr/lib/clang/21/include",
+                          "/mud-no-such-libcxx/include/c++/v1"};
+    CHECK(compiler_roots_for(Os::macos, clang) ==
+          std::vector<fs::path>{"/mud-no-such-tools/usr", "/mud-no-such-libcxx/include/c++/v1"});
+  }
+
   SUBCASE("on Windows the MSVC toolset and its redistributable runtime") {
     Compiler msvc;
     msvc.environment = {{"VCToolsInstallDir", "/mud-no-such-vs/VC/Tools/MSVC/14.52/"},

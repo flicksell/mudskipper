@@ -42,6 +42,12 @@ struct Compiler {
   std::string c_macros = {};
   std::string file_hash = {};
   std::string c_file_hash = {};
+  // Not on Windows: the folders both compilers search for headers by themselves, as they list
+  // them, and the archiver and ranlib the toolchain file names (toolchain.md, "Toolchain
+  // file"). Empty when not known.
+  std::vector<std::filesystem::path> include_dirs = {};
+  std::filesystem::path ar = {};
+  std::filesystem::path ranlib = {};
 };
 
 struct Tools {

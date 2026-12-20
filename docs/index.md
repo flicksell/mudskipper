@@ -38,6 +38,7 @@ Hello from hello!
 - [Command reference](commands.md) — every command, flag, status line, exit code, and environment variable.
 - [Library index](../registry/) — all 144 libraries in the built-in index, their build kind, source, TOML entry, and tested systems.
 - [Platform notes](platforms.md) — macOS, Linux, and Windows behaviour and current limits.
+- [Compilers and platforms](compilers.md) — which compilers, in which versions, a project can be built with, tested weekly.
 - [Troubleshooting](troubleshooting.md) — error messages and warnings you may meet, and what to do.
 
 ## Internals and contributing

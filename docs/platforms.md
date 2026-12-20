@@ -1,6 +1,6 @@
 # Platform notes
 
-`mud` is tested in CI on macOS (Apple Silicon and Intel), Linux (Ubuntu x86-64 and arm64), and Windows (x86-64). All three share the same `mud.toml` and `mud.lock` formats, with platform differences described below.
+`mud` is tested in CI on macOS (Apple Silicon and Intel), Linux (Ubuntu x86-64 and arm64), and Windows (x86-64). All three share the same `mud.toml` and `mud.lock` formats, with platform differences described below. Which compilers a project can be built with on each, in which versions, is in [Compilers and platforms](compilers.md).
 
 ## macOS
 

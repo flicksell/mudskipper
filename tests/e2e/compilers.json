@@ -1,0 +1,312 @@
+{
+  "entries": [
+    {
+      "id": "ubuntu22-gcc-9",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "GCC 9",
+      "setup": "apt gcc-9 g++-9 g++-9",
+      "expect": "GNU 9. libstdc++"
+    },
+    {
+      "id": "ubuntu22-gcc-10",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "GCC 10",
+      "setup": "apt gcc-10 g++-10 g++-10",
+      "expect": "GNU 10. libstdc++"
+    },
+    {
+      "id": "ubuntu22-gcc-11",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "GCC 11",
+      "setup": "apt gcc-11 g++-11 g++-11",
+      "expect": "GNU 11. libstdc++"
+    },
+    {
+      "id": "ubuntu22-gcc-12",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "GCC 12",
+      "setup": "apt gcc-12 g++-12 g++-12",
+      "expect": "GNU 12. libstdc++"
+    },
+    {
+      "id": "ubuntu22-clang-14",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "Clang 14",
+      "setup": "apt clang-14 clang++-14 clang-14",
+      "expect": "Clang 14. libstdc++"
+    },
+    {
+      "id": "ubuntu22-clang-15",
+      "system": "Ubuntu 22.04 x86_64",
+      "runner": "ubuntu-22.04",
+      "label": "Clang 15",
+      "setup": "apt clang-15 clang++-15 clang-15",
+      "expect": "Clang 15. libstdc++"
+    },
+    {
+      "id": "ubuntu24-gcc-13",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "GCC 13",
+      "setup": "apt gcc-13 g++-13 g++-13",
+      "expect": "GNU 13. libstdc++"
+    },
+    {
+      "id": "ubuntu24-gcc-14",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "GCC 14",
+      "setup": "apt gcc-14 g++-14 g++-14",
+      "expect": "GNU 14. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-16",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang 16",
+      "setup": "apt clang-16 clang++-16 clang-16 clang-tools-16",
+      "expect": "Clang 16. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-17",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang 17",
+      "setup": "apt clang-17 clang++-17 clang-17 clang-tools-17",
+      "expect": "Clang 17. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-18",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang 18",
+      "setup": "apt clang-18 clang++-18 clang-18 clang-tools-18",
+      "expect": "Clang 18. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-19",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang 19",
+      "setup": "apt clang-19 clang++-19 clang-19 clang-tools-19",
+      "expect": "Clang 19. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-20",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang 20 (apt.llvm.org)",
+      "setup": "llvm 20",
+      "expect": "Clang 20. libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-newest",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang, newest (apt.llvm.org)",
+      "setup": "llvm newest",
+      "expect": "Clang * libstdc++"
+    },
+    {
+      "id": "ubuntu24-clang-newest-libcxx",
+      "system": "Ubuntu 24.04 x86_64",
+      "runner": "ubuntu-24.04",
+      "label": "Clang, newest, libc++ (apt.llvm.org)",
+      "setup": "llvm newest libc++",
+      "expect": "Clang * libc++",
+      "notes": "CXX is a wrapper that adds -stdlib=libc++"
+    },
+    {
+      "id": "arch-gcc",
+      "system": "Arch Linux x86_64 (container)",
+      "runner": "ubuntu-24.04",
+      "label": "GCC, newest",
+      "setup": "arch gcc",
+      "expect": "GNU * libstdc++",
+      "container": "archlinux:latest"
+    },
+    {
+      "id": "arch-clang",
+      "system": "Arch Linux x86_64 (container)",
+      "runner": "ubuntu-24.04",
+      "label": "Clang, newest",
+      "setup": "arch clang",
+      "expect": "Clang * libstdc++",
+      "container": "archlinux:latest"
+    },
+    {
+      "id": "arch-clang-libcxx",
+      "system": "Arch Linux x86_64 (container)",
+      "runner": "ubuntu-24.04",
+      "label": "Clang, newest, libc++",
+      "setup": "arch clang-libc++",
+      "expect": "Clang * libc++",
+      "container": "archlinux:latest",
+      "notes": "CXX is a wrapper that adds -stdlib=libc++. fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see \"Known limits\""
+    },
+    {
+      "id": "gcc-image",
+      "system": "Debian x86_64 (`gcc` image)",
+      "runner": "ubuntu-24.04",
+      "label": "GCC, newest release, in /usr/local",
+      "setup": "gcc-image",
+      "expect": "GNU * libstdc++",
+      "container": "gcc:latest"
+    },
+    {
+      "id": "alpine-gcc",
+      "system": "Alpine x86_64, musl (container)",
+      "runner": "ubuntu-24.04",
+      "label": "GCC",
+      "setup": "alpine gcc",
+      "expect": "GNU * libstdc++",
+      "container": "alpine:latest"
+    },
+    {
+      "id": "alpine-clang",
+      "system": "Alpine x86_64, musl (container)",
+      "runner": "ubuntu-24.04",
+      "label": "Clang",
+      "setup": "alpine clang",
+      "expect": "Clang * libstdc++",
+      "container": "alpine:latest"
+    },
+    {
+      "id": "mac15-apple-clang",
+      "system": "macOS 15 arm64",
+      "runner": "macos-15",
+      "label": "Apple Clang (default Xcode)",
+      "setup": "apple-clang",
+      "expect": "AppleClang * libc++"
+    },
+    {
+      "id": "mac15-xcode-oldest",
+      "system": "macOS 15 arm64",
+      "runner": "macos-15",
+      "label": "Apple Clang (oldest Xcode on the runner)",
+      "setup": "xcode-oldest",
+      "expect": "AppleClang * libc++",
+      "notes": "DEVELOPER_DIR"
+    },
+    {
+      "id": "mac15-brew-llvm",
+      "system": "macOS 15 arm64",
+      "runner": "macos-15",
+      "label": "Homebrew LLVM Clang",
+      "setup": "brew-llvm",
+      "expect": "Clang * libc++",
+      "notes": "fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see \"Known limits\""
+    },
+    {
+      "id": "mac15-brew-gcc",
+      "system": "macOS 15 arm64",
+      "runner": "macos-15",
+      "label": "Homebrew GCC",
+      "setup": "brew-gcc",
+      "expect": "GNU * libstdc++"
+    },
+    {
+      "id": "mac15intel-apple-clang",
+      "system": "macOS 15 x86_64",
+      "runner": "macos-15-intel",
+      "label": "Apple Clang (default Xcode)",
+      "setup": "apple-clang",
+      "expect": "AppleClang * libc++"
+    },
+    {
+      "id": "mac26-apple-clang",
+      "system": "macOS 26 arm64",
+      "runner": "macos-26",
+      "label": "Apple Clang (default Xcode)",
+      "setup": "apple-clang",
+      "expect": "AppleClang * libc++"
+    },
+    {
+      "id": "win25-msvc",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "MSVC (default Visual Studio)",
+      "setup": "msvc",
+      "expect": "MSVC 19. msvc"
+    },
+    {
+      "id": "win25-msvc-older-toolset",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "MSVC, older toolset",
+      "setup": "msvc-older-toolset",
+      "expect": "MSVC 19. msvc"
+    },
+    {
+      "id": "win25-mingw64",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "MinGW-w64 GCC (C:\\mingw64)",
+      "setup": "mingw C:/mingw64",
+      "expect": "GNU * libstdc++",
+      "notes": "fmt 12 builds a C++20 module of itself, which this compiler does not compile (MinGW's `gthr-default.h`): see \"Known limits\""
+    },
+    {
+      "id": "win25-clang-cl",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "clang-cl (LLVM)",
+      "setup": "clang-cl",
+      "expect": "Clang * msvc"
+    },
+    {
+      "id": "win25-vs-clang-cl",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "clang-cl (Visual Studio)",
+      "setup": "vs-clang-cl",
+      "expect": "Clang * msvc"
+    },
+    {
+      "id": "win25-clang-gnu",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "clang++, GNU-style driver, MSVC target",
+      "setup": "clang-gnu",
+      "expect": "Clang * msvc"
+    },
+    {
+      "id": "win25-msys2-ucrt64",
+      "system": "Windows Server 2025 x64",
+      "runner": "windows-2025",
+      "label": "MSYS2 UCRT64 GCC",
+      "setup": "mingw $MSYS2_LOCATION/ucrt64",
+      "expect": "GNU * libstdc++",
+      "msys2": true
+    },
+    {
+      "id": "win22-msvc",
+      "system": "Windows Server 2022 x64",
+      "runner": "windows-2022",
+      "label": "MSVC (default Visual Studio)",
+      "setup": "msvc",
+      "expect": "MSVC 19. msvc"
+    },
+    {
+      "id": "win22-msvc-older-toolset",
+      "system": "Windows Server 2022 x64",
+      "runner": "windows-2022",
+      "label": "MSVC, older toolset",
+      "setup": "msvc-older-toolset",
+      "expect": "MSVC 19. msvc"
+    },
+    {
+      "id": "win22-mingw64",
+      "system": "Windows Server 2022 x64",
+      "runner": "windows-2022",
+      "label": "MinGW-w64 GCC (C:\\mingw64)",
+      "setup": "mingw C:/mingw64",
+      "expect": "GNU * libstdc++"
+    }
+  ]
+}

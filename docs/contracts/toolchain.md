@@ -30,7 +30,14 @@ In order:
 3. Linux: `c++` and `cc` on `PATH`.
 4. Windows (M2): MSVC through `vswhere`, with the environment captured from `vcvarsall.bat` and cached per Visual Studio install.
 
-Both the C++ and C compilers' identities and versions are read by running them in the clean build environment below (with `SDKROOT` set to the detected SDK on macOS, and working directory set to the compiler's own folder), not guessed from their file names.
+Both the C++ and C compilers' identities and versions are read by running them in the clean build environment below (with `SDKROOT` set to the detected SDK on macOS, and working directory set to the compiler's own folder), not guessed from their file names. `mud -v` prints what was detected (the format of that line is not part of this contract).
+
+**Windows.** A compiler is first asked with `cl`'s command line (`cl.exe`, `clang-cl`); one that rejects it is asked the GCC way, as on Linux (MinGW-w64 GCC, Clang's own driver). Then:
+
+- A compiler whose standard library is MSVC's (`cl.exe`, `clang-cl`, and Clang's own driver targeting MSVC) runs in Visual Studio's captured environment. A GCC-style compiler that targets MinGW needs no Visual Studio and runs in the base environment (`windows_base_environment`).
+- A GCC-style compiler's own folder is added at the end of `PATH`, because it runs programs and loads DLLs from there.
+- With `CXX` naming a GCC-style compiler and `CC` unset, the C compiler is the driver beside it (`gcc.exe` beside `g++.exe`, `clang.exe` beside `clang++.exe`).
+- A `cl.exe` that `CXX` or `CC` names inside a Visual Studio install (`<install>\VC\Tools\MSVC\<version>\bin\...`) runs in the environment of that install and toolset (`vcvarsall.bat x64 -vcvars_ver=<version>`, cached separately), so that an older toolset gets its own headers and libraries.
 
 **The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
 
@@ -121,6 +128,7 @@ It sets only:
 - `CMAKE_CXX_STANDARD` as a default (a library that sets its own keeps it). Not in the toolchain file of a wrapped project whose manifest has no `package.cpp` (or that has no manifest): its own CMake chooses its standard ([wrapped.md](wrapped.md)).
 - `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks. Not with MSVC, which scans with `cl` itself: a library that uses modules there (openal-soft) needs the scan.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
+- On macOS and Linux, `CMAKE_AR` and `CMAKE_RANLIB`: the archiver and ranlib the real compiler would use. CMake looks for them only beside the compiler it is given, and finds none beside a wrapper script, Homebrew's LLVM and GCC, or GCC in `/usr/local`. `mud` takes CMake's names for them (`llvm-ar` and `llvm-ranlib` for Clang, with its major version first, `llvm-ar` not on macOS; `ar` and `ranlib` otherwise) and looks in the folder Clang reports as `InstalledDir` when identified with `-v` (the real compiler's, which a wrapper script does not change), then beside the compiler file links lead to, then beside the compiler named, then on the build environment's `PATH`. Neither is set when none is found.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows.
 - `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
 - `CMAKE_OSX_SYSROOT` on macOS: the SDK path, as a cache entry. CMake 4 leaves it empty otherwise.
@@ -154,6 +162,7 @@ In every toolchain file, on every platform:
 | `CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH` | `OFF` | Everything reachable through `PATH` |
 | `CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH` | `OFF` | `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_PROGRAM_PATH` and `<Name>_DIR` from the environment |
 | `CMAKE_IGNORE_PREFIX_PATH` | `/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew` | Homebrew, MacPorts and hand-installed libraries. Called the *ignored prefixes* below |
+| `CMAKE_SYSTEM_PROGRAM_PATH` (macOS and Linux) | `/usr/bin;/bin` | Nothing: it puts back the folders of the build environment's `PATH` for `find_program`, where CMake finds the binary tools other than the archiver and ranlib (`nm`, `strip`, `objcopy`) for a compiler whose folder has none |
 | `CMAKE_IGNORE_PATH` (macOS only) | `/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks` | Frameworks outside the SDK, which the row above does not cover |
 
 - `CMAKE_FIND_FRAMEWORK NEVER` is not an option: glfw, SDL and curl look up SDK frameworks with `find_library`.
@@ -200,7 +209,7 @@ Used by the leak checks ([interception.md](interception.md)). A path is under a 
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
+| **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root; and the folders the compilers list as searched for `#include <...>` when identified with `-v`, except the `include` folder of one of those (`/usr/local/include`) and its multiarch folder, and the SDK's | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root of the first kind, but GCC in `/usr/local` adds its `/usr/local/lib/gcc/<triple>/<version>/include` and `/usr/local/include/c++/<version>`) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
 | **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
 
 ## Configure command
