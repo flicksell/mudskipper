@@ -97,6 +97,8 @@ jobs:
         env:
           PROJECTS: ${{ matrix.projects }}
           SYSTEM: ${{ matrix.system }}
+          # The index of the commit under test, so that a change to an entry is swept with it.
+          MUD_INDEX: ${{ github.server_url }}/${{ github.repository }}#${{ github.ref_name }}:registry
         run: |
           set -euo pipefail
           chmod +x mud-bin/* || true
@@ -104,7 +106,7 @@ jobs:
             # The compiler, git and Python; what the platform provides (the system allowlist of
             # docs/contracts/interception.md) and the tools a developer has: never a library
             # the index could build. CMake and Ninja are mud's own.
-            docker run --rm -i -e PROJECTS -e SYSTEM -e DEBIAN_FRONTEND=noninteractive \
+            docker run --rm -i -e PROJECTS -e SYSTEM -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
               -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
           set -euo pipefail
           apt-get update -q
