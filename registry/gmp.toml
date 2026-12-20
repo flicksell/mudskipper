@@ -1,0 +1,21 @@
+name = "gmp"
+version = "6.3.0"
+
+url = "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"
+sha256 = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+
+repositories = ["https://gmplib.org/repo/gmp"]
+
+find = ["GMP"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "m4"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--enable-cxx", "--without-readline",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]

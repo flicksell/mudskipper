@@ -155,7 +155,7 @@ TEST_CASE("manifest: a url dependency requires a 64-hex sha256") {
 
 TEST_CASE("manifest: source combinations and mismatched source keys are rejected") {
   CHECK(message(with_dep("fmt = { git = \"u\", url = \"v\", sha256 = \"" + valid_sha + "\" }")) ==
-        "mud.toml:5: `dependencies.fmt` cannot have both `git` and `url`");
+        "mud.toml:5: `dependencies.fmt` takes only one of `git`, `url` and `path`");
   CHECK(message(with_dep(R"(fmt = { git = "u", version = "12" })")) ==
         "mud.toml:5: `dependencies.fmt.version` cannot be used with `git`");
   CHECK(message(with_dep("fmt = { url = \"u\", sha256 = \"" + valid_sha +
@@ -284,7 +284,7 @@ TEST_CASE("manifest: dependency option name pattern") {
 TEST_CASE("manifest: subdir, find, module-only, aliases, find-variables and vendor settings") {
   const mud::Manifest m = parse_ok(package + R"(
 [dependencies.libpng]
-subdir = "./build/cmake/"
+subdir = "build/cmake"
 find = ["PNG"]
 module-only = ["PNG", "libpng"]
 aliases = { png = "PNG::PNG", "PNG::png_static" = "PNG::PNG" }
@@ -320,9 +320,8 @@ sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
   CHECK(stb.url == "https://example.com/stb.tar.gz");
   CHECK(stb.sha256 == valid_sha);
 
-  // Empty subdir sets nothing; "." stays ".".
+  // Empty subdir sets nothing.
   CHECK(dep(R"(a = { subdir = "" })").settings.subdir.empty());
-  CHECK(dep(R"(a = { subdir = "." })").settings.subdir == ".");
 }
 
 TEST_CASE("manifest: the components setting") {
@@ -346,6 +345,13 @@ TEST_CASE("manifest: subdir, find, module-only, aliases and find-variables error
   CHECK(message(with_dep(R"(a = { subdir = "a$<1:x>" })")) ==
         "mud.toml:5: `dependencies.a.subdir` contains `$<`, which CMake would read as a generator "
         "expression: `a$<1:x>`");
+  // One spelling for each folder, as in the index: no `.` or empty part to tidy away.
+  for (const char* subdir : {"./build/cmake", "build/cmake/", "build//cmake", "."}) {
+    CAPTURE(subdir);
+    CHECK(message(with_dep("a = { subdir = \"" + std::string(subdir) + "\" }")) ==
+          "mud.toml:5: `dependencies.a.subdir` must not have an empty or `.` part: `" +
+              std::string(subdir) + "`");
+  }
   CHECK(message(with_dep("a = { subdir = 1 }")) ==
         "mud.toml:5: `dependencies.a.subdir` must be a string, found an integer");
 
@@ -540,9 +546,43 @@ TEST_CASE("manifest: unknown dependency keys are errors, with a suggestion when 
   CHECK(error.help == "did you mean `sha256`?");
 }
 
+TEST_CASE("manifest: a path dependency") {
+  mud::Dependency d = dep(R"(local = { path = "../local" })");
+  REQUIRE(d.source.has_value());
+  CHECK(std::get<mud::PathSource>(*d.source).path == "../local");
+  CHECK(d.version.empty());
+
+  // Absolute, and with settings: any folder a recipe or a CMake build describes.
+  d = dep(R"(abs = { path = "/opt/src/abs", subdir = "lib", options = { X = true } })");
+  CHECK(std::get<mud::PathSource>(*d.source).path == "/opt/src/abs");
+  CHECK(d.settings.subdir == "lib");
+
+  // In every table.
+  const mud::Manifest m = parse_ok(package + "[dev-dependencies]\nd = { path = \"d\" }\n"
+                                             "[overrides]\no = { path = \"../o\" }\n");
+  CHECK(std::get<mud::PathSource>(*m.dev_dependencies[0].source).path == "d");
+  CHECK(std::get<mud::PathSource>(*m.overrides[0].source).path == "../o");
+}
+
+TEST_CASE("manifest: path dependency errors") {
+  CHECK(message(with_dep(R"(a = { path = "" })")) ==
+        "mud.toml:5: `dependencies.a.path` must not be empty");
+  CHECK(message(with_dep(R"(a = { path = "..\\a" })")) ==
+        "mud.toml:5: `dependencies.a.path` must use `/` as the separator: `..\\a`");
+  CHECK(message(with_dep(R"(a = { path = "$<x>" })")) ==
+        "mud.toml:5: `dependencies.a.path` contains `$<`, which CMake would read as a generator "
+        "expression: `$<x>`");
+  CHECK(message(with_dep(R"(a = { path = "a", git = "u" })")) ==
+        "mud.toml:5: `dependencies.a` takes only one of `git`, `url` and `path`");
+  CHECK(message(with_dep(R"(a = { path = "a", version = "1" })")) ==
+        "mud.toml:5: `dependencies.a.version` cannot be used with `path`");
+  CHECK(message(with_dep(R"(a = { path = "a", tag = "v1" })")) ==
+        "mud.toml:5: `dependencies.a.tag` needs a `git` source");
+  CHECK(message(with_dep(R"(a = { path = 3 })")).starts_with(
+      "mud.toml:5: `dependencies.a.path` must be a string"));
+}
+
 TEST_CASE("manifest: reserved dependency keys are rejected as not supported yet") {
-  CHECK(message(with_dep(R"(local = { path = "../local" })")) ==
-        "mud.toml:5: `dependencies.local.path` is not supported yet");
   CHECK(message(with_dep(R"(fmt = { git = "u", features = ["std"] })")) ==
         "mud.toml:5: `dependencies.fmt.features` is not supported yet");
   CHECK(message(with_dep(R"(fmt = { git = "u", default-features = false })")) ==
@@ -703,6 +743,12 @@ TEST_CASE("manifest: what a dependency's system table may not hold") {
         "`find` says what a CMake package name means, which is the same on every system");
   CHECK(message(package + "[dependencies.a.linux]\ngit = \"https://example.com/a\"\n") ==
         "mud.toml:5: unknown key `dependencies.a.linux.git` in [dependencies.a.linux]");
+  // A folder is a source, the same on every system, as git and url are.
+  CHECK(message(package + "[dependencies.a.windows]\npath = \"../a\"\n") ==
+        "mud.toml:5: unknown key `dependencies.a.windows.path` in [dependencies.a.windows]");
+  CHECK(parse_error(package + "[dependencies.a.windows]\npath = \"../a\"\n").help ==
+        "the source and the version are the same on every system; a system table holds "
+        "settings only");
   CHECK(message(package + "[dependencies.a.linux]\nversion = \"1\"\n") ==
         "mud.toml:5: unknown key `dependencies.a.linux.version` in [dependencies.a.linux]");
   CHECK(message(package + "[dependencies.a.linux.macos]\n") ==

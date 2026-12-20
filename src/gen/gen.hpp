@@ -41,4 +41,12 @@ inline constexpr std::string_view wrapped_toolchain_help =
 // (everything that can be wrong with a package is rejected by resolve_package).
 Generated generate(const Package& package, const DependencyLinks& links = {});
 
+// A native package built as another project's dependency (generated-cmake.md, "A package built
+// as a dependency"): its library alone, static unless header-only, with install rules and an
+// exported CMake package `<name>` whose config file looks up `links.finds` with
+// find_dependency. Executables, tests and dev-dependencies are left out. The files are
+// "CMakeLists.txt", "<name>-config.cmake" and, with dependencies, "mud-deps.cmake"; the
+// configure passes the package's folder as MUD_PROJECT_DIR. The package must have a library.
+Generated generate_installable(const Package& package, const DependencyLinks& links = {});
+
 } // namespace mud

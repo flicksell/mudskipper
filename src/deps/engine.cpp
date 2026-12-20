@@ -23,10 +23,13 @@
 
 #include "deps/backends.hpp"
 #include "deps/plan.hpp"
+#include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
+#include "model/package.hpp"
+#include "nlohmann/json.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/filelock.hpp"
@@ -35,6 +38,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -213,12 +217,6 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
   return found;
 }
 
-Result<FileLock> lock_project(const fs::path& project_root) {
-  return lock_file(project_root / names::project_dir / names::project_lock, [] {
-    status("Waiting", "for another mud process to finish with this project");
-  });
-}
-
 // ---------------------------------------------------------------------------- the manifest
 
 ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
@@ -244,6 +242,9 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
       pin.ref_kind = "rev";
       pin.ref = git->rev;
     }
+  } else if (const auto* path = std::get_if<PathSource>(&*dep.source)) {
+    pin.kind = Pin::Kind::path;
+    pin.url = path->path;
   } else {
     const auto& url = std::get<UrlSource>(*dep.source);
     pin.kind = Pin::Kind::url;
@@ -272,9 +273,121 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   return out;
 }
 
+// The settings of a library's own file in `dir`, the root of its source with `subdir`; empty
+// when it has none (index.md, "The library's own file").
+Result<std::optional<Settings>> read_package_file(const fs::path& dir) {
+  const fs::path path = dir / names::package_file;
+  std::error_code error;
+  if (!fs::is_regular_file(path, error)) {
+    return std::optional<Settings>();
+  }
+  auto text = read_file(path);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  auto file = parse_package_file(*text, names::package_file);
+  if (!file) {
+    // Found by fetching: exit 1 (cli.md, "Exit codes").
+    Error wrong = file.error();
+    wrong.exit_code = exit_failure;
+    return std::unexpected(std::move(wrong));
+  }
+  return std::optional<Settings>(std::move(file->settings));
+}
+
+// The folder a path source names, absolute with `/`: `path` as written, relative to `base`.
+std::string path_folder(const fs::path& base, std::string_view path) {
+  std::error_code error;
+  const fs::path folder = fs::weakly_canonical(base / fs::path(path), error);
+  return (error ? (base / fs::path(path)).lexically_normal() : folder).generic_string();
+}
+
+// The warning for a path source outside the project's repository (the nearest folder above the
+// project, itself included, with a `.git`; the project itself when there is none), or nothing.
+std::optional<std::string> outside_repository(const fs::path& project_root, std::string_view name,
+                                              const Pin& pin) {
+  std::error_code error;
+  fs::path root = fs::weakly_canonical(project_root, error);
+  for (fs::path at = root; !at.empty(); at = at.parent_path()) {
+    if (fs::exists(at / ".git", error)) {
+      root = at;
+      break;
+    }
+    if (at == at.parent_path()) {
+      break;
+    }
+  }
+  const fs::path inside = fs::path(pin.dir).lexically_relative(root);
+  if ((!inside.empty() && *inside.begin() != "..") || !fs::is_directory(pin.dir, error)) {
+    return std::nullopt; // inside, or missing: the build stops on that with its own error
+  }
+  return ticked(name) + " is the folder " + pin.url +
+         ", outside this project's repository: mud.lock records only its path, so it does not "
+         "make the build reproducible elsewhere";
+}
+
 // The warning for an [overrides] entry that nothing in the graph uses (manifest.md).
 std::string unused_override(std::string_view name) {
   return ticked(name) + " is in [overrides], but nothing in the dependency graph uses it";
+}
+
+// ---------------------------------------------------------------------------- mud projects
+
+// A dependency whose source holds a mud.toml (manifest.md, "A mud project as a dependency").
+struct MudProject {
+  Manifest manifest;
+  // Native mode: the package, whose library mud generates a build for. Wrapped mode: none; the
+  // project's own CMake build is built, with the dependencies of its manifest provided.
+  std::optional<Package> package;
+  fs::path cmake_dir; // wrapped mode: the folder of its top-level CMakeLists.txt
+};
+
+Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) {
+  const auto as_failure = [&](Error error) {
+    error.exit_code = exit_failure; // found once the source is fetched (cli.md, "Exit codes")
+    return std::unexpected(about(name, std::move(error)));
+  };
+  auto manifest = load_manifest(dir / names::manifest);
+  if (!manifest) {
+    return as_failure(manifest.error());
+  }
+  if (manifest->name != name) {
+    return fail(ticked(name) + " is the mud package " + ticked(manifest->name),
+                "name the dependency after the package it is: " + manifest->name + " = { ... }");
+  }
+  MudProject project;
+  if (manifest->root) {
+    project.cmake_dir = (dir / *manifest->root).parent_path();
+    std::error_code error;
+    if (!fs::is_regular_file(dir / *manifest->root, error)) {
+      return fail(ticked(name) + ": its mud.toml names " + ticked(*manifest->root) +
+                  " in [cmake] root, which does not exist");
+    }
+  } else {
+    auto package = resolve_package(*manifest, list_files(dir));
+    if (!package) {
+      return as_failure(package.error());
+    }
+    if (!package->library) {
+      return fail(ticked(name) + " is a mud project without a library",
+                  "only a library can be a dependency; give it one (`include/`, sources under "
+                  "`src/`, or a [lib] table)");
+    }
+    project.package = std::move(*package);
+  }
+  project.manifest = std::move(*manifest);
+  return project;
+}
+
+// A [cmake].options value as the text after `-D<NAME>=`.
+std::string option_text(const OptionValue& value) {
+  if (const auto* text = std::get_if<std::string>(&value)) {
+    return *text;
+  }
+  if (const auto* flag = std::get_if<bool>(&value)) {
+    return *flag ? "ON" : "OFF";
+  }
+  return std::to_string(std::get<std::int64_t>(value));
 }
 
 // ---------------------------------------------------------------------------- one run
@@ -292,9 +405,17 @@ private:
   const ManifestDep* entry(std::string_view name) const {
     return deps::manifest_entry(entries_, name);
   }
+  // The entry the graph builds `name` from: the project's own, else the one a library that is
+  // a mud project gave (manifest.md, "A mud project as a dependency"), laid over the index's.
   Result<PackageSpec> spec_for(const std::string& name) const {
-    return deps::combine(name, entry(name), index_.find(name));
+    const ManifestDep* own = entry(name);
+    if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
+      own = &it->second.dep;
+    }
+    return deps::combine(name, own, index_.find(name));
   }
+  Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
+                                   const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
@@ -331,6 +452,11 @@ private:
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
+    bool recipe_from_own = false; // the `commands` recipe is the library's own file's
+    // Built in a private copy of its source, because the build writes into its source, which
+    // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
+    // the shared folder.
+    bool private_source = false;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -339,14 +465,30 @@ private:
   fs::path tools_dir(const Build& build) const {
     return layout_.build() / (build.name + "-" + short_key(build.key) + ".tools");
   }
+  // build/<name>-<key16>.source: the private copy of a source the build writes into.
+  fs::path private_source_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".source");
+  }
+  // src/<name>-<source id>.writes: says that a build of the source wrote into it, so that later
+  // builds of it start in a private copy.
+  static fs::path writes_marker(const Build& build) {
+    fs::path marker = build.source_dir;
+    marker += ".writes";
+    return marker;
+  }
   // What only one build needed: removed when it succeeds or starts again, kept when it fails.
   void remove_scratch(const Build& build) const {
     for (const fs::path& path :
          {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
-          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build)}) {
+          layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build),
+          private_source_dir(build)}) {
       remove_quietly(path);
     }
   }
+  Result<void> use_private_source(Build& build) const;
+  Result<void> write_toolchain(Build& build, const std::string& text) const;
+  Result<std::pair<Pin, std::string>> pin_declared_archive(const Declaration& declaration) const;
+  bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
@@ -365,6 +507,13 @@ private:
   }
 
   std::vector<ManifestDep> entries_; // mud.toml's dependencies, then the declared packages
+  // The [dependencies] of libraries that are mud projects, by package, with the library that
+  // asked; the project's own entries take their place.
+  struct LibraryEntry {
+    ManifestDep dep;
+    std::string from;
+  };
+  std::map<std::string, LibraryEntry> library_entries_;
   Index index_;
   const Compiler& compiler_;
   const Tools& tools_;
@@ -383,6 +532,8 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  // Set when a step of the build at hand failed because it writes into its read-only source.
+  bool copy_wanted_ = false;
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
   // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
   std::optional<PlatformContents> platform_;
@@ -400,6 +551,9 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     locked = nullptr;
   }
   deps::PinPlan plan = deps::plan_pin(spec, locked);
+  if (!plan.warning.empty()) {
+    warning(plan.warning);
+  }
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
@@ -410,8 +564,63 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
   }
   if (plan.action != deps::PinPlan::Action::keep) {
     lockfile_.set(plan.package);
+    if (plan.package.source.kind == Pin::Kind::path) {
+      Pin folder = plan.package.source;
+      folder.dir = path_folder(request_.project_root, folder.url);
+      if (const auto outside = outside_repository(request_.project_root, spec.name, folder)) {
+        warning(*outside);
+      }
+    }
   }
   return plan.package;
+}
+
+// The [dependencies] of `library`, a mud project, join the graph as entries of their packages
+// (manifest.md, "A mud project as a dependency"). Its [dev-dependencies] and [overrides] do not.
+Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest,
+                                         const Pin& library_pin, const fs::path& library_dir) {
+  for (const Dependency& dependency : manifest.dependencies) {
+    ManifestDep dep = to_manifest_dep(dependency, false);
+    if (entry(dep.name) != nullptr) {
+      continue; // the project's own entry settles the package
+    }
+    const std::string settle = "settle it in the project's mud.toml: an entry for " +
+                               ticked(dep.name) + " in [overrides] takes the place of both";
+    if (dep.source && dep.source->kind == Pin::Kind::path) {
+      // Relative to the library's folder; the project's entries are relative to the project.
+      if (library_pin.kind != Pin::Kind::path) {
+        return fail(ticked(library) + " depends on " + ticked(dep.name) + " by path, which only a "
+                    "library that is itself a path dependency can",
+                    "give " + ticked(dep.name) + " a source in the project's [overrides]");
+      }
+      const fs::path folder(path_folder(library_dir, dep.source->url));
+      const fs::path relative = folder.lexically_relative(request_.project_root);
+      dep.source->url = (relative.empty() ? folder : relative).generic_string();
+    }
+    const auto known = library_entries_.find(dep.name);
+    if (known != library_entries_.end()) {
+      ManifestDep& other = known->second.dep;
+      if (other.source != dep.source || other.settings != dep.settings) {
+        return fail(ticked(library) + " and " + ticked(known->second.from) + " ask for " +
+                        ticked(dep.name) + " in different ways",
+                    settle);
+      }
+      // Both from the index: the higher of the two lowest versions.
+      if (is_version(dep.version) &&
+          (!is_version(other.version) || compare_versions(dep.version, other.version) > 0)) {
+        other.version = dep.version;
+      }
+      continue;
+    }
+    if (built_.contains(dep.name) && (dep.source || dep.settings != Settings{})) {
+      return fail(ticked(library) + " asks for " + ticked(dep.name) +
+                      " with a source or settings of its own, but the graph has it already",
+                  settle);
+    }
+    const std::string package = dep.name;
+    library_entries_.emplace(package, LibraryEntry{std::move(dep), library});
+  }
+  return {};
 }
 
 std::vector<const ResolvedPackage*> Engine::closure_of(const std::set<std::string>& deps) const {
@@ -480,16 +689,24 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   Build build;
   build.name = name;
   build.label = deps::label(*locked);
-  build.spec = *spec;
   build.pin = locked->source;
   build.version = locked->version;
-  const Settings& settings = spec->settings;
   // The commit pins them; which ones are fetched is a setting (store.md, "Submodules").
-  build.pin.submodules = settings.submodules;
+  build.pin.submodules = spec->settings.submodules;
 
-  // The source and the vendored sources.
+  // The source and the vendored sources. A folder is not fetched: what it holds now is the
+  // source, known by its fingerprint (store.md, "Path sources").
   std::error_code error;
-  if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
+  if (build.pin.kind == Pin::Kind::path) {
+    build.pin.dir = path_folder(request_.project_root, build.pin.url);
+    if (fs::is_directory(build.pin.dir, error)) {
+      auto fingerprint = path_fingerprint(build.pin.dir);
+      if (!fingerprint) {
+        return std::unexpected(about(name, fingerprint.error()));
+      }
+      build.pin.fingerprint = std::move(*fingerprint);
+    }
+  } else if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
     status("Fetching", build.label);
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
@@ -499,6 +716,41 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, source.error()));
   }
   build.source_dir = source->dir;
+
+  // The library's own file, under the index's and mud.toml's settings. It cannot set `subdir`
+  // or `submodules`, so what was fetched, and where the file is, stay as they are.
+  const fs::path own_dir =
+      spec->settings.subdir.empty() ? source->dir : source->dir / spec->settings.subdir;
+  auto own = read_package_file(own_dir);
+  if (!own) {
+    return std::unexpected(about(name, own.error()));
+  }
+  if (*own) {
+    spec = deps::combine(name, entry(name), index_.find(name), &**own);
+    if (!spec) {
+      // Found by fetching: exit 1 (cli.md, "Exit codes").
+      Error combined = about(name, spec.error());
+      combined.exit_code = exit_failure;
+      return std::unexpected(std::move(combined));
+    }
+    const IndexEntry* indexed = index_.find(name);
+    const ManifestDep* written = entry(name);
+    build.recipe_from_own = (*own)->commands &&
+                            !(indexed != nullptr && indexed->settings.commands) &&
+                            !(written != nullptr && written->settings.commands);
+    // The user can refuse commands that the library's repository chose, before any runs.
+    const auto refuse = get_env(names::env_no_package_commands);
+    if (build.recipe_from_own && refuse && !refuse->empty()) {
+      return fail(ticked(name) + " would be built with the `commands` recipe of its own " +
+                      std::string(names::package_file) + ", which " +
+                      std::string(names::env_no_package_commands) + " refuses",
+                  "give it a recipe of your own in mud.toml (`build` with `commands` or "
+                  "`sources`), or unset " +
+                      std::string(names::env_no_package_commands));
+    }
+  }
+  build.spec = *spec;
+  const Settings& settings = build.spec.settings;
   std::map<std::string, std::string> vendor_ids;
   std::vector<std::pair<std::string, fs::path>> vendor_dirs;
   for (const auto& [vendored, vendor_pin] : settings.vendor) {
@@ -517,7 +769,37 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     build.vendored.push_back(vendored);
   }
   build.work_dir = settings.subdir.empty() ? source->dir : source->dir / settings.subdir;
+  // check_subdir keeps the text inside the source; a link in the source could still lead out.
+  if (!settings.subdir.empty() && !resolves_inside(build.work_dir, source->dir)) {
+    return fail(ticked(name) + ": its `subdir` " + ticked(settings.subdir) +
+                    " leads outside its source through a symbolic link",
+                "`subdir` names a folder of the library's own source");
+  }
   const std::string& backend = settings.build;
+  // The files of the build mud writes, by name: `sources`, and a library that is a mud project.
+  std::map<std::string, std::string> generated;
+  // A source with a mud.toml is a mud project, built as one unless a recipe says otherwise.
+  std::optional<MudProject> project;
+  if ((backend.empty() || backend == "cmake") &&
+      fs::is_regular_file(build.work_dir / names::manifest, error)) {
+    auto loaded = load_mud_project(name, build.work_dir);
+    if (!loaded) {
+      return std::unexpected(loaded.error());
+    }
+    project = std::move(*loaded);
+    if (auto added = add_library_entries(name, project->manifest, build.pin, build.work_dir);
+        !added) {
+      return std::unexpected(added.error());
+    }
+    if (!project->package) {
+      build.work_dir = project->cmake_dir;
+    }
+  }
+  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
+  // stopped by a read-only source, so it never builds in the shared one.
+  build.private_source =
+      backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
+  bool denied = false; // a step failed writing into the source, and the build was copied
   std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
   if (backend == "sources") {
     auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
@@ -525,7 +807,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!layout) {
       return std::unexpected(about(name, layout.error()));
     }
-    generated_cmake = deps::sources_cmakelists(*layout);
+    generated["CMakeLists.txt"] = deps::sources_cmakelists(*layout);
+  } else if (project && project->package) {
+    // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
     if (current_os() == Os::windows) {
       return fail(ticked(name) + " is built with `commands`, which Windows does not support yet");
@@ -539,20 +823,33 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return fail(ticked(name) + " has no CMakeLists.txt" +
                     (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
                 "set `subdir` to the folder that holds it; a library without a CMake build "
-                "cannot be a dependency yet");
+                "needs a `build` recipe, in mud.toml or in the library's own " +
+                    std::string(names::package_file));
   }
 
   // Everything in the build key but the dependencies.
+  // A mud project is built with its own standard unless the entry names another.
+  const int own_cpp = project && (project->package || project->manifest.cpp_set)
+                          ? project->manifest.cpp
+                          : project_cpp_;
   const Profile profile =
-      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(project_cpp_), true);
+      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true);
   const std::string profile_id = profile_key(profile);
-  build.toolchain = layout_.toolchain_file(profile_id);
   build.build_type = profile.build_type;
   build.profile = profile;
-  if (auto written = write_file_if_changed(build.toolchain, toolchain_file(profile)); !written) {
+  if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
-  std::map<std::string, std::string> options = dependency_default_options(tools_.python);
+  // A wrapped mud project's [cmake].options, under mud's defaults and the entry's options.
+  std::map<std::string, std::string> options;
+  if (project) {
+    for (const auto& [key, value] : project->manifest.cmake_options) {
+      options[key] = option_text(value);
+    }
+  }
+  for (auto& [key, value] : dependency_default_options(tools_.python)) {
+    options[key] = std::move(value);
+  }
   for (const auto& [key, value] : settings.options) {
     options[key] = value;
   }
@@ -595,6 +892,53 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
 
+  // A mud project: the packages of its [dependencies] are in its dependency set from the start,
+  // and in native mode its build is written to link their closure.
+  if (project) {
+    std::vector<std::string> direct;
+    for (const Dependency& dependency : project->manifest.dependencies) {
+      const std::string& dep = dependency.name;
+      if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+        return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+      }
+      auto ensured = ensure(dep);
+      if (!ensured) {
+        return std::unexpected(ensured.error());
+      }
+      if ((*ensured)->link_targets.empty()) {
+        auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
+        return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
+                                                   " depends on, has no library to link",
+                                               {}, exit_failure}
+                                       : targets.error());
+      }
+      build.deps.insert(dep);
+      direct.push_back(dep);
+    }
+    if (project->package) {
+      Graph closure;
+      for (const ResolvedPackage* package : closure_of(build.deps)) {
+        closure.packages.push_back(*package);
+      }
+      closure.roots = direct;
+      const LinkPlan plan = link_plan(closure);
+      DependencyLinks links;
+      for (const LinkPlan::Find& find : plan.finds) {
+        links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
+      }
+      links.targets = plan.targets;
+      Package package = *project->package;
+      package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
+      generated = generate_installable(package, links).files;
+      // What mud writes is part of what is built.
+      nlohmann::json files = nlohmann::json::object();
+      for (const auto& [file, text] : generated) {
+        files[file] = sha256_hex(text);
+      }
+      input.recipe = nlohmann::json{{"backend", "mud"}, {"files", files}}.dump();
+    }
+  }
+
   // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
   if (backend == "commands") {
     for (const std::string& dep : settings.commands->deps) {
@@ -613,7 +957,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!lock) {
       return std::unexpected(lock.error());
     }
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -624,10 +968,30 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(reset.error());
     }
     remove_scratch(build);
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+    }
     auto meta = build_commands(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      remove_scratch(build);
+      if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+        return std::unexpected(reset.error());
+      }
+      build.private_source = true;
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+      meta = build_commands(build);
+      denied = true;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
+    }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
     }
     return finish(build, std::move(*meta));
   }
@@ -656,7 +1020,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.deps.insert(dep);
     }
     build.key = key_for(build.deps);
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -702,14 +1066,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     for (const ResolvedPackage* package : closure) {
       closure_prefixes.push_back(package->prefix);
     }
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+    }
     Command configure;
     configure.program = tools_.cmake;
     configure.base_env = *env;
     fs::path cmake_source = build.work_dir;
-    if (backend == "sources") {
+    if (!generated.empty()) {
       cmake_source = generated_dir(build);
-      if (auto written = write_file(cmake_source / "CMakeLists.txt", generated_cmake); !written) {
-        return std::unexpected(written.error());
+      for (const auto& [file, text] : generated) {
+        if (auto written = write_file(cmake_source / file, text); !written) {
+          return std::unexpected(written.error());
+        }
       }
     }
     configure.args = {"-S", cmake_source.string(), "-B", build_dir.string(), "-G", "Ninja",
@@ -728,6 +1099,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.generic_string());
     }
     configure.args.push_back("--no-warn-unused-cli");
+    if (project && project->package) {
+      configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+    }
     for (const auto& [key, value] : options) {
       configure.args.push_back("-D" + key + "=" + value);
     }
@@ -801,6 +1175,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       continue;
     }
     if (decision->configure_error) {
+      if (wants_private_source(build)) {
+        // Configured again in a copy of the source; this pass's lookups are seen again.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        build.private_source = true;
+        denied = true;
+        continue;
+      }
       print_output(*configured);
       return fail("configuring " + ticked(name) + " failed",
                   failure_help(log, source->dir, build.pin.submodules));
@@ -812,7 +1195,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
     }
     build.optional_not_found = optional_not_found;
-    auto existing = read_entry(layout_, name, build.key);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
     }
@@ -822,12 +1205,114 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return finish(build, std::move(**existing));
     }
     auto meta = build_entry(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      // Configured and built again in a copy of the source.
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      denied = true;
+      continue;
+    }
     lock->release();
     if (!meta) {
       return std::unexpected(meta.error());
     }
+    if (denied) {
+      (void)write_file(writes_marker(build), "");
+    }
     return finish(build, std::move(*meta));
   }
+}
+
+// toolchain.md, "Toolchain file": the file is named by the hash of its text, so that one name
+// never holds two texts. Two compilers with one profile key (the same compiler at two paths)
+// get two files; two processes that write one file write the same bytes, each atomically.
+// lockfile.md, "Declared entries": an archive declared without a SHA-256 is pinned by the
+// SHA-256 of what is downloaded now, after it is checked against the hash the declaration gives
+// in another algorithm. CMake computes that hash, as FetchContent itself would. Returns the pin
+// and the hash to record, empty when none was declared.
+Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
+    const Declaration& declaration) const {
+  if (declaration.hash.empty()) {
+    auto archive = pin_archive(declaration.url);
+    if (!archive) {
+      return std::unexpected(archive.error());
+    }
+    return std::pair{std::move(*archive), std::string()};
+  }
+  const auto hash = deps::parse_url_hash(declaration.hash);
+  if (!hash) {
+    return fail("URL_HASH `" + declaration.hash + "` is not a hash CMake can check",
+                "give `<algorithm>=<hash>` with one of MD5, SHA1, SHA224, SHA256, SHA384, SHA512, "
+                "SHA3_224, SHA3_256, SHA3_384 or SHA3_512, and the hash in hexadecimal");
+  }
+  const auto check = [&](const fs::path& file) -> Result<void> {
+    const fs::path script = file.parent_path() / "url-hash.cmake";
+    if (auto written = write_file(script, "file(${ALGORITHM} \"${FILE}\" hash)\n"
+                                          "message(\"${hash}\")\n");
+        !written) {
+      return std::unexpected(written.error());
+    }
+    Command command;
+    command.program = tools_.cmake;
+    command.args = {"-DALGORITHM=" + hash->algorithm, "-DFILE=" + file.generic_string(), "-P",
+                    script.string()};
+    auto computed = capture(command);
+    if (!computed) {
+      return std::unexpected(computed.error());
+    }
+    std::string actual = computed->err;
+    while (!actual.empty() && (actual.back() == '\n' || actual.back() == '\r')) {
+      actual.pop_back();
+    }
+    if (computed->exit_code != 0 || deps::UrlHash{hash->algorithm, actual}.recorded() !=
+                                        hash->recorded()) {
+      return fail("the archive at " + declaration.url + " does not have the " + hash->algorithm +
+                      " its URL_HASH gives: expected " + hash->hex + ", found " +
+                      (computed->exit_code == 0 ? actual : computed->err),
+                  "check the URL and URL_HASH the declaration gives");
+    }
+    return {};
+  };
+  auto archive = pin_archive(declaration.url, check);
+  if (!archive) {
+    return std::unexpected(archive.error());
+  }
+  return std::pair{std::move(*archive), hash->recorded()};
+}
+
+Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
+  build.toolchain = layout_.toolchain_file(sha256_hex(text));
+  std::error_code error;
+  if (fs::is_regular_file(build.toolchain, error)) {
+    return {};
+  }
+  return write_file(build.toolchain, text);
+}
+
+// store.md, "Sources": a build that writes into its source gets a copy of it, under the build
+// folder, and works there; the shared folder stays as it was unpacked. Called with the entry's
+// lock held, before each configure.
+Result<void> Engine::use_private_source(Build& build) const {
+  const fs::path copy = private_source_dir(build);
+  remove_quietly(copy);
+  if (auto copied = copy_tree(build.source_dir, copy); !copied) {
+    return std::unexpected(about(build.name, copied.error()));
+  }
+  const std::string& subdir = build.spec.settings.subdir;
+  build.work_dir = subdir.empty() ? copy : copy / subdir;
+  return {};
+}
+
+// Whether the step of `build` that just failed failed because it writes into its read-only
+// source, with the source not copied yet: then the build starts again in a copy, once.
+bool Engine::wants_private_source(const Build& build) {
+  copy_wanted_ = !build.private_source && build.spec.settings.build != "sources" &&
+                 deps::denied_write(read_file(layout_.log_file(build.name, build.key)).value_or(""));
+  if (copy_wanted_) {
+    status("Copying", "the source of " + build.label + ", which its build writes into");
+  }
+  return copy_wanted_;
 }
 
 // Adds `resolution` to the record file `record_id`, under a lock of that name, so that two
@@ -885,6 +1370,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(compiled.error());
   }
   if (compiled->exit_code != 0) {
+    if (wants_private_source(build)) {
+      return fail("building " + ticked(name) + " failed", see_log);
+    }
     print_output(*compiled);
     return fail("building " + ticked(name) + " failed", see_log);
   }
@@ -938,8 +1426,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(installed.error());
   }
   if (installed->exit_code != 0) {
-    print_output(*installed);
     remove_quietly(stage_dir(layout_, name, build.key));
+    if (wants_private_source(build)) {
+      return fail("installing " + ticked(name) + " failed", see_log);
+    }
+    print_output(*installed);
     return fail("installing " + ticked(name) + " failed", see_log);
   }
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
@@ -953,6 +1444,7 @@ Roots Engine::leak_roots(const Build& build) const {
   Roots roots;
   roots.allowed = {layout_.store(),
                    layout_.src(),
+                   private_source_dir(build),
                    layout_.build_dir(build.name, build.key),
                    layout_.hook_dir(build.name, build.key),
                    generated_dir(build),
@@ -960,6 +1452,9 @@ Roots Engine::leak_roots(const Build& build) const {
                    hook_file_,
                    tools_.cmake,
                    tools_.ninja};
+  if (build.pin.kind == Pin::Kind::path) {
+    roots.allowed.push_back(build.source_dir); // a path source is read where it is
+  }
   for (fs::path& root : compiler_roots(compiler_)) {
     roots.allowed.push_back(std::move(root));
   }
@@ -986,6 +1481,12 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const std::string see_log = failure_help(log, build.source_dir, build.pin.submodules);
+  // Its commands run on this machine: say where they come from (index.md, "The library's own
+  // file").
+  if (build.recipe_from_own) {
+    status("Using", "the `commands` recipe of " + ticked(name) + "'s own " +
+                        std::string(names::package_file));
+  }
   status("Building", build.label);
 
   std::error_code error;
@@ -1045,6 +1546,16 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
       Command command;
       const auto tool = build.tools.find(words.front());
       command.program = tool != build.tools.end() ? tool->second : fs::path(expanded->front());
+      // Not a listed tool: the library's own script, which must be in its source or build
+      // folder once links are followed (backends.md, "commands").
+      if (tool == build.tools.end() && !resolves_inside(command.program, build.source_dir) &&
+          !resolves_inside(command.program, build_dir)) {
+        return fail(ticked(name) + ": the program " + ticked(words.front()) + " of its `commands` "
+                        "is " + command.program.string() + ", which is not in its source or "
+                        "build folder once links are followed",
+                    "a command starts with a tool in `commands.tools` or with the library's own "
+                    "script");
+      }
       command.args.assign(expanded->begin() + 1, expanded->end());
       command.cwd = build_dir;
       command.base_env = *env;
@@ -1056,8 +1567,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         return std::unexpected(about(name, ran.error()));
       }
       if (ran->exit_code != 0) {
-        print_output(*ran);
         remove_quietly(stage);
+        if (wants_private_source(build)) {
+          return fail(std::string(verb) + " " + ticked(name) + " failed", see_log);
+        }
+        print_output(*ran);
         std::string shown;
         for (const std::string& word : *expanded) {
           shown += (shown.empty() ? "" : " ") + word;
@@ -1265,6 +1779,9 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
   package.declared = is_declared(build.name);
+  if (package.declared) {
+    package.url_hash = declared_.at(build.name).url_hash;
+  }
   const ManifestDep* own = entry(build.name);
   // A declared package is linked by the project's own CMake, by the names it chooses.
   auto targets = deps::link_targets(build.name, package.settings, meta,
@@ -1278,9 +1795,19 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
 }
 
 Result<void> Engine::pin_declarations(const NameMap& map) {
-  // What the lockfile records for a declaration stands until mud.toml names the package.
+  // What the lockfile records for a declaration stands until mud.toml names the package. It is
+  // used before the configure makes the declaration only when a file of the project writes it,
+  // and otherwise once the configure has made it: never for a source the project does not name.
+  std::map<std::string, LockedPackage> recorded;
   for (const LockedPackage& locked : lockfile_.packages) {
-    if (locked.declared && entry(locked.name) == nullptr) {
+    if (!locked.declared || entry(locked.name) != nullptr) {
+      continue;
+    }
+    recorded[locked.name] = locked;
+    if (std::any_of(request_.written.begin(), request_.written.end(),
+                    [&](const Declaration& written) {
+                      return deps::declaration_written(written, locked);
+                    })) {
       declared_[locked.name] = locked;
     }
   }
@@ -1312,8 +1839,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     seen[name] = &declaration;
-    const auto recorded = declared_.find(name);
-    if (recorded != declared_.end() && deps::declaration_pinned(declaration, recorded->second)) {
+    if (const auto it = recorded.find(name);
+        it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
+      declared_[name] = it->second;
       continue;
     }
     LockedPackage pinned;
@@ -1340,12 +1868,12 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       pinned.source.url = declaration.url;
       pinned.source.sha256 = sha256;
     } else {
-      // No hash, or one of another algorithm: the archive is pinned by what it is now.
-      auto archive = pin_archive(declaration.url);
+      auto archive = pin_declared_archive(declaration);
       if (!archive) {
         return cannot_pin(archive.error());
       }
-      pinned.source = std::move(*archive);
+      pinned.source = std::move(archive->first);
+      pinned.url_hash = std::move(archive->second);
     }
     declared_[name] = std::move(pinned);
     announced_[name] = declaration.where;
@@ -1706,6 +2234,17 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!dep) {
     return std::unexpected(dep.error());
   }
+  std::optional<std::string> outside;
+  if (dep->source && dep->source->kind == Pin::Kind::path) {
+    Pin folder = *dep->source;
+    folder.dir = path_folder(request.project_root, folder.url);
+    std::error_code error;
+    if (!fs::is_directory(folder.dir, error)) {
+      return fail("`--path` names " + request.path.string() + ", which is not a folder", {},
+                  exit_usage);
+    }
+    outside = outside_repository(request.project_root, dep->name, folder);
+  }
   // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
   const fs::path old_lockfile = lockfile_path(request.project_root);
   auto lockfile = load_lockfile_at(old_lockfile);
@@ -1748,6 +2287,9 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (old_lockfile != request.project_root / names::lockfile) {
     std::error_code ignored;
     fs::remove(old_lockfile, ignored);
+  }
+  if (outside) {
+    warning(*outside);
   }
   return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
                created_manifest};

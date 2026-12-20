@@ -357,6 +357,38 @@ TEST_CASE("an entry that is not there, and errors reading one") {
   CHECK_FALSE(mud::read_entry(layout, "zlib", key).has_value());
 }
 
+TEST_CASE("an entry is used only when it is this user's own folder, of the source asked for") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, 'c');
+  EntryMeta meta;
+  meta.name = "zlib";
+  meta.key = key;
+  meta.source = "url+https://e/zlib.tgz#sha256=" + std::string(64, 'a');
+  const fs::path entry = layout.entry_dir("zlib", key);
+  test::put(entry / ".mud-meta.json", mud::meta_json(meta));
+  CHECK(mud::read_entry(layout, "zlib", key, meta.source)->has_value());
+
+  // Another source under the same key.
+  auto other_source = mud::read_entry(layout, "zlib", key, "git+https://e/zlib#" + std::string(40, 'b'));
+  REQUIRE_FALSE(other_source.has_value());
+  CHECK(other_source.error().message.find("was built from") != std::string::npos);
+
+#ifndef _WIN32
+  // A link to a folder made elsewhere, as another user could plant.
+  const fs::path elsewhere = temp.path / "elsewhere";
+  fs::rename(entry, elsewhere);
+  fs::create_directory_symlink(elsewhere, entry);
+  auto linked = mud::read_entry(layout, "zlib", key, meta.source);
+  REQUIRE_FALSE(linked.has_value());
+  CHECK(linked.error().message.find("is a symbolic link") != std::string::npos);
+  fs::remove(entry);
+  fs::create_directory(entry);
+  fs::create_symlink(elsewhere / ".mud-meta.json", entry / ".mud-meta.json");
+  CHECK_FALSE(mud::read_entry(layout, "zlib", key, meta.source).has_value());
+#endif
+}
+
 TEST_CASE("committing without an entry folder is an error") {
   test::TempDir temp;
   const Layout layout{temp.path};

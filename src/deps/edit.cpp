@@ -44,6 +44,8 @@ Result<std::string> edit_with_dependency(std::string_view toml_text, const Manif
       git.rev = entry.source->ref;
     }
     dep.source = std::move(git);
+  } else if (entry.source->kind == Pin::Kind::path) {
+    dep.source = PathSource{entry.source->url};
   } else {
     UrlSource url;
     url.url = entry.source->url;

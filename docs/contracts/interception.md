@@ -116,7 +116,7 @@ When an allowlisted system package is `REQUIRED` and missing on Linux, the error
 ```
 <cmake> -S <source folder>/<subdir> -B <home>/build/<name>-<key16> -G Ninja
         -DCMAKE_MAKE_PROGRAM=<ninja>
-        -DCMAKE_TOOLCHAIN_FILE=<home>/toolchain/<profile key16>.cmake
+        -DCMAKE_TOOLCHAIN_FILE=<home>/toolchain/<text hash16>.cmake
         -DCMAKE_BUILD_TYPE=<the dependency build type of toolchain.md>
         -DCMAKE_INSTALL_PREFIX=<home>/store/<name>-<key16>
         -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook file>

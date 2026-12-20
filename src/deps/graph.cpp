@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "util/names.hpp"
+
 namespace mud {
 
 const ResolvedPackage* Graph::find(std::string_view name) const {
@@ -144,7 +146,9 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
   }
   const std::string example = libraries.empty() ? "<target>" : libraries.front();
   const std::string help = "choose in mud.toml: " + std::string(name) + " = { ..., targets = [\"" +
-                           example + "\"] }";
+                           example + "\"] }, or, as the library's author, in its own " +
+                           std::string(names::package_file) + ": targets = [\"" + example +
+                           "\"]";
 
   // A chosen target that the probe found unusable: the reason, and what would address it.
   const std::vector<std::string>& chosen =
@@ -255,9 +259,12 @@ KnownPackage known_package(const ResolvedPackage& package,
   known.find_variables = package.settings.find_variables;
   if (package.declared) {
     const Pin& pin = package.pin;
+    std::string hash;
+    if (pin.kind == Pin::Kind::url) {
+      hash = package.url_hash.empty() ? "sha256=" + pin.sha256 : package.url_hash;
+    }
     known.declared = KnownPackage::Declared{
-        pin.url, pin.kind == Pin::Kind::git ? pin.ref : std::string(),
-        pin.kind == Pin::Kind::url ? pin.sha256 : std::string()};
+        pin.url, pin.kind == Pin::Kind::git ? pin.ref : std::string(), std::move(hash)};
   }
   return known;
 }

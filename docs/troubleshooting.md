@@ -165,7 +165,15 @@ One of the paths listed in `submodules = [...]` does not exist in `.gitmodules` 
 The source root has no `CMakeLists.txt`.
 
 - If `CMakeLists.txt` lives in a subfolder (such as `build/cmake`), set `subdir = "build/cmake"`.
-- If the library has no CMake build at all, add `build = "sources"` or `build = "commands"` with a recipe. See [Adding a library not in the index](adding-libraries.md).
+- If the library has no CMake build at all, add `build = "sources"` or `build = "commands"` with a recipe, in `mud.toml` or, as its author, in the library's own `mud-package.toml`. See [Adding a library not in the index](adding-libraries.md).
+
+### `` `<name>`: mud-package.toml:<line>: `<key>` cannot be set in a library's own mud-package.toml ``
+
+The library's own file sets a key it may not: a source key, `repositories`, `subdir` or `submodules` (needed before the file is read), a `find-variables` name that steers a lookup, or a `vendor` source that is a local path. Set it in your `mud.toml` entry instead; the library's author should remove it from the file.
+
+### `` `<name>` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses ``
+
+You set `MUD_NO_PACKAGE_COMMANDS`, and the library's own file would run commands to build it. Give the dependency a recipe of your own in `mud.toml` (`build` with `sources` or `commands`), which replaces the file's, or unset the variable.
 
 ### `` `<name>` is built with `commands`, which Windows does not support yet ``
 
@@ -230,7 +238,7 @@ The chosen or default target belongs to a package whose probe failed (missing in
 
 ### `` `<name>` has no default target to link `` / `` `<name>` does not export the target `<t>` ``
 
-The library exports several targets and none matches `<name>::<name>`, or your `targets` list names a target that does not exist. Pick from the exported target list printed in the error and add `targets = ["..."]` in `mud.toml`. Changing `targets` does not rebuild the dependency.
+The library exports several targets and none matches `<name>::<name>`, or your `targets` list names a target that does not exist. Pick from the exported target list printed in the error and add `targets = ["..."]` in `mud.toml` (a library's author can set it once in the library's `mud-package.toml`). Changing `targets` does not rebuild the dependency.
 
 ### `sources` recipe errors (`glob ... matches no file`, `header ... is not under any include folder`)
 
