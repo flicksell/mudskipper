@@ -303,7 +303,11 @@ Result<Observation> observe(const fs::path& project_root,
   if (!plain_result) return std::unexpected(plain_result.error());
   observation.plain_configured = plain_result->exit_code == 0;
   const Captured& failed = observation.plain_configured ? *result : *plain_result;
-  observation.output = tail(failed.out + failed.err, 30);
+  // From CMake's first error, which explains the failure, else the end.
+  const std::string all = failed.out + failed.err;
+  const std::size_t first_error = all.find("CMake Error");
+  observation.output = first_error == std::string::npos ? tail(all, 40)
+                                                        : all.substr(first_error, 6000) + "\n";
   return observation;
 }
 

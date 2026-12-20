@@ -113,6 +113,30 @@ bool own_lookup(const Request& request) {
   return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
 }
 
+// A build tool of the allowlist that mud's build finds as well: one in a folder of the build
+// environment's PATH, or pkg-config, whose modules `pkg-config-from-machine` lists instead. Only
+// a tool the user's PATH finds elsewhere (Homebrew's bison) is left to the machine.
+bool tool_from_platform(const Request& request) {
+  const std::vector<std::string> tools = tool_allowlist(true);
+  if (std::ranges::find(tools, request.name) == tools.end()) return false;
+  if (request.name == "PkgConfig") return true;
+#ifdef _WIN32
+  // The build environment's PATH there is the one the compiler's environment gives, the user's.
+  return true;
+#else
+  const std::string folder = fs::path(request.where).parent_path().generic_string();
+  return request.where.empty() || folder == "/usr/bin" || folder == "/bin" ||
+         folder == "/usr/sbin" || folder == "/sbin";
+#endif
+}
+
+// A folder with a project() call of the build folder's own, not the project's: FetchContent's and
+// CPM's sources there.
+bool built_subproject(const wrapped::Subproject& subproject) {
+  return subproject.folder.starts_with(std::string(names::project_dir) + "/") ||
+         has_component(fs::path(subproject.folder), "_deps");
+}
+
 std::optional<NameMap> index_names() {
   auto index = load_index();
   if (!index) return std::nullopt;
@@ -122,6 +146,10 @@ std::optional<NameMap> index_names() {
 }
 
 std::string move_hint(const std::optional<NameMap>& map, const std::string& name) {
+  if (const std::vector<std::string> tools = tool_allowlist(true);
+      std::ranges::find(tools, name) != tools.end()) {
+    return "a build tool: it stays on this machine";
+  }
   if (map) {
     if (const auto package = map->package_for_find(name)) return tool + " add " + *package;
   }
@@ -209,6 +237,10 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
       add_row(adoption.rows, seen, {request.name, "not found here, and not required", ""});
       continue;
     }
+    if (tool_from_platform(request)) {
+      add_row(adoption.rows, seen, {request.name, "the platform", ""});
+      continue;
+    }
     const Place place = request.where.empty() ? Place{true, "this machine"}
                                               : place_of(root, request.where);
     if (!place.machine) {
@@ -230,6 +262,7 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     add_row(adoption.rows, seen, {module.name, source, move_hint(map, module.name)});
   }
   for (const wrapped::Subproject& subproject : observed->lookups.subprojects) {
+    if (built_subproject(subproject)) continue;
     add_row(adoption.rows, seen,
             {subproject.name, "vendored: " + subproject.folder,
              map && map->package_for_find(subproject.name)
@@ -329,6 +362,7 @@ Result<int> status(const fs::path& project_root) {
       add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
     }
     for (const wrapped::Subproject& subproject : last->subprojects) {
+      if (built_subproject(subproject)) continue;
       add_row(rows, seen,
               {subproject.name, "vendored: " + subproject.folder,
                map && map->package_for_find(subproject.name)

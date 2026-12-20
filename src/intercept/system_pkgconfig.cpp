@@ -64,17 +64,48 @@ std::vector<std::string> required_names(std::string_view value) {
   return names;
 }
 
-// The names `text`, a .pc file, requires.
-std::vector<std::string> requires_of(std::string_view text) {
-  std::vector<std::string> names;
+// The lines of a .pc file, a line that ends in `\` joined with the next (poppler's Requires.private
+// takes three), without a final `\r`.
+std::vector<std::string> pc_lines(std::string_view text) {
+  std::vector<std::string> lines;
+  std::string line;
+  bool continued = false;
   std::size_t start = 0;
   while (start < text.size()) {
     std::size_t end = text.find('\n', start);
     if (end == std::string_view::npos) {
       end = text.size();
     }
-    std::string_view line = text.substr(start, end - start);
+    std::string_view part = text.substr(start, end - start);
     start = end + 1;
+    if (part.ends_with('\r')) {
+      part.remove_suffix(1);
+    }
+    if (!continued) {
+      line.clear();
+    }
+    continued = part.ends_with('\\');
+    if (continued) {
+      part.remove_suffix(1);
+    }
+    line += part;
+    if (continued) {
+      line += ' ';
+    } else {
+      lines.push_back(line);
+    }
+  }
+  if (continued) {
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+// The names `text`, a .pc file, requires.
+std::vector<std::string> requires_of(std::string_view text) {
+  std::vector<std::string> names;
+  for (const std::string& whole : pc_lines(text)) {
+    std::string_view line = whole;
     while (!line.empty() && is_space(line.front())) {
       line.remove_prefix(1);
     }
@@ -231,17 +262,7 @@ PcLinks pc_links(std::string_view text) {
   // The variables, then the fields, with ${name} expanded (a few levels deep at most).
   std::map<std::string, std::string> variables;
   std::vector<std::pair<std::string, std::string>> fields;
-  std::size_t start = 0;
-  while (start < text.size()) {
-    std::size_t end = text.find('\n', start);
-    if (end == std::string_view::npos) {
-      end = text.size();
-    }
-    std::string line(text.substr(start, end - start));
-    start = end + 1;
-    if (!line.empty() && line.back() == '\r') {
-      line.pop_back();
-    }
+  for (const std::string& line : pc_lines(text)) {
     const std::size_t mark = line.find_first_of("=:");
     if (mark == std::string::npos || line.starts_with('#')) {
       continue;

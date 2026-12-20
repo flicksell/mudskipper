@@ -283,6 +283,10 @@ TEST_CASE("machine pkg-config: the listed modules and what they require, relocat
   test::put(machine / "glib-x.pc", "prefix=/opt/m\nName: glib-x\nVersion: 2\nDescription: d\n"
                                    "Libs: -lglibx\nCflags: -I${prefix}/include/glib-x\n");
   test::put(machine / "other.pc", "Name: other\nVersion: 1\nDescription: d\n");
+  // Continued lines, as poppler-glib.pc writes its Requires.private.
+  test::put(machine / "poppler-x.pc", "Name: poppler-x\nVersion: 1\nDescription: d\n"
+                                      "Requires.private: glib-x >= 2 \\\n    core-x = 1\n");
+  test::put(machine / "core-x.pc", "Name: core-x\nVersion: 1\nDescription: d\nLibs: -lcorex\n");
 
   const std::map<std::string, std::string> environment = {
       {"PKG_CONFIG_PATH", machine.string()}, {"PKG_CONFIG_LIBDIR", empty.string()}};
@@ -301,4 +305,8 @@ TEST_CASE("machine pkg-config: the listed modules and what they require, relocat
   std::vector<std::string> headers = made->headers;
   std::sort(headers.begin(), headers.end());
   CHECK(headers == std::vector<std::string>{"glib-x", "gtk-x"});
+
+  const auto continued = mud::machine_pkg_config(folder, {"poppler-x"}, environment);
+  REQUIRE(continued.has_value());
+  CHECK(continued->modules == std::vector<std::string>{"core-x", "glib-x", "poppler-x"});
 }
