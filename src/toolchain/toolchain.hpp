@@ -48,7 +48,7 @@ struct Tools {
   std::filesystem::path cmake;
   std::filesystem::path ninja;
   std::string cmake_version;    // as reported by the executable
-  std::filesystem::path python; // the chosen python3, or empty
+  std::filesystem::path python; // the chosen Python interpreter, or empty
 };
 
 struct Profile {

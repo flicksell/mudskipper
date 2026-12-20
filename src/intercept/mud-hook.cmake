@@ -94,21 +94,29 @@ endif()
 # of the hook's, first on CMAKE_MODULE_PATH, holds a Find<Name>.cmake for every Find module CMake
 # ships and every CMake package name of this configure's packages, which answers as
 # find_package(<Name>) would (_mud_included_find). The helpers CMake ships under such names are
-# not Find modules. Every file is the same, so a stale one does no harm; those of names no longer
-# wanted are removed all the same.
+# not Find modules. Nor are the modules a policy removes (CMP0146, CMP0148, CMP0167): under the
+# policies of a search CMake skips its own and looks for a config file, which a module standing
+# in front of it would prevent (i2pd's Boost), and an include() of one reads CMake's own, which
+# under the includer's policies looks the package up through the provider or the pinned Python.
+# Every file is the same, so a stale one does no harm; those of names no longer wanted are
+# removed all the same.
 set(_mud_dir "${MUD_HOOK_DIR}/modules")
+set(_mud_not_modules
+  "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions|Boost|CUDA|PythonInterp|PythonLibs)[.]cmake$")
 file(GLOB _mud_files LIST_DIRECTORIES false "${CMAKE_ROOT}/Modules/Find*.cmake")
 set(_mud_wanted "")
 foreach(_mud_file IN LISTS _mud_files)
   get_filename_component(_mud_file "${_mud_file}" NAME)
-  if(NOT _mud_file MATCHES "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions)[.]cmake$")
+  if(NOT _mud_file MATCHES "${_mud_not_modules}")
     list(APPEND _mud_wanted "${_mud_file}")
   endif()
 endforeach()
 if(_mud_count GREATER_EQUAL 0)
   foreach(_mud_p RANGE ${_mud_count})
     foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
-      list(APPEND _mud_wanted "Find${_mud_name}.cmake")
+      if(NOT "Find${_mud_name}.cmake" MATCHES "${_mud_not_modules}")
+        list(APPEND _mud_wanted "Find${_mud_name}.cmake")
+      endif()
     endforeach()
   endforeach()
 endif()
@@ -144,6 +152,7 @@ list(PREPEND CMAKE_MODULE_PATH "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
 unset(_mud_dir)
+unset(_mud_not_modules)
 unset(_mud_files)
 unset(_mud_file)
 unset(_mud_wanted)
@@ -878,7 +887,24 @@ endfunction()
 # nested in it that is not answered from the store searches as the library asked.
 set_property(GLOBAL PROPERTY _MUD_ROOT_VARIABLES CMAKE_FIND_ROOT_PATH
   CMAKE_FIND_ROOT_PATH_MODE_INCLUDE CMAKE_FIND_ROOT_PATH_MODE_LIBRARY
-  CMAKE_FIND_ROOT_PATH_MODE_PACKAGE)
+  CMAKE_FIND_ROOT_PATH_MODE_PACKAGE CMAKE_FIND_LIBRARY_SUFFIXES)
+
+# The library file names a search confined to the store takes, in `out`. On Windows a library
+# often adds to the name of its static library, so that its DLL's import library can take
+# <name>.lib (zstd_static.lib), and to the name of its Debug build, which the dev profile builds
+# there (hiredisd.lib). The store holds one static build of each library, so there a
+# find_library of <name>, as a Find module writes it for every system, also takes those names.
+function(_mud_store_suffixes out)
+  set(suffixes "${CMAKE_FIND_LIBRARY_SUFFIXES}")
+  if(WIN32 AND CMAKE_STATIC_LIBRARY_SUFFIX STREQUAL ".lib")
+    foreach(suffix IN ITEMS _static.lib d.lib _staticd.lib)
+      if(NOT suffix IN_LIST suffixes)
+        list(APPEND suffixes "${suffix}")
+      endif()
+    endforeach()
+  endif()
+  set(${out} "${suffixes}" PARENT_SCOPE)
+endfunction()
 
 # Saves the search-root variables as the calling function sees them under `key`. A macro, like
 # the one below, so that it reads and sets the scope of the function that calls it.
@@ -1157,6 +1183,8 @@ function(_mud_find_begin name)
     foreach(kind INCLUDE LIBRARY PACKAGE)
       set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY PARENT_SCOPE)
     endforeach()
+    _mud_store_suffixes(suffixes)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES "${suffixes}" PARENT_SCOPE)
   elseif(answer STREQUAL "not-found")
     _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})
@@ -1665,6 +1693,7 @@ function(_mud_fetchcontent name)
   foreach(kind INCLUDE LIBRARY PACKAGE)
     set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY)
   endforeach()
+  _mud_store_suffixes(CMAKE_FIND_LIBRARY_SUFFIXES)
   # Config mode first where there is a config file: the library's own target names exist only
   # there (PNG::png_static, freetype). Then the default lookup, for a Find module's names.
   set(found FALSE)

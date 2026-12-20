@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "util/result.hpp"
@@ -67,10 +68,17 @@ bool is_read_only(const std::filesystem::path& path);
 // anywhere.
 bool read_only_binds();
 
-// Copies the folder `from` to `to`, which must not exist, with every copy writable by the owner
-// whatever `from` allows. Symbolic links are copied as links. Files are cloned where the file
-// system can share their blocks (clonefile on macOS, FICLONE on Linux), else copied.
+// Copies the folder `from` to `to`, which must not exist (its parent folders are created), with
+// every copy writable by the owner whatever `from` allows. Symbolic links are copied as links.
+// Files are cloned where the file system can share their blocks (clonefile on macOS, FICLONE on
+// Linux), else copied. Files keep their modification times, which `make` compares.
 Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to);
+
+// Removes `path` and everything under it, as std::filesystem::remove_all does, also when files
+// or folders in it are read-only (a source of the store, or what a build copied from one):
+// write permission is given back to everything under it but links, and the removal is tried
+// again. A missing `path` is no error. Links are removed, never followed.
+std::error_code remove_tree(const std::filesystem::path& path);
 
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.

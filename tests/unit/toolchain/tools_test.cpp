@@ -16,6 +16,7 @@
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/process.hpp"
@@ -465,18 +466,73 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
 
 #ifdef _WIN32
 
-TEST_CASE("ensure_tools passes no python on Windows") {
+TEST_CASE("find_python takes python.exe or python3.exe from PATH in order, outside WindowsApps") {
+  test::TempDir temp;
+  const fs::path empty_dir = temp.path / "empty";
+  const fs::path store_stub = temp.path / "Microsoft" / "WindowsApps";
+  const fs::path dir_a = temp.path / "a";
+  const fs::path dir_b = temp.path / "with space";
+  fs::create_directories(empty_dir / "python.exe"); // a folder, not a program
+  test::put(store_stub / "python.exe", "");
+  test::put(store_stub / "python3.exe", "");
+  test::put(dir_a / "python3.exe", "");
+  test::put(dir_b / "python.exe", "");
+  test::put(dir_b / "python3.exe", "");
+
+  CHECK(mud::internal::find_python("").empty());
+  CHECK(mud::internal::find_python(empty_dir.string() + ";" + store_stub.string()).empty());
+  CHECK(mud::internal::find_python(store_stub.string() + "\\").empty());
+  CHECK(mud::internal::find_python(";" + store_stub.string() + ";;" + empty_dir.string() + ";" +
+                                   dir_a.string() + ";" + dir_b.string() + ";") ==
+        dir_a / "python3.exe");
+  // python.exe before python3.exe in one folder, and a quoted folder.
+  CHECK(mud::internal::find_python(store_stub.string() + ";\"" + dir_b.string() + "\";" +
+                                   dir_a.string()) == dir_b / "python.exe");
+}
+
+TEST_CASE("find_python asks the Python launcher when no interpreter is on PATH") {
+  test::TempDir temp;
+  const fs::path store_stub = temp.path / "WindowsApps";
+  const fs::path installed = temp.path / "Python313" / "python.exe";
+  test::put(store_stub / "python.exe", "");
+  test::put(installed, "");
+  const fs::path broken =
+      test::stand_in(temp.path / "broken" / "py.exe", "run_actions", {"exit=103"});
+  const fs::path gone = test::stand_in(temp.path / "gone" / "py.exe", "run_actions",
+                                       {"line=" + (temp.path / "missing.exe").string()});
+  const fs::path launcher =
+      test::stand_in(temp.path / "launcher" / "py.exe", "run_actions",
+                     {"line=" + installed.string()});
+
+  CHECK(mud::internal::find_python(store_stub.string() + ";" + broken.parent_path().string() +
+                                   ";" + gone.parent_path().string())
+            .empty());
+  CHECK(mud::internal::find_python(store_stub.string() + ";" + broken.parent_path().string() +
+                                   ";" + gone.parent_path().string() + ";" +
+                                   launcher.parent_path().string()) == installed);
+  // An interpreter on PATH comes first, wherever the launcher is.
+  const fs::path on_path = temp.path / "on-path" / "python.exe";
+  test::put(on_path, "");
+  CHECK(mud::internal::find_python(launcher.parent_path().string() + ";" +
+                                   on_path.parent_path().string()) == on_path);
+}
+
+TEST_CASE("ensure_tools chooses python from the user's PATH on Windows") {
   Fixture fixture;
   const fs::path cmake = fake_tool(fixture.temp.path / "my/cmake", "cmake version 4.5.1");
   const fs::path ninja = fake_tool(fixture.temp.path / "my/ninja", "1.13.2");
+  const fs::path python = fixture.temp.path / "py-bin" / "python.exe";
+  test::put(python, "");
+  const std::string orig_path = mud::get_env("PATH").value_or("");
+  ScopedEnv set_path("PATH", python.parent_path().string() + ";" + orig_path);
   ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
   ScopedEnv set_ninja("MUD_NINJA", ninja.string());
   const auto tools = mud::ensure_tools();
   REQUIRE(tools.has_value());
-  CHECK(tools->python.empty());
+  CHECK(tools->python == python);
 }
 
-#else // find_python is not used on Windows
+#else
 
 TEST_CASE("find_python searches only the given PATH in order") {
   test::TempDir temp;

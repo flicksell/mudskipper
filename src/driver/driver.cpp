@@ -315,6 +315,7 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   add(tools.cmake.string());
   add(tools.cmake_version);
   add(tools.ninja.string());
+  add(tools.python.string());
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
@@ -658,8 +659,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure.args.push_back(std::move(argument));
   }
   if (!tools.python.empty()) {
+    // With '/': a project may write the path into CMake code it reads again, where a
+    // backslash (C:\Users) starts an escape sequence.
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.string());
+      configure.args.push_back("-D" + std::string(name) + "=" + tools.python.generic_string());
     }
   }
   configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
@@ -777,7 +780,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
   }
   if (reset_build) {
-    fs::remove_all(build_dir, error);
+    error = remove_tree(build_dir);
     if (error) {
       return fail("cannot remove " + build_dir.string() + ": " + os_message(error));
     }
@@ -1553,16 +1556,14 @@ Result<void> clean(const std::filesystem::path& project_root) {
     std::sort(entries.begin(), entries.end());
     for (const fs::path& entry : entries) {
       status("Removing", std::string(names::project_dir) + "/" + entry.filename().string());
-      std::error_code remove_error;
-      fs::remove_all(entry, remove_error);
+      const std::error_code remove_error = remove_tree(entry);
       if (remove_error) {
         return fail("cannot remove " + entry.string() + ": " + os_message(remove_error));
       }
     }
   } else if (fs::exists(mud_status)) {
     status("Removing", names::project_dir);
-    std::error_code remove_error;
-    fs::remove_all(mud_dir, remove_error);
+    const std::error_code remove_error = remove_tree(mud_dir);
     if (remove_error) {
       return fail("cannot remove " + mud_dir.string() + ": " + os_message(remove_error));
     }
