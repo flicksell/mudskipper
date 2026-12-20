@@ -1,0 +1,9 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: srcwritescmd
+Description: A library whose Makefile builds into lib/ of the folder it runs in
+Version: 1.0.0
+Libs: -L${libdir} -lsrcwritescmd
+Cflags: -I${includedir}

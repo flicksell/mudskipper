@@ -874,6 +874,59 @@ TEST_CASE("the library's own Find module answers for an entry with dependencies,
   CHECK(run.requests[2].found);
 }
 
+// On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
+// A Find module that looks for zstd and hiredis finds them there.
+TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "squash";
+  const fs::path library =
+      prefix / "lib" / (test::on_windows ? "squash_static.lib" : "libsquash.a");
+  const fs::path extra =
+      prefix / "lib" / (test::on_windows ? "squashextrad.lib" : "libsquashextra.a");
+  test::put(library, "");
+  test::put(extra, "");
+  mud::HookState state;
+  state.known.push_back(known("squash", prefix, "Squash"));
+
+  const itest::Run run = configure(temp.path, "store_static_name", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SQUASH_LIBRARY=" + library.generic_string()));
+  CHECK(printed(run, "SQUASH_EXTRA_LIBRARY=" + extra.generic_string()));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  // Only inside the lookup: the project's own searches keep CMake's names.
+  const std::size_t before = run.output.find("R before=");
+  const std::size_t after = run.output.find("R after=");
+  REQUIRE(before != std::string::npos);
+  REQUIRE(after != std::string::npos);
+  const auto line = [&](std::size_t at, std::size_t skip) {
+    return run.output.substr(at + skip, run.output.find('\n', at) - at - skip);
+  };
+  CHECK(line(before, 9) == line(after, 8));
+}
+
+// CMake's own FindBoost stops with an error under CMP0167, which the hook's policies set; under
+// them CMake skips it and reads Boost's config file.
+TEST_CASE("a package whose CMake module a policy removes is answered from its config file") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "boost";
+  mud::HookState state;
+  state.known.push_back(known("boost", prefix, "Boost",
+                              config_package(prefix, "Boost", "1.93.0",
+                                             "set(Boost_atomic_FOUND TRUE)\n" +
+                                                 defines("Boost::atomic"))));
+
+  const itest::Run run = configure(temp.path, "store_removed_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Boost_FOUND=1 atomic=TRUE"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+}
+
 TEST_CASE("a name that means a mud package is refused even when the library ships a module") {
   test::TempDir temp;
   mud::HookState state;

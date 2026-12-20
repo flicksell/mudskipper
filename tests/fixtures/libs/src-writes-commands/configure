@@ -1,0 +1,17 @@
+#!/bin/sh
+# A tiny configure: writes config.mk into the current folder for the Makefile next to this script.
+set -e
+prefix=
+for arg in "$@"; do
+  case "$arg" in
+    --prefix=*) prefix="${arg#--prefix=}" ;;
+    *) echo "configure: unknown argument $arg" >&2; exit 2 ;;
+  esac
+done
+[ -n "$prefix" ] || { echo "configure: --prefix is required" >&2; exit 2; }
+srcdir=$(cd "$(dirname "$0")" && pwd)
+{
+  echo "PREFIX = $prefix"
+  echo "SRCDIR = $srcdir"
+} > config.mk
+echo "configured for $prefix"

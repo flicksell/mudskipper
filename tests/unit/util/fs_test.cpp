@@ -425,3 +425,52 @@ TEST_CASE("make_read_only takes write permission from a tree, and copy_tree give
   // The destination must not exist.
   CHECK_FALSE(mud::copy_tree(tree, copy));
 }
+
+TEST_CASE("copy_tree keeps the modification times of files and makes the destination's parent folders") {
+  test::TempDir temp;
+  const fs::path tree = temp.path / "tree";
+  test::put(tree / "configure.ac", "ac\n");
+  test::put(tree / "sub" / "aclocal.m4", "m4\n");
+  // Older than now, and the file made from the other one older than it, as in a release archive.
+  const fs::file_time_type old = fs::last_write_time(tree / "configure.ac") - std::chrono::hours(48);
+  fs::last_write_time(tree / "configure.ac", old - std::chrono::hours(1));
+  fs::last_write_time(tree / "sub" / "aclocal.m4", old);
+  REQUIRE(mud::make_read_only(tree));
+
+  const fs::path copy = temp.path / "not" / "there" / "copy";
+  auto copied = mud::copy_tree(tree, copy);
+  REQUIRE_MESSAGE(copied, (copied ? std::string() : copied.error().message));
+  CHECK(fs::last_write_time(copy / "configure.ac") == old - std::chrono::hours(1));
+  CHECK(fs::last_write_time(copy / "sub" / "aclocal.m4") == old);
+  CHECK_FALSE(mud::is_read_only(copy / "sub" / "aclocal.m4"));
+}
+
+TEST_CASE("remove_tree removes read-only files and folders, and links without following them") {
+  test::TempDir temp;
+  const fs::path tree = temp.path / "tree";
+  test::put(tree / "a.txt", "a\n");
+  test::put(tree / "sub" / "deep" / "b.txt", "b\n");
+  const fs::path outside = temp.path / "outside";
+  test::put(outside / "c.txt", "c\n");
+  REQUIRE(mud::make_read_only(outside));
+#ifndef _WIN32
+  fs::create_directory_symlink(outside, tree / "sub" / "link");
+  test::put(tree / "closed" / "d.txt", "d\n");
+#endif
+  REQUIRE(mud::make_read_only(tree));
+#ifndef _WIN32
+  // A folder that cannot even be listed.
+  fs::permissions(tree / "closed", fs::perms::none);
+#endif
+
+  CHECK_FALSE(mud::remove_tree(tree));
+  CHECK_FALSE(fs::exists(fs::symlink_status(tree)));
+  CHECK(test::get(outside / "c.txt") == "c\n");
+  CHECK(mud::is_read_only(outside / "c.txt"));
+  CHECK(mud::is_read_only(outside));
+  // A missing folder is no error.
+  CHECK_FALSE(mud::remove_tree(tree));
+  // `outside` is read-only too.
+  CHECK_FALSE(mud::remove_tree(outside));
+  CHECK_FALSE(fs::exists(outside));
+}

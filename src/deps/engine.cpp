@@ -82,8 +82,7 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
 }
 
 void remove_quietly(const fs::path& path) {
-  std::error_code ignored;
-  fs::remove_all(path, ignored);
+  (void)remove_tree(path);
 }
 
 void print_output(const Captured& captured) {
@@ -1451,7 +1450,10 @@ Result<void> Engine::write_toolchain(Build& build, const std::string& text) cons
 // lock held, before each configure.
 Result<void> Engine::use_private_source(Build& build) const {
   const fs::path copy = private_source_dir(build);
-  remove_quietly(copy);
+  if (const std::error_code error = remove_tree(copy)) {
+    return fail(ticked(build.name) + ": cannot remove " + copy.string() + ": " +
+                os_message(error));
+  }
   if (auto copied = copy_tree(build.source_dir, copy); !copied) {
     return std::unexpected(about(build.name, copied.error()));
   }
