@@ -1,6 +1,7 @@
 """End-to-end interception tests: pkg-config, allowlists, old CMake, offline downloads, reserved options."""
 
 import http.server
+import os
 import shutil
 import stat
 import subprocess
@@ -72,6 +73,40 @@ def _system_python3():
     except OSError:
         return None
     return candidate if probe.returncode == 0 else None
+
+
+def _same_path(a, b):
+    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+
+
+def _python_with_decoy(env, tmp):
+    """Puts a decoy interpreter first on env's PATH and returns (the interpreter mud should
+    choose, the decoy), or None when this machine has none mud could choose.
+
+    On Linux and macOS mud takes python3 from the build environment's PATH, never the user's.
+    On Windows it takes the user's PATH, without its WindowsApps folders, where python.exe may be
+    the Microsoft Store's stub: the decoy is such a file, before this test's own interpreter."""
+    if sys.platform == "win32":
+        decoy_dir = tmp / "Microsoft" / "WindowsApps"
+        decoy_dir.mkdir(parents=True)
+        decoy = decoy_dir / "python.exe"
+        decoy.write_bytes(b"")
+        here = Path(sys.executable).parent
+        chosen = next((here / name for name in ("python.exe", "python3.exe") if (here / name).is_file()), None)
+        if chosen is None:
+            return None
+        env["PATH"] = os.pathsep.join([str(decoy_dir), str(here), env.get("PATH", "")])
+        return chosen, decoy
+    chosen = _system_python3()
+    if not chosen:
+        return None
+    decoy_dir = tmp / "fake-bin"
+    decoy_dir.mkdir()
+    decoy = decoy_dir / "python3"
+    decoy.write_text("#!/bin/sh\necho 'Python 3.99.0'\n", encoding="utf-8")
+    decoy.chmod(decoy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    env["PATH"] = f"{decoy_dir}{os.pathsep}{env.get('PATH', '')}"
+    return chosen, decoy
 
 
 class InterceptEnvAndAllowlists(MudTestCase):
@@ -244,19 +279,14 @@ class InterceptEnvAndAllowlists(MudTestCase):
         self.assertIn("git", err, msg=repr(failed))
 
     def test_tool_allowlist_python3_uses_pinned_system_interpreter(self):
-        sys_python = _system_python3()
-        if not sys_python:
-            self.skipTest("no runnable python3 in /usr/bin:/bin:/usr/sbin:/sbin")
+        env = self.env()
+        pythons = _python_with_decoy(env, self.tmp)
+        if not pythons:
+            self.skipTest("no interpreter mud could choose on this machine")
+        chosen, decoy = pythons
 
         url, rev = self.lib_repo("ix-tool-python")
         self.registry({})
-
-        # Place a decoy python3 ahead of system PATH in the user's environment.
-        fake_bin = self.tmp / "fake-bin"
-        fake_bin.mkdir()
-        fake_py = fake_bin / "python3"
-        fake_py.write_text("#!/bin/sh\necho 'Python 3.99.0'\n", encoding="utf-8")
-        fake_py.chmod(fake_py.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
         proj = self.make_project(
             "tool-python",
@@ -274,16 +304,35 @@ class InterceptEnvAndAllowlists(MudTestCase):
             },
         )
 
-        env = self.env()
-        env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
         run = self.mud("run", cwd=proj, env=env)
         self.assertOk(run)
         py_exe = run.out.strip()
         self.assertTrue(py_exe, msg=repr(run))
-        self.assertFalse(
-            py_exe.startswith(str(fake_bin)),
-            msg=f"must use pinned system python3, not decoy {py_exe!r}",
-        )
+        self.assertFalse(_same_path(py_exe, decoy), msg=f"the decoy was chosen: {py_exe!r}")
+        self.assertTrue(_same_path(py_exe, chosen), msg=f"expected {chosen}, got {py_exe!r}")
+
+    def test_python_generates_a_source_file_while_a_wrapped_project_builds(self):
+        env = self.env()
+        pythons = _python_with_decoy(env, self.tmp)
+        if not pythons:
+            self.skipTest("no interpreter mud could choose on this machine")
+        chosen, decoy = pythons
+        proj = self.project("wrapped/python-gen")
+
+        run = self.mud("run", cwd=proj, env=env)
+        self.assertOk(run)
+        major, _, ran = run.out.strip().partition(" ")
+        self.assertEqual(major, "3", msg=repr(run))
+        # What each of FindPython3, FindPython and FindPythonInterp settled on.
+        found = (proj / ".mud" / "build" / "dev" / "pythons.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(found), 3, msg=repr(found))
+        for path in found:
+            self.assertTrue(_same_path(path, chosen), msg=f"expected {chosen}, got {found!r}")
+        # The interpreter that ran the script. macOS's /usr/bin/python3 starts the one of the
+        # command line tools, which reports its own path.
+        self.assertFalse(_same_path(ran, decoy), msg=repr(run))
+        if sys.platform != "darwin":
+            self.assertTrue(_same_path(ran, chosen), msg=f"expected {chosen}, ran {ran!r}")
 
     def test_very_old_cmake_minimum_required(self):
         base_url, base_rev = self.lib_repo("ix-base")

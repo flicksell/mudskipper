@@ -1178,7 +1178,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   const std::vector<std::string> hargs = hook_arguments(request.hook_file, hook_dir, prefixes);
   cmd.args.insert(cmd.args.end(), hargs.begin(), hargs.end());
   if (!request.tools.python.empty()) {
-    const std::string py = request.tools.python.string();
+    const std::string py = request.tools.python.generic_string();
     cmd.args.push_back("-DPython3_EXECUTABLE=" + py);
     cmd.args.push_back("-DPython_EXECUTABLE=" + py);
     cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);
