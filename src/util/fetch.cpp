@@ -307,7 +307,7 @@ Result<void> move_into_place(const fs::path& archive, const fs::path& staging,
     if (error) {
       const std::string reason = os_message(error);
       for (auto moved = names.begin(); moved != name; ++moved) {
-        fs::remove_all(dest / *moved, ignored);
+        (void)remove_tree(dest / *moved);
       }
       return std::unexpected(unpack_error(archive, "cannot write " + (dest / *name).string() +
                                                        ": " + reason));
@@ -432,7 +432,7 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
   if (result) {
     result = move_into_place(archive, staging, dest);
   }
-  fs::remove_all(staging, error);
+  (void)remove_tree(staging);
   return result;
 }
 

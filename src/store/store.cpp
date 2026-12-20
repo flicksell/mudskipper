@@ -61,10 +61,8 @@ std::string not_own(const fs::path& path) {
   return {};
 }
 
-Result<void> remove_tree(const fs::path& path) {
-  std::error_code error;
-  fs::remove_all(path, error);
-  if (error) {
+Result<void> remove_folder(const fs::path& path) {
+  if (const std::error_code error = remove_tree(path)) {
     return fail("cannot remove " + path.string() + ": " + os_message(error));
   }
   return {};
@@ -451,19 +449,19 @@ Result<void> reset_entry(const Layout& layout, std::string_view name, std::strin
        it.increment(error)) {
     const std::string file = it->path().filename().string();
     if (file.starts_with(prefix) && stage_pid(file)) {
-      if (auto removed = remove_tree(it->path()); !removed) {
+      if (auto removed = remove_folder(it->path()); !removed) {
         return removed;
       }
     }
   }
   if (!present(meta_path(layout, name, key))) {
-    if (auto removed = remove_tree(layout.entry_dir(name, key)); !removed) {
+    if (auto removed = remove_folder(layout.entry_dir(name, key)); !removed) {
       return removed;
     }
   }
   for (const fs::path& path : {layout.build_dir(name, key), layout.hook_dir(name, key),
                                layout.log_file(name, key)}) {
-    if (auto removed = remove_tree(path); !removed) {
+    if (auto removed = remove_folder(path); !removed) {
       return removed;
     }
   }
@@ -482,7 +480,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
   const fs::path installed = normalize_absolute(stage / entry.relative_path());
 
   const auto failed = [&](std::string message, std::string help = {}) -> Result<void> {
-    (void)remove_tree(stage);
+    (void)remove_folder(stage);
     return fail(std::move(message), std::move(help));
   };
 
@@ -507,7 +505,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     if (present(entry / meta_file_name)) {
       return failed("the entry " + entry.string() + " already exists");
     }
-    if (auto removed = remove_tree(entry); !removed) {
+    if (auto removed = remove_folder(entry); !removed) {
       return failed(removed.error().message);
     }
   }
@@ -517,7 +515,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     return failed("cannot move " + installed.string() + " to " + entry.string() + ": " +
                   os_message(error));
   }
-  return remove_tree(stage);
+  return remove_folder(stage);
 }
 
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
@@ -537,7 +535,7 @@ Result<void> discard_entry(const Layout& layout, std::string_view name, std::str
   if (present(meta_path(layout, name, key))) {
     return {}; // a complete entry is never removed
   }
-  return remove_tree(layout.entry_dir(name, key));
+  return remove_folder(layout.entry_dir(name, key));
 }
 
 void sweep_stale(const Layout& layout) {
@@ -553,7 +551,7 @@ void sweep_stale(const Layout& layout) {
       }
     }
     for (const fs::path& path : stale) {
-      (void)remove_tree(path);
+      (void)remove_folder(path);
     }
   }
 }

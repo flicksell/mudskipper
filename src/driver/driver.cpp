@@ -749,7 +749,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
   }
   if (reset_build) {
-    fs::remove_all(build_dir, error);
+    error = remove_tree(build_dir);
     if (error) {
       return fail("cannot remove " + build_dir.string() + ": " + os_message(error));
     }
@@ -1472,16 +1472,14 @@ Result<void> clean(const std::filesystem::path& project_root) {
     std::sort(entries.begin(), entries.end());
     for (const fs::path& entry : entries) {
       status("Removing", std::string(names::project_dir) + "/" + entry.filename().string());
-      std::error_code remove_error;
-      fs::remove_all(entry, remove_error);
+      const std::error_code remove_error = remove_tree(entry);
       if (remove_error) {
         return fail("cannot remove " + entry.string() + ": " + os_message(remove_error));
       }
     }
   } else if (fs::exists(mud_status)) {
     status("Removing", names::project_dir);
-    std::error_code remove_error;
-    fs::remove_all(mud_dir, remove_error);
+    const std::error_code remove_error = remove_tree(mud_dir);
     if (remove_error) {
       return fail("cannot remove " + mud_dir.string() + ": " + os_message(remove_error));
     }
