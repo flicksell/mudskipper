@@ -1,0 +1,2 @@
+error: `CMakeLists.txt:3` calls find_package() before project(), before mud's toolchain and hook are loaded
+  help: move the find_package() call after the first project() call

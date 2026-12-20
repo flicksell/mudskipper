@@ -1,0 +1,13 @@
+[35/949] Performing configure step for 'qvm_tools'
+FAILED: [code=1] qvm_tools-prefix/src/qvm_tools-stamp/qvm_tools-configure /s/w/ioquake3/src/.mud/build/dev/qvm_tools-prefix/src/qvm_tools-stamp/qvm_tools-configure 
+cd /s/w/ioquake3/src/.mud/build/dev/tools && /s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/bin/cmake -DSOURCE_DIR=/s/w/ioquake3/src/code -DCMAKE_MODULE_PATH=/s/w/ioquake3/src/cmake -DCMAKE_MINIMUM_REQUIRED_VERSION=3.25 -DCMAKE_BUILD_TYPE=Debug -GNinja -S /s/w/ioquake3/src/cmake/tools -B /s/w/ioquake3/src/.mud/build/dev/tools && /s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/bin/cmake -E touch /s/w/ioquake3/src/.mud/build/dev/qvm_tools-prefix/src/qvm_tools-stamp/qvm_tools-configure
+CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool.
+CMake Error: CMAKE_C_COMPILER not set, after EnableLanguage
+-- Configuring incomplete, errors occurred!
+[36/949] Building C object CMakeFiles/renderer_opengl1.dir/code/renderercommon/tr_image_pcx.c.o
+[37/949] Building C object CMakeFiles/renderer_opengl1.dir/code/renderercommon/tr_image_jpg.c.o
+[38/949] Building C object CMakeFiles/renderer_opengl1.dir/code/renderercommon/tr_font.c.o
+[39/949] Building C object CMakeFiles/renderer_opengl1.dir/code/renderercommon/tr_image_bmp.c.o
+ninja: build stopped: subcommand failed.
+error: building `src` failed
+[exit 1 after 8.5s]

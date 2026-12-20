@@ -1,0 +1,6 @@
+CMake Error at /opt/cmake/share/cmake-4.1/Modules/FindPackageHandleStandardArgs.cmake:227 (message):
+  Could NOT find Capnp (missing: CAPNP_INCLUDE_DIRS)
+Call Stack (most recent call first):
+  CMakeLists.txt:80 (find_package)
+
+error: configuring `bitcoin` failed
