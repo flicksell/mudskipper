@@ -1,0 +1,24 @@
+name = "libtermkey"
+version = "0.22"
+
+url = "https://www.leonerd.org.uk/code/libtermkey/libtermkey-0.22.tar.gz"
+sha256 = "6945bd3c4aaa83da83d80a045c5563da4edd7d0374c62c0d35aec09eb3014600"
+
+find = ["termkey"]
+
+build = "commands"
+
+# Its Makefile needs GNU libtool, which macOS lacks: the three sources are compiled here, with
+# unibilium for the terminal database, and the .pc file says so.
+[commands]
+tools = ["sh"]
+deps = ["unibilium"]
+configure = []
+build = [[
+  "sh", "-ec",
+  "for f in termkey driver-csi driver-ti; do \"$CC\" $CFLAGS -std=c99 -DHAVE_UNIBILIUM -I\"{deps.unibilium}/include\" -c \"{source}/$f.c\" -o \"$f.o\"; done; ar rcs libtermkey.a termkey.o driver-csi.o driver-ti.o",
+]]
+install = [[
+  "sh", "-ec",
+  "d=\"$DESTDIR{prefix}\"; mkdir -p \"$d/include\" \"$d/lib/pkgconfig\"; cp \"{source}/termkey.h\" \"$d/include/\"; cp libtermkey.a \"$d/lib/\"; printf 'prefix=%s\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\n\\nName: termkey\\nDescription: Abstract terminal key input library\\nVersion: 0.22\\nRequires.private: unibilium\\nLibs: -L${{libdir}} -ltermkey\\nCflags: -I${{includedir}}\\n' \"{prefix}\" > \"$d/lib/pkgconfig/termkey.pc\"",
+]]

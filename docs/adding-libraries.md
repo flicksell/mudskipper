@@ -258,7 +258,15 @@ headers = ["sqlite3.h", "sqlite3ext.h"]
 links = ["m", "dl", "pthread"]
 ```
 
-`sources` builds one library per entry with no dependencies of its own, and works on macOS, Linux, and Windows.
+A source that ships more than one library names the others in `[dependencies.<name>.sources.libraries.<Name>]` tables, each with its own `files`, `include`, `headers`, `defines` and `links`. Each is a static library `lib<Name>` that links the main one, exported as `<name>::<Name>`; the main library stays the default target, so a project that wants another names it in `targets`:
+
+```toml
+[dependencies.inih]
+version = "63"
+targets = ["inih::INIReader"]
+```
+
+`sources` builds libraries with no dependencies of their own, and works on macOS, Linux, and Windows.
 
 ---
 

@@ -317,5 +317,71 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertEqual(_entry_metas(self.entries("ix-leak-installed")), [])
 
 
+class NestedCMakeBuilds(MudTestCase):
+    """A build that starts CMake itself (ExternalProject_Add of a local folder), as
+    transmission does: the nested configure gets mud's generator, Ninja and toolchain file,
+    and the leak checks see what it found."""
+
+    def _ep_project(self, name, options=""):
+        url, rev = self.lib_repo("ix-external-project")
+        self.registry({})
+        return self.make_project(
+            name,
+            {
+                "mud.toml": (
+                    f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f"ix-external-project = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}"
+                    f"{options} }}\n"
+                ),
+                "src/main.cpp": (
+                    "#include <cstdio>\n#include <ix_external_project.h>\n"
+                    "int main() {\n"
+                    '  std::printf("toolchain=%s\\ngenerator=%s\\ncompiler=%s\\n", '
+                    "ix_ep_toolchain(), ix_ep_generator(), ix_ep_c_compiler());\n"
+                    "  return 0;\n}\n"
+                ),
+            },
+        )
+
+    @staticmethod
+    def _printed(out):
+        return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+    def test_a_dependency_builds_local_vendored_code_with_external_project(self):
+        proj = self._ep_project("ep-proj")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        printed = self._printed(run.out)
+        self.assertEqual(printed.get("generator"), "Ninja", msg=repr(run))
+        toolchain = Path(printed.get("toolchain", ""))
+        self.assertEqual(toolchain.parent.resolve(), (self.home / "toolchain").resolve(), msg=repr(run))
+        text = toolchain.read_text(encoding="utf-8")
+        self.assertIn(f'set(CMAKE_C_COMPILER "{printed.get("compiler")}")', text, msg=repr(run))
+
+    def test_the_leak_checks_see_a_nested_build(self):
+        decoy = InterceptIsolationAndLeaks._install_decoy(self)
+        proj = self._ep_project(
+            "ep-leak-proj", f", options = {{ IX_EP_SEARCH_DIR = {_toml_str(decoy.as_posix())} }}"
+        )
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`ix-external-project` picked up", err, msg=repr(failed))
+        self.assertIn((decoy / "lib").as_posix(), err, msg=repr(failed))
+        self.assertEqual(_entry_metas(self.entries("ix-external-project")), [])
+
+    def test_a_wrapped_project_builds_local_vendored_code_with_external_project(self):
+        proj = self.project("wrapped/external-project")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        printed = self._printed(run.out)
+        self.assertEqual(printed.get("generator"), "Ninja", msg=repr(run))
+        toolchain = proj / ".mud" / "toolchain" / "dev.cmake"
+        self.assertEqual(printed.get("toolchain"), toolchain.as_posix(), msg=repr(run))
+        text = toolchain.read_text(encoding="utf-8")
+        self.assertIn(f'set(CMAKE_C_COMPILER "{printed.get("compiler")}")', text, msg=repr(run))
+
+
 if __name__ == "__main__":
     unittest.main()

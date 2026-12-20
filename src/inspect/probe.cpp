@@ -678,7 +678,7 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
   text += "set(_mud_system_packages";
   for (const std::string& name : system_packages) {
     text += ' ';
-    text += cmake_quoted(name);
+    text += cmake_quoted(ascii_lower(name));
   }
   text += ")\n";
   text += R"(set(_mud_links_out "")
@@ -701,7 +701,8 @@ foreach(_mud_t IN LISTS _mud_imported)
     endif()
     set(_mud_ns "${CMAKE_MATCH_1}")
     set(_mud_kind "undefined")
-    if(_mud_ns IN_LIST _mud_system_packages)
+    string(TOLOWER "${_mud_ns}" _mud_ns_lower)
+    if(_mud_ns_lower IN_LIST _mud_system_packages)
       find_package(${_mud_ns} QUIET)
       if(TARGET "${_mud_l}")
         continue()
@@ -977,8 +978,23 @@ std::string unusable_target(const std::set<std::string>& targets,
   return {};
 }
 
+// A lookup for Python's development files: a FindPython `Development` component, or PythonLibs.
+bool python_development(const Request& req) {
+  if (req.kind != Request::Kind::find_package) {
+    return false;
+  }
+  if (req.name == "PythonLibs") {
+    return true;
+  }
+  return (req.name == "Python" || req.name == "Python3") &&
+         std::ranges::any_of(req.components, [](const std::string& component) {
+           return component.starts_with("Development");
+         });
+}
+
 struct PassResult {
   int exit_code = 0;
+  bool python_development = false;
   std::string error_excerpt;
   std::vector<ExportedPackage> packages;
   std::vector<BrokenConfig> broken;
@@ -1201,6 +1217,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     if (!requests) {
       return std::unexpected(requests.error());
     }
+    result.python_development = std::ranges::any_of(*requests, python_development);
     if (requests->empty()) {
       return fail("probe configure failed: " + excerpt);
     }
@@ -1281,6 +1298,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (!requests) {
     return std::unexpected(requests.error());
   }
+  result.python_development = std::ranges::any_of(*requests, python_development);
 
   // Which lookup of this pass owns each target, aliases included.
   std::map<std::string, std::string> owner;
@@ -1623,6 +1641,14 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   const std::vector<std::string> alias_candidates =
       build_alias_candidates(request.entry, abs_prefix, *configs);
 
+  const auto probe_pass = [&](const ProbeRequest& req, const fs::path& prefix, const fs::path& dir,
+                              const std::vector<ProbeLookup>& lookups, auto&&... rest) {
+    auto ran = run_probe_pass(req, prefix, dir, lookups, std::forward<decltype(rest)>(rest)...);
+    if (ran && ran->python_development) {
+      discovery.python_development = true;
+    }
+    return ran;
+  };
   const auto add_broken = [&](BrokenConfig item) {
     const std::string lower = ascii_lower(item.find);
     for (const BrokenConfig& existing : discovery.broken) {
@@ -1635,9 +1661,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
 
   // Steps 2-4: probe config packages together; on failure, retry one package at a time.
   if (!config_lookups.empty()) {
-    auto batch = run_probe_pass(request, abs_prefix, request.work_dir / "config", config_lookups,
-                                *configs, module_only_lower, entry_names, alias_candidates,
-                                /*module_pass=*/false);
+    auto batch = probe_pass(request, abs_prefix, request.work_dir / "config", config_lookups,
+                            *configs, module_only_lower, entry_names, alias_candidates,
+                            /*module_pass=*/false);
     if (!batch) {
       return std::unexpected(batch.error());
     }
@@ -1652,10 +1678,10 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     } else {
       for (std::size_t i = 0; i < config_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {config_lookups[i]};
-        auto one = run_probe_pass(request, abs_prefix,
-                                  request.work_dir / ("config-" + std::to_string(i)), single,
-                                  *configs, module_only_lower, entry_names, alias_candidates,
-                                  /*module_pass=*/false);
+        auto one = probe_pass(request, abs_prefix,
+                              request.work_dir / ("config-" + std::to_string(i)), single,
+                              *configs, module_only_lower, entry_names, alias_candidates,
+                              /*module_pass=*/false);
         if (!one) {
           return std::unexpected(one.error());
         }
@@ -1701,8 +1727,8 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       continue;
     }
     const fs::path dir = request.work_dir / ("components-" + std::to_string(i));
-    auto pass = run_probe_pass(request, abs_prefix, dir, {lookup}, *configs, module_only_lower,
-                               entry_names, alias_candidates, /*module_pass=*/false);
+    auto pass = probe_pass(request, abs_prefix, dir, {lookup}, *configs, module_only_lower,
+                           entry_names, alias_candidates, /*module_pass=*/false);
     if (!pass) {
       return std::unexpected(pass.error());
     }
@@ -1712,9 +1738,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       for (std::size_t c = 0; c < lookup.components.size(); ++c) {
         ProbeLookup one = lookup;
         one.components = {lookup.components[c]};
-        auto alone = run_probe_pass(request, abs_prefix, dir.string() + "-" + std::to_string(c),
-                                    {one}, *configs, module_only_lower, entry_names,
-                                    alias_candidates, /*module_pass=*/false);
+        auto alone = probe_pass(request, abs_prefix, dir.string() + "-" + std::to_string(c),
+                                {one}, *configs, module_only_lower, entry_names,
+                                alias_candidates, /*module_pass=*/false);
         if (!alone) {
           return std::unexpected(alone.error());
         }
@@ -1726,9 +1752,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         continue;
       }
       lookup.components = std::move(usable);
-      pass = run_probe_pass(request, abs_prefix, dir.string() + "-usable", {lookup}, *configs,
-                            module_only_lower, entry_names, alias_candidates,
-                            /*module_pass=*/false);
+      pass = probe_pass(request, abs_prefix, dir.string() + "-usable", {lookup}, *configs,
+                        module_only_lower, entry_names, alias_candidates,
+                        /*module_pass=*/false);
       if (!pass) {
         return std::unexpected(pass.error());
       }
@@ -1760,9 +1786,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   }
 
   if (!module_lookups.empty()) {
-    auto mod_batch = run_probe_pass(request, abs_prefix, request.work_dir / "module",
-                                    module_lookups, *configs, module_only_lower, entry_names,
-                                    alias_candidates, /*module_pass=*/true);
+    auto mod_batch = probe_pass(request, abs_prefix, request.work_dir / "module",
+                                module_lookups, *configs, module_only_lower, entry_names,
+                                alias_candidates, /*module_pass=*/true);
     if (!mod_batch) {
       return std::unexpected(mod_batch.error());
     }
@@ -1777,10 +1803,10 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     } else if (module_lookups.size() > 1) {
       for (std::size_t i = 0; i < module_lookups.size(); ++i) {
         const std::vector<ProbeLookup> single = {module_lookups[i]};
-        auto one = run_probe_pass(request, abs_prefix,
-                                  request.work_dir / ("module-" + std::to_string(i)), single,
-                                  *configs, module_only_lower, entry_names, alias_candidates,
-                                  /*module_pass=*/true);
+        auto one = probe_pass(request, abs_prefix,
+                              request.work_dir / ("module-" + std::to_string(i)), single,
+                              *configs, module_only_lower, entry_names, alias_candidates,
+                              /*module_pass=*/true);
         if (!one) {
           return std::unexpected(one.error());
         }

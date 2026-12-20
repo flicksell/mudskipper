@@ -1078,9 +1078,18 @@ function(_mud_find_begin name)
 
   string(TOLOWER "${name}" lower)
   list(FIND MUD_NAMES_LOWER "${lower}" k)
+  # A system allowlist name compared without regard to case: a library that ships its own Find
+  # module spells the package its own way (SFML's FindUDev for `udev`).
+  set(system "")
+  foreach(allowed IN LISTS MUD_SYSTEM_ALLOWLIST)
+    string(TOLOWER "${allowed}" allowed_lower)
+    if(allowed_lower STREQUAL lower)
+      set(system "${allowed}")
+    endif()
+  endforeach()
   if(k GREATER -1)
     set(answer "store")
-  elseif(name IN_LIST MUD_SYSTEM_ALLOWLIST)
+  elseif(NOT system STREQUAL "")
     set(answer "system")
   elseif(name IN_LIST MUD_TOOL_ALLOWLIST)
     set(answer "tool")
@@ -1150,6 +1159,15 @@ function(_mud_find_begin name)
     _mud_begin(find_package "${name}" ${answer} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     # A stub left by an earlier refusal of the name would win over what CMake's search finds.
     _mud_remove_stubs("${name}" ${ARGN})
+    # Without a Find module of the caller's spelling, the allowlist's spelling is searched for, so
+    # that a file system that ignores case does not decide it.
+    if(answer STREQUAL "system" AND NOT name STREQUAL system AND NOT mode STREQUAL "config")
+      _mud_has_find_module(own_spelling "${name}")
+      if(NOT own_spelling)
+        set(lookup "${system}")
+        set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${lookup}")
+      endif()
+    endif()
     if(answer STREQUAL "library" AND own)
       # Its own Find module, or one a store entry being loaded installed, and never a config file
       # on the machine: CMAKE_MODULE_PATH is kept to the folders of that tree for the lookup, so
@@ -1360,6 +1378,12 @@ function(_mud_normalize_url out url)
   string(REGEX REPLACE "^[^/]*@" "" u "${u}")
   string(REGEX REPLACE "^([^/:]*):[0-9]+(/|$)" "\\1\\2" u "${u}")
   string(REGEX REPLACE "^([^/:]*):" "\\1/" u "${u}")
+  # An archive on a host that is not a code forge keeps its whole path.
+  if(NOT u MATCHES "^(github\\.com|gitlab\\.com|bitbucket\\.org|codeberg\\.org|gitlab\\.[^/]*)/"
+     AND u MATCHES "^[^/]+/.*\\.(tar|tar\\.gz|tgz|tar\\.bz2|tar\\.xz|tar\\.zst|zip)$")
+    set(${out} "${u}" PARENT_SCOPE)
+    return()
+  endif()
   if(u MATCHES "^([^/]*/[^/]*/[^/]*)")
     set(u "${CMAKE_MATCH_1}")
   endif()

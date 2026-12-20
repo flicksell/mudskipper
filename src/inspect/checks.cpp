@@ -959,7 +959,11 @@ void check_pc_libraries(const PkgConfigFile& parsed, const std::string& where,
   std::set<std::string> seen;
   for (const std::vector<std::string>* list : {&parsed.libs, &parsed.libs_private}) {
     for (const std::string& arg : *list) {
-      if (arg.starts_with("-l") && arg.size() > 2 && seen.insert(arg).second &&
+      // A flag that holds a CMake list names no library: pkg-config passes it on as one word,
+      // which no linker takes, so nothing of the machine reaches a user through it. Its paths
+      // are checked with the file's other paths.
+      if (arg.starts_with("-l") && arg.size() > 2 && arg.find(';') == std::string::npos &&
+          seen.insert(arg).second &&
           !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
         leaks.push_back(Leak{where, fs::path(arg)});
       }
@@ -1401,6 +1405,14 @@ Result<InstalledFindings> check_installed_files(const std::filesystem::path& pre
               parse_pkgconfig(*content, {{"pcfiledir", file.parent_path().generic_string()}})) {
         if (judge.restricted()) {
           check_pc_libraries(*parsed, where, prefixes, judge, found);
+        }
+        for (const std::vector<std::string>* list :
+             {&parsed->cflags, &parsed->libs, &parsed->libs_private}) {
+          for (const std::string& arg : *list) {
+            if (arg.find(';') != std::string::npos) {
+              findings.list_flags.push_back(ListFlag{where, arg});
+            }
+          }
         }
         unresolved_pc_requires(*parsed, where, prefixes, roots, findings.unresolved);
       }

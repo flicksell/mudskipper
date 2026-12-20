@@ -347,6 +347,13 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard) {
     text += "endif()\n";
   }
   text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
+  // A CMake process the build starts (ExternalProject) gets this file through the environment
+  // and finds Ninja here: with PATH out of the search it could not find it by itself.
+  const std::string ninja_env = "$ENV{" + std::string(names::env_ninja) + "}";
+  text += "if(CMAKE_GENERATOR MATCHES \"Ninja\" AND NOT CMAKE_MAKE_PROGRAM AND NOT \"" +
+          ninja_env + "\" STREQUAL \"\")\n";
+  text += "  set(CMAKE_MAKE_PROGRAM \"" + ninja_env + "\" CACHE FILEPATH \"\")\n";
+  text += "endif()\n";
   if (profile.msvc_runtime) {
     text += "set(CMAKE_MSVC_RUNTIME_LIBRARY " +
             cmake_quoted(msvc_runtime_library(*profile.msvc_runtime)) + ")\n";
@@ -425,6 +432,13 @@ std::map<std::string, std::string> build_environment() {
     }
   }
   return environment;
+}
+
+std::map<std::string, std::string> nested_cmake_environment(const fs::path& toolchain_file,
+                                                            const fs::path& ninja) {
+  return {{"CMAKE_GENERATOR", "Ninja"},
+          {"CMAKE_TOOLCHAIN_FILE", toolchain_file.generic_string()},
+          {std::string(names::env_ninja), ninja.generic_string()}};
 }
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {

@@ -188,7 +188,7 @@ TEST_CASE("a version the store's copy does not satisfy is not found, never the m
   CHECK_FALSE(run.requests[2].found);
 }
 
-TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
+TEST_CASE("allowlisted names go to CMake's own search") {
   test::TempDir temp;
   mud::HookState state;
   state.system_allowlist = {"SysLib", "SysMissing"};
@@ -201,7 +201,7 @@ TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
   CHECK(printed(run, "SysLib_FOUND=TRUE"));
   CHECK(printed(run, "HelperTool_FOUND=TRUE"));
   CHECK(printed(run, "SysMissing_FOUND=0"));
-  CHECK(printed(run, "syslib_FOUND=0"));
+  CHECK(printed(run, "syslib_FOUND=TRUE"));
   CHECK(printed(run, "Python3_FOUND=0"));
 
   REQUIRE(run.requests.size() == 5);
@@ -212,7 +212,8 @@ TEST_CASE("allowlisted names go to CMake's own search, compared exactly") {
   CHECK(run.requests[1].found);
   CHECK(run.requests[2].answer == Answer::system);
   CHECK_FALSE(run.requests[2].found);
-  CHECK(run.requests[3].answer == Answer::not_found);
+  CHECK(run.requests[3].answer == Answer::system);
+  CHECK(run.requests[3].found);
   CHECK(run.requests[4].name == "Python3");
   CHECK(run.requests[4].answer == Answer::not_found);
 }
@@ -415,6 +416,9 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
       {"fmt", "github.com/fmtlib/fmt"},      {"lib", "git.example.com/team/lib"},
       {"ogg", "gitlab.xiph.org/xiph/ogg"},   {"zlib", "zlib.net/zlib-1.3.2.tar.gz"},
       {"alpha", "file:/tmp/libs/alpha"},
+      {"gcrypt", "gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2"},
+      {"gpgerror", "gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"},
+      {"xlib", "gitlab.freedesktop.org/xorg/lib"},
   };
   for (const auto& [name, url] : packages) {
     const fs::path prefix = temp.path / "store" / name;
@@ -442,6 +446,9 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
       {"https://gitlab.xiph.org/xiph/ogg.git", "ogg"},
       {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib"},
       {"file:///tmp/Libs/Alpha.git/", "alpha"},
+      {"https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2", "gcrypt"},
+      {"https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2", "gpgerror"},
+      {"https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz", "xlib"},
   };
   for (const auto& [url, package] : table) {
     CHECK(printed(run, url + " -> " + source(package)));
@@ -594,6 +601,49 @@ TEST_CASE("a lookup answered from the store searches the entry and its dependenc
   CHECK(required.requests[4].answer == Answer::store_rejected);
   CHECK(required.requests[4].required);
   CHECK(required.requests[4].reason == run.requests[1].reason);
+}
+
+TEST_CASE("a system allowlist name is compared without regard to case") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "win";
+  const fs::path decoy = temp.path / "decoy";
+  test::put(decoy / "include" / "libudev.h", "");
+  test::put(decoy / "lib" / "libudev.a", "");
+  mud::HookState state;
+  state.known.push_back(known(
+      "win", prefix, "Win",
+      config_package(prefix, "Win", "1.0",
+                     "list(APPEND CMAKE_MODULE_PATH \"${CMAKE_CURRENT_LIST_DIR}\")\n"
+                     "include(CMakeFindDependencyMacro)\n"
+                     "find_dependency(UDev)\n" +
+                         defines("Win::Win"))));
+  test::put(prefix / "lib/cmake/Win/FindUDev.cmake",
+            "find_path(UDEV_INCLUDE_DIR libudev.h)\n"
+            "find_library(UDEV_LIBRARIES NAMES udev)\n"
+            "include(FindPackageHandleStandardArgs)\n"
+            "find_package_handle_standard_args(UDev DEFAULT_MSG UDEV_INCLUDE_DIR UDEV_LIBRARIES)\n"
+            "if(UDev_FOUND AND NOT TARGET UDev::UDev)\n"
+            "  add_library(UDev::UDev UNKNOWN IMPORTED)\n"
+            "  set_target_properties(UDev::UDev PROPERTIES IMPORTED_LOCATION \"${UDEV_LIBRARIES}\")\n"
+            "endif()\n");
+  state.system_allowlist = {"udev", "SysLib"};
+
+  const itest::Run run = configure(temp.path, "system_spelling", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // Its own module, of the caller's spelling, searched the machine.
+  CHECK(printed(run, "UDev::UDev=yes"));
+  CHECK(printed(run, "SYSLIB_FOUND=TRUE"));
+  REQUIRE(run.requests.size() == 3);
+  CHECK(run.requests[0].name == "Win");
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[1].name == "UDev");
+  CHECK(run.requests[1].answer == Answer::system);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[2].name == "SYSLIB");
+  CHECK(run.requests[2].answer == Answer::system);
+  CHECK(run.requests[2].found);
 }
 
 TEST_CASE("a name that could reach a file name or a command is refused") {
@@ -1214,7 +1264,7 @@ TEST_CASE("a stub left for one spelling of a name is not read for another") {
   test::TempDir temp;
   config_package(temp.path / "decoy", "LibEvent", "1.0", "set(LibEvent_WHERE decoy)\n");
   mud::HookState state;
-  state.system_allowlist = {"LibEvent"};
+  state.tool_allowlist = {"LibEvent"};
   const itest::Run run = configure(temp.path, "stub_spelling", state);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
@@ -1222,7 +1272,7 @@ TEST_CASE("a stub left for one spelling of a name is not read for another") {
   CHECK(printed(run, "LibEvent_FOUND=1 decoy"));
   REQUIRE(run.requests.size() == 2);
   CHECK(run.requests[0].answer == Answer::not_found);
-  CHECK(run.requests[1].answer == Answer::system);
+  CHECK(run.requests[1].answer == Answer::tool);
   CHECK(run.requests[1].found);
 }
 

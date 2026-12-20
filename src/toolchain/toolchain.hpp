@@ -108,6 +108,13 @@ std::map<std::string, std::string> build_environment();
 // captured from vcvarsall.bat, which cl.exe needs; elsewhere build_environment().
 std::map<std::string, std::string> build_environment(const Compiler& compiler);
 
+// What a CMake process that a build starts by itself (ExternalProject, a nested `cmake`) reads
+// to configure as the one mud started does (toolchain.md, "Build environment"): the generator,
+// the toolchain file, and Ninja, which the toolchain file names from here. Added to the build
+// environment of every configure, build and install that uses `toolchain_file`.
+std::map<std::string, std::string> nested_cmake_environment(
+    const std::filesystem::path& toolchain_file, const std::filesystem::path& ninja);
+
 // toolchain.md, "Roots".
 std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);
 std::vector<std::filesystem::path> platform_roots(const Compiler& compiler);

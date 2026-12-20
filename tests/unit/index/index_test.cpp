@@ -474,6 +474,10 @@ TEST_CASE("index: normalize_url matches every row of the contract table") {
       {"https://git.example.com:8443/team/lib.git", "git.example.com/team/lib"},
       {"https://gitlab.xiph.org/xiph/ogg.git", "gitlab.xiph.org/xiph/ogg"},
       {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib.net/zlib-1.3.2.tar.gz"},
+      {"https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2",
+       "gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2"},
+      {"https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2",
+       "gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"},
       {"file:///tmp/Libs/Alpha.git/", "file:/tmp/libs/alpha"},
   };
   for (const auto& [input, expected] : cases) {
@@ -500,6 +504,19 @@ TEST_CASE("index: normalize_url handles every clause and non-URL text") {
   CHECK(mud::normalize_url("FILE:///a/b/c/d/Repo.git") == "file:/a/b/c/d/repo");
   CHECK(mud::normalize_url("file:///a/b/c/d/Repo/") == "file:/a/b/c/d/repo");
   CHECK(mud::normalize_url("file:/a/b/c/d/Repo.git/") == "file:/a/b/c/d/repo");
+
+  // Archives keep their whole path off the forges, and three parts on them, self-hosted GitLab
+  // included. A repository on a file site is not an archive.
+  CHECK(mud::normalize_url("https://ftp.gnu.org/pub/gnu/ncurses/ncurses-6.6.tar.gz") ==
+        "ftp.gnu.org/pub/gnu/ncurses/ncurses-6.6.tar.gz");
+  CHECK(mud::normalize_url("https://www.lua.org/ftp/lua-5.4.9.zip") ==
+        "www.lua.org/ftp/lua-5.4.9.zip");
+  CHECK(mud::normalize_url("https://gitlab.freedesktop.org/a/b/-/archive/1.0/b-1.0.tar.gz") ==
+        "gitlab.freedesktop.org/a/b");
+  CHECK(mud::normalize_url("https://codeberg.org/a/b/archive/v1.tar.gz") == "codeberg.org/a/b");
+  CHECK(mud::normalize_url("https://bitbucket.org/a/b/get/v1.zip") == "bitbucket.org/a/b");
+  CHECK(mud::normalize_url("https://sourceware.org/git/bzip2.git") == "sourceware.org/git/bzip2");
+  CHECK(mud::normalize_url("https://example.org/pub/lib/") == "example.org/pub/lib");
 
   // Non-URL text never fails and comes back lower-cased.
   CHECK(mud::normalize_url("Not A URL") == "not a url");

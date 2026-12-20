@@ -396,6 +396,8 @@ TEST_CASE("system: the install command follows the distribution in /etc/os-relea
         "sudo pacman -S libxkbcommon");
   CHECK(mud::deps::system_install_help("udev", "ID=endeavouros\nID_LIKE=arch\n") ==
         "sudo pacman -S systemd-libs");
+  // The name as the library spelt it: SFML's FindUDev.
+  CHECK(mud::deps::system_install_help("UDev", "ID=ubuntu\n") == "sudo apt install libudev-dev");
   const std::string unknown = mud::deps::system_install_help("DBus1", "ID=gentoo\n");
   CHECK(unknown.find("libdbus-1-dev") != std::string::npos);
   CHECK(unknown.find("dbus-devel") != std::string::npos);

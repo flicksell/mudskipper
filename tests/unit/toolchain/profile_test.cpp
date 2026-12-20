@@ -323,6 +323,10 @@ TEST_CASE("toolchain_file on macOS") {
       "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n"
       "endif()\n"
       "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
+      "if(CMAKE_GENERATOR MATCHES \"Ninja\" AND NOT CMAKE_MAKE_PROGRAM AND NOT "
+      "\"$ENV{MUD_NINJA}\" STREQUAL \"\")\n"
+      "  set(CMAKE_MAKE_PROGRAM \"$ENV{MUD_NINJA}\" CACHE FILEPATH \"\")\n"
+      "endif()\n"
       "set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\" FORCE)\n"
       "set(CMAKE_OSX_SYSROOT \"/Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk\" CACHE "
       "PATH \"\" FORCE)\n"
@@ -366,6 +370,10 @@ TEST_CASE("toolchain_file on Linux has nothing platform-specific") {
         "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n"
         "endif()\n"
         "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
+        "if(CMAKE_GENERATOR MATCHES \"Ninja\" AND NOT CMAKE_MAKE_PROGRAM AND NOT "
+        "\"$ENV{MUD_NINJA}\" STREQUAL \"\")\n"
+        "  set(CMAKE_MAKE_PROGRAM \"$ENV{MUD_NINJA}\" CACHE FILEPATH \"\")\n"
+        "endif()\n"
         "set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)\n"
         "set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)\n"
         "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n"
@@ -448,10 +456,12 @@ TEST_CASE("toolchain_file escapes paths and gives the same result when read agai
   // CMake reads the file for every compiler check: nothing in it may accumulate.
   CHECK_FALSE(contains(text, "APPEND"));
   CHECK_FALSE(contains(text, "PREPEND"));
-  // And it leaves alone what belongs on the command line.
-  for (const std::string absent :
-       {"CMAKE_BUILD_TYPE", "CMAKE_MAKE_PROGRAM", "CMAKE_GENERATOR", "CMAKE_PREFIX_PATH"}) {
+  // And it leaves alone what belongs on the command line. Ninja is named only for a nested
+  // CMake that was given none, from the environment mud gives every build.
+  for (const std::string absent : {"CMAKE_BUILD_TYPE", "CMAKE_PREFIX_PATH"}) {
     CHECK_FALSE(contains(text, absent));
     CHECK_FALSE(contains(mac_text, absent));
   }
+  CHECK(contains(text, "AND NOT CMAKE_MAKE_PROGRAM AND"));
+  CHECK_FALSE(contains(text, "set(CMAKE_GENERATOR"));
 }

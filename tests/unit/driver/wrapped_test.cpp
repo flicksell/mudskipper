@@ -332,6 +332,8 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   REQUIRE(pkg_config_err);
   CHECK(pkg_config_err->message == "`app` needs `pkg-config`, which is not installed");
   CHECK(pkg_config_err->help.find("xcode-select --install") != std::string::npos);
+  // The configure's PATH has no Homebrew folder: a copy from Homebrew would not be seen.
+  CHECK(pkg_config_err->help.find("brew install") == std::string::npos);
 
   // find_package mapped to the index (same name and aliased CMake name).
   const auto fmt_err = diagnose_configure_failure("app", {make_find("fmt", true)}, map, mud::Os::linux_os);

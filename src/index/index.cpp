@@ -40,6 +40,9 @@ std::string ascii_lower(std::string_view text) {
   return lower;
 }
 
+constexpr std::string_view archive_suffixes[] = {".tar",    ".tar.gz", ".tgz",    ".tar.bz2",
+                                                  ".tar.xz", ".tar.zst", ".zip"};
+
 std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
 
 // RFC 3986 scheme syntax on an already lower-cased string: ^[a-z][a-z0-9+.-]*$.
@@ -50,6 +53,21 @@ bool is_url_scheme(std::string_view text) {
   return std::all_of(text.begin(), text.end(), [](char c) {
     return (c >= 'a' && c <= 'z') || is_digit(c) || c == '+' || c == '.' || c == '-';
   });
+}
+
+// Step 7 of index.md's URL normalisation, on the text left after step 6: a host that is not a
+// code forge (github.com, gitlab.com, bitbucket.org, codeberg.org, gitlab.*), and a last part
+// that names an archive. A file site keeps many projects' archives under one folder.
+bool is_archive_off_forge(std::string_view url) {
+  const std::string_view host = url.substr(0, url.find('/'));
+  if (host == "github.com" || host == "gitlab.com" || host == "bitbucket.org" ||
+      host == "codeberg.org" || host.starts_with("gitlab.")) {
+    return false;
+  }
+  const std::string_view file = url.substr(url.rfind('/') + 1);
+  return host.size() < url.size() &&
+         std::any_of(std::begin(archive_suffixes), std::end(archive_suffixes),
+                     [&](std::string_view suffix) { return file.ends_with(suffix); });
 }
 
 // One file of the index in effect: its name as errors give it, and its bytes.
@@ -352,7 +370,12 @@ std::string normalize_url(std::string_view url) {
     }
   }
 
-  // 7. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
+  // 7. An archive on a host that is not a code forge: the key is the whole path. Stop.
+  if (is_archive_off_forge(out)) {
+    return out;
+  }
+
+  // 8. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
   {
     std::size_t slashes = 0;
     for (std::size_t i = 0; i < out.size(); ++i) {
@@ -366,7 +389,7 @@ std::string normalize_url(std::string_view url) {
     }
   }
 
-  // 8. Remove a trailing `.git`.
+  // 9. Remove a trailing `.git`.
   if (out.ends_with(".git")) {
     out.resize(out.size() - 4);
   }

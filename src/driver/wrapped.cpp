@@ -643,7 +643,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                 : failed->name.starts_with("Python") ? "python3"
                                                                      : lower(failed->name);
     return Error{self + " needs " + ticked(program) + ", which is not installed",
-                 deps::tool_install_help(program, os, os_release), exit_failure};
+                 deps::tool_install_help(program, os, os_release, false), exit_failure};
   }
 
   const std::optional<std::string> mapped =

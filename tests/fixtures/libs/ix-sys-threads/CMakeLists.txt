@@ -4,7 +4,7 @@ project(ix_sys_threads VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-option(IX_WRONG_CASE "Look up lowercase 'threads' instead of allowlisted 'Threads'" OFF)
+option(IX_WRONG_CASE "Look up lowercase 'threads' instead of the allowlist's 'Threads'" OFF)
 
 if(IX_WRONG_CASE)
     find_package(threads REQUIRED)

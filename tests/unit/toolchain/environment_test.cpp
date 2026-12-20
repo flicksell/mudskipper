@@ -154,6 +154,16 @@ TEST_CASE("build_environment contains only the fixed PATH and allowlisted user v
 
 #endif
 
+TEST_CASE("nested_cmake_environment passes on the generator, the toolchain file and Ninja") {
+  const std::map<std::string, std::string> env =
+      mud::nested_cmake_environment(fs::path("/h/toolchain/0123456789abcdef.cmake"),
+                                    fs::path("/t/ninja-1.13.2/ninja"));
+  CHECK(env == std::map<std::string, std::string>{
+                   {"CMAKE_GENERATOR", "Ninja"},
+                   {"CMAKE_TOOLCHAIN_FILE", "/h/toolchain/0123456789abcdef.cmake"},
+                   {"MUD_NINJA", "/t/ninja-1.13.2/ninja"}});
+}
+
 TEST_CASE("platform_roots returns the SDK on macOS and the base folders on Linux") {
   test::TempDir temp;
   const fs::path real_sdk = temp.path / "SDKs/MacOSX27.3.sdk";
