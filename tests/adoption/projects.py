@@ -69,7 +69,8 @@ PROJECTS = {
                 "libflac++-dev", "uuid-dev", "catch2"],
         "brew": ["mad", "libpng", "jpeg-turbo", "sdl2", "minizip", "libavif", "catch2", "flac"],
         # vcpkg's openal-soft config asks for a CMake older than the runner's CMake 4 accepts.
-        "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"}},
+        "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"},
+                         "vcpkg": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"}},
         # On Windows its CMakeLists clones vcpkg and installs its own vcpkg.json.
         "vcpkg": [],
     },

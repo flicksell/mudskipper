@@ -128,8 +128,9 @@ bool tool_from_platform(const Request& request) {
     return false;
   }
 #ifdef _WIN32
-  // The build environment's PATH there is the one the compiler's environment gives, the user's.
-  return true;
+  // The restricted search there reads no PATH, so a tool is found only as the machine's
+  // (winflexbison's win_flex), except the interpreter mud chooses itself.
+  return request.name.starts_with("Python");
 #else
   const std::string folder = fs::path(request.where).parent_path().generic_string();
   return request.where.empty() || folder == "/usr/bin" || folder == "/bin" ||
