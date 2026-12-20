@@ -1,0 +1,14 @@
+name = "tinyobjloader"
+version = "2.0.1"
+
+git = "https://github.com/tinyobjloader/tinyobjloader"
+tag = "v2.0.1"
+rev = "4886a2876a86bc1e5d0ece4d0e82d83442713602"
+
+targets = ["tinyobjloader::tinyobjloader"]
+
+[options]
+TINYOBJLOADER_BUILD_OBJ_STICHER = false
+TINYOBJLOADER_BUILD_TESS = false
+TINYOBJLOADER_BUILD_TEST_LOADER = false
+TINYOBJLOADER_C_BUILD_TESTS = false

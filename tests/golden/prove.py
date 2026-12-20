@@ -22,6 +22,11 @@ as they are:
   CMAKE_PROJECT_TOP_LEVEL_INCLUDES. Like the hook, it is a dependency provider that sets
   `<Name>_ROOT` (and `<Name>_DIR` in Config mode) and repeats the lookup with
   BYPASS_PROVIDER. Unlike it, it stops the configure for a name it was not told about.
+
+A case with an expected-dependency/ folder holds the form mud writes for the package built as
+another project's dependency. It is configured with MUD_PROJECT_DIR naming the project copy,
+built and installed into a prefix, and a consumer project then finds the installed package
+with find_package and builds an executable that links `<name>::<name>`.
 """
 import json
 import os
@@ -197,12 +202,57 @@ def prove(case, work):
     return True, "\n".join(lines)
 
 
+def prove_installable(case, work):
+    """Builds and installs expected-dependency/, then a project that uses what it installed."""
+    gen = case / "expected-dependency"
+    name = re.search(r"^project\((\S+) ", (gen / "CMakeLists.txt").read_text(), re.MULTILINE).group(1)
+    project = work / (case.name + ".installable")
+    shutil.copytree(case / "project", project)
+    prefix = work / (case.name + ".prefix")
+    deps = []
+    if (case / "links.json").is_file():
+        deps, error = standins(json.loads((case / "links.json").read_text()),
+                               work / (case.name + ".installable-deps"))
+        if error:
+            return False, error
+    consumer = work / (case.name + ".consumer")
+    consumer.mkdir()
+    (consumer / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.28)\n"
+        "project(consumer LANGUAGES C CXX)\n"
+        'find_package("%(name)s" CONFIG REQUIRED)\n'
+        "add_executable(consumer main.cpp)\n"
+        "target_link_libraries(consumer PRIVATE %(name)s::%(name)s)\n" % {"name": name})
+    (consumer / "main.cpp").write_text("int main() { return 0; }\n")
+    # The consumer finds everything on the prefix path, the package's dependencies through the
+    # config file the package installed.
+    paths = [arg.split("=", 1)[1] for arg in deps if arg.startswith("-DCMAKE_PREFIX_PATH=")]
+    steps = [
+        (work, ["cmake", "-S", gen.as_posix(), "-B", (work / (case.name + ".installable-build")).as_posix(),
+                "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug", "-DMUD_PROJECT_DIR=" + project.as_posix()] + deps),
+        (work, ["cmake", "--build", (work / (case.name + ".installable-build")).as_posix()]),
+        (work, ["cmake", "--install", (work / (case.name + ".installable-build")).as_posix(),
+                "--prefix", prefix.as_posix()]),
+        (consumer, ["cmake", "-S", ".", "-B", "build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
+                    "-DCMAKE_PREFIX_PATH=" + ";".join([prefix.as_posix()] + paths)]),
+        (consumer, ["cmake", "--build", "build"]),
+    ]
+    for cwd, cmd in steps:
+        ok, output = run(cmd, cwd)
+        if not ok:
+            return False, "%s failed:\n%s" % (" ".join(cmd), output)
+    return True, "  installed %s and linked %s::%s" % (name, name, name)
+
+
 def main():
     cases = sorted(p for p in GOLDEN.iterdir() if (p / "expected" / "CMakeLists.txt").is_file())
     failed = []
     with tempfile.TemporaryDirectory(prefix="mud-golden-") as tmp:
         for case in cases:
             ok, detail = prove(case, Path(tmp))
+            if ok and (case / "expected-dependency").is_dir():
+                ok, more = prove_installable(case, Path(tmp))
+                detail += "\n" + more
             print("%s %s" % ("ok  " if ok else "FAIL", case.name))
             print(detail)
             if not ok:

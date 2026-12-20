@@ -386,6 +386,38 @@ TEST_CASE("an entry that is not there, and errors reading one") {
   CHECK_FALSE(mud::read_entry(layout, "zlib", key).has_value());
 }
 
+TEST_CASE("an entry is used only when it is this user's own folder, of the source asked for") {
+  test::TempDir temp;
+  const Layout layout{temp.path};
+  const std::string key(64, 'c');
+  EntryMeta meta;
+  meta.name = "zlib";
+  meta.key = key;
+  meta.source = "url+https://e/zlib.tgz#sha256=" + std::string(64, 'a');
+  const fs::path entry = layout.entry_dir("zlib", key);
+  test::put(entry / ".mud-meta.json", mud::meta_json(meta));
+  CHECK(mud::read_entry(layout, "zlib", key, meta.source)->has_value());
+
+  // Another source under the same key.
+  auto other_source = mud::read_entry(layout, "zlib", key, "git+https://e/zlib#" + std::string(40, 'b'));
+  REQUIRE_FALSE(other_source.has_value());
+  CHECK(other_source.error().message.find("was built from") != std::string::npos);
+
+#ifndef _WIN32
+  // A link to a folder made elsewhere, as another user could plant.
+  const fs::path elsewhere = temp.path / "elsewhere";
+  fs::rename(entry, elsewhere);
+  fs::create_directory_symlink(elsewhere, entry);
+  auto linked = mud::read_entry(layout, "zlib", key, meta.source);
+  REQUIRE_FALSE(linked.has_value());
+  CHECK(linked.error().message.find("is a symbolic link") != std::string::npos);
+  fs::remove(entry);
+  fs::create_directory(entry);
+  fs::create_symlink(elsewhere / ".mud-meta.json", entry / ".mud-meta.json");
+  CHECK_FALSE(mud::read_entry(layout, "zlib", key, meta.source).has_value());
+#endif
+}
+
 TEST_CASE("committing without an entry folder is an error") {
   test::TempDir temp;
   const Layout layout{temp.path};
@@ -419,6 +451,62 @@ TEST_CASE("adopt_stage refuses an empty install and files outside the prefix") {
   }
   CHECK_FALSE(fs::exists(stage));
   CHECK_FALSE(fs::exists(layout.entry_dir("zlib", key)));
+}
+
+TEST_CASE("check_install accepts an install into the entry and refuses the rest") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const std::string key(64, '8');
+  const fs::path entry = layout.entry_dir("zlib", key);
+  const fs::path manifest = temp.path / "build" / "install_manifest.txt";
+
+  SUBCASE("files in the entry") {
+    test::put(entry / "lib/zlib.lib", "archive");
+    test::put(entry / "include/zlib.h", "hdr");
+    test::put(manifest, (entry / "lib/zlib.lib").generic_string() + "\n" +
+                            (entry / "include/zlib.h").generic_string());
+    REQUIRE(mud::check_install(layout, "zlib", key, manifest).has_value());
+    CHECK(test::get(entry / "lib/zlib.lib") == "archive");
+  }
+  SUBCASE("files written by an install script, not in the manifest") {
+    test::put(entry / "lib/pkgconfig/zlib.pc", "pc");
+    test::put(manifest, "");
+    REQUIRE(mud::check_install(layout, "zlib", key, manifest).has_value());
+  }
+  SUBCASE("nothing installed") {
+    fs::create_directories(entry / "lib");
+    const auto checked = mud::check_install(layout, "zlib", key, manifest);
+    REQUIRE_FALSE(checked.has_value());
+    CHECK(checked.error().message == "`zlib` installs nothing");
+    CHECK_FALSE(fs::exists(entry));
+  }
+  SUBCASE("a file outside the prefix") {
+    test::put(entry / "lib/zlib.lib", "archive");
+    const fs::path outside = temp.path / "etc" / "zlib.conf";
+    test::put(manifest, (entry / "lib/zlib.lib").generic_string() + "\r\n" +
+                            outside.generic_string() + "\r\n");
+    const auto checked = mud::check_install(layout, "zlib", key, manifest);
+    REQUIRE_FALSE(checked.has_value());
+    CHECK(checked.error().message.find("installs " + outside.generic_string() +
+                                       ", outside its prefix") != std::string::npos);
+    CHECK_FALSE(fs::exists(entry));
+  }
+  SUBCASE("a sibling entry is outside the prefix") {
+    test::put(entry / "lib/zlib.lib", "archive");
+    test::put(manifest, entry.generic_string() + "-other/lib/zlib.lib");
+    CHECK_FALSE(mud::check_install(layout, "zlib", key, manifest).has_value());
+  }
+#ifdef _WIN32
+  SUBCASE("the prefix in another case") {
+    test::put(entry / "lib/zlib.lib", "archive");
+    std::string upper = (entry / "lib/zlib.lib").generic_string();
+    std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) {
+      return static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+    });
+    test::put(manifest, upper);
+    CHECK(mud::check_install(layout, "zlib", key, manifest).has_value());
+  }
+#endif
 }
 
 TEST_CASE("adopt_stage handles non-normalised home paths") {

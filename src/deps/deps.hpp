@@ -37,6 +37,10 @@ struct DepsRequest {
   // Declarations the last configure of the project stopped at. Each is pinned, built, and
   // recorded in the lockfile once built.
   std::vector<Declaration> declared;
+  // Every FetchContent_Declare as the project's CMake files write it, variables not expanded:
+  // a declaration the lockfile records is used before the configure makes it only when one of
+  // these names its source.
+  std::vector<Declaration> written = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
@@ -57,6 +61,7 @@ struct ResolvedPackage {
   std::vector<std::string> deps;         // direct dependencies, sorted
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
+  std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
 };
 
 struct Graph {
@@ -124,12 +129,14 @@ struct AddRequest {
   std::filesystem::path project_root;
   std::string name;
   bool dev = false;
-  // At most one of `git` and `url` is set. With neither, the package comes from the index.
+  // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;
   std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`
   std::string ref;
   std::string url;
   std::string sha256;   // only with `url`; empty = download the archive and compute it
+  // A folder: absolute, or relative to the current folder. Written relative to the project.
+  std::filesystem::path path;
   // When non-empty and mud.toml does not exist, start from this manifest text and create
   // mud.toml only when the whole add succeeds.
   std::string initial_manifest;

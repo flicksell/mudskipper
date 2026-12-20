@@ -19,6 +19,10 @@ struct GitRequest {
   std::string ref;      // empty exactly when ref_kind is
 };
 
+// The command that installs git on this machine: `xcode-select --install`, `winget install
+// Git.Git`, or the Linux distribution's package manager.
+std::string git_install_help();
+
 // Asks the remote which commit the request means, with `git ls-remote`. An annotated tag
 // gives the commit it points at, not the tag object. A `rev` is returned as it is, without
 // asking: it is already a commit. Uses the network unless the URL is local.
@@ -40,8 +44,18 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
 Result<std::string> resolve_submodule_url(std::string_view parent, std::string_view url);
 
 // Downloads the archive once and returns a pin with its SHA-256. For `mud add --url` without
-// `--sha256`. Leaves nothing in the store.
-Result<Pin> pin_archive(const std::string& url);
+// `--sha256`, and for a FetchContent declaration without a SHA-256. `check`, when given, is
+// called with the downloaded file before it is hashed, and its failure is the result. Leaves
+// nothing in the store.
+Result<Pin> pin_archive(const std::string& url,
+                        const std::function<Result<void>(const std::filesystem::path&)>& check = {});
+
+// What a path source's content is taken to be (store.md, "Path sources"): the SHA-256 of the
+// path, size and modification time of every file under `dir`, and of the target of every
+// symbolic link, in path order, read with one status call each and no file opened. Hidden
+// files and folders (a name that starts with `.`: `.git`, `.mud`) and CMake build folders (one
+// that holds a CMakeCache.txt) are left out. Errors: `dir` is not a folder or cannot be read.
+Result<std::string> path_fingerprint(const std::filesystem::path& dir);
 
 struct Source {
   std::filesystem::path dir; // layout.source_dir(name, pin)
@@ -49,7 +63,8 @@ struct Source {
 };
 
 // Makes sure the pinned source is unpacked at layout.source_dir(name, pin). The folder
-// appears complete or not at all, and is never changed afterwards. Two processes that want
+// appears complete or not at all, and is made read-only: it is never changed afterwards. A
+// folder there that is not read-only is deleted and fetched again (store.md, "Sources"). Two processes that want
 // the same source fetch it once: the second waits (`on_wait` as in lock_file) and reuses it.
 //
 // git: the tree of exactly `pin.commit`, without a `.git` folder, with end-of-line conversion
@@ -57,9 +72,12 @@ struct Source {
 // parent's tree records for it (with `all`, recursively). An error when what was fetched is
 // not that commit, or a listed path is not a submodule of it (the help lists those that are).
 // url: the archive is downloaded, an error when its SHA-256 is not `pin.sha256`, then
-// unpacked; when it holds a single top-level folder and nothing else, that folder's contents
-// become the source root.
+// unpacked (a tar archive on Windows with `cmake`, util/fetch.hpp); when it holds a single
+// top-level folder and nothing else, that folder's contents become the source root.
+// path: nothing is fetched or copied: the source is the folder `pin.dir` itself, which must
+// exist.
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait = {});
+                             const std::function<void()>& on_wait = {},
+                             const std::filesystem::path& cmake = {});
 
 } // namespace mud

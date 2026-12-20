@@ -40,8 +40,9 @@ struct ManifestDep {
   bool declared = false;
 };
 
-// What one package is built from: a manifest entry laid over an index entry (index.md, "How a
-// manifest entry and an index entry combine").
+// What one package is built from: a manifest entry laid over an index entry, laid over the
+// library's own file once it is read (index.md, "How a manifest entry and an index entry
+// combine").
 struct PackageSpec {
   std::string name;
   bool from_index = false;   // the source is the index entry's
@@ -56,11 +57,13 @@ struct PackageSpec {
 // entry, and it wins over anything else that would say where the package comes from.
 const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::string_view name);
 
+// `own` is the settings of the library's own file (index.md, "The library's own file"), read
+// once its source is fetched, or null: the lowest layer, under the index's and the manifest's.
 // Errors carry exit_usage: a name with no source that the index lacks, a version higher than
 // the index has, a `module-only` name that is neither the package's name nor in `find` once the
-// manifest entry is laid over the index entry (names compared without regard to case).
+// layers are laid over each other (names compared without regard to case).
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
-                            const IndexEntry* index);
+                            const IndexEntry* index, const Settings* own = nullptr);
 
 // ---------------------------------------------------------------------------- the lockfile
 
@@ -73,10 +76,15 @@ struct PinPlan {
   };
   Action action = Action::keep;
   LockedPackage package;
+  // Set when the lockfile's entry claimed to be what mud.toml or the index asks for and is
+  // not (lockfile.md, "Behaviour"): the warning, which names the source the entry had.
+  std::string warning = {};
 };
 
 // `locked` is the lockfile's entry of that name, or null. With null the package is pinned
-// afresh, which is also what `mud update` does to a name.
+// afresh, which is also what `mud update` does to a name. The entry is kept only when its
+// source is the one `spec` means: the index entry's repository or archive, or the manifest's
+// URL and ref (lockfile.md, "Behaviour").
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
 
 // The lockfile operations, here so that the decisions are testable on their own.
@@ -130,8 +138,27 @@ const ManifestDep* declared_entry(const Declaration& declaration, const NameMap&
                                   const std::vector<ManifestDep>& manifest);
 
 // Whether `locked`, recorded for a declaration, still pins what `declaration` asks for: the
-// same URL, and the same GIT_TAG, or an archive whose declared hash, if any, is the pinned one.
+// same URL, and the same GIT_TAG (a GIT_TAG that is a commit must be the pinned commit), or an
+// archive whose declared hash, if any, is the pinned one.
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
+
+// Whether `written`, a FetchContent_Declare as the project's files write it (variables not
+// expanded), can be the declaration `locked` was pinned for: the same URL, and the same GIT_TAG
+// or hash where the text gives them. A lockfile entry of a declaration is used before the
+// project's configure makes that declaration only when one of its files writes it so.
+bool declaration_written(const Declaration& written, const LockedPackage& locked);
+
+// A FetchContent URL_HASH, `<algorithm>=<hash>`: the algorithm as CMake names it (MD5, SHA1,
+// SHA224, SHA256, SHA384, SHA512, SHA3_224, SHA3_256, SHA3_384, SHA3_512) and the hash in lower
+// case. Empty when the algorithm is none of those or the hash is not hexadecimal of its length.
+struct UrlHash {
+  std::string algorithm;
+  std::string hex;
+
+  // `<algorithm>=<hash>` in lower case, as the lockfile's `url-hash` records it.
+  std::string recorded() const;
+};
+std::optional<UrlHash> parse_url_hash(std::string_view hash);
 
 // The SHA-256 a URL_HASH declares, in lower case; empty when it declares none or another
 // algorithm.
@@ -238,6 +265,10 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions);
 std::vector<Resolution> parse_resolutions(std::string_view json_text);
 // Adds `resolution`, replacing one with the same dependency set.
 void add_resolution(std::vector<Resolution>& resolutions, Resolution resolution);
+
+// Whether `output`, what the failed steps of a build printed, says that it was refused a write:
+// what a build that writes into its read-only source gets (store.md, "Sources").
+bool denied_write(std::string_view output);
 
 // ---------------------------------------------------------------------------- the graph
 

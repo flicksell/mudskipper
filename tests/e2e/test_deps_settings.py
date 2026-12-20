@@ -618,7 +618,6 @@ class ManifestDependencyValidationTest(MudTestCase):
 
         # Reserved keys reject with "not supported yet".
         reserved = {
-            "path": '[dependencies]\ndep = { path = "../local" }\n',
             "features": f'[dependencies]\ndep = {{ git = "{url_a}", tag = "v1", features = ["a"] }}\n',
             "default-features": f'[dependencies]\ndep = {{ git = "{url_a}", tag = "v1", default-features = false }}\n',
         }

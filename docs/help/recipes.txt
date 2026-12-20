@@ -1,0 +1,76 @@
+recipes: using a library that is not in the index
+
+Give its source. Most libraries with a CMake build need nothing more:
+
+  mud add mylib --git https://github.com/someone/mylib --tag v2.0
+
+If its build fails, the error says which setting is missing. The usual ones:
+
+  [dependencies.mylib]
+  git = "https://github.com/someone/mylib"
+  tag = "v2.0"
+  options = { MYLIB_SHARED = false, MYLIB_INSTALL = true }
+  targets = ["mylib::core"]
+  subdir = "cmake"
+
+  options   switch off its shared build and features that need what is not
+            there; switch on its install rules when it hides them
+  trim      mud switches off its own tests, examples, docs and tools where
+            it has options for them; false keeps them, options override
+  targets   the exported targets to link, when it has several
+  subdir    the folder of its CMakeLists.txt, when not the top
+  find      the name others give find_package() for it, when not its own
+
+A library without a CMake build is described by a recipe. "sources": mud
+compiles the files into one static library (none: header-only):
+
+  [dependencies.tiny]
+  git = "https://github.com/someone/tiny"
+  rev = "<40-hex commit>"
+  build = "sources"
+
+  [dependencies.tiny.sources]
+  files = ["src/*.c"]           globs; ** for any folders
+  include = ["include"]         public include folders, at least one
+  headers = ["include/*.h"]     what to install; default: all under include
+  defines = ["TINY_NO_IO"]      public definitions
+  links = []                    system libraries its users link
+
+  [dependencies.tiny.sources.linux]     added on linux, macos or windows
+  links = ["m"]
+
+"commands" runs the library's own build, without a shell (macOS and Linux):
+
+  [dependencies.oldlib]
+  url = "https://example.com/oldlib-1.0.tar.gz"
+  sha256 = "<64 hex>"
+  build = "commands"
+
+  [dependencies.oldlib.commands]
+  tools = ["make"]
+  configure = [["{source}/configure", "--prefix={prefix}", "--disable-shared"]]
+  build = [["make", "-j{jobs}"]]
+  install = [["make", "install"]]
+
+Each command runs in an empty build folder; its first word is a tool or a
+script under {source}/ or {build}/. Placeholders: {source} {build} {prefix}
+{destdir} {jobs} {cc} {cxx} {cflags} {cxxflags} {ldflags}, and {deps.<name>}
+for a package listed in deps = [...]. The install is staged with DESTDIR; use
+{destdir} where the library's Makefile ignores DESTDIR from the environment.
+
+Settings for one system go in a table named linux, macos or windows. It takes
+the entry's keys but its source, version and find, and is laid over the rest
+on that system only: options are merged, other keys replaced whole.
+
+  [dependencies.mylib.windows]
+  options = { MYLIB_USE_OPENSSL = false, MYLIB_WERROR = { unset = true } }
+
+{ unset = true } removes an option set at the top or by the index entry. A
+recipe there (build = "sources" and its table) is used on that system only.
+
+After the build, mud uses the CMake package the library installs; without one,
+it writes one from its .pc files, or from its headers and its one static
+library. A library must be static: set its own shared-build option to false.
+
+An entry of the index built into mud (registry/<name>.toml in its sources)
+takes the same keys, plus name, version and a pinned source.

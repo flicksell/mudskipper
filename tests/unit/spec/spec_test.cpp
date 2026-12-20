@@ -151,12 +151,13 @@ TEST_CASE("a source string that does not parse is a usage error that quotes it")
     std::string_view reason;
   } cases[] = {
       // Neither kind.
-      {"", "must start with \"git+\" or \"url+\""},
-      {url + "#" + fmt_commit, "must start with \"git+\" or \"url+\""},
-      {"hg+" + url + "#" + fmt_commit, "must start with \"git+\" or \"url+\""},
-      {"GIT+" + url + "#" + fmt_commit, "must start with \"git+\" or \"url+\""},
-      {" git+" + url + "#" + fmt_commit, "must start with \"git+\" or \"url+\""},
-      {"git", "must start with \"git+\" or \"url+\""},
+      {"", "must start with \"git+\", \"url+\" or \"path+\""},
+      {url + "#" + fmt_commit, "must start with \"git+\", \"url+\" or \"path+\""},
+      {"hg+" + url + "#" + fmt_commit, "must start with \"git+\", \"url+\" or \"path+\""},
+      {"GIT+" + url + "#" + fmt_commit, "must start with \"git+\", \"url+\" or \"path+\""},
+      {" git+" + url + "#" + fmt_commit, "must start with \"git+\", \"url+\" or \"path+\""},
+      {"git", "must start with \"git+\", \"url+\" or \"path+\""},
+      {"path+", "it has no path"},
       // Nothing pinned.
       {"git+", "has no \"#\""},
       {"git+" + url, "has no \"#\""},
@@ -592,6 +593,30 @@ TEST_CASE("submodules set over another entry replace its whole; unset keeps it")
   CHECK(mud::merge_settings(base, over).submodules.all);
 }
 
+TEST_CASE("a path source is written as the path, and is the folder and its fingerprint") {
+  mud::Pin pin;
+  pin.kind = mud::Pin::Kind::path;
+  pin.url = "../mylib";
+  pin.dir = "/home/me/mylib";
+  pin.fingerprint = "abc";
+  CHECK(mud::to_source_string(pin) == "path+../mylib");
+  CHECK(mud::source_identity(pin) == "path+/home/me/mylib#abc");
+
+  const auto back = mud::parse_source_string("path+../mylib");
+  REQUIRE(back);
+  CHECK(back->kind == mud::Pin::Kind::path);
+  CHECK(back->url == "../mylib");
+  CHECK(back->dir.empty());
+  CHECK(back->fingerprint.empty());
+  // A `#` belongs to the path: a folder is pinned to nothing.
+  CHECK(mud::parse_source_string("path+my#lib")->url == "my#lib");
+
+  // Another fingerprint is another source.
+  mud::Pin edited = pin;
+  edited.fingerprint = "abd";
+  CHECK(mud::source_id(edited) != mud::source_id(pin));
+}
+
 TEST_CASE("an unset option removes the one below, and stays unset under what is laid over it") {
   mud::Settings top;
   top.options = {{"BUILD_DOC", "OFF"}, {"CMAKE_CXX_FLAGS", "-Wno-error=unused-result"}};
@@ -677,4 +702,22 @@ TEST_CASE("a recipe's part for one system is added on that system and dropped on
 TEST_CASE("host_system names one of the systems a table can be given for") {
   const std::string_view host = mud::host_system();
   CHECK((host == "linux" || host == "macos" || host == "windows"));
+}
+
+TEST_CASE("check_subdir accepts a relative folder and names what is wrong") {
+  for (const char* subdir : {"", "cmake", "build/cmake", "a.b/c-d", "..x/y.."}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir).empty());
+  }
+  CHECK(mud::check_subdir("../x") == "must not contain `..`");
+  CHECK(mud::check_subdir("a/..") == "must not contain `..`");
+  CHECK(mud::check_subdir("/abs") == "must be relative to the source root");
+  CHECK(mud::check_subdir("C:/x") == "must be relative to the source root");
+  CHECK(mud::check_subdir("a\\b") == "must use `/` as the separator");
+  CHECK(mud::check_subdir("$<CONFIG>") ==
+        "contains `$<`, which CMake would read as a generator expression");
+  for (const char* subdir : {".", "./a", "a/", "a//b", "a/./b"}) {
+    CAPTURE(subdir);
+    CHECK(mud::check_subdir(subdir) == "must not have an empty or `.` part");
+  }
 }

@@ -332,3 +332,40 @@ Use `{{` and `}}` for literal braces.
 
 - **Staging and target discovery:** configure for `--prefix={prefix}` and install into `DESTDIR`. After staging, `mud` runs the same shared-library check and target discovery as for CMake builds. If the library installed no CMake config files, `mud` generates a CMake package automatically from its `.pc` files (`lib/pkgconfig/*.pc`), headers alone, or headers plus one static library.
 - **Dependencies:** `commands` does not run the CMake discovery loop; list any dependencies the library needs in `deps = [...]`.
+
+---
+
+## If you maintain the library: `mud-package.toml`
+
+Everything above is written by the library's users, in each of their `mud.toml` files. As the library's author you can write it once, in the library's own repository, so that `mud add yourlib --git <url>` works with nothing else written and without an entry in the built-in index. Commit a `mud-package.toml` at the root of the repository:
+
+```toml
+# mud-package.toml, in the library's repository
+name = "greeter"                     # optional, for the reader
+version = "1.2.0"                    # optional, for the reader
+options = { GREETER_BUILD_TESTS = false, GREETER_SHARED = false }
+targets = ["greeter::core"]
+```
+
+or, for a library with no CMake build, its recipe:
+
+```toml
+build = "sources"
+
+[sources]
+files = ["cdict.c"]
+include = ["."]
+
+[sources.linux]
+links = ["m"]
+```
+
+- It takes the same settings as a `[dependencies]` entry (except `cpp`), including `[linux]`, `[macos]` and `[windows]` tables and a whole `sources` or `commands` recipe.
+- It cannot say where the source is (`git`, `url`, `rev`, `tag`, `sha256`), nor `repositories`, `subdir` or `submodules`: those are needed before the file can be read. Your users set them in `mud.toml`. In a repository that holds several libraries, the file goes in the library's folder, which users name with `subdir`.
+- Two settings are narrower than in `mud.toml`, because the file comes from someone else's repository: `find-variables` may not steer a lookup (no `CMAKE_*`, `PKG_CONFIG*`, `*_DIR`, `*_ROOT`, `*_FOUND`, `*_LIBRARY`, `*_INCLUDE*` and the like), and `vendor` sources must be on a host, never a local path or `file://` URL. A user's `mud.toml` can still set them.
+- Its settings are the lowest layer: the built-in index's entry of that name is laid over them, and the user's `mud.toml` entry (or `[overrides]` entry) over both, key by key. So users can always change what your file says without editing it, and an index entry can correct it.
+- It is read from the commit `mud.lock` pins, never from a branch tip, so a changed file reaches a project when that project moves its pin (`mud update`). Its settings are part of the build key, as if `mud.toml` had set them.
+- A `commands` recipe from it runs on the user's machine, as any library's build scripts do, with the same rules as an index recipe. `mud` prints ``Using the `commands` recipe of `greeter`'s own mud-package.toml`` before building it, and a user who sets `MUD_NO_PACKAGE_COMMANDS=1` refuses such recipes (a recipe of their own in `mud.toml` replaces yours).
+
+To check the file, add the library to a scratch project from your repository and build it: `mud add greeter --git file:///path/to/greeter --branch main`, then `mud build`. Commit first: `mud` builds what the branch points at. The errors about targets and missing builds name `mud-package.toml` as the place an author puts the fix.
+

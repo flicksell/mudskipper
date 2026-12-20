@@ -374,7 +374,11 @@ class WrappedNoManifest(MudTestCase):
                             "   OR NOT TARGET foo::foo)\n"
                             '  message(FATAL_ERROR "unexpected answer")\n'
                             "endif()\n"
-                            'if(NOT CMAKE_MODULE_PATH STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                            # The hook's folder of Find modules first, then the project's.
+                            "set(path ${CMAKE_MODULE_PATH})\n"
+                            "list(POP_FRONT path hook)\n"
+                            'if(NOT hook MATCHES "/[.]mud-hook/modules$"\n'
+                            '   OR NOT path STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
                             '  message(FATAL_ERROR "module path ${CMAKE_MODULE_PATH}")\n'
                             "endif()\n"
                             "add_executable(app main.c)\n"

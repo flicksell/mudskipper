@@ -54,7 +54,9 @@ struct KnownPackage {
   struct Declared {
     std::string url;    // GIT_REPOSITORY or URL, as written
     std::string ref;    // git: GIT_TAG as written, empty when none was given
-    std::string sha256; // archive: the hash it was pinned with
+    // archive: the URL_HASH it was pinned for, `<algorithm>=<hash>` in lower case (`sha256=` and
+    // the pin's own hash when it was declared with none or with a SHA-256)
+    std::string hash;
   };
   std::optional<Declared> declared;
 };

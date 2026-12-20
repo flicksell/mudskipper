@@ -28,11 +28,17 @@ struct Submodules {
 // `/` separators, no empty, `.` or `..` segment, and only letters, digits and `_ . + - @`.
 std::string check_submodule_path(std::string_view path);
 
-// A source resolved to exact content: a git commit, or an archive with a known hash.
+// A source resolved to exact content: a git commit, or an archive with a known hash. Or a
+// folder on disk (manifest.md, "path"), which nothing pins: its content is what is there.
 struct Pin {
-  enum class Kind { git, url };
+  enum class Kind { git, url, path };
   Kind kind = Kind::git;
-  std::string url; // as written in the manifest or the index
+  std::string url; // as written in the manifest or the index; path: the folder as written
+
+  // path only, filled in for a build and in no lockfile: they differ between machines. The
+  // folder, absolute with `/`, and a fingerprint of its files (store.md, "Path sources").
+  std::string dir;
+  std::string fingerprint;
 
   // git only. What was asked for, kept so that a changed manifest entry can be told from an
   // unchanged one. `ref_kind` is "tag", "branch", "rev", or empty for the default branch;
@@ -52,15 +58,15 @@ struct Pin {
 };
 
 // The lockfile form: "git+<url>?tag=<tag>#<commit>", "git+<url>#<commit>",
-// "url+<url>#sha256=<hash>".
+// "url+<url>#sha256=<hash>", "path+<path as written>".
 std::string to_source_string(const Pin& pin);
 // Errors carry exit_usage: a source string is only ever read from a lockfile.
 Result<Pin> parse_source_string(std::string_view text);
 
 // What the content is, without what was asked for: "git+<url>#<commit>" or
 // "url+<url>#sha256=<hash>", and for a git pin with submodules "&submodules=*" (all) or
-// "&submodules=<path>,<path>" (sorted) after the commit. Two pins with the same identity are
-// the same source.
+// "&submodules=<path>,<path>" (sorted) after the commit; "path+<dir>#<fingerprint>" for a folder.
+// Two pins with the same identity are the same source.
 std::string source_identity(const Pin& pin);
 
 // The first 16 hexadecimal characters of the SHA-256 of source_identity(pin). Names the
@@ -160,10 +166,15 @@ std::string_view host_system();
 Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
                             std::string_view system);
 
+// What is wrong with a `subdir` setting, or an empty string: it must be relative, with `/`
+// separators, no empty, `.` or `..` part, and no `$<`. Empty is "not set". The same rule for
+// every source of settings: the manifest, the index, and check_build_settings.
+std::string check_subdir(std::string_view subdir);
+
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
-// globs and folders that stay inside the source folder, placeholders that exist. Returns what
-// is wrong, or an empty string.
+// globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
+// that check_subdir accepts. Returns what is wrong, or an empty string.
 std::string check_build_settings(const Settings& settings);
 
 // The placeholders of one argument of a `commands` recipe, in order, without braces

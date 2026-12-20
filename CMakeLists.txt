@@ -13,12 +13,13 @@ file(GLOB_RECURSE MUD_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR
 list(REMOVE_ITEM MUD_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 file(GLOB_RECURSE MUD_UNIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/*.cpp")
 
-# Files compiled into the binary and read through util/embedded.hpp: everything under registry/
-# and every *.cmake file under src/, each under its path relative to this folder. Globbed like
-# the sources. A change to one of them re-runs this configure, which rewrites the generated file.
+# Files compiled into the binary and read through util/embedded.hpp: everything under registry/,
+# every *.cmake file under src/ and every *.txt file of docs/help/, each under its path relative
+# to this folder. Globbed like the sources. A change to one of them re-runs this configure, which rewrites the generated file.
 file(GLOB_RECURSE MUD_EMBEDDED_FILES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/registry/*"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cmake")
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cmake"
+  "${CMAKE_CURRENT_SOURCE_DIR}/docs/help/*.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MUD_EMBEDDED_FILES})
 
 # Writes the table src/util/embedded.cpp reads: each name and each file as an array of bytes.
@@ -91,6 +92,22 @@ target_include_directories(mud_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(mud_core SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_definitions(mud_core PUBLIC MUD_VERSION="${PROJECT_VERSION}")
 target_compile_options(mud_core PRIVATE ${MUD_WARNINGS})
+
+# The commit `mud --version` names: given with -DMUD_COMMIT=<hash> (the release build does), or
+# read from git when this folder is a checkout. Read when CMake configures, so a commit made
+# after that shows only after the next configure.
+if(NOT DEFINED MUD_COMMIT)
+  set(MUD_COMMIT "")
+  find_package(Git QUIET)
+  if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=12 HEAD
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      OUTPUT_VARIABLE MUD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
+endif()
+# On this one file, so that a new commit recompiles nothing else.
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/cli/cli.cpp"
+  APPEND PROPERTY COMPILE_DEFINITIONS MUD_COMMIT="${MUD_COMMIT}")
 
 add_executable(mud src/main.cpp)
 target_link_libraries(mud PRIVATE mud_core)

@@ -1,0 +1,15 @@
+name = "physfs"
+version = "3.2.0"
+
+git = "https://github.com/icculus/physfs"
+tag = "release-3.2.0"
+rev = "eb3383b532c5f74bfeb42ec306ba2cf80eed988c"
+
+find = ["PhysFS"]
+targets = ["PhysFS::PhysFS-static"]
+
+[options]
+PHYSFS_BUILD_DOCS = false
+PHYSFS_BUILD_SHARED = false
+PHYSFS_BUILD_STATIC = true
+PHYSFS_BUILD_TEST = false

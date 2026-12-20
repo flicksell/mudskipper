@@ -370,6 +370,36 @@ std::vector<std::string> declared_sources(std::string_view cmake_text) {
   return out;
 }
 
+std::vector<Declaration> written_declarations(std::string_view cmake_text) {
+  Reader reader(cmake_text);
+  std::vector<Declaration> out;
+  while (auto command = reader.next()) {
+    if (command->name != "fetchcontent_declare" || command->args.empty()) {
+      continue;
+    }
+    Declaration declaration;
+    declaration.name = command->args.front();
+    for (std::size_t i = 1; i + 1 < command->args.size(); ++i) {
+      const std::string& key = command->args[i];
+      const std::string& value = command->args[i + 1];
+      if (key == "GIT_REPOSITORY" || key == "URL") {
+        declaration.url = value;
+        declaration.git = key == "GIT_REPOSITORY";
+      } else if (key == "GIT_TAG") {
+        declaration.ref = value;
+      } else if (key == "URL_HASH") {
+        declaration.hash = value;
+      } else if (key == "URL_MD5") {
+        declaration.hash = "MD5=" + value;
+      }
+    }
+    if (!declaration.url.empty()) {
+      out.push_back(std::move(declaration));
+    }
+  }
+  return out;
+}
+
 bool newer(std::string_view a, std::string_view b) {
   const std::vector<std::string_view> left = version_parts(a);
   const std::vector<std::string_view> right = version_parts(b);
