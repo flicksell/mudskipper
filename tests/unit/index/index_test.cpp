@@ -1092,6 +1092,20 @@ TEST_CASE("index: an option is unset with { unset = true }, in a system table on
                          "an integer, found a table");
 }
 
+TEST_CASE("index: trim is a boolean, not set unless written") {
+  CHECK(parse_ok(git_toml("qt", "https://github.com/qt/qt5", "trim = false\n"), "qt.toml")
+            .settings.trim == false);
+  CHECK_FALSE(parse_ok(git_toml("qt"), "qt.toml").settings.trim);
+  check_err_names(parse_err(git_toml("qt", "https://github.com/qt/qt5", "trim = 0\n"), "qt.toml"),
+                  "qt.toml", "`trim` must be a boolean");
+
+  // On one system only.
+  const std::string windows_only =
+      git_toml("lib", "https://github.com/org/lib", "[windows]\ntrim = false\n");
+  CHECK(parse_on(windows_only, "windows").settings.trim == false);
+  CHECK_FALSE(parse_on(windows_only, "linux").settings.trim);
+}
+
 // ------------------------------------------------------------------------- parse_package_file
 
 namespace {
@@ -1251,4 +1265,9 @@ TEST_CASE("package file: system tables work as in an index file, with the same r
   const auto steering = own_err("[macos]\nfind-variables = { ZLIB_ROOT = \"/opt\" }\n");
   CHECK(steering.message.find("`macos.find-variables.ZLIB_ROOT` cannot be set") !=
         std::string::npos);
+}
+
+TEST_CASE("package file: a library may keep its own tests and tools with trim = false") {
+  CHECK(own_ok("trim = false\n").settings.trim == false);
+  CHECK_FALSE(own_ok("targets = [\"their::their\"]\n").settings.trim);
 }

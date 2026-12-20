@@ -23,6 +23,7 @@
 
 #include "deps/backends.hpp"
 #include "deps/plan.hpp"
+#include "deps/trim.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
@@ -878,7 +879,18 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else {
     input.recipe = deps::recipe_json(settings, {});
   }
+  // Trimming (interception.md): a `sources` build and a mud project's generated build have none
+  // of the library's options, and a `commands` build no configure.
+  const bool trim = backend != "sources" && backend != "commands" &&
+                    !(project && project->package) && settings.trim.value_or(true);
+  std::map<std::string, std::string> trimmed;
+  if (trim) {
+    input.trimmed.emplace();
+  }
   const auto key_for = [&](const std::set<std::string>& deps) {
+    if (trim) {
+      input.trimmed = trimmed;
+    }
     input.deps.clear();
     for (const std::string& dep : deps) {
       input.deps[dep] = built_.at(dep).key;
@@ -1019,6 +1031,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       build.deps.insert(dep);
     }
+    trimmed = record.trimmed;
     build.key = key_for(build.deps);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
@@ -1102,12 +1115,26 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (project && project->package) {
       configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
     }
-    for (const auto& [key, value] : options) {
+    std::map<std::string, std::string> passed = options;
+    passed.insert(trimmed.begin(), trimmed.end());
+    for (const auto& [key, value] : passed) {
       configure.args.push_back("-D" + key + "=" + value);
     }
     auto configured = run_logged(configure, log);
     if (!configured) {
       return std::unexpected(configured.error());
+    }
+    // Trimming comes before the lookups: what the tests or tools looked up is not needed.
+    if (trim) {
+      if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
+        const std::map<std::string, std::string> more = deps::trim_options(*cache, passed);
+        if (!more.empty()) {
+          trimmed.insert(more.begin(), more.end());
+          remove_scratch(build);
+          lock->release();
+          continue;
+        }
+      }
     }
     auto requests = read_requests(hook_dir);
     if (!requests) {
@@ -1190,9 +1217,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
 
     // Step 6: the dependency set is final.
+    if (!trimmed.empty()) {
+      std::string list;
+      for (const auto& [option, value] : trimmed) {
+        list += (list.empty() ? "" : ", ") + option + "=" + value;
+      }
+      status("Trimming", build.label + ": " + list);
+    }
     keep_lookups(name, seen, build.deps);
     if (!cut) {
-      record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
+      record_resolution(record_id, deps::Resolution{
+                                       {build.deps.begin(), build.deps.end()}, seen, trimmed});
     }
     build.optional_not_found = optional_not_found;
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));

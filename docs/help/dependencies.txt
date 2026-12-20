@@ -35,6 +35,7 @@ over them (options, aliases, find-variables and vendor merge key by key):
   find-variables  variables set before its package is looked up
   vendor          FetchContent requests it builds itself, pinned here
   submodules      git submodules to fetch: ["third_party/x"], or true
+  trim            false keeps its own tests, examples, docs and tools
   build           "cmake", or "sources" / "commands": mud help recipes
 
 A longer entry reads better as a table:
@@ -43,7 +44,7 @@ A longer entry reads better as a table:
   git = "https://github.com/glfw/glfw"
   tag = "3.4"
   find = ["glfw3"]
-  options = { GLFW_BUILD_EXAMPLES = false, GLFW_BUILD_TESTS = false }
+  options = { GLFW_BUILD_WAYLAND = false }
 
 [overrides] steers a package that a dependency pulls in, without making it a
 dependency of the project: a fork, a version, or other options.

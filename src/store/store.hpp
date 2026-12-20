@@ -79,6 +79,9 @@ struct KeyInput {
   std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
   std::string profile;                               // the full profile key
   std::map<std::string, std::string> deps;           // package -> its full build key
+  // What trimming switched (interception.md, "Trimming"); nothing when it is off for the
+  // package. On the command line with `options`, but found by configuring, like `deps`.
+  std::optional<std::map<std::string, std::string>> trimmed;
   // The recipe of a `sources` or `commands` build as canonical JSON (backends.md, "Build
   // key"); empty for a CMake build, whose key then has no `build` member.
   std::string recipe;

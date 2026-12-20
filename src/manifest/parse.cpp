@@ -774,7 +774,7 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
     }
     spec.check_keys({"options", "targets", "cpp", "subdir", "module-only", "components",
                      "aliases", "find-variables", "vendor", "build", "sources", "commands",
-                     "submodules"},
+                     "submodules", "trim"},
                     {"features", "default-features"});
   }
   settings.options =
@@ -916,6 +916,7 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
       spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
   settings.vendor = read_vendor(spec);
   settings.submodules = spec.submodules("submodules");
+  settings.trim = spec.boolean("trim");
   if (auto problem = read_build_settings(spec.table, settings, system)) {
     ctx.fail(problem->where, parent.name_of(dep.name) + ": " + problem->message, problem->help);
   }
@@ -947,8 +948,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules", "path", "linux", "macos",
-                   "windows"},
+                   "build", "sources", "commands", "submodules", "trim", "path", "linux",
+                   "macos", "windows"},
                   {"features", "default-features"});
 
   const bool has_git = spec.has("git");

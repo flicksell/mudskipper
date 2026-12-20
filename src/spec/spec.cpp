@@ -577,6 +577,9 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   if (over.cpp) {
     merged.cpp = over.cpp;
   }
+  if (over.trim) {
+    merged.trim = over.trim;
+  }
   if (!over.build.empty()) {
     merged.build = over.build;
   }

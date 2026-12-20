@@ -30,6 +30,7 @@ sources = ["tools/*.cpp"]       optional: sources of this executable only
 [[test]]                        repeatable; the keys of [[bin]]
 
 [dependencies]                  linked into every target (mud help dependencies)
+                                (trim = false keeps a library's own tests)
 [dev-dependencies]              linked into the tests only
 [overrides]                     settles packages that dependencies pull in
 [dependencies.<name>.windows]   that entry's settings on Windows only; also

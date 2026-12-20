@@ -46,6 +46,7 @@ aliases = { png = "PNG::PNG" }
 find-variables = {}
 vendor = {}
 submodules = []                 # or true; git sources only
+trim = true                     # false keeps the library's tests, examples, docs and tools
 
 [windows]                       # optional, also [linux] and [macos]: settings on that system only
 options = { PNG_HARDWARE_OPTIMIZATIONS = false }
@@ -80,6 +81,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
 | `submodules` | `true` or array of strings | The git submodules fetched with the source: these paths, or `true` for all, recursively ([store.md](store.md), "Submodules"). Needs a `git` source | gRPC (`third_party/grpc-proto`) |
+| `trim` | boolean | `false` stops `mud` from switching off the library's own tests, examples, benchmarks, docs and tools ([interception.md](interception.md), "Trimming"). Default: `true`. An option in `options` wins over trimming without it | none yet |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 
@@ -111,7 +113,7 @@ CMAKE_CXX_FLAGS = "-Wno-error=unused-result"   # for GCC, where trantor builds w
 options = { CMAKE_CXX_FLAGS = { unset = true } }   # given to cl, it replaces CMake's default flags
 ```
 
-- **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
+- **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `trim`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
 - **Unsetting an option.** TOML has no null, so an option is removed with the inline table `{ unset = true }` as its value: `CMAKE_CXX_FLAGS = { unset = true }`. It removes the option from every layer under it: in a system table, the entry's top level and, for a manifest entry, the index entry's; in a manifest entry's top level, the index entry's. An option set again by a layer above is set. It is allowed in `options` only, not in `find-variables`, and not at the top level of an index entry, where nothing lies under it (an error). It does not remove an option `mud` passes to every dependency by default ([interception.md](interception.md)); set that option's value instead. Any other table as an option's value (`{ unset = false }`, `{}`) is an error.
 - **Refused in a system table** (an error whose help says why):
   - `name`, `version`, `git`, `tag`, `rev`, `branch`, `url`, `sha256`, `repositories`, `path`: the source and the version are the same on every system, so `mud.lock` is too.

@@ -255,6 +255,10 @@ nlohmann::json key_object(const KeyInput& input) {
   if (!input.components.empty()) {
     object["components"] = sorted(input.components);
   }
+  // The same: a build that trimming changed nothing in is the build it was before.
+  if (input.trimmed && !input.trimmed->empty()) {
+    object["trimmed"] = *input.trimmed;
+  }
   return object;
 }
 
@@ -269,6 +273,12 @@ std::string build_key(const KeyInput& input) { return sha256_hex(build_key_json(
 std::string resolution_id(const KeyInput& input) {
   nlohmann::json object = key_object(input);
   object.erase("deps");
+  // What was trimmed is found with the dependencies and recorded with them; whether trimming is
+  // on is known before, and a record written without it is never used with it.
+  object.erase("trimmed");
+  if (input.trimmed) {
+    object["trim"] = true;
+  }
   return sha256_hex(dump(object));
 }
 

@@ -166,6 +166,7 @@ Many CMake libraries build with no settings at all. When a library needs tuning,
 | `find-variables` | Set CMake variables before looking up this package. | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | Pin a source for a `FetchContent` helper that is not installable on its own. | `vendor = { imgui = { git = "...", rev = "..." } }` |
 | `submodules` | Fetch listed git submodules (or `true` for all recursively). | `submodules = ["third_party/proto"]` |
+| `trim` | `false` keeps the library's own tests, examples, benchmarks, docs and command-line tools, which `mud` otherwise switches off (below). | `trim = false` |
 | `build`, `sources`, `commands` | Build a library that has no CMake build system. See [Adding a library not in the index](adding-libraries.md). | `build = "sources"` |
 
 Every CMake dependency automatically receives these default options, which you can override in `options`:
@@ -177,6 +178,14 @@ Every CMake dependency automatically receives these default options, which you c
 - `CMAKE_POLICY_VERSION_MINIMUM=3.5`
 - `CPM_USE_LOCAL_PACKAGES=ON`
 - `FETCHCONTENT_FULLY_DISCONNECTED=ON`
+
+After the first configure, `mud` also switches off the library's own tests, examples, benchmarks, docs, fuzzers and command-line tools, where the library has an option for them, whatever it calls it (`GLFW_BUILD_TESTS`, `FMT_TEST`, `EVENT__DISABLE_TESTS`), and prints what it switched:
+
+```
+    Trimming libpng 1.6.59: PNG_TESTS=OFF, PNG_TOOLS=OFF
+```
+
+An option you set in `options` always wins, so `options = { PNG_TOOLS = true }` keeps the tools; `trim = false` keeps all of them. The rule is in [interception.md](contracts/interception.md), "Trimming".
 
 Variables owned by `mud` (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, and `FETCHCONTENT_SOURCE_DIR_*`) cannot be set in `options`.
 

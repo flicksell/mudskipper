@@ -9,12 +9,14 @@ If its build fails, the error says which setting is missing. The usual ones:
   [dependencies.mylib]
   git = "https://github.com/someone/mylib"
   tag = "v2.0"
-  options = { MYLIB_BUILD_TESTS = false, MYLIB_INSTALL = true }
+  options = { MYLIB_SHARED = false, MYLIB_INSTALL = true }
   targets = ["mylib::core"]
   subdir = "cmake"
 
-  options   switch off its tests, examples and shared build; switch on its
-            install rules when it hides them behind an option
+  options   switch off its shared build and features that need what is not
+            there; switch on its install rules when it hides them
+  trim      mud switches off its own tests, examples, docs and tools where
+            it has options for them; false keeps them, options override
   targets   the exported targets to link, when it has several
   subdir    the folder of its CMakeLists.txt, when not the top
   find      the name others give find_package() for it, when not its own

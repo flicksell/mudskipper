@@ -247,6 +247,7 @@ not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& l
 struct Resolution {
   std::vector<std::string> deps; // sorted
   std::vector<RecordedLookup> lookups;
+  std::map<std::string, std::string> trimmed = {}; // what trimming switched with that set
 
   bool operator==(const Resolution&) const = default;
 };

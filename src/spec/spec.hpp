@@ -147,6 +147,9 @@ struct Settings {
   Submodules submodules;
   // The C++ standard to build it with. Manifest entries only.
   std::optional<int> cpp;
+  // Whether its own tests, examples, benchmarks, docs and tools are switched off
+  // (interception.md, "Trimming"). Not set = yes.
+  std::optional<bool> trim;
   // How it is built: "cmake", "sources" or "commands"; empty = "cmake". `sources` or
   // `commands` holds the recipe of that name (backends.md).
   std::string build;
