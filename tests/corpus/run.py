@@ -914,8 +914,24 @@ def is_darwin_platform_lib(lib_path: str) -> bool:
     return any(lib_path.startswith(prefix) for prefix in DARWIN_PLATFORM_PREFIXES)
 
 
+def elf_needed(binary_path: Path) -> set[str] | None:
+    """The NEEDED entries of an ELF file, from readelf; None when they cannot be read."""
+    readelf = shutil.which("readelf")
+    if not readelf:
+        return None
+    proc = subprocess.run(
+        [readelf, "-d", str(binary_path)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        return None
+    return set(re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", proc.stdout))
+
+
 def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
-    """Every shared library the program loads, but the loader's own: full paths from ldd."""
+    """Every shared library the program links, but the loader's own: full paths from ldd."""
     if binary_path is None or not binary_path.is_file():
         return []
 
@@ -960,9 +976,15 @@ def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
         )
         if proc.returncode != 0:
             return []
+        # What the program links itself (its NEEDED entries), as otool -L and the PE imports
+        # give on the other systems: ldd also lists what those libraries load in turn
+        # (libXdmcp's libbsd), which the program does not link.
+        needed = elf_needed(binary_path)
         for line in proc.stdout.splitlines():
             stripped = line.strip()
             if not stripped or "not a dynamic executable" in stripped:
+                continue
+            if needed is not None and stripped.split(" ", 1)[0] not in needed:
                 continue
             if "=>" in stripped:
                 left, right = stripped.split("=>", 1)
