@@ -36,14 +36,14 @@ The table below is generated from the workflow's results: download the `result-*
 
 <!-- results:begin -->
 
-From the Compilers workflow, run 50638899473 (2026-12-20). Regenerate with `tests/e2e/compilers.py table`.
+From the Compilers workflow, run 50665170406 (2026-12-20). Regenerate with `tests/e2e/compilers.py table`.
 
 | System | Compiler | Detected by mud | Newest standard | Result | Notes |
 |---|---|---|---|---|---|
 | Alpine x86_64, musl (container) | Clang | Clang 23.1.6, libstdc++ | C++26 | works |  |
 | Alpine x86_64, musl (container) | GCC | GNU 15.2.0, libstdc++ | C++26 | works |  |
 | Arch Linux x86_64 (container) | Clang, newest | Clang 23.1.7, libstdc++ | C++26 | works |  |
-| Arch Linux x86_64 (container) | Clang, newest, libc++ | Clang 23.1.7, libc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency | CXX is a wrapper that adds -stdlib=libc++ |
+| Arch Linux x86_64 (container) | Clang, newest, libc++ | Clang 23.1.7, libc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency | CXX is a wrapper that adds -stdlib=libc++. fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see "Known limits" |
 | Arch Linux x86_64 (container) | GCC, newest | GNU 16.2.1, libstdc++ | C++26 | works |  |
 | Ubuntu 22.04 x86_64 | Clang 14 | Clang 14.0.0, libstdc++ | C++23 | works |  |
 | Ubuntu 22.04 x86_64 | Clang 15 | Clang 15.0.7, libstdc++ | C++23 | works |  |
@@ -63,7 +63,7 @@ From the Compilers workflow, run 50638899473 (2026-12-20). Regenerate with `test
 | macOS 15 arm64 | Apple Clang (default Xcode) | AppleClang 17.0.0, libc++ | C++26 | works |  |
 | macOS 15 arm64 | Apple Clang (oldest Xcode on the runner) | AppleClang 16.0.0, libc++ | C++26 | works | DEVELOPER_DIR |
 | macOS 15 arm64 | Homebrew GCC | GNU 16.2.0, libstdc++ | C++26 | works |  |
-| macOS 15 arm64 | Homebrew LLVM Clang | Clang 23.1.7, libc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency |  |
+| macOS 15 arm64 | Homebrew LLVM Clang | Clang 23.1.7, libc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency | fmt 12 builds a C++20 module of itself, which this compiler does not compile (libc++ 23, `std::atomic_flag`): see "Known limits" |
 | macOS 15 x86_64 | Apple Clang (default Xcode) | AppleClang 17.0.0, libc++ | C++26 | works |  |
 | macOS 26 arm64 | Apple Clang (default Xcode) | AppleClang 21.0.0, libc++ | C++26 | works |  |
 | Windows Server 2022 x64 | MSVC (default Visual Studio) | MSVC 19.44.35230.0, msvc, cl-style | C++23 | works |  |
@@ -72,11 +72,11 @@ From the Compilers workflow, run 50638899473 (2026-12-20). Regenerate with `test
 | Windows Server 2025 x64 | MSVC (default Visual Studio) | MSVC 19.52.37032.0, msvc, cl-style | C++23 | works |  |
 | Windows Server 2025 x64 | MSVC, older toolset | MSVC 19.29.30159.0, msvc, cl-style | C++23 | works |  |
 | Windows Server 2025 x64 | MSYS2 UCRT64 GCC | GNU 16.2.0, libstdc++ | C++26 | works |  |
-| Windows Server 2025 x64 | MinGW-w64 GCC (C:\mingw64) | GNU 15.2.0, libstdc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency |  |
+| Windows Server 2025 x64 | MinGW-w64 GCC (C:\mingw64) | GNU 15.2.0, libstdc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency | fmt 12 builds a C++20 module of itself, which this compiler does not compile (MinGW's `gthr-default.h`): see "Known limits" |
 | Windows Server 2025 x64 | clang++, GNU-style driver, MSVC target | Clang 23.1.3, msvc | C++26 | works |  |
 | Windows Server 2025 x64 | clang-cl (LLVM) | Clang 23.1.3, msvc, cl-style | C++26 | works |  |
 | Windows Server 2025 x64 | clang-cl (Visual Studio) | Clang 22.1.3, msvc, cl-style | C++26 | works |  |
-| Debian x86_64 (`gcc` image) | GCC, newest release, in /usr/local | GNU 16.2.0, libstdc++ | C++26 | fails: fmt_from_the_index, spdlog_with_its_own_dependency, switching_compiler_builds_a_second_store_entry |  |
+| Debian x86_64 (`gcc` image) | GCC, newest release, in /usr/local | GNU 16.2.0, libstdc++ | C++26 | works |  |
 
 <!-- results:end -->
 
