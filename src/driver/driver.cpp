@@ -378,6 +378,12 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
       env[name] = value;
     }
   }
+  // What `[cmake] environment` names, as the user has it (wrapped.md, "Adoption").
+  for (const std::string& name : manifest.environment) {
+    if (const auto value = get_env(name)) {
+      env[name] = *value;
+    }
+  }
   return env;
 }
 
@@ -799,6 +805,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   for (const std::string& name : hook->machine_variables) {
     configure_input += "machine variable " + name + '\n';
+  }
+  for (const std::string& name : package.manifest.environment) {
+    configure_input += "environment " + name + "=" + get_env(name).value_or("") + '\n';
   }
   for (const std::string& name : package.manifest.pkg_config_from_machine) {
     configure_input += "machine module " + name + '\n';

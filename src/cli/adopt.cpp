@@ -312,6 +312,16 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   if (!machine.empty()) manifest += "from-machine = " + toml_list(machine) + "\n";
   if (!modules.empty()) manifest += "pkg-config-from-machine = " + toml_list(modules) + "\n";
   if (!variables.empty()) manifest += "variables-from-machine = " + toml_list(variables) + "\n";
+  // The catalog variables docbook's tools read (xsltproc's man pages), when the user has them:
+  // written down, so that the build stays what mud.toml says.
+  std::vector<std::string> environment;
+  for (const char* variable : {"XML_CATALOG_FILES", "SGML_CATALOG_FILES"}) {
+    if (get_env(variable)) environment.emplace_back(variable);
+  }
+  if (!environment.empty()) {
+    manifest += "# Passed from this machine to the build's own programs.\n"
+                "environment = " + toml_list(environment) + "\n";
+  }
   if (auto parsed = parse_manifest(manifest, names::manifest); !parsed) {
     return std::unexpected(parsed.error());
   }

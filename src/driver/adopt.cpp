@@ -479,6 +479,61 @@ Lookups lookups_of(const fs::path& build_dir) {
   return lookups;
 }
 
+// The modules the project's own CMake files import with CMake's cmake_pkg_config(), which
+// leaves no trace in the cache: `cmake_pkg_config(IMPORT|EXTRACT|POPULATE <module> ...)`. Build
+// folders, `.mud` and `.git` are not read.
+std::vector<std::string> cmake_pkg_config_modules(const fs::path& project_root) {
+  std::vector<std::string> modules;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::path& path = it->path();
+    const std::string file = path.filename().string();
+    if (it->is_directory(error)) {
+      if (file == names::project_dir || file == ".git" ||
+          fs::exists(path / "CMakeCache.txt", error)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (file != "CMakeLists.txt" && !file.ends_with(".cmake")) continue;
+    const std::string text = lowered(read_file(path).value_or(""));
+    for (std::size_t at = text.find("cmake_pkg_config"); at != std::string::npos;
+         at = text.find("cmake_pkg_config", at + 1)) {
+      std::size_t i = at + 16;
+      const auto skip = [&] {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+      };
+      skip();
+      if (i >= text.size() || text[i] != '(') continue;
+      ++i;
+      skip();
+      bool import = false;
+      for (const std::string_view word : {"import", "extract", "populate"}) {
+        if (text.compare(i, word.size(), word) == 0) {
+          i += word.size();
+          import = true;
+          break;
+        }
+      }
+      if (!import) continue;
+      skip();
+      std::size_t stop = i;
+      while (stop < text.size() && (std::isalnum(static_cast<unsigned char>(text[stop])) ||
+                                    std::string_view("_.+-").find(text[stop]) !=
+                                        std::string_view::npos)) {
+        ++stop;
+      }
+      if (stop > i) {
+        // As the project spells it: the text was lowered only to find the command.
+        std::string module = read_file(path).value_or("").substr(i, stop - i);
+        if (std::ranges::find(modules, module) == modules.end()) modules.push_back(module);
+      }
+    }
+  }
+  return modules;
+}
+
 void remove_quietly(const fs::path& path) {
   std::error_code error;
   fs::remove_all(path, error);
@@ -620,6 +675,20 @@ Result<Observation> observe(const fs::path& project_root,
   Observation observation;
   observation.configured = result->exit_code == 0;
   observation.lookups = lookups_of(build_dir);
+  // cmake_pkg_config() modules the machine's pkg-config has are its to give, as
+  // pkg_check_modules ones are.
+  if (const std::vector<std::string> imported = cmake_pkg_config_modules(project_root);
+      !imported.empty()) {
+    if (auto copied = machine_pkg_config(build_dir / "cmake-pkg-config", imported, user)) {
+      for (const std::string& module : imported) {
+        if (std::ranges::find(copied->modules, module) != copied->modules.end() &&
+            std::ranges::find(observation.lookups.modules, module, &FoundModule::name) ==
+                observation.lookups.modules.end()) {
+          observation.lookups.modules.push_back({module, ""});
+        }
+      }
+    }
+  }
   if (observation.configured) return observation;
   // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
   if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {

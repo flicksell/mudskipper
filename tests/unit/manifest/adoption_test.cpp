@@ -123,3 +123,18 @@ TEST_CASE("manifest adoption: variables-from-machine") {
   CHECK(has(message(package + "\n[cmake]\nvariables-from-machine = [\"A\"]\n"),
             "needs `cmake.root`"));
 }
+
+TEST_CASE("manifest adoption: environment names variables for the build's programs only") {
+  CHECK(parse_ok(wrapped("environment = [\"XML_CATALOG_FILES\"]\n")).environment ==
+        std::vector<std::string>{"XML_CATALOG_FILES"});
+  for (const char* searching : {"PATH", "CFLAGS", "OPENSSL_ROOT_DIR", "PKG_CONFIG_PATH",
+                                "CMAKE_PREFIX_PATH", "MUD_HOME", "Qt6_DIR", "LD_LIBRARY_PATH"}) {
+    CAPTURE(searching);
+    const mud::Error error =
+        parse_error(wrapped(std::string("environment = [\"") + searching + "\"]\n"));
+    CHECK(has(error.message, "cannot pass"));
+    CHECK(has(error.help, "from-machine"));
+  }
+  CHECK(has(message(wrapped("environment = [\"A B\"]\n")), "invalid variable name"));
+  CHECK(has(message(wrapped("environment = [\"X\", \"X\"]\n")), "twice"));
+}

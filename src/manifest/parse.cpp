@@ -2,6 +2,7 @@
 #include "manifest/manifest.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -1149,6 +1150,39 @@ void read_adoption(const Section& cmake, Manifest& manifest) {
                    }
                  }).value_or(std::vector<std::string>());
   }
+  // Variables a program the build runs reads; none that changes what CMake, pkg-config or the
+  // compiler finds, which would undo the isolation that from-machine scopes.
+  {
+    std::set<std::string> seen;
+    manifest.environment =
+        cmake.strings("environment", [&](const Region& where, std::string& item) {
+              const bool name = !item.empty() && !is_digit(item[0]) &&
+                                all_of(item, [](char c) { return is_alnum(c) || c == '_'; });
+              std::string upper = item;
+              for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+              const bool searching =
+                  upper == "PATH" || upper.starts_with("MUD_") || upper.starts_with("CMAKE_") ||
+                  upper.starts_with("PKG_CONFIG") || upper.starts_with("DYLD_") ||
+                  upper.starts_with("LD_") || upper.ends_with("_ROOT") ||
+                  upper.ends_with("_DIR") || upper.ends_with("_PATH") ||
+                  std::set<std::string>{"CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
+                                        "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "INCLUDE", "LIB",
+                                        "LIBPATH"}
+                      .contains(upper);
+              if (!name) {
+                ctx.fail(where, "`cmake.environment` has an invalid variable name " +
+                                    ticked(one_line(item)));
+              } else if (searching) {
+                ctx.fail(where,
+                         "`cmake.environment` cannot pass " + ticked(item) +
+                             ": it changes what CMake, pkg-config or the compiler finds",
+                         "leave the package that needs it to the machine with `from-machine`, "
+                         "which puts the variable back for its lookups");
+              } else if (!seen.insert(item).second) {
+                ctx.fail(where, "`cmake.environment` lists " + ticked(item) + " twice");
+              }
+            }).value_or(std::vector<std::string>());
+  }
   if (cmake.has("toolchain")) {
     if (auto toolchain = cmake.string("toolchain")) {
       if (const std::string problem = toolchain_problem(*toolchain); !problem.empty()) {
@@ -1274,7 +1308,8 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 
   if (const auto cmake = top.child("cmake")) {
     cmake->check_keys({"options", "script", "root", "conventions", "from-machine",
-                       "pkg-config-from-machine", "variables-from-machine", "toolchain"});
+                       "pkg-config-from-machine", "variables-from-machine", "environment",
+                       "toolchain"});
     read_adoption(*cmake, manifest);
     manifest.cmake_options = cmake->options("options");
     manifest.script = cmake->file_path("script");
@@ -1296,7 +1331,8 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
       manifest.conventions = *conventions;
     }
     for (const char* key :
-         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "toolchain"}) {
+         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "environment",
+          "toolchain"}) {
       if (cmake->has(key) && !manifest.root) {
         ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
       }
