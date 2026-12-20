@@ -148,16 +148,17 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
   if (const toml::table* sources = reader.table_at(table, "sources", "sources")) {
     if (system.empty()) {
       reader.check_keys(*sources, "sources",
-                        {"files", "include", "headers", "defines", "links", "linux", "macos",
-                         "windows", "libraries"});
+                        {"files", "include", "headers", "defines", "links", "deps", "linux",
+                         "macos", "windows", "libraries"});
     } else {
       reader.check_keys(*sources, "sources",
-                        {"files", "include", "headers", "defines", "links", "libraries"});
+                        {"files", "include", "headers", "defines", "links", "deps", "libraries"});
     }
     SourcesRecipe recipe;
     recipe.all = reader.part(*sources, "sources");
     recipe.include = reader.strings(*sources, "include", "sources");
     recipe.headers = reader.strings(*sources, "headers", "sources");
+    recipe.deps = reader.strings(*sources, "deps", "sources");
     for (const std::string_view os : {"linux", "macos", "windows"}) {
       const std::string path = "sources." + std::string(os);
       if (const toml::table* part = reader.table_at(*sources, os, path)) {

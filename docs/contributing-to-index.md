@@ -42,6 +42,7 @@ aliases = { png = "PNG::PNG" }
 | `url` | one of `git` or `url` | Archive URL (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). Useful when an archive is much smaller than a git checkout or includes generated files. |
 | `sha256` | with `url` | Exact 64-character hexadecimal SHA-256 of the archive. |
 | `repositories` | optional | Extra repository or archive URLs (mirrors, renamed orgs, old homes) that refer to this library. |
+| `systems` | optional | The systems the library is built on, of `"linux"`, `"macos"` and `"windows"` (`["windows"]` for pthreads4w). Left out, all three. Elsewhere a project that names it in `mud.toml` builds without it, an optional lookup does not find it, and a required one is an error that says where it is built. A `[linux]`, `[macos]` or `[windows]` table for a system it leaves out is an error. |
 
 ### Optional settings keys
 
@@ -53,11 +54,13 @@ Every setting key has the same meaning as in [`mud.toml`](manifest.md) (except `
 - `options`: CMake cache variables (booleans, strings, or integers). Keep these minimal: turn off shared libraries, tests, examples, docs, and unindexed optional features that leak or fail.
 - `targets`: exported CMake targets to link when the default-target rule cannot pick one or picks the wrong one.
 - `subdir`: relative subfolder containing `CMakeLists.txt` (such as `"expat"` or `"build/cmake"`).
-- `aliases`: target aliases exposed when another library pulls this one through `FetchContent`.
+- `aliases`: further target names, defined whenever the package is answered, by `find_package` or `FetchContent` (`"PThreads4W::PThreads4W" = "pthreads4w::pthreads4w"`).
 - `find-variables`: CMake variables set before looking the package up.
 - `vendor`: pinned sources for un-installable `FetchContent` helpers (`<request> = { git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }`).
 - `submodules`: `true` or an array of submodule paths (git sources only).
-- `build`, `sources`, `commands`: build recipe for a library without a CMake build (see [Adding a library not in the index](adding-libraries.md)).
+- `build`, `sources`, `commands`: build recipe for a library without a CMake build (see [Adding a library not in the index](adding-libraries.md)). Both recipes take `deps`, the packages the library is built against (`deps = ["imgui"]` for implot).
+
+An entry needs no line for what a rule already gives: the `<Name>_INCLUDE_DIRS`, `<Name>_LIBRARIES` and similar variables of CMake's old Find modules are set from the linked targets when `mud` answers `find_package(<Name>)`, so `targets` or `find-variables` are not needed for them.
 
 ## Validation rules
 

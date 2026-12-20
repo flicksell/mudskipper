@@ -180,6 +180,9 @@ Result<std::string> state_text(const HookState& state) {
       url_packages.push_back(std::to_string(p));
     }
 
+    if (auto ok = out.set_list(prefix + "LINK", package.link_targets, "linked target"); !ok) {
+      return std::unexpected(ok.error());
+    }
     std::size_t i = 0;
     for (const auto& [alias, target] : package.aliases) {
       out.set(prefix + "ALIAS_" + std::to_string(i) + "_NAME", alias);

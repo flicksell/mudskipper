@@ -1185,6 +1185,58 @@ TEST_CASE("index: system tables are checked on every system, whichever is asked 
   CHECK(error.message == "lib.toml:5: `linux.submodules` needs a `git` source");
 }
 
+TEST_CASE("index: systems names the systems an entry is built on") {
+  const mud::IndexEntry every = parse_ok(git_toml("lib"), "lib.toml");
+  CHECK(every.systems.empty());
+  const mud::IndexEntry one = parse_ok(
+      git_toml("lib", "https://github.com/org/lib",
+               "systems = [\"windows\", \"linux\"]\nbuild = \"sources\"\n"
+               "sources = { include = [\".\"] }\n[windows]\noptions = { A = 1 }\n"),
+      "lib.toml");
+  CHECK(one.systems == std::vector<std::string>{"linux", "windows"});
+
+  mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib", "systems = [\"bsd\"]\n"));
+  CHECK(error.message == "lib.toml:5: `systems` has an unknown system: `bsd`");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "systems = []\n"));
+  CHECK(error.message == "lib.toml:5: `systems` must not be empty");
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "systems = [\"macos\", \"macos\"]\n"));
+  CHECK(error.message == "lib.toml:5: `systems` names a system twice");
+  error = error_on(git_toml("lib", "https://github.com/org/lib", "systems = \"linux\"\n"));
+  CHECK(error.message == "lib.toml:5: `systems` must be an array of strings, found a string");
+  // A table for a system it is not built on says nothing.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "systems = [\"windows\"]\n[linux]\noptions = { A = 1 }\n"));
+  CHECK(error.message == "lib.toml:6: the table `[linux]` is for a system that `systems` leaves out");
+  // It says where a release is built, which is the index's to say.
+  error = error_on(git_toml("lib", "https://github.com/org/lib",
+                            "[windows]\nsystems = [\"windows\"]\n"));
+  CHECK(error.message == "lib.toml:6: unknown key `windows.systems`");
+  const auto own = mud::parse_package_file("systems = [\"windows\"]\n", "mud-package.toml");
+  REQUIRE_FALSE(own.has_value());
+  CHECK(own.error().message.find("unknown key `systems`") != std::string::npos);
+}
+
+TEST_CASE("index: the name map knows the packages built on other systems only") {
+  const std::string other = mud::host_system() == "windows" ? "linux" : "windows";
+  std::vector<mud::IndexEntry> entries;
+  entries.push_back(parse_ok(git_toml("here", "https://github.com/org/here"), "here.toml"));
+  entries.push_back(parse_ok(git_toml("there", "https://github.com/org/there",
+                                      "systems = [\"" + other + "\"]\nfind = [\"There\"]\n"),
+                             "there.toml"));
+  entries.push_back(parse_ok(
+      git_toml("both", "https://github.com/org/both",
+               "systems = [\"" + other + "\", \"" + std::string(mud::host_system()) + "\"]\n"),
+      "both.toml"));
+  const auto index = mud::make_index(std::move(entries));
+  REQUIRE(index.has_value());
+  const auto map = mud::make_name_map(*index, {});
+  REQUIRE(map.has_value());
+  CHECK(map->elsewhere == std::map<std::string, std::vector<std::string>>{{"there", {other}}});
+  // Its names still mean it, so that what asks for it is told why it is missing.
+  CHECK(map->package_for_find("THERE") == "there");
+}
+
 TEST_CASE("index: an option is unset with { unset = true }, in a system table only") {
   const std::string top = "options = { A = { unset = true } }\n";
   mud::Error error = error_on(git_toml("lib", "https://github.com/org/lib", top));

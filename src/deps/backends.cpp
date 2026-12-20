@@ -275,6 +275,19 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
   return text;
 }
 
+// The arguments of the lookup that defines the targets of one of `deps`, after its name:
+// `"imgui" CONFIG`, as a project of mud's looks its dependencies up.
+std::string lookup_args(const LinkPlan::Find& find) {
+  std::string args = cmake_quoted(find.name) + (find.module_mode ? " MODULE" : " CONFIG");
+  if (!find.components.empty()) {
+    args += " COMPONENTS";
+    for (const std::string& component : find.components) {
+      args += " " + cmake_quoted(component);
+    }
+  }
+  return args;
+}
+
 } // namespace
 
 bool glob_match(std::string_view glob, std::string_view path) {
@@ -347,20 +360,42 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(" + name + " LANGUAGES C CXX)\n";
   text += "set(MUD_SOURCE_ROOT " + cmake_quoted(root) + ")\n";
+  for (const LinkPlan::Find& find : layout.finds) {
+    text += "find_package(" + lookup_args(find) + " REQUIRED)\n";
+  }
   // An entry of several libraries says how they depend on each other in .pc files as well
   // (backends.md, "More libraries").
   const std::string version =
       layout.libraries.empty() ? std::string() : layout.version.empty() ? "0" : layout.version;
   text += library_cmake(layout, "", version);
+  if (!layout.dep_targets.empty()) {
+    text += "target_link_libraries(" + name + (layout.files.empty() ? " INTERFACE" : " PUBLIC");
+    for (const std::string& target : layout.dep_targets) {
+      text += " " + cmake_quoted(target);
+    }
+    text += ")\n";
+  }
   for (const SourcesLayout& library : layout.libraries) {
     text += library_cmake(library, name, version);
   }
   const std::string config_dir = "lib/cmake/" + name;
   text += "install(EXPORT mud-targets NAMESPACE " + name + ":: DESTINATION " + config_dir +
           " FILE " + name + "-targets.cmake)\n";
-  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
-          "-config.cmake\"\n  \"include(\\\"\\${CMAKE_CURRENT_LIST_DIR}/" + name +
-          "-targets.cmake\\\")\\n\")\n";
+  // The config file looks `deps` up before it names their targets.
+  std::string config;
+  if (!layout.finds.empty()) {
+    config += "include(CMakeFindDependencyMacro)\n";
+  }
+  for (const LinkPlan::Find& find : layout.finds) {
+    config += "find_dependency(" + lookup_args(find) + ")\n";
+  }
+  config += "include(\"${CMAKE_CURRENT_LIST_DIR}/" + name + "-targets.cmake\")\n";
+  std::string quoted;
+  for (const char c : cmake_quoted(config)) {
+    quoted += c == '\n' ? std::string("\\n") : std::string(1, c);
+  }
+  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"\n  " + quoted +
+          ")\n";
   text += "install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"";
   if (!layout.version.empty()) {
     text += "\n  \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config-version.cmake\"";

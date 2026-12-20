@@ -31,7 +31,7 @@ over them (options, aliases, find-variables and vendor merge key by key):
   find            other CMake package names that mean it: ["glfw3"]
   module-only     its names answered by CMake's own Find module
   components      components its CMake package is looked up with
-  aliases         target names for FetchContent users: { png = "PNG::PNG" }
+  aliases         more target names, for any lookup: { png = "PNG::PNG" }
   find-variables  variables set before its package is looked up
   vendor          FetchContent requests it builds itself, pinned here
   submodules      git submodules to fetch: ["third_party/x"], or true

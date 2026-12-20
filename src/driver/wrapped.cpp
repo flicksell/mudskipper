@@ -807,6 +807,21 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
   const std::string or_machine = ", or leave it to this machine with `from-machine = [\"" +
                                  failed->name + "\"]` under [cmake]";
 
+  if (const auto elsewhere = mapped ? map.elsewhere.find(*mapped) : map.elsewhere.end();
+      elsewhere != map.elsewhere.end()) {
+    std::string systems;
+    for (std::size_t i = 0; i < elsewhere->second.size(); ++i) {
+      systems += (i == 0 ? "" : i + 1 == elsewhere->second.size() ? " and " : ", ") +
+                 elsewhere->second[i];
+    }
+    return Error{self + (failed->kind == Request::Kind::fetch_content ? " fetches " : " requires ") +
+                     ticked(failed->name) + ", and the index builds " + ticked(*mapped) + " on " +
+                     systems + " only",
+                 "switch off what needs it on " + std::string(host_system()) +
+                     ", or look it up only on " + systems,
+                 exit_failure};
+  }
+
   if (failed->kind == Request::Kind::fetch_content) {
     const std::string from = failed->url.empty() ? "" : " from " + failed->url;
     if (mapped) {

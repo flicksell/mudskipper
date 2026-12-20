@@ -1,0 +1,13 @@
+name = "imguizmo"
+version = "1.10"
+
+git = "https://github.com/CedricGuillemet/ImGuizmo"
+tag = "1.10"
+rev = "b796ac3b861afc6e91ca74e4611effd9c9527367"
+
+build = "sources"
+
+[sources]
+files = ["src/*.cpp"]
+include = ["src"]
+deps = ["imgui"]

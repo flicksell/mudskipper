@@ -134,6 +134,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.name = std::string(name);
   if (index != nullptr) {
     spec.index_entry = index->text;
+    spec.systems = index->systems;
   }
   const bool has_own = own != nullptr;
   // Lowest to highest: the library's own file, the index entry, mud.toml's entry. Laying
@@ -312,7 +313,8 @@ bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
   if (recorded.repositories != index.repositories || mine.find != theirs.find ||
       mine.module_only != theirs.module_only || mine.vendor != theirs.vendor ||
       mine.submodules != theirs.submodules || mine.build != theirs.build ||
-      mine.sources != theirs.sources || mine.commands != theirs.commands) {
+      mine.sources != theirs.sources || mine.commands != theirs.commands ||
+      recorded.systems != index.systems) {
     return false;
   }
   if (locked.version.empty()) {

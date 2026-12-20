@@ -159,6 +159,33 @@ TEST_CASE("backends: the CMakeLists.txt written for a sources recipe") {
   CHECK(header_only.find("config-version") == std::string::npos);
 }
 
+TEST_CASE("backends: a sources recipe with deps looks them up and links their targets") {
+  mud::deps::SourcesLayout layout;
+  layout.name = "implot";
+  layout.version = "1.1";
+  layout.root = "/src/implot";
+  layout.files = {"implot.cpp"};
+  layout.include = {"."};
+  layout.finds = {{"imgui", false, {}}, {"SDL3", true, {"Headers"}}};
+  layout.dep_targets = {"imgui::imgui", "SDL3::Headers"};
+  const std::string text = mud::deps::sources_cmakelists(layout);
+  CAPTURE(text);
+  CHECK(text.find("set(MUD_SOURCE_ROOT \"/src/implot\")\n"
+                  "find_package(\"imgui\" CONFIG REQUIRED)\n"
+                  "find_package(\"SDL3\" MODULE COMPONENTS \"Headers\" REQUIRED)\n") !=
+        std::string::npos);
+  CHECK(text.find("target_link_libraries(implot PUBLIC \"imgui::imgui\" \"SDL3::Headers\")\n") !=
+        std::string::npos);
+  // Its config file looks them up before it names their targets.
+  CHECK(text.find("  \"include(CMakeFindDependencyMacro)\\nfind_dependency(\\\"imgui\\\" CONFIG)\\n"
+                  "find_dependency(\\\"SDL3\\\" MODULE COMPONENTS \\\"Headers\\\")\\n"
+                  "include(\\\"\\${CMAKE_CURRENT_LIST_DIR}/implot-targets.cmake\\\")\\n\")\n") !=
+        std::string::npos);
+  layout.files.clear();
+  CHECK(mud::deps::sources_cmakelists(layout).find("target_link_libraries(implot INTERFACE") !=
+        std::string::npos);
+}
+
 TEST_CASE("backends: more libraries of one sources entry, as inih ships") {
   // inih: libinih from ini.c, and libINIReader from cpp/INIReader.cpp, which uses it.
   const std::vector<std::string> inih_disk = {"ini.c", "ini.h", "cpp/INIReader.cpp",
@@ -296,6 +323,13 @@ TEST_CASE("backends: the rules of the build setting") {
   CHECK(mud::check_build_settings(with_commands(bad_dep)).find("no package in `commands.deps`") !=
         std::string::npos);
 
+  Settings bad_sources_dep;
+  bad_sources_dep.build = "sources";
+  bad_sources_dep.sources = sources();
+  bad_sources_dep.sources->deps = {"ImGui"};
+  CHECK(mud::check_build_settings(bad_sources_dep) ==
+        "`sources.deps`: `ImGui` is not a package name");
+
   CommandsRecipe undeclared = commands();
   undeclared.build = {{"cmake", "--build", "."}};
   CHECK(mud::check_build_settings(with_commands(undeclared)).find("`cmake` is not in") !=
@@ -405,6 +439,21 @@ TEST_CASE("backends: index and manifest read the same tables") {
       "mud.toml");
   REQUIRE(manifest);
   CHECK(manifest->dependencies.at(0).settings.commands == entry->settings.commands);
+
+  auto with_deps = mud::parse_index_entry(
+      "name = \"implot\"\nversion = \"1.1\"\ngit = \"https://e.org/implot\"\nrev = \"" + rev +
+          "\"\nbuild = \"sources\"\n[sources]\nfiles = [\"implot.cpp\"]\ninclude = [\".\"]\n"
+          "deps = [\"imgui\"]\n",
+      "implot.toml");
+  REQUIRE(with_deps);
+  CHECK(with_deps->settings.sources->deps == std::vector<std::string>{"imgui"});
+  auto manifest_deps = mud::parse_manifest(
+      "[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\n"
+      "implot = { build = \"sources\", sources = { files = [\"implot.cpp\"], include = [\".\"], "
+      "deps = [\"imgui\"] } }\n",
+      "mud.toml");
+  REQUIRE(manifest_deps);
+  CHECK(manifest_deps->dependencies.at(0).settings.sources == with_deps->settings.sources);
 
   auto bad = mud::parse_index_entry("name = \"x\"\nversion = \"1\"\ngit = \"https://e.org/x\"\n"
                                     "rev = \"" + rev + "\"\nbuild = \"sources\"\n"

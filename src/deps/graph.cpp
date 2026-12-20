@@ -255,6 +255,7 @@ KnownPackage known_package(const ResolvedPackage& package,
     }
   }
   known.urls = package.urls;
+  known.link_targets = package.link_targets;
   known.aliases = package.settings.aliases;
   known.find_variables = package.settings.find_variables;
   known.source_only = package.source_only;

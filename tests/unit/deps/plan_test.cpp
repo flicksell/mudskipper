@@ -1101,6 +1101,8 @@ TEST_CASE("recorded entry: used only for the pinned release from the index's sou
   CHECK_FALSE(mud::deps::recorded_entry_usable(entry_of("find = [\"OpenSSL\"]\n"), index, pin));
   CHECK_FALSE(mud::deps::recorded_entry_usable(
       entry_of("repositories = [\"https://evil/fmt\"]\n"), index, pin));
+  // Nor the systems it is built on.
+  CHECK_FALSE(mud::deps::recorded_entry_usable(entry_of("systems = [\"linux\"]\n"), index, pin));
   // A declared entry never uses one.
   mud::LockedPackage declared = pin;
   declared.declared = true;

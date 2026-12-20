@@ -533,6 +533,8 @@ private:
   NameMap names_;
   std::map<std::string, std::vector<KnownUrl>> urls_of_; // package -> normalised URLs
   std::set<std::string> roots_;
+  // Manifest entries the index builds on other systems only: pinned, never built here.
+  std::set<std::string> elsewhere_;
   Lockfile lockfile_;
   fs::path lock_path_;
   std::map<std::string, LockedPackage> declared_; // package -> its pin, for a declaration
@@ -687,6 +689,22 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure,
   return env;
 }
 
+// The systems `spec`'s index entry is built on, as text ("windows", "linux and macos"), when
+// they leave out the one mud runs on (index.md, "Systems"); else empty.
+namespace {
+std::string built_elsewhere(const PackageSpec& spec) {
+  const std::vector<std::string>& systems = spec.systems;
+  if (systems.empty() || std::find(systems.begin(), systems.end(), host_system()) != systems.end()) {
+    return {};
+  }
+  std::string text;
+  for (std::size_t i = 0; i < systems.size(); ++i) {
+    text += (i == 0 ? "" : i + 1 == systems.size() ? " and " : ", ") + systems[i];
+  }
+  return text;
+}
+} // namespace
+
 Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (const auto it = built_.find(name); it != built_.end()) {
     return &it->second;
@@ -694,6 +712,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   auto spec = spec_for(name);
   if (!spec) {
     return std::unexpected(spec.error());
+  }
+  if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
+    return fail(ticked(name) + " is built on " + systems + " only, not on " +
+                    std::string(host_system()),
+                "its index entry's `systems` says where it is built; on " +
+                    std::string(host_system()) + ", switch off what needs it with `options`");
   }
   auto locked = pin(*spec);
   if (!locked) {
@@ -832,14 +856,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   build.private_source =
       backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
   bool denied = false; // a step failed writing into the source, and the build was copied
-  std::string generated_cmake; // `sources`: the CMakeLists.txt mud writes
+  // `sources`: the CMakeLists.txt mud writes, once its `deps` are built.
+  std::optional<deps::SourcesLayout> sources_layout;
   if (backend == "sources") {
     auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
                                        build.work_dir, list_files(build.work_dir));
     if (!layout) {
       return std::unexpected(about(name, layout.error()));
     }
-    generated["CMakeLists.txt"] = deps::sources_cmakelists(*layout);
+    sources_layout = std::move(*layout);
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
@@ -935,51 +960,62 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
 
-  // A mud project: the packages of its [dependencies] are in its dependency set from the start,
-  // and in native mode its build is written to link their closure.
-  if (project) {
-    std::vector<std::string> direct;
+  // The packages a build is written to link: in its dependency set from the start, built
+  // first, and their closure linked. A `sources` recipe's `deps`, and a mud project's
+  // [dependencies].
+  std::vector<std::string> linked;
+  if (sources_layout) {
+    linked = settings.sources->deps;
+  } else if (project) {
     for (const Dependency& dependency : project->manifest.dependencies) {
-      const std::string& dep = dependency.name;
-      if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
-        return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
-      }
-      auto ensured = ensure(dep);
-      if (!ensured) {
-        return std::unexpected(ensured.error());
-      }
-      if ((*ensured)->link_targets.empty()) {
-        auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
-        return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
-                                                   " depends on, has no library to link",
-                                               {}, exit_failure}
-                                       : targets.error());
-      }
-      build.deps.insert(dep);
-      direct.push_back(dep);
+      linked.push_back(dependency.name);
     }
-    if (project->package) {
-      Graph closure;
-      for (const ResolvedPackage* package : closure_of(build.deps)) {
-        closure.packages.push_back(*package);
-      }
-      closure.roots = direct;
-      const LinkPlan plan = link_plan(closure);
-      DependencyLinks links;
-      for (const LinkPlan::Find& find : plan.finds) {
-        links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
-      }
-      links.targets = plan.targets;
-      Package package = *project->package;
-      package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
-      generated = generate_installable(package, links).files;
-      // What mud writes is part of what is built.
-      nlohmann::json files = nlohmann::json::object();
-      for (const auto& [file, text] : generated) {
-        files[file] = sha256_hex(text);
-      }
-      input.recipe = nlohmann::json{{"backend", "mud"}, {"files", files}}.dump();
+  }
+  for (const std::string& dep : linked) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
     }
+    auto ensured = ensure(dep);
+    if (!ensured) {
+      return std::unexpected(ensured.error());
+    }
+    if ((*ensured)->link_targets.empty()) {
+      auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
+      return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
+                                                 " depends on, has no library to link",
+                                             {}, exit_failure}
+                                     : targets.error());
+    }
+    build.deps.insert(dep);
+  }
+  LinkPlan plan;
+  if (!linked.empty()) {
+    Graph closure;
+    for (const ResolvedPackage* package : closure_of(build.deps)) {
+      closure.packages.push_back(*package);
+    }
+    closure.roots = linked;
+    plan = link_plan(closure);
+  }
+  if (sources_layout) {
+    sources_layout->finds = plan.finds;
+    sources_layout->dep_targets = plan.targets;
+    generated["CMakeLists.txt"] = deps::sources_cmakelists(*sources_layout);
+  } else if (project && project->package) {
+    DependencyLinks links;
+    for (const LinkPlan::Find& find : plan.finds) {
+      links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
+    }
+    links.targets = plan.targets;
+    Package package = *project->package;
+    package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
+    generated = generate_installable(package, links).files;
+    // What mud writes is part of what is built.
+    nlohmann::json files = nlohmann::json::object();
+    for (const auto& [file, text] : generated) {
+      files[file] = sha256_hex(text);
+    }
+    input.recipe = nlohmann::json{{"backend", "mud"}, {"files", files}}.dump();
   }
 
   // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
@@ -1227,6 +1263,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       remove_scratch(build);
       lock->release();
       for (const deps::Addition& addition : decision->added) {
+        if (auto added = spec_for(addition.package); added) {
+          if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
+            return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
+                            "builds " + ticked(addition.package) + " on " + systems + " only",
+                        "switch off what needs it on " + std::string(host_system()) +
+                            " with `options`");
+          }
+        }
         auto ensured = ensure(addition.package);
         if (!ensured) {
           Error failed = ensured.error();
@@ -2103,6 +2147,15 @@ Result<Graph> Engine::run() {
       source.urls.push_back(dep.source->url);
     }
     sources.push_back(std::move(source));
+    // A package the index builds on other systems only is left out here: the manifest has no
+    // dependencies by system, so a project that needs it on one names it on all.
+    if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
+      elsewhere_.insert(dep.name);
+      if (!dep.is_override) {
+        status("Skipping", ticked(dep.name) + ", which the index builds on " + systems + " only");
+      }
+      continue;
+    }
     if (!dep.dev && !dep.is_override) {
       roots_.insert(dep.name);
     }
@@ -2175,7 +2228,8 @@ Result<Graph> Engine::run() {
       }
     }
     for (const ManifestDep& dep : entries_) { // name order
-      if (dep.is_override && !wanted_overrides_.contains(dep.name)) {
+      if ((dep.is_override && !wanted_overrides_.contains(dep.name)) ||
+          elsewhere_.contains(dep.name)) {
         continue;
       }
       if (const auto it = announced_.find(dep.name); it != announced_.end()) {
@@ -2217,7 +2271,8 @@ Result<Graph> Engine::run() {
   }
   std::vector<std::string> all;
   for (const ManifestDep& dep : entries_) {
-    if (dep.is_override && !wanted_overrides_.contains(dep.name)) {
+    if ((dep.is_override && !wanted_overrides_.contains(dep.name)) ||
+        elsewhere_.contains(dep.name)) {
       continue;
     }
     all.push_back(dep.name);

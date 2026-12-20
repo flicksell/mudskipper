@@ -2,6 +2,7 @@
 // into a temporary store. Rules: docs/contracts/interception.md.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -1264,6 +1265,79 @@ TEST_CASE("FetchContent aliases a package loaded earlier; a copy that is not fou
   CHECK_FALSE(missing.requests[0].found);
   CHECK(missing.requests[0].reason ==
         "the store's copy of ghost does not provide it: no lookup of Ghost found it");
+}
+
+TEST_CASE("a store answer gives the result variables it left unset, and the entry's aliases") {
+  test::TempDir temp;
+  mud::HookState state;
+  const fs::path gamma = temp.path / "store" / "gamma";
+  test::put(gamma / "include" / "gamma.h", "");
+  test::put(gamma / "include" / "base" / "base.h", "");
+  const std::string root = gamma.generic_string();
+  state.known.push_back(known(
+      "gamma", gamma, "Gamma",
+      config_package(gamma, "Gamma", "2.5.0",
+                     "if(NOT TARGET Gamma::base)\n"
+                     "  add_library(Gamma::base INTERFACE IMPORTED)\n"
+                     "  set_target_properties(Gamma::base PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + root + "/include/base\")\n"
+                     "endif()\n"
+                     "if(NOT TARGET Gamma::gamma)\n"
+                     "  add_library(Gamma::gamma INTERFACE IMPORTED)\n"
+                     "  set_target_properties(Gamma::gamma PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + root + "/include\" INTERFACE_LINK_LIBRARIES"
+                     " \"$<LINK_ONLY:Gamma::base>\")\n"
+                     "endif()\n"
+                     "set(Gamma_INCLUDE_DIRS \"from-config\")\n")));
+  state.known[0].link_targets = {"Gamma::gamma"};
+  state.known[0].aliases = {{"gamma", "Gamma::gamma"}};
+  state.known[0].built_against = {"delta"};
+  const fs::path gtest = temp.path / "store" / "googletest";
+  test::put(gtest / "include" / "gtest" / "gtest.h", "");
+  state.known.push_back(known(
+      "googletest", gtest, "GTest",
+      config_package(gtest, "GTest", "1.17.0",
+                     "if(NOT TARGET GTest::gtest)\n"
+                     "  add_library(GTest::gtest INTERFACE IMPORTED)\n"
+                     "  set_target_properties(GTest::gtest PROPERTIES INTERFACE_INCLUDE_DIRECTORIES"
+                     " \"" + gtest.generic_string() + "/include\")\n"
+                     "endif()\n")));
+  state.known[1].link_targets = {"GTest::gtest"};
+  const fs::path delta = temp.path / "store" / "delta";
+  state.known.push_back(
+      known("delta", delta, "delta", config_package(delta, "delta", "1.0", defines("delta::delta"))));
+  state.known[2].link_targets = {"delta::delta"};
+  state.known[2].aliases = {{"Delta::Delta", "delta::delta"}};
+
+  const itest::Run run = configure(temp.path, "store_results", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // What the config file set stays; so does what the project set before the lookup.
+  CHECK(printed(run, "Gamma_INCLUDE_DIRS=from-config"));
+  CHECK(printed(run, "Gamma_LIBRARY=set-by-project"));
+  CHECK(printed(run, "Gamma_FOUND=1"));
+  CHECK(printed(run, "Gamma_INCLUDE_DIR=" + root + "/include"));
+  CHECK(printed(run, "Gamma_LIBRARIES=Gamma::gamma"));
+  CHECK(printed(run, "Gamma_VERSION_STRING=2.5.0"));
+  // CMake ships no FindGamma.cmake: no upper-case names.
+  CHECK(printed(run, "GAMMA_LIBRARIES="));
+  CHECK(printed(run, "GAMMA_INCLUDE_DIR="));
+  // The alias, seen in its directory only, as the target it names is.
+  CHECK(printed(run, "alias gamma global=FALSE links=Gamma::gamma"));
+
+  CHECK(printed(run, "GTest_LIBRARIES=GTest::gtest"));
+  CHECK(printed(run, "GTEST_LIBRARIES=GTest::gtest"));
+  CHECK(printed(run, "GTEST_INCLUDE_DIRS=" + gtest.generic_string() + "/include"));
+  CHECK(printed(run, "GTEST_FOUND=TRUE"));
+  CHECK(printed(run, "GTEST_VERSION_STRING=1.17.0"));
+
+  CHECK(printed(run, "closure loaded without aliases"));
+  CHECK(printed(run, "sub sees Delta::Delta"));
+  CHECK_FALSE(printed(run, "top sees Delta::Delta"));
+  // The alias is part of what its lookup created.
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].name == "Gamma");
+  CHECK(std::ranges::find(run.requests[0].targets, "gamma") != run.requests[0].targets.end());
 }
 
 TEST_CASE("a store answer whose links or Find-module results leave the store is rejected") {
