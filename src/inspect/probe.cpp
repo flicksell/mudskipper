@@ -1114,6 +1114,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   KnownPackage self_pkg = request.entry;
   self_pkg.prefix = abs_prefix;
   self_pkg.names.clear();
+  // The probe learns what the package's own files define: not the aliases mud adds to them.
+  self_pkg.aliases.clear();
   std::unordered_set<std::string> added_names;
   for (const KnownPackage& dep : state.known) {
     for (const KnownName& kn : dep.names) {
