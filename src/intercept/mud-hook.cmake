@@ -87,21 +87,29 @@ endif()
 # of the hook's, first on CMAKE_MODULE_PATH, holds a Find<Name>.cmake for every Find module CMake
 # ships and every CMake package name of this configure's packages, which answers as
 # find_package(<Name>) would (_mud_included_find). The helpers CMake ships under such names are
-# not Find modules. Every file is the same, so a stale one does no harm; those of names no longer
-# wanted are removed all the same.
+# not Find modules. Nor are the modules a policy removes (CMP0146, CMP0148, CMP0167): under the
+# policies of a search CMake skips its own and looks for a config file, which a module standing
+# in front of it would prevent (i2pd's Boost), and an include() of one reads CMake's own, which
+# under the includer's policies looks the package up through the provider or the pinned Python.
+# Every file is the same, so a stale one does no harm; those of names no longer wanted are
+# removed all the same.
 set(_mud_dir "${MUD_HOOK_DIR}/modules")
+set(_mud_not_modules
+  "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions|Boost|CUDA|PythonInterp|PythonLibs)[.]cmake$")
 file(GLOB _mud_files LIST_DIRECTORIES false "${CMAKE_ROOT}/Modules/Find*.cmake")
 set(_mud_wanted "")
 foreach(_mud_file IN LISTS _mud_files)
   get_filename_component(_mud_file "${_mud_file}" NAME)
-  if(NOT _mud_file MATCHES "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions)[.]cmake$")
+  if(NOT _mud_file MATCHES "${_mud_not_modules}")
     list(APPEND _mud_wanted "${_mud_file}")
   endif()
 endforeach()
 if(_mud_count GREATER_EQUAL 0)
   foreach(_mud_p RANGE ${_mud_count})
     foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
-      list(APPEND _mud_wanted "Find${_mud_name}.cmake")
+      if(NOT "Find${_mud_name}.cmake" MATCHES "${_mud_not_modules}")
+        list(APPEND _mud_wanted "Find${_mud_name}.cmake")
+      endif()
     endforeach()
   endforeach()
 endif()
@@ -137,6 +145,7 @@ list(PREPEND CMAKE_MODULE_PATH "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
 unset(_mud_dir)
+unset(_mud_not_modules)
 unset(_mud_files)
 unset(_mud_file)
 unset(_mud_wanted)
