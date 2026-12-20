@@ -15,7 +15,7 @@ on:
     - cron: "23 5 * * 1" # Mondays
   push:
     branches: [compilers]
-    paths: [tests/e2e/compilers.json]
+    paths: [tests/e2e/compilers.json, .github/workflows/compilers.yml]
 
 permissions:
   contents: read
@@ -135,6 +135,9 @@ jobs:
       MUD_TEST_EXPECT: ${{ matrix.expect }}
       MUD_SYSTEM: ${{ matrix.system }}
       MUD_LABEL: ${{ matrix.label }}
+      # Through the environment, not pasted into a command: notes hold backticks and quotes.
+      NOTES: ${{ matrix.notes }}
+      ID: ${{ matrix.id }}
       SETUP: ${{ matrix.setup }}
     defaults:
       run:
@@ -176,14 +179,14 @@ jobs:
           mud=mud-bin/mud; python=python3
           if [ "$RUNNER_OS" = Windows ]; then mud=mud-bin/mud.exe; python=python; fi
           $python tests/e2e/compilers.py run --mud "$mud" --system "$MUD_SYSTEM" --label "$MUD_LABEL" \
-            --notes "${{ matrix.notes }}" --out "results/${{ matrix.id }}"
+            --notes "$NOTES" --out "results/$ID"
 
       - name: Set up the compiler and run the compiler subset (container)
         if: ${{ matrix.container }}
         run: |
           docker run --rm -v "$PWD:/w" -w /w \
             -e SETUP -e MUD_TEST_NETWORK -e MUD_TEST_EXPECT -e MUD_SYSTEM -e MUD_LABEL -e GITHUB_RUN_ID \
-            -e NOTES="${{ matrix.notes }}" -e ID="${{ matrix.id }}" -e GITHUB_ENV=/tmp/setup.env \
+            -e NOTES -e ID -e GITHUB_ENV=/tmp/setup.env \
             "${{ matrix.container }}" sh -euc '
               command -v bash >/dev/null || { command -v apk >/dev/null && apk add --no-cache bash; }
               eval "bash tests/e2e/compiler_setup.sh $SETUP"
