@@ -555,7 +555,7 @@ TEST_CASE("toolchain_file and build_environment isolate a real CMake configure a
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
                     "--no-warn-unused-cli"};
   if (!tools->python.empty()) {
-    const std::string py = tools->python.string();
+    const std::string py = tools->python.generic_string();
     configure.args.push_back("-DPython3_EXECUTABLE=" + py);
     configure.args.push_back("-DPython_EXECUTABLE=" + py);
     configure.args.push_back("-DPYTHON_EXECUTABLE=" + py);
