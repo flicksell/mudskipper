@@ -63,11 +63,14 @@ jobs:
           - { project: tracy, os: macos-15 }
           - { project: mosquitto, os: windows-latest }
           - { project: tracy, os: windows-latest }
+          - { project: doxygen, os: windows-latest }
+          - { project: transmission, os: windows-latest }
+          - { project: endless-sky, os: windows-latest }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/adoption-setup
         with:
-          vcpkg: ${{ matrix.project == 'mosquitto' && runner.os == 'Windows' }}
+          vcpkg: ${{ (matrix.project == 'mosquitto' || matrix.project == 'transmission') && runner.os == 'Windows' }}
       - name: Plain CMake, then mud init and mud build
         shell: bash
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/adoption/projects.py --mud "$MUD" --project ${{ matrix.project }} --work "$RUNNER_TEMP/project"
