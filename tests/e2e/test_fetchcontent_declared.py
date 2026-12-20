@@ -375,6 +375,44 @@ class FetchContentDeclared(MudTestCase):
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
         self.assertNotIn("Using", ran.err, msg=repr(ran))
 
+    def test_declarations_of_earlier_configures_are_still_answered(self):
+        # userver declares its libraries through CPM.cmake, so no FetchContent_Declare in its
+        # files spells a source out, and some only once an earlier one is there. Every
+        # declaration a build took is answered at its later configures, not only the newest.
+        base_url, _, _ = self.base_repo()
+        alpha_url, _ = self.lib_repo("alpha")
+        self.registry({})
+        main = (
+            "#include <cstdio>\n"
+            '#include "ix_base.hpp"\n'
+            "#include <alpha/alpha.h>\n"
+            'int main() { std::printf("%d %d\\n", ix_base_value(), alpha_value()); }\n'
+        )
+        proj = self.declaring_project(
+            "decl-rounds",
+            [
+                f'set(base_where "{base_url}")',
+                "FetchContent_Declare(my_base GIT_REPOSITORY ${base_where} GIT_TAG v1)",
+                "FetchContent_MakeAvailable(my_base)",
+                'if(EXISTS "${my_base_SOURCE_DIR}/IX_BASE_SOURCE_MARKER.txt")',
+                f'  set(alpha_where "{alpha_url}")',
+                "  FetchContent_Declare(alpha GIT_REPOSITORY ${alpha_where} GIT_TAG v1)",
+                "  FetchContent_MakeAvailable(alpha)",
+                "endif()",
+            ],
+            "IxBase::ix-base alpha::alpha",
+            main=main,
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "101 11\n", msg=repr(ran))
+        self.assertEqual(ran.err.count("Configuring"), 3, msg=repr(ran))
+        # From the lockfile, in a build folder started afresh.
+        self.assertOk(self.mud("clean", cwd=proj))
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+        self.assertEqual(again.out, "101 11\n", msg=repr(again))
+
     def test_two_declarations_are_built_after_one_configure(self):
         base_url, _, _ = self.base_repo()
         alpha_url, alpha_sha = self.lib_archive("alpha")

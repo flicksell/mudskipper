@@ -1032,17 +1032,25 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::vector<Declaration> declared;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
+  // Every declaration taken so far in this build, not only the last configure's: what a project
+  // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
+  // record of one is used only once a configure has made it, and the next configure may not make
+  // it again before the store answers it.
   const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
-    declared = declarations_of(options.project_root, pending);
-    for (const Declaration& declaration : declared) {
+    std::vector<Declaration> made = declarations_of(options.project_root, pending);
+    for (std::size_t i = 0; i < made.size(); ++i) {
+      const Declaration& declaration = made[i];
       const std::string id = declaration.name + '\n' + declaration.url + '\n' +
                              declaration.ref + '\n' + declaration.hash;
       if (!handled.insert(id).second) {
+        const std::string& reason = pending[i].reason;
         return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
                         (declaration.where.empty() ? "" : " at " + declaration.where) +
-                        " with FetchContent, and its configure did not take what mud built",
+                        " with FetchContent, and its configure did not take what mud built" +
+                        (reason.empty() ? "" : ": " + reason),
                     declined_declaration_help(declaration));
       }
+      declared.push_back(declaration);
     }
     return {};
   };

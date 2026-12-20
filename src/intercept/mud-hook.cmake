@@ -1709,6 +1709,12 @@ function(_mud_fetchcontent name)
     _mud_fetch_patch(${index} ${ARGN})
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
+    elseif(redeclared)
+      string(CONCAT reason "the store's ${MUD_PKG_${pkg}_NAME} was built for "
+        "${MUD_PKG_${pkg}_DECLARED_URL} ${MUD_PKG_${pkg}_DECLARED_REF}"
+        "${MUD_PKG_${pkg}_DECLARED_HASH}, and this declares ${url} ${ref}${lower_hash}")
+    elseif(NOT url STREQUAL "")
+      set(reason "no package of this build has the URL ${key}")
     else()
       set(reason "")
     endif()
