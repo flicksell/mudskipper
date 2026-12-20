@@ -50,9 +50,13 @@ Result<Captured> capture(const Command& command);
 // Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path. A name with a
 // folder is checked, not looked up. On Windows a program is a file named .exe or .com.
 std::optional<std::filesystem::path> find_program(std::string_view name);
-// The same, looked up in `path_variable`, a value of PATH, instead of the environment's.
+// The same, looked up in `path_variable`, a value of PATH, instead of the environment's. On
+// Windows a program of MSYS2 or Cygwin (its folder holds msys-2.0.dll or cygwin1.dll, as Git's
+// usr\bin does) is passed over: it reads paths its own way, not as the Windows programs it would
+// run with. The first one passed over goes to `passed_over` when that is given.
 std::optional<std::filesystem::path> find_program(std::string_view name,
-                                                  std::string_view path_variable);
+                                                  std::string_view path_variable,
+                                                  std::filesystem::path* passed_over = nullptr);
 
 // The absolute path of the running program, symbolic links resolved.
 Result<std::filesystem::path> current_executable();

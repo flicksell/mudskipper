@@ -313,6 +313,28 @@ TEST_CASE("find_program returns an absolute path to an executable on PATH") {
   CHECK(mud::find_program((temp.path / "mud-test-tool").string()) == tool);
 }
 
+TEST_CASE("find_program in a PATH passes over MSYS and Cygwin programs") {
+  // Git's usr\bin holds an MSYS Perl, which OpenSSL's Visual C++ build cannot use.
+  test::TempDir temp;
+  for (const char* folder : {"msys", "cygwin", "windows"}) {
+    test::put(temp.path / folder / "perl.exe", "");
+  }
+  test::put(temp.path / "msys" / "msys-2.0.dll", "");
+  test::put(temp.path / "cygwin" / "cygwin1.dll", "");
+  const std::string path = (temp.path / "msys").string() + ";\"" +
+                           (temp.path / "cygwin").string() + "\";" +
+                           (temp.path / "windows").string();
+  fs::path passed_over;
+  CHECK(mud::find_program("perl", path, &passed_over) == temp.path / "windows" / "perl.exe");
+  CHECK(passed_over == temp.path / "msys" / "perl.exe");
+
+  passed_over.clear();
+  CHECK_FALSE(mud::find_program("perl", (temp.path / "msys").string(), &passed_over).has_value());
+  CHECK(passed_over == temp.path / "msys" / "perl.exe");
+  CHECK(mud::find_program("perl", (temp.path / "windows").string()) ==
+        temp.path / "windows" / "perl.exe");
+}
+
 TEST_CASE("display quotes only what needs quoting") {
   mud::Command command;
   command.program = "/usr/bin/cmake";

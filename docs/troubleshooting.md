@@ -175,9 +175,13 @@ The library's own file sets a key it may not: a source key, `repositories`, `sub
 
 You set `MUD_NO_PACKAGE_COMMANDS`, and the library's own file would run commands to build it. Give the dependency a recipe of your own in `mud.toml` (`build` with `sources` or `commands`), which replaces the file's, or unset the variable.
 
-### `` `<name>` is built with `commands`, which Windows does not support yet ``
+### `` `<name>` needs `sh` (or `make`), which is not installed ``, on Windows
 
-A direct or transitive dependency uses a `commands` recipe (such as `openssl` or `libsodium`), which only runs on macOS and Linux. If a library like `curl` pulls in `openssl`, you can switch it to Windows' native TLS backend in `mud.toml`: `options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }`.
+The library's `commands` recipe is written for Unix (`sh configure`, `make`) and has none for Windows. Give it one in its `windows` table, with Windows programs (`perl`, `nmake`, `cl`), as `openssl`'s entry does; `mud help recipes` shows the form. Of the index's `commands` entries only `openssl` has one so far. For `curl`, Windows' own TLS (`CURL_USE_SCHANNEL`) needs no OpenSSL at all, and is what its index entry uses there.
+
+### `unresolved external symbol __imp_...`, or `LNK2038: mismatch detected for 'RuntimeLibrary'`, on Windows
+
+Objects built for two MSVC runtime libraries (`/MD` and `/MT`, or their debug variants) were linked together. `mud` builds dependencies for the project's runtime: `[build] msvc-runtime` in `mud.toml`, or what a wrapped project's compile commands use, read after its configure. A project whose targets use different runtimes gets its dependencies built for the one most of its sources use, with a warning; a target of the other runtime cannot link them. Give every target that links a dependency the same runtime.
 
 ### `` `<name>` needs `<tool>`, which is not installed ``
 

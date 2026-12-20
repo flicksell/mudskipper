@@ -1,6 +1,6 @@
 # Build backends: libraries without a CMake build
 
-Status: Implemented (M2, macOS and Linux). Windows refuses `commands`.
+Status: Implemented (M2), on macOS, Linux and Windows.
 
 A dependency is built by its own CMake build ([store.md](store.md), "Building an entry"). Fourteen of the fifty most-used libraries have none: sqlite3, stb and imgui are source files to compile; OpenSSL, libsodium and autotools libraries have their own configure scripts. The `build` setting says which of three ways an entry is built. Everything after the build (staging, the checks that apply, target discovery, the package `mud` writes from `.pc` files, the metadata) is the same for all three.
 
@@ -65,7 +65,7 @@ install = [["make", "install_sw", "DESTDIR={destdir}"]]
 | Placeholder | Value |
 |---|---|
 | `{prefix}` | The entry's final install prefix, `store/<name>-<key16>` |
-| `{destdir}` | The staging folder the install goes to, for a build that sets `DESTDIR` in its own Makefile and so ignores the environment's (OpenSSL): `make install DESTDIR={destdir}` |
+| `{destdir}` | The staging folder the install goes to, for a build that sets `DESTDIR` in its own Makefile and so ignores the environment's (OpenSSL): `make install DESTDIR={destdir}`. Empty on Windows, where the install goes straight into `{prefix}` |
 | `{source}` | The source folder (with `subdir`) |
 | `{build}` | The empty build folder, `build/<name>-<key16>`. Every command runs in it |
 | `{jobs}` | `-j` when given, else the number of processors |
@@ -77,11 +77,17 @@ install = [["make", "install_sw", "DESTDIR={destdir}"]]
 
 **Flags** (GNU-style compilers): the build type's flags as CMake gives them (`Debug` `-g`, `Release` `-O3 -DNDEBUG`, `RelWithDebInfo` `-O2 -g -DNDEBUG`), `-fPIC`, the sanitizers, on macOS `-isysroot <SDK>` and `-mmacosx-version-min=<target>`; `{cxxflags}` adds `-std=c++<cpp>`. `{ldflags}` holds the sanitizers and the macOS flags. They are a function of the profile, so the profile key covers them.
 
+**Flags** (`cl` and `clang-cl`): the build type's flags as CMake gives them, with `/Z7` in place of `/Zi` so that the debug information is in each object, and so in the library, and compiles that run at the same time share no PDB file (`Debug` `/Z7 /Ob0 /Od /RTC1`, `Release` `/O2 /Ob2 /DNDEBUG`); the profile's runtime library ([toolchain.md](toolchain.md), "MSVC runtime library": `/MDd`, `/MD`, `/MTd` or `/MT`); the sanitizers as `/fsanitize=`. `{cxxflags}` adds `/EHsc` and `/std:c++<cpp>` (`c++14` for 11 and 14, `c++latest` for 23 and 26, the standards `cl` names). `{ldflags}` is empty.
+
 ### Running
 
 1. Each name in `tools` is looked for in the build environment's `PATH`, then in the user's `PATH`. A tool that is not found is an error (`` `openssl` needs `perl`, which is not installed ``) whose help is the platform's install command; on macOS that is `brew install <tool>` or the Xcode command line tools, since a copy in a Homebrew folder on the user's `PATH` is found. Each tool is linked into `build/<name>-<key16>.tools/`, which is put first on `PATH`. That folder is how the user's `PATH` is let in, and all it lets in: the commands see the tools the recipe names, at the paths found here, and nothing else from the user's `PATH`.
+
+   On Windows the build environment's `PATH` is Visual Studio's ([toolchain.md](toolchain.md), "Build environment"), which holds `nmake`, `cl` and `lib`; a name is found as `<name>.exe` (or `.com`). No folder of links is made: Windows makes links only with a privilege, and a program there loads its DLLs from its own folder, which a link is not in. A command that starts with a tool runs it at the path found here, and `PATH` stays Visual Studio's: as elsewhere nothing else of the user's `PATH` is let in, and a script that runs a tool by bare name finds only what Visual Studio's `PATH` holds (OpenSSL's makefile runs Perl by the path its `Configure` ran with). The help for `perl` is `winget install StrawberryPerl.StrawberryPerl`, for `nmake` Visual Studio's C++ tools, and for `sh`, `make` and the autotools that the recipe is not one for Windows and needs a `windows` table of its own. `mud doctor` reports Perl on Windows ([cli.md](cli.md), `mud doctor`).
 2. Each package in `deps` is built first (`deps` is the dependency set: there is no discovery loop). The build key is taken with it.
 3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. An install that wrote into the final prefix instead of the staging folder is an error whose help names `{destdir}`; what it wrote is removed. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
+
+   On Windows, as for a CMake build there, the install goes straight into the final prefix: `DESTDIR` is not set and `{destdir}` is empty, so a recipe that passes `DESTDIR={destdir}` passes it empty. An install that put nothing there is an error (`` `<name>` installs nothing ``); what a failed command left in the prefix is removed. A file the install writes outside the prefix is not noticed: there is no install manifest to read. Each argument is passed as it is, quoted for the program's own command line as `CommandLineToArgvW` reads it, so a path with spaces stays one argument; the paths placeholders give start with a drive. No shell is started: a recipe that needs `cmd` names it in `tools`.
 4. From the installed-files check on, as for any entry: the shared-library check, target discovery, and, when the install holds no CMake package with targets, the package `mud` writes from `.pc` files, headers and one static library ([interception.md](interception.md), "Target discovery").
 
 There is no cache check and no header check: no CMake cache and no Ninja log exist. The search restrictions do not apply. What the commands pick up from `/usr` (Linux) or the base system is not seen; on macOS the flags keep the compiler inside the SDK.
@@ -111,6 +117,7 @@ Nothing is downloaded during a build: the commands run with the offline environm
 
 ## Known limits
 
-- `commands` runs on macOS and Linux only; on Windows it is an error (`` `<name>` is built with `commands`, which Windows does not support yet ``).
+- On Windows a `commands` recipe runs only the programs it names, without `sh`: a recipe written for Unix (`sh {source}/configure`, `make`) needs a `windows` table with one for Windows. In the index, `openssl` has one (Perl and `nmake`); the other entries built with `commands` do not yet.
+- `nmake` builds one file at a time. OpenSSL's makefile compiles each object with its own `cl` call, so `/MP` (or `CL=/MP`) does not help either; only `jom`, which `mud` does not provide, would build it in parallel.
 - The programs a script calls from the base system (`sed`, `awk`, `sh` through a `#!`) are neither listed nor in the key, like the tools a CMake build finds ([store.md](store.md), "Known gaps").
 - `sources` builds the libraries of one entry, without dependencies of their own.

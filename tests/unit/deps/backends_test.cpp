@@ -501,6 +501,8 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
   CHECK(tool_install_help("nmake", Os::windows, "", true).find("Visual Studio") !=
         std::string::npos);
   CHECK(tool_install_help("nasm", Os::windows, "", true) == "install `nasm` and put it on PATH");
+  CHECK(tool_install_help("make", Os::windows, "", true).find("not one for Windows") !=
+        std::string::npos);
 }
 
 namespace {

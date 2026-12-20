@@ -405,8 +405,28 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
 }
 
 std::optional<std::filesystem::path> find_program(std::string_view name,
-                                                  std::string_view path_variable) {
-  return search_path(name, path_variable);
+                                                  std::string_view path_variable,
+                                                  std::filesystem::path* passed_over) {
+  std::size_t begin = 0;
+  while (begin <= path_variable.size()) {
+    std::size_t end = path_variable.find(';', begin);
+    if (end == std::string_view::npos) {
+      end = path_variable.size();
+    }
+    if (auto found = search_path(name, path_variable.substr(begin, end - begin))) {
+      std::error_code error;
+      const fs::path folder = found->parent_path();
+      if (!fs::exists(folder / "msys-2.0.dll", error) &&
+          !fs::exists(folder / "cygwin1.dll", error)) {
+        return found;
+      }
+      if (passed_over != nullptr && passed_over->empty()) {
+        *passed_over = *found;
+      }
+    }
+    begin = end + 1;
+  }
+  return std::nullopt;
 }
 
 } // namespace mud
@@ -750,7 +770,8 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
 }
 
 std::optional<std::filesystem::path> find_program(std::string_view name,
-                                                  std::string_view path_variable) {
+                                                  std::string_view path_variable,
+                                                  std::filesystem::path* /*passed_over*/) {
   return search_path(name, path_variable);
 }
 

@@ -108,4 +108,4 @@ ctest --test-dir build --output-on-failure
 
 5. **Open a pull request.** The **Index entry check** workflow runs on every pull request that touches `registry/*.toml` or the consumers. For each entry it adds or changes, it refuses one without a consumer, checks the pin (the tag points at `rev`, or the archive has `sha256`), builds it with its consumer on Linux, macOS, and Windows, and writes a table of the results into the run's summary.
 
-An entry is ready when it builds and links cleanly on macOS, Linux, and Windows (or macOS and Linux for `commands` recipes), passes `ctest`, and keeps its settings as small as possible. See [`docs/contracts/index.md`](contracts/index.md) and [`docs/contracts/testing.md`](contracts/testing.md) for the exact specification.
+An entry is ready when it builds and links cleanly on macOS, Linux, and Windows (or macOS and Linux for a `commands` recipe that has no `windows` recipe yet), passes `ctest`, and keeps its settings as small as possible. See [`docs/contracts/index.md`](contracts/index.md) and [`docs/contracts/testing.md`](contracts/testing.md) for the exact specification.

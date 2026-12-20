@@ -35,7 +35,9 @@ Windows
   git sources need Git for Windows: winget install Git.Git
   Dependencies of a dev build are Debug builds (MSVC cannot mix Debug and
   Release); elsewhere they are optimised (RelWithDebInfo).
-  Libraries built with "commands" recipes are not supported on Windows.
+  openssl builds with Perl: winget install StrawberryPerl.StrawberryPerl
+  Dependencies link the project's MSVC runtime (/MD by default; [build]
+  msvc-runtime = "static" for /MT, which a CMake project may choose itself).
   Paths are limited to 260 characters unless long paths are enabled; keep
   MUD_HOME and projects in short folders.
 

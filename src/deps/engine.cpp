@@ -192,15 +192,20 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
   for (const std::string& tool : tools) {
+    fs::path passed_over; // Windows: an MSYS or Cygwin program of that name
     for (const std::string& path : paths) {
-      if (auto program = find_program(tool, path)) {
+      if (auto program = find_program(tool, path, &passed_over)) {
         found[tool] = std::move(*program);
         break;
       }
     }
     if (!found.contains(tool)) {
+      std::string help = deps::tool_install_help(tool, current_os(), os_release(), true);
+      if (!passed_over.empty()) {
+        help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
+      }
       return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
-                  deps::tool_install_help(tool, current_os(), os_release(), true));
+                  std::move(help));
     }
   }
   return found;

@@ -1032,7 +1032,13 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
 #elif defined(_WIN32)
   expected.push_back("msvc");
 #endif
-  for (const std::string name : {"cmake", "ninja", "git", "home", "index", "network"}) {
+  for (const std::string name : {"cmake", "ninja", "git"}) {
+    expected.push_back(name);
+  }
+#if defined(_WIN32)
+  expected.push_back("perl");
+#endif
+  for (const std::string name : {"home", "index", "network"}) {
     expected.push_back(name);
   }
   CHECK(names == expected);

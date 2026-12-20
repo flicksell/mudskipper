@@ -169,10 +169,15 @@ Check git_check() {
 #if defined(_WIN32)
 // Windows: Perl, which OpenSSL's build and other `commands` recipes run (backends.md).
 Check perl_check() {
-  const std::optional<fs::path> perl = find_program("perl");
+  fs::path passed_over;
+  const std::optional<fs::path> perl =
+      find_program("perl", get_env("PATH").value_or(""), &passed_over);
   if (!perl) {
     return {Status::warn, "perl",
-            "not found: needed for libraries built with `commands` on Windows, such as openssl",
+            "not found: needed for libraries built with `commands` on Windows, such as openssl" +
+                (passed_over.empty() ? std::string()
+                                     : " (" + passed_over.string() + " is MSYS's, not a Windows "
+                                       "program)"),
             "winget install StrawberryPerl.StrawberryPerl"};
   }
   return {Status::ok, "perl", perl->string(), ""};

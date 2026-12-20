@@ -501,6 +501,14 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
       return "it comes with Visual Studio's C++ tools: winget install "
              "Microsoft.VisualStudio.2022.BuildTools, with the C++ workload";
     }
+    // A recipe written for Unix: what it needs is a recipe of its own for Windows.
+    for (const std::string_view unix_tool :
+         {"sh", "bash", "make", "gmake", "autoconf", "autoreconf", "automake", "libtool", "m4"}) {
+      if (name == unix_tool) {
+        return ticked(name) + " is a Unix tool, so this recipe is not one for Windows: give the "
+               "library a `commands` recipe for Windows in its `windows` table (mud help recipes)";
+      }
+    }
     return "install " + ticked(name) + " and put it on PATH";
   }
   const auto has = [&](std::string_view word) {

@@ -155,7 +155,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
 - `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
 - `components`, sorted, for the same reason; the member is there only when the package's `components` setting is set, so that every other key is what it was before the setting existed.
-- `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
+- `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with, and on Windows the MSVC runtime library the project links ([toolchain.md](toolchain.md), "MSVC runtime library"): a dependency built for `/MT` is another entry than one built for `/MD`. With the default runtime the key is what it was before the runtime could be chosen; on Linux and macOS the profile has no runtime.
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
 - `trimmed` holds the options trimming switched ([interception.md](interception.md), "Trimming"), as passed. Like `deps` it is found by configuring, and like `options` it is on the command line. The member is there only when the set is not empty, so a package with nothing to trim, or with `trim = false`, keeps the key it had before trimming existed.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
@@ -178,7 +178,7 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 6. Header check.
 7. Install, with `cmake --install <build folder>` and no `--prefix`, so that every install script sees the final prefix:
    - On Linux and macOS into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>`. The files land in `<staging folder>/<absolute final path>`.
-   - On Windows straight into the final path, with `DESTDIR` unset.
+   - On Windows straight into the final path, with `DESTDIR` unset. A `commands` recipe installs the same way there ([backends.md](backends.md), "Running").
 8. On Linux and macOS, move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. On Windows, read the build folder's `install_manifest.txt`. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``): a file in the staging folder but not under `<absolute final path>`, or on Windows a file the manifest names outside the final path.
 9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
 10. Write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**

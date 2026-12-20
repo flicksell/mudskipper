@@ -45,6 +45,7 @@ Applied privately (`PRIVATE`) to every target in this package that compiles sour
 | `defines` | array of strings | `[]` | Private compile definitions (`NAME` or `NAME=VALUE`). | `defines = ["APP_DEBUG=1", "USE_FAST_PATH"]` |
 | `warnings` | string | `"default"` | Warning level: `"none"`, `"default"`, or `"all"`. | `warnings = "all"` |
 | `warnings-as-errors` | boolean | `false` | Treat compiler warnings as errors. | `warnings-as-errors = true` |
+| `msvc-runtime` | string | `"dll"` | With MSVC and clang-cl, the C and C++ runtime library the project and every dependency link: `"dll"` (`/MD`, `/MDd` in `dev`, CMake's default) or `"static"` (`/MT`, `/MTd` in `dev`). Dependencies are built for it. Changes nothing on Linux and macOS. A wrapped project's own choice in its `CMakeLists.txt` is followed without this key. | `msvc-runtime = "static"` |
 
 Warning flags passed to the compiler:
 
@@ -169,7 +170,7 @@ links = ["m", "dl", "pthread"]
 
 ### `[dependencies.<name>.commands]`
 
-Required when `build = "commands"` (and an error otherwise). Runs on macOS and Linux only; Windows refuses `commands`. Cannot be combined with `options` or `vendor`.
+Required when `build = "commands"` (and an error otherwise). Cannot be combined with `options` or `vendor`. On Windows the commands run in Visual Studio's environment, with no shell: a recipe for Windows goes in the dependency's `windows` table and names Windows programs (`perl`, `nmake`); its install writes straight into `{prefix}`, and `{destdir}` is empty there.
 
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
@@ -177,7 +178,7 @@ Required when `build = "commands"` (and an error otherwise). Runs on macOS and L
 | `deps` | array of strings | no | `[]` | Other packages (by `mud` name) built first and exposed via `PKG_CONFIG_LIBDIR` and `{deps.<name>}`. | `deps = ["zlib"]` |
 | `configure` | array of string arrays | no | `[]` | Commands run in `{build}` to configure (no shell). | `configure = [["perl", "{source}/Configure", "--prefix={prefix}", "no-shared"]]` |
 | `build` | array of string arrays | yes | — | Commands run in `{build}` to compile (no shell). | `build = [["make", "-j{jobs}"]]` |
-| `install` | array of string arrays | yes | — | Commands run in `{build}` to install with `DESTDIR` set (no shell). | `install = [["make", "install_sw", "DESTDIR={destdir}"]]` |
+| `install` | array of string arrays | yes | — | Commands run in `{build}` to install with `DESTDIR` set (no shell; on Windows without `DESTDIR`, into `{prefix}`). | `install = [["make", "install_sw", "DESTDIR={destdir}"]]` |
 
 Each command's first argument must be listed in `tools` or start with `{source}/` or `{build}/`. Placeholders supported in arguments: `{prefix}`, `{destdir}`, `{source}`, `{build}`, `{jobs}`, `{cc}`, `{cxx}`, `{cflags}`, `{cxxflags}`, `{ldflags}`, `{deps.<name>}`, and `{{` / `}}` for literal braces.
 

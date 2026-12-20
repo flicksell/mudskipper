@@ -249,7 +249,7 @@ class DepsBackends(MudTestCase):
         self.assertEqual(run.out.strip(), "32", msg=repr(run))
 
     def test_unknown_placeholder_is_an_index_error(self):
-        recipe = commands(build=[["make", "{nope}"]])
+        recipe = commands(build=[[TOOLS[1], "{nope}"]])
         self.registry({"be-commands": self.commands_entry(commands=recipe)})
         proj = self.project("bad-placeholder", 'be-commands = "1"', "int main() { return 0; }\n")
         failed = self.mud("build", cwd=proj)
