@@ -1363,6 +1363,11 @@ function(_mud_find_end name)
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
     set_property(GLOBAL APPEND PROPERTY _MUD_PKG_${pkg}_TARGETS ${targets})
     _mud_define_linked_short_names(${targets})
+    get_property(deferred DIRECTORY PROPERTY _MUD_SHORT_NAMES_DEFERRED)
+    if(NOT deferred)
+      set_property(DIRECTORY PROPERTY _MUD_SHORT_NAMES_DEFERRED TRUE)
+      cmake_language(DEFER CALL _mud_define_project_short_names)
+    endif()
     # Include folders that the package set only as variables, recorded when it was installed.
     include("${MUD_PKG_${pkg}_PREFIX}/lib/cmake/mud-generated/mud-includes.cmake" OPTIONAL)
   endif()
@@ -1437,6 +1442,34 @@ function(_mud_fetch_details index git hash package)
     ",\"git\":${git},\"hash\":${hash},\"package\":${package}")
 endfunction()
 
+# Adds to record `index` of the log the PATCH_COMMAND a FetchContent request declared (CPM.cmake's
+# PATCHES become one), its words joined by spaces, when it declared one: mud builds the declared
+# source as it was released, and says so.
+function(_mud_fetch_patch index)
+  list(FIND ARGN "PATCH_COMMAND" i)
+  if(i EQUAL -1)
+    return()
+  endif()
+  math(EXPR i "${i} + 1")
+  list(LENGTH ARGN n)
+  set(words "")
+  while(i LESS n)
+    list(GET ARGN ${i} word)
+    _mud_decode(word "${word}")
+    if(word MATCHES "^[A-Z][A-Z0-9_]*$")
+      break() # the next keyword of the declaration
+    endif()
+    list(APPEND words "${word}")
+    math(EXPR i "${i} + 1")
+  endwhile()
+  list(JOIN words " " patch)
+  if(patch STREQUAL "")
+    return()
+  endif()
+  _mud_json(patch "${patch}")
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"patch\":${patch}")
+endfunction()
+
 # Deferred to the end of the top-level directory by the first declaration that stood in as
 # populated: the configure has logged every declaration it reached, and stops here.
 function(_mud_declared_stop)
@@ -1474,12 +1507,10 @@ function(_mud_short_name name target)
   endif()
 endfunction()
 
-# Defines the short names that the link interfaces of the imported targets in ARGN use and that
-# are not targets. A library that took a store package through FetchContent and linked a short
-# name installs a package that links it under that name, since no ALIAS stands behind it; it is
-# defined again for a project that loads the package. Only names of the store's targets (`x` of
-# `ns::x`) and the entries' `aliases` count.
-function(_mud_define_linked_short_names)
+# The short names of the store's targets that a link item may use: `x` of every loaded target
+# `ns::x`, and the entries' `aliases`. Sets `shorts` and `reals`, the target each one means, in
+# the caller's scope.
+macro(_mud_short_names_known)
   _mud_state()
   set(shorts "")
   set(reals "")
@@ -1500,6 +1531,15 @@ function(_mud_define_linked_short_names)
       endforeach()
     endforeach()
   endif()
+endmacro()
+
+# Defines the short names that the link interfaces of the imported targets in ARGN use and that
+# are not targets. A library that took a store package through FetchContent and linked a short
+# name installs a package that links it under that name, since no ALIAS stands behind it; it is
+# defined again for a project that loads the package. Only names of the store's targets (`x` of
+# `ns::x`) and the entries' `aliases` count.
+function(_mud_define_linked_short_names)
+  _mud_short_names_known()
   if(NOT shorts)
     return()
   endif()
@@ -1522,6 +1562,66 @@ function(_mud_define_linked_short_names)
           _mud_short_name("${item}" "${real}")
         endif()
       endif()
+    endforeach()
+  endforeach()
+endfunction()
+
+# The targets of directory `dir` and of the directories below it, into `out`.
+function(_mud_targets_below out dir)
+  get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+  get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+  foreach(subdirectory IN LISTS subdirectories)
+    _mud_targets_below(more "${subdirectory}")
+    list(APPEND targets ${more})
+  endforeach()
+  set(${out} "${targets}" PARENT_SCOPE)
+endfunction()
+
+# Deferred to the end of a directory that loaded a package from the store: defines the short
+# names that the targets of this directory and of those below it link and that are no target,
+# as for FetchContent. A project written against a shared build links the name that build
+# gives its library (drogon links `jsoncpp_lib`), where the store's copy, built static, has
+# another; the entry's `aliases` say which. CMake resolves link items when it generates, so a
+# name defined here still reaches the targets that linked it. The store target it links is
+# made global first, so that every directory below sees it, which only this directory, where
+# the lookup made it, may do.
+function(_mud_define_project_short_names)
+  _mud_short_names_known()
+  if(NOT shorts)
+    return()
+  endif()
+  _mud_targets_below(targets "${CMAKE_CURRENT_SOURCE_DIR}")
+  foreach(target IN LISTS targets)
+    foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+      get_target_property(links "${target}" ${property})
+      if(NOT links)
+        continue()
+      endif()
+      foreach(item IN LISTS links)
+        while(item MATCHES "^\\$<LINK_ONLY:(.*)>$")
+          set(item "${CMAKE_MATCH_1}")
+        endwhile()
+        if(NOT item MATCHES "^[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*$" OR TARGET "${item}")
+          continue()
+        endif()
+        list(FIND shorts "${item}" i)
+        if(i EQUAL -1)
+          continue()
+        endif()
+        list(GET reals ${i} real)
+        if(NOT TARGET "${real}")
+          continue()
+        endif()
+        get_target_property(global "${real}" IMPORTED_GLOBAL)
+        if(NOT global)
+          get_target_property(home "${real}" SOURCE_DIR)
+          if(NOT home STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+            continue() # the directory that made it defines the name at its own end
+          endif()
+          set_property(TARGET "${real}" PROPERTY IMPORTED_GLOBAL TRUE)
+        endif()
+        _mud_short_name("${item}" "${real}")
+      endforeach()
     endforeach()
   endforeach()
 endfunction()
@@ -1606,6 +1706,7 @@ function(_mud_fetchcontent name)
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")
     _mud_fetch_details(${index} ${git} "${hash}" "")
+    _mud_fetch_patch(${index} ${ARGN})
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
     else()

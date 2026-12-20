@@ -122,6 +122,58 @@ class InterceptFetchContent(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out, "116\n", msg=repr(run))
 
+    def test_find_package_answer_defines_the_aliases_a_project_links(self):
+        # drogon: find_package(jsoncpp CONFIG), then a link of `jsoncpp_lib`, the name of
+        # jsoncpp's shared build; the store's copy is static. The entry's `aliases` say which
+        # target the name means, here and in a directory below the one that looked it up.
+        base_url, base_rev = self.lib_repo("ix-base")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                    "aliases": {"ixbase_shared": "IxBase::ix-base"},
+                },
+            }
+        )
+        proj = self.make_project(
+            "fp-alias-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "fp-alias-proj"\nversion = "0.1.0"\n\n'
+                    '[cmake]\nroot = "CMakeLists.txt"\n\n'
+                    '[dependencies]\nix-base = "1.2.0"\n'
+                ),
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    "project(repro LANGUAGES CXX)\n"
+                    "find_package(IxBase CONFIG REQUIRED)\n"
+                    "add_library(core STATIC core.cpp)\n"
+                    "target_link_libraries(core PUBLIC ixbase_shared)\n"
+                    "add_subdirectory(app)\n"
+                ),
+                "core.cpp": (
+                    '#include "ix_base.hpp"\n'
+                    "int core_value() { return ix_base_value() + 1; }\n"
+                ),
+                "app/CMakeLists.txt": (
+                    "add_executable(app main.cpp)\n"
+                    "target_link_libraries(app PRIVATE core ixbase_shared)\n"
+                ),
+                "app/main.cpp": (
+                    "#include <cstdio>\n"
+                    '#include "ix_base.hpp"\n'
+                    "int core_value();\n"
+                    'int main() { std::printf("%d\\n", core_value() + ix_base_value()); }\n'
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "203\n", msg=repr(run))
+
     def test_fetchcontent_namespaced_target_and_url_normalisation(self):
         base_url, base_rev = self.lib_repo("ix-base")
         fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
