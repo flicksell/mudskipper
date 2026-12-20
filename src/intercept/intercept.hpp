@@ -105,6 +105,8 @@ struct HookState {
   // finds nothing ('*' at the end: any ending; "*" alone: every one, for the observing
   // configure, which records those it found so into machine_variables_file).
   std::vector<std::string> machine_variables;
+  // system_machine_allowlist(): system answers searched as machine ones.
+  std::vector<std::string> system_machine;
   // mud init's observing configure: FetchContent declarations that the store does not answer
   // are logged and left to FetchContent, which fetches them as it does without mud.
   bool observe = false;
@@ -119,6 +121,16 @@ std::vector<std::string> machine_environment_names(
 
 // Platform packages that are never built by mud, for `os`.
 std::vector<std::string> system_allowlist(Os os);
+
+// Those of the system allowlist that are searched as a lookup left to the machine is, with the
+// search restrictions lifted and the user's environment in place: Vulkan, whose loader is the
+// graphics driver's or the Vulkan SDK's (VULKAN_SDK) on every system.
+std::vector<std::string> system_machine_allowlist();
+
+// Fills the user's values of the variables machine_environment_names gives, from
+// `environment` (the inherited one), into `state`.
+void set_machine_environment(HookState& state,
+                             const std::map<std::string, std::string>& environment);
 // Build tools that are looked up on the machine. The Python names are included only when an
 // interpreter was chosen for the configure, because FindPython does not obey the search
 // restrictions.

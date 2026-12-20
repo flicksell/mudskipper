@@ -149,6 +149,8 @@ const std::vector<SystemPackage>& system_packages() {
        {"gl", "opengl", "glu", "glesv1_cm", "glesv2"},
        {"GL", "GLES", "GLES2", "GLES3", "KHR"}},
       {"GLX", {"glx"}, {"GL"}},
+      // The loader and its headers, when the distribution's packages provide them.
+      {"Vulkan", {"vulkan"}, {"vulkan", "vk_video"}},
       {"EGL", {"egl"}, {"EGL", "KHR"}},
       {"X11",
        {"x11",       "x11-xcb",  "xau",     "xdmcp",     "xext",     "xrandr",  "xrender",

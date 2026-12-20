@@ -226,6 +226,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_MACHINE", &state.machine},
       {"MUD_MACHINE_ENV", &state.machine_environment_names},
       {"MUD_MACHINE_VARIABLES", &state.machine_variables},
+      {"MUD_SYSTEM_MACHINE", &state.system_machine},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
@@ -450,7 +451,8 @@ Result<fs::path> pkg_config_link(const fs::path& home) {
 std::vector<std::string> system_allowlist(Os os) {
   // Iconv, Intl and Backtrace are answered by CMake's own modules from the C library first
   // (glibc has all three; the macOS SDK has iconv).
-  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"};
+  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace",
+                                    "Vulkan"};
   // UUID is in the C library on macOS and is util-linux's libuuid on Linux, which every
   // distribution ships and which has no CMake build for mud to make.
   if (os != Os::windows) {
@@ -469,6 +471,19 @@ std::vector<std::string> system_allowlist(Os os) {
   return names;
 }
 
+std::vector<std::string> system_machine_allowlist() { return {"Vulkan"}; }
+
+void set_machine_environment(HookState& state,
+                             const std::map<std::string, std::string>& environment) {
+  state.machine_environment_names = machine_environment_names(environment);
+  state.machine_environment.clear();
+  for (const std::string& name : state.machine_environment_names) {
+    if (const auto it = environment.find(name); it != environment.end()) {
+      state.machine_environment.emplace(name, it->second);
+    }
+  }
+}
+
 std::vector<std::string> machine_environment_names(
     const std::map<std::string, std::string>& environment) {
   std::vector<std::string> names = {"PATH",
@@ -481,7 +496,8 @@ std::vector<std::string> machine_environment_names(
                                     "PKG_CONFIG",
                                     "PKG_CONFIG_PATH",
                                     "PKG_CONFIG_LIBDIR",
-                                    "PKG_CONFIG_SYSROOT_DIR"};
+                                    "PKG_CONFIG_SYSROOT_DIR",
+                                    "VULKAN_SDK"};
   for (const auto& [name, value] : environment) {
     const bool identifier =
         !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&

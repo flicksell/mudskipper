@@ -1671,3 +1671,26 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
     CHECK(run.requests[0].from == cases.generic_string());
   }
 }
+
+TEST_CASE("a platform package whose library is the machine's driver or SDK searches the machine") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "SysMach", "1.0", defines("SysMach::SysMach"));
+  config_package(decoy, "SysOther", "1.0", defines("SysOther::SysOther"));
+  mud::HookState state;
+  state.system_allowlist = {"SysMach", "SysOther"};
+  state.system_machine = {"SysMach"};
+  state.machine_environment_names = {"CMAKE_PREFIX_PATH"};
+  state.machine_environment = {{"CMAKE_PREFIX_PATH", decoy.generic_string()}};
+  const itest::Run run = configure(temp.path, "system_machine", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SysMach_FOUND=1"));
+  CHECK_FALSE(printed(run, "SysOther_FOUND=1"));
+  CHECK(printed(run, "ignored=" + decoy.generic_string()));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].answer == Answer::system);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[1].answer == Answer::system);
+  CHECK_FALSE(run.requests[1].found);
+}

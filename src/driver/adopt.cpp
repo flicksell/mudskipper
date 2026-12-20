@@ -619,12 +619,7 @@ Result<Observation> observe(const fs::path& project_root,
   hook->machine = {"*"};
   hook->machine_variables = {"*"};
   hook->observe = true;
-  hook->machine_environment_names = machine_environment_names(user);
-  for (const std::string& name : hook->machine_environment_names) {
-    if (const auto it = user.find(name); it != user.end()) {
-      hook->machine_environment.emplace(name, it->second);
-    }
-  }
+  set_machine_environment(*hook, user);
   hook->machine_pkg_config = machine_pkg_config_program(user);
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   if (auto written = write_hook_state(hook_dir, *hook); !written) {

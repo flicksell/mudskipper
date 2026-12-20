@@ -428,12 +428,7 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
   const std::map<std::string, std::string> user = inherited_environment();
   hook.machine = manifest.from_machine;
   hook.machine_variables = manifest.variables_from_machine;
-  hook.machine_environment_names = machine_environment_names(user);
-  for (const std::string& name : hook.machine_environment_names) {
-    if (const auto it = user.find(name); it != user.end()) {
-      hook.machine_environment.emplace(name, it->second);
-    }
-  }
+  set_machine_environment(hook, user);
   hook.machine_pkg_config = machine_pkg_config_program(user);
   if (manifest.pkg_config_from_machine.empty()) {
     return {};
