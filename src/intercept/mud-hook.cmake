@@ -2102,6 +2102,9 @@ function(_mud_provide_dependency _mud_method _mud_name)
   _mud_snapshot()
   _mud_find_begin("${_mud_name}" ${_mud_given})
   if(NOT _mud_search)
+    # A refusal resets what an earlier lookup left in the caller's scope (<Name>_DIR, a true
+    # <Name>_FOUND), which CMake would otherwise take for the answer.
+    _mud_propagate()
     _mud_continued("${_mud_name}")
     return()
   endif()
