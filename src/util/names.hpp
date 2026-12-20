@@ -22,6 +22,7 @@ inline constexpr std::string_view env_ninja = "MUD_NINJA";
 inline constexpr std::string_view env_registry = "MUD_REGISTRY";
 // Set: a `commands` recipe from a library's own file is refused (index.md, "Trust").
 inline constexpr std::string_view env_no_package_commands = "MUD_NO_PACKAGE_COMMANDS";
+inline constexpr std::string_view env_no_agents = "MUD_NO_AGENTS";
 
 // Dependencies.
 inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen

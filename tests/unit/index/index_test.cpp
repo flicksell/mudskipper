@@ -857,6 +857,31 @@ TEST_CASE("index: submodules is true or a sorted list of paths, with a git sourc
   check_err_names(parse_err(archive, "boost.toml"), "boost.toml", "needs a `git` source");
 }
 
+TEST_CASE("index: guess_package prefers a CMake package name, then a name within two edits") {
+  const auto built = mud::make_index({
+      parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng", "find = [\"PNG\"]\n"),
+               "libpng.toml"),
+      parse_ok(git_toml("zlib", "https://github.com/madler/zlib", "find = [\"ZLIB\"]\n"),
+               "zlib.toml"),
+  });
+  REQUIRE(built.has_value());
+  const auto png = mud::guess_package(*built, "png");
+  REQUIRE(png.has_value());
+  CHECK(png->name == "libpng");
+  CHECK(png->by_find);
+  // A CMake package name is matched without regard to case.
+  const auto upper = mud::guess_package(*built, "ZLIB");
+  REQUIRE(upper.has_value());
+  CHECK(upper->name == "zlib");
+  CHECK(upper->by_find);
+  const auto typo = mud::guess_package(*built, "zlb");
+  REQUIRE(typo.has_value());
+  CHECK(typo->name == "zlib");
+  CHECK_FALSE(typo->by_find);
+  CHECK_FALSE(mud::guess_package(*built, "z").has_value()); // three edits
+  CHECK_FALSE(mud::guess_package(*built, "something").has_value());
+}
+
 // ------------------------------------------------------------------- settings by system
 
 namespace {

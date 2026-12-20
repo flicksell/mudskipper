@@ -12,7 +12,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 
 | Command | Summary |
 |---|---|
-| `mud new <name> [--lib]` | Create folder `<name>` with `mud.toml`, starter source files, and `.gitignore`. |
+| `mud new <name> [--lib]` | Create folder `<name>` with `mud.toml`, starter source files, `.gitignore`, and `AGENTS.md`. |
 | `mud init [--lib] [--name <name>]` | Initialize the current folder (or write a wrapped manifest if `CMakeLists.txt` exists). |
 | `mud build [--release] [-j <n>]` | Fetch and build missing dependencies, generate, configure when needed, and build every target. |
 | `mud run [--bin <name>] [--release] [-j <n>] [-- <args>...]` | Build, then run an executable from your current directory. |
@@ -21,7 +21,12 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | `mud add <name> [source] [--dev]` | Add a dependency to `mud.toml` and pin it in `mud.lock`. |
 | `mud remove <name>...` | Remove dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Re-resolve dependencies and rewrite `mud.lock`. |
-| `mud help [<command>]`, `mud --help`, `mud` | Print usage text. |
+| `mud tree [--why <name>]` | Show the dependency tree, or why a package is in it. |
+| `mud search <text>` | Find libraries in the index. |
+| `mud info <name>` | Show a library's index entry and its pin in this project. |
+| `mud doctor` | Check what building needs on this machine. |
+| `mud completions <shell>` | Print a completion script for `bash`, `zsh`, `fish`, or `powershell`. |
+| `mud help [<command> \| <topic>] [--all]`, `mud --help`, `mud` | Print usage text or a help topic. |
 | `mud --version` | Print `mud <version> (<commit> <target>)`. |
 
 ## Flags
@@ -44,6 +49,9 @@ Command-specific flags must follow the command name:
 | `-j <n>`, `--jobs <n>` | `build`, `run`, `test` | Parallel build jobs (`1` or more), applied to dependency builds too. Default: Ninja's default. |
 | `--bin <name>` | `run` | Executable to run (target name or file name in wrapped mode). |
 | `--lib` | `new`, `init` | Create a library with a test instead of an application. |
+| `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
+| `--why <name>` | `tree` | Print every path from the project to `<name>`. |
+| `--all` | `help` | Print every help topic. |
 | `--name <name>` | `init` | Explicit package name (default: `project()` name or folder name). |
 | `--dev` | `add` | Add to `[dev-dependencies]` instead of `[dependencies]`. |
 | `--git <url>` | `add` | Git repository source. Optional `--tag <t>`, `--branch <b>`, or `--rev <40-char commit>` (at most one). |
@@ -68,6 +76,7 @@ Writes:
 - `.gitignore` ignoring `.mud/` and `compile_commands.json`.
 - Default (application): `src/main.cpp` printing `Hello from <name>!`.
 - With `--lib`: `include/<name>/<name>.hpp`, `src/<name>.cpp` defining `int <ns>::add(int, int)` (`-` replaced by `_`), and `tests/add.cpp`. Rejects C++ keywords and alternative operator tokens (such as `class`, `new`, `and`).
+- `AGENTS.md`: a short note for coding assistants on building with `mud` and where settings go. Skipped with `--no-agents` or when `MUD_NO_AGENTS` is set to a non-empty value.
 
 ### `mud init [--lib] [--name <name>]`
 
@@ -75,6 +84,7 @@ Creates the same starter files in the current directory without overwriting or e
 
 - If a `CMakeLists.txt` exists in the current directory, `mud init` writes a wrapped manifest (`[cmake] root = "CMakeLists.txt"`, no `cpp`, no starter source files) and `.gitignore`. It derives the package name from `--name`, else the first `project()` call or the folder name (normalizing uppercase letters and punctuation into `-` when needed).
 - Otherwise, it takes the package name from `--name` or the folder name.
+- Writes `AGENTS.md` as `mud new` does (a variant for wrapped CMake projects), unless one exists.
 
 ### `mud build [--release] [-j <n>]`
 
@@ -130,9 +140,29 @@ Re-resolves dependencies and rewrites `mud.lock`. Fetches and builds nothing.
 - Without names: updates every dependency in `mud.toml` and every `declared = true` entry, and drops all other entries (transitive and overridden) so the next build re-pins only what is still needed.
 - With names: updates only those packages (dropping named transitive/overridden entries).
 
-### `mud help [<command>]`, `mud --help`, `mud --version`
+### `mud tree [--why <name>]`
 
-Prints general help, command-specific help, or `mud <version> (<commit> <target>)` to stdout: the commit `mud` was built from (when known) and the target it was compiled for, such as `mud 0.0.1 (9645c699ca8f aarch64-apple-darwin)`.
+Prints `[dependencies]` and `[dev-dependencies]` as an indented tree with each package's version (or commit), marking `(override)`, `(FetchContent)` for packages a wrapped project declares, and `(not built)`. What each dependency depends on comes from the last `mud build`; `mud tree` builds nothing, and before the first build it shows the direct dependencies with a warning. `--why <name>` prints each path from the project to `<name>`, one per line (`app v0.1.0 -> curl 8.17.0 -> zlib 1.3.1`).
+
+### `mud search <text>`
+
+Lists the index libraries whose name, CMake package names, or repository URL contain `<text>` (ignoring case), one per line: name, version, build kind, source. No match is a warning, not an error.
+
+### `mud info <name>`
+
+Prints a library's index entry (source, pin, CMake package names, targets, build settings) and, inside a project, its pin in `mud.lock`. An unknown name exits with code `2` and suggests the closest name.
+
+### `mud doctor`
+
+Checks the compiler and its version, Xcode command line tools (macOS) or Visual Studio and the Windows SDK (Windows), CMake and Ninja, `git`, the per-user folder (writable, size, how to free space), the index, and the network, one line per check (`ok`, `warn`, or `fail`, with a fix). Downloads and builds nothing. Exits `1` only when a check that makes building impossible fails.
+
+### `mud completions <shell>`
+
+Prints a completion script for `bash`, `zsh`, `fish`, or `powershell`. To load it: `source <(mud completions bash)` (bash, zsh) in your shell's startup file, `mud completions fish | source` (fish), or `mud completions powershell | Out-String | Invoke-Expression` in `$PROFILE`.
+
+### `mud help [<command> | <topic>] [--all]`, `mud --help`, `mud --version`
+
+Prints general help, command-specific help, or `mud <version> (<commit> <target>)` to stdout: the commit `mud` was built from (when known) and the target it was compiled for, such as `mud 0.0.1 (9645c699ca8f aarch64-apple-darwin)`. `mud help <topic>` prints a page built into `mud`: `manifest`, `dependencies`, `existing-cmake`, `recipes`, `errors`, `platforms`. `mud help --all` prints every page.
 
 ---
 
@@ -165,8 +195,8 @@ Colour is used only when stderr is a terminal and `NO_COLOR` is unset.
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Build or runtime failure: compile/link error, failing test, missing compiler or `git`, failed download or fetch, dependency build/install/check failure, bad `MUD_CMAKE`/`MUD_NINJA`/`MUD_REGISTRY`/`CC`/`CXX`, I/O error |
-| `2` | Usage or project error: unknown command or flag, missing `mud.toml` (and no `CMakeLists.txt`), invalid manifest or `mud.lock`, wrapped-mode pre-check failure, nothing to build, ambiguous `--bin`, unknown test name, `add`/`remove`/`update` usage error, unknown index name or version mismatch |
+| `1` | Build or runtime failure: compile/link error, failing test, missing compiler or `git`, failed download or fetch, dependency build/install/check failure, bad `MUD_CMAKE`/`MUD_NINJA`/`MUD_REGISTRY`/`CC`/`CXX`, I/O error, a `mud doctor` check marked `fail` |
+| `2` | Usage or project error: unknown command or flag, missing `mud.toml` (and no `CMakeLists.txt`), invalid manifest or `mud.lock`, wrapped-mode pre-check failure, nothing to build, ambiguous `--bin`, unknown test name, `add`/`remove`/`update` usage error, unknown index name or version mismatch, unknown help topic or shell, `mud info` of an unknown name, `mud tree --why` of a package not in the graph |
 | other | `mud run` only: the program's own exit code |
 
 ---
@@ -181,6 +211,7 @@ Colour is used only when stderr is a terminal and `NO_COLOR` is unset.
 | `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the built-in index. |
 | `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse a `commands` recipe that comes from a library's own `mud-package.toml`. |
 | `CC`, `CXX` | C and C++ compiler executables. |
+| `MUD_NO_AGENTS` | When non-empty, `mud new` and `mud init` do not write `AGENTS.md`. |
 | `NO_COLOR` | Disable ANSI colour on stderr (when set to anything, even empty). |
 
 Setting `MUD_*`, `CC`, or `CXX` to an empty string counts as unset. No other environment variables from your shell reach CMake or the compiler during builds.

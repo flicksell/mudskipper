@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "cli/commands.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
@@ -57,8 +58,10 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 
 // --- Arguments ----------------------------------------------------------------------------
 
-constexpr std::string_view commands[] = {"new",   "init",   "build",  "run",    "test",
-                                         "clean", "add",    "remove", "update", "help"};
+constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
+                                         "test",   "clean",  "add",    "remove",
+                                         "update", "tree",   "search", "info",
+                                         "doctor", "completions", "help"};
 
 struct Flag {
   std::string_view name;
@@ -82,6 +85,9 @@ const std::vector<Flag>& flags() {
       {"--bin", true, {"run"}},
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
+      {"--no-agents", false, {"new", "init"}},
+      {"--all", false, {"help"}},
+      {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
@@ -106,6 +112,9 @@ struct Args {
   std::string bin;
   bool lib = false;
   std::optional<std::string> name;
+  bool no_agents = false;
+  bool all = false; // help --all
+  std::optional<std::string> why; // tree --why
   bool dev = false;
   std::optional<std::string> git;
   std::optional<std::string> tag;
@@ -216,6 +225,12 @@ Result<Args> parse(int argc, char** argv) {
       args.lib = true;
     } else if (name == "--name") {
       args.name = value;
+    } else if (name == "--no-agents") {
+      args.no_agents = true;
+    } else if (name == "--all") {
+      args.all = true;
+    } else if (name == "--why") {
+      args.why = value;
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--git") {
@@ -250,21 +265,23 @@ std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
                                   "  -j, --jobs <n>     Parallel build jobs, 1 or more\n";
   if (command == "new") {
-    return "Usage: " + tool + " new <name> [--lib]\n\n"
+    return "Usage: " + tool + " new <name> [--lib] [--no-agents]\n\n"
            "Creates the folder <name> with " + manifest_name +
-           ", a starter source file and .gitignore.\n\n"
+           ", a starter source file, .gitignore and AGENTS.md.\n\n"
            "Options:\n"
-           "      --lib          Create a library with a test instead of an application\n";
+           "      --lib          Create a library with a test instead of an application\n"
+           "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "init") {
-    return "Usage: " + tool + " init [--lib] [--name <name>]\n\n"
+    return "Usage: " + tool + " init [--lib] [--name <name>] [--no-agents]\n\n"
            "Creates " + manifest_name +
-           ", a starter source file and .gitignore in the current folder.\n"
+           ", a starter source file, .gitignore and AGENTS.md in the current folder.\n"
            "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files.\n"
            "Files that already exist are left alone.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
-           "      --name <name>  The package name. Default: project() name or folder name\n";
+           "      --name <name>  The package name. Default: project() name or folder name\n"
+           "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
     return "Usage: " + tool + " build [--release] [-j <n>]\n\n"
@@ -316,9 +333,49 @@ std::string usage(std::string_view command) {
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries.\n";
   }
+  if (command == "tree") {
+    return "Usage: " + tool + " tree [--why <name>]\n\n"
+           "Shows the project's dependencies as a tree, as the last build resolved them.\n"
+           "Builds nothing: before the first build only the direct dependencies are known.\n\n"
+           "Options:\n"
+           "      --why <name>   Show every path from the project to that package\n";
+  }
+  if (command == "completions") {
+    return "Usage: " + tool + " completions <shell>\n\n"
+           "Prints a script that completes " + tool +
+           "'s commands, flags and help topics in <shell>:\n"
+           "bash, zsh, fish or powershell. To load it:\n\n"
+           "  bash        source <(" + tool + " completions bash)\n"
+           "  zsh         source <(" + tool + " completions zsh)\n"
+           "  fish        " + tool + " completions fish | source\n"
+           "  powershell  " + tool + " completions powershell | Out-String | Invoke-Expression\n";
+  }
+  if (command == "doctor") {
+    return "Usage: " + tool + " doctor\n\n"
+           "Checks what building needs on this machine: the compiler, CMake and Ninja, git,\n"
+           "the per-user folder, the index and the network. One line each, with what to do\n"
+           "when a check is not `ok`. Exits with 1 when building is not possible.\n";
+  }
+  if (command == "search") {
+    return "Usage: " + tool + " search [<text>]\n\n"
+           "Lists the libraries of the index whose name, CMake package names or repository\n"
+           "URL contain <text>, case ignored; every library without it. One line each: name,\n"
+           "version, how it is built, and its source.\n";
+  }
+  if (command == "info") {
+    return "Usage: " + tool + " info <name>\n\n"
+           "Shows a library of the index: where the index comes from, its source, the CMake\n"
+           "package names that mean it, the targets it links and its settings; and, in a\n"
+           "project, its table in " + manifest_name + " and what " + lockfile_name +
+           " pins for it.\n";
+  }
   if (command == "help") {
-    return "Usage: " + tool + " help [<command>]\n\n"
-           "Shows how to use " + tool + ", or one of its commands.\n";
+    return "Usage: " + tool + " help [<command> | <topic>]\n"
+           "       " + tool + " help --all\n\n"
+           "Shows how to use " + tool + ", one of its commands, or a page of its reference.\n"
+           "The topics:\n\n" + cli::help_topic_list() + "\n"
+           "Options:\n"
+           "      --all          Print every topic's page\n";
   }
   return tool + " " + MUD_VERSION + ": builds C and C++ projects\n\n"
          "Usage: " + tool + " [-C <dir>] [-v | -q] <command> [<arguments>]\n\n"
@@ -332,7 +389,12 @@ std::string usage(std::string_view command) {
          "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
-         "  help [<command>]    Show this text, or how to use one command\n\n"
+         "  tree                Show the dependency graph of the last build\n"
+         "  search [<text>]     Look for a library in the index\n"
+         "  info <name>         Show a library of the index, and what the project pins\n"
+         "  doctor              Check what building needs on this machine\n"
+         "  completions <shell> Print a completion script for bash, zsh, fish or powershell\n"
+         "  help [<command>]    Show this text, how to use one command, or a topic below\n\n"
          "Options:\n"
          "  -C <dir>            Act as if started in <dir>\n"
          "  -v, --verbose       Show the commands " + tool + " runs and full compiler command lines\n"
@@ -349,7 +411,11 @@ std::string usage(std::string_view command) {
          "  " + std::string(names::env_no_package_commands) +
          " Refuse `commands` recipes from libraries' own mud-package.toml\n"
          "  CC, CXX               Choose the compiler\n"
-         "  NO_COLOR              Disable colour\n";
+         "  NO_COLOR              Disable colour\n"
+         "  " + std::string(names::env_no_agents) +
+         "         Do not write AGENTS.md in new projects\n\n"
+         "Help topics (" + tool + " help <topic>, or " + tool + " help --all for every one):\n" +
+         cli::help_topic_list();
 }
 
 int print(const std::string& text) {
@@ -487,13 +553,16 @@ std::string wrapped_manifest_text(std::string_view name) {
          "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
-// Writes a wrapped manifest (and .gitignore if absent) into `folder`, with no starter source
-// files. Files that are already there are left alone.
-Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
-  const std::vector<std::pair<std::string, std::string>> files = {
+// Writes a wrapped manifest (and .gitignore and AGENTS.md if absent) into `folder`, with no
+// starter source files. Files that are already there are left alone.
+Result<int> create_wrapped(const fs::path& folder, const WrappedName& name, bool agents) {
+  std::vector<std::pair<std::string, std::string>> files = {
       {manifest_name, wrapped_manifest_text(name.name)},
       {".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n"},
   };
+  if (agents) {
+    files.emplace_back("AGENTS.md", cli::agents_text(name.name, true));
+  }
   status("Creating", wrapped_manifest_label(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
@@ -511,7 +580,7 @@ Result<int> create_wrapped(const fs::path& folder, const WrappedName& name) {
 }
 
 // Writes the starter project into `folder`. A file that is already there is left alone.
-Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
+Result<int> create(const fs::path& folder, const std::string& name, bool lib, bool agents) {
   const std::string ns = namespace_of(name);
   const std::string header = name + "/" + name + ".hpp";
 
@@ -538,6 +607,9 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib) {
                                        "}\n");
   }
   files.emplace_back(".gitignore", std::string(names::project_dir) + "/\ncompile_commands.json\n");
+  if (agents) {
+    files.emplace_back("AGENTS.md", cli::agents_text(name, false));
+  }
 
   status("Creating", (lib ? "library " : "application ") + ticked(name));
   for (const auto& [path, content] : files) {
@@ -581,6 +653,35 @@ std::string version_text() {
          system + ")\n";
 }
 
+// The command table as completion scripts need it: every command, the flags that every command
+// takes, and each command's own flags and fixed arguments.
+cli::CompletionTable completion_table() {
+  cli::CompletionTable table;
+  table.commands.assign(std::begin(commands), std::end(commands));
+  for (const Flag& flag : flags()) {
+    if (flag.commands.empty()) {
+      table.global_flags.push_back(flag.name);
+    }
+    for (const std::string_view command : flag.commands) {
+      table.words[command].push_back(flag.name);
+    }
+  }
+  std::vector<std::string_view>& help = table.words["help"];
+  help.insert(help.end(), std::begin(commands), std::end(commands));
+  for (const cli::HelpTopic& topic : cli::help_topics()) {
+    help.push_back(topic.name);
+  }
+  const std::vector<std::string_view>& shells = cli::completion_shells();
+  table.words["completions"].assign(shells.begin(), shells.end());
+  return table;
+}
+
+// Whether `new` and `init` write AGENTS.md: not with `--no-agents`, nor with MUD_NO_AGENTS set.
+bool write_agents(const Args& args) {
+  const std::optional<std::string> variable = get_env(names::env_no_agents);
+  return !args.no_agents && (!variable || variable->empty());
+}
+
 // --- Dispatch -----------------------------------------------------------------------------
 
 Result<int> execute(const Args& args) {
@@ -597,8 +698,10 @@ Result<int> execute(const Args& args) {
   const std::size_t accepted =
       command == "test" || command == "remove" || command == "update"
           ? args.positional.max_size()
-          : command == "new" || command == "add" || command == "help" ? 1
-                                                                      : 0;
+          : command == "new" || command == "add" || command == "help" ||
+                    command == "search" || command == "info" || command == "completions"
+                ? 1
+                : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`"
@@ -607,12 +710,22 @@ Result<int> execute(const Args& args) {
   }
   if (command == "help") {
     const std::string topic = args.positional.empty() ? "" : args.positional.front();
-    if (!topic.empty() &&
-        std::find(std::begin(commands), std::end(commands), topic) == std::end(commands)) {
-      return usage_error("unknown command " + ticked(topic),
-                         "run " + ticked(tool + " help") + " to see the commands");
+    if (args.all) {
+      if (!topic.empty()) {
+        return usage_error("`--all` cannot be used with a command or topic",
+                           "run " + ticked(tool + " help --all") + " alone");
+      }
+      return print(cli::all_help_pages());
     }
-    return print(usage(topic));
+    if (topic.empty() ||
+        std::find(std::begin(commands), std::end(commands), topic) != std::end(commands)) {
+      return print(usage(topic));
+    }
+    if (const std::optional<std::string_view> page = cli::help_page(topic)) {
+      return print(std::string(*page));
+    }
+    return usage_error("unknown command or help topic " + ticked(topic),
+                       "run " + ticked(tool + " help") + " to see the commands and topics");
   }
 
   std::error_code error;
@@ -646,7 +759,7 @@ Result<int> execute(const Args& args) {
       return usage_error("cannot create " + ticked(name) + ": it already exists",
                          "choose another name, or run " + ticked(tool + " init") + " inside it");
     }
-    return create(cwd / name, name, args.lib);
+    return create(cwd / name, name, args.lib, write_agents(args));
   }
   if (command == "init") {
     std::error_code cmake_error;
@@ -656,7 +769,7 @@ Result<int> execute(const Args& args) {
         return usage_error("invalid package name " + ticked(name.name),
                            "choose one with `--name <name>`: " + name_rule);
       }
-      return create_wrapped(cwd, name);
+      return create_wrapped(cwd, name, write_agents(args));
     }
     const std::string name = args.name.value_or(cwd.filename().string());
     if (!valid_package_name(name)) {
@@ -668,7 +781,30 @@ Result<int> execute(const Args& args) {
         return keyword_library_error(name, ns, true);
       }
     }
-    return create(cwd, name, args.lib);
+    return create(cwd, name, args.lib, write_agents(args));
+  }
+
+  if (command == "doctor") {
+    return cli::doctor_command();
+  }
+  if (command == "completions") {
+    const std::string shell = args.positional.empty() ? "" : args.positional.front();
+    if (const auto script = cli::completion_script(shell, completion_table())) {
+      return print(*script);
+    }
+    return usage_error(shell.empty() ? ticked(tool + " completions") + " needs a shell"
+                                     : "unknown shell " + ticked(shell),
+                       "choose one of bash, zsh, fish and powershell");
+  }
+  if (command == "search") {
+    return cli::search_command(args.positional.empty() ? "" : args.positional.front());
+  }
+  if (command == "info") {
+    if (args.positional.empty()) {
+      return usage_error(ticked(tool + " info") + " needs a library name",
+                         "for example: " + tool + " info fmt");
+    }
+    return cli::info_command(args.positional.front(), cwd);
   }
 
   if (command == "add") {
@@ -706,7 +842,7 @@ Result<int> execute(const Args& args) {
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
   // "Choosing the mode"). `remove` and `update` still need a manifest.
   const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
-                             command == "clean" || command == "add";
+                             command == "clean" || command == "add" || command == "tree";
   if (!root && accepts_cmake) {
     std::error_code fs_error;
     fs::path start = fs::absolute(cwd, fs_error).lexically_normal();
@@ -728,6 +864,9 @@ Result<int> execute(const Args& args) {
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
                            " or any folder above it",
                        help);
+  }
+  if (command == "tree") {
+    return cli::tree_command(*root, !wrapped_no_manifest, args.why);
   }
   if (command == "clean") {
     if (auto cleaned = clean(*root); !cleaned) {

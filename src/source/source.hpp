@@ -19,6 +19,10 @@ struct GitRequest {
   std::string ref;      // empty exactly when ref_kind is
 };
 
+// The command that installs git on this machine: `xcode-select --install`, `winget install
+// Git.Git`, or the Linux distribution's package manager.
+std::string git_install_help();
+
 // Asks the remote which commit the request means, with `git ls-remote`. An annotated tag
 // gives the commit it points at, not the tag object. A `rev` is returned as it is, without
 // asking: it is already a commit. Uses the network unless the URL is local.

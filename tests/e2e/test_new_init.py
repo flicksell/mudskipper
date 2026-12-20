@@ -140,3 +140,24 @@ class NewInitTest(MudTestCase):
         self.assertEqual(
             (proj / "mud.toml").read_text(encoding="utf-8"), custom_manifest
         )
+
+    def test_agents_md_is_written_unless_switched_off_and_never_replaced(self):
+        env = self.env()
+        env.pop("MUD_NO_AGENTS", None)
+        self.assertOk(self.mud("new", "app", env=env))
+        text = (self.tmp / "app" / "AGENTS.md").read_text(encoding="utf-8")
+        for part in ("mud build", "mud run", "mud test", "mud add <name>", "mud search",
+                     "mud.toml", ".mud/", "mud help <topic>"):
+            self.assertIn(part, text)
+
+        self.assertOk(self.mud("new", "flagged", "--no-agents", env=env))
+        self.assertFalse((self.tmp / "flagged" / "AGENTS.md").exists())
+
+        env["MUD_NO_AGENTS"] = "1"
+        self.assertOk(self.mud("new", "by-env", env=env))
+        self.assertFalse((self.tmp / "by-env" / "AGENTS.md").exists())
+
+        env.pop("MUD_NO_AGENTS")
+        proj = self.make_project("kept", {"AGENTS.md": "ours\n"})
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertEqual((proj / "AGENTS.md").read_text(encoding="utf-8"), "ours\n")

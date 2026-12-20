@@ -2,14 +2,17 @@
 // the business of the end-to-end tests.
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "../util/test_support.hpp"
 #include "cli/cli.hpp"
 #include "manifest/manifest.hpp"
+#include "store/store.hpp"
 #include "util/log.hpp"
 
 namespace fs = std::filesystem;
@@ -387,7 +390,8 @@ TEST_CASE("cli: new creates an application") {
   CHECK(outcome.err == "    Creating application `hello-world`\n");
 
   const fs::path project = temp.path / "hello-world";
-  CHECK(test::names_in(project) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+  CHECK(test::names_in(project) ==
+        std::vector<std::string>{".gitignore", "AGENTS.md", "mud.toml", "src"});
   CHECK(test::names_in(project / "src") == std::vector<std::string>{"main.cpp"});
   CHECK(test::get(project / "mud.toml") ==
         "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\ncpp = 20\n");
@@ -426,7 +430,7 @@ TEST_CASE("cli: new --lib creates a library with a test") {
 
   const fs::path project = temp.path / "my-lib";
   CHECK(test::names_in(project) ==
-        std::vector<std::string>{".gitignore", "include", "mud.toml", "src", "tests"});
+        std::vector<std::string>{".gitignore", "AGENTS.md", "include", "mud.toml", "src", "tests"});
   CHECK(test::names_in(project / "src") == std::vector<std::string>{"my-lib.cpp"});
   // The namespace is the name with `-` replaced by `_`.
   CHECK(contains(test::get(project / "include/my-lib/my-lib.hpp"),
@@ -467,7 +471,8 @@ TEST_CASE("cli: init creates the project in the current folder") {
     const Outcome outcome = mud_in(folder, {"init"});
     CHECK(outcome.code == 0);
     CHECK(outcome.err == "    Creating application `thing`\n");
-    CHECK(test::names_in(folder) == std::vector<std::string>{".gitignore", "mud.toml", "src"});
+    CHECK(test::names_in(folder) ==
+          std::vector<std::string>{".gitignore", "AGENTS.md", "mud.toml", "src"});
     CHECK(contains(test::get(folder / "mud.toml"), "name = \"thing\"\n"));
     CHECK(contains(test::get(folder / "src/main.cpp"), "Hello from thing!"));
   }
@@ -590,7 +595,7 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
     CHECK(outcome.code == 0);
     CHECK(outcome.err == "    Creating mud.toml for `cmake_name`\n");
     CHECK(test::names_in(folder) ==
-          std::vector<std::string>{".gitignore", "CMakeLists.txt", "mud.toml"});
+          std::vector<std::string>{".gitignore", "AGENTS.md", "CMakeLists.txt", "mud.toml"});
     const auto manifest = mud::load_manifest(folder / "mud.toml");
     REQUIRE(manifest.has_value());
     CHECK(manifest->name == "cmake_name");
@@ -669,4 +674,425 @@ TEST_CASE("cli: init in a folder with CMakeLists.txt writes a wrapped manifest a
     CHECK(test::get(folder / ".gitignore") == "build/\n");
     CHECK_FALSE(fs::exists(folder / "src"));
   }
+}
+
+TEST_CASE("cli: new and init write AGENTS.md unless asked not to, and never over a file") {
+  test::TempDir temp;
+  test::ScopedEnv unset("MUD_NO_AGENTS", std::nullopt);
+
+  CHECK(mud_in(temp.path, {"new", "app"}).code == 0);
+  const std::string native = test::get(temp.path / "app/AGENTS.md");
+  CHECK(native.starts_with("# app\n"));
+  for (const std::string part :
+       {"`mud build`", "`mud run`", "`mud test`", "`mud add <name>`", "`mud search <text>`",
+        "`mud.toml`", "`.mud/`", "`cmake`", "`mud help <topic>`", "`src/main.cpp`",
+        "`tests/<name>.cpp`", "`include/app/`"}) {
+    CAPTURE(part);
+    CHECK(contains(native, part));
+  }
+
+  const fs::path wrapped = temp.path / "wrapped";
+  test::put(wrapped / "CMakeLists.txt", "project(wrapped)\n");
+  CHECK(mud_in(wrapped, {"init"}).code == 0);
+  const std::string text = test::get(wrapped / "AGENTS.md");
+  CHECK(text.starts_with("# wrapped\n"));
+  CHECK(text != native);
+  for (const std::string part : {"`mud build`", "`mud add <name>`", "`mud search <text>`",
+                                 "`find_package`", "`mud help existing-cmake`", "`.mud/`"}) {
+    CAPTURE(part);
+    CHECK(contains(text, part));
+  }
+  CHECK_FALSE(contains(text, "src/main.cpp"));
+
+  SUBCASE("not with --no-agents") {
+    CHECK(mud_in(temp.path, {"new", "plain", "--no-agents"}).code == 0);
+    CHECK_FALSE(fs::exists(temp.path / "plain/AGENTS.md"));
+    const fs::path folder = temp.path / "bare";
+    fs::create_directories(folder);
+    CHECK(mud_in(folder, {"init", "--lib", "--no-agents"}).code == 0);
+    CHECK_FALSE(fs::exists(folder / "AGENTS.md"));
+    CHECK(contains(usage_error(temp.path, {"build", "--no-agents"}), "`--no-agents`"));
+  }
+  SUBCASE("not with MUD_NO_AGENTS set, which counts as unset when empty") {
+    {
+      test::ScopedEnv set("MUD_NO_AGENTS", "1");
+      CHECK(mud_in(temp.path, {"new", "quiet"}).code == 0);
+      CHECK_FALSE(fs::exists(temp.path / "quiet/AGENTS.md"));
+    }
+    test::ScopedEnv empty("MUD_NO_AGENTS", "");
+    CHECK(mud_in(temp.path, {"new", "loud"}).code == 0);
+    CHECK(fs::is_regular_file(temp.path / "loud/AGENTS.md"));
+  }
+  SUBCASE("an existing AGENTS.md is left alone") {
+    const fs::path folder = temp.path / "mine";
+    test::put(folder / "AGENTS.md", "my notes\n");
+    CHECK(mud_in(folder, {"init"}).code == 0);
+    CHECK(test::get(folder / "AGENTS.md") == "my notes\n");
+    test::put(wrapped / "AGENTS.md", "kept\n");
+    fs::remove(wrapped / "mud.toml");
+    CHECK(mud_in(wrapped, {"init"}).code == 0);
+    CHECK(test::get(wrapped / "AGENTS.md") == "kept\n");
+  }
+}
+
+TEST_CASE("cli: help <topic> prints a page of the reference, and --all prints every page") {
+  test::TempDir temp;
+  const std::vector<std::string> topics = {"dependencies", "errors",    "existing-cmake",
+                                           "manifest",     "platforms", "recipes"};
+  const std::string usage_text = mud_in(temp.path, {"help"}).out;
+  CHECK(contains(usage_text, "Help topics"));
+  CHECK(mud_in(temp.path, {"help", "help"}).code == 0);
+  CHECK(contains(mud_in(temp.path, {"help", "help"}).out, "--all"));
+
+  std::string all;
+  for (const std::string& topic : topics) {
+    CAPTURE(topic);
+    const Outcome outcome = mud_in(temp.path, {"help", topic});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    const std::string& page = outcome.out;
+    REQUIRE(page.starts_with(topic + ": "));
+    CHECK(page.ends_with("\n"));
+    CHECK_FALSE(page.ends_with("\n\n"));
+    // The summary of the first line is the topic's line in `mud help`.
+    const std::string summary = page.substr(topic.size() + 2, page.find('\n') - topic.size() - 2);
+    CHECK(contains(usage_text, "\n  " + topic));
+    CHECK(contains(usage_text, summary + "\n"));
+    // 30 to 80 lines of ASCII, at most 80 columns wide.
+    std::size_t lines = 0;
+    std::size_t start = 0;
+    while (start < page.size()) {
+      const std::size_t end = page.find('\n', start);
+      const std::string line = page.substr(start, end - start);
+      CAPTURE(line);
+      CHECK(line.size() <= 80);
+      CHECK(std::all_of(line.begin(), line.end(),
+                        [](char c) { return c >= ' ' && c <= '~'; }));
+      ++lines;
+      start = end + 1;
+    }
+    CHECK(lines >= 30);
+    CHECK(lines <= 80);
+    all += (all.empty() ? "" : "\n") + page;
+  }
+
+  const Outcome every = mud_in(temp.path, {"help", "--all"});
+  CHECK(every.code == 0);
+  CHECK(every.err == "");
+  CHECK(every.out == all);
+
+  CHECK(contains(usage_error(temp.path, {"help", "nothing-like-it"}),
+                 "unknown command or help topic `nothing-like-it`"));
+  CHECK(contains(usage_error(temp.path, {"help", "--all", "manifest"}), "`--all`"));
+  CHECK(contains(usage_error(temp.path, {"build", "--all"}), "`--all`"));
+  CHECK(contains(usage_error(temp.path, {"help", "manifest", "errors"}), "`errors`"));
+}
+
+namespace {
+
+// An index of three libraries in `folder`, for MUD_REGISTRY.
+void three_library_index(const fs::path& folder) {
+  test::put(folder / "alpha.toml",
+            "name = \"alpha\"\nversion = \"1.2.0\"\n"
+            "git = \"https://example.org/team/alpha\"\ntag = \"v1.2.0\"\n"
+            "rev = \"0123456789abcdef0123456789abcdef01234567\"\n"
+            "repositories = [\"https://mirror.example.net/old/alpha-lib\"]\n"
+            "find = [\"AlphaLib\"]\noptions = { ALPHA_TESTS = false }\n"
+            "targets = [\"alpha::core\"]\n");
+  test::put(folder / "beta.toml",
+            "name = \"beta\"\nversion = \"2.0\"\n"
+            "url = \"https://example.org/beta-2.0.tar.gz\"\n"
+            "sha256 = \"" + std::string(64, 'a') + "\"\n");
+  test::put(folder / "gamma.toml",
+            "name = \"gamma\"\nversion = \"3\"\n"
+            "git = \"https://example.org/team/gamma\"\n"
+            "rev = \"89abcdef0123456789abcdef0123456789abcdef\"\n"
+            "build = \"sources\"\n[sources]\ninclude = [\".\"]\n");
+}
+
+} // namespace
+
+TEST_CASE("cli: search lists the libraries of the index that match, one line each") {
+  test::TempDir temp;
+  three_library_index(temp.path / "index");
+  test::ScopedEnv registry("MUD_REGISTRY", (temp.path / "index").string());
+
+  const Outcome all = mud_in(temp.path, {"search"});
+  CHECK(all.code == 0);
+  CHECK(all.err == "");
+  CHECK(all.out == "alpha  1.2.0  cmake     https://example.org/team/alpha\n"
+                   "beta   2.0    cmake     https://example.org/beta-2.0.tar.gz\n"
+                   "gamma  3      sources   https://example.org/team/gamma\n");
+  // By name, by a CMake package name, by source URL and by a further URL, case ignored.
+  for (const auto& [text, expected] : std::vector<std::pair<std::string, std::string>>{
+           {"GAM", "gamma"}, {"alphalib", "alpha"}, {"beta-2.0.tar", "beta"},
+           {"mirror.example", "alpha"}}) {
+    CAPTURE(text);
+    const Outcome outcome = mud_in(temp.path, {"search", text});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.out.starts_with(expected + "  "));
+    CHECK(outcome.out.find('\n') == outcome.out.size() - 1);
+  }
+  CHECK(mud_in(temp.path, {"search", "team"}).out.find("beta") == std::string::npos);
+
+  const Outcome none = mud_in(temp.path, {"search", "nothing"});
+  CHECK(none.code == 0);
+  CHECK(none.out == "");
+  CHECK(none.err == "warning: no library in the index matches `nothing`\n");
+  CHECK(mud_in(temp.path, {"-q", "search", "nothing"}).err == "");
+  CHECK(contains(usage_error(temp.path, {"search", "a", "b"}), "unexpected argument `b`"));
+}
+
+TEST_CASE("cli: info shows an index entry, and what the project pins for it") {
+  test::TempDir temp;
+  three_library_index(temp.path / "index");
+  test::ScopedEnv registry("MUD_REGISTRY", (temp.path / "index").string());
+
+  const Outcome alpha = mud_in(temp.path, {"info", "alpha"});
+  CHECK(alpha.code == 0);
+  CHECK(alpha.err == "");
+  CHECK(alpha.out == "alpha 1.2.0\n"
+                     "  from      the index in " + (temp.path / "index").string() +
+                         " (MUD_REGISTRY)\n"
+                         "  source    git https://example.org/team/alpha, tag v1.2.0\n"
+                         "  commit    0123456789abcdef0123456789abcdef01234567\n"
+                         "  also      https://mirror.example.net/old/alpha-lib\n"
+                         "  find      alpha, AlphaLib\n"
+                         "  targets   alpha::core\n"
+                         "  build     cmake\n"
+                         "  options   ALPHA_TESTS=OFF\n");
+  const std::string beta = mud_in(temp.path, {"info", "beta"}).out;
+  CHECK(contains(beta, "  source    url https://example.org/beta-2.0.tar.gz\n"));
+  CHECK(contains(beta, "  sha256    " + std::string(64, 'a') + "\n"));
+  CHECK(contains(beta, "  targets   chosen from what its build exports"));
+  CHECK(contains(mud_in(temp.path, {"info", "gamma"}).out, "  build     sources\n"));
+
+  SUBCASE("a name the index lacks is a usage error with a guess") {
+    CHECK(contains(usage_error(temp.path, {"info", "alphalib"}),
+                   "`alphalib` is not in the index\n"
+                   "  help: the package is called `alpha`: mud info alpha\n"));
+    CHECK(contains(usage_error(temp.path, {"info", "betta"}), "did you mean `beta`?"));
+    CHECK(contains(usage_error(temp.path, {"info", "zzzzzz"}), "mud search <text>"));
+    CHECK(contains(usage_error(temp.path, {"info"}), "needs a library name"));
+  }
+  SUBCASE("in a project, its table and its pin") {
+    const fs::path project = temp.path / "project";
+    test::put(project / "mud.toml",
+              "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dev-dependencies]\nalpha = \"1\"\n"
+              "own = { git = \"https://example.org/own.git\", branch = \"main\" }\n");
+    test::put(project / "mud.lock",
+              "# Generated by mud. Do not edit.\nversion = 1\n\n"
+              "[[package]]\nname = \"alpha\"\nversion = \"1.2.0\"\n"
+              "source = \"git+https://example.org/team/alpha?tag=v1.2.0#"
+              "0123456789abcdef0123456789abcdef01234567\"\n\n"
+              "[[package]]\nname = \"own\"\n"
+              "source = \"git+https://example.org/own.git?branch=main#"
+              "fedcba9876543210fedcba9876543210fedcba98\"\n");
+    fs::create_directories(project / "sub");
+    const std::string in_project = mud_in(project / "sub", {"info", "alpha"}).out;
+    CHECK(contains(in_project, "\nIn this project (" + project.string() + "):\n"
+                               "  table     [dev-dependencies] of mud.toml\n"
+                               "  pinned    1.2.0, in mud.lock\n"
+                               "  source    git https://example.org/team/alpha, tag v1.2.0\n"));
+    const Outcome own = mud_in(project, {"info", "own"});
+    CHECK(own.code == 0);
+    CHECK(own.out.starts_with("own\n  from      not in the index\n"));
+    CHECK(contains(own.out, "  commit    fedcba9876543210fedcba9876543210fedcba98\n"));
+    // Named in mud.toml, not pinned yet.
+    test::put(project / "mud.lock", "# Generated by mud. Do not edit.\nversion = 1\n");
+    CHECK(contains(mud_in(project, {"info", "alpha"}).out,
+                   "  pinned    not yet: the next build pins it\n"));
+    // The project says nothing about a package it does not name.
+    CHECK_FALSE(contains(mud_in(project, {"info", "beta"}).out, "In this project"));
+  }
+}
+
+namespace {
+
+// A store entry under `home` with the metadata a build writes: `deps` name -> key.
+fs::path fake_entry(const fs::path& home, const std::string& name, const std::string& version,
+                    const std::map<std::string, std::string>& deps) {
+  mud::EntryMeta meta;
+  meta.name = name;
+  meta.version = version;
+  meta.key = name + "-key";
+  meta.source = "git+https://example.org/" + name + "#" + std::string(40, '1');
+  meta.deps = deps;
+  const fs::path prefix = home / "store" / (name + "-0123456789abcdef");
+  test::put(prefix / ".mud-meta.json", mud::meta_json(meta));
+  return prefix;
+}
+
+} // namespace
+
+TEST_CASE("cli: tree reads the graph the last build recorded, and builds nothing") {
+  test::TempDir temp;
+  const fs::path project = temp.path / "p";
+  test::put(project / "mud.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n"
+            "[dependencies]\na = \"1\"\nb = \"2\"\n\n[dev-dependencies]\ne = \"5\"\n\n"
+            "[overrides]\nd = { options = { D_X = true } }\n");
+  std::string lock = "# Generated by mud. Do not edit.\nversion = 1\n";
+  for (const auto& [name, version] : std::vector<std::pair<std::string, std::string>>{
+           {"a", "1.0"}, {"b", "2.0"}, {"c", "3.0"}, {"d", "4.0"}, {"e", "5.0"}}) {
+    lock += "\n[[package]]\nname = \"" + name + "\"\nversion = \"" + version +
+            "\"\nsource = \"git+https://example.org/" + name + "?tag=v1#" +
+            std::string(40, name[0]) + "\"\n";
+  }
+  test::put(project / "mud.lock", lock);
+
+  SUBCASE("before the first build: the direct dependencies, and a warning") {
+    const Outcome outcome = mud_in(project, {"tree"});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.out == "p v0.1.0\n  a 1.0 (not built)\n  b 2.0 (not built)\n"
+                         "[dev-dependencies]\n  e 5.0 (not built)\n");
+    CHECK(outcome.err == "warning: nothing has been built yet, so only the direct dependencies "
+                         "are known: run `mud build` to work out what they depend on\n");
+    CHECK_FALSE(fs::exists(project / ".mud/build"));
+    CHECK(contains(usage_error(project, {"tree", "--why", "d"}),
+                   "`d` is not in the dependency graph of `p v0.1.0`\n"
+                   "  help: nothing has been built yet"));
+  }
+  SUBCASE("after a build: every level, the marks, and the paths to a package") {
+    const fs::path home = temp.path / "home";
+    const std::vector<fs::path> prefixes = {
+        fake_entry(home, "d", "4.0", {}),
+        fake_entry(home, "c", "3.0", {{"d", "d-key"}}),
+        fake_entry(home, "a", "1.0", {{"c", "c-key"}}),
+        fake_entry(home, "b", "2.0", {{"c", "c-key"}}),
+        fake_entry(home, "e", "5.0", {{"d", "d-key"}}),
+    };
+    std::string list;
+    for (const fs::path& prefix : prefixes) {
+      list += (list.empty() ? "\"" : ", \"") + prefix.generic_string() + "\"";
+    }
+    // Only a release build was recorded: its record is used.
+    test::put(project / ".mud/state.json", "{\"prefixes\": {\"release\": [" + list + "]}}");
+    const Outcome outcome = mud_in(project, {"tree"});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    CHECK(outcome.out == "p v0.1.0\n"
+                         "  a 1.0\n"
+                         "    c 3.0\n"
+                         "      d 4.0 (override)\n"
+                         "  b 2.0\n"
+                         "    c 3.0 (*)\n"
+                         "[dev-dependencies]\n"
+                         "  e 5.0\n"
+                         "    d 4.0 (override)\n");
+    fs::create_directories(project / "src");
+    const Outcome why = mud_in(project / "src", {"tree", "--why", "d"});
+    CHECK(why.code == 0);
+    CHECK(why.out == "p v0.1.0 -> a 1.0 -> c 3.0 -> d 4.0 (override)\n"
+                     "p v0.1.0 -> b 2.0 -> c 3.0 -> d 4.0 (override)\n"
+                     "p v0.1.0 [dev-dependencies] -> e 5.0 -> d 4.0 (override)\n");
+    CHECK(mud_in(project, {"tree", "--why", "b"}).out == "p v0.1.0 -> b 2.0\n");
+    CHECK(contains(usage_error(project, {"tree", "--why", "zz"}),
+                   "help: no dependency of the project was built against it"));
+
+    // A dependency added since, and an entry deleted since, show as not built.
+    fs::remove_all(prefixes[3]);
+    const Outcome stale = mud_in(project, {"tree"});
+    CHECK(contains(stale.out, "  b 2.0 (not built)\n"));
+    CHECK(stale.err == "warning: the last build did not include `b`: run `mud build` to work "
+                       "out what they depend on\n");
+  }
+  CHECK(contains(usage_error(project, {"tree", "--why"}), "`--why` needs a value"));
+  CHECK(contains(usage_error(project, {"tree", "extra"}), "unexpected argument `extra`"));
+}
+
+TEST_CASE("cli: doctor prints one line per check, and fails only when building cannot work") {
+  test::TempDir temp;
+  test::ScopedEnv cmake("MUD_CMAKE", MUD_TEST_CMAKE);
+  test::ScopedEnv ninja("MUD_NINJA", MUD_TEST_NINJA);
+  test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  test::put(temp.path / "home/build/scratch.txt", std::string(2048, 'x'));
+
+  const Outcome outcome = mud_in(temp.path, {"doctor"});
+  CAPTURE(outcome.out);
+  CAPTURE(outcome.err);
+  CHECK(outcome.code == 0);
+  CHECK(outcome.err == "");
+  std::vector<std::string> names;
+  std::size_t start = 0;
+  while (start < outcome.out.size()) {
+    const std::size_t end = outcome.out.find('\n', start);
+    const std::string line = outcome.out.substr(start, end - start);
+    CAPTURE(line);
+    REQUIRE(line.size() > 16);
+    const std::string status = line.substr(0, 6);
+    CHECK((status == "ok    " || status == "warn  "));
+    names.push_back(line.substr(6, line.find(' ', 6) - 6));
+    CHECK(contains(line, "; fix: ") == (status != "ok    "));
+    start = end + 1;
+  }
+  std::vector<std::string> expected = {"compiler"};
+#if defined(__APPLE__)
+  expected.push_back("xcode");
+#elif defined(_WIN32)
+  expected.push_back("msvc");
+#endif
+  for (const std::string name : {"cmake", "ninja", "git", "home", "index", "network"}) {
+    expected.push_back(name);
+  }
+  CHECK(names == expected);
+  CHECK(contains(outcome.out, "ok    cmake     "));
+  CHECK(contains(outcome.out, ", from MUD_CMAKE, "));
+  CHECK(contains(outcome.out, "ok    home      "));
+  CHECK(contains(outcome.out, ", writable, 2.0 KB (build/ 2.0 KB); "));
+  CHECK(contains(outcome.out, "ok    index     built into mud, "));
+  // Nothing was downloaded or left behind, but on Windows the cached compiler environment.
+#if defined(_WIN32)
+  CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build", "toolchain"});
+#else
+  CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build"});
+#endif
+
+  SUBCASE("a tool that cannot be run fails the check and the command") {
+    test::ScopedEnv bad("MUD_CMAKE", (temp.path / "no-such-cmake").string());
+    const Outcome failed = mud_in(temp.path, {"doctor"});
+    CHECK(failed.code == 1);
+    CHECK(contains(failed.out, "fail  cmake     MUD_CMAKE is set to " +
+                                   (temp.path / "no-such-cmake").string() +
+                                   ", which is not an executable file; fix: "));
+    CHECK(failed.err ==
+          "error: building is not possible until the checks marked `fail` are fixed\n");
+  }
+  SUBCASE("a home folder that does not exist yet is fine") {
+    test::ScopedEnv fresh("MUD_HOME", (temp.path / "fresh").string());
+    const Outcome outcome_fresh = mud_in(temp.path, {"doctor"});
+    CHECK(outcome_fresh.code == 0);
+    CHECK(contains(outcome_fresh.out, "does not exist yet"));
+#if !defined(_WIN32)
+    CHECK_FALSE(fs::exists(temp.path / "fresh"));
+#endif
+  }
+  CHECK(contains(usage_error(temp.path, {"doctor", "now"}), "unexpected argument `now`"));
+}
+
+TEST_CASE("cli: completions prints a script made from the command table") {
+  test::TempDir temp;
+  const std::vector<std::string> all = {"new",    "init",   "build", "run",    "test",
+                                        "clean",  "add",    "remove", "update", "tree",
+                                        "search", "info",   "doctor", "completions", "help"};
+  for (const std::string shell : {"bash", "zsh", "fish", "powershell"}) {
+    CAPTURE(shell);
+    const Outcome outcome = mud_in(temp.path, {"completions", shell});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.err == "");
+    for (const std::string& command : all) {
+      CHECK(contains(outcome.out, command));
+    }
+    // A command's own flags, a help topic, and the shells.
+    for (const std::string word : {"lib", "no-agents", "why", "sha256", "release", "all",
+                                   "existing-cmake", "powershell"}) {
+      CAPTURE(word);
+      CHECK(contains(outcome.out, word));
+    }
+  }
+  CHECK(contains(mud_in(temp.path, {"completions", "bash"}).out,
+                 "    tree) words=\"--why -v --verbose -q --quiet -C --help --version\" ;;\n"));
+  CHECK(contains(usage_error(temp.path, {"completions"}), "needs a shell"));
+  CHECK(contains(usage_error(temp.path, {"completions", "tcsh"}),
+                 "unknown shell `tcsh`\n  help: choose one of bash, zsh, fish and powershell"));
 }
