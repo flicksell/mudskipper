@@ -404,6 +404,11 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
   return search_path(name, get_env("PATH").value_or(""));
 }
 
+std::optional<std::filesystem::path> find_program(std::string_view name,
+                                                  std::string_view path_variable) {
+  return search_path(name, path_variable);
+}
+
 } // namespace mud
 
 #else
@@ -742,6 +747,11 @@ std::optional<std::filesystem::path> find_program(std::string_view name) {
     return !error && is_executable_file(absolute) ? std::optional(absolute) : std::nullopt;
   }
   return search_path(name, get_env("PATH").value_or(""));
+}
+
+std::optional<std::filesystem::path> find_program(std::string_view name,
+                                                  std::string_view path_variable) {
+  return search_path(name, path_variable);
 }
 
 } // namespace mud

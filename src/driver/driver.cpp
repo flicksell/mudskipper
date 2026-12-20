@@ -67,6 +67,9 @@ struct State {
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
+  // profile -> the MSVC runtime the project's last configure used ("MT", ...), which its
+  // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
+  std::map<std::string, std::string> msvc_runtime;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -138,6 +141,13 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  if (const auto all = json.find("msvc_runtime"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, runtime] : all->items()) {
+      if (runtime.is_string()) {
+        state.msvc_runtime[profile] = runtime.get<std::string>();
+      }
+    }
+  }
   return state;
 }
 
@@ -150,6 +160,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
   json["paths"] = state.paths;
+  if (!state.msvc_runtime.empty()) {
+    json["msvc_runtime"] = state.msvc_runtime;
+  }
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
 }
@@ -617,8 +630,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const fs::path state_path = dir / "state.json";
   const fs::path hook_dir = build_dir / names::project_hook_dir;
 
-  const Profile profile =
-      make_profile(compiler, tools, options.profile, package.manifest.cpp, false);
+  // The runtime mud.toml names, which a wrapped project may change for its own targets.
+  const Profile profile = make_profile(compiler, tools, options.profile, package.manifest.cpp,
+                                       false, MsvcRuntime{package.manifest.msvc_static_runtime});
   // A wrapped project keeps the standard its own CMake chooses unless mud.toml names one.
   const bool wrapped = is_wrapped(package);
   const std::string toolchain = toolchain_file(profile, !wrapped || package.manifest.cpp_set);
@@ -999,6 +1013,59 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   }
   Compiler compiler = std::move(*detected);
   bool have_compiler = !current;
+  // The MSVC runtime library the dependencies are built for (toolchain.md, "MSVC runtime
+  // library"): the one the project's last configure used, else mud.toml's. A configure that
+  // turns out to use another has them built again for it, once per run.
+  MsvcRuntime runtime{package.manifest.msvc_static_runtime};
+  if (const auto recorded = state.msvc_runtime.find(profile_name);
+      recorded != state.msvc_runtime.end()) {
+    runtime = parse_msvc_runtime(recorded->second).value_or(runtime);
+  }
+  bool runtime_followed = false;
+  // True when the project's build directory compiles with another runtime than `runtime`, which
+  // then becomes that one, recorded in the state.
+  const auto follow_runtime = [&]() -> Result<bool> {
+    if (compiler.stdlib != "msvc" || runtime_followed) {
+      return false;
+    }
+    const auto text = read_file(build_dir / "compile_commands.json");
+    if (!text) {
+      return false;
+    }
+    const std::map<std::string, std::size_t> used = msvc_runtimes_used(*text);
+    if (used.empty()) {
+      return false;
+    }
+    // The runtime most sources use; the first in name order of those used equally often.
+    const auto most = std::max_element(used.begin(), used.end(), [](const auto& a, const auto& b) {
+      return a.second < b.second;
+    });
+    const std::string& wanted = most->first;
+    const std::string had =
+        make_profile(compiler, tools, options.profile, package.manifest.cpp, true, runtime)
+            .msvc_runtime.value_or("");
+    if (wanted == had) {
+      return false;
+    }
+    runtime_followed = true;
+    if (used.size() > 1) {
+      std::string counts;
+      for (const auto& [flag, count] : used) {
+        counts += (counts.empty() ? "" : ", ") + ("/" + flag) + " in " + std::to_string(count);
+      }
+      warning(ticked(package.manifest.name) + " compiles with more than one MSVC runtime "
+              "library (" + counts + " compile commands): its dependencies are built for /" +
+              wanted + ", and a target that uses another cannot link them");
+    }
+    runtime = *parse_msvc_runtime(wanted);
+    state.msvc_runtime[profile_name] = wanted;
+    if (auto written = write_state(dir / "state.json", state); !written) {
+      return std::unexpected(written.error());
+    }
+    status("Using", "the MSVC runtime library /" + wanted + " of " +
+                        ticked(package.manifest.name) + " for its dependencies");
+    return true;
+  };
   // FetchContent declarations of the project that a configure stopped at are built, and the
   // project is configured again, as long as configures find new ones (wrapped.md,
   // "FetchContent declarations").
@@ -1035,7 +1102,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       auto graph = ensure_dependencies(
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
-                      *written_declarations},
+                      *written_declarations, runtime},
           compiler, tools);
       if (!graph) {
         return std::unexpected(graph.error());
@@ -1053,6 +1120,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         if (auto taken = take(pending); !taken) {
           return std::unexpected(taken.error());
         }
+        continue;
+      }
+      auto followed = follow_runtime();
+      if (!followed) {
+        return std::unexpected(followed.error());
+      }
+      if (*followed) {
         continue;
       }
       for (const std::string& message : graph->warnings) {
@@ -1100,6 +1174,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         if (auto taken = take(pending); !taken) {
           return std::unexpected(taken.error());
         }
+        current = false;
+        continue;
+      }
+      // Ninja ran the configure again, and it chose another runtime.
+      auto followed = follow_runtime();
+      if (!followed) {
+        return std::unexpected(followed.error());
+      }
+      if (*followed) {
         current = false;
         continue;
       }

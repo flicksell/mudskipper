@@ -109,17 +109,23 @@ class DepsOwnFile(MudTestCase):
         self.assertIn("mud-package.toml:1: `subdir` cannot be set in a library's own mud-package.toml", err)
         self.assertIn("mud.toml", help_line)
 
-    @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
     def test_commands_recipe_in_the_own_file_says_where_it_comes_from(self):
-        url, _ = self.own_repo(
-            "be-commands",
-            'build = "commands"\n\n'
-            "[commands]\n"
-            'tools = ["sh", "make"]\n'
-            'configure = [["sh", "{source}/configure", "--prefix={prefix}"]]\n'
-            'build = [["make", "-f", "{source}/Makefile", "-j{jobs}", "CFLAGS={cflags} -DBE_COMMANDS_FLAG=2"]]\n'
-            'install = [["make", "-f", "{source}/Makefile", "install"]]\n',
-        )
+        if sys.platform == "win32":
+            # Configured by Python and built with Visual Studio's nmake.
+            recipe = (
+                'tools = ["python", "nmake"]\n'
+                'configure = [["python", "{source}/configure.py", "--prefix={prefix}"]]\n'
+                'build = [["nmake", "/nologo", "EXTRA=/DBE_COMMANDS_FLAG=2"]]\n'
+                'install = [["nmake", "/nologo", "install"]]\n'
+            )
+        else:
+            recipe = (
+                'tools = ["sh", "make"]\n'
+                'configure = [["sh", "{source}/configure", "--prefix={prefix}"]]\n'
+                'build = [["make", "-f", "{source}/Makefile", "-j{jobs}", "CFLAGS={cflags} -DBE_COMMANDS_FLAG=2"]]\n'
+                'install = [["make", "-f", "{source}/Makefile", "install"]]\n'
+            )
+        url, _ = self.own_repo("be-commands", 'build = "commands"\n\n[commands]\n' + recipe)
         proj = self.project(
             "own-commands",
             f'be-commands = {{ git = "{url}", branch = "main" }}',

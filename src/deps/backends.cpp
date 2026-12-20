@@ -375,7 +375,58 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
   return text;
 }
 
+namespace {
+
+std::string spaced(const std::vector<std::string>& words) {
+  std::string out;
+  for (const std::string& word : words) {
+    out += (out.empty() ? "" : " ") + word;
+  }
+  return out;
+}
+
+// backends.md, "Flags", for cl and clang-cl.
+CompilerFlags msvc_flags(const Profile& profile) {
+  std::vector<std::string> common;
+  // CMake's flags for the build type, with /Z7 for /Zi: the debug information goes into each
+  // object and so into the library, and compiles that run at the same time share no PDB file.
+  if (profile.build_type == "Debug") {
+    common = {"/Z7", "/Ob0", "/Od", "/RTC1"};
+  } else if (profile.build_type == "Release") {
+    common = {"/O2", "/Ob2", "/DNDEBUG"};
+  } else if (profile.build_type == "RelWithDebInfo") {
+    common = {"/Z7", "/O2", "/Ob1", "/DNDEBUG"};
+  } else if (profile.build_type == "MinSizeRel") {
+    common = {"/O1", "/Ob1", "/DNDEBUG"};
+  }
+  if (profile.msvc_runtime) {
+    common.push_back("/" + *profile.msvc_runtime);
+  }
+  if (!profile.sanitizers.empty()) {
+    std::vector<std::string> sorted = profile.sanitizers;
+    std::sort(sorted.begin(), sorted.end());
+    std::string flag = "/fsanitize=";
+    for (const std::string& sanitizer : sorted) {
+      flag += (flag.ends_with('=') ? "" : ",") + sanitizer;
+    }
+    common.push_back(flag);
+  }
+  // cl knows C++14 at the oldest and names the newest c++latest.
+  const std::string standard = profile.cpp <= 14   ? "c++14"
+                               : profile.cpp >= 23 ? "c++latest"
+                                                   : "c++" + std::to_string(profile.cpp);
+  CompilerFlags flags;
+  flags.cflags = spaced(common);
+  flags.cxxflags = spaced(common) + (common.empty() ? "" : " ") + "/EHsc /std:" + standard;
+  return flags;
+}
+
+} // namespace
+
 CompilerFlags profile_flags(const Profile& profile) {
+  if (profile.compiler.frontend == "msvc") {
+    return msvc_flags(profile);
+  }
   std::vector<std::string> common;
   if (profile.build_type == "Debug") {
     common = {"-g"};
@@ -409,17 +460,10 @@ CompilerFlags profile_flags(const Profile& profile) {
     common.insert(common.end(), mac.begin(), mac.end());
     link.insert(link.end(), mac.begin(), mac.end());
   }
-  const auto joined = [](const std::vector<std::string>& words) {
-    std::string out;
-    for (const std::string& word : words) {
-      out += (out.empty() ? "" : " ") + word;
-    }
-    return out;
-  };
   CompilerFlags flags;
-  flags.cflags = joined(common);
+  flags.cflags = spaced(common);
   flags.cxxflags = flags.cflags + " -std=c++" + std::to_string(profile.cpp);
-  flags.ldflags = joined(link);
+  flags.ldflags = spaced(link);
   return flags;
 }
 
@@ -449,6 +493,14 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
            "`, or the Xcode command line tools: xcode-select --install";
   }
   if (os == Os::windows) {
+    if (name == "perl") {
+      return "install Strawberry Perl: winget install StrawberryPerl.StrawberryPerl, then open "
+             "a new terminal so that it is on PATH";
+    }
+    if (name == "nmake" || name == "cl" || name == "lib" || name == "msbuild") {
+      return "it comes with Visual Studio's C++ tools: winget install "
+             "Microsoft.VisualStudio.2022.BuildTools, with the C++ workload";
+    }
     return "install " + ticked(name) + " and put it on PATH";
   }
   const auto has = [&](std::string_view word) {

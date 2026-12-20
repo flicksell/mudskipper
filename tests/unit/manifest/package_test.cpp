@@ -281,6 +281,10 @@ warnings-as-errors = true
   const mud::Manifest empty = parse_ok(package + "[build]\n");
   CHECK(empty.defines.empty());
   CHECK(empty.warnings == mud::Warnings::standard);
+  CHECK_FALSE(empty.msvc_static_runtime);
+
+  CHECK(parse_ok(package + "[build]\nmsvc-runtime = \"static\"\n").msvc_static_runtime);
+  CHECK_FALSE(parse_ok(package + "[build]\nmsvc-runtime = \"dll\"\n").msvc_static_runtime);
 }
 
 TEST_CASE("manifest: [build] errors") {
@@ -291,6 +295,8 @@ TEST_CASE("manifest: [build] errors") {
         "mud.toml:5: `build.warnings` must be a string, found an integer");
   CHECK(message(package + "[build]\nwarnings-as-errors = \"yes\"\n") ==
         "mud.toml:5: `build.warnings-as-errors` must be a boolean, found a string");
+  CHECK(message(package + "[build]\nmsvc-runtime = \"MT\"\n") ==
+        "mud.toml:5: `build.msvc-runtime` must be one of \"dll\", \"static\", found \"MT\"");
   CHECK(message(package + "[build]\ndefines = \"NAME\"\n") ==
         "mud.toml:5: `build.defines` must be an array of strings, found a string");
   CHECK(message(package + "[build]\ndefines = [1]\n") ==

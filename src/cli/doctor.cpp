@@ -166,6 +166,19 @@ Check git_check() {
   return {Status::ok, "git", (version.empty() ? "" : version + ", ") + git->string(), ""};
 }
 
+#if defined(_WIN32)
+// Windows: Perl, which OpenSSL's build and other `commands` recipes run (backends.md).
+Check perl_check() {
+  const std::optional<fs::path> perl = find_program("perl");
+  if (!perl) {
+    return {Status::warn, "perl",
+            "not found: needed for libraries built with `commands` on Windows, such as openssl",
+            "winget install StrawberryPerl.StrawberryPerl"};
+  }
+  return {Status::ok, "perl", perl->string(), ""};
+}
+#endif
+
 std::string size_text(std::uintmax_t bytes) {
   constexpr const char* units[] = {"bytes", "KB", "MB", "GB", "TB"};
   double value = static_cast<double>(bytes);
@@ -311,6 +324,9 @@ Result<int> doctor_command() {
     }
   }
   checks.push_back(git_check());
+#if defined(_WIN32)
+  checks.push_back(perl_check());
+#endif
   checks.push_back(std::move(home));
   checks.push_back(index_check());
   checks.push_back(network_check());

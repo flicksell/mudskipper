@@ -208,6 +208,7 @@ ok    network   github.com answers
 | `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Visual Studio with the C++ tools, or no Windows SDK |
 | `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
+| `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
 | `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | It exists and a file cannot be written in it |
 | `index` | The index, loaded as every command loads it: where it comes from (the copy fetched from `MUD_INDEX`'s source with its commit, built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (when it was fetched, the `mud` binary's, or the newest file's in that folder). Nothing is fetched | It does not load |
 | `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |

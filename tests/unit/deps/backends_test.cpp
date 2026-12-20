@@ -362,6 +362,31 @@ TEST_CASE("backends: profile flags") {
   CHECK(mud::deps::profile_flags(linux_profile).ldflags.empty());
 }
 
+TEST_CASE("backends: profile flags for cl") {
+  mud::Profile profile;
+  profile.os = mud::Os::windows;
+  profile.compiler.frontend = "msvc";
+  profile.build_type = "Debug";
+  profile.cpp = 20;
+  profile.msvc_runtime = "MDd";
+  mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  CHECK(flags.cflags == "/Z7 /Ob0 /Od /RTC1 /MDd");
+  CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc /std:c++20");
+  CHECK(flags.ldflags.empty());
+
+  profile.build_type = "Release";
+  profile.msvc_runtime = "MT";
+  profile.cpp = 23;
+  profile.sanitizers = {"address"};
+  flags = mud::deps::profile_flags(profile);
+  CHECK(flags.cflags == "/O2 /Ob2 /DNDEBUG /MT /fsanitize=address");
+  CHECK(flags.cxxflags == flags.cflags + " /EHsc /std:c++latest");
+  CHECK(flags.ldflags.empty());
+
+  profile.cpp = 11;
+  CHECK(mud::deps::profile_flags(profile).cxxflags.ends_with("/std:c++14"));
+}
+
 TEST_CASE("backends: the recipe in the build key") {
   CHECK(mud::deps::recipe_json(Settings{}, {}).empty());
   const std::string json = mud::deps::recipe_json(with_commands(commands()),
@@ -470,6 +495,12 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
     CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", user_path) ==
           "sudo apt install flex");
   }
+  // Windows: Perl from winget, nmake from Visual Studio's C++ tools.
+  CHECK(tool_install_help("perl", Os::windows, "", true).find(
+            "winget install StrawberryPerl.StrawberryPerl") != std::string::npos);
+  CHECK(tool_install_help("nmake", Os::windows, "", true).find("Visual Studio") !=
+        std::string::npos);
+  CHECK(tool_install_help("nasm", Os::windows, "", true) == "install `nasm` and put it on PATH");
 }
 
 namespace {

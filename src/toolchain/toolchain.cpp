@@ -182,8 +182,80 @@ std::string_view to_string(ProfileName name) {
   return name == ProfileName::dev ? "dev" : "release";
 }
 
+std::string msvc_runtime_flag(const MsvcRuntime& runtime, std::string_view build_type) {
+  std::string flag = runtime.static_library ? "MT" : "MD";
+  if (runtime.debug.value_or(build_type == "Debug")) {
+    flag += 'd';
+  }
+  return flag;
+}
+
+std::optional<MsvcRuntime> parse_msvc_runtime(std::string_view flag) {
+  if (flag != "MD" && flag != "MDd" && flag != "MT" && flag != "MTd") {
+    return std::nullopt;
+  }
+  return MsvcRuntime{flag.starts_with("MT"), flag.ends_with('d')};
+}
+
+std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json) {
+  std::map<std::string, std::size_t> counts;
+  const nlohmann::json commands = nlohmann::json::parse(json, nullptr, false);
+  if (!commands.is_array()) {
+    return counts;
+  }
+  const auto runtime_of = [](std::string_view word) -> std::string {
+    // A word may still carry the quotes of a command line.
+    while (!word.empty() && (word.front() == '"' || word.front() == '\'')) {
+      word.remove_prefix(1);
+    }
+    while (!word.empty() && (word.back() == '"' || word.back() == '\'')) {
+      word.remove_suffix(1);
+    }
+    if (word.size() < 3 || (word.front() != '/' && word.front() != '-')) {
+      return {};
+    }
+    word.remove_prefix(1);
+    return parse_msvc_runtime(word) ? std::string(word) : std::string();
+  };
+  for (const nlohmann::json& entry : commands) {
+    if (!entry.is_object()) {
+      continue;
+    }
+    std::string last;
+    if (const auto arguments = entry.find("arguments");
+        arguments != entry.end() && arguments->is_array()) {
+      for (const nlohmann::json& argument : *arguments) {
+        if (argument.is_string()) {
+          if (std::string found = runtime_of(argument.get<std::string>()); !found.empty()) {
+            last = std::move(found);
+          }
+        }
+      }
+    } else if (const auto command = entry.find("command");
+               command != entry.end() && command->is_string()) {
+      const std::string& text = command->get_ref<const std::string&>();
+      std::size_t begin = 0;
+      while (begin < text.size()) {
+        std::size_t end = text.find_first_of(" \t", begin);
+        if (end == std::string::npos) {
+          end = text.size();
+        }
+        if (std::string found = runtime_of(std::string_view(text).substr(begin, end - begin));
+            !found.empty()) {
+          last = std::move(found);
+        }
+        begin = end + 1;
+      }
+    }
+    if (!last.empty()) {
+      ++counts[last];
+    }
+  }
+  return counts;
+}
+
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
-                     bool for_dependency) {
+                     bool for_dependency, const MsvcRuntime& runtime) {
   Profile profile;
   profile.os = internal::host_os();
   profile.arch = internal::host_arch();
@@ -205,8 +277,8 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
     }
   }
   if (compiler.stdlib == "msvc") {
-    // The DLL runtime, as CMake chooses by default; its debug variant in a debug build.
-    profile.msvc_runtime = profile.build_type == "Debug" ? "MDd" : "MD";
+    // The DLL runtime by default, as CMake chooses; its debug variant in a debug build.
+    profile.msvc_runtime = msvc_runtime_flag(runtime, profile.build_type);
     if (!compiler.sdk_version.empty()) {
       profile.windows_sdk = compiler.sdk_version;
     }

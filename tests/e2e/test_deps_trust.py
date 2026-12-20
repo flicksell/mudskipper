@@ -203,7 +203,9 @@ class SharedSourcesTest(MudTestCase):
             self.assertFalse(os.stat(path).st_mode & 0o222, msg=str(path))
         self.assertEqual(list((self.home / "build").glob("srcmut-*")), [])
 
-    @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
+    # store.md, "Limits": on Windows the read-only attribute protects a source's files, not its
+    # folders, so a new file written there is not refused.
+    @unittest.skipIf(sys.platform == "win32", "Windows does not refuse a new file in a source folder")
     def test_an_in_source_commands_recipe_builds_in_a_copy(self):
         url, rev = self.lib_repo("be-commands")
         in_source = {

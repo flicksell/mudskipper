@@ -1,0 +1,19 @@
+# Written into the build folder by configure.py. CC and CFLAGS come from the environment, as
+# NMake reads every environment variable as a macro.
+PREFIX = @PREFIX@
+SRCDIR = @SRCDIR@
+
+all: becommands.lib
+
+becommands.obj: "$(SRCDIR)\becommands.c" "$(SRCDIR)\becommands.h"
+	"$(CC)" /nologo $(CFLAGS) $(EXTRA) /I"$(SRCDIR)" /c "$(SRCDIR)\becommands.c" /Fobecommands.obj
+
+becommands.lib: becommands.obj
+	lib /nologo /out:becommands.lib becommands.obj
+
+install: becommands.lib
+	if not exist "$(PREFIX)\lib\pkgconfig" mkdir "$(PREFIX)\lib\pkgconfig"
+	if not exist "$(PREFIX)\include" mkdir "$(PREFIX)\include"
+	copy /y becommands.lib "$(PREFIX)\lib\becommands.lib"
+	copy /y "$(SRCDIR)\becommands.h" "$(PREFIX)\include\becommands.h"
+	copy /y becommands.pc "$(PREFIX)\lib\pkgconfig\becommands.pc"
