@@ -8,4 +8,3 @@ rev = "d152301e379fd5040408a9a1f60b4b0db9811ab4"
 [options]
 MI_BUILD_OBJECT = false
 MI_BUILD_SHARED = false
-MI_BUILD_TESTS = false

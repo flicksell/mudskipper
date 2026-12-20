@@ -11,6 +11,3 @@ find = ["TIFF"]
 
 [options]
 tiff-contrib = false
-tiff-docs = false
-tiff-tests = false
-tiff-tools = false

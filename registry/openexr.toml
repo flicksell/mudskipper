@@ -9,10 +9,5 @@ repositories = ["https://github.com/openexr/openexr"]
 
 [options]
 BUILD_WEBSITE = false
-OPENEXR_BUILD_EXAMPLES = false
-OPENEXR_BUILD_TOOLS = false
-OPENEXR_INSTALL_DOCS = false
-OPENEXR_INSTALL_TOOLS = false
 OPENEXR_TEST_LIBRARIES = false
 OPENEXR_TEST_PYTHON = false
-OPENEXR_TEST_TOOLS = false

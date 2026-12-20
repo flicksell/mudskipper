@@ -10,11 +10,7 @@ targets = ["opencv_core"]
 [options]
 BUILD_JAVA = false
 BUILD_PACKAGE = false
-BUILD_PERF_TESTS = false
-BUILD_TESTS = false
-BUILD_opencv_apps = false
 BUILD_opencv_java_bindings_generator = false
 BUILD_opencv_python3 = false
 BUILD_opencv_python_bindings_generator = false
-BUILD_opencv_python_tests = false
 BUILD_opencv_ts = false

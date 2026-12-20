@@ -11,7 +11,4 @@ targets = ["libzmq-static"]
 
 [options]
 BUILD_SHARED = false
-BUILD_TESTS = false
 ENABLE_CPACK = false
-WITH_DOC = false
-WITH_DOCS = false

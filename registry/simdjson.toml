@@ -5,4 +5,4 @@ git = "https://github.com/simdjson/simdjson"
 tag = "v5.4.1"
 rev = "e1aec421bdbb6c0c177ba2c7c8ebb353faa11f5b"
 
-options = { SIMDJSON_BUILD_TOOLS = false, SIMDJSON_DEVELOPER_MODE = false }
+options = { SIMDJSON_DEVELOPER_MODE = false }

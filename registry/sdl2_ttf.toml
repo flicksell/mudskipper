@@ -9,5 +9,4 @@ find = ["SDL2_ttf"]
 
 [options]
 SDL2TTF_HARFBUZZ = false
-SDL2TTF_SAMPLES = false
 SDL2TTF_VENDORED = false

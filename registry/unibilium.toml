@@ -4,8 +4,3 @@ version = "2.1.4"
 git = "https://github.com/neovim/unibilium"
 tag = "v2.1.4"
 rev = "b0567db6a30898d8b25d206223960a8be2795fa8"
-
-[options]
-BUILD_MAN_PAGES = false
-BUILD_TESTS = false
-BUILD_TOOLS = false

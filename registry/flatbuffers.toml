@@ -5,4 +5,4 @@ git = "https://github.com/google/flatbuffers"
 tag = "v26.12.11"
 rev = "2dd7856f43061de02fae4f41470149fe108dd1b8"
 
-options = { FLATBUFFERS_BUILD_FLATC = false, FLATBUFFERS_BUILD_TESTS = false }
+options = { FLATBUFFERS_BUILD_FLATC = false }

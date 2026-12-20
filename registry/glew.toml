@@ -9,5 +9,4 @@ repositories = ["https://github.com/nigels-com/glew"]
 
 find = ["GLEW"]
 subdir = "build/cmake"
-options = { BUILD_UTILS = false }
 targets = ["GLEW::glew_s"]

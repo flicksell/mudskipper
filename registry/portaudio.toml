@@ -6,9 +6,7 @@ tag = "v19.7.0"
 rev = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
 
 [options]
-PA_BUILD_EXAMPLES = false
 PA_BUILD_SHARED = false
 PA_BUILD_STATIC = true
-PA_BUILD_TESTS = false
 PA_USE_ASIO = false
 PA_USE_JACK = false

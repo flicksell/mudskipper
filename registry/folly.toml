@@ -8,8 +8,6 @@ rev = "0127718847eda61a25b73dcc8536a3aef26d8002"
 repositories = ["https://github.com/meta/folly"]
 
 [options]
-BUILD_BENCHMARKS = false
-BUILD_TESTS = false
 FOLLY_BUILD_OPENSSL = false
 FOLLY_FETCH_BOOST = false
 PYTHON_EXTENSIONS = false

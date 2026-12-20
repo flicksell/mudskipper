@@ -10,7 +10,5 @@ repositories = [
   "https://github.com/philsquared/Catch2",
 ]
 
-options = { CATCH_INSTALL_DOCS = false }
-
 # Catch2WithMain supplies main(), which is what a test file with only TEST_CASEs needs.
 targets = ["Catch2::Catch2WithMain"]

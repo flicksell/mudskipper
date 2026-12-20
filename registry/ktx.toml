@@ -10,6 +10,3 @@ targets = ["KTX::ktx"]
 
 [options]
 BASISU_SUPPORT_OPENCL = false
-KTX_FEATURE_DOC = false
-KTX_FEATURE_TESTS = false
-KTX_FEATURE_TOOLS = false

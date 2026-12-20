@@ -10,10 +10,7 @@ targets = ["Arrow::arrow_static"]
 subdir = "cpp"
 
 [options]
-ARROW_BUILD_BENCHMARKS = false
-ARROW_BUILD_EXAMPLES = false
 ARROW_BUILD_SHARED = false
-ARROW_BUILD_TESTS = false
 ARROW_BUILD_UTILITIES = false
 ARROW_DEPENDENCY_SOURCE = "SYSTEM"
 ARROW_DEPENDENCY_USE_SHARED = false
