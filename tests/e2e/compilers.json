@@ -1,7 +1,4 @@
 {
-  "trial": [
-    "all"
-  ],
   "entries": [
     {
       "id": "ubuntu22-gcc-9",

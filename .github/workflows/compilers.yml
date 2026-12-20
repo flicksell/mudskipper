@@ -13,9 +13,6 @@ on:
         type: string
   schedule:
     - cron: "23 5 * * 1" # Mondays
-  push:
-    branches: [compilers]
-    paths: [tests/e2e/compilers.json, .github/workflows/compilers.yml]
 
 permissions:
   contents: read
@@ -38,17 +35,13 @@ jobs:
         name: Choose the entries
         env:
           ONLY: ${{ inputs.only }}
-          EVENT: ${{ github.event_name }}
         run: |
           python3 - <<'PY'
           import json, os
           doc = json.load(open("tests/e2e/compilers.json"))
           entries = doc["entries"]
           wanted = [w.strip() for w in os.environ.get("ONLY", "").split(",") if w.strip()]
-          if os.environ["EVENT"] == "push":
-              wanted = doc.get("trial", [])
-              entries = [e for e in entries if "all" in wanted or e["id"] in wanted]
-          elif wanted:
+          if wanted:
               entries = [e for e in entries if any(w in e["id"] for w in wanted)]
           for e in entries:
               e["mud"] = "linux" if e["runner"].startswith("ubuntu") else "macos" if e["runner"].startswith("macos") else "windows"
