@@ -823,13 +823,17 @@ TEST_CASE("the library's own Find module answers for an entry with dependencies,
   CHECK(run.requests[2].found);
 }
 
-// With MSVC zstd installs zstd_static.lib, and a Find module that looks for zstd finds it there.
+// On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
+// A Find module that looks for zstd and hiredis finds them there.
 TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store" / "squash";
   const fs::path library =
       prefix / "lib" / (test::on_windows ? "squash_static.lib" : "libsquash.a");
+  const fs::path extra =
+      prefix / "lib" / (test::on_windows ? "squashextrad.lib" : "libsquashextra.a");
   test::put(library, "");
+  test::put(extra, "");
   mud::HookState state;
   state.known.push_back(known("squash", prefix, "Squash"));
 
@@ -837,6 +841,7 @@ TEST_CASE("a search confined to the store finds a static library by its name on 
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "SQUASH_LIBRARY=" + library.generic_string()));
+  CHECK(printed(run, "SQUASH_EXTRA_LIBRARY=" + extra.generic_string()));
   REQUIRE(run.requests.size() == 1);
   CHECK(run.requests[0].answer == Answer::store);
   CHECK(run.requests[0].found);

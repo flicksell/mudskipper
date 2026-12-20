@@ -1,5 +1,6 @@
 find_library(SQUASH_LIBRARY squash)
-if(SQUASH_LIBRARY)
+find_library(SQUASH_EXTRA_LIBRARY squashextra)
+if(SQUASH_LIBRARY AND SQUASH_EXTRA_LIBRARY)
   add_library(Squash::squash UNKNOWN IMPORTED)
   set_target_properties(Squash::squash PROPERTIES IMPORTED_LOCATION "${SQUASH_LIBRARY}")
   set(Squash_FOUND TRUE)

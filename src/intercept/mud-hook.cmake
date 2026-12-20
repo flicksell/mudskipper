@@ -873,14 +873,19 @@ set_property(GLOBAL PROPERTY _MUD_ROOT_VARIABLES CMAKE_FIND_ROOT_PATH
   CMAKE_FIND_ROOT_PATH_MODE_INCLUDE CMAKE_FIND_ROOT_PATH_MODE_LIBRARY
   CMAKE_FIND_ROOT_PATH_MODE_PACKAGE CMAKE_FIND_LIBRARY_SUFFIXES)
 
-# The library file names a search confined to the store takes, in `out`. With MSVC a library
-# that also builds a DLL names its static library <name>_static.lib, as the DLL's import library
-# takes <name>.lib (zstd). The store holds static libraries only, so there a find_library of
-# <name>, as a Find module writes it for every system, also takes <name>_static.lib.
+# The library file names a search confined to the store takes, in `out`. On Windows a library
+# often adds to the name of its static library, so that its DLL's import library can take
+# <name>.lib (zstd_static.lib), and to the name of its Debug build, which the dev profile builds
+# there (hiredisd.lib). The store holds one static build of each library, so there a
+# find_library of <name>, as a Find module writes it for every system, also takes those names.
 function(_mud_store_suffixes out)
   set(suffixes "${CMAKE_FIND_LIBRARY_SUFFIXES}")
-  if(WIN32 AND CMAKE_STATIC_LIBRARY_SUFFIX STREQUAL ".lib" AND NOT "_static.lib" IN_LIST suffixes)
-    list(APPEND suffixes "_static.lib")
+  if(WIN32 AND CMAKE_STATIC_LIBRARY_SUFFIX STREQUAL ".lib")
+    foreach(suffix IN ITEMS _static.lib d.lib _staticd.lib)
+      if(NOT suffix IN_LIST suffixes)
+        list(APPEND suffixes "${suffix}")
+      endif()
+    endforeach()
   endif()
   set(${out} "${suffixes}" PARENT_SCOPE)
 endfunction()
