@@ -138,7 +138,9 @@ jobs:
             "${python}" -u tests/sweep/run.py --mud "${mud}" --system "${SYSTEM}" \
               --work "${root}/w" --out sweep-out ${PROJECTS//,/ }
             df -h . || true
-            rm -rf "${root}"
+            # mud makes the store's sources read-only.
+            chmod -R u+w "${root}" 2>/dev/null || true
+            rm -rf "${root}" || true
           fi
           cat sweep-out/summary/results.md >> "${GITHUB_STEP_SUMMARY}"
 
