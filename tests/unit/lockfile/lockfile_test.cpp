@@ -420,6 +420,18 @@ TEST_CASE("lockfile: an entry pinned for a FetchContent declaration is marked") 
                             std::string(sha256_a) + "\"\ndeclared = \"yes\"\n";
   const mud::Error error = parse_err(wrong, 6);
   CHECK(has(error.message, "`package.declared` must be a boolean"));
+
+  // An archive checked against a declared hash of another algorithm records it.
+  mud::LockedPackage archive{"arc", "", url_pin("https://e/arc.tgz", std::string(sha256_a))};
+  archive.declared = true;
+  archive.url_hash = "md5=0123456789abcdef0123456789abcdef";
+  lockfile.set(archive);
+  const std::string with_hash = mud::serialize_lockfile(lockfile);
+  CHECK(has(with_hash, "declared = true\nurl-hash = \"md5=0123456789abcdef0123456789abcdef\"\n"));
+  CHECK(parse_ok(with_hash) == lockfile);
+  const std::string undeclared = "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" +
+                                 std::string(sha256_a) + "\"\nurl-hash = \"md5=00\"\n";
+  CHECK(has(parse_err(undeclared, 6).message, "`package.url-hash` must be"));
 }
 
 TEST_CASE("lockfile: a lockfile at a path of its own") {
@@ -444,7 +456,7 @@ TEST_CASE("lockfile: an index entry is recorded as its text and read back") {
   lockfile.set(mud::LockedPackage{"fmt", "12.2.1",
                                   git_pin("https://github.com/fmtlib/fmt", "tag", "12.2.1",
                                           std::string(commit_a)),
-                                  false, entry});
+                                  false, "", entry});
   lockfile.set(mud::LockedPackage{"mylib", "",
                                   git_pin("https://example.com/mylib.git", "branch", "main",
                                           std::string(commit_b))});
@@ -463,7 +475,7 @@ TEST_CASE("lockfile: an entry that cannot be a literal string is written as a ba
                                   std::string("a = 1\r\nb = \"\x01\"\n")}) {
     mud::Lockfile lockfile;
     lockfile.set(mud::LockedPackage{"x", "1.0", url_pin("https://e/x.tgz", std::string(sha256_a)),
-                                    false, entry});
+                                    false, "", entry});
     const mud::Lockfile back = parse_ok(mud::serialize_lockfile(lockfile));
     REQUIRE(back.packages.size() == 1);
     // `\r\n` reads as `\n`, as a checkout that changed line ends would have it.
@@ -489,4 +501,21 @@ TEST_CASE("lockfile: version 1 without entries is still read and written as it w
       parse_ok(text + "entry = '''\r\nname = \"fmt\"\r\n'''\r\n");
   CHECK(crlf.packages.at(0).entry == "name = \"fmt\"\n");
   parse_err(text + "entry = 1\n", 8);
+}
+
+TEST_CASE("lockfile: a path entry records the path and nothing else") {
+  mud::Lockfile lockfile;
+  mud::Pin folder;
+  folder.kind = mud::Pin::Kind::path;
+  folder.url = "../mylib";
+  folder.dir = "/somewhere/mylib"; // never written: it differs between machines
+  folder.fingerprint = "f";
+  lockfile.set(mud::LockedPackage{"mylib", "", folder});
+  const std::string text = mud::serialize_lockfile(lockfile);
+  CHECK(has(text, "[[package]]\nname = \"mylib\"\nsource = \"path+../mylib\"\n"));
+  CHECK_FALSE(has(text, "somewhere"));
+  const mud::Lockfile back = parse_ok(text);
+  REQUIRE(back.find("mylib") != nullptr);
+  CHECK(back.find("mylib")->source.kind == mud::Pin::Kind::path);
+  CHECK(back.find("mylib")->source.url == "../mylib");
 }

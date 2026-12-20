@@ -136,7 +136,8 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                                     const std::string& help, std::set<std::string>& seen_names) {
   for (auto&& [key, _] : table) {
     const std::string_view k = key.str();
-    if (k != "name" && k != "version" && k != "source" && k != "declared" && k != "entry") {
+    if (k != "name" && k != "version" && k != "source" && k != "declared" && k != "url-hash" &&
+        k != "entry") {
       return parse_fail(file_name, key.source(), "unknown key " + ticked(k) + " in [[package]]",
                         help);
     }
@@ -207,6 +208,18 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                         help);
     }
     package.declared = declared_value->get();
+  }
+
+  if (const toml::node* hash_node = table.get("url-hash")) {
+    const auto* hash_value = hash_node->as_string();
+    if (!hash_value || !package.declared || package.source.kind != Pin::Kind::url ||
+        hash_value->get().find('=') == std::string::npos) {
+      return parse_fail(file_name, hash_node->source(),
+                        "`package.url-hash` must be a string `<algorithm>=<hash>`, on a declared "
+                        "entry with a `url+` source",
+                        help);
+    }
+    package.url_hash = hash_value->get();
   }
 
   if (const toml::node* entry_node = table.get("entry")) {
@@ -381,6 +394,11 @@ std::string serialize_lockfile(const Lockfile& lockfile) {
     out += '\n';
     if (package->declared) {
       out += "declared = true\n";
+    }
+    if (!package->url_hash.empty()) {
+      out += "url-hash = ";
+      out += toml_string(package->url_hash);
+      out += '\n';
     }
     if (!package->entry.empty()) {
       out += "entry = ";

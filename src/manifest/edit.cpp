@@ -143,6 +143,14 @@ Result<std::string> format_dependency(const Dependency& dependency) {
     return line;
   }
 
+  if (const auto* path = std::get_if<PathSource>(&*dependency.source)) {
+    if (path->path.empty()) {
+      return fail("path source for " + ticked(dependency.name) + " has an empty path", {},
+                  exit_usage);
+    }
+    return key + " = { path = " + quote_toml_string(path->path) + " }";
+  }
+
   const auto& url = std::get<UrlSource>(*dependency.source);
   if (url.url.empty()) {
     return fail("url source for " + ticked(dependency.name) + " has an empty URL", {}, exit_usage);

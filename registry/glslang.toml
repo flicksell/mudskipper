@@ -1,0 +1,16 @@
+name = "glslang"
+version = "16.7.0"
+
+git = "https://github.com/KhronosGroup/glslang"
+tag = "16.7.0"
+rev = "d1af4663be4afac702c852479b233a93272165b9"
+
+targets = ["glslang::glslang", "glslang::SPIRV", "glslang::glslang-default-resource-limits"]
+
+[options]
+ALLOW_EXTERNAL_SPIRV_TOOLS = false
+BUILD_EXTERNAL = false
+ENABLE_GLSLANG_BINARIES = false
+ENABLE_OPT = false
+ENABLE_PCH = false
+GLSLANG_TESTS = false

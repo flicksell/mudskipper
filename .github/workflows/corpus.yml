@@ -136,6 +136,7 @@ jobs:
             cmake \
             curl \
             git \
+            gperf \
             libasound2-dev \
             libdbus-1-dev \
             libegl-dev \
@@ -157,11 +158,15 @@ jobs:
             libxrender-dev \
             libdrm-dev \
             libgbm-dev \
+            m4 \
+            nasm \
             ninja-build \
             pkg-config \
             python3 \
+            python3-pip \
             wayland-protocols \
             xz-utils
+          python3 -m pip install --break-system-packages --no-cache-dir 'meson>=1.4,<2'
 
       - name: Install corpus library development packages
         if: matrix.profile == 'loaded'
@@ -219,6 +224,9 @@ jobs:
           set -euo pipefail
           command -v ninja >/dev/null || brew install ninja
           command -v cmake >/dev/null || brew install cmake
+          command -v gperf >/dev/null || brew install gperf
+          command -v nasm >/dev/null || brew install nasm
+          command -v meson >/dev/null || brew install meson
           python3 -c 'import tomllib'
 
       - name: Prepare the machine (Windows)
@@ -279,7 +287,8 @@ jobs:
             mud=build/mud
             tmp_parent="$(mktemp -d)"
           fi
-          trap 'rm -rf "${tmp_parent}"' EXIT
+          # Shared sources are read-only, folders included, so they are made writable first.
+          trap 'chmod -R u+w "${tmp_parent}" 2>/dev/null || true; rm -rf "${tmp_parent}" || true' EXIT
 
           args=(--mud "${mud}" --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
           if [[ "${MODE}" == "overrides" && -n "${INPUT_OVERRIDES_ONLY// /}" ]]; then

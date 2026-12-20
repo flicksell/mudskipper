@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <system_error>
 
@@ -15,6 +16,18 @@
 #include <windows.h>
 
 #include "util/win32.hpp"
+#endif
+#if defined(__APPLE__)
+#include <sys/attr.h>
+#include <sys/clonefile.h>
+#endif
+#if defined(__linux__)
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#endif
+#ifndef _WIN32
+#include <unistd.h>
 #endif
 
 #include "util/names.hpp"
@@ -65,6 +78,16 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
     }
   }
 
+  // The rename would replace a link at `path` too, but whether it does is the platform's
+  // choice: the link is taken away first, so that no platform writes through it.
+  if (std::filesystem::is_symlink(std::filesystem::symlink_status(path, error))) {
+    std::filesystem::remove(path, error);
+    if (error) {
+      return fail("cannot replace the symbolic link " + path.string() + ": " + os_message(error));
+    }
+  }
+  error.clear();
+
   // The temporary file is in the same folder so that the rename cannot cross file systems.
   std::filesystem::path temporary = path;
   temporary += ".tmp" + std::to_string(std::random_device{}());
@@ -96,6 +119,61 @@ Result<bool> write_file_if_changed(const std::filesystem::path& path, std::strin
     return std::unexpected(written.error());
   }
   return true;
+}
+
+Result<void> check_no_links(const std::filesystem::path& root,
+                            const std::filesystem::path& relative, PathKind kind) {
+  std::filesystem::path path = root;
+  std::filesystem::path shown;
+  for (auto part = relative.begin(); part != relative.end(); ++part) {
+    path /= *part;
+    shown /= *part;
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::symlink_status(path, error);
+    if (status.type() == std::filesystem::file_type::not_found) {
+      return {};
+    }
+    if (error) {
+      return fail("cannot read " + path.string() + ": " + os_message(error));
+    }
+    const std::string name = "`" + shown.generic_string() + "` in " + root.string();
+    if (std::filesystem::is_symlink(status)) {
+      const std::filesystem::path target = std::filesystem::read_symlink(path, error);
+      return fail(name + " is a symbolic link" + (error ? "" : " to " + target.string()) + ": " +
+                      std::string(names::tool) + " does not write or delete through links there",
+                  "remove the link; what it points at is not touched");
+    }
+#ifdef _MSC_VER
+    if (status.type() == std::filesystem::file_type::junction) {
+      return fail(name + " is a junction: " + std::string(names::tool) +
+                      " does not write or delete through links there",
+                  "remove the junction; what it points at is not touched");
+    }
+#endif
+    const bool last = std::next(part) == relative.end();
+    if (last && kind == PathKind::file) {
+      if (!std::filesystem::is_regular_file(status)) {
+        return fail(name + " is not a file", "remove it");
+      }
+    } else if (!std::filesystem::is_directory(status)) {
+      return fail(name + " is not a folder", "remove it");
+    }
+  }
+  return {};
+}
+
+bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
+  std::error_code error;
+  const std::filesystem::path resolved = std::filesystem::weakly_canonical(path, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path base = std::filesystem::weakly_canonical(folder, error);
+  if (error) {
+    return false;
+  }
+  const std::filesystem::path relative = resolved.lexically_relative(base);
+  return !relative.empty() && *relative.begin() != "..";
 }
 
 Result<std::filesystem::path> home_dir() {
@@ -233,6 +311,133 @@ std::string os_message(const std::error_code& error) {
   }
 #endif
   return error.message();
+}
+
+namespace {
+
+constexpr std::filesystem::perms write_bits = std::filesystem::perms::owner_write |
+                                              std::filesystem::perms::group_write |
+                                              std::filesystem::perms::others_write;
+
+// Copies one regular file, sharing its blocks where the file system can.
+void copy_one_file(const std::filesystem::path& from, const std::filesystem::path& to,
+                   std::error_code& error) {
+#if defined(__linux__)
+  const int in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+  if (in >= 0) {
+    const int out = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (out >= 0) {
+      const bool cloned = ::ioctl(out, FICLONE, in) == 0;
+      ::close(out);
+      ::close(in);
+      if (cloned) {
+        // The mode, as copy_file gives it.
+        std::filesystem::permissions(to, std::filesystem::status(from, error).permissions(),
+                                     error);
+        return;
+      }
+      std::filesystem::remove(to, error);
+    } else {
+      ::close(in);
+    }
+  }
+#endif
+  error.clear();
+  std::filesystem::copy_file(from, to, error);
+}
+
+// Gives the owner write permission on `root` and everything under it but links.
+Result<void> make_writable(const std::filesystem::path& root) {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  fs::permissions(root, fs::perms::owner_write, fs::perm_options::add, error);
+  for (fs::recursive_directory_iterator it(root, error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code status_error;
+    if (it->is_symlink(status_error)) {
+      continue;
+    }
+    fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, error);
+  }
+  if (error) {
+    return fail("cannot make " + root.string() + " writable: " + os_message(error));
+  }
+  return {};
+}
+
+} // namespace
+
+Result<void> make_read_only(const std::filesystem::path& root) {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(root, error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code status_error;
+    if (it->is_symlink(status_error)) {
+      continue;
+    }
+    fs::permissions(it->path(), write_bits, fs::perm_options::remove, error);
+  }
+  if (!error) {
+    fs::permissions(root, write_bits, fs::perm_options::remove, error);
+  }
+  if (error) {
+    return fail("cannot make " + root.string() + " read-only: " + os_message(error));
+  }
+  return {};
+}
+
+bool is_read_only(const std::filesystem::path& path) {
+  std::error_code error;
+  const std::filesystem::file_status status = std::filesystem::status(path, error);
+  return !error && std::filesystem::exists(status) &&
+         (status.permissions() & std::filesystem::perms::owner_write) ==
+             std::filesystem::perms::none;
+}
+
+bool read_only_binds() {
+#ifdef _WIN32
+  return true;
+#else
+  return ::geteuid() != 0;
+#endif
+}
+
+Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to) {
+  namespace fs = std::filesystem;
+#if defined(__APPLE__)
+  // One call clones the whole tree on APFS; it keeps the modes, so the copy is made writable.
+  if (::clonefile(from.c_str(), to.c_str(), CLONE_NOFOLLOW | CLONE_NOOWNERCOPY) == 0) {
+    return make_writable(to);
+  }
+#endif
+  std::error_code error;
+  fs::create_directory(to, error);
+  if (error) {
+    return fail("cannot create " + to.string() + ": " + os_message(error));
+  }
+  for (fs::recursive_directory_iterator it(from, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::path target = to / it->path().lexically_relative(from);
+    std::error_code status_error;
+    const fs::file_status status = it->symlink_status(status_error);
+    if (fs::is_symlink(status)) {
+      fs::copy_symlink(it->path(), target, error);
+    } else if (fs::is_directory(status)) {
+      fs::create_directory(target, error);
+    } else {
+      copy_one_file(it->path(), target, error);
+    }
+    if (error) {
+      return fail("cannot copy " + it->path().string() + " to " + target.string() + ": " +
+                  os_message(error));
+    }
+  }
+  if (error) {
+    return fail("cannot copy " + from.string() + ": " + os_message(error));
+  }
+  // A copied file keeps the source's read-only permission.
+  return make_writable(to);
 }
 
 } // namespace mud

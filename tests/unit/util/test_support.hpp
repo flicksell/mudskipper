@@ -77,9 +77,20 @@ struct TempDir {
     path = std::filesystem::canonical(path); // on macOS the temporary folder is behind a link
   }
   ~TempDir() {
+    namespace fs = std::filesystem;
     std::error_code ignored;
-    std::filesystem::permissions(path, std::filesystem::perms::owner_all, ignored);
-    std::filesystem::remove_all(path, ignored);
+    fs::permissions(path, fs::perms::owner_all, ignored);
+    // What mud made read-only, such as the store's sources.
+    for (fs::recursive_directory_iterator it(path, ignored), end; !ignored && it != end;
+         it.increment(ignored)) {
+      std::error_code status_error;
+      if (!it->is_symlink(status_error)) {
+        std::error_code perm_error;
+        fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_error);
+      }
+    }
+    ignored.clear();
+    fs::remove_all(path, ignored);
   }
   TempDir(const TempDir&) = delete;
   TempDir& operator=(const TempDir&) = delete;

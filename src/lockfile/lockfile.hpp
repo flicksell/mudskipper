@@ -17,6 +17,9 @@ struct LockedPackage {
   // Pinned for a FetchContent declaration of the project's own CMake, not for mud.toml. Its
   // source holds what was declared: the repository and GIT_TAG as written, or the archive.
   bool declared = false;
+  // A declared archive whose URL_HASH is of another algorithm than SHA-256: that hash, as
+  // `<algorithm>=<hex>` in lower case, checked against the archive when it was pinned.
+  std::string url_hash = {};
   // The text of the index entry the package's settings were taken from, with `\n` line ends;
   // empty when none was, and in a lockfile written before mud recorded it (lockfile.md, "Index
   // entries"). A build uses it in place of the index's entry of that name.

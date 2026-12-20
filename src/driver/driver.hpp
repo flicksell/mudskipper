@@ -40,4 +40,9 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 // Deletes `.mud/` and the root compile_commands.json.
 Result<void> clean(const std::filesystem::path& project_root);
 
+// The store entries (install prefixes) the last build of `profile` used, as `.mud/state.json`
+// records them; nullopt when no build of that profile has recorded any. Reads only.
+std::optional<std::vector<std::filesystem::path>>
+recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile);
+
 } // namespace mud

@@ -1,0 +1,13 @@
+name = "fastgltf"
+version = "1.0.2"
+
+git = "https://github.com/spnda/fastgltf"
+tag = "v1.0.2"
+rev = "b19b9b410bfe17be11cb64819b59ad1f6a9a18e2"
+
+[options]
+FASTGLTF_DOWNLOAD_SIMDJSON = false
+FASTGLTF_DOWNLOAD_SIMDUTF = false
+FASTGLTF_ENABLE_DOCS = false
+FASTGLTF_ENABLE_EXAMPLES = false
+FASTGLTF_ENABLE_TESTS = false

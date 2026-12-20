@@ -8,6 +8,8 @@ namespace mud::names {
 inline constexpr std::string_view tool = "mud";             // binary name and message prefix
 inline constexpr std::string_view manifest = "mud.toml";    // project manifest
 inline constexpr std::string_view lockfile = "mud.lock";    // lockfile
+// A library's own settings, at the root of its source (index.md, "The library's own file").
+inline constexpr std::string_view package_file = "mud-package.toml";
 inline constexpr std::string_view project_dir = ".mud";     // generated files, inside the project
 inline constexpr std::string_view home_dir = ".mud";        // per-user folder under $HOME
 inline constexpr std::string_view home_dir_windows = "mud"; // per-user folder under %LOCALAPPDATA%
@@ -25,6 +27,9 @@ inline constexpr std::string_view env_index = "MUD_INDEX";
 inline constexpr std::string_view default_index =
     "https://github.com/flicksell/mudskipper#main:registry";
 inline constexpr std::string_view builtin_index = "builtin";
+// Set: a `commands` recipe from a library's own file is refused (index.md, "Trust").
+inline constexpr std::string_view env_no_package_commands = "MUD_NO_PACKAGE_COMMANDS";
+inline constexpr std::string_view env_no_agents = "MUD_NO_AGENTS";
 
 // Dependencies.
 inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen

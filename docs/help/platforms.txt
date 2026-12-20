@@ -1,0 +1,48 @@
+platforms: macOS, Linux and Windows
+
+mud runs on macOS, Linux and Windows, on arm64 and x86-64. It downloads its
+own CMake and Ninja on first use into the per-user folder; MUD_CMAKE and
+MUD_NINJA name others instead. Dependencies are built once per compiler,
+options and profile, and kept in the per-user folder:
+
+  macOS, Linux    ~/.mud
+  Windows         %LOCALAPPDATA%\mud
+  any             MUD_HOME, when set
+
+Its build/, src/ and store/ folders, or any entry in them, can be deleted:
+what a build needs is fetched and built again. build/ holds only scratch
+files and the logs of failed builds.
+
+macOS
+  Compiler: Apple Clang from the Xcode command line tools, found with xcrun,
+  with the SDK. Install them with: xcode-select --install
+  Homebrew (/opt/homebrew, /usr/local) and frameworks outside the SDK are
+  never searched, so a dependency cannot pick them up by accident.
+
+Linux
+  Compiler: c++ and cc on PATH. Install with your distribution's command:
+    sudo apt install build-essential      (Debian, Ubuntu)
+    sudo dnf install gcc-c++              (Fedora)
+    sudo pacman -S base-devel             (Arch)
+  CXX=clang++ CC=clang choose Clang. System packages such as X11, Wayland or
+  ALSA are taken from /usr when a library asks for them; when one is missing
+  the error gives the install command.
+
+Windows
+  Compiler: Microsoft C++ (MSVC), found through Visual Studio's installer, with
+  its Windows SDK. Install the Build Tools with the C++ workload:
+    winget install Microsoft.VisualStudio.2022.BuildTools
+  git sources need Git for Windows: winget install Git.Git
+  Dependencies of a dev build are Debug builds (MSVC cannot mix Debug and
+  Release); elsewhere they are optimised (RelWithDebInfo).
+  Libraries built with "commands" recipes are not supported on Windows.
+  Paths are limited to 260 characters unless long paths are enabled; keep
+  MUD_HOME and projects in short folders.
+
+Everywhere
+  CC and CXX choose the compiler. Builds run with a clean environment: PATH is
+  /usr/bin:/bin:/usr/sbin:/sbin on macOS and Linux, and variables such as
+  CFLAGS, CPATH or PKG_CONFIG_PATH do not reach CMake. Programs started by
+  mud run and mud test get your environment unchanged.
+  Profiles: dev (default; Debug project) and release (--release).
+  mud doctor checks the compiler, CMake, Ninja, git and the per-user folder.

@@ -202,6 +202,28 @@ std::optional<fs::path> fetched_index_dir(const IndexSource& source) {
   return folder / *commit;
 }
 
+IndexOrigin index_origin() {
+  IndexOrigin origin;
+  if (const auto registry = get_env(names::env_registry); registry && !registry->empty()) {
+    origin.kind = IndexOrigin::Kind::registry;
+    origin.where = *registry;
+    return origin;
+  }
+  const auto source = index_source();
+  auto home = home_dir();
+  if (!source || !*source || !home) {
+    return origin;
+  }
+  const fs::path folder = source_folder(*home, **source);
+  if (const auto commit = current_commit(folder)) {
+    origin.kind = IndexOrigin::Kind::fetched;
+    origin.where = describe(**source);
+    origin.commit = *commit;
+    origin.fetched_at = modified(folder / "current");
+  }
+  return origin;
+}
+
 bool refresh_due(IndexRefresh when, std::optional<fs::file_time_type> last_attempt,
                  fs::file_time_type now) {
   if (when == IndexRefresh::always || !last_attempt) {

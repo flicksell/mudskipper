@@ -59,6 +59,8 @@ In `mud.toml`:
 tinymath = { git = "https://example.com/tinymath.git", tag = "v1.0.0" }
 ```
 
+If the library's repository has a `mud-package.toml`, its author's settings (options, targets, or a whole recipe) are used without your writing them; anything you set in `mud.toml` wins over them, key by key. See [Adding a library not in the index](adding-libraries.md#if-you-maintain-the-library-mud-packagetoml).
+
 `mud add` resolves tags, branches, and default branches once with `git ls-remote` and writes the exact 40-character commit to `mud.lock`.
 
 **Git submodules.** By default, `mud` fetches a git repository without its submodules. If the library needs submodules, list the paths it needs in `submodules` (or set `submodules = true` to fetch all submodules recursively):
@@ -96,6 +98,56 @@ tinyarch = { url = "https://example.com/tinymath-1.0.0.tar.gz", sha256 = "151887
 ```
 
 Every fetch verifies the archive against the recorded SHA-256 hash. If an archive contains a single top-level directory, `mud` strips that directory automatically.
+
+## A library written with `mud`
+
+A library whose repository has a `mud.toml` is built as a `mud` project: add it like any git or archive dependency.
+
+```toml
+# greet/mud.toml, in its own repository
+[package]
+name = "greet"
+version = "1.2.0"
+
+[dependencies]
+fmt = "12"
+```
+
+```console
+$ mud add greet --git https://example.com/greet.git --tag v1.2.0
+$ mud run
+```
+
+`mud` writes the library's CMake build itself, with install rules and a CMake package that defines `greet::greet`, and builds it into the store like any other dependency. Your targets link `greet` and everything it depends on.
+
+- Only its library is built: its executables, tests and `[dev-dependencies]` are left out. Its `[build]` settings, `[lib]` table and `build.cmake` apply. A `build.cmake` that changes one of its executables or tests guards that part with `if(NOT MUD_AS_DEPENDENCY)`.
+- Its `[dependencies]` become packages of your graph and are pinned in **your** `mud.lock`; its own `mud.lock` is not read. Your own entry for one of those packages, in `[dependencies]` or `[overrides]`, takes the place of the library's. When two libraries ask for the same package in different ways, `mud` stops and asks you to settle it in `[overrides]`.
+- Its `[overrides]` never apply to your project.
+- The dependency's name must be the library's package name.
+- A `mud` project with only executables cannot be a dependency.
+- A CMake library with a wrapped `mud.toml` (`[cmake] root`) is built by its own `CMakeLists.txt`, with the dependencies its `mud.toml` lists provided to its `find_package` calls.
+
+## From a folder (`path`)
+
+While you work on a library and an application side by side, depend on the library's folder:
+
+```console
+$ mud add greet --path ../greet
+$ mud run
+```
+
+```toml
+[dependencies]
+greet = { path = "../greet" }
+```
+
+- The path is relative to the folder of the `mud.toml` that names it, written with `/`. `mud add --path` takes it relative to where you run it and writes it relative to the project.
+- The folder can be a `mud` library (above) or a CMake library with install rules, like any dependency.
+- It is built where it is, never copied, into a store entry like any other dependency. Nothing is written into the folder. A path that is a symbolic link means the folder it leads to.
+- Edit a file in it and the next `mud build` rebuilds it and your project. `mud` notices a change by the names, sizes and modification times of the files in the folder, skipping hidden files and folders and any build folder with a `CMakeCache.txt`; it never reads their contents. On a folder of 10,000 files that adds about 0.2 seconds to a build that has nothing to do.
+- `path` works in `[overrides]` too: use a local checkout of a library deep in your graph. It cannot go in a `[linux]`, `[macos]` or `[windows]` table: the source is the same on every system.
+- `mud.lock` records only the path (`source = "path+../greet"`), so it does not reproduce the build on another machine. When the folder is outside your project's git repository, `mud` warns you when it pins it.
+- A library fetched by `git` or `url` cannot depend on a folder; a library that is itself a `path` dependency can.
 
 ## Per-dependency settings
 

@@ -1,0 +1,8 @@
+name = "simdutf"
+version = "9.6.0"
+
+git = "https://github.com/simdutf/simdutf"
+tag = "v9.6.0"
+rev = "63c6779587cefaf043442fb248c594b71557336c"
+
+options = { SIMDUTF_BENCHMARKS = false, SIMDUTF_ICONV = false, SIMDUTF_TESTS = false, SIMDUTF_TOOLS = false }

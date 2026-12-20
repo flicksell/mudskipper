@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -18,6 +19,18 @@ FIXTURES = REPO / "tests" / "fixtures"
 
 # Set by run.py before tests are loaded.
 MUD_BINARY = None
+
+
+def remove_tree(path):
+    """shutil.rmtree for a folder that may hold what mud makes read-only: the store's sources
+    (docs/contracts/store.md, "Sources")."""
+    for root, dirs, files in os.walk(path):
+        for name in dirs + files:
+            full = os.path.join(root, name)
+            if not os.path.islink(full):
+                os.chmod(full, os.stat(full).st_mode | stat.S_IWUSR)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
+    shutil.rmtree(path)
 
 
 class Completed:

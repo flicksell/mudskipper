@@ -440,3 +440,21 @@ TEST_CASE("wrapped: the sources FetchContent declarations name") {
   CHECK(declared_sources(text) == std::vector<std::string>{"https://github.com/google/googletest",
                                                            "https://example.com/b.tar.gz"});
 }
+
+TEST_CASE("wrapped: FetchContent declarations as the project's files write them") {
+  const std::string text = "# FetchContent_Declare(a URL https://commented.example/a.tar.gz)\n"
+                           "FetchContent_Declare(GoogleTest GIT_REPOSITORY \"https://g/gt\"\n"
+                           "  GIT_TAG ${GT_TAG})\n"
+                           "FetchContent_Declare(b URL https://e/b.tar.gz URL_HASH SHA256=00)\n"
+                           "FetchContent_Declare(c URL https://e/c.zip URL_MD5 ab)\n"
+                           "FetchContent_Declare(d GIT_TAG main)\n";
+  const std::vector<mud::Declaration> found = written_declarations(text);
+  REQUIRE(found.size() == 3);
+  CHECK(found[0].name == "GoogleTest");
+  CHECK(found[0].url == "https://g/gt");
+  CHECK(found[0].git);
+  CHECK(found[0].ref == "${GT_TAG}");
+  CHECK_FALSE(found[1].git);
+  CHECK(found[1].hash == "SHA256=00");
+  CHECK(found[2].hash == "MD5=ab");
+}

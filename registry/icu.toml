@@ -1,0 +1,24 @@
+name = "icu"
+version = "79.1"
+
+url = "https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz"
+sha256 = "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
+
+repositories = ["https://github.com/unicode-org/icu"]
+
+find = ["ICU"]
+targets = ["icu::icu-uc", "icu::icu-i18n"]
+subdir = "source"
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "python3"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--enable-static", "--disable-shared", "--disable-tests", "--disable-samples",
+  "--disable-extras", "--disable-icu-config", "--disable-rpath",
+  "--with-data-packaging=static",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "LOCAL_SUBDIRS=common i18n io data", "DESTDIR={destdir}"]]

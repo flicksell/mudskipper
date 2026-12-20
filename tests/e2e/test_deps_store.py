@@ -3,12 +3,14 @@ key sensitivity (options, profile, --release), recovery and concurrency."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
 import threading
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -203,6 +205,40 @@ class StoreSharingAndKeysTest(MudTestCase):
         self.assertEqual(len(metas), 1, msg=f"expected store entry under ./home/store, got {metas!r}")
 
 
+class StoreInstallTest(MudTestCase):
+    """store.md, "Building an entry", step 7: install scripts see the entry's final place."""
+
+    def test_install_script_joining_destdir_and_prefix(self):
+        # As Catch2 writes its .pc files; on Windows `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}`
+        # with DESTDIR set would join two drive paths.
+        url, _ = self.lib_repo("basic-script", tag="v1", branch="main")
+        proj = self.make_project(
+            "install-script",
+            {
+                "mud.toml": manifest("script", f'\n[dependencies]\nbasic-script = {{ git = "{url}", tag = "v1" }}\n'),
+                "src/main.cpp": (
+                    '#include <cstdio>\n'
+                    '#include "basic_script.hpp"\n'
+                    'int main() { std::printf("script=%d\\n", basic_script_value()); return 0; }\n'
+                ),
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "script=42\n", msg=repr(res))
+
+        mud_home = Path(self.env()["MUD_HOME"])
+        entry_path, _ = unpack_entries(self.entries("basic-script"), mud_home, "basic-script")[0]
+        recorded = (entry_path / "share" / "basic-script" / "prefix.txt").read_text(encoding="utf-8")
+
+        def same(path):
+            return os.path.normcase(os.path.realpath(path))
+
+        self.assertEqual(same(recorded), same(entry_path))
+        leftovers = [p.name for p in (mud_home / "store").iterdir() if ".tmp-" in p.name]
+        self.assertEqual(leftovers, [])
+
+
 class StoreRecoveryTest(MudTestCase):
     """store.md & testing.md: deleted entries, incomplete entries and failed builds."""
 
@@ -237,7 +273,7 @@ class StoreRecoveryTest(MudTestCase):
         shutil.rmtree(entry_path)
         src_dir = mud_home / "src"
         if src_dir.exists():
-            shutil.rmtree(src_dir)
+            mudtest.remove_tree(src_dir)
         refetched = self.mud("build", cwd=proj)
         self.assertOk(refetched)
         self.assertTrue(has_dep_status(refetched, "Fetching", "basic-leaf"), msg=repr(refetched))

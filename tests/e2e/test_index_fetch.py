@@ -98,9 +98,28 @@ class IndexFetchTest(MudTestCase):
         self.assertEqual(len(self.entries("basic-opts")), 1)
 
         # Nor does it need the source.
-        res = self.mud("run", cwd=proj, env=self.env_with(str(self.tmp / "nowhere")))
+        shutil.move(self.tmp / "index-repo", self.tmp / "index-repo-away")
+        res = self.mud("run", cwd=proj, env=env)
         self.assertOk(res)
+        self.assertEqual(res.out, "10\n")
         self.assertEqual(res.err.count("warning"), 0, msg=res.err)
+        shutil.move(self.tmp / "index-repo-away", self.tmp / "index-repo")
+
+        # `mud info` reads the fetched copy, as a build does.
+        res = self.mud("info", "basic-opts", env=env)
+        self.assertOk(res)
+        self.assertIn("the index fetched from", res.out)
+
+        # A recorded entry that names another source, as a hand-edited mud.lock would, is not
+        # used: the index's entry and pin answer.
+        evil_url, evil_rev = self.lib_repo("basic-leaf", tag="v9")
+        tampered = lock.replace(self._opts[0], evil_url).replace(self._opts[1], evil_rev)
+        (proj / "mud.lock").write_text(tampered, encoding="utf-8")
+        res = self.mud("run", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "99\n")
+        self.assertNotIn(evil_url, (proj / "mud.lock").read_text(encoding="utf-8"))
+        (proj / "mud.lock").write_text(lock, encoding="utf-8")
 
         # `mud update` takes the newest index, and its settings.
         res = self.mud("update", cwd=proj, env=env)

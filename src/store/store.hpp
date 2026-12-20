@@ -54,9 +54,10 @@ struct Layout {
   std::filesystem::path log_file(std::string_view name, std::string_view key) const {
     return build() / (std::string(name) + "-" + short_key(key) + ".log");
   }
-  // toolchain/<profile key16>.cmake: the toolchain file for dependencies built with a profile.
-  std::filesystem::path toolchain_file(std::string_view profile_key) const {
-    return toolchains() / (short_key(profile_key) + ".cmake");
+  // toolchain/<hash16>.cmake: a toolchain file for dependencies, named by the SHA-256 of its
+  // text.
+  std::filesystem::path toolchain_file(std::string_view text_hash) const {
+    return toolchains() / (short_key(text_hash) + ".cmake");
   }
 };
 
@@ -178,9 +179,12 @@ Result<EntryMeta> parse_meta(std::string_view json_text);
 // ---------------------------------------------------------------------------- entries
 
 // The entry's metadata, or nullopt when the entry is not there or has no metadata file yet.
-// Takes no lock: a metadata file is written once, atomically, and never changed.
+// Takes no lock: a metadata file is written once, atomically, and never changed. An error when
+// the entry folder or its metadata file is a symbolic link or, on Linux and macOS, belongs to
+// another user, or when the metadata does not parse or names another package, key or (when
+// `source` is given) source.
 Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_view name,
-                                            std::string_view key);
+                                            std::string_view key, std::string_view source = {});
 
 // Takes the entry's lock, `locks/<name>-<key16>.lock`. `on_wait` as in lock_file.
 Result<FileLock> lock_entry(const Layout& layout, std::string_view name, std::string_view key,
@@ -201,6 +205,13 @@ std::filesystem::path stage_dir(const Layout& layout, std::string_view name,
 // installed nothing, or installed a file outside the entry's prefix (the message names the
 // first such file as it would have been on the machine).
 Result<void> adopt_stage(const Layout& layout, std::string_view name, std::string_view key);
+
+// After an install made straight into the entry's place (Windows, store.md step 7), with
+// `manifest` the install_manifest.txt CMake wrote: an error, with the entry folder removed,
+// when the install installed nothing, or when the manifest names a file outside the entry's
+// prefix (that file stays where the install wrote it).
+Result<void> check_install(const Layout& layout, std::string_view name, std::string_view key,
+                           const std::filesystem::path& manifest);
 
 // Writes the metadata file, atomically and last. From here on the entry exists.
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);
