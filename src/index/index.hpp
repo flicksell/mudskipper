@@ -20,6 +20,8 @@ struct IndexEntry {
   std::string version; // satisfies is_version
   Pin source;          // complete: a git entry carries its commit, a url entry its hash
   std::vector<std::string> repositories; // other URLs that mean this library
+  // The systems it is built on ("linux", "macos", "windows"), sorted; empty: every one.
+  std::vector<std::string> systems = {};
   Settings settings;   // those that apply on one system; `cpp` is never set
   // The file's text with `\n` line ends: what a lockfile records of the entry (lockfile.md,
   // "Index entries"). Set by load_index and read_index_entry, not by parse_index_entry.
@@ -169,6 +171,9 @@ struct NameMap {
   std::map<std::string, std::string> by_find; // lower-cased CMake package name -> package
   // Normalised URL -> the packages it means: one, or index entries that share a repository.
   std::map<std::string, std::vector<UrlClaim>> by_url;
+  // Index packages built on other systems only (their `systems` leave this one out): package ->
+  // the systems they are built on. Their names still mean them, for the errors that say so.
+  std::map<std::string, std::vector<std::string>> elsewhere;
 
   // The package a `find_package(<cmake_name>)` means. Case is ignored.
   std::optional<std::string> package_for_find(std::string_view cmake_name) const;

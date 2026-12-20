@@ -46,6 +46,9 @@ struct KnownPackage {
   // dependencies first. The hook loads these before it answers for the entry.
   std::vector<std::string> built_against;
   std::vector<KnownUrl> urls;
+  // The targets a project that depends on it links (interception.md, "Default targets"). The
+  // hook gives them in the result variables of a find_package answered from the entry.
+  std::vector<std::string> link_targets = {};
   std::map<std::string, std::string> aliases;        // alias -> exported target
   std::map<std::string, std::string> find_variables; // set before the entry is looked up
   // Set when the entry was built for a FetchContent declaration of the project's own CMake:

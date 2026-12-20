@@ -147,6 +147,11 @@ std::string check_sources(const SourcesRecipe& recipe) {
   if (std::string problem = check_part(recipe.all, "`sources"); !problem.empty()) {
     return problem.insert(problem.find(':'), "`");
   }
+  for (const std::string& dep : recipe.deps) {
+    if (!is_package_name(dep)) {
+      return "`sources.deps`: " + ticked(dep) + " is not a package name";
+    }
+  }
   for (const auto& [os, part] : recipe.platform) {
     if (os != "linux" && os != "macos" && os != "windows") {
       return "`sources." + os + "` is not a platform: use `linux`, `macos` or `windows`";
