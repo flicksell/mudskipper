@@ -1,0 +1,6 @@
+CMake Error at /opt/cmake/share/cmake-4.1/Modules/FindPackageHandleStandardArgs.cmake:227 (message):
+  Could NOT find BISON (missing: BISON_EXECUTABLE)
+Call Stack (most recent call first):
+  CMakeLists.txt:259 (find_package)
+
+error: configuring `doxygen` failed

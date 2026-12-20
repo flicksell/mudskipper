@@ -1,0 +1,73 @@
+dependencies: adding libraries, their settings, overrides and mud.lock
+
+Add a library with a command, or by writing its line in mud.toml:
+
+  mud search json                 look for one in the index
+  mud info nlohmann-json          its source, names, settings and pin
+  mud add fmt                     from the index
+  mud add mylib --git https://example.com/mylib.git --tag v1.2
+  mud add arch --url https://example.com/arch-1.0.tar.gz
+  mud add catch2 --dev            to [dev-dependencies]: for the tests only
+
+  [dependencies]
+  fmt   = "12"                    the index's, version 12 or higher; "*": any
+  curl  = { version = "8.20", options = { CURL_ENABLE_SSL = true } }
+  mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }
+  other = { git = "https://example.com/other.git", branch = "main" }
+  exact = { git = "https://example.com/exact.git", rev = "<40-hex commit>" }
+  arch  = { url = "https://example.com/arch-1.0.tar.gz", sha256 = "<64 hex>" }
+
+The next mud build fetches each library, builds it once into the store in the
+per-user folder (~/.mud) and links it statically. A library's own
+find_package() calls, and the project's, are answered from the store.
+
+Settings, valid on any entry. An index entry has defaults; yours are laid
+over them (options, aliases, find-variables and vendor merge key by key):
+
+  options         CMake cache variables of its configure: { X_TESTS = false }
+  targets         its exported targets to link: ["fmt::fmt"]
+  cpp             build it with another C++ standard: 17
+  subdir          the folder of its CMakeLists.txt: "build/cmake"
+  find            other CMake package names that mean it: ["glfw3"]
+  module-only     its names answered by CMake's own Find module
+  components      components its CMake package is looked up with
+  aliases         target names for FetchContent users: { png = "PNG::PNG" }
+  find-variables  variables set before its package is looked up
+  vendor          FetchContent requests it builds itself, pinned here
+  submodules      git submodules to fetch: ["third_party/x"], or true
+  trim            false keeps its own tests, examples, docs and tools
+  build           "cmake", or "sources" / "commands": mud help recipes
+
+A longer entry reads better as a table:
+
+  [dependencies.glfw]
+  git = "https://github.com/glfw/glfw"
+  tag = "3.4"
+  find = ["glfw3"]
+  options = { GLFW_BUILD_WAYLAND = false }
+
+[overrides] steers a package that a dependency pulls in, without making it a
+dependency of the project: a fork, a version, or other options.
+
+  [overrides]
+  zlib = { git = "https://github.com/me/zlib", branch = "fix" }
+  libpng = { options = { PNG_TOOLS = false } }
+
+mud.lock pins the exact commit or archive hash of every package, so that every
+machine builds the same sources. Commit it; mud writes it, never edit it.
+
+  mud update          resolve every dependency again (tags, branches, index)
+  mud update fmt      only fmt
+  mud remove fmt      take fmt out of mud.toml and mud.lock
+  mud tree            what depends on what, as the last build found it
+  mud index update    fetch the newest index now
+
+Packages that only another library needs are pinned by the next build.
+
+The index is the registry/ folder of mud's repository. mud keeps a copy of it,
+fetched with git by mud add, mud update, mud index update, and by a build that
+pins a package from it; a build whose mud.lock pins everything never fetches
+it, and mud.lock records the index entry of each package. A failed fetch is a
+warning: the copy in hand, or the one built into mud, answers. MUD_INDEX names
+another index (<git repository>#<branch>:<folder>); MUD_INDEX=builtin never
+fetches.

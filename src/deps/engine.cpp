@@ -22,7 +22,9 @@
 #include <vector>
 
 #include "deps/backends.hpp"
+#include "deps/downloads.hpp"
 #include "deps/plan.hpp"
+#include "deps/trim.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
@@ -80,8 +82,7 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
 }
 
 void remove_quietly(const fs::path& path) {
-  std::error_code ignored;
-  fs::remove_all(path, ignored);
+  (void)remove_tree(path);
 }
 
 void print_output(const Captured& captured) {
@@ -125,6 +126,24 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir,
                   "`submodules`";
   }
   return help;
+}
+
+// The CMake builds that a dependency's build started by itself (ExternalProject, a nested
+// `cmake`): every folder under its build folder, other than that folder, that holds a
+// CMakeCache.txt. Sorted, so the first leak reported is the same on every run.
+std::vector<fs::path> nested_builds(const fs::path& build_dir) {
+  std::vector<fs::path> out;
+  std::error_code error;
+  for (fs::recursive_directory_iterator
+           it(build_dir, fs::directory_options::skip_permission_denied, error),
+       end;
+       !error && it != end; it.increment(error)) {
+    if (it->path().filename() == "CMakeCache.txt" && it->path().parent_path() != build_dir) {
+      out.push_back(it->path().parent_path());
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 // A leak the checks found, as the error of `name`'s build.
@@ -193,7 +212,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     }
     if (!found.contains(tool)) {
       return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
-                  deps::tool_install_help(tool, current_os(), os_release()));
+                  deps::tool_install_help(tool, current_os(), os_release(), true));
     }
   }
   return found;
@@ -394,7 +413,12 @@ private:
     if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
       own = &it->second.dep;
     }
-    return deps::combine(name, own, index_.find(name));
+    return deps::combine(name, own, index_entry(name));
+  }
+  // The index entry `name` is built over: none for a declaration from another source.
+  const IndexEntry* index_entry(std::string_view name) const {
+    const ManifestDep* own = entry(name);
+    return own != nullptr && own->unindexed ? nullptr : index_.find(name);
   }
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
@@ -415,7 +439,8 @@ private:
     return it == urls_of_.end() ? std::vector<KnownUrl>() : it->second;
   }
   Result<std::map<std::string, std::string>>
-  environment(const std::vector<const ResolvedPackage*>& closure) const;
+  environment(const std::vector<const ResolvedPackage*>& closure,
+              const fs::path& toolchain) const;
 
   struct Build {
     std::string name;
@@ -438,6 +463,10 @@ private:
     // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
     // the shared folder.
     bool private_source = false;
+    // Downloads its configure makes that mud gives it (interception.md, "Downloads during a
+    // configure"), each with its destination relative to the build folder, which changes with
+    // the dependency set: placed again before every pass.
+    std::vector<Download> downloads;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -508,6 +537,9 @@ private:
   fs::path lock_path_;
   std::map<std::string, LockedPackage> declared_; // package -> its pin, for a declaration
   std::set<std::string> wanted_overrides_; // [overrides] entries a declaration asks for
+  // Sources of declarations that a mud.toml entry takes the place of by name: the entry answers
+  // to them too, so that the hook gives the project's request to it.
+  std::map<std::string, std::vector<std::string>> claimed_urls_;
   std::map<std::string, std::string> announced_;  // new declarations: package -> where
   Layout layout_;
   fs::path hook_file_;
@@ -630,8 +662,12 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
 }
 
 Result<std::map<std::string, std::string>>
-Engine::environment(const std::vector<const ResolvedPackage*>& closure) const {
+Engine::environment(const std::vector<const ResolvedPackage*>& closure,
+                    const fs::path& toolchain) const {
   std::map<std::string, std::string> env = build_environment(compiler_);
+  for (const auto& [key, value] : nested_cmake_environment(toolchain, tools_.ninja)) {
+    env[key] = value;
+  }
   std::vector<fs::path> pc_dirs;
   for (const ResolvedPackage* package : closure) {
     for (const std::string& dir : package->meta.pkgconfig_dirs) {
@@ -688,7 +724,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
     status("Waiting", "for " + build.label + ", which another mud process is fetching");
-  });
+  }, tools_.cmake);
   if (!source) {
     return std::unexpected(about(name, source.error()));
   }
@@ -703,14 +739,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, own.error()));
   }
   if (*own) {
-    spec = deps::combine(name, entry(name), index_.find(name), &**own);
+    spec = deps::combine(name, entry(name), index_entry(name), &**own);
     if (!spec) {
       // Found by fetching: exit 1 (cli.md, "Exit codes").
       Error combined = about(name, spec.error());
       combined.exit_code = exit_failure;
       return std::unexpected(std::move(combined));
     }
-    const IndexEntry* indexed = index_.find(name);
+    const IndexEntry* indexed = index_entry(name);
     const ManifestDep* written = entry(name);
     build.recipe_from_own = (*own)->commands &&
                             !(indexed != nullptr && indexed->settings.commands) &&
@@ -737,7 +773,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     auto vendor_source = ensure_source(layout_, vendored, vendor_pin, [&] {
       status("Waiting", "for " + vendored + " (for " + name + "), which another mud process is "
                         "fetching");
-    });
+    }, tools_.cmake);
     if (!vendor_source) {
       return std::unexpected(about(name, vendor_source.error()));
     }
@@ -771,6 +807,25 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!project->package) {
       build.work_dir = project->cmake_dir;
     }
+  }
+  // A declared library that FetchContent itself would not build, because it has no CMake build
+  // of its own, is only fetched and pinned: the project compiles its files (wrapped.md,
+  // "FetchContent declarations"). So too one the index builds from a recipe.
+  if (is_declared(name) && !project &&
+      (backend == "sources" || backend == "commands" ||
+       !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error))) {
+    ResolvedPackage package;
+    package.name = name;
+    package.label = build.label;
+    package.pin = build.pin;
+    package.settings = settings;
+    package.key = source_identity(build.pin);
+    package.source_dir = build.source_dir;
+    package.urls = urls_of(name);
+    package.declared = true;
+    package.url_hash = declared_.at(name).url_hash;
+    package.source_only = true;
+    return &built_.insert_or_assign(name, std::move(package)).first->second;
   }
   // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
   // stopped by a read-only source, so it never builds in the shared one.
@@ -855,7 +910,18 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else {
     input.recipe = deps::recipe_json(settings, {});
   }
+  // Trimming (interception.md): a `sources` build and a mud project's generated build have none
+  // of the library's options, and a `commands` build no configure.
+  const bool trim = backend != "sources" && backend != "commands" &&
+                    !(project && project->package) && settings.trim.value_or(true);
+  std::map<std::string, std::string> trimmed;
+  if (trim) {
+    input.trimmed.emplace();
+  }
   const auto key_for = [&](const std::set<std::string>& deps) {
+    if (trim) {
+      input.trimmed = trimmed;
+    }
     input.deps.clear();
     for (const std::string& dep : deps) {
       input.deps[dep] = built_.at(dep).key;
@@ -996,6 +1062,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       build.deps.insert(dep);
     }
+    trimmed = record.trimmed;
     build.key = key_for(build.deps);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
@@ -1035,7 +1102,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
       return std::unexpected(written.error());
     }
-    auto env = environment(closure);
+    auto env = environment(closure, build.toolchain);
     if (!env) {
       return std::unexpected(env.error());
     }
@@ -1079,12 +1146,35 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (project && project->package) {
       configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
     }
-    for (const auto& [key, value] : options) {
+    std::map<std::string, std::string> passed = options;
+    passed.insert(trimmed.begin(), trimmed.end());
+    for (const auto& [key, value] : passed) {
       configure.args.push_back("-D" + key + "=" + value);
+    }
+    std::vector<Download> given;
+    for (const Download& download : build.downloads) {
+      Download here = download;
+      here.destination = build_dir / download.destination;
+      if (auto placed = provide_download(here, layout_.home, tools_.cmake); !placed) {
+        return std::unexpected(placed.error());
+      }
+      given.push_back(std::move(here));
     }
     auto configured = run_logged(configure, log);
     if (!configured) {
       return std::unexpected(configured.error());
+    }
+    // Trimming comes before the lookups: what the tests or tools looked up is not needed.
+    if (trim) {
+      if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
+        const std::map<std::string, std::string> more = deps::trim_options(*cache, passed);
+        if (!more.empty()) {
+          trimmed.insert(more.begin(), more.end());
+          remove_scratch(build);
+          lock->release();
+          continue;
+        }
+      }
     }
     auto requests = read_requests(hook_dir);
     if (!requests) {
@@ -1161,15 +1251,59 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         denied = true;
         continue;
       }
+      // A download the configure made itself, stopped by the offline environment: given to it
+      // when it has a hash, else the error.
+      const std::size_t before = given.size();
+      auto downloads = handle_downloads(
+          name, build.source_dir, build_dir, build.source_dir, true, given,
+          [&](const std::vector<std::string>& trace) -> Result<int> {
+            Command traced = configure;
+            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+            auto ran = run_logged(traced, log);
+            if (!ran) {
+              return std::unexpected(ran.error());
+            }
+            return ran->exit_code;
+          },
+          layout_.home, tools_.cmake);
+      if (!downloads) {
+        return std::unexpected(downloads.error());
+      }
+      if (downloads->retry) {
+        for (std::size_t i = before; i < given.size(); ++i) {
+          Download download = given[i];
+          download.destination = fs::weakly_canonical(download.destination)
+                                     .lexically_relative(fs::weakly_canonical(build_dir));
+          build.downloads.push_back(std::move(download));
+        }
+        // Configured again with them; this pass's lookups are seen again.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        continue;
+      }
       print_output(*configured);
+      if (downloads->error) {
+        Error stopped = std::move(*downloads->error);
+        stopped.help += "; see " + log.string();
+        return std::unexpected(std::move(stopped));
+      }
       return fail("configuring " + ticked(name) + " failed",
                   failure_help(log, source->dir, build.pin.submodules));
     }
 
     // Step 6: the dependency set is final.
+    if (!trimmed.empty()) {
+      std::string list;
+      for (const auto& [option, value] : trimmed) {
+        list += (list.empty() ? "" : ", ") + option + "=" + value;
+      }
+      status("Trimming", build.label + ": " + list);
+    }
     keep_lookups(name, seen, build.deps);
     if (!cut) {
-      record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()}, seen});
+      record_resolution(record_id, deps::Resolution{
+                                       {build.deps.begin(), build.deps.end()}, seen, trimmed});
     }
     build.optional_not_found = optional_not_found;
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
@@ -1272,7 +1406,10 @@ Result<void> Engine::write_toolchain(Build& build, const std::string& text) cons
 // lock held, before each configure.
 Result<void> Engine::use_private_source(Build& build) const {
   const fs::path copy = private_source_dir(build);
-  remove_quietly(copy);
+  if (const std::error_code error = remove_tree(copy)) {
+    return fail(ticked(build.name) + ": cannot remove " + copy.string() + ": " +
+                os_message(error));
+  }
   if (auto copied = copy_tree(build.source_dir, copy); !copied) {
     return std::unexpected(about(build.name, copied.error()));
   }
@@ -1317,7 +1454,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure);
+  auto env = environment(closure, build.toolchain);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -1354,43 +1491,79 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return fail("building " + ticked(name) + " failed", see_log);
   }
 
-  // 6. Header check.
-  Command headers;
-  headers.program = tools_.ninja;
-  headers.base_env = *env;
-  headers.args = {"-C", build_dir.string(), "-t", "deps"};
-  auto deps_text = capture(headers);
-  if (!deps_text) {
-    return std::unexpected(deps_text.error());
+  // 6. Header check. A CMake build the build started by itself (ExternalProject) was configured
+  // after step 4, so its cache is checked here, and its headers with this build's.
+  std::vector<fs::path> ninja_builds = {build_dir};
+  for (const fs::path& nested : nested_builds(build_dir)) {
+    auto nested_cache = read_file(nested / "CMakeCache.txt");
+    if (!nested_cache) {
+      return std::unexpected(nested_cache.error());
+    }
+    CacheFindings found = check_cache(*nested_cache, roots);
+    if (!found.leaks.empty()) {
+      return std::unexpected(leak_error(found.leaks));
+    }
+    findings.tools_used.insert(findings.tools_used.end(), found.tools_used.begin(),
+                               found.tools_used.end());
+    findings.system_paths.insert(findings.system_paths.end(), found.system_paths.begin(),
+                                 found.system_paths.end());
+    std::error_code missing;
+    if (fs::is_regular_file(nested / "build.ninja", missing)) {
+      ninja_builds.push_back(nested);
+    }
   }
-  if (deps_text->exit_code != 0) {
-    return fail("could not read the dependency log of " + ticked(name), deps_text->err);
-  }
-  if (auto leaks = check_headers(deps_text->out, build_dir, roots); !leaks.empty()) {
-    return std::unexpected(leak_error(leaks));
+  for (const fs::path& dir : ninja_builds) {
+    Command headers;
+    headers.program = tools_.ninja;
+    headers.base_env = *env;
+    headers.args = {"-C", dir.string(), "-t", "deps"};
+    auto deps_text = capture(headers);
+    if (!deps_text) {
+      return std::unexpected(deps_text.error());
+    }
+    if (deps_text->exit_code != 0) {
+      return fail("could not read the dependency log of " + ticked(name), deps_text->err);
+    }
+    if (auto leaks = check_headers(deps_text->out, dir, roots); !leaks.empty()) {
+      return std::unexpected(leak_error(leaks));
+    }
   }
 
-  // 7 and 8. Install into a staging folder, then move it into place.
+  // 7 and 8. Install into a staging folder, then move it into place. On Windows, straight
+  // into the entry's place: an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}`
+  // would join two drive paths there (store.md).
   Command install;
   install.program = tools_.cmake;
   install.base_env = *env;
-  install.base_env->insert_or_assign("DESTDIR", stage_dir(layout_, name, build.key).string());
   install.args = {"--install", build_dir.string()};
+#ifdef _WIN32
+  install.base_env->erase("DESTDIR");
+#else
+  install.base_env->insert_or_assign("DESTDIR", stage_dir(layout_, name, build.key).string());
+#endif
   auto installed = run_logged(install, log);
   if (!installed) {
     return std::unexpected(installed.error());
   }
   if (installed->exit_code != 0) {
     remove_quietly(stage_dir(layout_, name, build.key));
+    (void)discard_entry(layout_, name, build.key);
     if (wants_private_source(build)) {
       return fail("installing " + ticked(name) + " failed", see_log);
     }
     print_output(*installed);
     return fail("installing " + ticked(name) + " failed", see_log);
   }
+#ifdef _WIN32
+  if (auto adopted = check_install(layout_, name, build.key, build_dir / "install_manifest.txt");
+      !adopted) {
+    return std::unexpected(adopted.error());
+  }
+#else
   if (auto adopted = adopt_stage(layout_, name, build.key); !adopted) {
     return std::unexpected(adopted.error());
   }
+#endif
 
   return inspect_entry(build, *env, roots, std::move(findings));
 }
@@ -1460,7 +1633,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
 
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure);
+  auto env = environment(closure, build.toolchain);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -1586,6 +1759,12 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
     warning(ticked(name) + ": " + fs::path(require.file).filename().generic_string() +
             " requires " + ticked(require.module) + ", which nothing in this build provides");
   }
+  for (const ListFlag& list : installed->list_flags) {
+    warning(ticked(name) + ": " + fs::path(list.file).filename().generic_string() + " has " +
+            ticked(list.flag) +
+            ", a CMake list that pkg-config passes on as one word; a project that reads it "
+            "with pkg-config gets a flag no compiler or linker takes");
+  }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
     return discard(shared.error());
@@ -1666,6 +1845,16 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
                            exit_failure});
     }
     const BrokenConfig& broken = discovery->broken.front();
+    if (discovery->python_development) {
+      return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
+                               " looks up Python's development files, which mud does not "
+                               "provide: it builds no Python and takes none from the machine (" +
+                               broken.error.substr(0, broken.error.find('\n')) + ")",
+                           "build a Python module with Python's own build tools (pip with "
+                           "scikit-build-core or setuptools), which give CMake the Python the "
+                           "module is for",
+                           exit_failure});
+    }
     return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
                              ": " + broken.error.substr(0, broken.error.find('\n')),
                          "set the library's own option that leaves the broken part out, in "
@@ -1763,6 +1952,10 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       if (named != nullptr && named->is_override) {
         wanted_overrides_.insert(named->name);
       }
+      if (named != nullptr &&
+          map.package_for_url(declaration.url, declaration.ref, declaration.name) != named->name) {
+        claimed_urls_[named->name].push_back(declaration.url);
+      }
       continue;
     }
     const std::string& name = **package;
@@ -1822,6 +2015,8 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     dep.name = name;
     dep.source = locked.source;
     dep.declared = true;
+    dep.unindexed = index_.find(name) != nullptr &&
+                    map.package_for_url(locked.source.url, locked.source.ref, name) != name;
     entries_.push_back(std::move(dep));
   }
   std::sort(entries_.begin(), entries_.end(),
@@ -1852,6 +2047,50 @@ Error Engine::declared_error(const std::string& name, Error error) const {
 }
 
 Result<Graph> Engine::run() {
+  lock_path_ = lockfile_path(request_.project_root);
+  auto lockfile = load_lockfile_at(lock_path_);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  lockfile_ = std::move(*lockfile);
+  // The index entries the lockfile records stand in for the index's (lockfile.md, "Index
+  // entries"), unless the manifest now asks for a higher version than the recorded one has.
+  // A recorded entry is not trusted: it is used only where the index's own entry of that name
+  // allows it. MUD_REGISTRY's folder, which is for trying entries out, answers instead of them.
+  const auto registry = get_env(names::env_registry);
+  const bool trying = registry && !registry->empty();
+  std::vector<IndexEntry> recorded;
+  for (const LockedPackage& locked : lockfile_.packages) {
+    if (trying || locked.entry.empty() || locked.declared) {
+      continue;
+    }
+    const IndexEntry* indexed = index_.find(locked.name);
+    if (indexed == nullptr) {
+      continue;
+    }
+    auto parsed = read_index_entry(locked.entry, locked.name + ".toml");
+    if (!parsed) {
+      warning(lock_path_.string() + ": the index entry recorded for " + ticked(locked.name) +
+              " does not load, so the index's is used: " + parsed.error().message);
+      continue;
+    }
+    const ManifestDep* dep = entry(locked.name);
+    if (dep != nullptr && !dep->source && is_version(dep->version) &&
+        compare_versions(parsed->version, dep->version) < 0) {
+      continue;
+    }
+    if (deps::recorded_entry_usable(*parsed, *indexed, locked)) {
+      recorded.push_back(std::move(*parsed));
+    }
+  }
+  if (!recorded.empty()) {
+    auto index = with_locked_entries(index_, std::move(recorded));
+    if (!index) {
+      return std::unexpected(index.error());
+    }
+    index_ = std::move(*index);
+  }
+
   // Everything that can be wrong with the manifest, found before anything is fetched.
   std::vector<NameSource> sources;
   for (const ManifestDep& dep : entries_) {
@@ -1872,17 +2111,16 @@ Result<Graph> Engine::run() {
   if (!names) {
     return std::unexpected(names.error());
   }
-  lock_path_ = lockfile_path(request_.project_root);
-  auto lockfile = load_lockfile_at(lock_path_);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
-  }
-  lockfile_ = std::move(*lockfile);
   // The packages the project's CMake declares answer to their names and URLs as well.
   if (auto pinned = pin_declarations(*names); !pinned) {
     return std::unexpected(pinned.error());
   }
-  if (!declared_.empty()) {
+  for (NameSource& source : sources) {
+    if (const auto it = claimed_urls_.find(source.name); it != claimed_urls_.end()) {
+      source.urls.insert(source.urls.end(), it->second.begin(), it->second.end());
+    }
+  }
+  if (!declared_.empty() || !claimed_urls_.empty()) {
     for (const auto& [name, locked] : declared_) {
       auto spec = spec_for(name);
       if (!spec) {
@@ -2059,6 +2297,17 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   if (!index) {
     return std::unexpected(index.error());
   }
+  // A dependency that the lockfile does not pin yet may need a newer index; a locked build
+  // never asks for one (index.md, "When it is refreshed").
+  if (const auto lockfile = load_lockfile_at(lockfile_path(request.project_root)); lockfile) {
+    if (const auto when = deps::index_refresh_for(entries, *lockfile, *index);
+        when && refresh_index(*when)) {
+      index = load_index();
+      if (!index) {
+        return std::unexpected(index.error());
+      }
+    }
+  }
   if (request.declared.empty() &&
       !fs::exists(lockfile_path(request.project_root), ignored) &&
       std::all_of(entries.begin(), entries.end(),
@@ -2156,6 +2405,10 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (!files) {
     return std::unexpected(files.error());
   }
+  // A package added from the index is pinned from the newest index there is.
+  if (request.git.empty() && request.url.empty()) {
+    refresh_index(IndexRefresh::always);
+  }
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
@@ -2217,6 +2470,49 @@ Result<Added> add_dependency(const AddRequest& request) {
     return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
   }
   lockfile->set(*locked);
+  // Adoption: the names the package answers to leave [cmake] from-machine in the same step, so
+  // that the dependency, not the machine, answers them now (docs/adopting.md). The lists are
+  // read from the manifest as it was: with the new line, a name both listed and a dependency
+  // would not parse.
+  std::vector<std::pair<std::string, std::string>> moved;
+  if (auto manifest = parse_manifest(files->text, names::manifest); manifest) {
+    std::vector<std::string> claims = {dep->name};
+    claims.insert(claims.end(), dep->settings.find.begin(), dep->settings.find.end());
+    if (const IndexEntry* entry = index->find(dep->name); entry && !dep->source) {
+      claims.insert(claims.end(), entry->settings.find.begin(), entry->settings.find.end());
+    }
+    const auto same = [](std::string_view a, std::string_view b) {
+      return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+        return std::tolower(x) == std::tolower(y);
+      });
+    };
+    const auto claimed = [&](const std::string& entry_name) {
+      return std::ranges::any_of(claims,
+                                 [&](const std::string& claim) { return same(claim, entry_name); });
+    };
+    for (const auto& [key, list] :
+         {std::pair<std::string_view, const std::vector<std::string>*>{
+              "from-machine", &manifest->from_machine},
+          {"pkg-config-from-machine", &manifest->pkg_config_from_machine}}) {
+      std::vector<std::string> names;
+      for (const std::string& entry_name : *list) {
+        if (!entry_name.ends_with('*') && claimed(entry_name)) {
+          names.push_back(entry_name);
+        }
+      }
+      if (names.empty()) {
+        continue;
+      }
+      auto edited = without_machine_entries(text, key, names);
+      if (!edited) {
+        return std::unexpected(edited.error());
+      }
+      text = std::move(*edited);
+      for (const std::string& name : names) {
+        moved.emplace_back(std::string(key), name);
+      }
+    }
+  }
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
   }
@@ -2231,7 +2527,7 @@ Result<Added> add_dependency(const AddRequest& request) {
     warning(*outside);
   }
   return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
-               created_manifest};
+               created_manifest, std::move(moved)};
 }
 
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
@@ -2287,6 +2583,13 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   auto plan = deps::plan_update(names, files->entries, *lockfile);
   if (!plan) {
     return std::unexpected(plan.error());
+  }
+  // A package from the index is pinned again from the newest index there is.
+  if (std::any_of(plan->repin.begin(), plan->repin.end(), [&](const std::string& name) {
+        const ManifestDep* dep = deps::manifest_entry(files->entries, name);
+        return dep != nullptr && !dep->source;
+      })) {
+    refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
   if (!index) {

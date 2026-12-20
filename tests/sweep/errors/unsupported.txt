@@ -1,0 +1,5 @@
+CMake Error at CMakeLists.txt:12 (message):
+  Unsupported platform: only Linux and macOS are supported
+
+
+error: configuring `lighttpd` failed

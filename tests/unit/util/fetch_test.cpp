@@ -31,6 +31,12 @@ bool lacks_executable_bit([[maybe_unused]] const fs::path& file) {
 #endif
 }
 
+// On Windows tar archives are unpacked with `cmake -E tar` (util/fetch.hpp): the CMake on PATH.
+mud::Result<void> extract(const fs::path& archive, const fs::path& dest_dir) {
+  static const fs::path cmake = mud::find_program("cmake").value_or(fs::path());
+  return mud::extract(archive, dest_dir, cmake);
+}
+
 // --- A minimal tar writer, for entries that the `tar` program refuses to create. ---
 
 std::string octal(std::size_t value, int digits) {
@@ -157,7 +163,7 @@ TEST_CASE("extract unpacks a .tar.gz with the system tar") {
     REQUIRE(packed->exit_code == 0);
 
     const fs::path out = temp.path / "out" / name; // does not exist yet
-    auto result = mud::extract(archive, out);
+    auto result = extract(archive, out);
     REQUIRE(result.has_value());
     CHECK(names_in(out) == std::vector<std::string>{"tool-1.0"});
     CHECK(test::get(out / "tool-1.0" / "README.txt") == "read me\n");
@@ -173,18 +179,18 @@ TEST_CASE("extract rejects tar entries that would escape the destination") {
   const fs::path out = temp.path / "a" / "b" / "out";
 
   test::put(temp.path / "dotdot.tar", make_tar("../escaped.txt", "bad"));
-  auto dotdot = mud::extract(temp.path / "dotdot.tar", out);
+  auto dotdot = extract(temp.path / "dotdot.tar", out);
   REQUIRE_FALSE(dotdot.has_value());
   CHECK(dotdot.error().message.find("../escaped.txt") != std::string::npos);
   CHECK_FALSE(fs::exists(temp.path / "a" / "b" / "escaped.txt"));
 
   test::put(temp.path / "nested.tar", make_tar("inside/../../escaped.txt", "bad"));
-  CHECK_FALSE(mud::extract(temp.path / "nested.tar", out).has_value());
+  CHECK_FALSE(extract(temp.path / "nested.tar", out).has_value());
   CHECK_FALSE(fs::exists(temp.path / "a" / "b" / "escaped.txt"));
 
   const fs::path absolute = temp.path / "absolute.txt"; // still inside this test's own folder
   test::put(temp.path / "absolute.tar", make_tar(absolute.string(), "bad"));
-  auto rejected = mud::extract(temp.path / "absolute.tar", out);
+  auto rejected = extract(temp.path / "absolute.tar", out);
   REQUIRE_FALSE(rejected.has_value());
   CHECK_FALSE(fs::exists(absolute));
 
@@ -203,7 +209,7 @@ TEST_CASE("extract rejects tar entries that would escape the destination") {
 
   // The same writer with a harmless name unpacks, so the rejections above are about the names.
   test::put(temp.path / "fine.tar", make_tar("inside/fine.txt", "good"));
-  REQUIRE(mud::extract(temp.path / "fine.tar", out).has_value());
+  REQUIRE(extract(temp.path / "fine.tar", out).has_value());
   CHECK(test::get(out / "inside" / "fine.txt") == "good");
 }
 
@@ -215,24 +221,17 @@ TEST_CASE("extract does not throw for entry names that are not UTF-8") {
   const std::string latin1 = "caf\xe9.txt";
 
   test::put(temp.path / "latin1.tar", make_tar(latin1, "x"));
-  CHECK_NOTHROW((void)mud::extract(temp.path / "latin1.tar", temp.path / "tar-out"));
+  CHECK_NOTHROW((void)extract(temp.path / "latin1.tar", temp.path / "tar-out"));
 
   test::put(temp.path / "latin1.zip", make_zip({{latin1, "x"}}));
-  CHECK_NOTHROW((void)mud::extract(temp.path / "latin1.zip", temp.path / "zip-out"));
+  CHECK_NOTHROW((void)extract(temp.path / "latin1.zip", temp.path / "zip-out"));
 
-  // A UTF-8 name unpacks everywhere. Windows' tar reads the name in the system's code page, so
-  // the folder it makes there may be spelled otherwise (docs/notes/m2-windows.md); the file is
-  // there all the same.
-  test::put(temp.path / "utf8.tar", make_tar("caf\xc3\xa9/fine.txt", "good"));
-  REQUIRE(mud::extract(temp.path / "utf8.tar", temp.path / "utf8-out").has_value());
-  if (!test::on_windows) {
-    CHECK(fs::exists(temp.path / "utf8-out" / fs::path(u8"caf\u00e9") / "fine.txt"));
-  }
-  int unpacked = 0;
-  for (const auto& entry : fs::recursive_directory_iterator(temp.path / "utf8-out")) {
-    unpacked += entry.path().filename() == "fine.txt" ? 1 : 0;
-  }
-  CHECK(unpacked == 1);
+  // A UTF-8 name unpacks under its own spelling everywhere, on Windows also with a character
+  // the system's code page does not hold (Boost has `utf8-test-\u00df\u00b5\u2122\u2203`).
+  test::put(temp.path / "utf8.tar", make_tar("caf\xc3\xa9-\xe2\x88\x83/fine.txt", "good"));
+  REQUIRE(extract(temp.path / "utf8.tar", temp.path / "utf8-out").has_value());
+  CHECK(test::get(temp.path / "utf8-out" / fs::path(u8"caf\u00e9-\u2203") / "fine.txt") ==
+        "good");
 }
 
 TEST_CASE("extract rejects tar symbolic links that lead outside the destination") {
@@ -255,7 +254,7 @@ TEST_CASE("extract rejects tar symbolic links that lead outside the destination"
   for (const std::vector<TarEntry>& entries : archives) {
     CAPTURE(entries.back().name);
     test::put(temp.path / "links.tar", make_tar(entries));
-    auto result = mud::extract(temp.path / "links.tar", out);
+    auto result = extract(temp.path / "links.tar", out);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().message.find(entries.back().name) != std::string::npos);
     CHECK(result.error().message.find('\n') == std::string::npos);
@@ -266,12 +265,18 @@ TEST_CASE("extract rejects tar symbolic links that lead outside the destination"
   // Nothing is written through a link, whether tar refuses it or the check afterwards does.
   test::put(temp.path / "through.tar",
             make_tar({{"link", "", '2', "../outside"}, {"link/written.txt", "bad"}}));
-  auto through = mud::extract(temp.path / "through.tar", out);
+  auto through = extract(temp.path / "through.tar", out);
   REQUIRE_FALSE(through.has_value());
   CHECK(through.error().message.find("Error exit delayed") == std::string::npos);
   CHECK_FALSE(through.error().message.ends_with("."));
   CHECK_FALSE(fs::exists(temp.path / "a" / "b" / "outside" / "written.txt"));
   CHECK(names_in(temp.path / "a" / "b") == std::vector<std::string>{"outside"});
+
+  // Through the same link under another spelling, which Windows does not tell apart.
+  test::put(temp.path / "spelled.tar", make_tar({{"Link", "", '2', "../outside"},
+                                                 {"./link//written.txt", "bad"}}));
+  CHECK_FALSE(extract(temp.path / "spelled.tar", out).has_value());
+  CHECK_FALSE(fs::exists(temp.path / "a" / "b" / "outside" / "written.txt"));
 }
 
 TEST_CASE("extract keeps tar symbolic links that stay inside the destination") {
@@ -283,7 +288,7 @@ TEST_CASE("extract keeps tar symbolic links that stay inside the destination") {
                       {"pkg/folder", "", '2', "bin"},
                       {"pkg/self", "", '2', "."}}));
   const fs::path out = temp.path / "out";
-  auto result = mud::extract(temp.path / "links.tar", out);
+  auto result = extract(temp.path / "links.tar", out);
   REQUIRE(result.has_value());
   CHECK(fs::is_symlink(out / "pkg" / "tool"));
   CHECK(test::get(out / "pkg" / "tool") == "tool");
@@ -301,7 +306,7 @@ TEST_CASE("extract does not hard-link to a file outside the destination") {
   for (const std::string& target : {std::string("../outside.txt"), outside.string()}) {
     CAPTURE(target);
     test::put(temp.path / "hard.tar", make_tar({{"hard", "", '1', target}}));
-    auto result = mud::extract(temp.path / "hard.tar", out);
+    auto result = extract(temp.path / "hard.tar", out);
     // Refused, or made into something that does not share the outside file.
     CHECK(fs::hard_link_count(outside) == 1);
     CHECK(test::get(outside) == "outside");
@@ -317,21 +322,21 @@ TEST_CASE("extract removes what it unpacked when it fails, and only that") {
   test::put(out / "keep.txt", "keep");
   test::put(temp.path / "bad.tar",
             make_tar({{"new/file.txt", "new"}, {"new/link", "", '2', "../../elsewhere"}}));
-  auto failed = mud::extract(temp.path / "bad.tar", out);
+  auto failed = extract(temp.path / "bad.tar", out);
   REQUIRE_FALSE(failed.has_value());
   CHECK(names_in(out) == std::vector<std::string>{"keep.txt"});
   CHECK(names_in(temp.path) == std::vector<std::string>{"bad.tar", "out"});
 
   // A good archive adds to an existing folder.
   test::put(temp.path / "good.tar", make_tar("new/file.txt", "new"));
-  auto good = mud::extract(temp.path / "good.tar", out);
+  auto good = extract(temp.path / "good.tar", out);
   REQUIRE_MESSAGE(good.has_value(), good.error().message);
   CHECK(names_in(out) == std::vector<std::string>{"keep.txt", "new"});
   CHECK(test::get(out / "new" / "file.txt") == "new");
   CHECK(names_in(temp.path) == std::vector<std::string>{"bad.tar", "good.tar", "out"});
 
   // It never replaces what is there.
-  auto again = mud::extract(temp.path / "good.tar", out);
+  auto again = extract(temp.path / "good.tar", out);
   REQUIRE_FALSE(again.has_value());
   CHECK(again.error().message.find((out / "new").string()) != std::string::npos);
   CHECK(names_in(out) == std::vector<std::string>{"keep.txt", "new"});
@@ -341,7 +346,7 @@ TEST_CASE("extract removes what it unpacked when it fails, and only that") {
 TEST_CASE("extract reports tar's first line of error, without a full stop") {
   test::TempDir temp;
   test::put(temp.path / "not-a-tar.tar", "this is not a tar archive");
-  auto result = mud::extract(temp.path / "not-a-tar.tar", temp.path / "out");
+  auto result = extract(temp.path / "not-a-tar.tar", temp.path / "out");
   REQUIRE_FALSE(result.has_value());
   const std::string& message = result.error().message;
   CHECK(message.find('\n') == std::string::npos);
@@ -369,7 +374,7 @@ TEST_CASE("extract unpacks a .zip in-process and restores the executable bit") {
             }));
 
   const fs::path out = temp.path / "not" / "yet" / "there";
-  auto result = mud::extract(temp.path / "tool.zip", out);
+  auto result = extract(temp.path / "tool.zip", out);
   REQUIRE(result.has_value());
   CHECK(names_in(out) == std::vector<std::string>{"tool-1.0"});
   CHECK(test::get(out / "tool-1.0" / "README.txt") == "read me\n");
@@ -411,7 +416,7 @@ TEST_CASE("extract rejects zip entries that would escape the destination") {
     CAPTURE(bad_name);
     test::put(temp.path / "bad.zip",
               make_zip({{"good.txt", "good"}, {bad_name, "bad"}, {"later.txt", "later"}}));
-    auto result = mud::extract(temp.path / "bad.zip", out);
+    auto result = extract(temp.path / "bad.zip", out);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().message.find((temp.path / "bad.zip").string()) != std::string::npos);
     CHECK(result.error().message.find('\n') == std::string::npos);
@@ -462,7 +467,7 @@ TEST_CASE("archive_entry_problem reads a path as Windows does, on every platform
 TEST_CASE("extract rejects a symbolic link in a zip") {
   test::TempDir temp;
   test::put(temp.path / "link.zip", make_zip({{"good.txt", "good"}, {"link", "/etc", 0120777}}));
-  auto result = mud::extract(temp.path / "link.zip", temp.path / "out");
+  auto result = extract(temp.path / "link.zip", temp.path / "out");
   REQUIRE_FALSE(result.has_value());
   CHECK(result.error().message.find("link") != std::string::npos);
   CHECK_FALSE(fs::exists(temp.path / "out"));
@@ -473,12 +478,12 @@ TEST_CASE("extract reads Unix permissions from zips made on Darwin") {
   test::put(temp.path / "darwin.zip",
             make_zip({{"tool", "#!/bin/sh\necho tool\n", 0100755, false, 19},
                       {"data.txt", "data", 0100644, false, 19}}));
-  REQUIRE(mud::extract(temp.path / "darwin.zip", temp.path / "out").has_value());
+  REQUIRE(extract(temp.path / "darwin.zip", temp.path / "out").has_value());
   CHECK(is_executable(temp.path / "out" / "tool"));
   CHECK(lacks_executable_bit(temp.path / "out" / "data.txt"));
 
   test::put(temp.path / "link.zip", make_zip({{"link", "/etc", 0120777, false, 19}}));
-  auto link = mud::extract(temp.path / "link.zip", temp.path / "link-out");
+  auto link = extract(temp.path / "link.zip", temp.path / "link-out");
   REQUIRE_FALSE(link.has_value());
   CHECK(link.error().message.find("symbolic link") != std::string::npos);
   CHECK_FALSE(fs::exists(temp.path / "link-out"));
@@ -488,7 +493,7 @@ TEST_CASE("extract never makes a zip entry writable by group or others") {
   test::TempDir temp;
   test::put(temp.path / "open.zip",
             make_zip({{"tool", "#!/bin/sh\n", 0100777}, {"data.txt", "data", 0100666}}));
-  REQUIRE(mud::extract(temp.path / "open.zip", temp.path / "out").has_value());
+  REQUIRE(extract(temp.path / "open.zip", temp.path / "out").has_value());
   for (const char* name : {"tool", "data.txt"}) {
     CAPTURE(name);
     const fs::perms perms = fs::status(temp.path / "out" / name).permissions();
@@ -507,22 +512,22 @@ TEST_CASE("extract fails for a damaged, missing or unknown archive") {
   std::string damaged = make_zip({{"file.txt", std::string(1000, 'x')}});
   damaged[60] = 'y'; // inside the file's bytes: the checksum no longer matches
   test::put(temp.path / "damaged.zip", damaged);
-  CHECK_FALSE(mud::extract(temp.path / "damaged.zip", out).has_value());
+  CHECK_FALSE(extract(temp.path / "damaged.zip", out).has_value());
 
   test::put(temp.path / "not-a-zip.zip", "this is not a zip archive");
-  CHECK_FALSE(mud::extract(temp.path / "not-a-zip.zip", out).has_value());
+  CHECK_FALSE(extract(temp.path / "not-a-zip.zip", out).has_value());
 
   test::put(temp.path / "not-a-tar.tar.gz", "this is not a tar archive");
-  auto not_a_tar = mud::extract(temp.path / "not-a-tar.tar.gz", out);
+  auto not_a_tar = extract(temp.path / "not-a-tar.tar.gz", out);
   REQUIRE_FALSE(not_a_tar.has_value());
   CHECK(not_a_tar.error().message.find('\n') == std::string::npos);
 
-  auto missing = mud::extract(temp.path / "missing.zip", out);
+  auto missing = extract(temp.path / "missing.zip", out);
   REQUIRE_FALSE(missing.has_value());
   CHECK(missing.error().message.find((temp.path / "missing.zip").string()) != std::string::npos);
 
   test::put(temp.path / "archive.rar", "whatever");
-  auto unknown = mud::extract(temp.path / "archive.rar", out);
+  auto unknown = extract(temp.path / "archive.rar", out);
   REQUIRE_FALSE(unknown.has_value());
   CHECK(unknown.error().message.find("unsupported") != std::string::npos);
 }

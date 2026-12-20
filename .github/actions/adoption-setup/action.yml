@@ -1,0 +1,42 @@
+name: Adoption setup
+description: Ninja, the MSVC environment on Windows, vcpkg when asked, and mud built in Release; sets MUD.
+inputs:
+  vcpkg:
+    description: Clone and bootstrap vcpkg into $RUNNER_TEMP/vcpkg and set VCPKG_ROOT
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Ninja (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: command -v ninja >/dev/null || brew install ninja
+    - name: Ninja (Ubuntu)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: command -v ninja >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ninja-build)
+    - name: MSVC environment (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+          if ($_ -match '^([^=]+)=(.*)$') {
+            "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+        }
+        if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+    - name: vcpkg
+      if: inputs.vcpkg == 'true'
+      shell: bash
+      run: |
+        git clone --quiet --depth 1 https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+        if [ "$RUNNER_OS" = Windows ]; then cmd //c "$(cygpath -w "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat")" -disableMetrics; else "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics; fi
+        echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+    - name: Build mud
+      shell: bash
+      run: |
+        cmake -S . -B "$RUNNER_TEMP/mud-build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$RUNNER_TEMP/mud-build" --target mud
+        if [ "$RUNNER_OS" = Windows ]; then echo "MUD=$RUNNER_TEMP/mud-build/mud.exe" >> "$GITHUB_ENV"; else echo "MUD=$RUNNER_TEMP/mud-build/mud" >> "$GITHUB_ENV"; fi

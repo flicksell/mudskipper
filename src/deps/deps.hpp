@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "intercept/intercept.hpp"
@@ -62,6 +63,9 @@ struct ResolvedPackage {
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
   std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
+  // Declared, and only fetched: it has no CMake build of its own, so FetchContent would only have
+  // populated it, and the project compiles its files. No store entry; `prefix` is empty.
+  bool source_only = false;
 };
 
 struct Graph {
@@ -146,6 +150,10 @@ struct Added {
   std::string label; // "fmt 12.2.1"
   std::string table; // "dependencies" | "dev-dependencies"
   bool created_manifest = false;
+  // The [cmake] from-machine and pkg-config-from-machine entries it took over, which were
+  // removed from mud.toml in the same step.
+  // Each as the key it was in and the name.
+  std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
 };
 
 // Adds one entry to the manifest and pins it in the lockfile. Fetches and builds nothing.

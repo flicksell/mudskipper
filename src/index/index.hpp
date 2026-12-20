@@ -1,6 +1,8 @@
-// The built-in library index and the name map derived from it.
+// The library index, where it comes from, and the name map derived from it.
 // Rules: docs/contracts/index.md.
 #pragma once
+#include <chrono>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -19,6 +21,9 @@ struct IndexEntry {
   Pin source;          // complete: a git entry carries its commit, a url entry its hash
   std::vector<std::string> repositories; // other URLs that mean this library
   Settings settings;   // those that apply on one system; `cpp` is never set
+  // The file's text with `\n` line ends: what a lockfile records of the entry (lockfile.md,
+  // "Index entries"). Set by load_index and read_index_entry, not by parse_index_entry.
+  std::string text = {};
 };
 
 struct Index {
@@ -27,12 +32,23 @@ struct Index {
   const IndexEntry* find(std::string_view name) const; // null when absent
 };
 
+// The package a name that is not in the index most likely means, for the help of an error:
+// the entry that has it among its `find` names (case ignored), else the entry whose name is
+// closest to it, within two edits. Nullopt when neither exists.
+struct PackageGuess {
+  std::string name;
+  bool by_find = false; // `name` is a CMake package name of the entry
+};
+std::optional<PackageGuess> guess_package(const Index& index, std::string_view name);
+
 // Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
 // and used in error messages. Every system's settings are checked; the entry holds those that
 // apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
                                      std::string_view system = host_system());
 
+// parse_index_entry, keeping the text in `text` with each `\r\n` turned into `\n`.
+Result<IndexEntry> read_index_entry(std::string_view toml_text, std::string_view file_name);
 // A library's own file, `mud-package.toml` at the root of its source (index.md, "The
 // library's own file"): the settings of an index entry, without a source.
 struct PackageFile {
@@ -54,15 +70,76 @@ Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_v
 // repositories").
 Result<Index> make_index(std::vector<IndexEntry> entries);
 
+// The index with the entries a lockfile recorded in place of the index's own of those names
+// (lockfile.md, "Index entries"). An index entry that claims a CMake package name or a URL
+// that a recorded entry claims is left out. Fails as make_index does.
+Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> locked);
+
 // The index this process uses: the `*.toml` files of the folder MUD_REGISTRY names when that
-// variable is set, otherwise the files embedded under "registry/". An entry that does not
-// parse is an error; nothing is skipped.
+// variable is set; otherwise the copy fetched from the index source, when there is one and it
+// loads; otherwise the files embedded under "registry/". An entry that does not parse is an
+// error; nothing is skipped. Never uses the network.
 Result<Index> load_index();
 
 // The SHA-256 of the files of the index load_index uses, by name and bytes, read but not parsed:
 // what a project's input hash takes to notice a changed index entry (generated-cmake.md,
 // "Regeneration"). Fails as load_index does on a MUD_REGISTRY that is not a readable folder.
 Result<std::string> load_index_digest();
+
+// ---------------------------------------------------------------------------- fetched index
+
+// Where the index is fetched from (index.md, "Where it comes from").
+struct IndexSource {
+  std::string url;    // a git repository
+  std::string branch; // empty: the remote's default branch
+  std::string dir;    // the folder that holds the files, '/'-separated; empty: the root
+  bool operator==(const IndexSource&) const = default;
+};
+
+// Reads `<url>[#[<branch>][:<folder>]]`. Errors name MUD_INDEX.
+Result<IndexSource> parse_index_source(std::string_view text);
+
+// The source MUD_INDEX names, else names::default_index; nullopt when MUD_INDEX is `builtin`
+// or MUD_REGISTRY is set, so that nothing is fetched.
+Result<std::optional<IndexSource>> index_source();
+
+// The folder of the copy fetched from `source` that is in use; nullopt when none was fetched.
+std::optional<std::filesystem::path> fetched_index_dir(const IndexSource& source);
+
+// Which copy of the index load_index reads, for what `mud doctor` and `mud info` say.
+struct IndexOrigin {
+  enum class Kind { registry, fetched, builtin };
+  Kind kind = Kind::builtin;
+  std::string where;  // registry: the folder; fetched: the source, as status lines show it
+  std::string commit; // fetched only
+  std::optional<std::filesystem::file_time_type> fetched_at; // fetched only: when it was put in place
+};
+IndexOrigin index_origin();
+
+// When a refresh is asked for: when the copy is older than the interval, or regardless.
+enum class IndexRefresh { if_stale, always };
+inline constexpr std::chrono::hours index_refresh_interval{24};
+
+// Whether a refresh asked for `when` fetches, given when the last one was tried (nullopt:
+// never) and the time now.
+bool refresh_due(IndexRefresh when,
+                 std::optional<std::filesystem::file_time_type> last_attempt,
+                 std::filesystem::file_time_type now);
+
+struct FetchedIndex {
+  std::string commit;
+  std::size_t entries = 0;
+};
+
+// Fetches the index from its source into <home>/index/ now, and makes it the copy load_index
+// uses once it has loaded. Fails when there is no source to fetch from (MUD_REGISTRY or
+// `builtin`), when git is missing, when the fetch fails, or when the fetched files do not load
+// with this mud; the copy in use is then unchanged.
+Result<FetchedIndex> update_index();
+
+// update_index when refresh_due says so and there is a source. A failure is a warning: the
+// copy in use, or the built-in index, still answers. True when a new copy is in place.
+bool refresh_index(IndexRefresh when);
 
 // The key under which a repository or archive URL is compared (index.md, "URL
 // normalisation"). Never fails: text that is not a URL comes back lower-cased.

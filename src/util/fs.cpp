@@ -405,13 +405,17 @@ bool read_only_binds() {
 
 Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem::path& to) {
   namespace fs = std::filesystem;
+  std::error_code error;
+  fs::create_directories(to.parent_path(), error);
+  if (error) {
+    return fail("cannot create " + to.parent_path().string() + ": " + os_message(error));
+  }
 #if defined(__APPLE__)
   // One call clones the whole tree on APFS; it keeps the modes, so the copy is made writable.
   if (::clonefile(from.c_str(), to.c_str(), CLONE_NOFOLLOW | CLONE_NOOWNERCOPY) == 0) {
     return make_writable(to);
   }
 #endif
-  std::error_code error;
   fs::create_directory(to, error);
   if (error) {
     return fail("cannot create " + to.string() + ": " + os_message(error));
@@ -427,6 +431,15 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
       fs::create_directory(target, error);
     } else {
       copy_one_file(it->path(), target, error);
+      // A file copied after the file made from it would be newer than that one, and `make`
+      // would make it again (autotools would run aclocal, which is often not installed), so
+      // a copy gets its original's time, as clonefile gives it.
+      if (!error) {
+        const fs::file_time_type time = fs::last_write_time(it->path(), error);
+        if (!error) {
+          fs::last_write_time(target, time, error);
+        }
+      }
     }
     if (error) {
       return fail("cannot copy " + it->path().string() + " to " + target.string() + ": " +
@@ -438,6 +451,36 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
   }
   // A copied file keeps the source's read-only permission.
   return make_writable(to);
+}
+
+std::error_code remove_tree(const std::filesystem::path& path) {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  fs::remove_all(path, error);
+  if (!error) {
+    return {};
+  }
+  // Deleting an entry needs write permission on its folder (and on Windows on the file itself);
+  // listing a folder needs read and search permission on it.
+  const auto allow = [](const fs::path& item, const fs::file_status& status) {
+    std::error_code ignored;
+    if (fs::is_directory(status)) {
+      fs::permissions(item, fs::perms::owner_all, fs::perm_options::add, ignored);
+    } else if (fs::is_regular_file(status)) { // never a link, nor a Windows junction
+      fs::permissions(item, fs::perms::owner_write, fs::perm_options::add, ignored);
+    }
+  };
+  std::error_code status_error;
+  allow(path, fs::symlink_status(path, status_error));
+  // Each folder is opened only after `allow` has run on it.
+  std::error_code walk_error;
+  for (fs::recursive_directory_iterator it(path, walk_error), end; !walk_error && it != end;
+       it.increment(walk_error)) {
+    allow(it->path(), it->symlink_status(status_error));
+  }
+  error.clear();
+  fs::remove_all(path, error);
+  return error;
 }
 
 } // namespace mud

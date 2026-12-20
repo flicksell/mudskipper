@@ -1,10 +1,13 @@
 // Managed CMake and Ninja. See docs/contracts/toolchain.md, "Managed tools".
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <process.h>
@@ -146,7 +149,6 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   const std::string name = archive.tool + "-" + archive.version;
   const fs::path folder = tools_dir / name;
   const fs::path executable = folder / archive.executable;
-  std::error_code ignored;
   // The folder only ever appears complete, by the rename below.
   if (is_executable_file(executable)) {
     return executable;
@@ -157,7 +159,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   // the rename cannot cross file systems. Being interrupted leaves only this folder behind.
   const fs::path staging = tools_dir / (name + ".tmp-" + std::to_string(process_id()));
   const fs::path unpacked = staging / "unpacked";
-  fs::remove_all(staging, ignored); // left by an earlier process that had our id
+  (void)remove_tree(staging); // left by an earlier process that had our id
   auto fetched = fetch(archive, staging, unpacked);
   std::error_code rename_error;
   if (fetched) {
@@ -165,7 +167,7 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
     // same check, so it is used and ours is dropped.
     rename_path(unpacked, folder, rename_error);
   }
-  fs::remove_all(staging, ignored);
+  (void)remove_tree(staging);
   if (!fetched) {
     return std::unexpected(fetched.error());
   }
@@ -229,21 +231,96 @@ internal::ToolArchive internal::ninja_archive(Os os, Arch arch) {
   return archive_for(ninja_release, os, arch);
 }
 
-fs::path internal::find_python(std::string_view path_list) {
+namespace {
+
+// The folders of a PATH value, in order, empty entries left out: `;`-separated on Windows, where
+// a folder may be quoted, and `:`-separated elsewhere.
+std::vector<fs::path> path_folders(std::string_view path_list) {
+#ifdef _WIN32
+  constexpr char separator = ';';
+#else
+  constexpr char separator = ':';
+#endif
+  std::vector<fs::path> folders;
   std::size_t begin = 0;
   while (begin <= path_list.size()) {
-    std::size_t end = path_list.find(':', begin);
+    std::size_t end = path_list.find(separator, begin);
     if (end == std::string_view::npos) {
       end = path_list.size();
     }
-    const std::string_view folder = path_list.substr(begin, end - begin);
+    std::string_view folder = path_list.substr(begin, end - begin);
+    if (separator == ';' && folder.size() >= 2 && folder.front() == '"' && folder.back() == '"') {
+      folder = folder.substr(1, folder.size() - 2);
+    }
     if (!folder.empty()) {
-      const fs::path candidate = fs::path(folder) / "python3";
-      if (auto found = find_program(candidate.string())) {
+      folders.emplace_back(folder);
+    }
+    begin = end + 1;
+  }
+  return folders;
+}
+
+// Windows: whether `folder` is a WindowsApps folder. Without the Microsoft Store's Python, its
+// python.exe and python3.exe only open the Store.
+bool is_windows_apps(const fs::path& folder) {
+  std::string name = folder.filename().string();
+  if (name.empty()) {
+    name = folder.parent_path().filename().string(); // a folder written with a final separator
+  }
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return name == "windowsapps";
+}
+
+// Windows: the interpreter that the Python launcher `launcher` starts for `py -3`, or empty.
+fs::path launcher_python(const fs::path& launcher) {
+  Command command;
+  command.program = launcher;
+  // -X utf8: the path is printed in UTF-8, the narrow encoding of this process.
+  command.args = {"-3", "-X", "utf8", "-c", "import sys; print(sys.executable)"};
+  auto printed = capture(command);
+  if (!printed || printed->exit_code != 0) {
+    return {};
+  }
+  std::string_view line = printed->out;
+  line = line.substr(0, line.find_first_of("\r\n"));
+  const fs::path python(line);
+  if (!python.is_absolute()) {
+    return {};
+  }
+  return find_program(python.string()).value_or(fs::path());
+}
+
+} // namespace
+
+fs::path internal::find_python(std::string_view path_list) {
+  const std::vector<fs::path> folders = path_folders(path_list);
+  if (host_os() != Os::windows) {
+    for (const fs::path& folder : folders) {
+      if (auto found = find_program((folder / "python3").string())) {
         return *found;
       }
     }
-    begin = end + 1;
+    return {};
+  }
+  for (const fs::path& folder : folders) {
+    if (is_windows_apps(folder)) {
+      continue;
+    }
+    for (const std::string_view name : {"python.exe", "python3.exe"}) {
+      if (auto found = find_program((folder / name).string())) {
+        return *found;
+      }
+    }
+  }
+  // A Python installed without being put on PATH, which is the installer's default: the
+  // launcher it installs knows where.
+  for (const fs::path& folder : folders) {
+    if (auto launcher = find_program((folder / "py.exe").string())) {
+      if (fs::path python = launcher_python(*launcher); !python.empty()) {
+        return python;
+      }
+    }
   }
   return {};
 }
@@ -261,11 +338,43 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
   if (!version) {
     return std::unexpected(version.error());
   }
-  fs::path python;
-  if (internal::host_os() != Os::windows) {
-    python = internal::find_python(internal::build_path);
-  }
+  // On Linux and macOS the system's python3, from the build environment's PATH. Windows has no
+  // system Python, and the build environment's PATH holds none: the user's PATH says which.
+  fs::path python = internal::find_python(internal::host_os() == Os::windows
+                                              ? get_env("PATH").value_or("")
+                                              : std::string(internal::build_path));
   return Tools{*cmake_path, *ninja_path, *version, std::move(python)};
+}
+
+Result<std::vector<ToolChoice>> tool_choices() {
+  const Os os = internal::host_os();
+  const Arch arch = internal::host_arch();
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  std::vector<ToolChoice> choices;
+  for (const auto& [variable, archive] :
+       {std::pair{names::env_cmake, internal::cmake_archive(os, arch)},
+        std::pair{names::env_ninja, internal::ninja_archive(os, arch)}}) {
+    ToolChoice choice;
+    choice.tool = archive.tool;
+    choice.variable = std::string(variable);
+    choice.managed_version = archive.version;
+    if (auto value = get_env(variable); value && !value->empty()) {
+      choice.overridden = true;
+      choice.value = *value;
+      if (auto found = find_program(*value)) {
+        choice.path = *found;
+        choice.present = true;
+      }
+    } else {
+      choice.path = *home / "tools" / (archive.tool + "-" + archive.version) / archive.executable;
+      choice.present = is_executable_file(choice.path);
+    }
+    choices.push_back(std::move(choice));
+  }
+  return choices;
 }
 
 Result<Tools> ensure_tools() {

@@ -474,6 +474,10 @@ TEST_CASE("index: normalize_url matches every row of the contract table") {
       {"https://git.example.com:8443/team/lib.git", "git.example.com/team/lib"},
       {"https://gitlab.xiph.org/xiph/ogg.git", "gitlab.xiph.org/xiph/ogg"},
       {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib.net/zlib-1.3.2.tar.gz"},
+      {"https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2",
+       "gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2"},
+      {"https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2",
+       "gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"},
       {"file:///tmp/Libs/Alpha.git/", "file:/tmp/libs/alpha"},
   };
   for (const auto& [input, expected] : cases) {
@@ -500,6 +504,19 @@ TEST_CASE("index: normalize_url handles every clause and non-URL text") {
   CHECK(mud::normalize_url("FILE:///a/b/c/d/Repo.git") == "file:/a/b/c/d/repo");
   CHECK(mud::normalize_url("file:///a/b/c/d/Repo/") == "file:/a/b/c/d/repo");
   CHECK(mud::normalize_url("file:/a/b/c/d/Repo.git/") == "file:/a/b/c/d/repo");
+
+  // Archives keep their whole path off the forges, and three parts on them, self-hosted GitLab
+  // included. A repository on a file site is not an archive.
+  CHECK(mud::normalize_url("https://ftp.gnu.org/pub/gnu/ncurses/ncurses-6.6.tar.gz") ==
+        "ftp.gnu.org/pub/gnu/ncurses/ncurses-6.6.tar.gz");
+  CHECK(mud::normalize_url("https://www.lua.org/ftp/lua-5.4.9.zip") ==
+        "www.lua.org/ftp/lua-5.4.9.zip");
+  CHECK(mud::normalize_url("https://gitlab.freedesktop.org/a/b/-/archive/1.0/b-1.0.tar.gz") ==
+        "gitlab.freedesktop.org/a/b");
+  CHECK(mud::normalize_url("https://codeberg.org/a/b/archive/v1.tar.gz") == "codeberg.org/a/b");
+  CHECK(mud::normalize_url("https://bitbucket.org/a/b/get/v1.zip") == "bitbucket.org/a/b");
+  CHECK(mud::normalize_url("https://sourceware.org/git/bzip2.git") == "sourceware.org/git/bzip2");
+  CHECK(mud::normalize_url("https://example.org/pub/lib/") == "example.org/pub/lib");
 
   // Non-URL text never fails and comes back lower-cased.
   CHECK(mud::normalize_url("Not A URL") == "not a url");
@@ -857,6 +874,147 @@ TEST_CASE("index: submodules is true or a sorted list of paths, with a git sourc
   check_err_names(parse_err(archive, "boost.toml"), "boost.toml", "needs a `git` source");
 }
 
+// ---------------------------------------------------------------------------- fetched index
+
+TEST_CASE("index: read_index_entry keeps the text with `\\n` line ends") {
+  const std::string text = git_toml("fmt");
+  std::string crlf;
+  for (const char c : text) {
+    crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+  }
+  const auto entry = mud::read_index_entry(crlf, "fmt.toml");
+  REQUIRE(entry);
+  CHECK(entry->text == text);
+  CHECK(mud::parse_index_entry(text, "fmt.toml")->text.empty());
+}
+
+TEST_CASE("index: recorded entries stand in for the index's, and push out what they claim") {
+  const auto entry = [](std::string_view name, std::string_view url, std::string_view extra) {
+    auto parsed = mud::read_index_entry(git_toml(name, url, extra), std::string(name) + ".toml");
+    REQUIRE(parsed);
+    return *parsed;
+  };
+  auto index = mud::make_index({
+      entry("libpng", "https://github.com/pnggroup/libpng", "options = { NEW = true }\n"),
+      entry("zlib", "https://github.com/madler/zlib", ""),
+      // Claims a name the recorded `libpng` claims: left out.
+      entry("png-ng", "https://github.com/other/png-ng", "find = [\"PNG\"]\n"),
+      // Claims the recorded `libpng`'s old repository: left out.
+      entry("png-mirror", "https://github.com/glennrp/libpng", ""),
+  });
+  REQUIRE(index);
+  const mud::IndexEntry old_png =
+      entry("libpng", "https://github.com/pnggroup/libpng",
+            "find = [\"PNG\"]\nrepositories = [\"https://github.com/glennrp/libpng\"]\n");
+  const auto overlaid = mud::with_locked_entries(*index, {old_png});
+  REQUIRE_MESSAGE(overlaid, (overlaid ? std::string() : overlaid.error().message));
+  REQUIRE(overlaid->find("libpng") != nullptr);
+  CHECK(overlaid->find("libpng")->text == old_png.text);
+  CHECK(overlaid->find("libpng")->settings.options.empty());
+  CHECK(overlaid->find("zlib") != nullptr);
+  CHECK(overlaid->find("png-ng") == nullptr);
+  CHECK(overlaid->find("png-mirror") == nullptr);
+
+  // A recorded entry the index no longer has is still there.
+  const auto gone = mud::with_locked_entries(mud::Index{}, {old_png});
+  REQUIRE(gone);
+  CHECK(gone->find("libpng") != nullptr);
+}
+
+TEST_CASE("index: an index source is a repository, a branch and a folder") {
+  const auto source = [](std::string_view text) {
+    auto parsed = mud::parse_index_source(text);
+    REQUIRE_MESSAGE(parsed, (parsed ? std::string() : parsed.error().message));
+    return *parsed;
+  };
+  CHECK(source(mud::names::default_index) ==
+        mud::IndexSource{"https://github.com/flicksell/mudskipper", "main", "registry"});
+  CHECK(source("https://example.com/index.git") ==
+        mud::IndexSource{"https://example.com/index.git", "", ""});
+  CHECK(source("git@example.com:team/index#stable") ==
+        mud::IndexSource{"git@example.com:team/index", "stable", ""});
+  CHECK(source("file:///srv/index#:libs/index/") ==
+        mud::IndexSource{"file:///srv/index", "", "libs/index"});
+  for (const std::string_view bad : {"", "#main", "https://e/x#main:../up", "https://e/x#:a//b",
+                                     "https://e/x#:/abs", "https://e/x#ma in"}) {
+    CAPTURE(bad);
+    const auto parsed = mud::parse_index_source(bad);
+    REQUIRE_FALSE(parsed);
+    CHECK(parsed.error().message.find("MUD_INDEX") != std::string::npos);
+  }
+}
+
+TEST_CASE("index: the source is MUD_INDEX, the default, or none") {
+  test::ScopedEnv no_registry(std::string(mud::names::env_registry), std::nullopt);
+  {
+    test::ScopedEnv unset(std::string(mud::names::env_index), std::nullopt);
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    REQUIRE(source->has_value());
+    CHECK((*source)->url == "https://github.com/flicksell/mudskipper");
+  }
+  {
+    test::ScopedEnv own(std::string(mud::names::env_index), std::string("/srv/index#main"));
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK(**source == mud::IndexSource{"/srv/index", "main", ""});
+  }
+  {
+    test::ScopedEnv builtin(std::string(mud::names::env_index), std::string("builtin"));
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK_FALSE(source->has_value());
+    const auto updated = mud::update_index();
+    REQUIRE_FALSE(updated);
+    CHECK(updated.error().exit_code == mud::exit_usage);
+    CHECK_FALSE(mud::refresh_index(mud::IndexRefresh::always));
+  }
+  {
+    test::TempDir dir;
+    test::ScopedEnv own(std::string(mud::names::env_index), std::string("/srv/index"));
+    test::ScopedEnv registry(std::string(mud::names::env_registry), dir.path.string());
+    const auto source = mud::index_source();
+    REQUIRE(source);
+    CHECK_FALSE(source->has_value()); // MUD_REGISTRY replaces everything
+  }
+}
+
+TEST_CASE("index: when a refresh is due") {
+  using namespace std::chrono_literals;
+  const auto now = std::filesystem::file_time_type::clock::now();
+  CHECK(mud::refresh_due(mud::IndexRefresh::always, now, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, std::nullopt, now));
+  CHECK_FALSE(mud::refresh_due(mud::IndexRefresh::if_stale, now - 1h, now));
+  CHECK_FALSE(mud::refresh_due(mud::IndexRefresh::if_stale, now - 23h, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now - 24h, now));
+  CHECK(mud::refresh_due(mud::IndexRefresh::if_stale, now + 1h, now)); // a clock that was wrong
+}
+
+TEST_CASE("index: guess_package prefers a CMake package name, then a name within two edits") {
+  const auto built = mud::make_index({
+      parse_ok(git_toml("libpng", "https://github.com/pnggroup/libpng", "find = [\"PNG\"]\n"),
+               "libpng.toml"),
+      parse_ok(git_toml("zlib", "https://github.com/madler/zlib", "find = [\"ZLIB\"]\n"),
+               "zlib.toml"),
+  });
+  REQUIRE(built.has_value());
+  const auto png = mud::guess_package(*built, "png");
+  REQUIRE(png.has_value());
+  CHECK(png->name == "libpng");
+  CHECK(png->by_find);
+  // A CMake package name is matched without regard to case.
+  const auto upper = mud::guess_package(*built, "ZLIB");
+  REQUIRE(upper.has_value());
+  CHECK(upper->name == "zlib");
+  CHECK(upper->by_find);
+  const auto typo = mud::guess_package(*built, "zlb");
+  REQUIRE(typo.has_value());
+  CHECK(typo->name == "zlib");
+  CHECK_FALSE(typo->by_find);
+  CHECK_FALSE(mud::guess_package(*built, "z").has_value()); // three edits
+  CHECK_FALSE(mud::guess_package(*built, "something").has_value());
+}
+
 // ------------------------------------------------------------------- settings by system
 
 namespace {
@@ -1050,6 +1208,20 @@ TEST_CASE("index: an option is unset with { unset = true }, in a system table on
                          "an integer, found a table");
 }
 
+TEST_CASE("index: trim is a boolean, not set unless written") {
+  CHECK(parse_ok(git_toml("qt", "https://github.com/qt/qt5", "trim = false\n"), "qt.toml")
+            .settings.trim == false);
+  CHECK_FALSE(parse_ok(git_toml("qt"), "qt.toml").settings.trim);
+  check_err_names(parse_err(git_toml("qt", "https://github.com/qt/qt5", "trim = 0\n"), "qt.toml"),
+                  "qt.toml", "`trim` must be a boolean");
+
+  // On one system only.
+  const std::string windows_only =
+      git_toml("lib", "https://github.com/org/lib", "[windows]\ntrim = false\n");
+  CHECK(parse_on(windows_only, "windows").settings.trim == false);
+  CHECK_FALSE(parse_on(windows_only, "linux").settings.trim);
+}
+
 // ------------------------------------------------------------------------- parse_package_file
 
 namespace {
@@ -1209,4 +1381,9 @@ TEST_CASE("package file: system tables work as in an index file, with the same r
   const auto steering = own_err("[macos]\nfind-variables = { ZLIB_ROOT = \"/opt\" }\n");
   CHECK(steering.message.find("`macos.find-variables.ZLIB_ROOT` cannot be set") !=
         std::string::npos);
+}
+
+TEST_CASE("package file: a library may keep its own tests and tools with trim = false") {
+  CHECK(own_ok("trim = false\n").settings.trim == false);
+  CHECK_FALSE(own_ok("targets = [\"their::their\"]\n").settings.trim);
 }

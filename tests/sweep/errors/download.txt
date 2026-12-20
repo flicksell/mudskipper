@@ -1,0 +1,7 @@
+-- Downloading ippicv...
+CMake Error at cmake/OpenCVDownload.cmake:240 (file):
+  file DOWNLOAD cannot compute hash on failed download
+
+    status: [5;"Could not resolve proxy name"]
+
+error: configuring `opencv` failed

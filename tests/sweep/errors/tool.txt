@@ -1,0 +1,3 @@
+ Configuring doxygen (dev)
+error: `doxygen` needs `flex`, which is not installed
+  help: install it with: sudo apt install flex

@@ -14,3 +14,7 @@ SDL_SHARED = false
 SDL_STATIC = true
 SDL_TEST = false
 SDL_TESTS = false
+
+[macos]
+# Embed framework autolink records in libSDL2.a so projects linking it directly find them.
+options = { CMAKE_C_FLAGS = "-fmodules" }

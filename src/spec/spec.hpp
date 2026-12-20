@@ -82,12 +82,23 @@ struct SourcesPart {
   bool operator==(const SourcesPart&) const = default;
 };
 
+// One more library of a `sources` entry, built beside its main one (backends.md, "More
+// libraries"): the same keys as the top level of `sources`, without platforms.
+struct SourcesLibrary {
+  SourcesPart all;
+  std::vector<std::string> include; // may be empty: it has its main library's
+  std::vector<std::string> headers; // globs; empty = every header under its `include`
+
+  bool operator==(const SourcesLibrary&) const = default;
+};
+
 // `build = "sources"`: mud writes the CMake build (backends.md, "sources").
 struct SourcesRecipe {
   SourcesPart all;
   std::vector<std::string> include; // public include folders, relative to the source folder
   std::vector<std::string> headers; // globs; empty = every header under `include`
   std::map<std::string, SourcesPart> platform; // "linux" | "macos" | "windows"
+  std::map<std::string, SourcesLibrary> libraries; // by library name, as written
 
   bool operator==(const SourcesRecipe&) const = default;
 };
@@ -136,6 +147,9 @@ struct Settings {
   Submodules submodules;
   // The C++ standard to build it with. Manifest entries only.
   std::optional<int> cpp;
+  // Whether its own tests, examples, benchmarks, docs and tools are switched off
+  // (interception.md, "Trimming"). Not set = yes.
+  std::optional<bool> trim;
   // How it is built: "cmake", "sources" or "commands"; empty = "cmake". `sources` or
   // `commands` holds the recipe of that name (backends.md).
   std::string build;

@@ -1,0 +1,2 @@
+error: `inih` installs no usable CMake package: inih-config.cmake failed to load
+  help: set the library's option that leaves the broken part out

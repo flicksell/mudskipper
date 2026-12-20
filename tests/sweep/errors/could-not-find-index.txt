@@ -1,0 +1,7 @@
+CMake Error at /opt/cmake/share/cmake-4.1/Modules/FindPackageHandleStandardArgs.cmake:227 (message):
+  Could NOT find Ogg (missing: OGG_LIBRARY OGG_INCLUDE_DIR)
+Call Stack (most recent call first):
+  cmake/FindOgg.cmake:30 (find_package_handle_standard_args)
+  CMakeLists.txt:80 (find_package)
+
+error: configuring `flac` failed

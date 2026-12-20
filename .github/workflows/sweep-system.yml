@@ -1,0 +1,153 @@
+name: Wrapped Project Sweep, one system
+
+# Called by sweep.yml: builds mud for one system, then the projects of its matrix.
+on:
+  workflow_call:
+    inputs:
+      system:
+        description: "linux, macos or windows"
+        required: true
+        type: string
+      matrix:
+        description: "The jobs: {include: [...]} from tests/sweep/run.py --plan"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mud:
+    name: Build mud
+    runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || inputs.system == 'macos' && 'macos-15' || 'windows-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || { if [[ "${RUNNER_OS}" == Linux ]]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target mud
+          mkdir dist && cp build/mud dist/
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/mud.exe dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mud-${{ inputs.system }}
+          path: dist
+          retention-days: 7
+
+  sweep:
+    name: ${{ matrix.label }}
+    needs: mud
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Linux runs in a bare Ubuntu image: the runner's own image has many libraries' headers
+      # under /usr/include, which a compiler finds whatever mud's search restrictions say.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Prepare the machine (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: df -h /
+
+      - name: Prepare the machine (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          # The scanner reads every file a build writes; it doubles build times on the runner.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Get-PSDrive C
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mud-${{ matrix.system }}
+          path: mud-bin
+
+      - name: Sweep
+        shell: bash
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          set -euo pipefail
+          chmod +x mud-bin/* || true
+          if [[ "${RUNNER_OS}" == Linux ]]; then
+            # The compiler, git and Python; what the platform provides (the system allowlist of
+            # docs/contracts/interception.md) and the tools a developer has: never a library
+            # the index could build. CMake and Ninja are mud's own.
+            docker run --rm -i -e PROJECTS -e SYSTEM -e DEBIAN_FRONTEND=noninteractive \
+              -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+          set -euo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends \
+            build-essential ca-certificates curl git python3 xz-utils bzip2 unzip file \
+            bison flex pkg-config \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            > /dev/null
+          mkdir -p /s/h /s/w
+          export MUD_HOME=/s/h
+          mud-bin/mud --version
+          python3 -u tests/sweep/run.py --mud mud-bin/mud --system "${SYSTEM}" \
+            --work /s/w --out sweep-out ${PROJECTS//,/ }
+          df -h /
+          chmod -R a+rwX sweep-out
+          SH
+          else
+            if [[ "${RUNNER_OS}" == Windows ]]; then
+              # A short root: the store's and the builds' paths must stay under 260 characters.
+              root="C:/s"; python=python; mud=mud-bin/mud.exe
+            else
+              root="${RUNNER_TEMP}/s"; python=python3; mud=mud-bin/mud
+            fi
+            rm -rf "${root}"
+            mkdir -p "${root}/h" "${root}/w"
+            export MUD_HOME="${root}/h"
+            "${mud}" --version
+            "${python}" -u tests/sweep/run.py --mud "${mud}" --system "${SYSTEM}" \
+              --work "${root}/w" --out sweep-out ${PROJECTS//,/ }
+            df -h . || true
+            # mud makes the store's sources read-only.
+            chmod -R u+w "${root}" 2>/dev/null || true
+            rm -rf "${root}" || true
+          fi
+          cat sweep-out/summary/results.md >> "${GITHUB_STEP_SUMMARY}"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: sweep-${{ matrix.id }}
+          path: sweep-out
+          if-no-files-found: warn
+          retention-days: 30

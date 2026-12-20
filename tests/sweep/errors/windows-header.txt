@@ -1,0 +1,9 @@
+    Building teraterm (dev)
+[12/400] Building C object src/CMakeFiles/x.dir/main.c.o
+FAILED: src/CMakeFiles/x.dir/main.c.o
+src/main.c:3:10: fatal error: windows.h: No such file or directory
+    3 | #include <windows.h>
+      |          ^~~~~~~~~~~
+compilation terminated.
+ninja: build stopped: subcommand failed.
+error: building `teraterm` failed

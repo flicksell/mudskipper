@@ -64,17 +64,48 @@ std::vector<std::string> required_names(std::string_view value) {
   return names;
 }
 
-// The names `text`, a .pc file, requires.
-std::vector<std::string> requires_of(std::string_view text) {
-  std::vector<std::string> names;
+// The lines of a .pc file, a line that ends in `\` joined with the next (poppler's Requires.private
+// takes three), without a final `\r`.
+std::vector<std::string> pc_lines(std::string_view text) {
+  std::vector<std::string> lines;
+  std::string line;
+  bool continued = false;
   std::size_t start = 0;
   while (start < text.size()) {
     std::size_t end = text.find('\n', start);
     if (end == std::string_view::npos) {
       end = text.size();
     }
-    std::string_view line = text.substr(start, end - start);
+    std::string_view part = text.substr(start, end - start);
     start = end + 1;
+    if (part.ends_with('\r')) {
+      part.remove_suffix(1);
+    }
+    if (!continued) {
+      line.clear();
+    }
+    continued = part.ends_with('\\');
+    if (continued) {
+      part.remove_suffix(1);
+    }
+    line += part;
+    if (continued) {
+      line += ' ';
+    } else {
+      lines.push_back(line);
+    }
+  }
+  if (continued) {
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+// The names `text`, a .pc file, requires.
+std::vector<std::string> requires_of(std::string_view text) {
+  std::vector<std::string> names;
+  for (const std::string& whole : pc_lines(text)) {
+    std::string_view line = whole;
     while (!line.empty() && is_space(line.front())) {
       line.remove_prefix(1);
     }
@@ -166,7 +197,7 @@ std::vector<fs::path> system_pc_folders(const std::optional<std::string>& pc_pat
   return folders;
 }
 
-std::map<std::string, fs::path> system_pc_files(const std::vector<fs::path>& folders) {
+std::map<std::string, fs::path> pc_files_in(const std::vector<fs::path>& folders) {
   // Every .pc file the folders hold; the first of a name wins.
   std::map<std::string, fs::path> available;
   for (const fs::path& folder : folders) {
@@ -178,20 +209,22 @@ std::map<std::string, fs::path> system_pc_files(const std::vector<fs::path>& fol
       }
     }
   }
+  return available;
+}
 
+std::map<std::string, fs::path> pc_closure(const std::map<std::string, fs::path>& available,
+                                           const std::vector<std::string>& names) {
   std::deque<std::string> pending;
-  for (const SystemPackage& package : system_packages()) {
-    for (const std::string_view name : package.pc) {
-      if (name.ends_with('*')) {
-        const std::string_view stem = name.substr(0, name.size() - 1);
-        for (const auto& [candidate, path] : available) {
-          if (candidate.starts_with(stem)) {
-            pending.push_back(candidate);
-          }
+  for (const std::string& name : names) {
+    if (name.ends_with('*')) {
+      const std::string_view stem = std::string_view(name).substr(0, name.size() - 1);
+      for (const auto& [candidate, path] : available) {
+        if (candidate.starts_with(stem)) {
+          pending.push_back(candidate);
         }
-      } else {
-        pending.emplace_back(name);
       }
+    } else {
+      pending.push_back(name);
     }
   }
 
@@ -213,6 +246,86 @@ std::map<std::string, fs::path> system_pc_files(const std::vector<fs::path>& fol
     }
   }
   return chosen;
+}
+
+std::map<std::string, fs::path> system_pc_files(const std::vector<fs::path>& folders) {
+  std::vector<std::string> names;
+  for (const SystemPackage& package : system_packages()) {
+    for (const std::string_view name : package.pc) {
+      names.emplace_back(name);
+    }
+  }
+  return pc_closure(pc_files_in(folders), names);
+}
+
+PcLinks pc_links(std::string_view text) {
+  // The variables, then the fields, with ${name} expanded (a few levels deep at most).
+  std::map<std::string, std::string> variables;
+  std::vector<std::pair<std::string, std::string>> fields;
+  for (const std::string& line : pc_lines(text)) {
+    const std::size_t mark = line.find_first_of("=:");
+    if (mark == std::string::npos || line.starts_with('#')) {
+      continue;
+    }
+    std::string key = line.substr(0, mark);
+    std::erase_if(key, is_space);
+    std::string value = line.substr(mark + 1);
+    (line[mark] == '=' ? variables[key] : fields.emplace_back(key, "").second) = value;
+  }
+  const auto expand = [&](std::string value) {
+    for (int round = 0; round < 8 && value.find("${") != std::string::npos; ++round) {
+      std::string out;
+      std::size_t pos = 0;
+      while (pos < value.size()) {
+        const std::size_t open = value.find("${", pos);
+        const std::size_t close = open == std::string::npos ? open : value.find('}', open);
+        if (close == std::string::npos) {
+          out += value.substr(pos);
+          break;
+        }
+        out += value.substr(pos, open - pos);
+        const auto it = variables.find(value.substr(open + 2, close - open - 2));
+        out += it == variables.end() ? "" : it->second;
+        pos = close + 1;
+      }
+      value = std::move(out);
+    }
+    return value;
+  };
+  PcLinks links;
+  for (const auto& [key, raw] : fields) {
+    const std::string value = expand(raw);
+    std::vector<std::string> words;
+    std::string word;
+    for (const char c : value + " ") {
+      if (is_space(c)) {
+        if (!word.empty()) {
+          words.push_back(word);
+        }
+        word.clear();
+      } else {
+        word += c;
+      }
+    }
+    for (const std::string& w : words) {
+      if ((key == "Libs" || key == "Libs.private") && w.starts_with("-l") && w.size() > 2) {
+        links.libraries.push_back(w.substr(2));
+      }
+      if (key == "Cflags" && w.starts_with("-I")) {
+        // The first folder below an include folder: what the leak checks judge headers by.
+        const std::string folder = fs::path(w.substr(2)).generic_string();
+        const std::size_t include = folder.find("/include/");
+        if (include != std::string::npos) {
+          const std::string rest = folder.substr(include + 9);
+          const std::string first = rest.substr(0, rest.find('/'));
+          if (!first.empty()) {
+            links.headers.push_back(first);
+          }
+        }
+      }
+    }
+  }
+  return links;
 }
 
 Result<void> link_pc_files(const fs::path& folder, const std::map<std::string, fs::path>& files) {

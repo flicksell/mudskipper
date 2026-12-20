@@ -7,7 +7,8 @@ find_package(HelperTool QUIET)
 message(STATUS "R HelperTool_FOUND=${HelperTool_FOUND}")
 find_package(SysMissing QUIET)
 message(STATUS "R SysMissing_FOUND=${SysMissing_FOUND}")
-# Allowlists are compared exactly.
+# The system allowlist is compared without regard to case; with no Find module of this
+# spelling, the allowlist's is searched for.
 find_package(syslib QUIET)
 message(STATUS "R syslib_FOUND=${syslib_FOUND}")
 # No interpreter was chosen, so Python3 is not on the tool allowlist.

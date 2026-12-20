@@ -1,0 +1,14 @@
+ Configuring weechat (dev)
+-- Checking for module 'libgcrypt>=1.8.0'
+--   No package 'libgcrypt' found
+CMake Error at /opt/cmake/share/cmake-4.1/Modules/FindPkgConfig.cmake:1093 (message):
+  The following required packages were not found:
+
+   - libgcrypt>=1.8.0
+
+Call Stack (most recent call first):
+  CMakeLists.txt:234 (pkg_check_modules)
+
+
+-- Configuring incomplete, errors occurred!
+error: configuring `weechat` failed

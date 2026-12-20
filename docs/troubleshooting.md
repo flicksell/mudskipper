@@ -162,7 +162,7 @@ One of the paths listed in `submodules = [...]` does not exist in `.gitmodules` 
 
 ### `` `<name>` has no CMakeLists.txt ``
 
-The source root has no `CMakeLists.txt`.
+The source root has no `CMakeLists.txt`. (A library the project's own `FetchContent_Declare` names never gives this error: `FetchContent` only fetches a library without a `CMakeLists.txt`, and so does `mud`.)
 
 - If `CMakeLists.txt` lives in a subfolder (such as `build/cmake`), set `subdir = "build/cmake"`.
 - If the library has no CMake build at all, add `build = "sources"` or `build = "commands"` with a recipe, in `mud.toml` or, as its author, in the library's own `mud-package.toml`. See [Adding a library not in the index](adding-libraries.md).
@@ -210,6 +210,18 @@ Two packages require each other. Disable the optional feature causing the back-e
 - If the `help` line mentions `.gitmodules`, the repo uses git submodules: add `submodules = ["..."]` or `submodules = true` in `mud.toml`.
 - If the error came from tests, examples, or docs inside the library, disable the library's CMake option in `options`.
 - If a `commands` install fails with `` `<name>` installed into its prefix instead of the staging folder ``, its Makefile overrides `DESTDIR` from the environment; pass `DESTDIR={destdir}` explicitly in the `install` command.
+
+### `` configuring `<name>` failed, and mud stopped a download it made: <url>, at <file>:<line> ``
+
+Configures run offline, so that a build is reproducible. The configure of `<name>` (the project, or a dependency) downloaded something itself, `mud` stopped it, and then the configure failed. `<file>:<line>` is where it asked.
+
+- `mud` fetches a `file(DOWNLOAD)` itself, once, into `~/.mud/downloads/`, when it gives a hash (`EXPECTED_HASH` or `EXPECTED_MD5`) and goes into the build folder: that is how CPM's `get_cpm.cmake` fetches `CPM.cmake`, which therefore works. One without a hash cannot be checked and is downloaded again at every configure, so `mud` does not let it through.
+- Look for the option of `<name>` that uses an installed copy of what it downloads, or turns that feature off. For the project, set it under `[cmake] options` and `mud add` the library it then looks up (Ogre: `OGRE_BUILD_DEPENDENCIES = false`). For a dependency, set it in its `options`.
+- When the message says `with FetchContent_Populate` (CPM.cmake before 0.40 fetches its packages that way), a dependency can be given the source with its `vendor` table: `vendor = { PackageProject.cmake = { git = "...", rev = "..." } }`.
+
+### `` `<name>` downloads <url> at <file>:<line>, and what it gives does not have the <algorithm> the project expects ``
+
+`mud` fetched a download that the configure asked for with a hash, and the file does not match the hash. Nothing was kept. Check the URL and the hash the project's CMake gives.
 
 ### `` `<name>` installs nothing `` / `` `<name>` installs <file>, outside its prefix ``
 
@@ -260,4 +272,5 @@ Warnings print on stderr (hidden by `-q`) and never fail the build:
 - **Promoted optional lookup:** a dependency looked up an optional package, failed to configure without it, and `mud` guessed that it actually needed it. Consider adding that package explicitly to `[dependencies]` or disabling the feature in `options`.
 - **Transitive-only package not offered to an optional lookup:** dependency A optionally looked for package C, which is in the graph only because dependency B requires it. Add C to your root `[dependencies]` if you want A to build with C enabled.
 - **Optional cycle cut:** two dependencies had an optional circular lookup; `mud` built one without the other to break the cycle.
+- **Lookup before `project()`** (`` `CMakeLists.txt:<line>` looks `<Pkg>` up before project(), where mud cannot answer it: there it is not found ``): the project's top-level `CMakeLists.txt` makes an optional `find_package` before its first `project()`, where nothing of `mud`'s is loaded yet. That lookup is not found; later lookups of the name are answered as usual. Move it after `project()` if the project needs the package there.
 - **Unresolved `.pc` requirement** (`` `<name>`: <file>.pc requires `<mod>`, which nothing in this build provides ``): informational warning when an installed `.pc` file names a module that is not provided (for example `grpc++.pc` listing `openssl` when built with BoringSSL). Nothing from your machine was used.

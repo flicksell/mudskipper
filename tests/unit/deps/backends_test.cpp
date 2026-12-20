@@ -159,6 +159,91 @@ TEST_CASE("backends: the CMakeLists.txt written for a sources recipe") {
   CHECK(header_only.find("config-version") == std::string::npos);
 }
 
+TEST_CASE("backends: more libraries of one sources entry, as inih ships") {
+  // inih: libinih from ini.c, and libINIReader from cpp/INIReader.cpp, which uses it.
+  const std::vector<std::string> inih_disk = {"ini.c", "ini.h", "cpp/INIReader.cpp",
+                                              "cpp/INIReader.h", "examples/x.c"};
+  SourcesRecipe recipe;
+  recipe.all.files = {"ini.c"};
+  recipe.include = {"."};
+  recipe.headers = {"ini.h"};
+  recipe.libraries["INIReader"].all.files = {"cpp/INIReader.cpp"};
+  recipe.libraries["INIReader"].all.defines = {"INI_CPP"};
+  recipe.libraries["INIReader"].include = {"cpp"};
+  auto layout =
+      mud::deps::expand_sources("inih", "63", recipe, mud::Os::linux_os, "/s/inih", inih_disk);
+  REQUIRE(layout);
+  CHECK(layout->files == std::vector<std::string>{"ini.c"});
+  CHECK(layout->headers == std::vector<std::pair<std::string, std::string>>{{"ini.h", ""}});
+  REQUIRE(layout->libraries.size() == 1);
+  const mud::deps::SourcesLayout& reader = layout->libraries.front();
+  CHECK(reader.name == "INIReader");
+  CHECK(reader.files == std::vector<std::string>{"cpp/INIReader.cpp"});
+  CHECK(reader.include == std::vector<std::string>{"cpp"});
+  CHECK(reader.headers ==
+        std::vector<std::pair<std::string, std::string>>{{"cpp/INIReader.h", ""}});
+
+  const std::string text = mud::deps::sources_cmakelists(*layout);
+  CHECK(text.find("add_library(INIReader STATIC\n  \"${MUD_SOURCE_ROOT}/cpp/INIReader.cpp\"\n)\n") !=
+        std::string::npos);
+  CHECK(text.find("target_link_libraries(INIReader PUBLIC inih)\n") != std::string::npos);
+  CHECK(text.find("install(TARGETS INIReader EXPORT mud-targets") != std::string::npos);
+  CHECK(text.find("install(FILES \"${MUD_SOURCE_ROOT}/cpp/INIReader.h\" DESTINATION "
+                  "\"include\")\n") != std::string::npos);
+  // One package, `inih::inih` and `inih::INIReader`, and a .pc file for each.
+  CHECK(text.find("install(EXPORT mud-targets NAMESPACE inih:: ") != std::string::npos);
+  CHECK(text.find("file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/inih.pc\" "
+                  "\"prefix=${CMAKE_INSTALL_PREFIX}\\nlibdir=\\${prefix}/lib\n") !=
+        std::string::npos);
+  CHECK(text.find("Name: INIReader\nDescription: INIReader, built by mud from its "
+                  "sources\nVersion: 63\nRequires: inih\nCflags: -I\\${includedir} "
+                  "-DINI_CPP\nLibs: -L\\${libdir} -lINIReader\n\")\n") != std::string::npos);
+  CHECK(text.find("install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/INIReader.pc\" DESTINATION "
+                  "lib/pkgconfig)\n") != std::string::npos);
+
+  // An entry of one library writes no .pc file, as before.
+  recipe.libraries.clear();
+  auto single =
+      mud::deps::expand_sources("inih", "63", recipe, mud::Os::linux_os, "/s/inih", inih_disk);
+  REQUIRE(single);
+  CHECK(mud::deps::sources_cmakelists(*single).find(".pc") == std::string::npos);
+
+  // A library named as its main one, a glob that matches nothing, and the rules.
+  recipe.libraries["INIH"].all.files = {"cpp/INIReader.cpp"};
+  auto same = mud::deps::expand_sources("inih", "63", recipe, mud::Os::linux_os, "/s", inih_disk);
+  REQUIRE_FALSE(same);
+  CHECK(same.error().message.find("the name of its main library") != std::string::npos);
+  recipe.libraries.clear();
+  recipe.libraries["INIReader"].all.files = {"cpp/nothing.cpp"};
+  auto none = mud::deps::expand_sources("inih", "63", recipe, mud::Os::linux_os, "/s", inih_disk);
+  REQUIRE_FALSE(none);
+  CHECK(none.error().message.find("`cpp/nothing.cpp`") != std::string::npos);
+
+  Settings settings;
+  settings.build = "sources";
+  settings.sources = recipe;
+  CHECK(mud::check_build_settings(settings).empty());
+  settings.sources->libraries["Bad Name"] = {};
+  CHECK(mud::check_build_settings(settings).find("`sources.libraries.Bad Name`") !=
+        std::string::npos);
+  settings.sources->libraries.erase("Bad Name");
+  settings.sources->libraries["inireader"] = {};
+  CHECK(mud::check_build_settings(settings).find("only in case") != std::string::npos);
+  settings.sources->libraries.erase("inireader");
+  settings.sources->libraries["INIReader"].include = {"../up"};
+  CHECK(mud::check_build_settings(settings).find("`sources.libraries.INIReader.include`") !=
+        std::string::npos);
+
+  // The table is part of the build key; an entry without it keeps the key it had.
+  Settings plain;
+  plain.build = "sources";
+  plain.sources = sources();
+  CHECK(mud::deps::recipe_json(plain, {}).find("libraries") == std::string::npos);
+  plain.sources->libraries["Extra"].all.files = {"src/one.c"};
+  CHECK(mud::deps::recipe_json(plain, {}).find("\"libraries\":{\"Extra\":{") !=
+        std::string::npos);
+}
+
 TEST_CASE("backends: placeholders") {
   auto names = mud::placeholders_in("--prefix={prefix}:{deps.zlib}");
   REQUIRE(names);
@@ -335,6 +420,56 @@ TEST_CASE("backends: index and manifest read the same tables") {
   REQUIRE_FALSE(wrong_shape);
   CHECK(wrong_shape.error().message.find("`commands.build` must be an array of commands") !=
         std::string::npos);
+}
+
+TEST_CASE("backends: sources.libraries is read from an index file and a manifest alike") {
+  const std::string rev = "611ab51f8dd7ec583543815b0de693495045fbf8";
+  auto entry = mud::parse_index_entry(
+      "name = \"inih\"\nversion = \"63\"\ngit = \"https://github.com/benhoyt/inih\"\n"
+      "rev = \"" + rev + "\"\nbuild = \"sources\"\n[sources]\nfiles = [\"ini.c\"]\n"
+      "include = [\".\"]\n[sources.libraries.INIReader]\nfiles = [\"cpp/INIReader.cpp\"]\n"
+      "include = [\"cpp\"]\nheaders = [\"cpp/INIReader.h\"]\n",
+      "inih.toml");
+  REQUIRE(entry);
+  REQUIRE(entry->settings.sources);
+  const auto& libraries = entry->settings.sources->libraries;
+  REQUIRE(libraries.contains("INIReader"));
+  CHECK(libraries.at("INIReader").all.files == std::vector<std::string>{"cpp/INIReader.cpp"});
+  CHECK(libraries.at("INIReader").headers == std::vector<std::string>{"cpp/INIReader.h"});
+
+  auto manifest = mud::parse_manifest(
+      "[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\n"
+      "inih = { git = \"https://github.com/benhoyt/inih\", rev = \"" + rev + "\", "
+      "build = \"sources\", sources = { files = [\"ini.c\"], include = [\".\"], libraries = "
+      "{ INIReader = { files = [\"cpp/INIReader.cpp\"], include = [\"cpp\"], "
+      "headers = [\"cpp/INIReader.h\"] } } } }\n",
+      "mud.toml");
+  REQUIRE(manifest);
+  CHECK(manifest->dependencies.at(0).settings.sources == entry->settings.sources);
+
+  auto unknown = mud::parse_index_entry(
+      "name = \"inih\"\nversion = \"63\"\ngit = \"https://github.com/benhoyt/inih\"\n"
+      "rev = \"" + rev + "\"\nbuild = \"sources\"\n[sources]\nfiles = [\"ini.c\"]\n"
+      "include = [\".\"]\n[sources.libraries.INIReader]\nlinux = {}\n",
+      "inih.toml");
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message.find("sources.libraries.INIReader.linux") != std::string::npos);
+}
+
+TEST_CASE("backends: the help for a missing tool names an install that the search reaches") {
+  using mud::Os;
+  using mud::deps::tool_install_help;
+  // A recipe's `tools` are looked for in the user's PATH too: Homebrew's copy is found.
+  CHECK(tool_install_help("nasm", Os::macos, "", true).find("brew install nasm") !=
+        std::string::npos);
+  // A configure's lookup sees /usr/bin and /bin only: the Xcode command line tools.
+  const std::string configure = tool_install_help("flex", Os::macos, "", false);
+  CHECK(configure.find("xcode-select --install") != std::string::npos);
+  CHECK(configure.find("brew install") == std::string::npos);
+  for (const bool user_path : {true, false}) {
+    CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", user_path) ==
+          "sudo apt install flex");
+  }
 }
 
 namespace {

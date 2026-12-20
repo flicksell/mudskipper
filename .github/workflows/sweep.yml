@@ -1,0 +1,105 @@
+name: Wrapped Project Sweep
+
+# Real CMake projects built in wrapped mode (tests/sweep/projects.toml, docs/notes/wrapped-projects.md).
+on:
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: "Comma-separated project names (empty: every project)"
+        required: false
+        default: ""
+        type: string
+      systems:
+        description: "Comma-separated: linux, macos, windows"
+        required: false
+        default: "linux,macos,windows"
+        type: string
+      shards:
+        description: "Shards per system for the small and medium projects (large ones get a job each)"
+        required: false
+        default: "6"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        name: Plan the jobs
+        shell: bash
+        env:
+          PROJECTS: ${{ inputs.projects }}
+          SYSTEMS: ${{ inputs.systems }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          python3 tests/sweep/test_run.py
+          matrix=$(python3 tests/sweep/run.py --plan --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
+          # One matrix per system, empty for a system with nothing to build.
+          python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
+          import json, sys
+          include = json.loads(sys.argv[1])["include"]
+          for system in ("linux", "macos", "windows"):
+              mine = [e for e in include if e["system"] == system]
+              print(f"{system}=" + (json.dumps({"include": mine}) if mine else ""))
+          PY
+          python3 -c 'import json,sys; [print(e["id"], e["projects"]) for e in json.loads(sys.argv[1])["include"]]' "${matrix}"
+
+  # Each system on its own, so that a long queue for one kind of runner holds up no other.
+  linux:
+    needs: plan
+    if: needs.plan.outputs.linux != ''
+    uses: ./.github/workflows/sweep-system.yml
+    with:
+      system: linux
+      matrix: ${{ needs.plan.outputs.linux }}
+
+  macos:
+    needs: plan
+    if: needs.plan.outputs.macos != ''
+    uses: ./.github/workflows/sweep-system.yml
+    with:
+      system: macos
+      matrix: ${{ needs.plan.outputs.macos }}
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows != ''
+    uses: ./.github/workflows/sweep-system.yml
+    with:
+      system: windows
+      matrix: ${{ needs.plan.outputs.windows }}
+
+  merge:
+    name: Merge
+    needs: [plan, linux, macos, windows]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sweep-*
+          path: shards
+      - name: Merge the results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/sweep/run.py --merge shards --out merged > /dev/null
+          cat merged/results.md >> "${GITHUB_STEP_SUMMARY}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-results
+          path: merged
+          retention-days: 90

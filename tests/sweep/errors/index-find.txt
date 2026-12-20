@@ -1,0 +1,3 @@
+ Configuring neovim (dev)
+error: `neovim` requires the CMake package `Luv`, which is neither a dependency nor in the index
+  help: add it with: mud add luv --git <url>

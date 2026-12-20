@@ -563,7 +563,8 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
       }
     }
     in.check_keys({"module-only", "components", "options", "targets", "subdir", "aliases",
-                   "find-variables", "vendor", "build", "sources", "commands", "submodules"});
+                   "find-variables", "vendor", "build", "sources", "commands", "submodules",
+                   "trim"});
   }
   settings.find = in.strings("find", [&](const Region& where, std::string& item) {
     if (item.empty()) {
@@ -654,6 +655,13 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
       in.cmake_variables("find-variables", Section::ReservedCheck::find_variable);
   settings.vendor = read_vendor(in);
   settings.submodules = in.submodules("submodules");
+  if (const toml::node* trim = in.table.get("trim")) {
+    if (const auto* flag = trim->as_boolean()) {
+      settings.trim = flag->get();
+    } else {
+      in.wrong_type("trim", *trim, "a boolean");
+    }
+  }
   if (auto problem = read_build_settings(in.table, settings, in.path)) {
     ctx.fail(problem->where, problem->message, problem->help);
   }
@@ -784,13 +792,13 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
     }
     top.check_keys({"name", "version", "find", "module-only", "components", "options",
                     "targets", "aliases", "find-variables", "vendor", "build", "sources",
-                    "commands", "linux", "macos", "windows"},
+                    "commands", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   } else {
     top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
                     "find", "module-only", "components", "options", "targets", "subdir",
                     "aliases", "find-variables", "vendor", "build", "sources", "commands",
-                    "submodules", "linux", "macos", "windows"},
+                    "submodules", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   }
 

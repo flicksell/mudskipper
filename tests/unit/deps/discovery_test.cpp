@@ -351,6 +351,18 @@ TEST_CASE("resolution: the file round-trips, and one that does not parse is no r
   CHECK(mud::deps::parse_resolutions(R"([{"deps": 3}])").empty());
 }
 
+TEST_CASE("resolution: what trimming switched round-trips; a record without it switched none") {
+  mud::deps::Resolution trimmed = recorded_png();
+  trimmed.trimmed = {{"PNG_TESTS", "OFF"}, {"PNG_TOOLS", "OFF"}};
+  std::vector<mud::deps::Resolution> records;
+  mud::deps::add_resolution(records, trimmed);
+  CHECK(mud::deps::parse_resolutions(mud::deps::resolutions_json(records)) == records);
+
+  const auto old = mud::deps::parse_resolutions(R"([{"deps": ["zlib"], "lookups": []}])");
+  REQUIRE(old.size() == 1);
+  CHECK(old[0].trimmed.empty());
+}
+
 TEST_CASE("resolution: a record for the same set replaces the old one, duplicates go") {
   std::vector<mud::deps::Resolution> records;
   mud::deps::Resolution first = recorded_png();
@@ -396,6 +408,8 @@ TEST_CASE("system: the install command follows the distribution in /etc/os-relea
         "sudo pacman -S libxkbcommon");
   CHECK(mud::deps::system_install_help("udev", "ID=endeavouros\nID_LIKE=arch\n") ==
         "sudo pacman -S systemd-libs");
+  // The name as the library spelt it: SFML's FindUDev.
+  CHECK(mud::deps::system_install_help("UDev", "ID=ubuntu\n") == "sudo apt install libudev-dev");
   const std::string unknown = mud::deps::system_install_help("DBus1", "ID=gentoo\n");
   CHECK(unknown.find("libdbus-1-dev") != std::string::npos);
   CHECK(unknown.find("dbus-devel") != std::string::npos);

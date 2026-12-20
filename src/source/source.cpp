@@ -71,6 +71,8 @@ std::string_view trim_line(std::string_view text) {
   return text;
 }
 
+} // namespace
+
 std::string git_install_help() {
 #if defined(__APPLE__)
   return "xcode-select --install";
@@ -108,6 +110,8 @@ std::string git_install_help() {
   return "install git with your distribution's package manager";
 #endif
 }
+
+namespace {
 
 std::string clean_stderr_line(std::string_view line) {
   // Progress lines use carriage returns to overwrite themselves; keep only the final segment.
@@ -175,35 +179,6 @@ Result<fs::path> find_git(std::string_view url, std::string_view verb) {
   }
   return fail("cannot " + std::string(verb) + " " + std::string(url) + ": git is not installed",
               git_install_help());
-}
-
-// Removes `path` recursively, relaxing read-only directory permissions if needed (e.g. git packs
-// or archive folders marked read-only).
-std::error_code remove_tree(const fs::path& path) {
-  std::error_code error;
-  fs::remove_all(path, error);
-  if (!error) {
-    return {};
-  }
-  std::error_code ignored;
-  fs::permissions(path, fs::perms::owner_all, fs::perm_options::add, ignored);
-  ignored.clear();
-  for (auto it = fs::recursive_directory_iterator(path, ignored);
-       !ignored && it != fs::recursive_directory_iterator(); it.increment(ignored)) {
-    std::error_code stat_err;
-    const fs::file_status st = fs::symlink_status(it->path(), stat_err);
-    if (!stat_err && st.type() == fs::file_type::directory) {
-      std::error_code perm_err;
-      fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, perm_err);
-    } else if (!stat_err && st.type() != fs::file_type::symlink) {
-      // A read-only file of a source (Windows does not delete one).
-      std::error_code perm_err;
-      fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, perm_err);
-    }
-  }
-  error.clear();
-  fs::remove_all(path, error);
-  return error;
 }
 
 class CleanupDir {
@@ -675,7 +650,7 @@ std::string strip_unpack_prefix(std::string_view message, const fs::path& archiv
 }
 
 Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
-                                  std::string_view expected_sha) {
+                                  std::string_view expected_sha, const fs::path& cmake) {
   const fs::path archive_path = staging / archive_filename(pin.url);
   if (auto downloaded = download(pin.url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
@@ -695,7 +670,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   }
 
   const fs::path unpacked = staging / "unpacked";
-  auto extracted = extract(archive_path, unpacked);
+  auto extracted = extract(archive_path, unpacked, cmake);
   std::error_code ignored;
   fs::remove(archive_path, ignored);
   if (!extracted) {
@@ -986,6 +961,79 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
+Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
+                                     const std::string& folder, const fs::path& dest) {
+  auto git = find_git(url, "fetch");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+  std::random_device random;
+  const fs::path clone = dest.parent_path() / (dest.filename().string() + ".clone-" +
+                                               std::to_string(process_id()) + "-" +
+                                               std::to_string(random()));
+  const auto failed = [&](const std::string& reason) -> std::unexpected<Error> {
+    remove_tree(clone);
+    return fail("cannot fetch " + url + ": " + reason);
+  };
+  const auto git_run = [&](std::vector<std::string> args, const fs::path& cwd) {
+    return capture(make_git_command(*git, std::move(args), cwd));
+  };
+
+  // Without blobs and with only the root's files checked out, then the folder's: the download
+  // is the commit's trees and that folder's files.
+  std::vector<std::string> args = {"-c",      "init.templateDir=",       "-c",
+                                   "http.lowSpeedLimit=1000",          "-c",
+                                   "http.lowSpeedTime=30",             "clone",
+                                   "--quiet", "--depth",                 "1",
+                                   "--no-tags", "--filter=blob:none",
+                                   "--config",  "core.autocrlf=false"};
+  if (!folder.empty()) {
+    args.push_back("--sparse");
+  }
+  if (!branch.empty()) {
+    args.insert(args.end(), {"--branch", branch});
+  }
+  args.insert(args.end(), {"--", url, clone.string()});
+  auto cloned = git_run(std::move(args), {});
+  if (!cloned) {
+    return failed(cloned.error().message);
+  }
+  if (cloned->exit_code != 0) {
+    return failed(git_error_reason(cloned->err, cloned->exit_code));
+  }
+  if (!folder.empty()) {
+    auto sparse = git_run({"sparse-checkout", "set", "--", folder}, clone);
+    if (!sparse) {
+      return failed(sparse.error().message);
+    }
+    if (sparse->exit_code != 0) {
+      return failed(git_error_reason(sparse->err, sparse->exit_code));
+    }
+  }
+  auto head = git_run({"rev-parse", "--verify", "--quiet", "HEAD"}, clone);
+  if (!head) {
+    return failed(head.error().message);
+  }
+  std::string commit = head->out.substr(0, head->out.find_first_of("\r\n"));
+  if (head->exit_code != 0 || !is_hex(commit, commit_length)) {
+    return failed("the clone has no commit");
+  }
+  const fs::path from = folder.empty() ? clone : clone / fs::path(folder);
+  std::error_code error;
+  if (!fs::is_directory(from, error)) {
+    return failed("commit " + commit.substr(0, 10) + " has no folder " + folder);
+  }
+  if (folder.empty()) {
+    remove_tree(clone / ".git");
+  }
+  rename_path(from, dest, error);
+  if (error) {
+    return failed("cannot move the files to " + dest.string() + ": " + os_message(error));
+  }
+  remove_tree(clone);
+  return ascii_lower(commit);
+}
+
 Result<Pin> pin_archive(const std::string& url,
                         const std::function<Result<void>(const std::filesystem::path&)>& check) {
   if (url.empty()) {
@@ -1076,7 +1124,7 @@ Result<std::string> path_fingerprint(const fs::path& dir) {
 }
 
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait) {
+                             const std::function<void()>& on_wait, const fs::path& cmake) {
   if (pin.kind == Pin::Kind::path) {
     std::error_code error;
     if (!fs::is_directory(pin.dir, error)) {
@@ -1163,7 +1211,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     }
     ready_root = staging;
   } else {
-    auto fetched = fetch_url_source(staging, pin, expected_id_hex);
+    auto fetched = fetch_url_source(staging, pin, expected_id_hex, cmake);
     if (!fetched) {
       return std::unexpected(fetched.error());
     }

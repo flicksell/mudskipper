@@ -23,12 +23,14 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
+  index/<key16>/                the index fetched from one source: <commit>/ folders, `current`, `attempted` (index.md)
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
+  downloads/<algorithm>-<hash>  files a configure downloads with a hash, fetched once and given to it (interception.md, "Downloads during a configure")
 ```
 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
 - `<name>` is the `mud` package name. A version is never part of a folder name.
-- Everything under `build/` is safe to delete at any time. Deleting `src/` or `resolved/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
+- Everything under `build/` is safe to delete at any time. Deleting `src/`, `resolved/` or `downloads/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
 - `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
 
 ## Sources
@@ -36,7 +38,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 | Source | Pinned by | Fetched with |
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
-| `url` | The SHA-256 of the archive | `curl`, then `tar` or the built-in zip reader |
+| `url` | The SHA-256 of the archive | `curl`, then `tar` (on Windows `cmake -E tar`) or the built-in zip reader |
 | `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
@@ -71,9 +73,10 @@ Rules that follow:
 
 A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 4 above), and the reason for each rule here:
 
-- **A refused write starts the build again in a copy.** When a configure, build or install step of a CMake build, or a step of a `commands` recipe, fails and its log shows a refused write (`Permission denied`, `Read-only file system`, or Windows' `Access is denied`), `mud` prints `Copying the source of <label>, which its build writes into` and starts the build again, once, from configure, in a private copy: `build/<name>-<key16>.source/`, made under the entry's lock. The copy is cloned where the file system can share blocks (`clonefile` on APFS, `FICLONE` on Btrfs and XFS) and copied file by file elsewhere, and every file in it is writable. CMake's `-S` (with `subdir`) and a recipe's `{source}` name the copy; the shared folder is not touched. A failure in the copy is reported as any failure is.
+- **A refused write starts the build again in a copy.** When a configure, build or install step of a CMake build, or a step of a `commands` recipe, fails and its log shows a refused write (`Permission denied`, `Read-only file system`, or Windows' `Access is denied`), `mud` prints `Copying the source of <label>, which its build writes into` and starts the build again, once, from configure, in a private copy: `build/<name>-<key16>.source/`, made under the entry's lock. The copy is cloned where the file system can share blocks (`clonefile` on APFS, `FICLONE` on Btrfs and XFS) and copied file by file elsewhere; every file in it is writable and keeps the modification time it has in the shared folder, because `make` compares them (an autotools build whose `configure` looked newer than its `aclocal.m4` would run `aclocal` again). CMake's `-S` (with `subdir`) and a recipe's `{source}` name the copy; the shared folder is not touched. A failure in the copy is reported as any failure is.
 - **Remembered per source.** When a build in a copy that followed a refused write succeeds, `src/<name>-<source id>.writes` is written, and every later build of that source starts in a copy, with no failed attempt first.
 - **The copy is scratch.** It is removed with the build folder: when the build succeeds, and at each new pass of the discovery loop (the next pass copies again). A failed build keeps it for inspection.
+- **What the refused attempt left is removed.** Before the build starts again, its build folder is removed, including what it copied there from the read-only source (`cp -R`, CMake's `file(COPY)`), which keeps the read-only permission. Wherever `mud` removes a folder (a build folder, a private copy, a source, an entry, a staging folder, the project's `.mud`), it gives write permission back to what is inside first when the removal is refused, so read-only files and folders do not stop it on any system. Links inside are removed, not followed.
 - **The shared folder stays as unpacked.** What the build installs is compared with the shared folder (the installed-files check does not scan an installed file that is an unchanged copy of a source file), so that comparison is with the source as it was fetched, never with what a build made of it. The hook answers `FetchContent` with the shared folder.
 - **`commands` recipes.** A recipe that configures from its build folder (`sh {source}/configure`, run in `{build}`) never writes into its source: an autotools build out of the source tree works with a read-only source, which is what `make distcheck` checks. A recipe that builds inside its source (`cd {source} && ./configure`, `make -C {source}`), or copies its source and then writes into the copied folders (a copy keeps the read-only permission), is refused its first write and runs in a copy from then on.
 - **`sources` builds** compile the listed files where they are and write their `CMakeLists.txt` elsewhere; they are never copied.
@@ -118,6 +121,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 |---|---|
 | `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
+| `<home>/locks/index-<key16>.lock` | While the index is fetched from one source ([index.md](index.md)) |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
@@ -140,7 +144,8 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
   "find_variables": {},
   "vendor": {},
   "profile": "<profile key>",
-  "deps": { "zlib": "<zlib's build key>" }
+  "deps": { "zlib": "<zlib's build key>" },
+  "trimmed": { "PNG_TESTS": "OFF" }
 }
 ```
 
@@ -152,6 +157,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 - `components`, sorted, for the same reason; the member is there only when the package's `components` setting is set, so that every other key is what it was before the setting existed.
 - `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with.
 - `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
+- `trimmed` holds the options trimming switched ([interception.md](interception.md), "Trimming"), as passed. Like `deps` it is found by configuring, and like `options` it is on the command line. The member is there only when the set is not empty, so a package with nothing to trim, or with `trim = false`, keeps the key it had before trimming existed.
 - The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
 - The settings are the combined ones, whichever layer wrote them: the library's own `mud-package.toml`, the index, `mud.toml` ([index.md](index.md), "The library's own file"). The same settings give the same key wherever they were written.
 - A native `mud` project ([manifest.md](manifest.md), "A mud project as a dependency") has the member `build` too: `{ "backend": "mud", "files": { "<file>": "<SHA-256 of its text>" } }`, one per file `mud` writes for it ([generated-cmake.md](generated-cmake.md), "A package built as a dependency"). Those files depend on what its dependencies export, which the key's `deps` do not fully say. Its `deps` start with the packages of its `[dependencies]`.
@@ -166,22 +172,25 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 
 1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
 2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`. For a `sources` recipe and for a native `mud` project, the folder configured is `build/<name>-<key16>.src/`, which holds the files `mud` writes; a `mud` project's configure also gets `-DMUD_PROJECT_DIR=<its source folder>`.
-3. If the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
+3. If trimming switches an option or the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
 4. Cache check.
 5. Build (`cmake --build`).
 6. Header check.
-7. Install into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>` and `cmake --install <build folder>`, with no `--prefix`. The files land in `<staging folder>/<absolute final path>`, and every install script sees the final prefix.
-8. Move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``).
+7. Install, with `cmake --install <build folder>` and no `--prefix`, so that every install script sees the final prefix:
+   - On Linux and macOS into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>`. The files land in `<staging folder>/<absolute final path>`.
+   - On Windows straight into the final path, with `DESTDIR` unset.
+8. On Linux and macOS, move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. On Windows, read the build folder's `install_manifest.txt`. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``): a file in the staging folder but not under `<absolute final path>`, or on Windows a file the manifest names outside the final path.
 9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
 10. Write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
 11. Release the lock. Delete the build folder, the hook folder and the log.
 
-When any step fails: the entry folder, if step 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
+When any step fails: the entry folder, if step 7 or 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
 
 Why it is done this way:
 
 - **Configured for the final path.** Files that record their own location at configure time, such as most `.pc` files, point at the final path.
 - **`DESTDIR`, not `--prefix`.** Files written by install scripts record the prefix the script sees. Catch2 writes its `.pc` files that way; installed with `--prefix <temporary>` they named a folder that no longer existed. `DESTDIR` also keeps an install rule with an absolute destination from writing to the machine.
+- **No `DESTDIR` on Windows.** CMake's own install rules drop the prefix's drive before adding `DESTDIR` (`<stage>/Users/...`), but an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` itself, as Catch2's and Qt's SBOM do, gets a path with two drives (`C:/stageC:/prefix`) and fails. Installing into the final path needs no staging folder, because the metadata file, not the folder, marks a complete entry (below), and nothing can record a staging path. What Windows loses is the guard against an absolute destination: such a file is written where the rule says, and step 8 finds it in the manifest and fails the build afterwards (files written by an install script are not in the manifest). Linux and macOS keep `DESTDIR`: there the join is a valid path, and absolute destinations (`/etc`, `/usr/lib/udev`) are common in libraries written for them.
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
 - A staging folder whose process is gone is left over from a crash and is deleted when next seen.
 
@@ -195,7 +204,7 @@ An entry is used, rather than built, only when all of these hold; otherwise it i
 
 These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
 
-*To be proven in milestone 1:* `DESTDIR` staging ran on one library in the spike. Windows: CMake puts `DESTDIR` in front of the install path with its drive left out (`<stage>/Users/...` for `C:/Users/...`), which is where the move looks for it, so staging works as elsewhere. The staged path is the entry's path twice over, which counts against the 260-character limit when long paths are not enabled.
+Proven on the library corpus of [recipe-size.md](../notes/recipe-size.md) on all three systems; on Windows, the install into the final path by Catch2 and Qt (see [m2-windows.md](../notes/m2-windows.md)).
 
 ### Output
 

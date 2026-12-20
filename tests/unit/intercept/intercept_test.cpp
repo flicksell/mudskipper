@@ -185,9 +185,12 @@ TEST_CASE("the allowlists") {
                                  "LAPACK"});
   CHECK(mud::system_allowlist(Os::linux_os).size() == 17);
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
-  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON"});
-  CHECK(mud::tool_allowlist(true) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "Python3",
-                                                              "Python", "PythonInterp"});
+  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX",
+                                                               "BISON", "CCache", "ccache",
+                                                               "sccache"});
+  CHECK(mud::tool_allowlist(true) ==
+        std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "CCache", "ccache",
+                                 "sccache", "Python3", "Python", "PythonInterp"});
 }
 
 TEST_CASE("the system .pc folder: the allowlist's .pc files and what they require") {
@@ -269,4 +272,44 @@ TEST_CASE("the system allowlist's headers come from the same table as its .pc fi
   }
   CHECK(std::ranges::find(headers, std::string("brotli")) == headers.end());
   CHECK(mud::system_pc_dir("/home/me/.mud") == fs::path("/home/me/.mud/pkgconfig/system"));
+}
+
+TEST_CASE("machine pkg-config: the listed modules and what they require, relocatable") {
+  const test::TempDir temp;
+  const fs::path machine = temp.path / "machine" / "lib" / "pkgconfig";
+  const fs::path empty = temp.path / "empty";
+  fs::create_directories(empty);
+  test::put(machine / "gtk-x.pc",
+            "prefix=${pcfiledir}/../..\nincludedir=${prefix}/include\n"
+            "Name: gtk-x\nVersion: 1\nDescription: d\nRequires: glib-x >= 2\n"
+            "Libs: -L${prefix}/lib -lgtkx\nCflags: -I${includedir}/gtk-x\n");
+  test::put(machine / "glib-x.pc", "prefix=/opt/m\nName: glib-x\nVersion: 2\nDescription: d\n"
+                                   "Libs: -lglibx\nCflags: -I${prefix}/include/glib-x\n");
+  test::put(machine / "other.pc", "Name: other\nVersion: 1\nDescription: d\n");
+  // Continued lines, as poppler-glib.pc writes its Requires.private.
+  test::put(machine / "poppler-x.pc", "Name: poppler-x\nVersion: 1\nDescription: d\n"
+                                      "Requires.private: glib-x >= 2 \\\n    core-x = 1\n");
+  test::put(machine / "core-x.pc", "Name: core-x\nVersion: 1\nDescription: d\nLibs: -lcorex\n");
+
+  const std::map<std::string, std::string> environment = {
+      {"PKG_CONFIG_PATH", machine.string()}, {"PKG_CONFIG_LIBDIR", empty.string()}};
+  const fs::path folder = temp.path / "machine-pc";
+  test::put(folder / "stale.pc", "Name: stale\n");
+  const auto made = mud::machine_pkg_config(folder, {"gtk*"}, environment);
+  REQUIRE(made.has_value());
+  CHECK(made->modules == std::vector<std::string>{"glib-x", "gtk-x"});
+  CHECK(test::names_in(folder) == std::vector<std::string>{"glib-x.pc", "gtk-x.pc"});
+  const std::string copy = test::get(folder / "gtk-x.pc");
+  CHECK(copy.find("${pcfiledir}") == std::string::npos);
+  CHECK(copy.find(machine.generic_string()) != std::string::npos);
+  std::vector<std::string> libraries = made->libraries;
+  std::sort(libraries.begin(), libraries.end());
+  CHECK(libraries == std::vector<std::string>{"glibx", "gtkx"});
+  std::vector<std::string> headers = made->headers;
+  std::sort(headers.begin(), headers.end());
+  CHECK(headers == std::vector<std::string>{"glib-x", "gtk-x"});
+
+  const auto continued = mud::machine_pkg_config(folder, {"poppler-x"}, environment);
+  REQUIRE(continued.has_value());
+  CHECK(continued->modules == std::vector<std::string>{"core-x", "glib-x", "poppler-x"});
 }

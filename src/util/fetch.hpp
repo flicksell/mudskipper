@@ -13,13 +13,16 @@ namespace mud {
 Result<void> download(const std::string& url, const std::filesystem::path& dest);
 
 // Unpacks `archive` into `dest_dir` (created if missing).
-//   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`
+//   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`; on Windows `cmake -E tar` when
+//           `cmake` is given, because Windows' own tar reads entry names in the system's code
+//           page (it is not given only where CMake itself is being installed)
 //   .zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
 //           in the zip (notably the executable bit) are restored on macOS and Linux.
 // Entries that archive_entry_problem refuses and symbolic links that lead outside `dest_dir`
 // are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
 // unpacked behind.
-Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir);
+Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
+                     const std::filesystem::path& cmake = {});
 
 // Why an archive entry is refused, said after its name ("would be written outside the
 // destination"), or empty. The name is read as Windows reads a path, on every platform, so that

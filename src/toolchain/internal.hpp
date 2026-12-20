@@ -36,7 +36,10 @@ ToolArchive ninja_archive(Os os, Arch arch);
 // the host; tests pass file:// archives they built.
 Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja);
 
-// First executable `python3` in `path_list` (`:`-separated folders), or empty.
+// The interpreter in the folders of `path_list`, a PATH value, or empty. On Linux and macOS the
+// first executable `python3`. On Windows the first `python.exe` or `python3.exe` outside the
+// WindowsApps folders, whose files of those names may be the Microsoft Store's stubs; failing
+// that, the interpreter that the first Python launcher (`py.exe`) there starts.
 std::filesystem::path find_python(std::string_view path_list);
 
 struct CCompilerInfo {

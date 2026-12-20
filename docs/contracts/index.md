@@ -1,22 +1,44 @@
-# The built-in library index
+# The library index
 
-Status: Implemented (M1).
+Status: Implemented (M1); fetched from a git repository.
 
-A small table of libraries inside the `mud` binary. It does three things:
+A small table of libraries, kept as files in a git repository that `mud` fetches, with a copy inside the `mud` binary. It does three things:
 
 1. **Maps a lookup to a package.** When some library calls `find_package(ZLIB)` or fetches `https://github.com/madler/zlib`, the index says that this is the package `zlib`, where its source is and which commit to build.
 2. **Makes `mud add zlib` work by name.**
 3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
 
-It is deliberately small. One version per library. No version ranges, no features, no remote registry. A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, so the format can change then without breaking a project.
+It is deliberately small. One version per library. No version ranges, no features, no server and no accounts: a library is added by a pull request to the repository ([CONTRIBUTING.md](../../CONTRIBUTING.md)). A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, but every `mud` version in use fetches them and lockfiles record them, so a new key must wait until the `mud` versions people use can read it: a fetched index that a `mud` cannot load is not used by it (below).
 
-## Where it lives
+## Where it comes from
 
-One TOML file per library in the `registry/` folder of this repository: `registry/<name>.toml`. The bootstrap build embeds every file of that folder into the binary ([README.md](README.md), "Code rules"). At run time the index is those embedded files.
+One TOML file per library in the `registry/` folder of this repository (github.com/flicksell/mudskipper, branch `main`): `registry/<name>.toml`. `mud` uses, in this order:
 
-`MUD_REGISTRY`, when set, names a folder whose `*.toml` files are the index **instead of** the built-in ones. It is for tests and for trying out an entry without rebuilding `mud`. If `MUD_REGISTRY` does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
+1. **`MUD_REGISTRY`**, when set: a folder whose `*.toml` files are the index **instead of** everything below, and instead of the entries a lockfile records ([lockfile.md](lockfile.md), "Index entries"). Nothing is fetched. It is for tests and for trying out an entry. If it does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
+2. **The fetched copy** in `<home>/index/` ([store.md](store.md)), fetched from the **index source**, when one has been fetched and it loads.
+3. **The built-in copy**: the bootstrap build embeds every file of `registry/` into the binary ([README.md](README.md), "Code rules"). So `mud` works on first use without the network, and in a build environment that has none.
 
-A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests.
+Loading the index never uses the network; only a refresh (below) does.
+
+**The index source** is one setting, so that the index can move to a repository of its own and a company can keep its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder of the files (default: its root). Unset, it is `https://github.com/flicksell/mudskipper#main:registry` (`names::default_index`). `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
+
+**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the folder's files (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of this repository holds far more than the index, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result.
+
+**A fetched copy that does not load** (an older `mud` after a newer one fetched it) is not used: a warning says so and the built-in copy answers.
+
+### When it is refreshed
+
+| When | Refresh |
+|---|---|
+| `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
+| `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
+| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks, or asks for a higher version than it has | Always |
+| `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
+| Any other time, including every build whose `mud.lock` pins each dependency from the index | Never |
+
+So a build of a locked project needs no network and is not changed by an index update: the lockfile records each entry it used ([lockfile.md](lockfile.md), "Index entries"). Except for `mud index update`, **a failed refresh is a warning**: the copy in use, or the built-in one, answers, and an error follows only when that cannot. A refresh prints `Updating index from <source>`.
+
+A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests, and the **Index entry check** workflow builds each entry a pull request adds or changes ([testing.md](testing.md)).
 
 ## File format
 
@@ -46,6 +68,7 @@ aliases = { png = "PNG::PNG" }
 find-variables = {}
 vendor = {}
 submodules = []                 # or true; git sources only
+trim = true                     # false keeps the library's tests, examples, docs and tools
 
 [windows]                       # optional, also [linux] and [macos]: settings on that system only
 options = { PNG_HARDWARE_OPTIMIZATIONS = false }
@@ -80,6 +103,7 @@ Each one exists because the spike met a library that does not work without it. T
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
 | `submodules` | `true` or array of strings | The git submodules fetched with the source: these paths, or `true` for all, recursively ([store.md](store.md), "Submodules"). Needs a `git` source | gRPC (`third_party/grpc-proto`) |
+| `trim` | boolean | `false` stops `mud` from switching off the library's own tests, examples, benchmarks, docs and tools ([interception.md](interception.md), "Trimming"). Default: `true`. An option in `options` wins over trimming without it | none yet |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 
@@ -111,7 +135,7 @@ CMAKE_CXX_FLAGS = "-Wno-error=unused-result"   # for GCC, where trantor builds w
 options = { CMAKE_CXX_FLAGS = { unset = true } }   # given to cl, it replaces CMake's default flags
 ```
 
-- **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
+- **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `trim`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
 - **Unsetting an option.** TOML has no null, so an option is removed with the inline table `{ unset = true }` as its value: `CMAKE_CXX_FLAGS = { unset = true }`. It removes the option from every layer under it: in a system table, the entry's top level and, for a manifest entry, the index entry's; in a manifest entry's top level, the index entry's. An option set again by a layer above is set. It is allowed in `options` only, not in `find-variables`, and not at the top level of an index entry, where nothing lies under it (an error). It does not remove an option `mud` passes to every dependency by default ([interception.md](interception.md)); set that option's value instead. Any other table as an option's value (`{ unset = false }`, `{}`) is an error.
 - **Refused in a system table** (an error whose help says why):
   - `name`, `version`, `git`, `tag`, `rev`, `branch`, `url`, `sha256`, `repositories`, `path`: the source and the version are the same on every system, so `mud.lock` is too.
@@ -251,8 +275,9 @@ A URL is compared by this key, computed in order:
 4. Remove user information: everything up to an `@` that comes before the first `/`.
 5. Remove a port: `:` followed by digits, before the first `/`.
 6. Turn `host:path` into `host/path`: a `:` before the first `/` becomes `/`.
-7. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
-8. Remove a trailing `.git`.
+7. An archive on a host that is not a code forge: the key is the whole path. Stop. The code forges are `github.com`, `gitlab.com`, `bitbucket.org`, `codeberg.org` and every host whose name starts with `gitlab.`; an archive is a last part ending in `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`, `.tar.zst` or `.zip`. A file site keeps many projects' archives under one folder (`gnupg.org/ftp/gcrypt/` holds libgcrypt's and libgpg-error's), so its folders do not name a project.
+8. Keep the first three parts separated by `/`: host, owner, repository. Drop the rest.
+9. Remove a trailing `.git`.
 
 | URL | Key |
 |---|---|
@@ -266,13 +291,15 @@ A URL is compared by this key, computed in order:
 | `https://git.example.com:8443/team/lib.git` | `git.example.com/team/lib` |
 | `https://gitlab.xiph.org/xiph/ogg.git` | `gitlab.xiph.org/xiph/ogg` |
 | `https://zlib.net/zlib-1.3.2.tar.gz` | `zlib.net/zlib-1.3.2.tar.gz` |
+| `https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` | `gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` |
+| `https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz` | `gitlab.freedesktop.org/xorg/lib` |
 | `file:///tmp/Libs/Alpha.git/` | `file:/tmp/libs/alpha` |
 
 The rule is implemented twice, in C++ (`normalize_url`) and in the hook, and both are tested against this table.
 
 In the spike this one rule mapped 30 of 31 `FetchContent` declarations across git URLs, archive URLs and release downloads; the miss was a different host, which `repositories` now covers.
 
-**Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its file name in the key, so it matches only the exact URL listed.
+**Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its whole path in the key, so it matches only the exact URL listed: another version of the same archive is not recognised.
 
 ## What milestone 1 ships
 

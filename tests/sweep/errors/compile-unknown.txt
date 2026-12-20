@@ -1,0 +1,7 @@
+FAILED: CMakeFiles/foo.dir/foo.cpp.o
+/src/foo.cpp:10:5: error: use of undeclared identifier 'bar'
+   10 |     bar();
+      |     ^
+CMake Error at CMakeLists.txt:99 (message):
+  this comes later
+error: building `foo` failed

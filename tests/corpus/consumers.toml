@@ -138,8 +138,11 @@ use = 'return absl::StrCat("a", "b") == "ab" ? 0 : 1;'
 
 [consumers.boost]
 target = "Boost::headers"
-includes = ["<boost/version.hpp>"]
-use = "return BOOST_VERSION > 0 ? 0 : 1;"
+includes = ["<boost/version.hpp>", "<boost/regex.hpp>"]
+use = """
+boost::regex rx("h.llo");
+return BOOST_VERSION > 0 && boost::regex_match("hello", rx) ? 0 : 1;
+"""
 
 [consumers.brotli]
 target = ""
@@ -362,9 +365,12 @@ target = "SDL2::SDL2"
 defines = ["SDL_MAIN_HANDLED"]
 includes = ["<SDL2/SDL.h>"]
 use = """
+SDL_SetMainReady();
 SDL_version v{};
 SDL_GetVersion(&v);
-return v.major == 2 ? 0 : 1;
+if (v.major != 2 || SDL_Init(0) != 0) return 1;
+SDL_Quit();
+return 0;
 """
 
 [consumers.sdl2_image]
@@ -420,10 +426,14 @@ return v != nullptr && v->major == 2 ? 0 : 1;
 
 [consumers.inih]
 target = "inih::inih"
-includes = ["<INIReader.h>", "<ini.h>"]
+includes = ["<cstdlib>", "<cstring>", "<ini.h>"]
 use = """
-INIReader r("[s]\\nk=42\\n", 10);
-return r.ParseError() == 0 && r.GetInteger("s", "k", 0) == 42 ? 0 : 1;
+int value = 0;
+auto handler = [](void *user, const char *, const char *name, const char *text) -> int {
+  if (std::strcmp(name, "k") == 0) *static_cast<int *>(user) = std::atoi(text);
+  return 1;
+};
+return ini_parse_string("[s]\\nk=42\\n", handler, &value) == 0 && value == 42 ? 0 : 1;
 """
 
 [consumers.hiredis]
@@ -712,6 +722,26 @@ return rc == 0 ? 0 : 1;
 target = "libgpg-error::gpg-error"
 includes = ["<gpg-error.h>"]
 use = "return gpg_error_check_version(nullptr) != nullptr ? 0 : 1;"
+
+[consumers.libgcrypt]
+target = "libgcrypt::libgcrypt"
+includes = ["<gcrypt.h>"]
+use = """
+if (!gcry_check_version(GCRYPT_VERSION)) return 1;
+unsigned char digest[32];
+gcry_md_hash_buffer(GCRY_MD_SHA256, digest, "abc", 3);
+return digest[0] == 0xba ? 0 : 1;
+"""
+
+[consumers.libtermkey]
+target = "libtermkey::termkey"
+extern_c_includes = ["<termkey.h>"]
+use = """
+TermKey *tk = termkey_new_abstract("xterm", 0);
+if (!tk) return 1;
+termkey_destroy(tk);
+return 0;
+"""
 
 # Index entries outside corpus/libraries.toml, and those of ranks 51 to 100.
 
@@ -1299,4 +1329,47 @@ includes = ["<cstring>", "<libintl.h>"]
 use = """
 const char *s = gettext("ok");
 return s != nullptr && std::strcmp(s, "ok") == 0 ? 0 : 1;
+"""
+
+[consumers.capnproto]
+target = "CapnProto::capnp"
+includes = ["<capnp/message.h>", "<kj/common.h>"]
+use = """
+capnp::MallocMessageBuilder msg;
+return CAPNP_VERSION >= 1000000 && msg.getSegmentsForOutput().size() == 0 ? 0 : 1;
+"""
+
+[consumers.libepoxy]
+target = "libepoxy::epoxy"
+includes = ["<epoxy/gl.h>"]
+use = """
+return epoxy_extension_in_string("GL_ARB_foo GL_ARB_bar", "GL_ARB_bar") &&
+       !epoxy_extension_in_string("GL_ARB_foo GL_ARB_bar", "GL_ARB_baz") ? 0 : 1;
+"""
+
+[consumers.cunit]
+target = "cunit"
+includes = ["<CUnit/CUnit.h>"]
+use = """
+if (CU_initialize_registry() != CUE_SUCCESS) return 1;
+CU_cleanup_registry();
+return 0;
+"""
+
+[consumers.pthreads4w]
+platforms = ["windows"]
+target = "pthreads4w::pthreads4w"
+includes = ["<pthread.h>"]
+use = """
+pthread_mutex_t m;
+if (pthread_mutex_init(&m, nullptr) != 0) return 1;
+pthread_mutex_lock(&m);
+pthread_mutex_unlock(&m);
+pthread_mutex_destroy(&m);
+pthread_t tid;
+auto fn = +[](void *p) -> void * { *static_cast<int *>(p) = 42; return nullptr; };
+int v = 0;
+if (pthread_create(&tid, nullptr, fn, &v) != 0) return 1;
+pthread_join(tid, nullptr);
+return v == 42 ? 0 : 1;
 """

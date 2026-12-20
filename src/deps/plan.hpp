@@ -38,6 +38,9 @@ struct ManifestDep {
   // Not in mud.toml: declared with FetchContent by the project's CMake. `source` is then the
   // complete pin, and the package is linked by the project, not by mud's targets.
   bool declared = false;
+  // Declared from a source that is not the index entry's of the same name: built from that
+  // source as the declaration builds it, without the index entry's settings.
+  bool unindexed = false;
 };
 
 // What one package is built from: a manifest entry laid over an index entry, laid over the
@@ -50,6 +53,7 @@ struct PackageSpec {
   std::string index_version; // from_index only
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
   Settings settings;
+  std::string index_entry;   // the text of the index entry the settings came from, if any
 };
 
 // The entry the manifest gives for package `name`: its [dependencies], [dev-dependencies] or
@@ -84,8 +88,26 @@ struct PinPlan {
 // `locked` is the lockfile's entry of that name, or null. With null the package is pinned
 // afresh, which is also what `mud update` does to a name. The entry is kept only when its
 // source is the one `spec` means: the index entry's repository or archive, or the manifest's
-// URL and ref (lockfile.md, "Behaviour").
+// URL and ref (lockfile.md, "Behaviour"). A new pin records `spec.index_entry`; a kept one is
+// given it when it records another (or none) and the index still has the release it was pinned
+// to.
 PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
+
+// Whether the index entry that `locked` records may stand in for `index`, the index's own entry
+// of that package (lockfile.md, "Index entries"). The recorded text comes from a lockfile and is
+// not trusted: it must be the release `locked` pins, from a source that the index entry allows
+// (as plan_pin keeps it), and it may differ from `index` only in settings that say how that
+// source is built: never in one that names a source, a command or a name it answers to.
+bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
+                           const LockedPackage& locked);
+
+// Whether a build refreshes the index before it pins (index.md, "When it is refreshed"):
+// `always` when a dependency from the index names a package the index lacks or asks for a
+// higher version than it has; `if_stale` when one is not pinned by `lockfile` yet; nullopt when
+// the lockfile pins every one, so that a locked build never waits for the network. A recorded
+// entry needs the index's entry of that name, so it does not stand in for a missing one.
+std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& entries,
+                                              const Lockfile& lockfile, const Index& index);
 
 // The lockfile operations, here so that the decisions are testable on their own.
 const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name);
@@ -124,16 +146,16 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
 // ---------------------------------------------------------------------------- declarations
 
 // The package a FetchContent declaration of the project means, under `map` (index and
-// mud.toml): the package its URL belongs to, else its own name in lower case. Empty when
-// mud.toml names that package, which then takes the place of the declaration. Errors (exit
-// failure): a name that is not a valid package name, or one that an index package or a
-// mud.toml dependency of another source already has.
+// mud.toml): the package its URL belongs to, else the index package whose name or CMake package
+// name it has (the declaration's source then takes that package's place), else its own name in
+// lower case. Empty when mud.toml names that package, by its URL or by name, which then takes
+// the place of the declaration. Error (exit failure): a name that is not a valid package name.
 Result<std::optional<std::string>> declared_package(const Declaration& declaration,
                                                     const NameMap& map,
                                                     const std::vector<ManifestDep>& manifest);
 
-// The entry of mud.toml that a declaration names, by its URL's index package or by its own
-// name; null when mud.toml names neither.
+// The entry of mud.toml that a declaration names: by its URL's package, else by its own name,
+// else by the package that has its name as a CMake package name; null when there is none.
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest);
 
@@ -247,6 +269,7 @@ not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& l
 struct Resolution {
   std::vector<std::string> deps; // sorted
   std::vector<RecordedLookup> lookups;
+  std::map<std::string, std::string> trimmed = {}; // what trimming switched with that set
 
   bool operator==(const Resolution&) const = default;
 };

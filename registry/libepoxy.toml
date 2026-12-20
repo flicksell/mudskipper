@@ -1,0 +1,21 @@
+name = "libepoxy"
+version = "1.5.10"
+
+git = "https://github.com/anholt/libepoxy"
+tag = "1.5.10"
+rev = "c84bc9459357a40e46e2fec0408d04fbdde2c973"
+
+find = ["epoxy"]
+
+build = "commands"
+
+[commands]
+tools = ["meson", "ninja", "python3"]
+configure = [[
+  "meson", "setup", ".", "{source}",
+  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+  "--default-library=static", "--wrap-mode=nodownload",
+  "-Dtests=false", "-Ddocs=false",
+]]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [["meson", "install", "--destdir={destdir}"]]

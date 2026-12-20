@@ -230,6 +230,73 @@ class SharedSourcesTest(MudTestCase):
         self.assertFalse((source / "config.mk").exists())
         self.assertEqual(Path(str(source) + ".writes").exists(), not AS_ROOT)
 
+    def assert_built_in_a_copy(self, home, folder, res, written):
+        """What a build that wrote into its source and built in a copy leaves: the shared source
+        as it was unpacked and read-only, the marker beside it, and no build folder."""
+        if not AS_ROOT:
+            self.assertIn("Copying", res.err, msg=repr(res))
+        [source] = list((home / "src").glob(folder + "-*[0-9a-f]"))
+        self.assertFalse((source / written).exists())
+        for path in source.rglob("*"):
+            self.assertFalse(os.lstat(path).st_mode & 0o222, msg=str(path))
+        self.assertEqual(Path(str(source) + ".writes").exists(), not AS_ROOT)
+        self.assertEqual(list((home / "build").glob(folder + "-*")), [], msg=repr(res))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows creates files in a read-only folder")
+    def test_a_cmake_build_that_writes_into_its_source_at_any_step_builds_in_a_copy(self):
+        """The refused attempt has copied read-only folders of its source into its build folder
+        (file(COPY) keeps permissions); they are removed before the build starts again."""
+        url, rev = self.lib_repo("src-writes")
+        for when in ("configure", "build", "install"):
+            with self.subTest(when=when):
+                # A home of its own: the marker of one build would spare the next the refusal.
+                home = self.tmp / f"home-{when}"
+                env = self.env()
+                env["MUD_HOME"] = str(home)
+                dep = (f'srcwrites = {{ git = "{url}", rev = "{rev}", '
+                       f'options = {{ SRCWRITES_WHEN = "{when}" }} }}')
+                proj = self.make_project(
+                    f"app-{when}",
+                    {
+                        "mud.toml": manifest(f"\n[dependencies]\n{dep}\n"),
+                        "src/main.cpp": '#include <cstdio>\nextern "C" {\n#include "srcwrites.h"\n}\n'
+                        'int main() { std::printf("%d\\n", srcwrites_value()); }\n',
+                    },
+                )
+                res = self.mud("run", cwd=proj, env=env)
+                self.assertOk(res)
+                self.assertEqual(res.out, "7\n", msg=repr(res))
+                self.assert_built_in_a_copy(home, "srcwrites", res, "data/written.txt")
+
+    @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
+    def test_a_commands_recipe_that_builds_in_a_copy_of_its_source_tree_builds_in_a_copy(self):
+        """A recipe that copies its source into its build folder and builds there, as LuaJIT's
+        does: the copied folders are read-only, so the first attempt is refused and leaves them
+        behind, and they are removed before the build starts again."""
+        url, rev = self.lib_repo("src-writes-commands")
+        recipe = {
+            "tools": ["sh", "make"],
+            "configure": [["sh", "-ec", 'cp -R "{source}/." . && sh ./configure --prefix="{prefix}"']],
+            "build": [["make", "CFLAGS={cflags}"]],
+            "install": [["make", "install"]],
+        }
+        self.registry(
+            {"src-writes-commands": {"version": "1.0.0", "git": url, "rev": rev,
+                                     "build": "commands", "commands": recipe}}
+        )
+        proj = self.make_project(
+            "app",
+            {
+                "mud.toml": manifest('\n[dependencies]\nsrc-writes-commands = "1"\n'),
+                "src/main.cpp": '#include <cstdio>\n#include "srcwritescmd.h"\n'
+                'int main() { std::printf("%d\\n", srcwritescmd_value()); }\n',
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "9\n", msg=repr(res))
+        self.assert_built_in_a_copy(self.home, "src-writes-commands", res, "lib/srcwritescmd.o")
+
 
 LEAF_MAIN = (
     "#include <cstdio>\n"

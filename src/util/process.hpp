@@ -51,6 +51,9 @@ Result<Captured> capture(const Command& command);
 // folder is checked, not looked up. On Windows a program is a file named .exe or .com.
 std::optional<std::filesystem::path> find_program(std::string_view name);
 
+// The environment mud was started with.
+std::map<std::string, std::string> inherited_environment();
+
 // The absolute path of the running program, symbolic links resolved.
 Result<std::filesystem::path> current_executable();
 

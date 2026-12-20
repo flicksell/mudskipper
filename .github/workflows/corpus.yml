@@ -287,7 +287,8 @@ jobs:
             mud=build/mud
             tmp_parent="$(mktemp -d)"
           fi
-          trap 'rm -rf "${tmp_parent}"' EXIT
+          # Shared sources are read-only, folders included, so they are made writable first.
+          trap 'chmod -R u+w "${tmp_parent}" 2>/dev/null || true; rm -rf "${tmp_parent}" || true' EXIT
 
           args=(--mud "${mud}" --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
           if [[ "${MODE}" == "overrides" && -n "${INPUT_OVERRIDES_ONLY// /}" ]]; then

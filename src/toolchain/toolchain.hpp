@@ -54,7 +54,7 @@ struct Tools {
   std::filesystem::path cmake;
   std::filesystem::path ninja;
   std::string cmake_version;    // as reported by the executable
-  std::filesystem::path python; // the chosen python3, or empty
+  std::filesystem::path python; // the chosen Python interpreter, or empty
 };
 
 struct Profile {
@@ -77,6 +77,20 @@ struct Profile {
 // MUD_CMAKE / MUD_NINJA point at existing executables.
 Result<Tools> ensure_tools();
 
+// Where ensure_tools() would take one tool from, found without downloading or running anything.
+struct ToolChoice {
+  std::string tool;            // "cmake" | "ninja"
+  std::string variable;        // "MUD_CMAKE" | "MUD_NINJA"
+  std::string managed_version; // the version mud pins and downloads
+  bool overridden = false;     // the variable is set (not empty)
+  std::string value;           // the variable's value, when overridden
+  std::filesystem::path path;  // the executable: the variable's, or where the managed one goes
+  bool present = false;        // `path` is an executable file
+};
+
+// CMake, then Ninja. Fails only when the per-user folder cannot be found.
+Result<std::vector<ToolChoice>> tool_choices();
+
 // Errors carry the platform's install command as `help`.
 Result<Compiler> detect_compiler();
 
@@ -90,7 +104,13 @@ std::string profile_key(const Profile& profile);
 
 // The text of the toolchain file. Pure. Without `cxx_standard` it sets no CMAKE_CXX_STANDARD
 // default: a wrapped project whose manifest names no `cpp` keeps the standard its CMake chooses.
-std::string toolchain_file(const Profile& profile, bool cxx_standard = true);
+// `chained`, when not empty, is the project's own toolchain file ([cmake] toolchain), included
+// after mud's settings and before the search restrictions: what it sets wins, except the
+// compilers, which must stay mud's (the configure stops, writing `error_file` when it is given),
+// and the search restrictions, which are set after it.
+std::string toolchain_file(const Profile& profile, bool cxx_standard = true,
+                           const std::filesystem::path& chained = {},
+                           std::string_view error_file = {});
 
 // The whole environment of a CMake process mud starts (toolchain.md, "Build environment").
 // Used as Command::base_env. On Windows: the environment vcvarsall.bat is run in.
@@ -99,6 +119,13 @@ std::map<std::string, std::string> build_environment();
 // The same for a CMake process that builds with `compiler`: on Windows the environment
 // captured from vcvarsall.bat, which cl.exe needs; elsewhere build_environment().
 std::map<std::string, std::string> build_environment(const Compiler& compiler);
+
+// What a CMake process that a build starts by itself (ExternalProject, a nested `cmake`) reads
+// to configure as the one mud started does (toolchain.md, "Build environment"): the generator,
+// the toolchain file, and Ninja, which the toolchain file names from here. Added to the build
+// environment of every configure, build and install that uses `toolchain_file`.
+std::map<std::string, std::string> nested_cmake_environment(
+    const std::filesystem::path& toolchain_file, const std::filesystem::path& ninja);
 
 // toolchain.md, "Roots".
 std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);

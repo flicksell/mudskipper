@@ -1,6 +1,6 @@
 # Contributing an entry to the index
 
-The built-in library index is a folder of TOML files under `registry/` in the repository — one file per library, named `registry/<name>.toml`. When `mud` is built from source, CMake embeds every file in `registry/` into the binary automatically (no build file needs to be edited).
+The library index is a folder of TOML files under `registry/` in the repository — one file per library, named `registry/<name>.toml`. `mud` fetches this folder from GitHub, so an entry merged by pull request is available without a new `mud` release. When `mud` is built from source, CMake also embeds every file in `registry/` into the binary, as the copy used without the network.
 
 An index entry does three things:
 
@@ -105,5 +105,7 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+5. **Open a pull request.** The **Index entry check** workflow runs on every pull request that touches `registry/*.toml` or the consumers. For each entry it adds or changes, it refuses one without a consumer, checks the pin (the tag points at `rev`, or the archive has `sha256`), builds it with its consumer on Linux, macOS, and Windows, and writes a table of the results into the run's summary.
 
 An entry is ready when it builds and links cleanly on macOS, Linux, and Windows (or macOS and Linux for `commands` recipes), passes `ctest`, and keeps its settings as small as possible. See [`docs/contracts/index.md`](contracts/index.md) and [`docs/contracts/testing.md`](contracts/testing.md) for the exact specification.

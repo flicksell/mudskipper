@@ -81,6 +81,9 @@ struct Discovery {
   // Library targets of `packages` that have no include folder, with those their config gives in
   // variables.
   std::vector<TargetIncludes> target_includes = {};
+  // A package looked up Python's development files: a FindPython `Development` component, or
+  // PythonLibs. mud builds no Python and takes none from the machine.
+  bool python_development = false;
 };
 
 // Writes `lib/cmake/mud-generated/mud-includes.cmake` into the entry at `prefix`, which adds
@@ -254,9 +257,17 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 std::vector<Leak> check_headers(std::string_view ninja_deps_text,
                                 const std::filesystem::path& build_dir, const Roots& roots);
 
+// A flag of a `.pc` file that holds a `;`: a CMake list the library wrote where pkg-config wants
+// words (assimp's `-loptimized;<zlib>;debug;<zlib>`).
+struct ListFlag {
+  std::string file; // the `.pc` file, relative to the prefix
+  std::string flag;
+};
+
 struct InstalledFindings {
   std::vector<Leak> leaks;
   std::vector<UnresolvedRequire> unresolved;
+  std::vector<ListFlag> list_flags;
 };
 
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`

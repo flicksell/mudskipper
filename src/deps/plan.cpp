@@ -52,44 +52,12 @@ const IndexEntry* find_entry(const Index& index, std::string_view name) {
   return it == index.entries.end() ? nullptr : &*it;
 }
 
-std::size_t edit_distance(std::string_view a, std::string_view b) {
-  std::vector<std::size_t> row(b.size() + 1);
-  for (std::size_t j = 0; j <= b.size(); ++j) {
-    row[j] = j;
-  }
-  for (std::size_t i = 1; i <= a.size(); ++i) {
-    std::size_t diagonal = row[0];
-    row[0] = i;
-    for (std::size_t j = 1; j <= b.size(); ++j) {
-      const std::size_t above = row[j];
-      row[j] = std::min({row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
-      diagonal = above;
-    }
-  }
-  return row[b.size()];
-}
-
 // The help for `mud add <name>` with no source when the index has no such package.
 std::string not_in_index_help(std::string_view name, const Index& index) {
-  const std::string wanted = lower(name);
-  for (const IndexEntry& entry : index.entries) {
-    for (const std::string& find : entry.settings.find) {
-      if (lower(find) == wanted) {
-        return "the package is called " + ticked(entry.name) + ": mud add " + entry.name;
-      }
-    }
-  }
-  const IndexEntry* closest = nullptr;
-  std::size_t best = 3;
-  for (const IndexEntry& entry : index.entries) {
-    const std::size_t distance = edit_distance(name, entry.name);
-    if (distance < best) {
-      best = distance;
-      closest = &entry;
-    }
-  }
-  if (closest != nullptr) {
-    return "did you mean " + ticked(closest->name) + "?";
+  if (const std::optional<PackageGuess> guess = guess_package(index, name)) {
+    return guess->by_find
+               ? "the package is called " + ticked(guess->name) + ": mud add " + guess->name
+               : "did you mean " + ticked(guess->name) + "?";
   }
   return "give its source: mud add " + std::string(name) + " --git <url>";
 }
@@ -164,6 +132,9 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index, const Settings* own) {
   PackageSpec spec;
   spec.name = std::string(name);
+  if (index != nullptr) {
+    spec.index_entry = index->text;
+  }
   const bool has_own = own != nullptr;
   // Lowest to highest: the library's own file, the index entry, mud.toml's entry. Laying
   // settings over empty ones gives them unchanged.
@@ -265,9 +236,8 @@ std::string refused(const LockedPackage& locked, std::string_view instead) {
          ", which is not " + std::string(instead) + "; it is pinned again";
 }
 
-} // namespace
-
-PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
+// plan_pin without the index entry: what the source is pinned to.
+PinPlan plan_source(const PackageSpec& spec, const LockedPackage* locked) {
   PinPlan plan;
   if (spec.from_index) {
     if (locked != nullptr && is_version(locked->version) &&
@@ -311,6 +281,81 @@ PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
     plan.action = PinPlan::Action::set;
   }
   return plan;
+}
+
+} // namespace
+
+PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
+  PinPlan plan = plan_source(spec, locked);
+  if (plan.action != PinPlan::Action::keep) {
+    plan.package.entry = spec.index_entry;
+  } else if (plan.package.entry != spec.index_entry && !spec.index_entry.empty() &&
+             (!spec.from_index || (locked->version == spec.index_version &&
+                                   to_source_string(locked->source) ==
+                                       to_source_string(spec.source)))) {
+    // The entry the settings came from is recorded: one written before mud.lock recorded
+    // entries, or MUD_REGISTRY's, which answers instead of the recorded one (lockfile.md,
+    // "Index entries"); when the index still has the release that is pinned.
+    plan.package.entry = spec.index_entry;
+    plan.action = PinPlan::Action::set;
+  }
+  return plan;
+}
+
+bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
+                           const LockedPackage& locked) {
+  if (recorded.name != locked.name || index.name != locked.name || locked.declared) {
+    return false;
+  }
+  const Settings& mine = recorded.settings;
+  const Settings& theirs = index.settings;
+  if (recorded.repositories != index.repositories || mine.find != theirs.find ||
+      mine.module_only != theirs.module_only || mine.vendor != theirs.vendor ||
+      mine.submodules != theirs.submodules || mine.build != theirs.build ||
+      mine.sources != theirs.sources || mine.commands != theirs.commands) {
+    return false;
+  }
+  if (locked.version.empty()) {
+    return true; // the source is mud.toml's; the entry gives only settings
+  }
+  // The release the lockfile pins, and nothing else.
+  const Pin& pin = locked.source;
+  const Pin& own = recorded.source;
+  const bool same_release =
+      recorded.version == locked.version && own.kind == pin.kind && own.url == pin.url &&
+      (pin.kind == Pin::Kind::git
+           ? own.ref_kind == pin.ref_kind && own.ref == pin.ref && own.commit == pin.commit
+           : own.sha256 == pin.sha256);
+  PackageSpec spec;
+  spec.name = index.name;
+  spec.from_index = true;
+  spec.source = index.source;
+  spec.index_version = index.version;
+  return same_release && from_index_source(spec, locked);
+}
+
+std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& entries,
+                                              const Lockfile& lockfile, const Index& index) {
+  std::optional<IndexRefresh> refresh;
+  for (const ManifestDep& dep : entries) {
+    if (dep.source || dep.declared) {
+      continue;
+    }
+    const bool any_version = dep.version.empty() || !is_version(dep.version);
+    const LockedPackage* locked = lockfile.find(dep.name);
+    const bool pinned = locked != nullptr && !locked->declared && is_version(locked->version) &&
+                        (any_version || compare_versions(locked->version, dep.version) >= 0);
+    const IndexEntry* entry = index.find(dep.name);
+    if (entry == nullptr ||
+        (!any_version && compare_versions(entry->version, dep.version) < 0)) {
+      return IndexRefresh::always;
+    }
+    // An override is pinned only when the graph needs it, so a missing pin says nothing.
+    if (!pinned && !dep.is_override) {
+      refresh = IndexRefresh::if_stale;
+    }
+  }
+  return refresh;
 }
 
 const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name) {
@@ -602,8 +647,14 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
 
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest) {
-  const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name);
-  return manifest_entry(manifest, owner ? *owner : lower(declaration.name));
+  if (const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name)) {
+    return manifest_entry(manifest, *owner);
+  }
+  if (const ManifestDep* named = manifest_entry(manifest, lower(declaration.name))) {
+    return named;
+  }
+  const auto taken = map.package_for_find(declaration.name);
+  return taken ? manifest_entry(manifest, *taken) : nullptr;
 }
 
 Result<std::optional<std::string>> declared_package(const Declaration& declaration,
@@ -626,17 +677,16 @@ Result<std::optional<std::string>> declared_package(const Declaration& declarati
     return fail(what + " has a name that is not a package name",
                 "add it to mud.toml under a package name: " + add);
   }
-  if (const ManifestDep* named = manifest_entry(manifest, name)) {
-    if (named->is_override) {
-      return std::optional<std::string>(); // an override replaces the declared source
-    }
-    return fail(what + " has the name of a dependency in mud.toml with another source",
-                "give both the same source, or add it to mud.toml under another name: " + add);
+  // A dependency or an override of that name in mud.toml takes the place of the declaration,
+  // whatever source it names: mud.toml says how the package is built.
+  if (declared_entry(declaration, map, manifest) != nullptr) {
+    return std::optional<std::string>();
   }
+  // The name of an index package, or one of its CMake package names, from another source: the
+  // project was written against the source it declares, so that source takes the package's
+  // place in this build, as the declaration builds it, without the index entry's settings.
   if (const auto taken = map.package_for_find(name)) {
-    return fail(what + " has the name of the index package " + ticked(*taken) +
-                    ", whose source is another",
-                "add it to mud.toml under another name: " + add);
+    return taken;
   }
   return std::optional<std::string>(name);
 }

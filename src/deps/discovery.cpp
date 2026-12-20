@@ -29,7 +29,8 @@ std::string lower(std::string_view text) {
 
 bool answered(Request::Answer answer) {
   return answer == Request::Answer::store || answer == Request::Answer::system ||
-         answer == Request::Answer::tool || answer == Request::Answer::library;
+         answer == Request::Answer::tool || answer == Request::Answer::library ||
+         answer == Request::Answer::machine;
 }
 
 std::string describe(const Request& request) {
@@ -83,6 +84,7 @@ const char* answer_text(Request::Answer answer) {
   case Request::Answer::system: return "system";
   case Request::Answer::tool: return "tool";
   case Request::Answer::library: return "library";
+  case Request::Answer::machine: return "machine";
   case Request::Answer::not_found: break;
   }
   return "not-found";
@@ -91,7 +93,8 @@ const char* answer_text(Request::Answer answer) {
 std::optional<Request::Answer> answer_from(std::string_view text) {
   for (Request::Answer answer :
        {Request::Answer::store, Request::Answer::store_rejected, Request::Answer::system,
-        Request::Answer::tool, Request::Answer::not_found, Request::Answer::library}) {
+        Request::Answer::tool, Request::Answer::not_found, Request::Answer::library,
+        Request::Answer::machine}) {
     if (text == answer_text(answer)) {
       return answer;
     }
@@ -377,7 +380,10 @@ constexpr SystemPackage system_packages[] = {
 std::string system_install_help(std::string_view cmake_name, std::string_view os_release) {
   const Family family = linux_family(os_release);
   for (const SystemPackage& package : system_packages) {
-    if (package.cmake_name != cmake_name) {
+    if (!std::ranges::equal(package.cmake_name, cmake_name, [](char a, char b) {
+          return std::tolower(static_cast<unsigned char>(a)) ==
+                 std::tolower(static_cast<unsigned char>(b));
+        })) {
       continue;
     }
     switch (family) {
@@ -409,7 +415,9 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
           {"decision", lookup.decision},
       });
     }
-    out.push_back({{"deps", resolution.deps}, {"lookups", std::move(lookups)}});
+    out.push_back({{"deps", resolution.deps},
+                   {"lookups", std::move(lookups)},
+                   {"trimmed", resolution.trimmed}});
   }
   return out.dump(1) + "\n";
 }
@@ -424,6 +432,9 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
     for (const nlohmann::json& item : json) {
       Resolution resolution;
       resolution.deps = item.at("deps").get<std::vector<std::string>>();
+      if (item.contains("trimmed")) {
+        resolution.trimmed = item.at("trimmed").get<std::map<std::string, std::string>>();
+      }
       for (const nlohmann::json& entry : item.at("lookups")) {
         RecordedLookup lookup;
         const std::string kind = entry.at("kind").get<std::string>();

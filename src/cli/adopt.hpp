@@ -1,0 +1,36 @@
+// Internal to cli: the adoption commands, `mud init` in a CMake project and `mud status`.
+// Rules: docs/contracts/cli.md and docs/adopting.md.
+#pragma once
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "util/result.hpp"
+
+namespace mud::adopt {
+
+// One line of the tables of `mud init` and `mud status`.
+struct Row {
+  std::string name;   // the CMake package, pkg-config module, declaration or project
+  std::string source; // where it comes from
+  std::string next;   // what moving it to mud takes, or empty
+};
+
+struct Adoption {
+  std::string manifest; // the mud.toml to write
+  std::vector<Row> rows;
+};
+
+// Runs mud init's observing configure in `folder` and extends `manifest` (a wrapped manifest,
+// ending in its [cmake] table) with what reproduces today's build. Prints the `Observing`
+// status line and, when the configure fails, CMake's output before the error.
+Result<Adoption> observe_project(const std::filesystem::path& folder, const std::string& name,
+                                 std::string manifest);
+
+// The table of `rows` on stdout, when there are any.
+void print_rows(const std::vector<Row>& rows);
+
+// `mud status` for the project at `project_root`.
+Result<int> status(const std::filesystem::path& project_root);
+
+} // namespace mud::adopt

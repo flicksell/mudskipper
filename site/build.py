@@ -39,6 +39,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("getting-started", "Getting started", "Build from source, new projects, layout conventions, build.cmake, editor setup", "Guides"),
     ("dependencies", "Dependencies", "Index names, git and archive URLs, settings, dev-dependencies, overrides, mud.lock, mud update", "Guides"),
     ("existing-cmake", "Existing CMake projects", "Wrapped mode with and without mud.toml, FetchContent declarations, and wrapped errors", "Guides"),
+    ("adopting", "Adopting mud", "mud init on a project that uses system, vcpkg or Conan libraries, then moving them one at a time", "Guides"),
     ("adding-libraries", "Adding libraries", "Step-by-step tutorial for CMake libraries, options/targets, sources, and commands recipes", "Guides"),
     ("contributing-to-index", "Contributing to the index", "Writing and testing library entries in registry/", "Guides"),
     ("manifest", "Manifest (mud.toml)", "Every mud.toml table and key with one-line examples", "Reference"),

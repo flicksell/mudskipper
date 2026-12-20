@@ -1,0 +1,5 @@
+/Users/runner/s/p/imgui/src/backends/imgui_impl_vulkan.h:62:10: fatal error: 'vulkan/vulkan.h' file not found
+   62 | #include <vulkan/vulkan.h>
+      |          ^~~~~~~~~~~~~~~~~
+1 error generated.
+error: building `example_glfw_vulkan` failed

@@ -1,7 +1,14 @@
-#include <INIReader.h>
+#include <cstdlib>
+#include <cstring>
 #include <ini.h>
 
+// The default target, libinih. INIReader is a library of its own (inih::INIReader), which a
+// project names in `targets`.
 int main() {
-    INIReader r("[s]\nk=42\n", 10);
-    return r.ParseError() == 0 && r.GetInteger("s", "k", 0) == 42 ? 0 : 1;
+    int value = 0;
+    auto handler = [](void *user, const char *, const char *name, const char *text) -> int {
+        if (std::strcmp(name, "k") == 0) *static_cast<int *>(user) = std::atoi(text);
+        return 1;
+    };
+    return ini_parse_string("[s]\nk=42\n", handler, &value) == 0 && value == 42 ? 0 : 1;
 }

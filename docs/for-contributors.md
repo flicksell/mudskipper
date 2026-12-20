@@ -11,7 +11,7 @@ Every module boundary in `src/` is specified by a contract in `docs/contracts/`.
 - [Command line](contracts/cli.md) — commands, flags, status output, exit codes, environment variables
 - [Generated CMake](contracts/generated-cmake.md) — `.mud/gen/` layout, `mud-deps.cmake`, regeneration
 - [Toolchain and build profile](contracts/toolchain.md) — compiler detection, profile key, toolchain file, search restrictions, build environment, managed tools
-- [Store](contracts/store.md) — `~/.mud` layout, sources, submodules, locks, build key, `DESTDIR` staging, `.mud-meta.json`
+- [Store](contracts/store.md) — `~/.mud` layout, sources, submodules, locks, build key, install staging, `.mud-meta.json`
 - [Lockfile (`mud.lock`)](contracts/lockfile.md) — format, source strings, upkeep rules
 - [Dependency interception](contracts/interception.md) — `mud-hook.cmake`, `find_package` and `FetchContent_MakeAvailable`, allowlists, discovery loop, leak checks, target discovery
 - [Built-in index](contracts/index.md) — `registry/` format, shared repositories, URL normalization, name map

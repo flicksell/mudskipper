@@ -283,11 +283,22 @@ TEST_CASE("merging with nothing set changes nothing") {
   settings.find_variables = {{"PNG_USE_STATIC", "ON"}};
   settings.vendor = {{"imgui", git_pin("https://example.com/imgui", "", "", fmt_commit)}};
   settings.cpp = 17;
+  settings.trim = false;
 
   CHECK(mud::merge_settings(settings, mud::Settings()) == settings);
   CHECK(mud::merge_settings(mud::Settings(), settings) == settings);
   CHECK(mud::merge_settings(mud::Settings(), mud::Settings()) == mud::Settings());
   CHECK(mud::merge_settings(settings, settings) == settings);
+}
+
+TEST_CASE("trim laid over wins whichever way it is set") {
+  mud::Settings off;
+  off.trim = false;
+  mud::Settings on;
+  on.trim = true;
+  CHECK(mud::merge_settings(off, on).trim == true);
+  CHECK(mud::merge_settings(on, off).trim == false);
+  CHECK(mud::merge_settings(off, mud::Settings()).trim == false);
 }
 
 TEST_CASE("a table is merged key by key and the entry laid over wins") {

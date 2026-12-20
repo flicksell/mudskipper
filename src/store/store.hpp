@@ -79,6 +79,9 @@ struct KeyInput {
   std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
   std::string profile;                               // the full profile key
   std::map<std::string, std::string> deps;           // package -> its full build key
+  // What trimming switched (interception.md, "Trimming"); nothing when it is off for the
+  // package. On the command line with `options`, but found by configuring, like `deps`.
+  std::optional<std::map<std::string, std::string>> trimmed;
   // The recipe of a `sources` or `commands` build as canonical JSON (backends.md, "Build
   // key"); empty for a CMake build, whose key then has no `build` member.
   std::string recipe;
@@ -205,6 +208,13 @@ std::filesystem::path stage_dir(const Layout& layout, std::string_view name,
 // installed nothing, or installed a file outside the entry's prefix (the message names the
 // first such file as it would have been on the machine).
 Result<void> adopt_stage(const Layout& layout, std::string_view name, std::string_view key);
+
+// After an install made straight into the entry's place (Windows, store.md step 7), with
+// `manifest` the install_manifest.txt CMake wrote: an error, with the entry folder removed,
+// when the install installed nothing, or when the manifest names a file outside the entry's
+// prefix (that file stays where the install wrote it).
+Result<void> check_install(const Layout& layout, std::string_view name, std::string_view key,
+                           const std::filesystem::path& manifest);
 
 // Writes the metadata file, atomically and last. From here on the entry exists.
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);

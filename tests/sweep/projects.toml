@@ -1,0 +1,770 @@
+# Real CMake projects built in wrapped mode by tests/sweep/run.py (docs/notes/wrapped-projects.md).
+#
+# name        label, also the folder the project is cloned into
+# repo        git URL
+# tag | rev   the release tag, or a commit for a project that tags nothing
+# systems     where the project builds at all, with that system's usual compiler (MSVC on Windows):
+#             linux, macos, windows. Elsewhere it is skipped and listed as unsupported
+# run         the arguments of `mud run` that prove the result: a program with --version or
+#             --help. Absent for a GUI program or a game, which is never started: "builds" is
+#             the result
+# run_ok      exit codes of that program that count as a pass (default [0])
+# size        small, medium, large (a job of its own) or huge (a job of its own, Release only)
+# cap         minutes for cloning and building, `mud add` retries included (default by size)
+# tests       false: do not run `mud test` (large projects, and GUI test programs)
+# root        the folder of the CMakeLists.txt to build, relative to the clone
+# submodules  true (default), false, or the list of submodule paths to fetch
+# fetch       other repositories the project's own instructions clone first: { repo, rev | tag, path },
+#             path relative to the clone
+# options     CMake options the project's instructions give; they need a manifest, which is written
+#             before the first build (the result says "options")
+# release     build with --release
+# from        sweep-2: one of the 45 projects of the hand sweeps; new: added here
+
+# ---------------------------------------------------------------------------------------------
+# The 45 projects of the second hand sweep, at its tags.
+
+[[project]]
+name = "fastfetch"
+repo = "https://github.com/fastfetch-cli/fastfetch"
+tag = "2.73.0"
+systems = ["linux", "macos"]
+run = ["--bin", "fastfetch", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "cmark"
+repo = "https://github.com/commonmark/cmark"
+tag = "0.31.2"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "cmark", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "tidy-html5"
+repo = "https://github.com/htacg/tidy-html5"
+tag = "5.8.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "tidy", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "nanomq"
+repo = "https://github.com/nanomq/nanomq"
+tag = "0.25.7"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "nanomq", "--", "--help"]
+size = "small"
+submodules = ["nng", "nanomq_cli/nftp-codec"]
+from = "sweep-2"
+
+[[project]]
+name = "zopfli"
+repo = "https://github.com/google/zopfli"
+tag = "zopfli-1.0.3"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "zopfli", "--", "-h"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "libarchive"
+repo = "https://github.com/libarchive/libarchive"
+tag = "v3.8.11"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "bsdtar", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "quickjs-ng"
+repo = "https://github.com/quickjs-ng/quickjs"
+tag = "v0.18.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "qjs_exe", "--", "--help"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "luau"
+repo = "https://github.com/luau-lang/luau"
+tag = "0.751"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "Luau.Repl.CLI", "--", "--help"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "wabt"
+repo = "https://github.com/WebAssembly/wabt"
+tag = "1.0.42"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "wat2wasm", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "squirrel"
+repo = "https://github.com/albertodemichelis/squirrel"
+tag = "v3.2"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "sq", "--", "-v"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "cppcheck"
+repo = "https://github.com/danmar/cppcheck"
+tag = "2.23.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "cppcheck", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "uncrustify"
+repo = "https://github.com/uncrustify/uncrustify"
+tag = "uncrustify-0.84.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "uncrustify", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "HiGHS"
+repo = "https://github.com/ERGO-Code/HiGHS"
+tag = "v1.16.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "highs", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "ninja"
+repo = "https://github.com/ninja-build/ninja"
+tag = "v1.13.2"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "ninja", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "btop"
+repo = "https://github.com/aristocratos/btop"
+tag = "v1.4.8"
+systems = ["linux", "macos"]
+run = ["--bin", "btop", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "lighttpd"
+repo = "https://github.com/lighttpd/lighttpd1.4"
+tag = "lighttpd-1.4.85"
+systems = ["linux", "macos"]
+run = ["--bin", "lighttpd", "--", "-v"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "flac"
+repo = "https://github.com/xiph/flac"
+tag = "1.5.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "flac", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "exiv2"
+repo = "https://github.com/Exiv2/exiv2"
+tag = "v0.28.9"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "exiv2", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "Craft"
+repo = "https://github.com/fogleman/Craft"
+tag = "v1.0"
+systems = ["linux", "macos", "windows"]
+size = "small"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "jsonnet"
+repo = "https://github.com/google/jsonnet"
+tag = "v0.22.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "jsonnet", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "civetweb"
+repo = "https://github.com/civetweb/civetweb"
+tag = "v1.16"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "civetweb", "--", "-I"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "upx"
+repo = "https://github.com/upx/upx"
+tag = "v5.3.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "upx", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "SkyEmu"
+repo = "https://github.com/skylersaleh/SkyEmu"
+tag = "v5"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "textadept"
+repo = "https://github.com/orbitalquark/textadept"
+tag = "textadept_13.1"
+systems = ["linux", "macos", "windows"]
+size = "small"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "ccache"
+repo = "https://github.com/ccache/ccache"
+tag = "v4.14.4"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "ccache", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "woof"
+repo = "https://github.com/fabiangreffrath/woof"
+tag = "woof_16.0.0"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "devilutionX"
+repo = "https://github.com/diasurgical/devilutionX"
+tag = "1.5.5"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "neovim"
+repo = "https://github.com/neovim/neovim"
+tag = "v0.13.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "nvim", "--", "--version"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "angband"
+repo = "https://github.com/angband/angband"
+tag = "4.2.6"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "timg"
+repo = "https://github.com/hzeller/timg"
+tag = "v1.6.3"
+systems = ["linux", "macos"]
+run = ["--bin", "timg", "--", "--help"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "endless-sky"
+repo = "https://github.com/endless-sky/endless-sky"
+tag = "v0.11.4"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "yquake2"
+repo = "https://github.com/yquake2/yquake2"
+tag = "QUAKE2_8_70"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "glslViewer"
+repo = "https://github.com/patriciogonzalezvivo/glslViewer"
+tag = "5.5.0"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "mosquitto"
+repo = "https://github.com/eclipse-mosquitto/mosquitto"
+tag = "v2.1.4"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "mosquitto", "--", "-h"]
+run_ok = [0, 3]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "xmrig"
+repo = "https://github.com/xmrig/xmrig"
+tag = "v6.27.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "xmrig", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "i2pd"
+repo = "https://github.com/PurpleI2P/i2pd"
+tag = "3.0.0"
+root = "build"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "i2pd", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "tracy"
+repo = "https://github.com/wolfpld/tracy"
+tag = "v0.15.1"
+root = "profiler"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "slang"
+repo = "https://github.com/MikePopoloski/slang"
+tag = "v12.2"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "slang_driver", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "ada"
+repo = "https://github.com/ada-url/ada"
+tag = "v4.1.1"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "weechat"
+repo = "https://github.com/weechat/weechat"
+tag = "v4.10.6"
+systems = ["linux", "macos"]
+run = ["--bin", "weechat", "--", "--version"]
+size = "medium"
+from = "sweep-2"
+
+[[project]]
+name = "xournalpp"
+repo = "https://github.com/xournalpp/xournalpp"
+tag = "v1.3.8"
+systems = ["linux", "macos"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "znc"
+repo = "https://github.com/znc/znc"
+tag = "znc-1.10.3"
+systems = ["linux", "macos"]
+run = ["--bin", "znc", "--", "--version"]
+size = "small"
+from = "sweep-2"
+
+[[project]]
+name = "transmission"
+repo = "https://github.com/transmission/transmission"
+tag = "4.1.5"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "transmission-daemon", "--", "--version"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "llama.cpp"
+repo = "https://github.com/ggml-org/llama.cpp"
+tag = "v1.2.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "llama-cli", "--", "--version"]
+size = "large"
+tests = false
+from = "sweep-2"
+
+[[project]]
+name = "doxygen"
+repo = "https://github.com/doxygen/doxygen"
+tag = "Release_1_18_0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "doxygen", "--", "--version"]
+size = "medium"
+tests = false
+from = "sweep-2"
+
+# ---------------------------------------------------------------------------------------------
+# Large projects with few or no external libraries: the question is scale.
+
+[[project]]
+name = "llvm-clang"
+repo = "https://github.com/llvm/llvm-project"
+tag = "llvmorg-23.1.8"
+root = "llvm"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "clang", "--", "--version"]
+size = "huge"
+cap = 300
+tests = false
+submodules = false
+release = true
+# clang and the LLVM libraries it needs, for the host target only: no tests, examples,
+# benchmarks or LLVM tools of their own.
+options = { LLVM_ENABLE_PROJECTS = "clang", LLVM_TARGETS_TO_BUILD = "host", LLVM_INCLUDE_TESTS = false, LLVM_INCLUDE_EXAMPLES = false, LLVM_INCLUDE_BENCHMARKS = false, LLVM_INCLUDE_DOCS = false, LLVM_BUILD_TOOLS = false, LLVM_BUILD_UTILS = false, CLANG_INCLUDE_TESTS = false, CLANG_INCLUDE_DOCS = false, CLANG_ENABLE_STATIC_ANALYZER = false, LLVM_PARALLEL_LINK_JOBS = 2 }
+from = "new"
+
+[[project]]
+name = "duckdb"
+repo = "https://github.com/duckdb/duckdb"
+tag = "v2.0.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "duckdb", "--", "--version"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "cmake"
+repo = "https://github.com/Kitware/CMake"
+tag = "v4.5.2"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "cmake", "--", "--version"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "bitcoin"
+repo = "https://github.com/bitcoin/bitcoin"
+tag = "v32.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "bitcoind", "--", "--version"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "shaderc"
+repo = "https://github.com/google/shaderc"
+tag = "v2026.5"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "glslc", "--", "--version"]
+size = "large"
+tests = false
+# What utils/git-sync-deps clones (DEPS), less googletest, effcee and re2, which only the tests use.
+fetch = [
+  { repo = "https://github.com/KhronosGroup/glslang", rev = "d1af4663be4afac702c852479b233a93272165b9", path = "third_party/glslang" },
+  { repo = "https://github.com/KhronosGroup/SPIRV-Tools", rev = "bae21b0eccf2959ae63addd37723403a30eb1070", path = "third_party/spirv-tools" },
+  { repo = "https://github.com/KhronosGroup/SPIRV-Headers", rev = "fb1379425b16e58dcbdda7be0f8604a7f5cdce78", path = "third_party/spirv-headers" },
+]
+options = { SHADERC_SKIP_TESTS = true }
+from = "new"
+
+[[project]]
+name = "jolt"
+repo = "https://github.com/jrouwe/JoltPhysics"
+tag = "v5.7.0"
+root = "Build"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "HelloWorld"]
+size = "large"
+tests = false
+options = { TARGET_SAMPLES = false, TARGET_VIEWER = false }
+from = "new"
+
+[[project]]
+name = "opencv"
+repo = "https://github.com/opencv/opencv"
+tag = "5.1.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "opencv_version"]
+size = "large"
+tests = false
+options = { BUILD_TESTS = false, BUILD_PERF_TESTS = false }
+from = "new"
+
+[[project]]
+name = "protobuf"
+repo = "https://github.com/protocolbuffers/protobuf"
+tag = "v37.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "protoc", "--", "--version"]
+size = "large"
+tests = false
+options = { protobuf_BUILD_TESTS = false }
+from = "new"
+
+[[project]]
+name = "grpc"
+repo = "https://github.com/grpc/grpc"
+tag = "v1.86.1"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "protoc", "--", "--version"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "z3"
+repo = "https://github.com/Z3Prover/z3"
+tag = "z3-5.5.0"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "z3", "--", "-version"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "binaryen"
+repo = "https://github.com/WebAssembly/binaryen"
+tag = "version_134"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "wasm-opt", "--", "--version"]
+size = "large"
+tests = false
+options = { BUILD_TESTS = false }
+from = "new"
+
+# ---------------------------------------------------------------------------------------------
+# Games and graphics. Nothing here is started except a dedicated server or a command-line tool.
+# Godot (SCons) and Unreal Engine (its own build tool) are not CMake projects.
+
+[[project]]
+name = "raylib-examples"
+repo = "https://github.com/raysan5/raylib"
+tag = "6.2"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+options = { BUILD_EXAMPLES = true }
+from = "new"
+
+[[project]]
+name = "sdl-tests"
+repo = "https://github.com/libsdl-org/SDL"
+tag = "release-3.4.22"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+options = { SDL_TESTS = true }
+from = "new"
+
+[[project]]
+name = "imgui-glfw-vulkan"
+repo = "https://github.com/ocornut/imgui"
+tag = "v1.93.1"
+root = "examples/example_glfw_vulkan"
+systems = ["linux", "macos", "windows"]
+size = "small"
+tests = false
+# The example's CMakeLists.txt expects GLFW's source next to the imgui folder.
+fetch = [{ repo = "https://github.com/glfw/glfw", tag = "3.4", path = "../glfw" }]
+from = "new"
+
+[[project]]
+name = "vulkan-examples"
+repo = "https://github.com/SaschaWillems/Vulkan"
+rev = "4415c09b08f3042d12c018944cc6641e1cca07d3"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+# The assets submodule holds models and textures, which only running the examples needs.
+submodules = ["external/glm"]
+from = "new"
+
+[[project]]
+name = "tic-80"
+repo = "https://github.com/nesbox/TIC-80"
+tag = "v1.4.1"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "ogre"
+repo = "https://github.com/OGRECave/ogre"
+tag = "v14.6.4"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "new"
+
+[[project]]
+name = "box2d"
+repo = "https://github.com/erincatto/box2d"
+tag = "v3.2.0"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "new"
+
+[[project]]
+name = "mgba"
+repo = "https://github.com/mgba-emu/mgba"
+tag = "0.10.5"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "mgba", "--", "--version"]
+size = "medium"
+tests = false
+from = "new"
+
+[[project]]
+name = "dhewm3"
+repo = "https://github.com/dhewm/dhewm3"
+tag = "1.5.5"
+root = "neo"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "new"
+
+[[project]]
+name = "ioquake3"
+repo = "https://github.com/ioquake/ioq3"
+rev = "2d3151f65e23f5959020ba030d68db546b6729f5"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+from = "new"
+
+[[project]]
+name = "openrct2"
+repo = "https://github.com/OpenRCT2/OpenRCT2"
+tag = "v0.5.8"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "openrct2-cli", "--", "--version"]
+size = "large"
+tests = false
+from = "new"
+
+# ---------------------------------------------------------------------------------------------
+# Windows-first projects.
+
+[[project]]
+name = "DirectXTex"
+repo = "https://github.com/microsoft/DirectXTex"
+tag = "dec2026"
+systems = ["windows"]
+run = ["--bin", "texconv", "--", "--help"]
+run_ok = [0, 1]
+size = "medium"
+tests = false
+from = "new"
+
+[[project]]
+name = "DirectXMesh"
+repo = "https://github.com/microsoft/DirectXMesh"
+tag = "dec2026"
+systems = ["windows"]
+run = ["--bin", "meshconvert", "--", "--help"]
+run_ok = [0, 1]
+size = "small"
+tests = false
+from = "new"
+
+[[project]]
+name = "UVAtlas"
+repo = "https://github.com/microsoft/UVAtlas"
+tag = "oct2025"
+systems = ["windows"]
+run = ["--bin", "uvatlastool", "--", "--help"]
+run_ok = [0, 1]
+size = "small"
+tests = false
+from = "new"
+
+[[project]]
+name = "teraterm"
+repo = "https://github.com/TeraTermProject/teraterm"
+tag = "v5.7.2"
+systems = ["windows"]
+size = "medium"
+tests = false
+from = "new"
+
+[[project]]
+name = "notepad-plus-plus"
+repo = "https://github.com/notepad-plus-plus/notepad-plus-plus"
+tag = "v8.9.9.1"
+root = "PowerEditor/src"
+systems = ["windows"]
+size = "medium"
+tests = false
+from = "new"
+
+# ---------------------------------------------------------------------------------------------
+# Web frameworks with many optional parts, built whole and from their own CMake.
+
+[[project]]
+name = "drogon"
+repo = "https://github.com/drogonframework/drogon"
+tag = "v1.9.14"
+systems = ["linux", "macos", "windows"]
+run = ["--bin", "drogon_ctl", "--", "version"]
+size = "medium"
+tests = false
+from = "new"
+
+# The core library alone: every driver and the test tooling off.
+[[project]]
+name = "userver-core"
+repo = "https://github.com/userver-framework/userver"
+tag = "v3.3"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+options = { USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
+from = "new"
+
+# As its own instructions build it, with nothing switched off.
+[[project]]
+name = "userver"
+repo = "https://github.com/userver-framework/userver"
+tag = "v3.3"
+systems = ["linux"]
+size = "large"
+tests = false
+from = "new"

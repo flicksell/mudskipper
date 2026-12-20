@@ -2,9 +2,9 @@
 
 `mud` fetches, builds, and links external C and C++ libraries into a shared per-user store (`~/.mud/store/` on macOS and Linux, `%LOCALAPPDATA%\mud\store\` on Windows). Dependencies are always built and linked as static libraries.
 
-## From the built-in index
+## From the index
 
-`mud` ships a built-in index of 144 libraries compiled into the binary (see the [Library index](../registry/)). Add an indexed library by name:
+The index is the [`registry/`](../registry/) folder of the mudskipper repository: 144 libraries. `mud` keeps a copy of it in `~/.mud/index/`, fetched from GitHub with `git`, and falls back to a copy compiled into the binary when it has none or has no network. Add an indexed library by name:
 
 ```mud
 $ mud add fmt
@@ -166,6 +166,7 @@ Many CMake libraries build with no settings at all. When a library needs tuning,
 | `find-variables` | Set CMake variables before looking up this package. | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | Pin a source for a `FetchContent` helper that is not installable on its own. | `vendor = { imgui = { git = "...", rev = "..." } }` |
 | `submodules` | Fetch listed git submodules (or `true` for all recursively). | `submodules = ["third_party/proto"]` |
+| `trim` | `false` keeps the library's own tests, examples, benchmarks, docs and command-line tools, which `mud` otherwise switches off (below). | `trim = false` |
 | `build`, `sources`, `commands` | Build a library that has no CMake build system. See [Adding a library not in the index](adding-libraries.md). | `build = "sources"` |
 
 Every CMake dependency automatically receives these default options, which you can override in `options`:
@@ -177,6 +178,14 @@ Every CMake dependency automatically receives these default options, which you c
 - `CMAKE_POLICY_VERSION_MINIMUM=3.5`
 - `CPM_USE_LOCAL_PACKAGES=ON`
 - `FETCHCONTENT_FULLY_DISCONNECTED=ON`
+
+After the first configure, `mud` also switches off the library's own tests, examples, benchmarks, docs, fuzzers and command-line tools, where the library has an option for them, whatever it calls it (`GLFW_BUILD_TESTS`, `FMT_TEST`, `EVENT__DISABLE_TESTS`), and prints what it switched:
+
+```
+    Trimming libpng 1.6.59: PNG_TESTS=OFF, PNG_TOOLS=OFF
+```
+
+An option you set in `options` always wins, so `options = { PNG_TOOLS = true }` keeps the tools; `trim = false` keeps all of them. The rule is in [interception.md](contracts/interception.md), "Trimming".
 
 Variables owned by `mud` (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, and `FETCHCONTENT_SOURCE_DIR_*`) cannot be set in `options`.
 
@@ -270,7 +279,14 @@ How builds treat `mud.lock`:
 - A build never deletes transitive entries it did not use on the current platform, because another platform may need them. (Unused `declared = true` entries are removed once no `FetchContent_Declare` in the project still names them.)
 - When a project has no dependencies, `mud` creates no `mud.lock` and removes it if the last dependency is removed.
 
-Note: dependency settings (`options`, `targets`, recipes) live in `mud.toml` and in the running `mud`'s built-in index, not in `mud.lock`.
+Each package whose settings come from the index also records that index entry in `mud.lock` (its `entry` key), so a project with a complete `mud.lock` builds the same however the index changes later; `mud update` takes the index's newest entry.
+
+### When `mud` fetches the index
+
+- `mud add <name>` (from the index), `mud update`, and `mud index update` fetch it first.
+- `mud build` fetches it only for a dependency from the index that `mud.lock` does not pin yet: at once when the local copy lacks the name or the version asked for, otherwise when the copy is a day old. A build whose `mud.lock` pins everything never fetches it.
+- When a fetch fails (no network, no `git`), `mud` prints a warning and uses the copy it has.
+- `MUD_INDEX` names another index (a git repository, then optionally `#<branch>:<folder>`), for example a company's own; `MUD_INDEX=builtin` never fetches.
 
 ## Removing and updating dependencies
 

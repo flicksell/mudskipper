@@ -296,6 +296,14 @@ def load_consumers(consumers_path: Path) -> dict[str, dict[str, Any]]:
             raise RunnerError(
                 f"{consumers_path}: consumers.{name}.deps must be an array of package names"
             )
+        platforms = entry.get("platforms")
+        if platforms is not None and (
+            not isinstance(platforms, list)
+            or not all(p in ("linux", "macos", "windows") for p in platforms)
+        ):
+            raise RunnerError(
+                f"{consumers_path}: consumers.{name}.platforms must name linux, macos or windows"
+            )
     return consumers
 
 
@@ -930,8 +938,24 @@ def is_darwin_platform_lib(lib_path: str) -> bool:
     return any(lib_path.startswith(prefix) for prefix in DARWIN_PLATFORM_PREFIXES)
 
 
+def elf_needed(binary_path: Path) -> set[str] | None:
+    """The NEEDED entries of an ELF file, from readelf; None when they cannot be read."""
+    readelf = shutil.which("readelf")
+    if not readelf:
+        return None
+    proc = subprocess.run(
+        [readelf, "-d", str(binary_path)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        return None
+    return set(re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", proc.stdout))
+
+
 def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
-    """Every shared library the program loads, but the loader's own: full paths from ldd."""
+    """Every shared library the program links, but the loader's own: full paths from ldd."""
     if binary_path is None or not binary_path.is_file():
         return []
 
@@ -976,9 +1000,15 @@ def inspect_shared_libraries(binary_path: Path | None) -> list[str]:
         )
         if proc.returncode != 0:
             return []
+        # What the program links itself (its NEEDED entries), as otool -L and the PE imports
+        # give on the other systems: ldd also lists what those libraries load in turn
+        # (libXdmcp's libbsd), which the program does not link.
+        needed = elf_needed(binary_path)
         for line in proc.stdout.splitlines():
             stripped = line.strip()
             if not stripped or "not a dynamic executable" in stripped:
+                continue
+            if needed is not None and stripped.split(" ", 1)[0] not in needed:
                 continue
             if "=>" in stripped:
                 left, right = stripped.split("=>", 1)
@@ -1021,6 +1051,7 @@ def render_markdown_table(records: list[dict[str, Any]]) -> str:
                 "no_index_entry": "skipped (no index entry)",
                 "no_consumer": "skipped (no consumer)",
                 "not_on_windows": "not on Windows: commands recipe",
+                "wrong_platform": "skipped (other platform)",
                 "slow": "skipped (slow)",
             }.get(reason, f"skipped ({reason})")
         else:
@@ -1408,6 +1439,11 @@ def skip_reason(
         return "slow"
     if IS_WINDOWS and not bare and entry_build(entry) == "commands":
         return "not_on_windows"
+    consumer_entry = consumers_data.get(name)
+    if isinstance(consumer_entry, dict) and consumer_entry.get("platforms"):
+        current = "windows" if IS_WINDOWS else "macos" if sys.platform == "darwin" else "linux"
+        if current not in consumer_entry["platforms"]:
+            return "wrong_platform"
     if resolve_consumer_source(name, consumers_data, consumers_dir) is None:
         return "no_consumer"
     return None

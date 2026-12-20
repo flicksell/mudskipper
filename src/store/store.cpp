@@ -61,10 +61,8 @@ std::string not_own(const fs::path& path) {
   return {};
 }
 
-Result<void> remove_tree(const fs::path& path) {
-  std::error_code error;
-  fs::remove_all(path, error);
-  if (error) {
+Result<void> remove_folder(const fs::path& path) {
+  if (const std::error_code error = remove_tree(path)) {
     return fail("cannot remove " + path.string() + ": " + os_message(error));
   }
   return {};
@@ -255,6 +253,10 @@ nlohmann::json key_object(const KeyInput& input) {
   if (!input.components.empty()) {
     object["components"] = sorted(input.components);
   }
+  // The same: a build that trimming changed nothing in is the build it was before.
+  if (input.trimmed && !input.trimmed->empty()) {
+    object["trimmed"] = *input.trimmed;
+  }
   return object;
 }
 
@@ -269,6 +271,12 @@ std::string build_key(const KeyInput& input) { return sha256_hex(build_key_json(
 std::string resolution_id(const KeyInput& input) {
   nlohmann::json object = key_object(input);
   object.erase("deps");
+  // What was trimmed is found with the dependencies and recorded with them; whether trimming is
+  // on is known before, and a record written without it is never used with it.
+  object.erase("trimmed");
+  if (input.trimmed) {
+    object["trim"] = true;
+  }
   return sha256_hex(dump(object));
 }
 
@@ -451,19 +459,19 @@ Result<void> reset_entry(const Layout& layout, std::string_view name, std::strin
        it.increment(error)) {
     const std::string file = it->path().filename().string();
     if (file.starts_with(prefix) && stage_pid(file)) {
-      if (auto removed = remove_tree(it->path()); !removed) {
+      if (auto removed = remove_folder(it->path()); !removed) {
         return removed;
       }
     }
   }
   if (!present(meta_path(layout, name, key))) {
-    if (auto removed = remove_tree(layout.entry_dir(name, key)); !removed) {
+    if (auto removed = remove_folder(layout.entry_dir(name, key)); !removed) {
       return removed;
     }
   }
   for (const fs::path& path : {layout.build_dir(name, key), layout.hook_dir(name, key),
                                layout.log_file(name, key)}) {
-    if (auto removed = remove_tree(path); !removed) {
+    if (auto removed = remove_folder(path); !removed) {
       return removed;
     }
   }
@@ -482,7 +490,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
   const fs::path installed = normalize_absolute(stage / entry.relative_path());
 
   const auto failed = [&](std::string message, std::string help = {}) -> Result<void> {
-    (void)remove_tree(stage);
+    (void)remove_folder(stage);
     return fail(std::move(message), std::move(help));
   };
 
@@ -507,7 +515,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     if (present(entry / meta_file_name)) {
       return failed("the entry " + entry.string() + " already exists");
     }
-    if (auto removed = remove_tree(entry); !removed) {
+    if (auto removed = remove_folder(entry); !removed) {
       return failed(removed.error().message);
     }
   }
@@ -517,7 +525,65 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
     return failed("cannot move " + installed.string() + " to " + entry.string() + ": " +
                   os_message(error));
   }
-  return remove_tree(stage);
+  return remove_folder(stage);
+}
+
+Result<void> check_install(const Layout& layout, std::string_view name, std::string_view key,
+                           const fs::path& manifest) {
+  const fs::path entry = normalize_absolute(layout.entry_dir(name, key));
+  const auto failed = [&](std::string message, std::string help) -> Result<void> {
+    (void)discard_entry(layout, name, key);
+    return fail(std::move(message), std::move(help));
+  };
+
+  // One installed file per line; a missing manifest lists nothing. CMake writes the paths
+  // from the prefix it was given, but Windows paths compare without regard to case.
+  const auto folded = [](const fs::path& path) {
+    std::string text = path.generic_string();
+#ifdef _WIN32
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    });
+#endif
+    return fs::path(text);
+  };
+  const fs::path inside_root = folded(entry);
+  std::string listed;
+  if (present(manifest)) {
+    auto text = read_file(manifest);
+    if (!text) {
+      return failed(text.error().message, text.error().help);
+    }
+    listed = std::move(*text);
+  }
+  std::size_t start = 0;
+  while (start < listed.size()) {
+    std::size_t end = listed.find('\n', start);
+    if (end == std::string::npos) {
+      end = listed.size();
+    }
+    std::string line = listed.substr(start, end - start);
+    start = end + 1;
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    if (line.empty()) {
+      continue;
+    }
+    const fs::path file = normalize_absolute(fs::path(line));
+    const fs::path inside = folded(file).lexically_relative(inside_root);
+    if (inside.empty() || *inside.begin() == "..") {
+      return failed("`" + std::string(name) + "` installs " + file.generic_string() +
+                        ", outside its prefix " + entry.string(),
+                    "an install rule of the library uses an absolute destination; the file "
+                    "was written there");
+    }
+  }
+  if (files_under(entry).empty()) {
+    return failed("`" + std::string(name) + "` installs nothing",
+                  "the library has no install rules, or they are behind an option");
+  }
+  return {};
 }
 
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
@@ -537,7 +603,7 @@ Result<void> discard_entry(const Layout& layout, std::string_view name, std::str
   if (present(meta_path(layout, name, key))) {
     return {}; // a complete entry is never removed
   }
-  return remove_tree(layout.entry_dir(name, key));
+  return remove_folder(layout.entry_dir(name, key));
 }
 
 void sweep_stale(const Layout& layout) {
@@ -553,7 +619,7 @@ void sweep_stale(const Layout& layout) {
       }
     }
     for (const fs::path& path : stale) {
-      (void)remove_tree(path);
+      (void)remove_folder(path);
     }
   }
 }
