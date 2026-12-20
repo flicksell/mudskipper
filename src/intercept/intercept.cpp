@@ -194,6 +194,7 @@ Result<std::string> state_text(const HookState& state) {
     }
     out.set(prefix + "VARIABLES", joined(indexes(package.find_variables.size()), ";"));
     out.set(prefix + "DECLARED", package.declared ? "TRUE" : "FALSE");
+    out.set(prefix + "SOURCE_ONLY", package.source_only ? "TRUE" : "FALSE");
     if (package.declared) {
       out.set(prefix + "DECLARED_URL", package.declared->url);
       out.set(prefix + "DECLARED_REF", package.declared->ref);

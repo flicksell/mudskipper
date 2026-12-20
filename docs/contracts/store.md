@@ -24,11 +24,12 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config on macOS (interception.md)
+  downloads/<algorithm>-<hash>  files a configure downloads with a hash, fetched once and given to it (interception.md, "Downloads during a configure")
 ```
 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
 - `<name>` is the `mud` package name. A version is never part of a folder name.
-- Everything under `build/` is safe to delete at any time. Deleting `src/` or `resolved/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
+- Everything under `build/` is safe to delete at any time. Deleting `src/`, `resolved/` or `downloads/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
 - `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
 
 ## Sources

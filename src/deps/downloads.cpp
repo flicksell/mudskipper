@@ -1,0 +1,389 @@
+// Downloads a configure makes itself. Rules: docs/contracts/interception.md, "Downloads during a
+// configure".
+#include "deps/downloads.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <random>
+#include <system_error>
+#include <utility>
+
+#include "deps/plan.hpp"
+#include "nlohmann/json.hpp"
+#include "util/fetch.hpp"
+#include "util/fs.hpp"
+#include "util/hash.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+std::string lower(std::string_view text) {
+  std::string out(text);
+  std::transform(out.begin(), out.end(), out.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return out;
+}
+
+// The keywords of file(DOWNLOAD) that may follow the URL in place of a destination.
+bool is_download_keyword(std::string_view arg) {
+  for (const std::string_view keyword :
+       {"INACTIVITY_TIMEOUT", "LOG", "SHOW_PROGRESS", "STATUS", "TIMEOUT", "USERPWD",
+        "HTTPHEADER", "NETRC", "NETRC_FILE", "EXPECTED_HASH", "EXPECTED_MD5", "TLS_VERIFY",
+        "TLS_VERSION", "TLS_CAINFO", "RANGE_START", "RANGE_END"}) {
+    if (arg == keyword) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// One record of a trace: the command in lower case, its arguments, where it ran.
+struct Traced {
+  std::string cmd;
+  std::vector<std::string> args;
+  fs::path file;
+  std::size_t line = 0;
+  std::size_t frame = 0;
+};
+
+std::optional<Traced> parse_record(std::string_view text) {
+  const nlohmann::json record = nlohmann::json::parse(text, nullptr, false);
+  if (!record.is_object()) {
+    return std::nullopt;
+  }
+  const auto cmd = record.find("cmd");
+  const auto args = record.find("args");
+  if (cmd == record.end() || !cmd->is_string() || args == record.end() || !args->is_array()) {
+    return std::nullopt;
+  }
+  Traced traced;
+  traced.cmd = lower(cmd->get<std::string>());
+  for (const nlohmann::json& arg : *args) {
+    traced.args.push_back(arg.is_string() ? arg.get<std::string>() : std::string());
+  }
+  if (const auto file = record.find("file"); file != record.end() && file->is_string()) {
+    traced.file = fs::path(file->get<std::string>());
+  }
+  for (const auto& [key, field] : {std::pair{"line", &traced.line}, {"frame", &traced.frame}}) {
+    if (const auto it = record.find(key); it != record.end() && it->is_number_unsigned()) {
+      *field = it->get<std::size_t>();
+    }
+  }
+  return traced;
+}
+
+// The URL a FetchContent_Declare or FetchContent_Populate names after its name, or empty.
+std::string declared_url(const std::vector<std::string>& args) {
+  for (std::size_t i = 1; i + 1 < args.size(); ++i) {
+    if (args[i] == "GIT_REPOSITORY" || args[i] == "URL") {
+      return args[i + 1];
+    }
+  }
+  return {};
+}
+
+std::optional<Download> parse_download(const Traced& traced) {
+  if (traced.cmd != "file" || traced.args.size() < 2 || traced.args[0] != "DOWNLOAD") {
+    return std::nullopt;
+  }
+  const std::vector<std::string>& values = traced.args;
+  Download download;
+  download.url = values[1];
+  if (lower(download.url).starts_with("file://")) {
+    return std::nullopt;
+  }
+  if (values.size() > 2 && !is_download_keyword(values[2])) {
+    const fs::path destination(values[2]);
+    if (destination.is_absolute()) {
+      download.destination = destination;
+    }
+  }
+  for (std::size_t i = 2; i + 1 < values.size(); ++i) {
+    if (values[i] == "EXPECTED_HASH") {
+      download.hash = values[i + 1];
+    } else if (values[i] == "EXPECTED_MD5") {
+      download.hash = "MD5=" + values[i + 1];
+    }
+  }
+  download.from = traced.file;
+  download.line = traced.line;
+  return download;
+}
+
+bool is_cmake_file(const fs::path& path) {
+  const std::string name = lower(path.filename().string());
+  return name == "cmakelists.txt" || name.ends_with(".cmake");
+}
+
+// "<file>:<line>", the file relative to `base` (both as their links resolve: CMake may name a
+// folder by another path than mud does).
+std::string place(const Download& download, const fs::path& base) {
+  std::error_code ignored;
+  return generic_relative(fs::weakly_canonical(download.from, ignored),
+                          fs::weakly_canonical(base, ignored)) +
+         ":" + std::to_string(download.line);
+}
+
+} // namespace
+
+std::vector<std::string> trace_arguments(const fs::path& trace) {
+  return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.string()};
+}
+
+std::vector<Download> traced_downloads(std::string_view trace, const fs::path& source_root,
+                                       const fs::path& build_dir) {
+  std::vector<Download> out;
+  std::map<std::string, std::string> declared; // FetchContent name, lower case -> URL
+  std::vector<std::pair<fs::path, std::size_t>> stack; // the call at each frame, outermost first
+  std::error_code ignored;
+  const fs::path root =
+      source_root.empty() ? fs::path() : fs::weakly_canonical(source_root, ignored);
+  std::size_t start = 0;
+  while (start < trace.size()) {
+    std::size_t end = trace.find('\n', start);
+    if (end == std::string_view::npos) {
+      end = trace.size();
+    }
+    const std::string_view text = trace.substr(start, end - start);
+    start = end + 1;
+    auto traced = parse_record(text);
+    if (!traced || traced->frame == 0) {
+      continue;
+    }
+    stack.resize(traced->frame);
+    stack.back() = {traced->file, traced->line};
+    if (auto download = parse_download(*traced)) {
+      out.push_back(std::move(*download));
+    } else if (traced->cmd == "fetchcontent_declare" && !traced->args.empty()) {
+      declared[lower(traced->args.front())] = declared_url(traced->args);
+    } else if (traced->cmd == "fetchcontent_populate" && !traced->args.empty()) {
+      Download populate;
+      populate.populate = traced->args.front();
+      populate.url = declared_url(traced->args);
+      if (populate.url.empty()) {
+        populate.url = declared[lower(populate.populate)];
+      }
+      if (lower(populate.url).starts_with("file://")) {
+        continue;
+      }
+      populate.from = traced->file;
+      populate.line = traced->line;
+      // CPMAddPackage in the source's own CMakeLists.txt, not the line of CPM.cmake that does it.
+      for (auto it = stack.rbegin(); !root.empty() && it != stack.rend(); ++it) {
+        if (resolves_inside(it->first, root) &&
+            (build_dir.empty() || !resolves_inside(it->first, build_dir))) {
+          populate.from = it->first;
+          populate.line = it->second;
+          break;
+        }
+      }
+      out.push_back(std::move(populate));
+    }
+  }
+  return out;
+}
+
+bool mentions_download(const fs::path& root) {
+  std::error_code error;
+  fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error);
+  for (const fs::recursive_directory_iterator end; !error && it != end; it.increment(error)) {
+    const fs::path& path = it->path();
+    if (it->is_directory(error)) {
+      const std::string name = path.filename().string();
+      if (name == ".git" || name == names::project_dir ||
+          fs::exists(path / "CMakeCache.txt", error)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (!is_cmake_file(path)) {
+      continue;
+    }
+    if (const auto text = read_file(path);
+        text && (text->find("DOWNLOAD") != std::string::npos ||
+                 lower(*text).find("fetchcontent_populate") != std::string::npos)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool can_provide(const Download& download, const fs::path& build_dir) {
+  return download.populate.empty() && deps::parse_url_hash(download.hash).has_value() &&
+         !download.destination.empty() &&
+         resolves_inside(download.destination, build_dir);
+}
+
+Result<std::string> file_hash(const fs::path& cmake, const fs::path& file,
+                              std::string_view algorithm) {
+  if (algorithm == "SHA256") {
+    return sha256_file(file);
+  }
+  const fs::path script = file.parent_path() / (file.filename().string() + ".hash.cmake");
+  if (auto written = write_file(script, "file(${ALGORITHM} \"${FILE}\" hash)\n"
+                                        "message(\"${hash}\")\n");
+      !written) {
+    return std::unexpected(written.error());
+  }
+  Command command;
+  command.program = cmake;
+  command.args = {"-DALGORITHM=" + std::string(algorithm), "-DFILE=" + file.generic_string(),
+                  "-P", script.string()};
+  auto computed = capture(command);
+  std::error_code ignored;
+  fs::remove(script, ignored);
+  if (!computed) {
+    return std::unexpected(computed.error());
+  }
+  std::string hash = computed->err;
+  while (!hash.empty() && (hash.back() == '\n' || hash.back() == '\r')) {
+    hash.pop_back();
+  }
+  if (computed->exit_code != 0) {
+    return fail("cannot compute the " + std::string(algorithm) + " of " + file.string() + ": " +
+                hash);
+  }
+  return lower(hash);
+}
+
+Result<void> provide_download(const Download& download, const fs::path& home,
+                              const fs::path& cmake) {
+  const auto hash = deps::parse_url_hash(download.hash);
+  if (!hash) {
+    return fail("cannot check the download " + download.url + " against " +
+                ticked(download.hash));
+  }
+  const fs::path folder = home / "downloads";
+  const fs::path cached = folder / (lower(hash->algorithm) + "-" + hash->hex);
+  std::error_code error;
+  if (!fs::is_regular_file(cached, error)) {
+    status("Downloading", download.url);
+    fs::path fetched = cached;
+    fetched += ".part" + std::to_string(std::random_device{}());
+    if (auto got = mud::download(download.url, fetched); !got) {
+      return std::unexpected(got.error());
+    }
+    auto actual = file_hash(cmake, fetched, hash->algorithm);
+    if (!actual || *actual != hash->hex) {
+      fs::remove(fetched, error);
+      if (!actual) {
+        return std::unexpected(actual.error());
+      }
+      return fail("what it gives does not have the " + hash->algorithm + " the project "
+                      "expects: expected " + hash->hex + ", found " + *actual,
+                  "check the URL and the hash the project gives for it");
+    }
+    rename_path(fetched, cached, error);
+    if (error && !fs::is_regular_file(cached)) {
+      return fail("cannot write " + cached.string() + ": " + os_message(error));
+    }
+    fs::remove(fetched, error);
+  }
+  fs::create_directories(download.destination.parent_path(), error);
+  // CMake left an empty file where the stopped download was to go.
+  fs::copy_file(cached, download.destination, fs::copy_options::overwrite_existing, error);
+  if (error) {
+    return fail("cannot copy " + cached.string() + " to " + download.destination.string() + ": " +
+                os_message(error));
+  }
+  return {};
+}
+
+Error stopped_download_error(std::string_view name, const std::vector<Download>& stopped,
+                             const fs::path& base, const fs::path& build_dir, bool dependency) {
+  const Download& first = stopped.front();
+  std::string message = "configuring " + ticked(name) + " failed, and mud stopped a download it made: ";
+  if (!first.populate.empty()) {
+    message += ticked(first.populate) + " with FetchContent_Populate" +
+               (first.url.empty() ? std::string() : " from " + first.url);
+  } else {
+    message += first.url;
+  }
+  message += ", at " + place(first, base);
+  if (stopped.size() > 1) {
+    message += ", and " + std::to_string(stopped.size() - 1) + " more";
+  }
+  const std::string options_where =
+      dependency ? "its `options` in mud.toml, under [dependencies] or [overrides]"
+                 : "[cmake] options in mud.toml, and add the library it uses with mud add";
+  if (!first.populate.empty()) {
+    std::string help = "configures run offline, and mud answers FetchContent_MakeAvailable but "
+                       "not FetchContent_Populate (CPM.cmake before 0.40 uses it): ";
+    help += dependency ? "pin a source for " + ticked(first.populate) + " with `vendor` in " +
+                             ticked(name) + "'s entry in mud.toml, or set an option of it in "
+                             "its `options` that uses an installed copy"
+                       : "look for an option of " + ticked(name) + " that uses an installed copy "
+                         "of " + ticked(first.populate) + ", and set it in " + options_where;
+    return Error{std::move(message), std::move(help), exit_failure};
+  }
+  std::string why;
+  if (first.hash.empty()) {
+    why = "configures run offline, and mud fetches a download itself only when the project "
+          "gives its hash (EXPECTED_HASH), which this one does not";
+  } else if (!deps::parse_url_hash(first.hash)) {
+    why = "configures run offline, and mud fetches a download itself only when it can check "
+          "its hash, which it cannot for " + ticked(first.hash);
+  } else {
+    why = "configures run offline, and mud fetches a download itself only into the build "
+          "folder, " + build_dir.generic_string() + ", where this one does not go";
+  }
+  return Error{std::move(message),
+               why + ": look for an option of " + ticked(name) +
+                   " that uses an installed copy of what it downloads, or turns that off, and "
+                   "set it in " + options_where,
+               exit_failure};
+}
+
+Result<DownloadOutcome>
+handle_downloads(std::string_view name, const fs::path& source_root, const fs::path& build_dir,
+                 const fs::path& base, bool dependency, std::vector<Download>& provided,
+                 const std::function<Result<int>(const std::vector<std::string>&)>& traced,
+                 const fs::path& home, const fs::path& cmake) {
+  if (!mentions_download(source_root)) {
+    return DownloadOutcome{};
+  }
+  const fs::path trace = build_dir / "mud-trace.json";
+  auto ran = traced(trace_arguments(trace));
+  if (!ran) {
+    return std::unexpected(ran.error());
+  }
+  const std::string text = read_file(trace).value_or("");
+  std::error_code ignored;
+  fs::remove(trace, ignored);
+
+  DownloadOutcome outcome;
+  std::vector<Download> stopped;
+  for (const Download& download : traced_downloads(text, source_root, build_dir)) {
+    if (std::any_of(provided.begin(), provided.end(), [&](const Download& given) {
+          return given.destination == download.destination;
+        })) {
+      continue; // given before: CMake found it and did not download it
+    }
+    if (!can_provide(download, build_dir)) {
+      stopped.push_back(download);
+      continue;
+    }
+    if (auto given = provide_download(download, home, cmake); !given) {
+      Error error = given.error();
+      error.message = ticked(name) + " downloads " + download.url + " at " +
+                      place(download, base) + ", and " + error.message;
+      return std::unexpected(std::move(error));
+    }
+    provided.push_back(download);
+    outcome.retry = true;
+  }
+  if (!outcome.retry && !stopped.empty()) {
+    outcome.error = stopped_download_error(name, stopped, base, build_dir, dependency);
+  }
+  return outcome;
+}
+
+} // namespace mud

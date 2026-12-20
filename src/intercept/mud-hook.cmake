@@ -1606,6 +1606,23 @@ function(_mud_fetchcontent name)
     message(FATAL_ERROR "mud: FetchContent request ${name} (${url}) is not a dependency of this build")
   endif()
 
+  # A declared library with no CMake build of its own: FetchContent only populates it, and the
+  # project compiles its files. Nothing is loaded and no target is made. <name>_BINARY_DIR is the
+  # folder FetchContent would have given it, empty.
+  if(MUD_PKG_${pkg}_SOURCE_ONLY)
+    _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${ref}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+    get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+    math(EXPR index "${index} - 1")
+    _mud_fetch_details(${index} ${git} "${hash}" "${MUD_PKG_${pkg}_NAME}")
+    _mud_finish(targets store TRUE)
+    string(TOLOWER "${name}" lower)
+    set(binary "${CMAKE_BINARY_DIR}/_deps/${lower}-build")
+    file(MAKE_DIRECTORY "${binary}")
+    FetchContent_SetPopulated("${name}" SOURCE_DIR "${MUD_PKG_${pkg}_SOURCE}" BINARY_DIR "${binary}")
+    return()
+  endif()
+
   # FetchContent targets are visible everywhere; imported targets only where they were found.
   set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)
   _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${ref}"

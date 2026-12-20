@@ -4,6 +4,7 @@
 import hashlib
 import json
 import re
+import sys
 import unittest
 
 import mudtest
@@ -430,6 +431,177 @@ class FetchContentDeclared(MudTestCase):
         self.assertIn("`IxBase`", message, msg=repr(failed))
         self.assertIn("mud add ix-base", help_line, msg=repr(failed))
         self.assertFalse((proj / ".mud" / "mud.lock").exists())
+
+
+# A project that compiles be-sources' files itself, as Box2D's samples compile implot and imgui
+# and textadept compiles lua: FetchContent only fetched them, as none has a CMakeLists.txt.
+def _compiles_be_sources(name):
+    return [
+        f'if(NOT {name}_POPULATED OR NOT IS_DIRECTORY "${{{name}_BINARY_DIR}}")',
+        f'  message(FATAL_ERROR "{name}: ${{{name}_POPULATED}} ${{{name}_BINARY_DIR}}")',
+        "endif()",
+        "if(APPLE)",
+        "  set(be_os macos)",
+        "elseif(WIN32)",
+        "  set(be_os windows)",
+        "else()",
+        "  set(be_os linux)",
+        "endif()",
+        f"add_library({name} STATIC ${{{name}_SOURCE_DIR}}/src/answer.c",
+        f"  ${{{name}_SOURCE_DIR}}/platform/${{be_os}}.c)",
+        f"target_include_directories({name} PUBLIC ${{{name}_SOURCE_DIR}}/include",
+        f"  PRIVATE ${{{name}_SOURCE_DIR}}/src)",
+        f"target_compile_definitions({name} PUBLIC BE_SOURCES_BASE=40)",
+    ]
+
+
+SOURCES_MAIN = (
+    "#include <cstdio>\n"
+    '#include "be_sources/answer.h"\n'
+    'int main() { std::printf("answer=%d %s\\n", be_sources_answer(), be_sources_os()); }\n'
+)
+
+
+class FetchContentSourceOnly(MudTestCase):
+    """A declared library with no CMake build of its own is fetched, pinned and populated, and
+    the project compiles its files (wrapped.md, "FetchContent declarations")."""
+
+    def project_compiling(self, label, name, declaration):
+        return self.make_project(
+            label,
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    f"project({label.replace('-', '_')} LANGUAGES C CXX)",
+                    "include(FetchContent)",
+                    declaration,
+                    f"FetchContent_MakeAvailable({name})",
+                    *_compiles_be_sources(name),
+                    "add_executable(app main.cpp)",
+                    f"target_link_libraries(app PRIVATE {name})",
+                ),
+                "main.cpp": SOURCES_MAIN,
+            },
+        )
+
+    def assertBuiltByTheProject(self, proj, package, source):
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, f"answer=42 {mudtest_os()}\n", msg=repr(ran))
+        self.assertIn(f"Using {package}", ran.err, msg=repr(ran))
+        self.assertIn("declared at CMakeLists.txt:4", ran.err, msg=repr(ran))
+        # Fetched and pinned, never built into the store.
+        self.assertEqual(self.entries(package), [])
+        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        self.assertEqual(locked[package]["declared"], "true")
+        self.assertIn(source, locked[package]["source"])
+        # Nothing changed: nothing configured, and the pin stands.
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+        self.assertIn(package, _lock_entries(proj / ".mud" / "mud.lock"))
+        return ran
+
+    def test_a_library_without_a_cmakelists_is_fetched_for_the_project_to_compile(self):
+        # Box2D's samples declare implot, which has no CMakeLists.txt.
+        url, rev = self.lib_repo("be-sources")
+        self.registry({})
+        proj = self.project_compiling(
+            "decl-implot", "implot", f"FetchContent_Declare(implot GIT_REPOSITORY {url} GIT_TAG v1)"
+        )
+        self.assertBuiltByTheProject(proj, "implot", rev)
+
+    def test_an_index_library_built_from_a_recipe_is_only_fetched_when_declared(self):
+        # Box2D's samples declare imgui by its repository and compile it as `imgui` themselves:
+        # FetchContent gives no targets for a library without a CMakeLists.txt, so neither does mud.
+        url, rev = self.lib_repo("be-sources")
+        self.registry(
+            {"bes": {"version": "1.2.0", "git": url, "rev": rev, "build": "sources",
+                     "sources": {"files": ["src/*.c"], "include": ["include"]}}}
+        )
+        proj = self.project_compiling(
+            "decl-imgui", "bes", f"FetchContent_Declare(bes GIT_REPOSITORY {url} GIT_TAG v1)"
+        )
+        self.assertBuiltByTheProject(proj, "bes", rev)
+
+    def test_an_index_name_from_another_source_takes_its_place(self):
+        # textadept declares lua from lua.org, which the index has from elsewhere, and compiles it.
+        url, rev = self.lib_repo("be-sources")
+        archive, sha256 = self.lib_archive("be-sources")
+        self.registry(
+            {"bes": {"version": "1.2.0", "git": url, "rev": rev, "build": "sources",
+                     "sources": {"files": ["src/*.c"], "include": ["include"]}}}
+        )
+        proj = self.project_compiling(
+            "decl-lua", "bes", f"FetchContent_Declare(bes URL {archive} URL_HASH SHA256={sha256})"
+        )
+        self.assertBuiltByTheProject(proj, "bes", sha256)
+
+
+class FetchContentAnotherSource(MudTestCase):
+    def index_base(self):
+        url, v1 = self.lib_repo("ix-base")
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
+        )
+        return url
+
+    def declaring(self, label, declaration):
+        return self.make_project(
+            label,
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    f"project({label.replace('-', '_')} LANGUAGES C CXX)",
+                    "include(FetchContent)",
+                    declaration,
+                    "FetchContent_MakeAvailable(ix-base)",
+                    "add_executable(app main.cpp)",
+                    "target_link_libraries(app PRIVATE IxBase::ix-base)",
+                ),
+                "main.cpp": BASE_MAIN,
+            },
+        )
+
+    def test_a_declaration_from_another_source_is_built_from_that_source(self):
+        self.index_base()
+        archive, sha256 = self.lib_archive("ix-base")
+        proj = self.declaring(
+            "decl-other", f"FetchContent_Declare(ix-base URL {archive} URL_HASH SHA256={sha256})"
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("declared at CMakeLists.txt:4", ran.err, msg=repr(ran))
+        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        self.assertEqual(locked["ix-base"]["declared"], "true")
+        self.assertIn(sha256, locked["ix-base"]["source"])
+        [entry] = self.entries("ix-base")
+        self.assertIn(sha256, entry.meta["source"])
+
+    def test_the_manifest_takes_the_place_of_a_declaration_of_its_name(self):
+        url = self.index_base()
+        archive, sha256 = self.lib_archive("ix-base")
+        proj = self.declaring(
+            "decl-named", f"FetchContent_Declare(ix-base URL {archive} URL_HASH SHA256={sha256})"
+        )
+        (proj / "mud.toml").write_text(
+            '[package]\nname = "decl-named"\nversion = "0.1.0"\n\n'
+            '[cmake]\nroot = "CMakeLists.txt"\n\n'
+            '[dependencies]\nix-base = "1.2.0"\n',
+            encoding="utf-8",
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertNotIn("Using", ran.err, msg=repr(ran))
+        locked = _lock_entries(proj / "mud.lock")
+        self.assertNotIn("declared", locked["ix-base"])
+        self.assertIn(url, locked["ix-base"]["source"])
+
+
+def mudtest_os():
+    return {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 
 
 if __name__ == "__main__":

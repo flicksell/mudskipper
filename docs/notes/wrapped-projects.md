@@ -110,7 +110,7 @@ Windows only, so not checked on the Mac; the ten logs show "`<project>` requires
 - A version check the store's copy fails, on Windows only: i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy").
 - Static SDL2 on macOS does not bring its frameworks to a project that links `${SDL2_LIBRARIES}`: dhewm3 ("Undefined symbols ... _CHHapticEventTypeHapticContinuous").
 
-### 4. Downloads during configure: 2 projects (6 project-systems)
+### 4. Downloads during configure: 2 projects (6 project-systems), fixed
 
 The offline configure stops `file(DOWNLOAD)` by design, and the error does not say why. Ogre downloads pugixml, zlib, freetype and SDL in its configure; tracy declares PPQSort through CPM, and PPQSort's own CMake downloads `CPM.cmake` (all three systems). OpenCV's downloads of IPP and ADE fail the same way, but OpenCV goes on without them.
 
@@ -127,6 +127,8 @@ endif()
 
 Checked: `Downloading pugixml failed: 7;"Couldn't connect to server"`, `error: configuring `download` failed`.
 
+**Fixed.** After a configure fails, `mud` runs it again with CMake's trace when the source mentions a download ([interception.md](../contracts/interception.md), "Downloads during a configure"). A `file(DOWNLOAD)` with a hash into the build folder is fetched once into `~/.mud/downloads/` and given to the configure, which then finds it and goes on: PPQSort's `CPM.cmake` is fetched that way. Any other is named in the error with the line that asked and what to do: ``configuring `download` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMakeLists.txt:3``; for Ogre the way out is `OGRE_BUILD_DEPENDENCIES = false` and `mud add` of what it then looks up. A download without a hash is not let through, even with a setting: nothing can check what it gives. Tests: [test_downloads.py](../../tests/e2e/test_downloads.py). Still open for tracy: after `CPM.cmake`, PPQSort adds `PackageProject.cmake` with CPM 0.38, which uses `FetchContent_Populate`; that is now named in the error (with `vendor` as the way out) rather than answered.
+
 ### 5. Ninja only: 4 projects (6 project-systems)
 
 `mud` always generates for Ninja, and some projects build only with another generator. Tera Term requires a Visual Studio generator ("CMAKE_GENERATOR_PLATFORM must be Win32, x64, or ARM64"); jsonnet's static and shared libraries both write `jsonnet.lib` ("multiple rules generate jsonnet.lib") and tidy-html5's two libraries the same `tidyd.pdb` (LNK1201, twice), which only Ninja minds; civetweb's unit tests build `libcheck` with `ExternalProject_Add` and no `BUILD_BYPRODUCTS`, which Ninja cannot schedule (all three systems). Arguably the projects', but every Windows developer meets them through `mud`.
@@ -141,7 +143,7 @@ endif()
 
 Checked (Tera Term's check, which fails on every system under `mud`).
 
-### 6. FetchContent declarations mud cannot take: 2 projects (5 project-systems)
+### 6. FetchContent declarations mud cannot take: 2 projects (5 project-systems), fixed
 
 - A declared library with no `CMakeLists.txt` is an error, where FetchContent only downloads it and the project compiles its files: Box2D's samples declare `implot` (all three).
 - A declaration whose name is an index package's, from another source, is an error: textadept declares `lua` from lua.org (macOS, Windows).
@@ -156,6 +158,8 @@ FetchContent_MakeAvailable(implot)
 
 Checked: "`implot` has no CMakeLists.txt". Checked too: `FetchContent_Declare(lua URL https://www.lua.org/ftp/lua-5.4.7.tar.gz)` with `FetchContent_MakeAvailable(lua)` gives "has the name of the index package `lua`, whose source is another".
 
+**Fixed** ([wrapped.md](../contracts/wrapped.md), "FetchContent declarations"). A declared library that `FetchContent` would not build, because it has no `CMakeLists.txt` or the index builds it from a recipe, is fetched, pinned in the lockfile and populated (`<name>_SOURCE_DIR`, `<name>_BINARY_DIR`, `<name>_POPULATED`), with no target and no store entry: implot, and Box2D's `imgui`, which the index builds from a recipe and which Box2D's samples compile as their own `imgui` target. A declaration named like an index package from another source takes that package's place, built from the declared source without the index entry's settings, unless `mud.toml` names the package: textadept's `lua`, which has no CMake build either, is then only fetched. Tests: `FetchContentSourceOnly` and `FetchContentAnotherSource` in [test_fetchcontent_declared.py](../../tests/e2e/test_fetchcontent_declared.py).
+
 ### 7. A nested CMake cannot find mud's Ninja: 2 projects (4 project-systems)
 
 `ExternalProject_Add` configures its sub-build with the parent's generator, Ninja, without `CMAKE_MAKE_PROGRAM`, and `mud`'s Ninja is not on the build's `PATH`: "CMake was unable to find a build program corresponding to "Ninja"". A machine with its own `ninja` hides it (it built on the first Linux attempt, whose image had one). ioquake3 (its QVM tools) and transmission, on Linux and macOS. ioquake3 built on Windows, probably because that runner has a `ninja` on `PATH`.
@@ -169,7 +173,7 @@ ExternalProject_Add(tool SOURCE_DIR ${CMAKE_SOURCE_DIR}/tool INSTALL_COMMAND "")
 
 with `tool/CMakeLists.txt` a one-file executable. Checked, with `PATH=/usr/bin:/bin` and `MUD_NINJA` set.
 
-### 8. `find_package` of a tool before `project()`: 1 project (3 project-systems)
+### 8. `find_package` of a tool before `project()`: 1 project (3 project-systems), fixed
 
 The static check refuses every `find_package` before the first `project()` but the allowlisted tools, also inside an `if` that is on by default. OpenRCT2 looks for `CCache` first, so that `project()` can use it.
 
@@ -183,6 +187,8 @@ project(preproj C)
 ```
 
 Checked: "`CMakeLists.txt:4` calls find_package() before project(), before mud's toolchain and hook are loaded". The same file with `Python3` builds on the Mac (DuckDB's case, which fails on Windows only, through problem 2).
+
+**Fixed** ([wrapped.md](../contracts/wrapped.md), "Checks before configuring"). `CCache`, `ccache` and `sccache` are on the tool allowlist, and `find_program` of `ccache` or `sccache` is let through before `project()`. Any other optional `find_package` before `project()` is let through too and answered "not found" (with `CMAKE_DISABLE_FIND_PACKAGE_<Name>`, which the hook switches off when it loads, so that later lookups of the name are answered from the store), with a warning; only a `REQUIRED` one is still refused. Test: `test_an_optional_lookup_before_project_is_not_found_there_and_answered_after` in [test_wrapped_errors.py](../../tests/e2e/test_wrapped_errors.py), with the fixture `wrapped/openrct2-shape`.
 
 ## Missing from the index
 

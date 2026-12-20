@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "deps/deps.hpp"
+#include "deps/downloads.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -827,25 +828,32 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
     // CMake's own output is noise unless something is wrong or it was asked for.
     const bool verbose = verbosity() == Verbosity::verbose;
-    detail(display(configure));
-    int exit_code = 0;
-    std::optional<Captured> captured;
-    if (verbose) {
-      configure.stdout_to_stderr = true;
-      auto code = run(configure);
-      if (!code) {
-        return std::unexpected(code.error());
+    // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
+    // during a configure"): each one found makes one more configure.
+    std::vector<Download> given;
+    for (;;) {
+      detail(display(configure));
+      int exit_code = 0;
+      std::optional<Captured> captured;
+      if (verbose) {
+        Command shown = configure;
+        shown.stdout_to_stderr = true;
+        auto code = run(shown);
+        if (!code) {
+          return std::unexpected(code.error());
+        }
+        exit_code = *code;
+      } else {
+        auto result = capture(configure);
+        if (!result) {
+          return std::unexpected(result.error());
+        }
+        exit_code = result->exit_code;
+        captured = std::move(*result);
       }
-      exit_code = *code;
-    } else {
-      auto result = capture(configure);
-      if (!result) {
-        return std::unexpected(result.error());
+      if (exit_code == 0) {
+        break;
       }
-      exit_code = result->exit_code;
-      captured = std::move(*result);
-    }
-    if (exit_code != 0) {
       // The toolchain and hook checks of wrapped.md say what went wrong themselves.
       if (wrapped) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
@@ -859,10 +867,33 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
         return std::unexpected(std::move(*diagnosed));
       }
+      auto downloads = handle_downloads(
+          package.manifest.name, options.project_root, build_dir, options.project_root, false,
+          given,
+          [&](const std::vector<std::string>& trace) -> Result<int> {
+            Command traced = configure;
+            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+            detail(display(traced));
+            auto ran = capture(traced);
+            if (!ran) {
+              return std::unexpected(ran.error());
+            }
+            return ran->exit_code;
+          },
+          *home, tools.cmake);
+      if (!downloads) {
+        return std::unexpected(downloads.error());
+      }
+      if (downloads->retry) {
+        continue;
+      }
       if (captured) {
         std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
         std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
         std::fflush(stderr);
+      }
+      if (downloads->error) {
+        return std::unexpected(std::move(*downloads->error));
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed");
     }

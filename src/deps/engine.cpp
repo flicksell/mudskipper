@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "deps/backends.hpp"
+#include "deps/downloads.hpp"
 #include "deps/plan.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -394,7 +395,12 @@ private:
     if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
       own = &it->second.dep;
     }
-    return deps::combine(name, own, index_.find(name));
+    return deps::combine(name, own, index_entry(name));
+  }
+  // The index entry `name` is built over: none for a declaration from another source.
+  const IndexEntry* index_entry(std::string_view name) const {
+    const ManifestDep* own = entry(name);
+    return own != nullptr && own->unindexed ? nullptr : index_.find(name);
   }
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
@@ -438,6 +444,10 @@ private:
     // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
     // the shared folder.
     bool private_source = false;
+    // Downloads its configure makes that mud gives it (interception.md, "Downloads during a
+    // configure"), each with its destination relative to the build folder, which changes with
+    // the dependency set: placed again before every pass.
+    std::vector<Download> downloads;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -508,6 +518,9 @@ private:
   fs::path lock_path_;
   std::map<std::string, LockedPackage> declared_; // package -> its pin, for a declaration
   std::set<std::string> wanted_overrides_; // [overrides] entries a declaration asks for
+  // Sources of declarations that a mud.toml entry takes the place of by name: the entry answers
+  // to them too, so that the hook gives the project's request to it.
+  std::map<std::string, std::vector<std::string>> claimed_urls_;
   std::map<std::string, std::string> announced_;  // new declarations: package -> where
   Layout layout_;
   fs::path hook_file_;
@@ -703,14 +716,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, own.error()));
   }
   if (*own) {
-    spec = deps::combine(name, entry(name), index_.find(name), &**own);
+    spec = deps::combine(name, entry(name), index_entry(name), &**own);
     if (!spec) {
       // Found by fetching: exit 1 (cli.md, "Exit codes").
       Error combined = about(name, spec.error());
       combined.exit_code = exit_failure;
       return std::unexpected(std::move(combined));
     }
-    const IndexEntry* indexed = index_.find(name);
+    const IndexEntry* indexed = index_entry(name);
     const ManifestDep* written = entry(name);
     build.recipe_from_own = (*own)->commands &&
                             !(indexed != nullptr && indexed->settings.commands) &&
@@ -771,6 +784,25 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!project->package) {
       build.work_dir = project->cmake_dir;
     }
+  }
+  // A declared library that FetchContent itself would not build, because it has no CMake build
+  // of its own, is only fetched and pinned: the project compiles its files (wrapped.md,
+  // "FetchContent declarations"). So too one the index builds from a recipe.
+  if (is_declared(name) && !project &&
+      (backend == "sources" || backend == "commands" ||
+       !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error))) {
+    ResolvedPackage package;
+    package.name = name;
+    package.label = build.label;
+    package.pin = build.pin;
+    package.settings = settings;
+    package.key = source_identity(build.pin);
+    package.source_dir = build.source_dir;
+    package.urls = urls_of(name);
+    package.declared = true;
+    package.url_hash = declared_.at(name).url_hash;
+    package.source_only = true;
+    return &built_.insert_or_assign(name, std::move(package)).first->second;
   }
   // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
   // stopped by a read-only source, so it never builds in the shared one.
@@ -1082,6 +1114,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     for (const auto& [key, value] : options) {
       configure.args.push_back("-D" + key + "=" + value);
     }
+    std::vector<Download> given;
+    for (const Download& download : build.downloads) {
+      Download here = download;
+      here.destination = build_dir / download.destination;
+      if (auto placed = provide_download(here, layout_.home, tools_.cmake); !placed) {
+        return std::unexpected(placed.error());
+      }
+      given.push_back(std::move(here));
+    }
     auto configured = run_logged(configure, log);
     if (!configured) {
       return std::unexpected(configured.error());
@@ -1161,7 +1202,43 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         denied = true;
         continue;
       }
+      // A download the configure made itself, stopped by the offline environment: given to it
+      // when it has a hash, else the error.
+      const std::size_t before = given.size();
+      auto downloads = handle_downloads(
+          name, build.source_dir, build_dir, build.source_dir, true, given,
+          [&](const std::vector<std::string>& trace) -> Result<int> {
+            Command traced = configure;
+            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+            auto ran = run_logged(traced, log);
+            if (!ran) {
+              return std::unexpected(ran.error());
+            }
+            return ran->exit_code;
+          },
+          layout_.home, tools_.cmake);
+      if (!downloads) {
+        return std::unexpected(downloads.error());
+      }
+      if (downloads->retry) {
+        for (std::size_t i = before; i < given.size(); ++i) {
+          Download download = given[i];
+          download.destination = fs::weakly_canonical(download.destination)
+                                     .lexically_relative(fs::weakly_canonical(build_dir));
+          build.downloads.push_back(std::move(download));
+        }
+        // Configured again with them; this pass's lookups are seen again.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        continue;
+      }
       print_output(*configured);
+      if (downloads->error) {
+        Error stopped = std::move(*downloads->error);
+        stopped.help += "; see " + log.string();
+        return std::unexpected(std::move(stopped));
+      }
       return fail("configuring " + ticked(name) + " failed",
                   failure_help(log, source->dir, build.pin.submodules));
     }
@@ -1777,6 +1854,10 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       if (named != nullptr && named->is_override) {
         wanted_overrides_.insert(named->name);
       }
+      if (named != nullptr &&
+          map.package_for_url(declaration.url, declaration.ref, declaration.name) != named->name) {
+        claimed_urls_[named->name].push_back(declaration.url);
+      }
       continue;
     }
     const std::string& name = **package;
@@ -1836,6 +1917,8 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     dep.name = name;
     dep.source = locked.source;
     dep.declared = true;
+    dep.unindexed = index_.find(name) != nullptr &&
+                    map.package_for_url(locked.source.url, locked.source.ref, name) != name;
     entries_.push_back(std::move(dep));
   }
   std::sort(entries_.begin(), entries_.end(),
@@ -1896,7 +1979,12 @@ Result<Graph> Engine::run() {
   if (auto pinned = pin_declarations(*names); !pinned) {
     return std::unexpected(pinned.error());
   }
-  if (!declared_.empty()) {
+  for (NameSource& source : sources) {
+    if (const auto it = claimed_urls_.find(source.name); it != claimed_urls_.end()) {
+      source.urls.insert(source.urls.end(), it->second.begin(), it->second.end());
+    }
+  }
+  if (!declared_.empty() || !claimed_urls_.empty()) {
     for (const auto& [name, locked] : declared_) {
       auto spec = spec_for(name);
       if (!spec) {

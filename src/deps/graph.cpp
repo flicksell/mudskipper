@@ -257,6 +257,7 @@ KnownPackage known_package(const ResolvedPackage& package,
   known.urls = package.urls;
   known.aliases = package.settings.aliases;
   known.find_variables = package.settings.find_variables;
+  known.source_only = package.source_only;
   if (package.declared) {
     const Pin& pin = package.pin;
     std::string hash;
@@ -351,7 +352,9 @@ LinkPlan link_plan(const Graph& graph) {
 std::vector<std::filesystem::path> prefixes(const Graph& graph) {
   std::vector<std::filesystem::path> out;
   for (const ResolvedPackage& package : graph.packages) {
-    out.push_back(package.prefix);
+    if (!package.source_only) {
+      out.push_back(package.prefix);
+    }
   }
   return out;
 }

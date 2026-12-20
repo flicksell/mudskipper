@@ -570,8 +570,14 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
 
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest) {
-  const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name);
-  return manifest_entry(manifest, owner ? *owner : lower(declaration.name));
+  if (const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name)) {
+    return manifest_entry(manifest, *owner);
+  }
+  if (const ManifestDep* named = manifest_entry(manifest, lower(declaration.name))) {
+    return named;
+  }
+  const auto taken = map.package_for_find(declaration.name);
+  return taken ? manifest_entry(manifest, *taken) : nullptr;
 }
 
 Result<std::optional<std::string>> declared_package(const Declaration& declaration,
@@ -594,17 +600,16 @@ Result<std::optional<std::string>> declared_package(const Declaration& declarati
     return fail(what + " has a name that is not a package name",
                 "add it to mud.toml under a package name: " + add);
   }
-  if (const ManifestDep* named = manifest_entry(manifest, name)) {
-    if (named->is_override) {
-      return std::optional<std::string>(); // an override replaces the declared source
-    }
-    return fail(what + " has the name of a dependency in mud.toml with another source",
-                "give both the same source, or add it to mud.toml under another name: " + add);
+  // A dependency or an override of that name in mud.toml takes the place of the declaration,
+  // whatever source it names: mud.toml says how the package is built.
+  if (declared_entry(declaration, map, manifest) != nullptr) {
+    return std::optional<std::string>();
   }
+  // The name of an index package, or one of its CMake package names, from another source: the
+  // project was written against the source it declares, so that source takes the package's
+  // place in this build, as the declaration builds it, without the index entry's settings.
   if (const auto taken = map.package_for_find(name)) {
-    return fail(what + " has the name of the index package " + ticked(*taken) +
-                    ", whose source is another",
-                "add it to mud.toml under another name: " + add);
+    return taken;
   }
   return std::optional<std::string>(name);
 }

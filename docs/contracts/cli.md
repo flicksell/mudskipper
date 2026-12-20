@@ -287,6 +287,7 @@ On stderr, one line, same style as an error message. Hidden by `-q`. A warning n
 | A dependency looked for a package that is in the graph only because another package requires it, and was not given it | Both dependencies and the name to add to `[dependencies]` |
 | An optional cycle was cut | The package built without the other |
 | A `path` dependency is pinned (by a build or `mud add`) whose folder is outside the project's repository ([lockfile.md](lockfile.md), "Source strings") | The dependency, its path, and that `mud.lock` records only the path |
+| The top-level `CMakeLists.txt` of a wrapped project looks a package up, optionally, before `project()` ([wrapped.md](wrapped.md), "Checks before configuring"), at each configure | The file and line, the package, and that it is not found there |
 
 ### Dependency errors
 

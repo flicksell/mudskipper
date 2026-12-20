@@ -59,6 +59,9 @@ struct KnownPackage {
     std::string hash;
   };
   std::optional<Declared> declared;
+  // Declared and only fetched (no CMake build of its own): a FetchContent request for it gets
+  // the source folder and nothing else, as FetchContent itself would give. No names, no prefix.
+  bool source_only = false;
 };
 
 // Everything the hook is told for one configure.
