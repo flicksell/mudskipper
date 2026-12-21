@@ -174,6 +174,63 @@ class InterceptFetchContent(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out, "203\n", msg=repr(run))
 
+    def test_a_find_modules_own_target_is_not_given_a_short_name_that_links_it(self):
+        # curl's FindZstd, answered from the store in curl's configure, makes CURL::zstd link the
+        # plain name `zstd`; `zstd` must not become a name for CURL::zstd, a cycle in which
+        # curl's own walk of the link graph never ends.
+        base_url, base_rev = self.lib_repo("ix-base")
+        alpha_url, _ = self.lib_repo("alpha")
+        original = (self.tmp / "libs" / "alpha" / "CMakeLists.txt").read_text(encoding="utf-8")
+        alpha_rev = self.lib_commit(
+            "alpha",
+            {
+                "cmake/FindIxBase.cmake": (
+                    "find_path(IXB_INCLUDE ix_base.hpp)\n"
+                    "find_library(IXB_LIBRARY ix-base)\n"
+                    "get_filename_component(IXB_DIR \"${IXB_LIBRARY}\" DIRECTORY)\n"
+                    "include(FindPackageHandleStandardArgs)\n"
+                    "find_package_handle_standard_args(IxBase REQUIRED_VARS IXB_LIBRARY IXB_INCLUDE)\n"
+                    "add_library(Own::ix-base INTERFACE IMPORTED)\n"
+                    "set_target_properties(Own::ix-base PROPERTIES\n"
+                    "  INTERFACE_LINK_DIRECTORIES \"${IXB_DIR}\"\n"
+                    "  INTERFACE_LINK_LIBRARIES ix-base)\n"
+                ),
+                "CMakeLists.txt": original.replace(
+                    "include(GNUInstallDirs)\n",
+                    "include(GNUInstallDirs)\n"
+                    'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\n'
+                    "find_package(IxBase REQUIRED)\n"
+                    "if(TARGET ix-base)\n"
+                    "  get_target_property(links ix-base INTERFACE_LINK_LIBRARIES)\n"
+                    '  if(links STREQUAL "Own::ix-base")\n'
+                    '    message(FATAL_ERROR "ix-base names Own::ix-base, which links ix-base")\n'
+                    "  endif()\n"
+                    "endif()\n",
+                ),
+            },
+        )
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": base_url, "rev": base_rev, "find": ["IxBase"]}}
+        )
+        proj = self.make_project(
+            "own-module-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "own-module-proj"\nversion = "0.1.0"\n\n'
+                    "[dependencies]\n"
+                    f"alpha = {{ git = {_toml_str(alpha_url)}, rev = {_toml_str(alpha_rev)} }}\n"
+                ),
+                "src/main.cpp": (
+                    "#include <cstdio>\n"
+                    "#include <alpha/alpha.h>\n"
+                    'int main() { std::printf("%d\\n", alpha_value()); }\n'
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "11\n", msg=repr(run))
+
     def test_fetchcontent_namespaced_target_and_url_normalisation(self):
         base_url, base_rev = self.lib_repo("ix-base")
         fc_url, fc_rev = self.lib_repo("ix-fc-consumer")

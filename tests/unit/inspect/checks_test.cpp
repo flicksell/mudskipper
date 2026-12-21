@@ -759,3 +759,15 @@ TEST_CASE("the link check refuses a library file from the machine on every platf
   REQUIRE(leaks.size() == 1);
   CHECK(leaks[0].path == machine);
 }
+
+#if !defined(_WIN32)
+TEST_CASE("check_cache leaves a device such as /dev/urandom alone") {
+  mud::Roots roots;
+  roots.allowed = {"/nonexistent-store"};
+  const mud::CacheFindings findings =
+      mud::check_cache("RANDOM_FILE:FILEPATH=/dev/urandom\nNULL_DEVICE:PATH=/dev/null\n", roots);
+  CHECK(findings.leaks.empty());
+  CHECK(findings.system_paths.empty());
+  CHECK(findings.tools_used.empty());
+}
+#endif

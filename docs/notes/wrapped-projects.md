@@ -64,24 +64,24 @@ Size by itself broke nothing: every large project that failed did so on a lookup
 
 ## drogon and userver
 
-Two web frameworks from their own repositories, swept on branch `frameworks` (sweep runs [50666296603](https://github.com/flicksell/mudskipper/actions/runs/50666296603), [50670942025](https://github.com/flicksell/mudskipper/actions/runs/50670942025), [50676389944](https://github.com/flicksell/mudskipper/actions/runs/50676389944), [50683215862](https://github.com/flicksell/mudskipper/actions/runs/50683215862), with the branch's own index).
+Two web frameworks from their own repositories, swept on branch `frameworks` (sweep runs [50666296603](https://github.com/flicksell/mudskipper/actions/runs/50666296603), [50670942025](https://github.com/flicksell/mudskipper/actions/runs/50670942025), [50676389944](https://github.com/flicksell/mudskipper/actions/runs/50676389944), [50683215862](https://github.com/flicksell/mudskipper/actions/runs/50683215862), [50779815865](https://github.com/flicksell/mudskipper/actions/runs/50779815865), [50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955), [50796312159](https://github.com/flicksell/mudskipper/actions/runs/50796312159), [50799871509](https://github.com/flicksell/mudskipper/actions/runs/50799871509), [50803558404](https://github.com/flicksell/mudskipper/actions/runs/50803558404), [50808910825](https://github.com/flicksell/mudskipper/actions/runs/50808910825), with the branch's own index).
 
 **drogon 1.9.14, whole.** What a user types, as its instructions install the libraries (`apt install libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev libsqlite3-dev libhiredis-dev libbrotli-dev libc-ares-dev libyaml-cpp-dev`):
 
 ```
-mud add openssl sqlite3 libpq hiredis brotli c-ares yaml-cpp   # Linux and macOS; Windows without openssl and libpq
+mud add openssl sqlite3 libpq hiredis brotli c-ares yaml-cpp   # Linux and macOS; Windows without libpq
 mud build                                                      # asks for jsoncpp, then zlib
 mud add jsoncpp
 mud add zlib
 mud build
 ```
 
-No options. `drogon_ctl version` then reports, on Linux and macOS: PostgreSQL (pipeline mode), SQLite, OpenSSL, brotli, hiredis, c-ares and yaml-cpp; MariaDB is not in the index. On Windows: SQLite, brotli, c-ares and yaml-cpp, no TLS (OpenSSL's Windows recipe is another branch's) and no PostgreSQL (libpq's recipe is a Unix one).
+No options. `drogon_ctl version` then reports PostgreSQL (pipeline mode), SQLite, OpenSSL, brotli, hiredis, c-ares and yaml-cpp on Linux and macOS, and all of them but PostgreSQL on Windows, where libpq's recipe is a Unix one ([50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955): hiredis's Debug build is `hiredisd.lib`, which the confined search now finds, and OpenSSL has a Windows recipe). MariaDB is not in the index.
 
 | | Linux | macOS | Windows |
 |---|---:|---:|---:|
-| drogon, after the last `mud add` (its dependencies built from nothing) | 3m51s | 5m41s | 6m32s |
-| of which drogon itself | 1m21s | 2m14s | 3m45s |
+| drogon, after the last `mud add` (its dependencies built from nothing) | 3m51s | 5m41s | 13m47s |
+| of which drogon itself | 1m21s | 2m14s | 5m08s |
 | again, nothing changed | 0.0s | 0.1s | 0.2s |
 
 What it needed in `mud`:
@@ -91,18 +91,36 @@ What it needed in `mud`:
 - trantor builds with `-Werror` under GCC and calls `X509_check_ip_asc`, which OpenSSL 4.1 deprecates. The index's OpenSSL is now configured with `--api=3.0`: everything is built, but a consumer sees 3.0's deprecations, the API projects are written against.
 - The sweep can now `mud add` what a project's instructions install before its first build (`add` in [projects.toml](../../tests/sweep/projects.toml)), and sweeps with the branch's own index.
 
-Left: Redis on Windows, where the dev profile builds hiredis as `hiredisd.lib` and drogon's `FindHiredis` looks for `hiredis` (the confined search on `main` now adds `d.lib`, not yet swept); TLS and PostgreSQL on Windows.
+Left: PostgreSQL on Windows. Windows takes longer since OpenSSL is built there too (8 of its 14 minutes are the dependencies).
 
-**userver 3.3, core alone** (`userver-core`: every driver off, as in [projects.toml](../../tests/sweep/projects.toml)), Linux. userver looks each library up and, when it is not found, downloads it with CPM.cmake. With nothing added, `mud` builds each such declaration itself; what userver looks up `REQUIRED`, and the declarations `mud` cannot build, are asked for:
+**userver 3.3, core alone** (`userver-core`: every driver off, as in [projects.toml](../../tests/sweep/projects.toml)), Linux. userver looks each library up and, when it is not found, downloads it with CPM.cmake. `mud` builds each such declaration itself (cctz, crypto++ through cryptopp-cmake, fmt, base64, googletest, benchmark, re2), with no line in `mud.toml`; what userver looks up `REQUIRED`, and the declarations `mud` cannot build, are added. What a user does, once, outside `mud`, as userver's instructions say (Ubuntu 24.04; `--break-system-packages` is Debian's guard for the user's own Python):
 
 ```
-mud add boost      # its declaration patches Boost.Locale's CMake file, which mud does not apply
-mud add yaml-cpp
-mud add zstd
-mud add jemalloc
+sudo apt install python3-venv python3-pip
+python3 -m pip install --user --break-system-packages 'Jinja2>=2.10' 'PyYAML>=6.0.1' 'pydantic>=2.5.3' 'transliterate>=1.10.2'
 ```
 
-and the declarations of cctz, crypto++ (through cryptopp-cmake), fmt, base64, googletest, benchmark and re2 are built from userver's own files, with no line in `mud.toml`. OpenSSL's declaration is answered from the store's OpenSSL, which CPM reports as a local package; whether the targets userver then makes for OpenSSL itself (`./config` in the fetched folder at build time) link is not reached yet, and `mud add openssl` is the way out if not. The configure then stops at the wall below, after 19 minutes, most of them Boost (built four times, as OpenSSL and zstd join the dependencies Boost can use).
+and then, in the project:
+
+```
+mud add boost openssl yaml-cpp zstd jemalloc zlib libev nghttp2 liburing c-ares curl
+```
+
+with these lines of `mud.toml`, besides the drivers switched off:
+
+```toml
+[cmake]
+options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_CHAOTIC_FORMAT = false }
+```
+
+`USERVER_PIP_USE_SYSTEM_PACKAGES` is userver's own switch: the virtual environment its code generators run in sees the packages of the Python `mud` chose (the first `python3` on `/usr/bin:/bin`, with the user's `HOME`, so the user's site-packages too). pip still asks PyPI whether newer versions exist; the offline proxy refuses it, pip retries a few seconds and keeps what is installed, so `USERVER_PIP_OPTIONS = "--no-index"` is not needed. `USERVER_CHAOTIC_FORMAT = false` because the formatting of generated code needs `clang-format`; with it installed, `variables-from-machine = ["CLANG_FORMAT_BIN"]` under `[cmake]` instead. Why each library is added:
+
+- boost: its declaration patches Boost.Locale's CMake file, which `mud` does not apply (below); the index's Boost answers userver's `find_package(Boost)`.
+- curl: userver's fallback pins curl 7.81, which does not build with OpenSSL 4 (`ASN1_INTEGER` is opaque there); the index's curl 8.24 answers `find_package(CURL)`.
+- openssl: userver's fallback builds OpenSSL itself, in the fetched folder, at build time.
+- the rest: looked up `REQUIRED` (yaml-cpp, zstd, jemalloc, zlib, libev, nghttp2, liburing) or asked for by `mud` (c-ares).
+
+The configure then stops after 10 minutes ([50808910825](https://github.com/flicksell/mudskipper/actions/runs/50808910825)) at **the next wall: `re2::re2` is not a target** (`universal/CMakeLists.txt:241`). userver's own `Findre2.cmake`, answered from the store, reads re2's pkg-config version, `10.0.0` (re2 numbers its `.pc` file by ABI, its releases by date), finds it below the `20180101` it asks for and ignores it, and falls back to its CPM declaration of re2 2023-03-01, which `mud` has built; after it no `re2::re2` exists. The same fallback with a plain `FetchContent_Declare` gives `re2::re2` (tried by hand), so the difference is in CPM's or userver's path, not yet found. A user can pass by with userver's switch `USERVER_CHECK_PACKAGE_VERSIONS = false`, or `mud add re2`.
 
 What it needed in `mud`:
 
@@ -113,7 +131,11 @@ What it needed in `mud`:
 - New index entries for what userver requires and the index lacked: `libev`, `jemalloc` (checked on Linux; on macOS its build does not find the SDK's `math.h`), `liburing` (Linux).
 - Declarations made from a function (CPM's), which no `FetchContent_Declare` in the project's files spells out, were forgotten from one configure to the next within a build: the hook was told only the last configure's declarations, so an earlier one was declared again and stopped the build ("its configure did not take what mud built"). Every declaration a build took is now told to the hook; the error, when it still happens, says why the hook did not take the request and names the index's package.
 
-**Next wall: Python packages from the network.** userver's core requires chaotic, its JSON-schema code generator, whose configure creates a Python virtual environment and `pip install`s Jinja2, PyYAML, pydantic (2.5.3 or newer) and transliterate from PyPI. `mud` keeps configures offline and gives them only downloads with a hash (the requirements are ranges), and Ubuntu 24.04's own packages cannot stand in (its pydantic is 1.10; transliterate is not packaged). Getting past it is a decision about `mud`: let a project's configure reach PyPI, or give it a folder of wheels (`USERVER_PIP_OPTIONS = "--no-index --find-links=<folder>"` with `USERVER_PIP_USE_SYSTEM_PACKAGES`). The full `userver` entry needs the same core and stops at the same place; of its drivers, SQLite, Redis, ClickHouse and RabbitMQ look reachable, PostgreSQL is not (userver links `libldap`, GSSAPI and the server's internal headers, or a shared `libpq`).
+- curl 7 caches `/dev/urandom` as `RANDOM_FILE`, a `FILEPATH` entry, which the cache check took for something picked up from the machine. A device is the kernel's, and is now left out of the check.
+- curl's own `FindZstd` and `FindNGHTTP2`, answered from the store, make `CURL::zstd` and `CURL::nghttp2`, which link the plain names `zstd` and `nghttp2`. Since those targets count among the lookup's, the hook made `zstd` a name for `CURL::zstd`: a cycle, in which curl's own walk of its link graph (`curl_collect_target_link_options`) ran out of recursion depth. A short name is now never the target that links it.
+- The sweep can run setup commands per project and system (`setup` in [projects.toml](../../tests/sweep/projects.toml)), for what a project's instructions install outside `mud`, and reads `mud add` from a help line that offers another way after it.
+
+**userver with drivers** (`userver`: the core, and SQLite, Redis, RabbitMQ and ClickHouse; `mud add sqlite3 hiredis` besides the core's), Linux. RabbitMQ's amqp-cpp and ClickHouse's abseil build from userver's declarations; **the next wall is clickhouse-cpp**, which userver declares with CPM and `mud` builds, but whose install holds no CMake package, and several static libraries (its own and the ones it bundles), so `mud` cannot write one either ("installs no CMake package"). It needs an index entry with the settings that make it install a usable package, or the four lines of `mud.toml` the error asks for. PostgreSQL is out of reach: userver links `libldap`, GSSAPI and the server's internal headers, or a shared `libpq`.
 
 **macOS, core:** userver's own Find modules ask Homebrew for each package's version (`brew list --versions`) and stop without `brew`, which `mud` keeps out of a build: not cheap.
 

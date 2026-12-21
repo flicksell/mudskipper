@@ -168,8 +168,9 @@ COMPILE_ERROR = re.compile(
     r"|ninja: error: .*)$", re.M)
 CMAKE_ERROR = re.compile(r"^CMake Error.*$", re.M)
 MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
-# "add it with: mud add <name>", or any help that ends in that command.
-ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add (\S+)\s*$", re.M)
+# "add it with: mud add <name>", or any help that ends in that command, alone or before a comma
+# and another way out ("..., or leave it to this machine with ...").
+ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add ([^\s,]+)(?:,.*)?$", re.M)
 
 
 def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
@@ -481,6 +482,18 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         write_manifest(folder, project)
     release = ["--release"] if project.get("release") else []
     env = dict(os.environ)
+
+    # What the project's instructions have a user install outside mud (a Python package for a
+    # code generator), as shell commands, run before anything of mud's.
+    setup = project.get("setup", {}).get(system, [])
+    for command in setup:
+        ran = run(["bash", "-ec", command], folder, log, max(60, deadline - time.monotonic()), env)
+        result["attempts"].append({"command": f"setup: {command}", **ran})
+        if ran["exit"] != 0:
+            result.update({"class": "runner", "detail": f"setup failed: {command}",
+                           "first_error": command})
+            remove_tree(home)
+            return result
 
     # The libraries the project's instructions say to install, added as a user would.
     given = project.get("add", [])
