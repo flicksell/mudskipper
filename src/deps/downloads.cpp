@@ -80,14 +80,27 @@ std::optional<Traced> parse_record(std::string_view text) {
   return traced;
 }
 
-// The URL a FetchContent_Declare or FetchContent_Populate names after its name, or empty.
-std::string declared_url(const std::vector<std::string>& args) {
+// What a FetchContent_Declare or a direct FetchContent_Populate names after the name: the
+// source, as a Download's populate fields.
+Download declared_source(const std::vector<std::string>& args) {
+  Download source;
   for (std::size_t i = 1; i + 1 < args.size(); ++i) {
-    if (args[i] == "GIT_REPOSITORY" || args[i] == "URL") {
-      return args[i + 1];
+    const std::string& key = args[i];
+    const std::string& value = args[i + 1];
+    if ((key == "GIT_REPOSITORY" || key == "URL") && source.url.empty()) {
+      source.url = value;
+      source.git = key == "GIT_REPOSITORY";
+    } else if (key == "GIT_TAG") {
+      source.ref = value;
+    } else if (key == "URL_HASH") {
+      source.hash = value;
+    } else if (key == "URL_MD5") {
+      source.hash = "MD5=" + value;
+    } else if (key == "SOURCE_SUBDIR") {
+      source.subdir = value;
     }
   }
-  return {};
+  return source;
 }
 
 std::optional<Download> parse_download(const Traced& traced) {
@@ -123,16 +136,18 @@ bool is_cmake_file(const fs::path& path) {
   return name == "cmakelists.txt" || name.ends_with(".cmake");
 }
 
-// "<file>:<line>", the file relative to `base` (both as their links resolve: CMake may name a
-// folder by another path than mud does).
 std::string place(const Download& download, const fs::path& base) {
+  return download_place(download, base);
+}
+
+} // namespace
+
+std::string download_place(const Download& download, const fs::path& base) {
   std::error_code ignored;
   return generic_relative(fs::weakly_canonical(download.from, ignored),
                           fs::weakly_canonical(base, ignored)) +
          ":" + std::to_string(download.line);
 }
-
-} // namespace
 
 std::vector<std::string> trace_arguments(const fs::path& trace) {
   return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.string()};
@@ -141,7 +156,7 @@ std::vector<std::string> trace_arguments(const fs::path& trace) {
 std::vector<Download> traced_downloads(std::string_view trace, const fs::path& source_root,
                                        const fs::path& build_dir) {
   std::vector<Download> out;
-  std::map<std::string, std::string> declared; // FetchContent name, lower case -> URL
+  std::map<std::string, Download> declared; // FetchContent name, lower case -> its source
   std::vector<std::pair<fs::path, std::size_t>> stack; // the call at each frame, outermost first
   std::error_code ignored;
   const fs::path root =
@@ -163,17 +178,19 @@ std::vector<Download> traced_downloads(std::string_view trace, const fs::path& s
     if (auto download = parse_download(*traced)) {
       out.push_back(std::move(*download));
     } else if (traced->cmd == "fetchcontent_declare" && !traced->args.empty()) {
-      declared[lower(traced->args.front())] = declared_url(traced->args);
+      // The first declaration of a name is the one FetchContent keeps.
+      declared.emplace(lower(traced->args.front()), declared_source(traced->args));
     } else if (traced->cmd == "fetchcontent_populate" && !traced->args.empty()) {
       Download populate;
+      if (traced->args.size() > 1) {
+        populate = declared_source(traced->args);
+        populate.direct = true;
+      } else if (const auto it = declared.find(lower(traced->args.front()));
+                 it != declared.end()) {
+        populate = it->second;
+      }
+      // A file:// URL is stopped too: FETCHCONTENT_FULLY_DISCONNECTED populates nothing.
       populate.populate = traced->args.front();
-      populate.url = declared_url(traced->args);
-      if (populate.url.empty()) {
-        populate.url = declared[lower(populate.populate)];
-      }
-      if (lower(populate.url).starts_with("file://")) {
-        continue;
-      }
       populate.from = traced->file;
       populate.line = traced->line;
       // CPMAddPackage in the source's own CMakeLists.txt, not the line of CPM.cmake that does it.
@@ -297,6 +314,18 @@ Result<void> provide_download(const Download& download, const fs::path& home,
   return {};
 }
 
+bool populate_unsatisfied(std::string_view output) {
+  return output.find("FETCHCONTENT_FULLY_DISCONNECTED is set to true, which requires the") !=
+         std::string_view::npos;
+}
+
+std::string source_dir_variable(std::string_view name) {
+  std::string upper(name);
+  std::transform(upper.begin(), upper.end(), upper.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  return "FETCHCONTENT_SOURCE_DIR_" + upper;
+}
+
 Error stopped_download_error(std::string_view name, const std::vector<Download>& stopped,
                              const fs::path& base, const fs::path& build_dir, bool dependency) {
   const Download& first = stopped.front();
@@ -315,8 +344,12 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
       dependency ? "its `options` in mud.toml, under [dependencies] or [overrides]"
                  : "[cmake] options in mud.toml, and add the library it uses with mud add";
   if (!first.populate.empty()) {
-    std::string help = "configures run offline, and mud answers FetchContent_MakeAvailable but "
-                       "not FetchContent_Populate (CPM.cmake before 0.40 uses it): ";
+    std::string help = first.url.empty()
+                           ? "configures run offline, and mud gives FetchContent_Populate the "
+                             "source its FetchContent_Declare names, which this one has none of: "
+                           : "configures run offline, and mud gives FetchContent_Populate the "
+                             "source a FetchContent_Declare names, but not one the call names "
+                             "itself, for which CMake has no way to be handed a folder: ";
     help += dependency ? "pin a source for " + ticked(first.populate) + " with `vendor` in " +
                              ticked(name) + "'s entry in mud.toml, or set an option of it in "
                              "its `options` that uses an installed copy"
@@ -345,6 +378,7 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
 Result<DownloadOutcome>
 handle_downloads(std::string_view name, const fs::path& source_root, const fs::path& build_dir,
                  const fs::path& base, bool dependency, std::vector<Download>& provided,
+                 const std::set<std::string>& populated,
                  const std::function<Result<int>(const std::vector<std::string>&)>& traced,
                  const fs::path& home, const fs::path& cmake) {
   if (!mentions_download(source_root)) {
@@ -362,6 +396,21 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
   DownloadOutcome outcome;
   std::vector<Download> stopped;
   for (const Download& download : traced_downloads(text, source_root, build_dir)) {
+    if (!download.populate.empty()) {
+      // Answered already: CMake took the folder it was given.
+      if (populated.contains(lower(download.populate))) {
+        continue;
+      }
+      if (download.direct || download.url.empty()) {
+        stopped.push_back(download);
+      } else if (std::none_of(outcome.populate.begin(), outcome.populate.end(),
+                              [&](const Download& seen) {
+                                return lower(seen.populate) == lower(download.populate);
+                              })) {
+        outcome.populate.push_back(download);
+      }
+      continue;
+    }
     // Given before: CMake found it and did not download it. Compared as the paths resolve, as
     // CMake may name the build folder by another path than mud; a download given again would
     // make every pass retry.
@@ -384,7 +433,7 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
     provided.push_back(download);
     outcome.retry = true;
   }
-  if (!outcome.retry && !stopped.empty()) {
+  if (!outcome.retry && outcome.populate.empty() && !stopped.empty()) {
     outcome.error = stopped_download_error(name, stopped, base, build_dir, dependency);
   }
   return outcome;

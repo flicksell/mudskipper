@@ -429,7 +429,11 @@ public:
 
 private:
   const ManifestDep* entry(std::string_view name) const {
-    return deps::manifest_entry(entries_, name);
+    if (const ManifestDep* own = deps::manifest_entry(entries_, name)) {
+      return own;
+    }
+    const auto it = populated_.find(std::string(name));
+    return it == populated_.end() ? nullptr : &it->second;
   }
   // The entry the graph builds `name` from: the project's own, else the one a library that is
   // a mud project gave (manifest.md, "A mud project as a dependency"), laid over the index's.
@@ -523,6 +527,13 @@ private:
   Result<void> use_private_source(Build& build) const;
   Result<void> write_toolchain(Build& build, const std::string& text) const;
   Result<std::pair<Pin, std::string>> pin_declared_archive(const Declaration& declaration) const;
+  // The source a declaration names, pinned: a tag or branch resolved, an archive hashed.
+  Result<LockedPackage> pin_declaration(const Declaration& declaration,
+                                        const std::string& name) const;
+  // A FetchContent_Populate that `dependency`'s configure made: pinned (or as the lockfile
+  // pins it already) and made a package; returns its name.
+  Result<std::string> populate_for(const std::string& dependency,
+                                   const fs::path& dependency_source, const Download& download);
   bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
@@ -567,6 +578,12 @@ private:
   // Sources of declarations that a mud.toml entry takes the place of by name: the entry answers
   // to them too, so that the hook gives the project's request to it.
   std::map<std::string, std::vector<std::string>> claimed_urls_;
+  // Packages a dependency's configure populates with FetchContent_Populate, by package name:
+  // only fetched, pinned in the lockfile (lockfile.md, "populate"), and given to that configure
+  // as FETCHCONTENT_SOURCE_DIR_<NAME>. Neither in mud.toml nor the project's declarations.
+  std::map<std::string, ManifestDep> populated_;
+  // The SOURCE_SUBDIR each declared package was declared with, when it gave one.
+  std::map<std::string, std::string> declared_subdirs_;
   std::map<std::string, std::string> announced_;  // new declarations: package -> where
   std::map<std::string, std::string> patches_;    // new declarations: package -> PATCH_COMMAND
   Layout layout_;
@@ -585,6 +602,12 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
   // A declaration is pinned already, and recorded once it is built.
   if (is_declared(spec.name)) {
     return declared_.at(spec.name);
+  }
+  // So is what a dependency populates: when it was found, or by the lockfile.
+  if (populated_.contains(spec.name) && deps::manifest_entry(entries_, spec.name) == nullptr) {
+    if (const LockedPackage* locked = lockfile_.find(spec.name)) {
+      return *locked;
+    }
   }
   // mud.toml, or the index for a package the discovery loop found, takes the place of what
   // was recorded for a declaration.
@@ -755,8 +778,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   build.label = deps::label(*locked);
   build.pin = locked->source;
   build.version = locked->version;
-  // The commit pins them; which ones are fetched is a setting (store.md, "Submodules").
+  // The commit pins them; which ones are fetched is a setting (store.md, "Submodules"). A
+  // project's declaration names a version of its own, which the index entry's list was not
+  // written for: of the listed submodules, it gets those its commit has.
   build.pin.submodules = spec->settings.submodules;
+  build.pin.submodules.only_present = is_declared(name);
 
   // The source and the vendored sources. A folder is not fetched: what it holds now is the
   // source, known by its fingerprint (store.md, "Path sources").
@@ -862,9 +888,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // A declared library that FetchContent itself would not build, because it has no CMake build
   // of its own, is only fetched and pinned: the project compiles its files (wrapped.md,
   // "FetchContent declarations"). So too one the index builds from a recipe.
-  if (is_declared(name) && !project &&
-      (backend == "sources" || backend == "commands" ||
-       !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error))) {
+  const ManifestDep* own_entry = entry(name);
+  const bool populated = own_entry != nullptr && !own_entry->populate.empty();
+  if (populated || (is_declared(name) && !project &&
+                    (backend == "sources" || backend == "commands" ||
+                     !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)))) {
     ResolvedPackage package;
     package.name = name;
     package.label = build.label;
@@ -873,9 +901,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     package.key = source_identity(build.pin);
     package.source_dir = build.source_dir;
     package.urls = urls_of(name);
-    package.declared = true;
-    package.url_hash = declared_.at(name).url_hash;
+    package.declared = is_declared(name);
+    if (const auto it = declared_.find(name); it != declared_.end()) {
+      package.url_hash = it->second.url_hash;
+    }
     package.source_only = true;
+    if (populated) {
+      package.populate = own_entry->populate;
+    }
     return &built_.insert_or_assign(name, std::move(package)).first->second;
   }
   // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
@@ -1169,7 +1202,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     std::vector<fs::path> closure_prefixes;
     for (const ResolvedPackage* package : closure) {
-      closure_prefixes.push_back(package->prefix);
+      if (!package->source_only) {
+        closure_prefixes.push_back(package->prefix);
+      }
     }
     if (build.private_source) {
       if (auto copied = use_private_source(build); !copied) {
@@ -1202,6 +1237,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       std::transform(upper.begin(), upper.end(), upper.begin(),
                      [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
       configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.generic_string());
+    }
+    // What it populates with FetchContent_Populate, from the source mud pinned for it.
+    for (const ResolvedPackage* package : closure) {
+      if (!package->populate.empty()) {
+        configure.args.push_back("-D" + source_dir_variable(package->populate) + "=" +
+                                 package->source_dir.generic_string());
+      }
     }
     configure.args.push_back("--no-warn-unused-cli");
     if (project && project->package) {
@@ -1311,8 +1353,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       continue;
     }
-    if (decision->configure_error) {
-      if (wants_private_source(build)) {
+    // A FetchContent_Populate that found no source is a warning only under an old policy, and
+    // the configure goes on without the content.
+    const bool unsatisfied = configured->exit_code == 0 &&
+                             populate_unsatisfied(configured->out + configured->err);
+    if (decision->configure_error || unsatisfied) {
+      if (decision->configure_error && wants_private_source(build)) {
         // Configured again in a copy of the source; this pass's lookups are seen again. The
         // copy is made now, so a later failure of this build is not a reason for another.
         copy_wanted_ = false;
@@ -1326,8 +1372,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       // A download the configure made itself, stopped by the offline environment: given to it
       // when it has a hash, else the error.
       const std::size_t before = given.size();
+      std::set<std::string> given_sources;
+      for (const ResolvedPackage* package : closure) {
+        if (!package->populate.empty()) {
+          std::string lower_name = package->populate;
+          std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(),
+                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+          given_sources.insert(std::move(lower_name));
+        }
+      }
       auto downloads = handle_downloads(
-          name, build.source_dir, build_dir, build.source_dir, true, given,
+          name, build.source_dir, build_dir, build.source_dir, true, given, given_sources,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
@@ -1354,14 +1409,34 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         lock->release();
         continue;
       }
-      print_output(*configured);
-      if (downloads->error) {
-        Error stopped = std::move(*downloads->error);
-        stopped.help += "; see " + log.string();
-        return std::unexpected(std::move(stopped));
+      if (!downloads->populate.empty()) {
+        // Content it populates: its source is fetched and given to the next pass.
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        for (const Download& download : downloads->populate) {
+          auto package = populate_for(name, build.source_dir, download);
+          if (!package) {
+            return std::unexpected(package.error());
+          }
+          if (auto ensured = ensure(*package); !ensured) {
+            return std::unexpected(ensured.error());
+          }
+          build.deps.insert(*package);
+        }
+        continue;
       }
-      return fail("configuring " + ticked(name) + " failed",
-                  failure_help(log, source->dir, build.pin));
+      if (decision->configure_error) {
+        print_output(*configured);
+        if (downloads->error) {
+          Error stopped = std::move(*downloads->error);
+          stopped.help += "; see " + log.string();
+          return std::unexpected(std::move(stopped));
+        }
+        return fail("configuring " + ticked(name) + " failed",
+                    failure_help(log, source->dir, build.pin));
+      }
+      // Nothing mud can give it: configured as it is.
     }
 
     // Step 6: the dependency set is final.
@@ -2028,11 +2103,15 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     recorded[locked.name] = locked;
-    if (std::any_of(request_.written.begin(), request_.written.end(),
-                    [&](const Declaration& written) {
-                      return deps::declaration_written(written, locked);
-                    })) {
+    const auto written = std::find_if(request_.written.begin(), request_.written.end(),
+                                      [&](const Declaration& declaration) {
+                                        return deps::declaration_written(declaration, locked);
+                                      });
+    if (written != request_.written.end()) {
       declared_[locked.name] = locked;
+      if (!written->subdir.empty()) {
+        declared_subdirs_[locked.name] = written->subdir;
+      }
     }
   }
   std::map<std::string, const Declaration*> seen;
@@ -2067,43 +2146,26 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     seen[name] = &declaration;
+    if (!declaration.subdir.empty()) {
+      declared_subdirs_[name] = declaration.subdir;
+    }
     if (const auto it = recorded.find(name);
         it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
       declared_[name] = it->second;
+      if (declaration.populate) {
+        declared_[name].populate = declaration.name;
+      }
       continue;
     }
-    LockedPackage pinned;
-    pinned.name = name;
-    pinned.declared = true;
-    const auto cannot_pin = [&](Error error) {
-      if (error.help.empty()) {
-        error.help = (declaration.where.empty() ? std::string("the project's CMake")
-                                                : declaration.where) +
-                     " declares it with FetchContent: check the source it names there, or add "
-                     "it to mud.toml, which takes the place of the declaration";
-      }
-      return std::unexpected(about(name, std::move(error)));
-    };
-    if (declaration.git) {
-      auto resolved = resolve_git_ref(declaration.url, declaration.ref);
-      if (!resolved) {
-        return cannot_pin(resolved.error());
-      }
-      pinned.source = std::move(*resolved);
-    } else if (const std::string sha256 = deps::declared_sha256(declaration.hash);
-               !sha256.empty()) {
-      pinned.source.kind = Pin::Kind::url;
-      pinned.source.url = declaration.url;
-      pinned.source.sha256 = sha256;
-    } else {
-      auto archive = pin_declared_archive(declaration);
-      if (!archive) {
-        return cannot_pin(archive.error());
-      }
-      pinned.source = std::move(archive->first);
-      pinned.url_hash = std::move(archive->second);
+    auto pinned = pin_declaration(declaration, name);
+    if (!pinned) {
+      return std::unexpected(pinned.error());
     }
-    declared_[name] = std::move(pinned);
+    pinned->declared = true;
+    if (declaration.populate) {
+      pinned->populate = declaration.name;
+    }
+    declared_[name] = std::move(*pinned);
     announced_[name] = declaration.where;
     if (!declaration.patch.empty()) {
       patches_[name] = declaration.patch;
@@ -2116,11 +2178,91 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     dep.declared = true;
     dep.unindexed = index_.find(name) != nullptr &&
                     map.package_for_url(locked.source.url, locked.source.ref, name) != name;
+    dep.populate = locked.populate;
+    // SOURCE_SUBDIR says where FetchContent looks for the library's CMakeLists.txt, in place
+    // of the index's `subdir`; one that holds none (`_no_build_`) makes it only fetched.
+    if (const auto subdir = declared_subdirs_.find(name); subdir != declared_subdirs_.end()) {
+      auto checked = deps::declared_subdir(subdir->second);
+      if (!checked) {
+        return std::unexpected(about(name, checked.error()));
+      }
+      dep.settings.subdir = std::move(*checked);
+    }
     entries_.push_back(std::move(dep));
   }
   std::sort(entries_.begin(), entries_.end(),
             [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
   return {};
+}
+
+Result<LockedPackage> Engine::pin_declaration(const Declaration& declaration,
+                                              const std::string& name) const {
+  LockedPackage pinned;
+  pinned.name = name;
+  const auto cannot_pin = [&](Error error) {
+    if (error.help.empty()) {
+      error.help = (declaration.where.empty() ? std::string("the project's CMake")
+                                              : declaration.where) +
+                   " declares it with FetchContent: check the source it names there, or add "
+                   "it to mud.toml, which takes the place of the declaration";
+    }
+    return std::unexpected(about(name, std::move(error)));
+  };
+  if (declaration.git) {
+    auto resolved = resolve_git_ref(declaration.url, declaration.ref);
+    if (!resolved) {
+      return cannot_pin(resolved.error());
+    }
+    pinned.source = std::move(*resolved);
+  } else if (const std::string sha256 = deps::declared_sha256(declaration.hash);
+             !sha256.empty()) {
+    pinned.source.kind = Pin::Kind::url;
+    pinned.source.url = declaration.url;
+    pinned.source.sha256 = sha256;
+  } else {
+    auto archive = pin_declared_archive(declaration);
+    if (!archive) {
+      return cannot_pin(archive.error());
+    }
+    pinned.source = std::move(archive->first);
+    pinned.url_hash = std::move(archive->second);
+  }
+  return pinned;
+}
+
+Result<std::string> Engine::populate_for(const std::string& dependency,
+                                         const fs::path& dependency_source,
+                                         const Download& download) {
+  const std::string name = deps::populated_package(dependency, download.populate);
+  const std::string where = download_place(download, dependency_source);
+  Declaration declaration{download.populate, download.url, download.git, download.ref,
+                          download.hash, ticked(dependency) + "'s " + where};
+  // As the lockfile pins it, while the dependency's source asks for the same.
+  const LockedPackage* locked = lockfile_.find(name);
+  LockedPackage pinned;
+  LockedPackage as_declared = locked != nullptr ? *locked : LockedPackage{};
+  as_declared.declared = true;
+  if (locked != nullptr && !locked->declared && locked->populate == download.populate &&
+      deps::declaration_pinned(declaration, as_declared)) {
+    pinned = *locked;
+  } else {
+    auto fresh = pin_declaration(declaration, name);
+    if (!fresh) {
+      return std::unexpected(fresh.error());
+    }
+    pinned = std::move(*fresh);
+    pinned.populate = download.populate;
+    status("Using", deps::label(pinned) + ", which " + ticked(dependency) + " populates at " +
+                        where);
+  }
+  lockfile_.set(pinned);
+  ManifestDep dep;
+  dep.name = name;
+  dep.source = pinned.source;
+  dep.populate = download.populate;
+  dep.unindexed = true;
+  populated_[name] = std::move(dep);
+  return name;
 }
 
 // A declared package that mud cannot build or link: the way out is mud.toml, which takes the
@@ -2228,6 +2370,19 @@ Result<Graph> Engine::run() {
   auto names = make_name_map(index_, sources);
   if (!names) {
     return std::unexpected(names.error());
+  }
+  // What dependencies populate, as the lockfile pins it, for the recorded resolutions that
+  // name it.
+  for (const LockedPackage& locked : lockfile_.packages) {
+    if (!locked.declared && !locked.populate.empty() &&
+        deps::manifest_entry(entries_, locked.name) == nullptr) {
+      ManifestDep dep;
+      dep.name = locked.name;
+      dep.source = locked.source;
+      dep.populate = locked.populate;
+      dep.unindexed = true;
+      populated_[locked.name] = std::move(dep);
+    }
   }
   // The packages the project's CMake declares answer to their names and URLs as well.
   if (auto pinned = pin_declarations(*names); !pinned) {

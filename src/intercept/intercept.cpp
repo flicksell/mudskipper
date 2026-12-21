@@ -372,7 +372,8 @@ Result<Request> parse_request(const nlohmann::json& json) {
   for (const auto& [key, field] : {std::pair<const char*, std::string*>{"ref", &request.ref},
                                    {"hash", &request.hash},
                                    {"package", &request.package},
-                                   {"patch", &request.patch}}) {
+                                   {"patch", &request.patch},
+                                   {"subdir", &request.subdir}}) {
     if (const auto it = json.find(key); it != json.end()) {
       if (!it->is_string()) {
         return fail(std::string("field '") + key + "' is not a string");

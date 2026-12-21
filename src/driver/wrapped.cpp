@@ -457,6 +457,8 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
         declaration.hash = value;
       } else if (key == "URL_MD5") {
         declaration.hash = "MD5=" + value;
+      } else if (key == "SOURCE_SUBDIR") {
+        declaration.subdir = value;
       }
     }
     if (!declaration.url.empty()) {

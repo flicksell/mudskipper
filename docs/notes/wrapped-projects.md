@@ -112,7 +112,7 @@ Every failure of this run, by cause, the cause with most projects first. A `mud`
 
 cmake (all three: OpenSSL in its curl, zlib in its libarchive), neovim (all three: `mud add luajit` for its Lua interpreter), timg (Linux, macOS: libsixel), weechat (Linux, macOS: libgcrypt), exiv2 (Windows: inih), i2pd (Windows: zlib), endless-sky (Windows: openal-soft), lighttpd (macOS: pcre2), mgba (Windows: libepoxy), textadept (Linux: Qt or ncurses for its UI), transmission (Windows: fast-float, then a crypto library), openrct2 (Windows: libzip). Not problems in `mud`: the next build of each is not known.
 
-### A. `FetchContent_Populate` is not answered: 3 projects (7 project-systems), open
+### A. `FetchContent_Populate` is not answered: 3 projects (7 project-systems), fixed
 
 A `FetchContent_Populate` call downloads, which the offline configure stops; `mud` answers `FetchContent_MakeAvailable` from the store but not `FetchContent_Populate`, and says so. CPM.cmake before 0.40 populates this way. tracy (all three: PPQSort's CPM 0.38 populates `PackageProject.cmake`), devilutionX (Linux, macOS: its libpng and 8 more), textadept (macOS, Windows: scintillua and others).
 
@@ -130,7 +130,9 @@ include(${pp_SOURCE_DIR}/CMakeLists.txt)
 
 Checked: `mud stopped a download it made: `pp` with FetchContent_Populate`, help "mud answers FetchContent_MakeAvailable but not FetchContent_Populate (CPM.cmake before 0.40 uses it)".
 
-### B. `mud`'s folder in `CMAKE_MODULE_PATH` breaks a project that forwards it: 1 project (3 project-systems), new
+**Fixed** ([wrapped.md](../contracts/wrapped.md), "FetchContent_Populate"; [interception.md](../contracts/interception.md), "Downloads during a configure"). The hook cannot stand in for `FetchContent_Populate` (CMake reads `FetchContent.cmake` again at every `include(FetchContent)`), so `mud` finds the call from CMake's trace and answers it with CMake's own `FETCHCONTENT_SOURCE_DIR_<NAME>`: the declared source is pinned in the lockfile (`populate = "<name>"`), fetched, never built, and the next configure is handed it. In the project's configure that is a declared package; in a dependency's (PPQSort's `PackageProject.cmake`) a package `<dependency>-<name>` the dependency is built against. Not answered: the form that names its source in the call itself, which CMake gives no folder to. Still open behind it: textadept's `PATCH_COMMAND`s (its `src/*.patch` files add the sources `cdk` and `termkey` are compiled from), which `mud` does not run. Tests: `FetchContentPopulate` in [test_fetchcontent_declared.py](../../tests/e2e/test_fetchcontent_declared.py), `test_fetchcontent_populate_during_configure_is_given_a_pinned_source` in [test_intercept_env_allowlists.py](../../tests/e2e/test_intercept_env_allowlists.py).
+
+### B. `mud`'s folder in `CMAKE_MODULE_PATH` breaks a project that forwards it: 1 project (3 project-systems), fixed
 
 `mud` puts its hook's module folder first in the project's `CMAKE_MODULE_PATH`. ioquake3 passes `-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in the `CMAKE_ARGS` of an `ExternalProject_Add`, where a list is split at its `;`, so the sub-build gets `mud`'s folder alone and "Ignoring extra path from command line" for its own: `include could not find requested file: utils/set_output_dirs`. With one entry, as without `mud`, it works.
 
@@ -146,7 +148,9 @@ ExternalProject_Add(tool SOURCE_DIR ${CMAKE_SOURCE_DIR}/tool
 
 with `cmake/helper.cmake` and a `tool/CMakeLists.txt` that does `include(helper)`. Checked: fails under `mud` with "include could not find requested file"; plain `cmake -G Ninja` builds it.
 
-### C. The index entry's submodules applied to an older declared version: 1 project (3 project-systems), new
+**Fixed**: the hook appends its folder instead of putting it first. CMake reads its own modules only after every folder of `CMAKE_MODULE_PATH`, so `include(Find<Name>)` of one of them still reaches the hook's stand-in; the project's first folder stays first for a sub-build that takes one. What changed: an `include()` of a Find module the project ships in a folder it put on the path before `project()` reads that module directly. Test: `test_a_module_path_handed_to_an_external_project_keeps_the_projects_folder` in [test_wrapped_errors.py](../../tests/e2e/test_wrapped_errors.py), fixture `wrapped/ioquake3-shape`.
+
+### C. The index entry's submodules applied to an older declared version: 1 project (3 project-systems), fixed
 
 Box2D's samples declare nativefiledialog-extended at `v1.3.0`. The index entry of that library (at `v1.4.1`) has `submodules = ["3ps/wayland-protocols"]`, which `v1.4.1` has and `v1.3.0` does not, and `mud` stops: "`3ps/wayland-protocols` is not a submodule of ... at fc168e86 (help: the repository has no submodules)".
 
@@ -160,7 +164,9 @@ FetchContent_MakeAvailable(nfd)
 
 Checked.
 
-### D. A populate-only declaration is built anyway: 1 project (3 project-systems), open (was "boost_regex installs nothing")
+**Fixed**: a declared package gets, of the submodules its index entry lists, those its commit has; a listed path the declared commit lacks is left out instead of stopping the fetch. Test: `test_the_index_submodules_a_declared_version_lacks_are_left_out` in [test_fetchcontent_declared.py](../../tests/e2e/test_fetchcontent_declared.py).
+
+### D. A populate-only declaration is built anyway: 1 project (3 project-systems), fixed (was "boost_regex installs nothing")
 
 slang declares Boost.Regex with `SOURCE_SUBDIR _no_build_`, the usual way to make `FetchContent_MakeAvailable` download without building; it uses the headers from `boost_regex_SOURCE_DIR`. `mud` ignores `SOURCE_SUBDIR` and builds the repository's root `CMakeLists.txt`, which installs nothing: "`boost_regex` installs nothing".
 
@@ -175,6 +181,8 @@ FetchContent_MakeAvailable(boost_regex)
 
 Checked.
 
+**Fixed**: `SOURCE_SUBDIR` is read, from the hook's log and from the project's files, and is the declared package's `subdir`. A folder with no `CMakeLists.txt` there makes the package only fetched, as `FetchContent` would; a library whose CMake is in a subfolder is built from it. Tests: `test_a_source_subdir_with_no_cmakelists_makes_it_only_fetched` and `test_source_subdir_says_where_the_cmake_build_is` in [test_fetchcontent_declared.py](../../tests/e2e/test_fetchcontent_declared.py).
+
 ### E. A download during configure with no hash: 1 project (3 project-systems), open by design
 
 Ogre downloads pugixml, zlib, freetype and SDL with `file(DOWNLOAD)` and no `EXPECTED_HASH`. The error now says that `mud` fetches a download only when the project gives its hash, and to look for the project's option that uses an installed copy. Checked with a `file(DOWNLOAD ...)` of pugixml and no hash.
@@ -183,9 +191,11 @@ Ogre downloads pugixml, zlib, freetype and SDL with `file(DOWNLOAD)` and no `EXP
 
 `mud` always generates for Ninja. Tera Term requires a Visual Studio generator; jsonnet's static and shared libraries both write `jsonnet.lib`, and tidy-html5's two libraries the same `tidyd.pdb` (Windows); civetweb's unit tests build `libcheck` with `ExternalProject_Add` and no `BUILD_BYPRODUCTS` (all three). Unchanged.
 
-### G. A static library answered through Find-module variables loses its definitions: 1 project (Windows), new
+### G. A static library answered through Find-module variables loses its definitions: 1 project (Windows), the project's
 
 Craft links `${CURL_LIBRARIES}` and compiles with `${CURL_INCLUDE_DIR}`, the variables `mud` now sets after the store answers FindCURL. The store's curl is static, whose users must define `CURL_STATICLIB`, which `CURL::libcurl` carries and the variables do not, so the objects ask for the DLL's `__imp_curl_easy_init`: LNK2019. Windows only, not checked on the Mac. (yquake2 builds: it loads curl at run time.)
+
+**The project's own.** Craft's `CMakeLists.txt` calls `target_link_libraries(craft ... ${CURL_LIBRARIES})` under `if(APPLE)`, `if(UNIX)` and `if(MINGW)` only: built with MSVC it never links curl at all, so `__imp_curl_easy_init` is unresolved whether or not `CURL_STATICLIB` is defined, and with any curl, also without `mud`. `CURL_LIBRARIES` holds `CURL::libcurl`, which carries the definition to whatever links it. Offering `<NAME>_DEFINITIONS` would not help Craft, and no project of the sweep reads one for a library the store answers; nothing was changed.
 
 ### H. userver's CPM fallback of re2 makes no `re2::re2`: 1 project (Linux), open
 
@@ -194,7 +204,7 @@ As in the section on userver below: userver's own `Findre2.cmake` rejects the st
 ### Index entries: 8 projects (10 project-systems)
 
 - **Windows recipes, likely fixed since, not re-run** (4): devilutionX (libsodium needed `sh`), dhewm3 and woof (openal-soft did not compile with MSVC 14.52), xmrig (hwloc needed `sh`). `main` has a Windows recipe for each since this run.
-- **minizip has no `minizip.pc`** (endless-sky, Linux and macOS, after GLEW, OpenAL and FLAC): the index's minizip is minizip-ng 4.2.2, built with `MZ_COMPAT = false`, so `pkg_check_modules(... minizip)` finds nothing. Checked: with `mud add minizip`, "Package 'minizip' was not found".
+- **minizip has no `minizip.pc`** (endless-sky, Linux and macOS, after GLEW, OpenAL and FLAC): the index's minizip is minizip-ng 4.2.2, built with `MZ_COMPAT = false`, so `pkg_check_modules(... minizip)` finds nothing. Checked: with `mud add minizip`, "Package 'minizip' was not found". **Fixed** in `registry/minizip.toml`: `MZ_COMPAT = true`, which installs zlib's minizip API (`<minizip/zip.h>`, `<minizip/unzip.h>`) beside minizip-ng's own under minizip's names: `minizip.pc`, the library `minizip`, the CMake package `minizip` with `MINIZIP::minizip`. The names `minizip-ng` (package, `.pc`, `MINIZIP::minizip-ng`) are gone, so the entry no longer lists `find = ["minizip-ng"]`. The compatibility headers include `zlib.h` when they can find one, which is why the layer was off (on Linux they found the machine's); the entry now has `CMAKE_REQUIRE_FIND_PACKAGE_ZLIB = true`, which the hook counts as `REQUIRED`, so zlib is built from the store first. The index's zlib does not build zlib's own contrib minizip, so no two packages give those names.
 - **GTK 3 and poppler** (xournalpp, Linux and macOS): not in the index; GLib is.
 - **clickhouse-cpp** (userver with drivers, Linux): installs no CMake package; needs an entry.
 - **discord-rpc** (OpenRCT2 on macOS, where it is required): not in the index.

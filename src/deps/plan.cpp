@@ -606,6 +606,41 @@ std::optional<UrlHash> parse_url_hash(std::string_view hash) {
   return std::nullopt;
 }
 
+Result<std::string> declared_subdir(std::string_view source_subdir) {
+  if (source_subdir.find("${") != std::string_view::npos) {
+    return std::string();
+  }
+  const std::string what = "SOURCE_SUBDIR `" + std::string(source_subdir) + "` ";
+  if (!source_subdir.empty() &&
+      (source_subdir.front() == '/' || (source_subdir.size() >= 2 && source_subdir[1] == ':'))) {
+    return fail(what + "is not a folder inside its source");
+  }
+  std::string subdir;
+  std::size_t begin = 0;
+  while (begin <= source_subdir.size()) {
+    const std::size_t end = std::min(source_subdir.find('/', begin), source_subdir.size());
+    const std::string_view part = source_subdir.substr(begin, end - begin);
+    if (!part.empty() && part != ".") {
+      subdir += (subdir.empty() ? "" : "/") + std::string(part);
+    }
+    begin = end + 1;
+  }
+  if (const std::string problem = check_subdir(subdir); !problem.empty()) {
+    return fail(what + problem);
+  }
+  return subdir;
+}
+
+std::string populated_package(std::string_view dependency, std::string_view fetchcontent_name) {
+  std::string name = lower(std::string(dependency) + "-" + std::string(fetchcontent_name));
+  for (char& c : name) {
+    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+      c = '-';
+    }
+  }
+  return name.substr(0, 64);
+}
+
 std::string declared_sha256(std::string_view hash) {
   const auto parsed = parse_url_hash(hash);
   return parsed && parsed->algorithm == "SHA256" ? parsed->hex : std::string();

@@ -1,0 +1,1 @@
+set(HELPER_FOUND TRUE)

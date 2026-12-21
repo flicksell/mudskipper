@@ -78,17 +78,56 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
   const std::string first = "\"frame\":2";
   framed.replace(framed.find(first), first.size(), "\"frame\":1");
   const auto found = mud::traced_downloads(framed, src, build);
-  REQUIRE(found.size() == 1);
+  REQUIRE(found.size() == 2);
   CHECK(found[0].populate == "PackageProject.cmake");
   CHECK(found[0].url == "https://github.com/TheLartians/PackageProject.cmake.git");
+  CHECK(found[0].git);
+  CHECK(found[0].ref == "v1.11.1");
+  CHECK_FALSE(found[0].direct);
   CHECK(found[0].from == fs::path(src + "/CMakeLists.txt"));
   CHECK(found[0].line == 28);
   CHECK_FALSE(mud::can_provide(found[0], build));
-  const mud::Error error = mud::stopped_download_error("ppqsort", found, src, build, true);
-  CHECK(error.message.find("`PackageProject.cmake` with FetchContent_Populate from "
-                           "https://github.com/TheLartians/PackageProject.cmake.git, at "
-                           "CMakeLists.txt:28") != std::string::npos);
+  // The call names its source itself: no declaration, and a file:// URL is stopped too.
+  CHECK(found[1].populate == "local");
+  CHECK(found[1].direct);
+  CHECK(found[1].url == "file:///here/x.tar.gz");
+  CHECK_FALSE(found[1].git);
+  const mud::Error error =
+      mud::stopped_download_error("ppqsort", {found[1]}, src, build, true);
+  CHECK(error.message.find("`local` with FetchContent_Populate from file:///here/x.tar.gz, at "
+                           "CMakeLists.txt:40") != std::string::npos);
+  CHECK(error.help.find("not one the call names itself") != std::string::npos);
   CHECK(error.help.find("`vendor`") != std::string::npos);
+}
+
+TEST_CASE("downloads: what a declared populate is answered with") {
+  // The first declaration of a name is the one FetchContent keeps; URL_HASH and SOURCE_SUBDIR
+  // come with it.
+  const std::string trace =
+      record("FetchContent_Declare",
+             R"("Lib","URL","https://e.org/lib.tar.gz","URL_HASH","SHA256=ab","SOURCE_SUBDIR","_no_build_")",
+             "/p/CMakeLists.txt", 3) +
+      record("FetchContent_Declare", R"("lib","URL","https://e.org/other.tar.gz")",
+             "/p/CMakeLists.txt", 4) +
+      record("FetchContent_Populate", R"("Lib")", "/p/CMakeLists.txt", 5) +
+      record("FetchContent_Declare", R"("md5","URL","https://e.org/m.zip","URL_MD5","cd")",
+             "/p/CMakeLists.txt", 6) +
+      record("fetchcontent_populate", R"("md5")", "/p/CMakeLists.txt", 7);
+  const auto found = mud::traced_downloads(trace);
+  REQUIRE(found.size() == 2);
+  CHECK(found[0].url == "https://e.org/lib.tar.gz");
+  CHECK(found[0].hash == "SHA256=ab");
+  CHECK(found[0].subdir == "_no_build_");
+  CHECK_FALSE(found[0].git);
+  CHECK(found[0].line == 5);
+  CHECK(found[1].hash == "MD5=cd");
+
+  CHECK(mud::source_dir_variable("PackageProject.cmake") ==
+        "FETCHCONTENT_SOURCE_DIR_PACKAGEPROJECT.CMAKE");
+  CHECK(mud::populate_unsatisfied(
+      "CMake Warning at FetchContent.cmake:2089 (message):\n"
+      "  FETCHCONTENT_FULLY_DISCONNECTED is set to true, which requires the source directory"));
+  CHECK_FALSE(mud::populate_unsatisfied("-- Configuring done"));
 }
 
 TEST_CASE("downloads: which mud gives to a configure") {
