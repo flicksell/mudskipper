@@ -168,9 +168,11 @@ COMPILE_ERROR = re.compile(
     r"|ninja: error: .*)$", re.M)
 CMAKE_ERROR = re.compile(r"^CMake Error.*$", re.M)
 MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
-# "add it with: mud add <name>", or any help that ends in that command, alone or before a comma
-# and another way out ("..., or leave it to this machine with ...").
-ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add ([^\s,]+)(?:,.*)?$", re.M)
+# "add it with: mud add <name>", or any help that names that command, alone or before a comma
+# or a semicolon and another way out ("..., or leave it to this machine with ...", "...; `mud
+# init` writes ..."); not `mud add <name> --git <url>`. A Windows log ends its lines in \r.
+ADD_HELP = re.compile(
+    r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)[ \t]*(?:[,;].*)?\r?$", re.M)
 
 
 def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
@@ -253,6 +255,15 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
         return done("index", m.group(1) + (f" ({m.group(2)})" if m.group(2) else ""))
     if m := re.search(r"requires `([^`]+)`, a system package that is not installed", error):
         return done("system", f"system package {m.group(1)}")
+    if m := re.search(r"`([^`]+)` needs `[^`]+`, which is not installed", error):
+        if "this recipe is not one for Windows" in help_:
+            return done("index", f"`{m.group(1)}` has no Windows recipe")
+    if "not a submodule of" in error:
+        return done("mud", error)
+    if "mud stopped a download it made" in error:
+        return done("mud", "FetchContent_Populate, which mud does not answer"
+                    if "FetchContent_Populate" in error else
+                    "a download during configure with no hash")
     if m := re.search(r"needs `([^`]+)`, which is not installed", error):
         return done("system", f"tool {m.group(1)}")
     if m := re.search(r"(?:requires the CMake package|fetches) `([^`]+)`.*which is in the index",
