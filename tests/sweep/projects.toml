@@ -773,7 +773,7 @@ setup = { linux = [
 ] }
 # What its instructions install and mud cannot take from its CPM declarations; the rest is built
 # from those declarations.
-add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing"] }
+add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing", "c-ares"] }
 options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
 from = "new"
 
@@ -789,6 +789,6 @@ setup = { linux = [
   "apt-get install -y -q --no-install-recommends python3-pip python3-venv > /dev/null",
   "python3 -m pip install --user --break-system-packages 'Jinja2>=2.10' 'PyYAML>=6.0.1' 'pydantic>=2.5.3' 'transliterate>=1.10.2'",
 ] }
-add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing", "sqlite3", "hiredis"] }
+add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing", "c-ares", "sqlite3", "hiredis"] }
 options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_FEATURE_CORE = true, USERVER_FEATURE_SQLITE = true, USERVER_FEATURE_REDIS = true, USERVER_FEATURE_RABBITMQ = true, USERVER_FEATURE_CLICKHOUSE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
 from = "new"
