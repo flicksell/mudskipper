@@ -1223,7 +1223,10 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
       if (!item.empty()) {
         const fs::path path(item);
         std::error_code error;
-        if (path.is_absolute() && fs::exists(path, error) && !error) {
+        // A device (/dev/urandom, which curl 7 caches as RANDOM_FILE) is the kernel's: nothing
+        // installed on the machine, the same on every one.
+        const bool device = fs::is_character_file(path, error) || fs::is_block_file(path, error);
+        if (path.is_absolute() && !device && fs::exists(path, error) && !error) {
           RootKind kind = matcher.classify(path);
           // A library of mud's that is a link to one of the machine's is the machine's.
           if (kind == RootKind::allowed && judge.restricted() && is_library_path(path) &&

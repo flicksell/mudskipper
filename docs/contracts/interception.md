@@ -340,6 +340,7 @@ Three checks on every dependency build. A leak fails the build of `D`; the messa
    | The path is | Result |
    |---|---|
    | under an allowed root | nothing |
+   | a device, a character or block file (curl 7 caches `/dev/urandom` as `RANDOM_FILE`) | nothing: it is the kernel's, the same on every machine, and nothing installed |
    | an executable regular file that is not a library (files inside a `*.framework/` bundle, filenames containing `.so.`, and filenames ending in `.a`, `.so`, `.dylib`, `.tbd`, `.lib` or `.dll` with trailing numeric version suffixes ignored — checked on both the path and its resolved symlink target — count as libraries) | recorded in the metadata as a tool used. Tools are a reproducibility question, not a link-time one |
    | under a platform root | recorded in the metadata as a system path |
    | anything else | **leak** |
