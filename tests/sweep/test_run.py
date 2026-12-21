@@ -82,9 +82,10 @@ class Classify(unittest.TestCase):
 
     def test_add_help_after_a_missing_lookup(self):
         for name, package in (("help-semicolon.txt", "openssl"), ("help-crlf.txt", "zlib")):
-            with open(HERE / "errors" / name, encoding="utf-8", newline="") as fh:
-                text = fh.read()
+            text = (HERE / "errors" / name).read_text(encoding="utf-8")
             self.assertEqual(run.ADD_HELP.findall(text), [package], name)
+            # As a Windows log has it (the repository keeps text files with LF endings).
+            self.assertEqual(run.ADD_HELP.findall(text.replace("\n", "\r\n")), [package], name)
         self.assertEqual(run.ADD_HELP.findall(
             "  help: add it with: mud add boost, or leave it to this machine with x\n"), ["boost"])
 
