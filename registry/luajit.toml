@@ -26,11 +26,5 @@ install = [[
 # library names no C runtime (`lib /nodefaultlib`), so it links with any.
 [windows.commands]
 tools = ["cmd"]
-build = [[
-  "cmd", "/d", "/c",
-  'xcopy /e /i /q "{source}" . >nul && (echo 1795877850)>.relver && cd src && msvcbuild.bat static',
-]]
-install = [[
-  "cmd", "/d", "/c",
-  'md "{prefix}\lib" "{prefix}\include" && copy src\lua51.lib "{prefix}\lib" && for %h in (lua.h lualib.h lauxlib.h luaconf.h lua.hpp luajit.h) do copy src\%h "{prefix}\include"',
-]]
+build = [["cmd", "/d", "/c", 'xcopy /e /i /q "{source}" . >nul && (echo 1795877850)>.relver && cd src && msvcbuild.bat static']]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include" && copy src\lua51.lib "{prefix}\lib" && for %h in (lua.h lualib.h lauxlib.h luaconf.h lua.hpp luajit.h) do copy src\%h "{prefix}\include"']]

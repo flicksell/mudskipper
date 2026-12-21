@@ -27,12 +27,6 @@ build = "sources"
 aliases = { "libusb::libusb-1.0" = "libusb::libusb" }
 
 [windows.sources]
-files = [
-  "libusb/*.c",
-  "libusb/os/*_windows.c",
-  "libusb/os/windows_common.c",
-  "libusb/os/windows_usbdk.c",
-  "libusb/os/windows_winusb.c",
-]
+files = ["libusb/*.c", "libusb/os/*_windows.c", "libusb/os/windows_*.c"]
 include = ["libusb", "msvc"]
 headers = ["libusb/libusb.h"]
