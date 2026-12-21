@@ -1,0 +1,9 @@
+CMake Error at CMakeLists.txt:392 (target_link_libraries):
+  Target "libi2pd" links to:
+
+    ZLIB::ZLIB
+
+  but the target was not found.
+
+error: configuring `i2pd` failed
+  help: mud answered `ZLIB` "not found": mud add zlib

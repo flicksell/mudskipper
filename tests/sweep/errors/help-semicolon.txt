@@ -1,0 +1,9 @@
+CMake Error at Utilities/cmcurl/CMakeLists.txt:1007 (message):
+  Could not find OpenSSL.  Install an OpenSSL development package or
+  configure CMake with -DCMAKE_USE_OPENSSL=OFF to build without OpenSSL.
+
+
+     Missing `OpenSSL` (find_package, optional): mud add openssl
+-- Configuring incomplete, errors occurred!
+error: configuring `cmake` failed
+  help: mud answered `OpenSSL` "not found": mud add openssl; `mud init` writes a mud.toml that takes from this machine what the project finds there today

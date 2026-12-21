@@ -1,0 +1,4 @@
+CMake Error at CMakeLists.txt:75 (packageProject):
+  Unknown CMake command "packageProject".
+error: configuring `ppqsort` failed, and mud stopped a download it made: `PackageProject.cmake` with FetchContent_Populate, at CMakeLists.txt:28
+  help: configures run offline, and mud answers FetchContent_MakeAvailable but not FetchContent_Populate (CPM.cmake before 0.40 uses it)
