@@ -43,12 +43,14 @@ Tested on Windows x86-64 with Visual Studio (MSVC) and Ninja. `arm64` managed to
   - `openssl`: `perl Configure VC-WIN64A no-shared no-asm ...`, then `nmake`, which needs Perl on `PATH` (`winget install StrawberryPerl.StrawberryPerl`; GitHub's Windows runners have it). `mud doctor` reports it. No assembler (NASM) is needed.
   - `luajit`: its own `msvcbuild.bat static`, through `cmd`. `libsodium`: the files and definitions of its own Visual Studio project, compiled with `cl` through `cmd`. Nothing to install for either.
   - `lpeg`, `luafilesystem`, `libusb` and `proxy-libintl`: a `sources` list. `hwloc`: its CMake build for Windows (`contrib/windows-cmake`).
+  - `opencv`, `openal-soft`, `cryptopp`: their CMake builds, with three options for Windows (opencv) or a pin past the release that MSVC 14.52 builds (the other two).
+  - `glad`: unchanged; its generator needs Python, any version (Strawberry Perl, Python and Meson are what the recipes above need, besides Visual Studio).
   - `pixman`: its Meson recipe unchanged, which needs Meson on `PATH` (`pip install meson`; GitHub's runners do not have it). Ninja comes with Visual Studio.
   - Entries with no build for Visual C++ are marked `systems = ["linux", "macos"]` and Windows says so instead of failing: `ffmpeg`, `gmp`, `icu`, `jemalloc`, `libev`, `libexif`, `libffi`, `libgcrypt`, `libgpg-error`, `libsixel`, `libtermkey`, `ncurses`; `liburing` is Linux only.
 - **C++20 modules and `__cplusplus`:** `mud` leaves `CMAKE_CXX_SCAN_FOR_MODULES` enabled with MSVC (which scans with `cl` directly). `mud` does not inject `/Zc:__cplusplus`, so code checking the C++ version under MSVC should check `_MSVC_LANG`.
 - **Installing dependencies:** on Windows a dependency is installed straight into its store entry, without `DESTDIR`, because an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` would join two drive paths (`C:/stageC:/prefix`). A file an install rule puts outside the entry is reported after it is written.
 - **Paths and UTF-8:** `mud.exe` embeds an application manifest enabling UTF-8 active code page and Windows long paths. Store folder names stay short (`<name>-<key16>`) to avoid the 260-character path limit.
-- **Measured index status:** 121 of 144 indexed libraries build and link on Windows (119 of 144 pass unchanged on all three operating systems).
+- **Measured index status:** 171 of 193 indexed libraries build and link on Windows: 159 in the full corpus run [50779358931](https://github.com/flicksell/mudskipper/actions/runs/50779358931), and 12 more since (run [50818692680](https://github.com/flicksell/mudskipper/actions/runs/50818692680): `cryptopp`, `glad`, `hwloc`, `libsodium`, `libusb`, `lpeg`, `luafilesystem`, `luajit`, `openal-soft`, `opencv`, `pixman`, `proxy-libintl`). 13 are not built on Windows (below), and 9 fail ("Current Windows limits").
 
 ### Current Windows limits
 
