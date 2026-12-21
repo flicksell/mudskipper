@@ -6,6 +6,10 @@ sha256 = "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
 
 repositories = ["https://github.com/unicode-org/icu"]
 
+# Not on Windows: its Visual Studio solution builds DLLs only; static libraries need its configure
+# script under an MSYS or Cygwin shell.
+systems = ["linux", "macos"]
+
 find = ["ICU"]
 targets = ["icu::icu-uc", "icu::icu-i18n"]
 subdir = "source"

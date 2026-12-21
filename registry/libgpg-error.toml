@@ -4,6 +4,9 @@ version = "1.62"
 url = "https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"
 sha256 = "d83366a8b18ed79fcd8225bf5711bf7091edde40728b6a490b8ad0a7c012efd7"
 
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
 find = ["gpg-error"]
 
 build = "commands"

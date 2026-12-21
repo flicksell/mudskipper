@@ -20,3 +20,7 @@ install = [[
   "sh", "-ec",
   "mkdir -p \"{destdir}{prefix}/lib/pkgconfig\" \"{destdir}{prefix}/share/lua/5.4\"; cp liblpeg.a \"{destdir}{prefix}/lib/liblpeg.a\"; cp \"{source}/re.lua\" \"{destdir}{prefix}/share/lua/5.4/re.lua\"; printf 'prefix=%s\\nlibdir=${{prefix}}/lib\\n\\nName: lpeg\\nDescription: Parsing Expression Grammars for Lua\\nVersion: 1.1.0\\nRequires: lua\\nLibs: -L${{libdir}} -llpeg\\n' \"{prefix}\" > \"{destdir}{prefix}/lib/pkgconfig/lpeg.pc\"",
 ]]
+
+[windows]
+build = "sources"
+sources = { files = ["lp*.c"], include = ["."], deps = ["lua"] }

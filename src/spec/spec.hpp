@@ -163,7 +163,7 @@ struct Settings {
 // `over` laid on top of `base` (a manifest entry on top of an index entry, or a system table on
 // top of an entry's top-level settings): a table is merged key by key and `over` wins, and an
 // option `over` unsets is removed; any other field of `over` that is set replaces the one in
-// `base`.
+// `base`. A `build` that `over` sets also drops `base`'s recipe for another way of building.
 Settings merge_settings(const Settings& base, const Settings& over);
 
 // The systems an entry can give settings for, as the tables `[linux]`, `[macos]`, `[windows]`.

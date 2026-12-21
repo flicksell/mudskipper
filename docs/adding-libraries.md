@@ -292,7 +292,7 @@ deps = ["imgui"]
 
 When a library has an autotools `./configure`, a `Makefile`, or a Perl configure script (such as OpenSSL or libsodium) and cannot be compiled with a simple `sources` list, use `build = "commands"`.
 
-> Note: on Windows the commands run in Visual Studio's environment with no shell, so a recipe written for `sh` and `make` needs one for Windows in a `windows` table (OpenSSL's runs `perl Configure VC-WIN64A ...` and `nmake`). There the install writes straight into `{prefix}` and `{destdir}` is empty.
+> Note: on Windows the commands run in Visual Studio's environment with no shell, so a recipe written for `sh` and `make` needs one for Windows in a `windows` table (OpenSSL's runs `perl Configure VC-WIN64A ...` and `nmake`; LuaJIT's runs its `msvcbuild.bat` with `cmd`). There the install writes straight into `{prefix}` and `{destdir}` is empty. The `windows` table may instead give another way to build: a `sources` list (lpeg), or `build = "cmake"` for a library whose CMake build is for Windows (hwloc). A library with no build for Visual C++ at all gets `systems = ["linux", "macos"]`, so that Windows says it is not built there.
 
 Example for a small Makefile library (`tinyc`):
 

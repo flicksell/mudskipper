@@ -265,7 +265,10 @@ TEST_CASE("build_environment for a compiler is its captured environment on Windo
   mud::Compiler compiler;
   compiler.environment = {{"INCLUDE", "C:\\VS\\include"}, {"PATH", "C:\\VS\\bin"}};
   if (mud::internal::host_os() == Os::windows) {
-    CHECK(mud::build_environment(compiler) == compiler.environment);
+    // With Python in UTF-8 mode, as on Linux and macOS.
+    auto expected = compiler.environment;
+    expected["PYTHONUTF8"] = "1";
+    CHECK(mud::build_environment(compiler) == expected);
   } else {
     CHECK(mud::build_environment(compiler) == mud::build_environment());
   }
@@ -286,6 +289,7 @@ TEST_CASE("build_environment on Windows holds the system folders and none of the
   CHECK(contains(environment.at("PATH"), "System32"));
   CHECK(environment.contains("SystemRoot"));
   CHECK(environment.contains("TEMP"));
+  CHECK(environment.at("PYTHONUTF8") == "1");
 }
 
 TEST_CASE("detect_compiler finds Visual Studio and captures its environment once") {

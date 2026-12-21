@@ -238,6 +238,11 @@ jobs:
           # The scanner reads every file a build writes; it doubles build times on the runner.
           Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
           python -c "import tomllib"
+          # What the image has of the tools index recipes use, before anything is added.
+          Get-Command perl, python, python3, py, meson, ninja, nasm -ErrorAction SilentlyContinue | Format-Table Name, Source -AutoSize | Out-String -Width 200
+          # The Meson entries (pixman, libepoxy) need Meson, which a Windows user installs with pip.
+          if (-not (Get-Command meson -ErrorAction SilentlyContinue)) { python -m pip install --disable-pip-version-check --quiet meson }
+          Get-Command meson | Format-Table Name, Source -AutoSize | Out-String -Width 200
 
       - uses: actions/checkout@v4
 

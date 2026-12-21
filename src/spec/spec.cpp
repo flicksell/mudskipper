@@ -587,6 +587,14 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   }
   if (!over.build.empty()) {
     merged.build = over.build;
+    // Choosing another way to build drops the recipe of the one below: a library built from a
+    // recipe on two systems can be built with its CMake build on the third.
+    if (over.build != "sources") {
+      merged.sources.reset();
+    }
+    if (over.build != "commands") {
+      merged.commands.reset();
+    }
   }
   if (over.sources) {
     merged.sources = over.sources;

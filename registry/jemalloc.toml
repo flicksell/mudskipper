@@ -7,6 +7,10 @@ sha256 = "200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d"
 
 repositories = ["https://github.com/jemalloc/jemalloc"]
 
+# Not on Windows: its Visual Studio projects need headers its configure script writes, under a Unix
+# shell.
+systems = ["linux", "macos"]
+
 build = "commands"
 
 [commands]

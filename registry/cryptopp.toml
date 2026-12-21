@@ -1,10 +1,11 @@
 # Crypto++ through cryptopp-cmake, its CMake build, which fetches the library's own sources.
+# Both a little past 8.9.0: Crypto++ at the commit that stops using `stdext`, which MSVC's
+# library no longer has, and cryptopp-cmake at one that builds the assembly file it added.
 name = "cryptopp"
 version = "8.9.0"
 
 git = "https://github.com/abdes/cryptopp-cmake"
-tag = "CRYPTOPP_8_9_0"
-rev = "f815f6284684be6ab03af4b6c273359331c61241"
+rev = "0046886cc646e3dd225988054b16051d1f2f2d3e"
 
 [options]
 CRYPTOPP_BUILD_TESTING = false
@@ -12,4 +13,4 @@ CRYPTOPP_USE_OPENMP = false
 
 [vendor.cryptopp]
 git = "https://github.com/weidai11/cryptopp"
-rev = "843d74c7c97f9e19a615b8ff3c0ca06599ca501b"
+rev = "b5242667a24e3db8e4600e77b2e502ef204e5280"

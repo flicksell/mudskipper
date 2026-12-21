@@ -14,3 +14,12 @@ BUILD_opencv_java_bindings_generator = false
 BUILD_opencv_python3 = false
 BUILD_opencv_python_bindings_generator = false
 BUILD_opencv_ts = false
+
+# On Windows its config file chooses among the builds of a binary package by Visual Studio
+# version and knows none newer than 2022: the build's own config file instead, in the folder
+# Linux and macOS use (at the root, CMake would compute the prefix one folder too high). And the
+# C runtime the build is given, not the static one it would choose.
+[windows.options]
+BUILD_WITH_STATIC_CRT = false
+OPENCV_CONFIG_INSTALL_PATH = "lib/cmake/opencv5"
+OPENCV_SKIP_CMAKE_ROOT_CONFIG = true

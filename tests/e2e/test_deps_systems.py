@@ -86,3 +86,33 @@ class Systems(MudTestCase):
             msg=repr(res),
         )
         self.assertEqual(self.entries("basic-leaf"), [])
+
+    def test_a_system_table_can_build_with_cmake_where_the_others_use_a_recipe(self):
+        # hwloc: autotools on two systems, its CMake build on Windows.
+        url, rev = self.lib_repo("alpha")
+        missing = "mud-test-no-such-tool"
+        recipe = {"tools": [missing], "build": [[missing]], "install": [[missing]]}
+        self.registry(
+            {
+                "alpha": {
+                    "version": "1.0.0",
+                    "git": url,
+                    "rev": rev,
+                    "build": "commands",
+                    "commands": recipe,
+                    HOST: {"build": "cmake"},
+                }
+            }
+        )
+        proj = self.make_project(
+            "cmake-here",
+            {
+                "mud.toml": '[package]\nname = "cmake-here"\nversion = "0.1.0"\n'
+                '\n[dependencies]\nalpha = "1"\n',
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertNotIn(missing, res.err, msg=repr(res))
+        self.assertEqual(len(self.entries("alpha")), 1)

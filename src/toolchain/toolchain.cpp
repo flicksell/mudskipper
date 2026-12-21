@@ -547,9 +547,22 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
   return text;
 }
 
+namespace {
+
+// Windows: Python before 3.15 reads and writes text in the ANSI code page unless told otherwise,
+// where Linux and macOS read UTF-8. A generator script that reads a UTF-8 file failed on
+// Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
+// 3.15 does by default (toolchain.md, "Build environment").
+std::map<std::string, std::string> with_python_utf8(std::map<std::string, std::string> env) {
+  env["PYTHONUTF8"] = "1";
+  return env;
+}
+
+} // namespace
+
 std::map<std::string, std::string> build_environment() {
   if (internal::host_os() == Os::windows) {
-    return internal::windows_base_environment();
+    return with_python_utf8(internal::windows_base_environment());
   }
   std::map<std::string, std::string> environment;
   environment["PATH"] = std::string(internal::build_path);
@@ -571,7 +584,7 @@ std::map<std::string, std::string> nested_cmake_environment(const fs::path& tool
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
-    return compiler.environment;
+    return with_python_utf8(compiler.environment);
   }
   return build_environment();
 }
