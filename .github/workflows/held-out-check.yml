@@ -216,6 +216,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
+          set +e +o pipefail
           export MUD_HOME=C:/s/h
           for d in own-find-program find-program-path module-path quiet-required; do
             echo "::group::$d"
@@ -253,7 +254,9 @@ jobs:
             libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
           export MUD_HOME=/s/h
           /w/build/mud add qt 2>&1 | tail -3
-          /w/build/mud -v build 2>&1 | grep -v '^\[' | grep -i -E 'qt6|widgets|network|not found|error|reason|mud:' | head -60
-          echo "--- what the store's qt installed:"
-          ls /s/h/store/qt-*/lib/cmake/ 2>&1 | head -60
+          /w/build/mud -v build > build.log 2>&1
+          grep -v '^\[' build.log | grep -v -E 'Qt6CoreMacros|__qt_internal' | tail -60
+          grep -n -i -E -B2 -A8 'Qt6Widgets|Qt6Network|Qt6Gui' build.log | head -80
+          echo "--- the store's Qt6 packages:"
+          find /s/h/store -maxdepth 4 -path '*lib/cmake/Qt6*' -type d | sed 's#.*/lib/cmake/##' | sort | tr '\n' ' '
           SH
