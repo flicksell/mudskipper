@@ -1,0 +1,2 @@
+error: `hwloc` needs `sh`, which is not installed
+  help: C:\Program Files\Git\usr\bin\sh.exe is an MSYS or Cygwin program, not a Windows one; `sh` is a Unix tool, so this recipe is not one for Windows: give the library a `commands` recipe for Windows in its `windows` table (mud help recipes)

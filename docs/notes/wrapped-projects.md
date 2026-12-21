@@ -1,70 +1,227 @@
 # Wrapped mode on real projects
 
-72 open-source CMake projects built with `mud` in wrapped mode, with their `CMakeLists.txt` unchanged, on Linux x86-64, macOS arm64 and Windows, by [tests/sweep/run.py](../../tests/sweep/run.py) in GitHub Actions ([sweep.yml](../../.github/workflows/sweep.yml)).
+75 open-source CMake projects built with `mud` in wrapped mode, with their `CMakeLists.txt` unchanged, on Linux x86-64, macOS arm64 and Windows, by [tests/sweep/run.py](../../tests/sweep/run.py) in GitHub Actions ([sweep.yml](../../.github/workflows/sweep.yml)).
 
-**Which `mud`.** The sweep, run [50532069534](https://github.com/flicksell/mudskipper/actions/runs/50532069534), built `mud` from 33dec79: `main` at 9645c69 plus the sweep's own files. `main` has moved a great deal since (FetchContent with MD5 and SHA1 hashes, per-system settings that made curl, cpr, trantor, drogon and enet work on Windows, 37 more libraries in the index, path dependencies, a library's own recipe file). The failures one of those changes could have fixed were run again on `main` at e274433, in run [50637064493](https://github.com/flicksell/mudskipper/actions/runs/50637064493): Craft, transmission and yquake2 on Windows (curl), endless-sky on all three (GLEW), and three runner or image cases. Their rows below are that run's. Of the index entries the other failures name, only curl changed on `main`, and every reproduction below was checked with `mud` built from `main` at e274433: no failure counted as open here is known to be fixed. Since then problem 2 and the version checks of problem 3 are fixed on the `windows-python` branch, and the seven Windows projects they blocked that finish quickly were run again with its `mud` in run [50653430620](https://github.com/flicksell/mudskipper/actions/runs/50653430620): z3, shaderc, luau, wabt, uncrustify, i2pd and ccache. Their Windows rows below are that run's; LLVM, DuckDB, glslViewer, doxygen and slang were not run again. The Windows rows of ccache and i2pd are from the `windows-commands` branch (`commands` recipes on Windows and the project's MSVC runtime for its dependencies): run [50666416291](https://github.com/flicksell/mudskipper/actions/runs/50666416291) for ccache and run [50671119799](https://github.com/flicksell/mudskipper/actions/runs/50671119799), the first sweep with the index built into the `mud` swept rather than `main`'s, for i2pd; transmission there still fails as before.
+**Which `mud`.** Sweep run [50840141639](https://github.com/flicksell/mudskipper/actions/runs/50840141639) on `main` at f136ab1, with the index built into that `mud`. GitHub never started eight macOS jobs ("not acquired by Runner", capacity); they were run again on the same run id, as attempts 2 and 3, on the same commit, so every number below is from one `mud`. `main` is now at 4cf7ed2, which adds Windows recipes to the index (luajit, libsodium, glad, opencv, openal-soft, cryptopp, hwloc, libusb, icu, gmp, ffmpeg and others) and drops a lower recipe when a system table chooses another way to build; the four failures those should fix are marked "likely fixed since, not re-run". The previous sweep, compared with below, is runs [50532069534](https://github.com/flicksell/mudskipper/actions/runs/50532069534) and [50637064493](https://github.com/flicksell/mudskipper/actions/runs/50637064493), on 33dec79 and e274433.
 
 ## How it is measured
 
-- **Machines.** Standard GitHub runners, 4 cores (3 on macOS). Linux in a bare `ubuntu:24.04` image with GCC 13, git, Python, `flex`, `bison`, `pkg-config` and the development packages of the Linux system allowlist (OpenGL, EGL, GLES, X11 and its extensions, Wayland, ALSA, PulseAudio, udev, D-Bus, xkbcommon), and no other library: the runner's own image has the headers of dozens of libraries in `/usr/include`, which the compiler finds whatever `mud`'s search restrictions say (lighttpd built there only because `pcre2.h` was on the machine). macOS 15 (`macos-15`) with Apple Clang and the Xcode command line tools. Windows (`windows-latest`) with MSVC, outside a developer prompt (`mud` finds MSVC). `mud` downloads its own CMake 4.5.1 and Ninja. `mud` is built once per system and shared with the jobs; each job has its own `MUD_HOME`.
-- **Projects** ([tests/sweep/projects.toml](../../tests/sweep/projects.toml)): the 45 of the two hand sweeps at their tags, and 27 more: 11 large projects with few external libraries (LLVM with clang, DuckDB, CMake, Bitcoin Core, shaderc with glslang and SPIRV-Tools, Jolt Physics, OpenCV, protobuf, gRPC, z3, binaryen), 11 game and graphics projects (raylib's examples, SDL's test programs, Dear ImGui's GLFW+Vulkan example, Sascha Willems' Vulkan examples, TIC-80, Ogre, Box2D with its samples, mGBA, dhewm3, ioquake3, OpenRCT2) and 5 Windows-first projects (DirectXTex, DirectXMesh, UVAtlas, Tera Term, Notepad++). Godot (SCons) and Unreal Engine (its own build tool) do not build with CMake and are not in the list. A project is run only on the systems it supports with that system's usual compiler (72 on Linux and macOS less the five Windows-first ones, 65 on Windows).
-- **Per project:** a shallow clone at the tag; `mud build` with no manifest; while it fails with mud's `help: add it with: mud add <name>`, that `mud add` and `mud build` again. Eight projects whose own build instructions set options (LLVM, shaderc, Jolt, OpenCV, protobuf, binaryen, raylib's examples, SDL's tests) get a manifest with those `[cmake] options` and nothing else before the first build ("builds with options"). Then a second `mud build` with nothing changed (timed), `mud test` (15-minute cap; skipped for the large and the GUI projects), and the project's `--version` or `--help`; a GUI program or game is never started, and "builds" is the result. Caps: 25 minutes for a small project, 45 for a medium one, 150 for a large one, 300 for LLVM. Dev profile (Debug), except LLVM (Release).
-- **Classification.** `run.py` classifies a failure from its log; the rows it leaves unclassified, and the problem groups below, are by hand from the logs.
+- **Machines.** Standard GitHub runners, 4 cores (3 on macOS). Linux in a bare `ubuntu:24.04` image with GCC 13, git, Python, `flex`, `bison`, `pkg-config` and the development packages of the Linux system allowlist (OpenGL, EGL, GLES, X11 and its extensions, Wayland, ALSA, PulseAudio, udev, D-Bus, xkbcommon), and no other library: the runner's own image has the headers of dozens of libraries in `/usr/include`, which the compiler finds whatever `mud`'s search restrictions say. macOS 15 with Apple Clang and the Xcode command line tools. Windows (`windows-latest`, MSVC 14.52) outside a developer prompt. `mud` downloads its own CMake 4.5.1 and Ninja. `mud` is built once per system and shared with the jobs; each job has its own `MUD_HOME`. No Vulkan SDK on any machine.
+- **Projects** ([tests/sweep/projects.toml](../../tests/sweep/projects.toml)): the 72 of the previous sweep (the 45 of the hand sweeps at their tags; 11 large projects with few external libraries; 11 game and graphics projects; 5 Windows-first projects), and three web frameworks since: drogon (all three systems), userver's core alone (Linux, macOS) and userver with drivers (Linux). Godot (SCons) and Unreal Engine (its own build tool) do not build with CMake and are not in the list. A project runs only on the systems it supports with that system's usual compiler: 70 on Linux, 69 on macOS, 66 on Windows.
+- **Per project:** a shallow clone at the tag; what the project's instructions install outside `mud` (`setup`: userver's Python packages) and the index libraries they name (`add`: drogon's and userver's), as a user would; `mud build` with no manifest; while it fails with a help line naming `mud add <name>`, that `mud add` and `mud build` again. Eight projects whose instructions set options (LLVM, shaderc, Jolt, OpenCV, protobuf, binaryen, raylib's examples, SDL's tests) and userver get a manifest with those `[cmake] options` first. Then a second `mud build` with nothing changed (timed), `mud test` (15-minute cap; not for the large and GUI projects), and the project's `--version` or `--help`; a GUI program or game is never started, and "builds" is the result. Caps: 25 minutes for a small project, 45 for a medium one, 150 for a large one, 300 for LLVM. Debug, except LLVM (Release).
+- **Classification.** By hand from the logs, below. `run.py`'s own classes were mostly `unknown` this time: `mud`'s errors had changed under it.
 
-To repeat: `gh workflow run sweep.yml -f projects=<names, or name@system>` once `sweep.yml` is on `main`, then `gh run download <id> -p 'sweep-*'` into a folder and `python3 tests/sweep/run.py --merge <folder> [<later folder>...] --out <dir>` for the table (a later folder's result of a project and system wins).
+To repeat: `gh workflow run sweep.yml -f projects=<names, or name@system>`, then `gh run download <id> -p 'sweep-*'` into a folder and `python3 tests/sweep/run.py --merge <folder> [<later folder>...] --out <dir>` (a later folder's result of a project and system wins; failures are classified again from their logs).
+
+### What the sweep missed
+
+`mud` now ends the error of a refused optional lookup with the fix, `help: mud answered `OpenSSL` "not found": mud add openssl; `mud init` writes ...`. The sweep's pattern for that line wanted the command at the end of the line or before a comma, so it stopped at the `;`, and on Windows at the `\r` that ends every line of a log. In 18 failures (12 projects) `mud` named the next step and the sweep did not take it; they are counted as failures below, in a class of their own, because it is not known what the next build would have done. `run.py` reads both forms now (with tests); it was not run again.
 
 ## Summary
 
 | | Linux | macOS | Windows |
 |---|---:|---:|---:|
-| **Built** | **40 / 67** | **38 / 67** | **31 / 65** |
+| **Built** | **47 / 70** | **45 / 69** | **34 / 66** |
 | with no manifest | 28 | 26 | 22 |
-| with the project's own options | 8 | 8 | 7 |
-| after `mud add` (adds) | 4 (9) | 4 (9) | 2 (6) |
-| Failed: problem in mud | 18 | 20 | 26 |
-| Failed: missing from the index | 5 | 6 | 3 |
-| Failed: not on this system, or needs what no build tool provides | 4 | 3 | 5 |
+| with the project's own options | 8 | 8 | 8 |
+| after `mud add` (adds) | 11 (34) | 11 (34) | 4 (16) |
+| Failed: `mud` named the fix, the sweep did not follow it | 5 | 5 | 8 |
+| Failed: problem in `mud` | 7 | 7 | 7 |
+| Failed: missing or broken index entry | 3 | 3 | 4 (likely fixed since) |
+| Failed: a tool or platform package the machine lacks | 7 | 6 | 4 |
+| Failed: the project's own, or this compiler's | 1 | 3 | 9 |
 | Failed: time cap or runner | 0 | 0 | 0 |
 
-The 45 projects of the hand sweeps, against the second hand sweep on a Mac (33 of 45 built, 16 with no manifest, 17 with a manifest written by hand, some with options or workarounds):
+"After `mud add`" counts the libraries drogon's and userver's instructions name (7 to 13 each) with the ones `mud` asked for. Of the 72 projects of the previous sweep alone, with the three frameworks left out:
 
-| | Linux | macOS | Windows | Mac, sweep 2 by hand |
-|---|---:|---:|---:|---:|
-| Built | 26 / 45 | 26 / 45 | 17 / 38 | 33 / 45 |
-| with no manifest | 24 | 22 | 16 | 16 |
-| after `mud add` (adds) | 2 (6) | 4 (9) | 1 (4) | 17 (a manifest by hand) |
+| The 72 | Linux | macOS | Windows |
+|---|---:|---:|---:|
+| Built | 46 / 67 | 44 / 67 | 33 / 65 |
+| with no manifest | 28 | 26 | 22 |
+| with the project's own options | 8 | 8 | 8 |
+| after `mud add` (adds) | 10 (25) | 10 (25) | 3 (8) |
 
-The automated loop adds only what an error names. The hand sweep also read the projects' CMake, set options and added libraries no error named; that is most of the difference, and it is problem 1 below. With no manifest, more projects build than in sweep 2 (24 and 22 against 16): FetchContent declarations are now built automatically (ninja, btop, jsonnet), capitals in project names, BLAS, FLEX and BISON and the narrowed checks (upx, SkyEmu) all show.
+## Before and after
 
-Every second `mud build` with nothing changed took under 3 s, except DuckDB on Linux (43 s: its own generators run again). Of the projects with tests, these fail some: libarchive 1134 of 1137 on Linux and macOS (it times out at 15 minutes on Windows), ccache 48 of 56 on Linux and 49 of 56 on Windows, uncrustify 13 of 14 on macOS. mGBA builds on Linux without its SDL front end, so there is no `mgba` to run (problem 1). Notepad++ and the other Windows GUI programs are never started.
+The 72 projects, previous sweep (33dec79 and e274433) against this one (f136ab1):
+
+| Built | Linux | macOS | Windows |
+|---|---:|---:|---:|
+| Previous sweep | 40 / 67 | 38 / 67 | 25 / 65 |
+| This sweep | 46 / 67 | 44 / 67 | 33 / 65 |
+| Now building | +6 | +6 | +9 |
+| No longer building | 0 | 0 | 1 |
+
+Now building (21 project-systems, 15 projects):
+
+- bitcoin (Linux, macOS): Cap'n Proto is in the index (`mud add boost sqlite3 capnproto`).
+- exiv2 (Linux, macOS): inih with its `INIReader` library.
+- i2pd (Linux, macOS): `mud` names zlib, which the project's optional lookup needed.
+- xmrig (Linux, macOS): `UV` is a name of libuv.
+- yquake2 (Linux, Windows): FindCURL's variables are set after the store answers.
+- transmission (Linux, macOS): an `ExternalProject` sub-build finds `mud`'s Ninja.
+- dhewm3 (macOS): static SDL2 brings its frameworks.
+- LLVM, shaderc, z3, luau, wabt, glslViewer, uncrustify (Windows): Python is found on Windows.
+- ccache (Windows): the version check of `Zstd` passes.
+
+No longer building: **ioquake3 on Windows.** It built before because the runner's own `ninja` was on `PATH`; now `mud` gives a nested build its Ninja and puts its own folder first in `CMAKE_MODULE_PATH`, which ioquake3 forwards to its QVM tools' sub-build as one `-D` argument, so the list is split and the project's module folder is lost (problem B below). It fails the same way on Linux and macOS, where it failed before on Ninja.
 
 ## Large projects
 
-`mud build` wall time with every dependency built from nothing, and a second `mud build` with nothing changed; the project's program was run after each (`clang --version`, `duckdb --version`, `protoc --version` and so on) and passed.
+`mud build` wall time with every dependency built from nothing, and a second `mud build` with nothing changed; the project's program was run after each (`clang --version`, `duckdb --version`, `protoc --version`) and passed. Shared runners vary from run to run by a third or more (gRPC on Linux: 24m54s last time, 37m34s now).
 
 | Project | Linux | again | macOS | again | Windows | again |
 |---|---:|---:|---:|---:|---:|---:|
-| LLVM 23.1.8, clang only, Release | 70m52s | 0.6s | 40m19s | 0.6s | failed: no Python (2, fixed since; not run again) | |
-| DuckDB 2.0.1 | 37m16s | 43.1s | 19m40s | 2.8s | failed: no Python (2, fixed since; not run again) | |
-| gRPC 1.86.1, with its own abseil, protobuf, re2, c-ares, BoringSSL | 24m54s | 0.4s | 23m42s | 0.6s | fails: abseil needs C++17, which MSVC does not default to | |
-| z3 5.5.0 | 14m18s | 0.1s | 9m27s | 0.2s | 18m00s | 0.2s |
-| protobuf 37.1 | 9m05s | 0.1s | 7m26s | 0.1s | 9m48s | 0.2s |
-| OpenCV 5.1.0, no tests | 6m30s | 0.1s | 6m21s | 0.2s | 15m51s | 0.5s |
-| binaryen 134 | 5m58s | 0.1s | 4m16s | 0.1s | 12m21s | 1.6s |
-| shaderc 2026.5 with glslang and SPIRV-Tools | 5m12s | 0.1s | 4m52s | 0.4s | 7m34s | 0.5s |
-| llama.cpp 1.2.0 | 4m33s | 0.1s | 3m08s | 0.3s | 2m51s | 0.2s |
-| Sascha Willems' Vulkan examples | fails: Vulkan | | fails: Vulkan | | 4m11s | 0.3s |
-| Jolt Physics 5.7.0, samples off | 55s | 0.0s | 58s | 0.1s | 1m19s | 0.2s |
-| Bitcoin Core 32.1 | fails: Cap'n Proto | | fails: Cap'n Proto | | 11m14s after `mud add boost sqlite3` | 0.5s |
-| CMake 4.5.2 | fails (1) | | fails (1) | | fails (1) | |
-| Ogre 14.6.4 | fails (7) | | fails (7) | | fails (7) | |
-| OpenRCT2 0.5.8 | fails (5) | | fails (5) | | fails (5) | |
+| LLVM 23.1.8, clang only, Release | 63m18s | 0.5s | 54m59s | 1.5s | **90m58s** | 1.4s |
+| DuckDB 2.0.1 | 36m43s | 43.0s | 18m35s | 2.7s | fails: MSVC 14.52 compile error (project) | |
+| gRPC 1.86.1, with its own abseil, protobuf, re2, c-ares, BoringSSL | 37m34s | 0.6s | 23m27s | 0.7s | fails: needs `CMAKE_CXX_STANDARD=17` on MSVC (project) | |
+| z3 5.5.0 | 19m27s | 0.1s | 8m53s | 0.1s | 15m55s | 0.2s |
+| Bitcoin Core 32.1 | 14m21s after `mud add boost sqlite3 capnproto` | 0.5s | 7m07s, the same | 0.5s | 11m20s after `mud add boost sqlite3` | 0.6s |
+| OpenCV 5.1.0, no tests | 6m48s | 0.2s | 7m37s | 0.3s | 13m08s | 0.5s |
+| protobuf 37.1 | 5m51s | 0.1s | 8m13s | 0.1s | 9m52s | 0.3s |
+| shaderc 2026.5 with glslang and SPIRV-Tools | 5m19s | 0.1s | 3m06s | 0.2s | 7m07s | 0.4s |
+| binaryen 134 | 5m13s | 0.1s | 6m36s | 0.2s | 11m49s | 1.0s |
+| llama.cpp 1.2.0 | 3m07s | 0.1s | 3m41s | 0.4s | 4m24s | 0.3s |
+| Sascha Willems' Vulkan examples | fails: no Vulkan on the machine | | the same | | 4m49s | 1.1s |
+| Jolt Physics 5.7.0, samples off | 55s | 0.0s | 1m10s | 0.2s | 1m18s | 0.2s |
+| CMake 4.5.2 | fails: `mud add openssl` named, not followed | | `mud add zlib` named | | `mud add zlib` named | |
+| userver 3.3, core | fails after 15m42s at `re2::re2` (H) | | fails: asks for `brew` (project) | | | |
+| Ogre 14.6.4 | fails: a download with no hash (E) | | the same | | the same | |
+| OpenRCT2 0.5.8 | fails: fontconfig's build needs `gperf` | | fails: discord-rpc not in the index | | fails: `mud add libzip` named | |
 
-Size by itself broke nothing: every large project that failed did so on a lookup or a check in its first minute, and the largest (LLVM, 3 931 build steps) built and rebuilt like a small one. Windows is slower per project (OpenCV 2.5 times, binaryen 2 times) with Defender's scanning turned off.
+LLVM with clang now builds on all three systems. Every second build with nothing changed takes under 3 s, except DuckDB on Linux (43 s: its own generators run again).
+
+## The eight problems of the previous sweep
+
+| | Problem | Now | Evidence in this run, and the check on a Mac |
+|---|---|---|---|
+| 1 | A lookup of an index library refused without naming it | **closed** | Every such failure now has `Missing <name> (<kind>, optional): mud add <x>` lines and a help naming the first (cmake, i2pd, exiv2, timg, lighttpd, neovim, textadept, transmission, endless-sky, mgba, openrct2, weechat); i2pd and exiv2 build on Linux and macOS through it. The reproduction (`find_package(ZLIB)`, then a fatal error) now ends with `help: mud answered `ZLIB` "not found": mud add zlib`. What is left is the sweep's (above). |
+| 2 | No Python on Windows | **closed** | LLVM, shaderc, z3, luau, wabt, glslViewer and uncrustify build on Windows; doxygen, slang and DuckDB get past it. |
+| 3 | Index entries that do not build or do not answer | **mostly closed** | curl's variables (yquake2 on Linux and Windows), `sodium` and `UV` (devilutionX gets past libsodium; xmrig on Linux and macOS), inih's `INIReader` (exiv2), the version checks (ccache on Windows; i2pd gets past Boost), static SDL2 on macOS (dhewm3): all build. openal-soft with MSVC and hwloc on Windows failed in this run; both have Windows recipes on `main` since (likely fixed, not re-run). Boost's regex for slang turned out to be problem D. |
+| 4 | Downloads during configure | **open, by design; explained** | A download with a hash is now fetched; Ogre's have none and still stop, now with a help that says so and what to do. tracy now stops on problem A. |
+| 5 | Ninja only | **open (the projects')** | jsonnet, tidy-html5, Tera Term (Windows) and civetweb (all three) fail as before. |
+| 6 | FetchContent declarations mud cannot take | **closed** | Box2D gets past `implot` (a source without a CMake build), and textadept past its own `lua`; both now stop on problems C and A. The two reproductions build. |
+| 7 | A nested CMake cannot find mud's Ninja | **closed** | transmission builds on Linux and macOS; the reproduction builds. It opened problem B. |
+| 8 | `find_package` of a tool before `project()` | **closed** | OpenRCT2 gets past it on all three; the reproduction builds. |
+
+## Failures by cause
+
+Every failure of this run, by cause, the cause with most projects first. A `mud` problem that is new or still open has the smallest `CMakeLists.txt` that reproduces it, taken from the failing project; "checked" means it was run with `mud` built from `main` at 4cf7ed2 (which differs from f136ab1 only in index entries) in an empty folder on a Mac and fails the same way.
+
+### `mud` named the fix, the sweep did not follow it: 12 projects (18 project-systems)
+
+cmake (all three: OpenSSL in its curl, zlib in its libarchive), neovim (all three: `mud add luajit` for its Lua interpreter), timg (Linux, macOS: libsixel), weechat (Linux, macOS: libgcrypt), exiv2 (Windows: inih), i2pd (Windows: zlib), endless-sky (Windows: openal-soft), lighttpd (macOS: pcre2), mgba (Windows: libepoxy), textadept (Linux: Qt or ncurses for its UI), transmission (Windows: fast-float, then a crypto library), openrct2 (Windows: libzip). Not problems in `mud`: the next build of each is not known.
+
+### A. `FetchContent_Populate` is not answered: 3 projects (7 project-systems), open
+
+A `FetchContent_Populate` call downloads, which the offline configure stops; `mud` answers `FetchContent_MakeAvailable` from the store but not `FetchContent_Populate`, and says so. CPM.cmake before 0.40 populates this way. tracy (all three: PPQSort's CPM 0.38 populates `PackageProject.cmake`), devilutionX (Linux, macOS: its libpng and 8 more), textadept (macOS, Windows: scintillua and others).
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(populate NONE)
+include(FetchContent)
+FetchContent_Declare(pp URL https://github.com/TheLartians/PackageProject.cmake/archive/refs/tags/v1.8.0.tar.gz)
+FetchContent_GetProperties(pp)
+if(NOT pp_POPULATED)
+  FetchContent_Populate(pp)
+endif()
+include(${pp_SOURCE_DIR}/CMakeLists.txt)
+```
+
+Checked: `mud stopped a download it made: `pp` with FetchContent_Populate`, help "mud answers FetchContent_MakeAvailable but not FetchContent_Populate (CPM.cmake before 0.40 uses it)".
+
+### B. `mud`'s folder in `CMAKE_MODULE_PATH` breaks a project that forwards it: 1 project (3 project-systems), new
+
+`mud` puts its hook's module folder first in the project's `CMAKE_MODULE_PATH`. ioquake3 passes `-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in the `CMAKE_ARGS` of an `ExternalProject_Add`, where a list is split at its `;`, so the sub-build gets `mud`'s folder alone and "Ignoring extra path from command line" for its own: `include could not find requested file: utils/set_output_dirs`. With one entry, as without `mud`, it works.
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
+project(ep C)
+include(ExternalProject)
+ExternalProject_Add(tool SOURCE_DIR ${CMAKE_SOURCE_DIR}/tool
+  CMAKE_ARGS -DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}
+  INSTALL_COMMAND "")
+```
+
+with `cmake/helper.cmake` and a `tool/CMakeLists.txt` that does `include(helper)`. Checked: fails under `mud` with "include could not find requested file"; plain `cmake -G Ninja` builds it.
+
+### C. The index entry's submodules applied to an older declared version: 1 project (3 project-systems), new
+
+Box2D's samples declare nativefiledialog-extended at `v1.3.0`. The index entry of that library (at `v1.4.1`) has `submodules = ["3ps/wayland-protocols"]`, which `v1.4.1` has and `v1.3.0` does not, and `mud` stops: "`3ps/wayland-protocols` is not a submodule of ... at fc168e86 (help: the repository has no submodules)".
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(nfdr C CXX)
+include(FetchContent)
+FetchContent_Declare(nfd GIT_REPOSITORY https://github.com/btzy/nativefiledialog-extended.git GIT_TAG v1.3.0)
+FetchContent_MakeAvailable(nfd)
+```
+
+Checked.
+
+### D. A populate-only declaration is built anyway: 1 project (3 project-systems), open (was "boost_regex installs nothing")
+
+slang declares Boost.Regex with `SOURCE_SUBDIR _no_build_`, the usual way to make `FetchContent_MakeAvailable` download without building; it uses the headers from `boost_regex_SOURCE_DIR`. `mud` ignores `SOURCE_SUBDIR` and builds the repository's root `CMakeLists.txt`, which installs nothing: "`boost_regex` installs nothing".
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(subdir CXX)
+include(FetchContent)
+FetchContent_Declare(boost_regex GIT_REPOSITORY https://github.com/boostorg/regex.git
+  GIT_TAG boost-1.86.0 GIT_SHALLOW ON SOURCE_SUBDIR _no_build_)
+FetchContent_MakeAvailable(boost_regex)
+```
+
+Checked.
+
+### E. A download during configure with no hash: 1 project (3 project-systems), open by design
+
+Ogre downloads pugixml, zlib, freetype and SDL with `file(DOWNLOAD)` and no `EXPECTED_HASH`. The error now says that `mud` fetches a download only when the project gives its hash, and to look for the project's option that uses an installed copy. Checked with a `file(DOWNLOAD ...)` of pugixml and no hash.
+
+### F. Builds only with another generator: 4 projects (6 project-systems), the projects'
+
+`mud` always generates for Ninja. Tera Term requires a Visual Studio generator; jsonnet's static and shared libraries both write `jsonnet.lib`, and tidy-html5's two libraries the same `tidyd.pdb` (Windows); civetweb's unit tests build `libcheck` with `ExternalProject_Add` and no `BUILD_BYPRODUCTS` (all three). Unchanged.
+
+### G. A static library answered through Find-module variables loses its definitions: 1 project (Windows), new
+
+Craft links `${CURL_LIBRARIES}` and compiles with `${CURL_INCLUDE_DIR}`, the variables `mud` now sets after the store answers FindCURL. The store's curl is static, whose users must define `CURL_STATICLIB`, which `CURL::libcurl` carries and the variables do not, so the objects ask for the DLL's `__imp_curl_easy_init`: LNK2019. Windows only, not checked on the Mac. (yquake2 builds: it loads curl at run time.)
+
+### H. userver's CPM fallback of re2 makes no `re2::re2`: 1 project (Linux), open
+
+As in the section on userver below: userver's own `Findre2.cmake` rejects the store's re2 by its pkg-config version, falls back to its CPM declaration, which `mud` builds, and no `re2::re2` exists after it. Not small; not reduced further.
+
+### Index entries: 8 projects (10 project-systems)
+
+- **Windows recipes, likely fixed since, not re-run** (4): devilutionX (libsodium needed `sh`), dhewm3 and woof (openal-soft did not compile with MSVC 14.52), xmrig (hwloc needed `sh`). `main` has a Windows recipe for each since this run.
+- **minizip has no `minizip.pc`** (endless-sky, Linux and macOS, after GLEW, OpenAL and FLAC): the index's minizip is minizip-ng 4.2.2, built with `MZ_COMPAT = false`, so `pkg_check_modules(... minizip)` finds nothing. Checked: with `mud add minizip`, "Package 'minizip' was not found".
+- **GTK 3 and poppler** (xournalpp, Linux and macOS): not in the index; GLib is.
+- **clickhouse-cpp** (userver with drivers, Linux): installs no CMake package; needs an entry.
+- **discord-rpc** (OpenRCT2 on macOS, where it is required): not in the index.
+
+### A tool or platform package the machine lacks: 9 projects (17 project-systems)
+
+- No Vulkan SDK on the runners, which `mud` now leaves to the machine: Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux, macOS). The error's help says how to install it.
+- `pandoc` for flac's man pages (all three), `flex` for doxygen on Windows and bison 2.7 on macOS (the Xcode tools have 2.3), `pkg-config` for angband on Windows, `gperf` for the index's fontconfig (OpenRCT2 on Linux), `xsltproc` (Linux) and DocBook's stylesheets (macOS) for mosquitto's man pages.
+- X11 for angband's default front end on macOS; GLU for Craft's bundled GLEW on Linux; `std::ranges::to`, which GCC 13 lacks, for btop on Linux.
+
+### The project's own, or this compiler's: 7 projects (7 project-systems), besides F
+
+- gRPC on Windows needs `CMAKE_CXX_STANDARD=17`, as its instructions say (MSVC defaults to C++14; wrapped mode leaves the standard alone).
+- DuckDB on Windows: `error C2065: 'return_type': undeclared identifier` in its optimizer with MSVC 14.52.
+- Tic-80 on Windows: warnings as errors (C2220).
+- Notepad++ expects a Scintilla library built beforehand.
+- mGBA on macOS: its bundled libpng includes `fp.h`, which the SDK no longer has.
+- mosquitto on Windows: a test mock includes `pthread.h` without linking PThreads4W.
+- userver on macOS asks Homebrew for each package's version.
+
+Tests: libarchive passes 1134 of 1137 (Linux, macOS; 15-minute cap on Windows), ccache 48 and 49 of 56 (Linux, Windows), uncrustify 13 of 14 (macOS; cap on Windows), exiv2's suite does not run on Linux (0 of 5). mGBA builds on Linux without its SDL front end, so there is no `mgba` to run.
 
 ## drogon and userver
 
-Two web frameworks from their own repositories, swept on branch `frameworks` (sweep runs [50666296603](https://github.com/flicksell/mudskipper/actions/runs/50666296603), [50670942025](https://github.com/flicksell/mudskipper/actions/runs/50670942025), [50676389944](https://github.com/flicksell/mudskipper/actions/runs/50676389944), [50683215862](https://github.com/flicksell/mudskipper/actions/runs/50683215862), [50779815865](https://github.com/flicksell/mudskipper/actions/runs/50779815865), [50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955), [50796312159](https://github.com/flicksell/mudskipper/actions/runs/50796312159), [50799871509](https://github.com/flicksell/mudskipper/actions/runs/50799871509), [50803558404](https://github.com/flicksell/mudskipper/actions/runs/50803558404), [50808910825](https://github.com/flicksell/mudskipper/actions/runs/50808910825), with the branch's own index).
+In this sweep: drogon builds on all three systems (Linux 1m45s, macOS 1m26s, Windows 4m56s for drogon itself; 3m36s, 3m22s and 13m06s with its dependencies built from nothing), userver-core stops at `re2::re2` on Linux after 15 minutes and at `brew` on macOS, and userver with drivers at clickhouse-cpp on Linux, as below.
+
+Two web frameworks from their own repositories, first swept on branch `frameworks` (sweep runs [50666296603](https://github.com/flicksell/mudskipper/actions/runs/50666296603), [50670942025](https://github.com/flicksell/mudskipper/actions/runs/50670942025), [50676389944](https://github.com/flicksell/mudskipper/actions/runs/50676389944), [50683215862](https://github.com/flicksell/mudskipper/actions/runs/50683215862), [50779815865](https://github.com/flicksell/mudskipper/actions/runs/50779815865), [50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955), [50796312159](https://github.com/flicksell/mudskipper/actions/runs/50796312159), [50799871509](https://github.com/flicksell/mudskipper/actions/runs/50799871509), [50803558404](https://github.com/flicksell/mudskipper/actions/runs/50803558404), [50808910825](https://github.com/flicksell/mudskipper/actions/runs/50808910825), with the branch's own index).
 
 **drogon 1.9.14, whole.** What a user types, as its instructions install the libraries (`apt install libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev libsqlite3-dev libhiredis-dev libbrotli-dev libc-ares-dev libyaml-cpp-dev`):
 
@@ -139,380 +296,227 @@ What it needed in `mud`:
 
 **macOS, core:** userver's own Find modules ask Homebrew for each package's version (`brew list --versions`) and stop without `brew`, which `mud` keeps out of a build: not cheap.
 
-## Problems in mud
 
-Grouped by cause, the cause that blocks most projects first. Each has the smallest `CMakeLists.txt` that reproduces it, taken from a failing project; "checked" means it was run with `mud` built from `main` at e274433 in an empty folder on a Mac and fails the same way.
+## What would move the most projects next
 
-### 1. A lookup of an index library that mud answers "not found" without naming it: 9 projects (17 project-systems)
+The sweep itself first: its fixed reading of the help line lets the 12 projects (18 project-systems) of "`mud` named the fix" take their next step at the next run; some will build, some will stop at their next lookup. Then, in `mud` and the index, by the projects each fix would move past their present failure:
 
-When a lookup is optional, or is not a `find_package` at all, `mud` answers it "not found" and says nothing, the project stops with its own message, and the error names nothing to `mud add`. The library is in the index every time.
+1. **Answer `FetchContent_Populate` from the store** as `FetchContent_MakeAvailable` is (problem A): 3 projects, 7 project-systems (tracy, devilutionX, textadept on two systems each or three).
+2. **Keep `mud`'s module folder out of the `CMAKE_MODULE_PATH` a project forwards** (problem B; for instance appended, or given to the hook another way): 1 project, 3 project-systems (ioquake3, the one project that got worse).
+3. **Fetch the submodules a declared version has, not the index entry's list** (problem C): 1 project, 3 project-systems (Box2D's samples).
+4. **Take `SOURCE_SUBDIR` with no `CMakeLists.txt` as "populate only"** (problem D): 1 project, 3 project-systems (slang).
+5. **minizip with its compatibility layer** (`MZ_COMPAT = true` in its entry, which installs `minizip.pc`): 1 project, 2 project-systems (endless-sky on Linux and macOS).
 
-- optional `find_package`: CMake (OpenSSL in its curl, zlib in its libarchive; all three systems), i2pd (`ZLIB::ZLIB`; all three systems), transmission (a crypto library; Windows), textadept (Curses; Linux), mGBA (on Linux SDL, so that it builds without its front end; on macOS probably PNG, so that its bundled libpng is used and fails with `fp.h`);
-- `pkg_check_modules`: timg (`libsixel`), endless-sky (`flac++`, macOS);
-- `find_library`: endless-sky (`openal`; Linux, Windows, after GLEW on today's `main`);
-- `check_include_file`: lighttpd (`pcre2.h`, macOS);
-- `find_program`: neovim (a Lua interpreter, which `mud add luajit` provides; all three).
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(optional C)
-find_package(ZLIB)
-if(NOT ZLIB_FOUND)
-  message(FATAL_ERROR "zlib is required")
-endif()
-```
-
-Checked: "zlib is required", `error: configuring `optional` failed`, and no `mud add zlib`; CMake's own output has "mud: package ZLIB is not a dependency of this build". Checked the same way: `pkg_check_modules(DEFLATE REQUIRED IMPORTED_TARGET libdeflate)` ("The following required packages were not found: libdeflate") and `check_include_file(pcre2.h HAVE_PCRE2_H)` followed by a fatal error.
-
-### 2. mud finds no Python on Windows: 10 projects (fixed)
-
-`internal::find_python` (`src/toolchain/tools.cpp`) split `PATH` at `:` and looked for a file called `python3`. Windows separates `PATH` with `;`, has a `:` in every entry (`C:\...`) and calls the program `python.exe`, so no interpreter was ever chosen; then `Python`, `Python3` and `PythonInterp` were not on the tool allowlist and every lookup of them was refused as a library that is "neither a dependency nor in the index", and one before `project()` by the static check. It blocked on Windows: LLVM, shaderc, z3, DuckDB (before `project()`), luau, glslViewer, doxygen, uncrustify, wabt, slang.
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(py C)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-```
-
-**Fixed** on the `windows-python` branch: on Windows `mud` takes the first `python.exe` or `python3.exe` in the user's `PATH`, leaving out the `WindowsApps` folders (without the Microsoft Store's Python, the files of those names there only open the Store), and failing that the interpreter the `py` launcher starts; the path goes to CMake with `/` separators. The three names are then on the tool allowlist as on Linux and macOS, before `project()` too ([toolchain.md](../contracts/toolchain.md), "Build environment"). The end-to-end test `test_python_generates_a_source_file_while_a_wrapped_project_builds` builds a project that looks Python up before `project()` and under all three names, and generates a source file with it, on all three systems, and checks that each Find module and the build used the interpreter `mud` chose, not a decoy earlier on `PATH`. In run [50653430620](https://github.com/flicksell/mudskipper/actions/runs/50653430620) z3, shaderc, luau, wabt and uncrustify build on Windows (uncrustify's tests reach the 15-minute cap there). LLVM, DuckDB, glslViewer, doxygen and slang were not run again: LLVM and DuckDB take too long for that; slang fails at Boost's `regex` on Linux and macOS (problem 3).
-
-### 3. Index entries that do not build or do not answer: 10 projects (19 project-systems)
-
-- **Fixed** (by a rule, no entry line): `curl` is answered from its own config file, which does not set FindCURL's `CURL_INCLUDE_DIR`; projects that use the variable compiled without curl's headers: yquake2 (Linux, Windows) and Craft (Windows), "`curl/curl.h`: No such file or directory". (On macOS the SDK's `curl.h` hid it.) A `find_package` answered from the store now sets the result variables of CMake's Find modules that the answer left unset, from the package's linked targets ([interception.md](../contracts/interception.md), "Result variables"): `CURL_INCLUDE_DIR` and `CURL_LIBRARY` for curl. See "Find-module variables" below.
-- **Fixed** (corpus runs [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639)): `libsodium` now answers `sodium` (with alias `sodium -> libsodium::libsodium`; Linux and macOS, skipped on Windows as a `commands` recipe), and `libuv` now answers `UV` (with aliases `uv` and `libuv::libuv -> libuv::uv_a`; all three systems). An entry's `aliases` were made for `FetchContent` only; they are now made for a plain `find_package` too, so `find_package(sodium)` gives `sodium` and `find_package(PThreads4W)` gives `PThreads4W::PThreads4W`.
-- `inih` has no `INIReader` library: exiv2 (all three; its `Findinih.cmake` looks for both). Checked: with `mud add inih`, `find_library(INIREADER_LIB NAMES INIReader REQUIRED)` fails.
-- Boost's `regex` component ("`boost_regex` installs nothing", slang on Linux and macOS): not a fault in `registry/boost.toml`. `boost`'s superproject installs `boost_regex` and the other header-only components (`boost::regex` verified in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490) on all three systems). Slang instead declares standalone `MikePopoloski/regex` with `FetchContent_Declare(... SOURCE_SUBDIR _no_build_)`, which has no `install()` rules outside Boost (same FetchContent class as problem 6).
-- `openal-soft` does not compile with this MSVC (`alc.cpp(1784): error C3889`, a ranges call): dhewm3 and woof on Windows.
-- `hwloc` is built with `commands`, which Windows does not support yet: xmrig on Windows. Since the `windows-commands` branch `commands` recipes run on Windows, but hwloc's is written for `sh` and `make` and has none for Windows; hwloc ships a CMake build for Windows (`contrib/windows-cmake`), which an index entry cannot choose on one system while the others use a recipe ([index.md](../contracts/index.md), "A recipe on one system").
-- A version check the store's copy fails, on Windows only (**fixed**, run [50653430620](https://github.com/flicksell/mudskipper/actions/runs/50653430620)): i2pd ("requires `boost_atomic` version 1.93.0, which the store's copy does not satisfy"), ccache ("requires `Zstd` version 1.3.4, which the built `zstd` does not satisfy"). No version was the cause: `mud` says "version" whenever the refused call names one. i2pd sets `Boost_USE_STATIC_LIBS OFF` on Windows only, and the version file of each of Boost's static libraries refuses itself then; `registry/boost.toml` now sets it `ON` as a find-variable, as the store's Boost is static. Behind that, i2pd's `find_package(Boost COMPONENTS ...)` read CMake's own FindBoost through the hook's folder of Find modules, which under the hook's policies (`CMP0167`) stops with an error, on every system; that folder now leaves out the modules a policy removes. ccache's own `FindZstd` looks for a library called `zstd`, and with MSVC zstd names its static library `zstd_static.lib`; the next one, `FindHiredis`, looks for `hiredis`, and hiredis built for the dev profile, Debug on Windows, is `hiredisd.lib`. A search confined to the store now also takes `<name>_static.lib`, `<name>d.lib` and `<name>_staticd.lib` on Windows ([interception.md](../contracts/interception.md), "From the store", step 5). Both now stop later: i2pd at OpenSSL, which is built with `commands` (not on Windows yet; **fixed** on the `windows-commands` branch, where OpenSSL builds with Perl and `nmake` and i2pd stops at its optional `ZLIB`, as on Linux and macOS, in run [50671119799](https://github.com/flicksell/mudskipper/actions/runs/50671119799)), and ccache at its link, because it links MSVC's static runtime on Windows (`CMAKE_MSVC_RUNTIME_LIBRARY` `MultiThreaded`) and the store's libraries use the DLL runtime (`hiredisd.lib(async.c.obj) : error LNK2019: unresolved external symbol __imp_stricmp`). **Fixed** on the `windows-commands` branch: dependencies are built for the runtime the project's compile commands use ([toolchain.md](../contracts/toolchain.md), "MSVC runtime library"), and ccache builds and runs on Windows in run [50666416291](https://github.com/flicksell/mudskipper/actions/runs/50666416291) (49 of its 56 tests pass, 48 on Linux).
-- **Fixed** (corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)): static `sdl2` on macOS now builds with `-fmodules`, embedding Mach-O framework autolink records into `libSDL2.a` so projects whose own `FindSDL2.cmake` links the archive directly (dhewm3) still pick up CoreHaptics, GameController, Metal, CoreVideo, ForceFeedback and the other frameworks. Verified on all three systems with `SDL_Init(0)`.
-
-### Find-module variables
-
-Many projects read the variables of CMake's old Find modules instead of linking targets. Which of them a store answer gives was measured with CMake 4.1.2 on macOS: a wrapped project that names each library of the index that one of CMake's own Find modules is for, looks each up as `find_package(<Name>)`, and prints every result variable the module documents and its `_INCLUDE_DIR` and `_LIBRARY` cache entries, once with the rule and once without it. Where a Find module of CMake's answers itself, it sets its own variables and the rule adds nothing to them; the rule fills what an answer from the library's config file leaves out, and never changes a variable already set (FindPNG's `PNG_LIBRARIES` is the same with and without it).
-
-| Name | Answered by | Documented, unset without the rule | Unset with it |
-|---|---|---|---|
-| CURL | curl's `CURLConfig.cmake`, through `FindCURL` | `CURL_INCLUDE_DIR`, `CURL_LIBRARY` (read from its config file; curl is too large to build here) | none |
-| ZLIB, BZip2 | `FindZLIB`, `FindBZip2` (Module-only) | none | none |
-| PNG | `FindPNG` | `PNG_DEFINITIONS` | `PNG_DEFINITIONS`: set by the module for a shared libpng only, empty in plain CMake too |
-| JPEG, Freetype, EXPAT, LibLZMA, SQLite3 | the module | none | none |
-| GTest | GTest's config, through `FindGTest` | `GTEST_INCLUDE_DIRS` | none |
-| LibXml2 | `FindLibXml2` | not measured: the store answer is rejected on macOS, because the module's `find_program` finds `/usr/bin/xmllint` outside the store | `LIBXML2_DEFINITIONS` is empty without pkg-config, as in plain CMake |
-| TIFF | Tiff's config, through `FindTIFF` | not measured: the answer is rejected on macOS, because `FindTIFF` copies the SDK's `libm.tbd` from the target into `TIFF_LIBRARIES` | — |
-| OpenSSL | `FindOpenSSL` | not measured (too large to build here); the module answers itself | — |
-
-No variable is left that a rule could know and an entry has to name, so there is no new key: a constant one (`GTEST_BOTH_LIBRARIES`, which `FindGTest` sets) could be given with `find-variables`, which are set before the lookup and so never replace what the package's files set. The two rejected answers are faults of their own, open: a store answer that reaches the SDK's `libm.tbd` or a program in `/usr/bin` is refused, though neither is a library the store should have built.
-
-### 4. Downloads during configure: 2 projects (6 project-systems), fixed
-
-The offline configure stops `file(DOWNLOAD)` by design, and the error does not say why. Ogre downloads pugixml, zlib, freetype and SDL in its configure; tracy declares PPQSort through CPM, and PPQSort's own CMake downloads `CPM.cmake` (all three systems). OpenCV's downloads of IPP and ADE fail the same way, but OpenCV goes on without them.
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(download C)
-file(DOWNLOAD https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz
-     ${CMAKE_BINARY_DIR}/pugixml.tar.gz STATUS status)
-list(GET status 0 code)
-if(NOT code EQUAL 0)
-  message(FATAL_ERROR "Downloading pugixml failed: ${status}")
-endif()
-```
-
-Checked: `Downloading pugixml failed: 7;"Couldn't connect to server"`, `error: configuring `download` failed`.
-
-**Fixed.** After a configure fails, `mud` runs it again with CMake's trace when the source mentions a download ([interception.md](../contracts/interception.md), "Downloads during a configure"). A `file(DOWNLOAD)` with a hash into the build folder is fetched once into `~/.mud/downloads/` and given to the configure, which then finds it and goes on: PPQSort's `CPM.cmake` is fetched that way. Any other is named in the error with the line that asked and what to do: ``configuring `download` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMakeLists.txt:3``; for Ogre the way out is `OGRE_BUILD_DEPENDENCIES = false` and `mud add` of what it then looks up. A download without a hash is not let through, even with a setting: nothing can check what it gives. Tests: [test_downloads.py](../../tests/e2e/test_downloads.py). Still open for tracy: after `CPM.cmake`, PPQSort adds `PackageProject.cmake` with CPM 0.38, which uses `FetchContent_Populate`; that is now named in the error (with `vendor` as the way out) rather than answered.
-
-### 5. Ninja only: 4 projects (6 project-systems)
-
-`mud` always generates for Ninja, and some projects build only with another generator. Tera Term requires a Visual Studio generator ("CMAKE_GENERATOR_PLATFORM must be Win32, x64, or ARM64"); jsonnet's static and shared libraries both write `jsonnet.lib` ("multiple rules generate jsonnet.lib") and tidy-html5's two libraries the same `tidyd.pdb` (LNK1201, twice), which only Ninja minds; civetweb's unit tests build `libcheck` with `ExternalProject_Add` and no `BUILD_BYPRODUCTS`, which Ninja cannot schedule (all three systems). Arguably the projects', but every Windows developer meets them through `mud`.
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(ninjaonly C)
-if(NOT CMAKE_GENERATOR_PLATFORM MATCHES "^(Win32|x64|ARM64)$")
-  message(FATAL_ERROR "CMAKE_GENERATOR_PLATFORM must be Win32, x64, or ARM64")
-endif()
-```
-
-Checked (Tera Term's check, which fails on every system under `mud`).
-
-### 6. FetchContent declarations mud cannot take: 2 projects (5 project-systems), fixed
-
-- A declared library with no `CMakeLists.txt` is an error, where FetchContent only downloads it and the project compiles its files: Box2D's samples declare `implot` (all three).
-- A declaration whose name is an index package's, from another source, is an error: textadept declares `lua` from lua.org (macOS, Windows).
-
-```cmake
-cmake_minimum_required(VERSION 3.24)
-project(fcnocmake CXX)
-include(FetchContent)
-FetchContent_Declare(implot GIT_REPOSITORY https://github.com/epezent/implot.git GIT_TAG v0.16)
-FetchContent_MakeAvailable(implot)
-```
-
-Checked: "`implot` has no CMakeLists.txt". Checked too: `FetchContent_Declare(lua URL https://www.lua.org/ftp/lua-5.4.7.tar.gz)` with `FetchContent_MakeAvailable(lua)` gives "has the name of the index package `lua`, whose source is another".
-
-**Fixed** ([wrapped.md](../contracts/wrapped.md), "FetchContent declarations"). A declared library that `FetchContent` would not build, because it has no `CMakeLists.txt` or the index builds it from a recipe, is fetched, pinned in the lockfile and populated (`<name>_SOURCE_DIR`, `<name>_BINARY_DIR`, `<name>_POPULATED`), with no target and no store entry: implot, and Box2D's `imgui`, which the index builds from a recipe and which Box2D's samples compile as their own `imgui` target. A declaration named like an index package from another source takes that package's place, built from the declared source without the index entry's settings, unless `mud.toml` names the package: textadept's `lua`, which has no CMake build either, is then only fetched. Tests: `FetchContentSourceOnly` and `FetchContentAnotherSource` in [test_fetchcontent_declared.py](../../tests/e2e/test_fetchcontent_declared.py).
-
-### 7. A nested CMake cannot find mud's Ninja: 2 projects (4 project-systems)
-
-`ExternalProject_Add` configures its sub-build with the parent's generator, Ninja, without `CMAKE_MAKE_PROGRAM`, and `mud`'s Ninja is not on the build's `PATH`: "CMake was unable to find a build program corresponding to "Ninja"". A machine with its own `ninja` hides it (it built on the first Linux attempt, whose image had one). ioquake3 (its QVM tools) and transmission, on Linux and macOS. ioquake3 built on Windows, probably because that runner has a `ninja` on `PATH`.
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-project(ep C)
-include(ExternalProject)
-ExternalProject_Add(tool SOURCE_DIR ${CMAKE_SOURCE_DIR}/tool INSTALL_COMMAND "")
-```
-
-with `tool/CMakeLists.txt` a one-file executable. Checked, with `PATH=/usr/bin:/bin` and `MUD_NINJA` set.
-
-### 8. `find_package` of a tool before `project()`: 1 project (3 project-systems), fixed
-
-The static check refuses every `find_package` before the first `project()` but the allowlisted tools, also inside an `if` that is on by default. OpenRCT2 looks for `CCache` first, so that `project()` can use it.
-
-```cmake
-cmake_minimum_required(VERSION 3.20)
-option(USE_CCACHE "" ON)
-if(USE_CCACHE)
-  find_package(CCache)
-endif()
-project(preproj C)
-```
-
-Checked: "`CMakeLists.txt:4` calls find_package() before project(), before mud's toolchain and hook are loaded". The same file with `Python3` builds on the Mac (DuckDB's case, which fails on Windows only, through problem 2).
-
-**Fixed** ([wrapped.md](../contracts/wrapped.md), "Checks before configuring"). `CCache`, `ccache` and `sccache` are on the tool allowlist, and `find_program` of `ccache` or `sccache` is let through before `project()`. Any other optional `find_package` before `project()` is let through too and answered "not found" (with `CMAKE_DISABLE_FIND_PACKAGE_<Name>`, which the hook switches off when it loads, so that later lookups of the name are answered from the store), with a warning; only a `REQUIRED` one is still refused. Test: `test_an_optional_lookup_before_project_is_not_found_there_and_answered_after` in [test_wrapped_errors.py](../../tests/e2e/test_wrapped_errors.py), with the fixture `wrapped/openrct2-shape`.
-
-## Missing from the index
-
-Most wanted first.
-
-| Library | Blocks | Asked for as | On today's `main` |
-|---|---|---|---|
-| Vulkan loader (and `Vulkan` as a name) | Dear ImGui's GLFW+Vulkan example (all three), Sascha Willems' Vulkan examples (Linux; MoltenVK on macOS) | `find_package(Vulkan)`, `find_library(vulkan)` | Open: the loader belongs to the machine's graphics driver or SDK, like OpenGL, and is to be taken from there rather than built |
-| GTK 3, poppler (and GLib) | xournalpp (Linux, macOS), textadept's GTK front end | pkg-config | GLib is in; GTK and poppler are not |
-| Cap'n Proto | Bitcoin Core (Linux, macOS: its IPC is on by default) | `find_package(CapnProto)` | **Added** (`capnproto`, with `capnp` and `capnpc-c++` tools; Linux, macOS and Windows pass in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)) |
-| libgcrypt, gnutls | weechat (Linux, macOS) | pkg-config | `gnutls` not added (requires Nettle/GMP plus a large autotools build); `libgcrypt` left to its own change |
-| CUnit, PThreads4W | mosquitto (its tests on macOS; its threads on Windows) | `find_package` | **Added** (`cunit` passes on all three systems; `pthreads4w` passes on Windows in corpus run [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490)). Its entry now says `systems = ["windows"]`: elsewhere a project that names it builds without it, and the corpus skips it there without a setting of its own |
-| implot, ImGuizmo | Box2D's samples (`implot`), projects with an ImGui editor | `FetchContent`, a copy of their files | **Added**: both are a few source files built against imgui, written as `sources` recipes with `deps = ["imgui"]` |
-| libepoxy | mGBA on Windows | its own module | **Added** (`libepoxy`, Meson `commands` recipe; macOS passes in [50644641490](https://github.com/flicksell/mudskipper/actions/runs/50644641490), Linux passes in [50648838639](https://github.com/flicksell/mudskipper/actions/runs/50648838639); skipped on Windows as a `commands` recipe) |
-| GLEW | endless-sky (all three) | `find_package(GLEW)` | in since; endless-sky now stops at problem 1 |
-
-## Not on this system, or needs what no build tool provides
-
-- flac needs `pandoc` for its man pages, on by default from a git checkout (all three).
-- btop needs `std::ranges::to`, which GCC 13 lacks.
-- doxygen needs bison 2.7; the Xcode tools have 2.3.
-- angband's default front end is X11, which macOS lacks; on Windows it needs `pkg-config`.
-- gRPC on Windows needs `-DCMAKE_CXX_STANDARD=17`, as its build instructions say: MSVC defaults to C++14, and wrapped mode leaves the project's standard alone (a manifest with `cpp = 17` would set it).
-- Tic-80 compiles with warnings as errors, which this MSVC trips (C2220).
-- Notepad++'s CMake expects a Scintilla library built beforehand (`find_library(SCINTILLA_STATIC_LIBRARY)`).
-- mosquitto's man pages need `xsltproc` (Linux).
-- Craft's bundled GLEW needs GLU (`GL/glu.h`), which is neither in the image nor on the system allowlist (Linux).
+After those, one project-system each: `CURL_STATICLIB` with curl's variables on Windows (Craft), an entry for clickhouse-cpp (userver), discord-rpc (OpenRCT2 on macOS). GTK and poppler would take a large stack for one project (xournalpp). Problem F (4 projects, 6 project-systems) would need a generator other than Ninja, which `mud` does not offer.
 
 ## Results
 
-Every project on every system, as `run.py --merge` prints it from both runs. "Class" is the classifier's and "unclassified" rows are classified by hand above.
+Every project on every system, as `run.py --merge` prints it from the three attempts. "Class" is the classifier's; the classes above are by hand.
 
 | Project | Ref | System | Outcome | Adds | Build | Again | Test | Run | Class | First error |
 |---|---|---|---|---|---:|---:|---|---|---|---|
-| ada | v4.1.1 | linux | builds with no manifest |  | 4.5s | 0.0s | no tests | builds is the result |  |  |
-| ada | v4.1.1 | macos | builds with no manifest |  | 4.6s | 0.0s | no tests | builds is the result |  |  |
-| ada | v4.1.1 | windows | builds with no manifest |  | 6.1s | 0.2s | no tests | builds is the result |  |  |
-| angband | 4.2.6 | linux | builds with no manifest |  | 6.4s | 0.1s | skipped | builds is the result |  |  |
+| ada | v4.1.1 | linux | builds with no manifest |  | 4.4s | 0.0s | no tests | builds is the result |  |  |
+| ada | v4.1.1 | macos | builds with no manifest |  | 3.9s | 0.0s | no tests | builds is the result |  |  |
+| ada | v4.1.1 | windows | builds with no manifest |  | 6.2s | 0.2s | no tests | builds is the result |  |  |
+| angband | 4.2.6 | linux | builds with no manifest |  | 8.7s | 0.1s | skipped | builds is the result |  |  |
 | angband | 4.2.6 | macos | fails |  | 0.8s |  |  |  | unclassified: | CMake Error at src/cmake/macros/X11_Frontend.cmake:11 (message):   Support for X11 front end - Failed |
-| angband | 4.2.6 | windows | fails |  | 1.1s |  |  |  | not on this system: tool pkg-config | error: `angband` needs `pkg-config`, which is not installed |
-| binaryen | version_134 | linux | builds with options |  | 5m58s | 0.1s | skipped | pass |  |  |
-| binaryen | version_134 | macos | builds with options |  | 4m15s | 0.1s | skipped | pass |  |  |
-| binaryen | version_134 | windows | builds with options |  | 12m21s | 1.6s | skipped | pass |  |  |
-| bitcoin | v32.1 | linux | fails | boost, sqlite3 | 3m54s |  |  |  | unclassified: | CMake Error at src/ipc/libmultiprocess/CMakeLists.txt:18 (message):   Cap'n Proto is required but was not found.    To resolve, choose one of the following:      - Install Cap'n Proto (version 1.0+ recommended)     - For Bitcoin Core compilation build with -DENABLE_IPC=OFF to disable multiprocess su |
-| bitcoin | v32.1 | macos | fails | boost, sqlite3 | 4m55s |  |  |  | unclassified: | CMake Error at src/ipc/libmultiprocess/CMakeLists.txt:18 (message):   Cap'n Proto is required but was not found.    To resolve, choose one of the following:      - Install Cap'n Proto (version 1.0+ recommended)     - For Bitcoin Core compilation build with -DENABLE_IPC=OFF to disable multiprocess su |
-| bitcoin | v32.1 | windows | builds after adds | boost, sqlite3 | 11m14s | 0.5s | skipped | pass |  |  |
-| box2d | v3.2.0 | linux | fails |  | 17.9s |  |  |  | unclassified: | error: `implot` has no CMakeLists.txt |
-| box2d | v3.2.0 | macos | fails |  | 16.5s |  |  |  | unclassified: | error: `implot` has no CMakeLists.txt |
-| box2d | v3.2.0 | windows | fails |  | 14.9s |  |  |  | unclassified: | error: `implot` has no CMakeLists.txt |
+| angband | 4.2.6 | windows | fails |  | 1.3s |  |  |  | not on this system: tool pkg-config | error: `angband` needs `pkg-config`, which is not installed |
+| binaryen | version_134 | linux | builds with options |  | 5m13s | 0.1s | skipped | pass |  |  |
+| binaryen | version_134 | macos | builds with options |  | 6m36s | 0.2s | skipped | pass |  |  |
+| binaryen | version_134 | windows | builds with options |  | 11m49s | 1.0s | skipped | pass |  |  |
+| bitcoin | v32.1 | linux | builds after adds | boost, sqlite3, capnproto | 14m21s | 0.5s | skipped | pass |  |  |
+| bitcoin | v32.1 | macos | builds after adds | boost, sqlite3, capnproto | 7m07s | 0.5s | skipped | pass |  |  |
+| bitcoin | v32.1 | windows | builds after adds | boost, sqlite3 | 11m20s | 0.6s | skipped | pass |  |  |
+| box2d | v3.2.0 | linux | fails |  | 4.8s |  |  |  | problem in mud: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 | error: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 |
+| box2d | v3.2.0 | macos | fails |  | 12.5s |  |  |  | problem in mud: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 | error: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 |
+| box2d | v3.2.0 | windows | fails |  | 15.6s |  |  |  | problem in mud: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 | error: `nativefiledialog-extended`: `3ps/wayland-protocols` is not a submodule of https://github.com/btzy/nativefiledialog-extended.git at fc168e8605bfa51aaec22ab0c4e46b9de665a437 |
 | btop | v1.4.8 | linux | fails |  | 0.6s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:127 (message):   The compiler doesn't support std::ranges::to |
-| btop | v1.4.8 | macos | builds with no manifest |  | 30.1s | 0.1s | pass (3) | pass |  |  |
-| ccache | v4.14.4 | linux | builds after adds | xxhash, zstd, doctest, hiredis | 1m31s | 0.0s | fail 48/56 | pass |  |  |
-| ccache | v4.14.4 | macos | builds after adds | xxhash, zstd, doctest, hiredis | 1m09s | 0.1s | pass (56) | pass |  |  |
-| ccache | v4.14.4 | windows | builds after adds | xxhash, zstd, doctest, hiredis | 2m25s | 0.2s | fail 49/56 | pass |  |  |
-| civetweb | v1.16 | linux | fails |  | 1.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
-| civetweb | v1.16 | macos | fails |  | 6.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
-| civetweb | v1.16 | windows | fails |  | 9.1s |  |  |  | unclassified: | ninja: error: 'third_party/lib/check.lib', needed by 'unittest/main-c-unit-test.exe', missing and no known rule to make it |
-| cmake | v4.5.2 | linux | fails |  | 5.7s |  |  |  | unclassified: | CMake Error at Utilities/cmcurl/CMakeLists.txt:1007 (message):   Could not find OpenSSL.  Install an OpenSSL development package or   configure CMake with -DCMAKE_USE_OPENSSL=OFF to build without OpenSSL. |
-| cmake | v4.5.2 | macos | fails |  | 14.4s |  |  |  | unclassified: | CMake Error at Source/Modules/CMakeBuildUtilities.cmake:116 (message):   CMAKE_USE_SYSTEM_ZLIB is ON but a zlib is not found! |
-| cmake | v4.5.2 | windows | fails |  | 46.8s |  |  |  | unclassified: | CMake Error at Utilities/cmlibarchive/CMakeLists.txt:556 (MESSAGE):   CMake requires zlib to be available to libarchive |
-| cmark | 0.31.2 | linux | builds with no manifest |  | 1.2s | 0.0s | pass (5) | pass |  |  |
-| cmark | 0.31.2 | macos | builds with no manifest |  | 2.9s | 0.0s | pass (5) | pass |  |  |
-| cmark | 0.31.2 | windows | builds with no manifest |  | 3.7s | 0.2s | pass (1) | pass |  |  |
-| cppcheck | 2.23.1 | linux | builds with no manifest |  | 1m20s | 0.4s | no tests | pass |  |  |
-| cppcheck | 2.23.1 | macos | builds with no manifest |  | 55.2s | 3.4s | no tests | pass |  |  |
-| cppcheck | 2.23.1 | windows | builds with no manifest |  | 57.8s | 3.7s | no tests | pass |  |  |
-| Craft | v1.0 | linux | fails | curl | 1m39s |  |  |  | unclassified: header GL/glu.h not found | /s/w/Craft/Craft/deps/glew/include/GL/glew.h:1186:14: fatal error: GL/glu.h: No such file or directory |
-| Craft | v1.0 | macos | builds after adds | curl | 29.7s | 0.1s | skipped | builds is the result |  |  |
-| Craft | v1.0 | windows | fails | curl | 4.8s |  |  |  | unclassified: header curl/curl.h not found | C:\s\w\Craft\Craft\src\auth.c(1): fatal error C1083: Cannot open include file: 'curl/curl.h': No such file or directory |
-| devilutionX | 1.5.5 | linux | fails | sdl2 | 42.4s |  |  |  | missing from the index: sodium | error: `devilutionx` requires the CMake package `sodium`, which is neither a dependency nor in the index |
-| devilutionX | 1.5.5 | macos | fails | sdl2 | 37.4s |  |  |  | missing from the index: sodium | error: `devilutionx` requires the CMake package `sodium`, which is neither a dependency nor in the index |
-| devilutionX | 1.5.5 | windows | fails | sdl2 | 48.2s |  |  |  | missing from the index: sodium | error: `devilutionx` requires the CMake package `sodium`, which is neither a dependency nor in the index |
-| dhewm3 | 1.5.5 | linux | builds after adds | openal-soft, sdl2 | 1m00s | 0.0s | skipped | builds is the result |  |  |
-| dhewm3 | 1.5.5 | macos | fails | openal-soft, sdl2 | 1m13s |  |  |  | unclassified: | Undefined symbols for architecture arm64: |
-| dhewm3 | 1.5.5 | windows | fails | openal-soft | 2m01s |  |  |  | problem in mud: index package `openal-soft` fails at building | C:\s\h\src\openal-soft-8a6f3f1e8e4317ef\alc\alc.cpp(1784): error C3889: call to object of class type 'std::ranges::views::_Transform_fn': no matching call operator found |
-| DirectXMesh | dec2026 | windows | builds with no manifest |  | 7.8s | 0.2s | skipped | pass |  |  |
-| DirectXTex | dec2026 | windows | builds with no manifest |  | 32.5s | 0.2s | skipped | pass |  |  |
-| doxygen | Release_1_18_0 | linux | builds with no manifest |  | 2m28s | 0.1s | skipped | pass |  |  |
-| doxygen | Release_1_18_0 | macos | fails |  | 3.2s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:261 (message):   Doxygen requires at least bison version 2.7 (installed: 2.3) |
-| doxygen | Release_1_18_0 | windows | fails |  | 2.7s |  |  |  | problem in mud: mud chose no Python interpreter, so `Python` is refused | error: `doxygen` requires the CMake package `Python`, which is neither a dependency nor in the index |
-| duckdb | v2.0.1 | linux | builds with no manifest |  | 37m15s | 43.1s | skipped | pass |  |  |
-| duckdb | v2.0.1 | macos | builds with no manifest |  | 19m40s | 2.8s | skipped | pass |  |  |
-| duckdb | v2.0.1 | windows | fails |  | 18.5s |  |  |  | problem in mud: `CMakeLists.txt:4` calls find_package() before project(), before mud's toolchain and hook are loaded | error: `CMakeLists.txt:4` calls find_package() before project(), before mud's toolchain and hook are loaded |
-| endless-sky | v0.11.4 | linux | fails | sdl2, libpng, libjpeg-turbo, libavif, glew | 1m23s |  |  |  | unclassified: | CMake Error at /s/h/hook/mud-hook-83e1eaa7e892c0d1.cmake:1724:EVAL:8:EVAL:1 (_find_library):   Could not find OPENAL using the following names: openal |
-| endless-sky | v0.11.4 | macos | fails | sdl2, libpng, libjpeg-turbo, libavif | 1m21s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - flac++ |
-| endless-sky | v0.11.4 | windows | fails | sdl2, libpng, libjpeg-turbo, libavif, glew | 1m44s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:94 (find_library):   Could not find OPENAL using the following names: openal |
-| exiv2 | v0.28.9 | linux | fails | zlib, brotli, expat | 21.7s |  |  |  | unclassified: | CMake Error at cmake/Findinih.cmake:28 (message):   inih library not found |
-| exiv2 | v0.28.9 | macos | fails | zlib, brotli, expat | 32.3s |  |  |  | unclassified: | CMake Error at cmake/Findinih.cmake:28 (message):   inih library not found |
-| exiv2 | v0.28.9 | windows | fails | zlib, brotli, expat | 45.8s |  |  |  | unclassified: | CMake Error at cmake/Findinih.cmake:28 (message):   inih library not found |
-| fastfetch | 2.73.0 | linux | builds with no manifest |  | 13.0s | 0.1s | no tests | pass |  |  |
-| fastfetch | 2.73.0 | macos | builds with no manifest |  | 12.5s | 0.1s | no tests | pass |  |  |
-| flac | 1.5.0 | linux | fails | libogg | 4.3s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages |
-| flac | 1.5.0 | macos | fails | libogg | 8.8s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages |
-| flac | 1.5.0 | windows | fails | libogg | 16.9s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages |
-| glslViewer | 5.5.0 | linux | builds with no manifest |  | 33.6s | 0.1s | skipped | builds is the result |  |  |
-| glslViewer | 5.5.0 | macos | builds with no manifest |  | 35.8s | 0.1s | skipped | builds is the result |  |  |
-| glslViewer | 5.5.0 | windows | fails |  | 2.0s |  |  |  | problem in mud: mud chose no Python interpreter, so `Python3` is refused | error: `glslViewer` requires the CMake package `Python3`, which is neither a dependency nor in the index |
-| grpc | v1.86.1 | linux | builds with no manifest |  | 24m53s | 0.4s | skipped | pass |  |  |
-| grpc | v1.86.1 | macos | builds with no manifest |  | 23m42s | 0.6s | skipped | pass |  |  |
-| grpc | v1.86.1 | windows | fails |  | 21.9s |  |  |  | unclassified: | CMake Error at third_party/abseil-cpp/CMake/AbseilDll.cmake:758 (message):   The compiler defaults to or is configured for C++ < 17.  C++ >= 17 is   required and Abseil and all libraries that use Abseil must use the same C++   language standard |
-| HiGHS | v1.16.1 | linux | builds with no manifest |  | 1m28s | 0.0s | pass (3) | pass |  |  |
-| HiGHS | v1.16.1 | macos | builds with no manifest |  | 40.7s | 0.0s | pass (3) | pass |  |  |
-| HiGHS | v1.16.1 | windows | builds with no manifest |  | 2m24s | 0.2s | pass (3) | pass |  |  |
-| i2pd | 3.0.0 | linux | fails | boost, openssl | 7m43s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:392 (target_link_libraries):   Target "libi2pd" links to:      ZLIB::ZLIB    but the target was not found.  Possible reasons include:      * There is a typo in the target name.     * A find_package call is missing for an IMPORTED target.     * An ALIAS target is missing |
-| i2pd | 3.0.0 | macos | fails | boost, openssl | 6m51s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:392 (target_link_libraries):   Target "libi2pd" links to:      ZLIB::ZLIB    but the target was not found.  Possible reasons include:      * There is a typo in the target name.     * A find_package call is missing for an IMPORTED target.     * An ALIAS target is missing |
-| i2pd | 3.0.0 | windows | fails | boost, openssl | 18m27s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:392 (target_link_libraries):   Target "libi2pd" links to:      ZLIB::ZLIB    but the target was not found.  Possible reasons include:      * There is a typo in the target name.     * A find_package call is missing for an IMPORTED target.     * An ALIAS target is missing |
-| imgui-glfw-vulkan | v1.93.1 | linux | fails |  | 0.7s |  |  |  | missing from the index: Vulkan | error: `example_glfw_vulkan` requires the CMake package `Vulkan`, which is neither a dependency nor in the index |
-| imgui-glfw-vulkan | v1.93.1 | macos | fails |  | 1.1s |  |  |  | missing from the index: Vulkan | error: `example_glfw_vulkan` requires the CMake package `Vulkan`, which is neither a dependency nor in the index |
-| imgui-glfw-vulkan | v1.93.1 | windows | fails |  | 2.0s |  |  |  | missing from the index: Vulkan | error: `example_glfw_vulkan` requires the CMake package `Vulkan`, which is neither a dependency nor in the index |
-| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | linux | fails | sdl2 | 30.3s |  |  |  | problem in mud: a nested CMake (ExternalProject) cannot find mud's Ninja | CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool. |
-| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | macos | fails |  | 1.9s |  |  |  | problem in mud: a nested CMake (ExternalProject) cannot find mud's Ninja | CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool. |
-| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | windows | builds with no manifest |  | 26.7s | 0.3s | skipped | builds is the result |  |  |
-| jolt | v5.7.0 | linux | builds with options |  | 55.3s | 0.0s | skipped | pass |  |  |
-| jolt | v5.7.0 | macos | builds with options |  | 57.6s | 0.1s | skipped | pass |  |  |
+| btop | v1.4.8 | macos | builds with no manifest |  | 35.9s | 0.1s | pass (3) | pass |  |  |
+| ccache | v4.14.4 | linux | builds after adds | xxhash, zstd, doctest, hiredis | 1m01s | 0.0s | fail 48/56 | pass |  |  |
+| ccache | v4.14.4 | macos | builds after adds | xxhash, zstd, doctest, hiredis | 1m01s | 0.1s | pass (56) | pass |  |  |
+| ccache | v4.14.4 | windows | builds after adds | xxhash, zstd, doctest, hiredis | 2m34s | 0.2s | fail 49/56 | pass |  |  |
+| civetweb | v1.16 | linux | fails |  | 1.7s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
+| civetweb | v1.16 | macos | fails |  | 5.6s |  |  |  | unclassified: | ninja: error: 'third_party/lib/libcheck.a', needed by 'unittest/main-c-unit-test', missing and no known rule to make it |
+| civetweb | v1.16 | windows | fails |  | 8.8s |  |  |  | unclassified: | ninja: error: 'third_party/lib/check.lib', needed by 'unittest/main-c-unit-test.exe', missing and no known rule to make it |
+| cmake | v4.5.2 | linux | fails |  | 6.5s |  |  |  | unclassified: | CMake Error at Utilities/cmcurl/CMakeLists.txt:1007 (message):   Could not find OpenSSL.  Install an OpenSSL development package or   configure CMake with -DCMAKE_USE_OPENSSL=OFF to build without OpenSSL.        Missing `OpenSSL` (find_package, optional): mud add openssl |
+| cmake | v4.5.2 | macos | fails |  | 21.3s |  |  |  | unclassified: | CMake Error at Source/Modules/CMakeBuildUtilities.cmake:116 (message):   CMAKE_USE_SYSTEM_ZLIB is ON but a zlib is not found! |
+| cmake | v4.5.2 | windows | fails |  | 31.7s |  |  |  | unclassified: | CMake Error at Utilities/cmlibarchive/CMakeLists.txt:556 (MESSAGE):   CMake requires zlib to be available to libarchive        Missing `ZLIB` (find_package, optional): mud add zlib |
+| cmark | 0.31.2 | linux | builds with no manifest |  | 1.1s | 0.0s | pass (5) | pass |  |  |
+| cmark | 0.31.2 | macos | builds with no manifest |  | 1.9s | 0.0s | pass (5) | pass |  |  |
+| cmark | 0.31.2 | windows | builds with no manifest |  | 3.5s | 0.2s | pass (5) | pass |  |  |
+| cppcheck | 2.23.1 | linux | builds with no manifest |  | 1m02s | 0.2s | no tests | pass |  |  |
+| cppcheck | 2.23.1 | macos | builds with no manifest |  | 57.7s | 4.0s | no tests | pass |  |  |
+| cppcheck | 2.23.1 | windows | builds with no manifest |  | 1m15s | 5.1s | no tests | pass |  |  |
+| Craft | v1.0 | linux | fails | curl | 2.8s |  |  |  | unclassified: header GL/glu.h not found | /s/w/Craft/Craft/deps/glew/include/GL/glew.h:1186:14: fatal error: GL/glu.h: No such file or directory |
+| Craft | v1.0 | macos | builds after adds | curl | 27.8s | 0.1s | skipped | builds is the result |  |  |
+| Craft | v1.0 | windows | fails | curl | 5.7s |  |  |  | unclassified: | auth.c.obj : error LNK2019: unresolved external symbol __imp_curl_easy_init referenced in function get_access_token |
+| devilutionX | 1.5.5 | linux | fails | sdl2, libsodium, zlib, bzip2, googletest | 1m35s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at 3rdParty/libpng/CMakeLists.txt:38 (target_include_directories):   Cannot specify include directories for target "png_static" which is not   built by this project. |
+| devilutionX | 1.5.5 | macos | fails | sdl2, libsodium, zlib, bzip2, googletest | 2m56s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at 3rdParty/libpng/CMakeLists.txt:38 (target_include_directories):   Cannot specify include directories for target "png_static" which is not   built by this project. |
+| devilutionX | 1.5.5 | windows | fails | sdl2, libsodium | 1m01s |  |  |  | missing from the index: `libsodium` has no Windows recipe | error: `libsodium` needs `sh`, which is not installed |
+| dhewm3 | 1.5.5 | linux | builds after adds | openal-soft, sdl2 | 53.3s | 0.1s | skipped | builds is the result |  |  |
+| dhewm3 | 1.5.5 | macos | builds after adds | openal-soft, sdl2 | 45.2s | 0.1s | skipped | builds is the result |  |  |
+| dhewm3 | 1.5.5 | windows | fails | openal-soft | 1m41s |  |  |  | problem in mud: index package `openal-soft` fails at building | C:\s\h\src\openal-soft-8a6f3f1e8e4317ef\alc\alc.cpp(1784): error C3889: call to object of class type 'std::ranges::views::_Transform_fn': no matching call operator found |
+| DirectXMesh | dec2026 | windows | builds with no manifest |  | 6.1s | 0.2s | skipped | pass |  |  |
+| DirectXTex | dec2026 | windows | builds with no manifest |  | 33.0s | 0.2s | skipped | pass |  |  |
+| doxygen | Release_1_18_0 | linux | builds with no manifest |  | 3m17s | 0.1s | skipped | pass |  |  |
+| doxygen | Release_1_18_0 | macos | fails |  | 3.4s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:261 (message):   Doxygen requires at least bison version 2.7 (installed: 2.3) |
+| doxygen | Release_1_18_0 | windows | fails |  | 2.5s |  |  |  | not on this system: tool flex | error: `doxygen` needs `flex`, which is not installed |
+| drogon | v1.9.14 | linux | builds after adds | openssl, sqlite3, libpq, hiredis, brotli, c-ares, yaml-cpp, jsoncpp, zlib | 1m45s | 0.0s | skipped | pass |  |  |
+| drogon | v1.9.14 | macos | builds after adds | openssl, sqlite3, libpq, hiredis, brotli, c-ares, yaml-cpp, jsoncpp, zlib | 1m26s | 0.1s | skipped | pass |  |  |
+| drogon | v1.9.14 | windows | builds after adds | openssl, sqlite3, hiredis, brotli, c-ares, yaml-cpp, jsoncpp, zlib | 4m56s | 0.2s | skipped | pass |  |  |
+| duckdb | v2.0.1 | linux | builds with no manifest |  | 36m43s | 43.0s | skipped | pass |  |  |
+| duckdb | v2.0.1 | macos | builds with no manifest |  | 18m35s | 2.7s | skipped | pass |  |  |
+| duckdb | v2.0.1 | windows | fails |  | 1m23s |  |  |  | unclassified: | C:/s/w/duckdb/duckdb/src/optimizer/expression_rewriter.cpp(32): error C2065: 'return_type': undeclared identifier |
+| endless-sky | v0.11.4 | linux | fails | sdl2, libpng, libjpeg-turbo, libavif, glew, openal-soft, flac, minizip | 3m21s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:138 (cmake_pkg_config):   cmake_pkg_config Could not find pkg-config: 'minizip' |
+| endless-sky | v0.11.4 | macos | fails | sdl2, libpng, libjpeg-turbo, libavif, flac, minizip, openal-soft | 3m00s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - minizip |
+| endless-sky | v0.11.4 | windows | fails | sdl2, libpng, libjpeg-turbo, libavif, glew | 2m24s |  |  |  | unclassified: | CMake Error at C:/s/h/hook/mud-hook-d0c1100ffb46f81a.cmake:2662:EVAL:13:EVAL:1 (_find_library):   Could not find OPENAL using the following names: openal |
+| exiv2 | v0.28.9 | linux | builds after adds | zlib, brotli, expat, inih | 37.2s | 0.0s | fail 0/5 | pass |  |  |
+| exiv2 | v0.28.9 | macos | builds after adds | zlib, brotli, expat, inih | 20.4s | 0.0s | pass (5) | pass |  |  |
+| exiv2 | v0.28.9 | windows | fails | zlib, brotli, expat | 1m01s |  |  |  | unclassified: | CMake Error at cmake/Findinih.cmake:28 (message):   inih library not found |
+| fastfetch | 2.73.0 | linux | builds with no manifest |  | 18.3s | 0.0s | no tests | pass |  |  |
+| fastfetch | 2.73.0 | macos | builds with no manifest |  | 13.2s | 0.1s | no tests | pass |  |  |
+| flac | 1.5.0 | linux | fails | libogg | 2.2s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages        Missing `HAVE_PANDOC` (find_program of pandoc, optional): if this machine has it, add `variables-from-machine = ["HAVE_PAN |
+| flac | 1.5.0 | macos | fails | libogg | 5.1s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages        Missing `HAVE_PANDOC` (find_program of pandoc, optional): if this machine has it, add `variables-from-machine = ["HAVE_PAN |
+| flac | 1.5.0 | windows | fails | libogg | 23.5s |  |  |  | not on this system: tool pandoc | CMake Error at CMakeLists.txt:312 (message):   Pandoc nor prebuild manpages are found.  Cannot install manpages.  Set   INSTALL_MANPAGES to OFF to build without man pages        Missing `HAVE_PANDOC` (find_program of pandoc, optional): if this machine has it, add `variables-from-machine = ["HAVE_PAN |
+| glslViewer | 5.5.0 | linux | builds with no manifest |  | 22.6s | 0.0s | skipped | builds is the result |  |  |
+| glslViewer | 5.5.0 | macos | builds with no manifest |  | 37.9s | 0.2s | skipped | builds is the result |  |  |
+| glslViewer | 5.5.0 | windows | builds with no manifest |  | 46.4s | 0.2s | skipped | builds is the result |  |  |
+| grpc | v1.86.1 | linux | builds with no manifest |  | 37m34s | 0.6s | skipped | pass |  |  |
+| grpc | v1.86.1 | macos | builds with no manifest |  | 23m27s | 0.7s | skipped | pass |  |  |
+| grpc | v1.86.1 | windows | fails |  | 26.6s |  |  |  | unclassified: | CMake Error at third_party/abseil-cpp/CMake/AbseilDll.cmake:758 (message):   The compiler defaults to or is configured for C++ < 17.  C++ >= 17 is   required and Abseil and all libraries that use Abseil must use the same C++   language standard |
+| HiGHS | v1.16.1 | linux | builds with no manifest |  | 1m24s | 0.0s | pass (3) | pass |  |  |
+| HiGHS | v1.16.1 | macos | builds with no manifest |  | 44.6s | 0.1s | pass (3) | pass |  |  |
+| HiGHS | v1.16.1 | windows | builds with no manifest |  | 2m00s | 0.2s | pass (3) | pass |  |  |
+| i2pd | 3.0.0 | linux | builds after adds | boost, openssl, zlib | 8m03s | 0.0s | no tests | pass |  |  |
+| i2pd | 3.0.0 | macos | builds after adds | boost, openssl, zlib | 3m49s | 0.1s | no tests | pass |  |  |
+| i2pd | 3.0.0 | windows | fails | boost, openssl | 15m29s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:392 (target_link_libraries):   Target "libi2pd" links to:      ZLIB::ZLIB    but the target was not found.  Possible reasons include:      * There is a typo in the target name.     * A find_package call is missing for an IMPORTED target.     * An ALIAS target is missing |
+| imgui-glfw-vulkan | v1.93.1 | linux | fails |  | 0.9s |  |  |  | not on this system: system package Vulkan | error: `example_glfw_vulkan` requires `Vulkan`, a system package that is not installed |
+| imgui-glfw-vulkan | v1.93.1 | macos | fails |  | 2.7s |  |  |  | not on this system: system package Vulkan | error: `example_glfw_vulkan` requires `Vulkan`, a system package that is not installed |
+| imgui-glfw-vulkan | v1.93.1 | windows | fails |  | 2.1s |  |  |  | not on this system: system package Vulkan | error: `example_glfw_vulkan` requires `Vulkan`, a system package that is not installed |
+| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | linux | fails | sdl2 | 37.4s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:4 (include):   include could not find requested file:      utils/set_output_dirs |
+| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | macos | fails |  | 3.4s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:4 (include):   include could not find requested file:      utils/set_output_dirs |
+| ioquake3 | 2d3151f65e23f5959020ba030d68db546b6729f5 | windows | fails |  | 5.5s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:4 (include):   include could not find requested file:      utils/set_output_dirs |
+| jolt | v5.7.0 | linux | builds with options |  | 54.8s | 0.0s | skipped | pass |  |  |
+| jolt | v5.7.0 | macos | builds with options |  | 1m10s | 0.2s | skipped | pass |  |  |
 | jolt | v5.7.0 | windows | builds with options |  | 1m18s | 0.2s | skipped | pass |  |  |
-| jsonnet | v0.22.0 | linux | builds with no manifest |  | 28.5s | 0.1s | pass (57) | pass |  |  |
-| jsonnet | v0.22.0 | macos | builds with no manifest |  | 23.5s | 0.1s | pass (57) | pass |  |  |
-| jsonnet | v0.22.0 | windows | fails |  | 18.3s |  |  |  | unclassified: | ninja: error: build.ninja:412: multiple rules generate jsonnet.lib |
-| libarchive | v3.8.11 | linux | builds with no manifest |  | 29.0s | 0.1s | fail 1134/1137 | pass |  |  |
-| libarchive | v3.8.11 | macos | builds with no manifest |  | 59.5s | 0.1s | fail 1134/1137 | pass |  |  |
-| libarchive | v3.8.11 | windows | builds with no manifest |  | 3m07s | 0.2s | timeout (1137) | pass |  |  |
-| lighttpd | lighttpd-1.4.85 | linux | builds with no manifest |  | 8.6s | 0.0s | pass (9) | pass |  |  |
-| lighttpd | lighttpd-1.4.85 | macos | fails |  | 9.7s |  |  |  | unclassified: | CMake Error at src/CMakeLists.txt:601 (message):   pcre2.h couldn't be found |
-| llama.cpp | v1.2.0 | linux | builds with no manifest |  | 4m33s | 0.1s | skipped | pass |  |  |
-| llama.cpp | v1.2.0 | macos | builds with no manifest |  | 3m07s | 0.3s | skipped | pass |  |  |
-| llama.cpp | v1.2.0 | windows | builds with no manifest |  | 2m50s | 0.2s | skipped | pass |  |  |
-| llvm-clang | llvmorg-23.1.8 | linux | builds with options |  | 1h10m | 0.6s | skipped | pass |  |  |
-| llvm-clang | llvmorg-23.1.8 | macos | builds with options |  | 40m19s | 0.6s | skipped | pass |  |  |
-| llvm-clang | llvmorg-23.1.8 | windows | fails |  | 23.0s |  |  |  | problem in mud: mud chose no Python interpreter, so `Python3` is refused | error: `llvm-clang` requires the CMake package `Python3`, which is neither a dependency nor in the index |
-| luau | 0.751 | linux | builds with no manifest |  | 3m23s | 0.0s | no tests | pass |  |  |
-| luau | 0.751 | macos | builds with no manifest |  | 2m54s | 0.1s | no tests | pass |  |  |
-| luau | 0.751 | windows | builds with no manifest |  | 4m32s | 0.5s | no tests | pass |  |  |
-| mgba | 0.10.5 | linux | builds after adds | zlib | 23.8s | 0.1s | skipped | fail (exit 2) |  |  |
-| mgba | 0.10.5 | macos | fails | zlib | 16.2s |  |  |  | unclassified: header fp.h not found | /Users/runner/work/_temp/s/w/mgba/mgba/src/third-party/libpng/scripts/../pngpriv.h:527:16: fatal error: 'fp.h' file not found |
-| mgba | 0.10.5 | windows | fails | zlib | 18.8s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:747 (message):   Windows requires epoxy module! |
-| mosquitto | v2.1.4 | linux | fails | cjson, openssl, sqlite3 | 2m01s |  |  |  | missing from the index: libmicrohttpd (pkg-config) | CMake Error at man/CMakeLists.txt:56 (message):   xsltproc not found: manpages cannot be built |
-| mosquitto | v2.1.4 | macos | fails | cjson, openssl, sqlite3, googletest | 1m28s |  |  |  | missing from the index: CUnit | error: `mosquitto` requires the CMake package `CUnit`, which is neither a dependency nor in the index |
-| mosquitto | v2.1.4 | windows | fails | cjson | 9.6s |  |  |  | missing from the index: PThreads4W | error: `mosquitto` requires the CMake package `PThreads4W`, which is neither a dependency nor in the index |
-| nanomq | 0.25.7 | linux | builds with no manifest |  | 18.2s | 0.1s | no tests | pass |  |  |
-| nanomq | 0.25.7 | macos | builds with no manifest |  | 19.5s | 0.1s | no tests | pass |  |  |
-| nanomq | 0.25.7 | windows | builds with no manifest |  | 46.3s | 0.3s | no tests | pass |  |  |
-| neovim | v0.13.0 | linux | fails |  | 0.2s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter |
-| neovim | v0.13.0 | macos | fails |  | 0.7s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter |
-| neovim | v0.13.0 | windows | fails |  | 1.2s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter |
-| ninja | v1.13.2 | linux | builds with no manifest |  | 31.0s | 0.0s | pass (1) | pass |  |  |
-| ninja | v1.13.2 | macos | builds with no manifest |  | 38.2s | 0.1s | pass (1) | pass |  |  |
-| ninja | v1.13.2 | windows | builds with no manifest |  | 1m03s | 0.2s | pass (1) | pass |  |  |
-| notepad-plus-plus | v8.9.9.1 | windows | fails |  | 1.9s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:405 (find_library):   Could not find SCINTILLA_STATIC_LIBRARY using the following names:   libscintilla |
-| ogre | v14.6.4 | linux | fails |  | 3.7s |  |  |  | problem in mud: downloads during configure, which mud blocks | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Could not connect to server" |
-| ogre | v14.6.4 | macos | fails |  | 9.4s |  |  |  | problem in mud: downloads during configure, which mud blocks | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Couldn't connect to server" |
-| ogre | v14.6.4 | windows | fails |  | 29.7s |  |  |  | problem in mud: downloads during configure, which mud blocks | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Could not connect to server" |
-| opencv | 5.1.0 | linux | builds with options |  | 6m29s | 0.1s | skipped | pass |  |  |
-| opencv | 5.1.0 | macos | builds with options |  | 6m21s | 0.2s | skipped | pass |  |  |
-| opencv | 5.1.0 | windows | builds with options |  | 15m50s | 0.5s | skipped | pass |  |  |
-| openrct2 | v0.5.8 | linux | fails |  | 3.7s |  |  |  | problem in mud: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded | error: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded |
-| openrct2 | v0.5.8 | macos | fails |  | 4.3s |  |  |  | problem in mud: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded | error: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded |
-| openrct2 | v0.5.8 | windows | fails |  | 21.7s |  |  |  | problem in mud: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded | error: `CMakeLists.txt:19` calls find_package() before project(), before mud's toolchain and hook are loaded |
-| protobuf | v37.1 | linux | builds with options |  | 9m05s | 0.1s | skipped | pass |  |  |
-| protobuf | v37.1 | macos | builds with options |  | 7m26s | 0.1s | skipped | pass |  |  |
-| protobuf | v37.1 | windows | builds with options |  | 9m48s | 0.2s | skipped | pass |  |  |
-| quickjs-ng | v0.18.0 | linux | builds with no manifest |  | 10.5s | 0.0s | no tests | pass |  |  |
-| quickjs-ng | v0.18.0 | macos | builds with no manifest |  | 4.9s | 0.0s | no tests | pass |  |  |
-| quickjs-ng | v0.18.0 | windows | builds with no manifest |  | 12.7s | 0.1s | no tests | pass |  |  |
-| raylib-examples | 6.2 | linux | builds with options |  | 12.6s | 0.0s | skipped | builds is the result |  |  |
-| raylib-examples | 6.2 | macos | builds with options |  | 35.5s | 0.1s | skipped | builds is the result |  |  |
-| raylib-examples | 6.2 | windows | builds with options |  | 52.8s | 0.2s | skipped | builds is the result |  |  |
-| sdl-tests | release-3.4.22 | linux | builds with options |  | 38.4s | 0.1s | skipped | builds is the result |  |  |
-| sdl-tests | release-3.4.22 | macos | builds with options |  | 48.7s | 0.1s | skipped | builds is the result |  |  |
-| sdl-tests | release-3.4.22 | windows | builds with options |  | 38.0s | 0.3s | skipped | builds is the result |  |  |
-| shaderc | v2026.5 | linux | builds with options |  | 5m11s | 0.1s | skipped | pass |  |  |
-| shaderc | v2026.5 | macos | builds with options |  | 4m52s | 0.4s | skipped | pass |  |  |
-| shaderc | v2026.5 | windows | builds with options |  | 7m34s | 0.5s | skipped | pass |  |  |
-| SkyEmu | v5 | linux | builds with no manifest |  | 1m35s | 0.1s | skipped | builds is the result |  |  |
-| SkyEmu | v5 | macos | builds with no manifest |  | 2m27s | 0.4s | skipped | builds is the result |  |  |
-| SkyEmu | v5 | windows | builds with no manifest |  | 2m00s | 0.3s | skipped | builds is the result |  |  |
-| slang | v12.2 | linux | fails |  | 1.9s |  |  |  | problem in mud: index package `boost_regex`: installs nothing | error: `boost_regex` installs nothing |
-| slang | v12.2 | macos | fails |  | 2.8s |  |  |  | problem in mud: index package `boost_regex`: installs nothing | error: `boost_regex` installs nothing |
-| slang | v12.2 | windows | fails |  | 1.1s |  |  |  | problem in mud: mud chose no Python interpreter, so `Python` is refused | error: `slang` requires the CMake package `Python`, which is neither a dependency nor in the index |
-| squirrel | v3.2 | linux | builds with no manifest |  | 2.6s | 0.0s | no tests | pass |  |  |
-| squirrel | v3.2 | macos | builds with no manifest |  | 1.8s | 0.0s | no tests | pass |  |  |
+| jsonnet | v0.22.0 | linux | builds with no manifest |  | 28.1s | 0.0s | pass (57) | pass |  |  |
+| jsonnet | v0.22.0 | macos | builds with no manifest |  | 30.9s | 0.1s | pass (57) | pass |  |  |
+| jsonnet | v0.22.0 | windows | fails |  | 22.0s |  |  |  | unclassified: | ninja: error: build.ninja:412: multiple rules generate jsonnet.lib |
+| libarchive | v3.8.11 | linux | builds with no manifest |  | 36.0s | 0.1s | fail 1134/1137 | pass |  |  |
+| libarchive | v3.8.11 | macos | builds with no manifest |  | 54.9s | 0.0s | fail 1134/1137 | pass |  |  |
+| libarchive | v3.8.11 | windows | builds with no manifest |  | 3m05s | 0.2s | timeout (1137) | pass |  |  |
+| lighttpd | lighttpd-1.4.85 | linux | builds with no manifest |  | 5.2s | 0.0s | pass (9) | pass |  |  |
+| lighttpd | lighttpd-1.4.85 | macos | fails |  | 13.3s |  |  |  | unclassified: | CMake Error at src/CMakeLists.txt:601 (message):   pcre2.h couldn't be found        Missing `PCRE2` (find_package, optional): mud add pcre2      Missing `pcre2.h` (check_include_file, optional): mud add pcre2      Missing `libpcre2-8` (pkg-config, optional): mud add pcre2 |
+| llama.cpp | v1.2.0 | linux | builds with no manifest |  | 3m07s | 0.1s | skipped | pass |  |  |
+| llama.cpp | v1.2.0 | macos | builds with no manifest |  | 3m41s | 0.4s | skipped | pass |  |  |
+| llama.cpp | v1.2.0 | windows | builds with no manifest |  | 4m24s | 0.3s | skipped | pass |  |  |
+| llvm-clang | llvmorg-23.1.8 | linux | builds with options |  | 1h03m | 0.5s | skipped | pass |  |  |
+| llvm-clang | llvmorg-23.1.8 | macos | builds with options |  | 54m59s | 1.5s | skipped | pass |  |  |
+| llvm-clang | llvmorg-23.1.8 | windows | builds with options |  | 1h30m | 1.4s | skipped | pass |  |  |
+| luau | 0.751 | linux | builds with no manifest |  | 3m41s | 0.0s | no tests | pass |  |  |
+| luau | 0.751 | macos | builds with no manifest |  | 2m24s | 0.1s | no tests | pass |  |  |
+| luau | 0.751 | windows | builds with no manifest |  | 4m41s | 0.3s | no tests | pass |  |  |
+| mgba | 0.10.5 | linux | builds after adds | zlib | 17.8s | 0.1s | skipped | fail (exit 2) |  |  |
+| mgba | 0.10.5 | macos | fails | zlib | 14.1s |  |  |  | unclassified: header fp.h not found | /Users/runner/work/_temp/s/w/mgba/mgba/src/third-party/libpng/scripts/../pngpriv.h:527:16: fatal error: 'fp.h' file not found |
+| mgba | 0.10.5 | windows | fails | zlib | 14.1s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:747 (message):   Windows requires epoxy module!        Missing `epoxy` (find_package, optional): mud add libepoxy      Missing `epoxy` (pkg-config, optional): mud add libepoxy      Missing `minizip` (find_package, optional): mud add minizip      Missing `PNG` (find_pack |
+| mosquitto | v2.1.4 | linux | fails | cjson, openssl, sqlite3 | 1m43s |  |  |  | missing from the index: libmicrohttpd (pkg-config) | CMake Error at man/CMakeLists.txt:56 (message):   xsltproc not found: manpages cannot be built        Missing `XSLTPROC` (find_program of xsltproc, optional): if this machine has it, add `variables-from-machine = ["XSLTPROC"]` under [cmake]      Missing `argon2` (find_package, optional): mud add arg |
+| mosquitto | v2.1.4 | macos | fails | cjson, openssl, sqlite3, googletest, cunit | 2m24s |  |  |  | unclassified: | error: building `mosquitto` failed |
+| mosquitto | v2.1.4 | windows | fails | cjson, pthreads4w, openssl, sqlite3, googletest, cunit | 6m27s |  |  |  | unclassified: header pthread.h not found | C:\s\w\mosquitto\mosquitto\test\mock\pthread_mock.hpp(4): fatal error C1083: Cannot open include file: 'pthread.h': No such file or directory |
+| nanomq | 0.25.7 | linux | builds with no manifest |  | 14.7s | 0.1s | no tests | pass |  |  |
+| nanomq | 0.25.7 | macos | builds with no manifest |  | 22.7s | 0.1s | no tests | pass |  |  |
+| nanomq | 0.25.7 | windows | builds with no manifest |  | 55.5s | 0.4s | no tests | pass |  |  |
+| neovim | v0.13.0 | linux | fails |  | 0.3s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter        Missing `LUA_PRG` (find_program of luajit, optional): mud add luajit |
+| neovim | v0.13.0 | macos | fails |  | 0.7s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter        Missing `LUA_PRG` (find_program of luajit, optional): mud add luajit |
+| neovim | v0.13.0 | windows | fails |  | 0.9s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:196 (message):   Failed to find a Lua 5.1-compatible interpreter        Missing `LUA_PRG` (find_program of luajit, optional): mud add luajit |
+| ninja | v1.13.2 | linux | builds with no manifest |  | 27.8s | 0.0s | pass (1) | pass |  |  |
+| ninja | v1.13.2 | macos | builds with no manifest |  | 27.5s | 0.1s | pass (1) | pass |  |  |
+| ninja | v1.13.2 | windows | builds with no manifest |  | 1m10s | 0.2s | pass (1) | pass |  |  |
+| notepad-plus-plus | v8.9.9.1 | windows | fails |  | 1.6s |  |  |  | unclassified: | CMake Error at C:/s/h/hook/mud-hook-d0c1100ffb46f81a.cmake:2662:EVAL:13:EVAL:1 (_find_library):   Could not find SCINTILLA_STATIC_LIBRARY using the following names:   libscintilla |
+| ogre | v14.6.4 | linux | fails |  | 3.9s |  |  |  | problem in mud: a download during configure with no hash | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Could not connect to server" |
+| ogre | v14.6.4 | macos | fails |  | 9.9s |  |  |  | problem in mud: a download during configure with no hash | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Couldn't connect to server" |
+| ogre | v14.6.4 | windows | fails |  | 23.0s |  |  |  | problem in mud: a download during configure with no hash | CMake Error at CMake/Dependencies.cmake:118 (message):   Downloading   https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz   failed: "Could not connect to server" |
+| opencv | 5.1.0 | linux | builds with options |  | 6m48s | 0.2s | skipped | pass |  |  |
+| opencv | 5.1.0 | macos | builds with options |  | 7m37s | 0.3s | skipped | pass |  |  |
+| opencv | 5.1.0 | windows | builds with options |  | 13m08s | 0.5s | skipped | pass |  |  |
+| openrct2 | v0.5.8 | linux | fails | openssl, curl, fontconfig | 1m33s |  |  |  | not on this system: tool gperf | error: `fontconfig` needs `gperf`, which is not installed |
+| openrct2 | v0.5.8 | macos | fails |  | 11.3s |  |  |  | missing from the index: discordrpc | error: `openrct2` requires the CMake package `discordrpc`, which is neither a dependency nor in the index |
+| openrct2 | v0.5.8 | windows | fails | freetype, libpng, zstd, sdl2 | 1m58s |  |  |  | unclassified: | CMake Error: The following variables are used in this project, but they are set to NOTFOUND. |
+| protobuf | v37.1 | linux | builds with options |  | 5m51s | 0.1s | skipped | pass |  |  |
+| protobuf | v37.1 | macos | builds with options |  | 8m13s | 0.1s | skipped | pass |  |  |
+| protobuf | v37.1 | windows | builds with options |  | 9m52s | 0.3s | skipped | pass |  |  |
+| quickjs-ng | v0.18.0 | linux | builds with no manifest |  | 13.7s | 0.0s | no tests | pass |  |  |
+| quickjs-ng | v0.18.0 | macos | builds with no manifest |  | 3.8s | 0.0s | no tests | pass |  |  |
+| quickjs-ng | v0.18.0 | windows | builds with no manifest |  | 13.3s | 0.2s | no tests | pass |  |  |
+| raylib-examples | 6.2 | linux | builds with options |  | 14.5s | 0.0s | skipped | builds is the result |  |  |
+| raylib-examples | 6.2 | macos | builds with options |  | 24.4s | 0.1s | skipped | builds is the result |  |  |
+| raylib-examples | 6.2 | windows | builds with options |  | 42.2s | 0.2s | skipped | builds is the result |  |  |
+| sdl-tests | release-3.4.22 | linux | builds with options |  | 28.1s | 0.1s | skipped | builds is the result |  |  |
+| sdl-tests | release-3.4.22 | macos | builds with options |  | 42.6s | 0.1s | skipped | builds is the result |  |  |
+| sdl-tests | release-3.4.22 | windows | builds with options |  | 42.0s | 0.3s | skipped | builds is the result |  |  |
+| shaderc | v2026.5 | linux | builds with options |  | 5m19s | 0.1s | skipped | pass |  |  |
+| shaderc | v2026.5 | macos | builds with options |  | 3m06s | 0.2s | skipped | pass |  |  |
+| shaderc | v2026.5 | windows | builds with options |  | 7m07s | 0.4s | skipped | pass |  |  |
+| SkyEmu | v5 | linux | builds with no manifest |  | 2m00s | 0.1s | skipped | builds is the result |  |  |
+| SkyEmu | v5 | macos | builds with no manifest |  | 2m16s | 0.2s | skipped | builds is the result |  |  |
+| SkyEmu | v5 | windows | builds with no manifest |  | 1m54s | 0.2s | skipped | builds is the result |  |  |
+| slang | v12.2 | linux | fails |  | 1.6s |  |  |  | problem in mud: index package `boost_regex`: installs nothing | error: `boost_regex` installs nothing |
+| slang | v12.2 | macos | fails |  | 3.0s |  |  |  | problem in mud: index package `boost_regex`: installs nothing | error: `boost_regex` installs nothing |
+| slang | v12.2 | windows | fails |  | 3.7s |  |  |  | problem in mud: index package `boost_regex`: installs nothing | error: `boost_regex` installs nothing |
+| squirrel | v3.2 | linux | builds with no manifest |  | 2.5s | 0.0s | no tests | pass |  |  |
+| squirrel | v3.2 | macos | builds with no manifest |  | 2.2s | 0.0s | no tests | pass |  |  |
 | squirrel | v3.2 | windows | builds with no manifest |  | 5.5s | 0.2s | no tests | timeout (exit 1) |  |  |
 | teraterm | v5.7.2 | windows | fails |  | 1.6s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:12 (message):   CMAKE_GENERATOR_PLATFORM must be Win32, x64, or ARM64   (CMAKE_GENERATOR_PLATFORM=) |
-| textadept | textadept_13.1 | linux | fails |  | 0.4s |  |  |  | missing from the index: gtk+-3.0 (pkg-config) | CMake Error at CMakeLists.txt:44 (message):   No suitable UI found. |
-| textadept | textadept_13.1 | macos | fails |  | 1.5s |  |  |  | problem in mud: a FetchContent declaration named `lua` from another source | error: `lua`, declared from https://lua.org/ftp/lua-5.5.1.tar.gz, has the name of the index package `lua`, whose source is another |
-| textadept | textadept_13.1 | windows | fails |  | 1.8s |  |  |  | problem in mud: a FetchContent declaration named `lua` from another source | error: `lua`, declared from https://lua.org/ftp/lua-5.5.1.tar.gz, has the name of the index package `lua`, whose source is another |
-| tic-80 | v1.4.1 | linux | builds with no manifest |  | 10.2s | 0.1s | skipped | builds is the result |  |  |
-| tic-80 | v1.4.1 | macos | builds with no manifest |  | 13.9s | 0.1s | skipped | builds is the result |  |  |
-| tic-80 | v1.4.1 | windows | fails |  | 40.3s |  |  |  | unclassified: | C:\s\w\tic-80\tic-80\src\studio\studio.c(2082): error C2220: the following warning is treated as an error |
-| tidy-html5 | 5.8.0 | linux | builds with no manifest |  | 2.5s | 0.0s | no tests | pass |  |  |
-| tidy-html5 | 5.8.0 | macos | builds with no manifest |  | 2.3s | 0.1s | no tests | pass |  |  |
-| tidy-html5 | 5.8.0 | windows | fails |  | 3.6s |  |  |  | unclassified: | LINK : fatal error LNK1201: error writing to program database 'C:\s\w\tidy-html5\tidy-html5\.mud\build\dev\tidyd.pdb'; check for insufficient disk space, invalid path, or insufficient privilege |
-| timg | v1.6.3 | linux | fails |  | 0.2s |  |  |  | missing from the index: libdeflate (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libsixel |
-| timg | v1.6.3 | macos | fails |  | 0.3s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libsixel |
-| tracy | v0.15.1 | linux | fails |  | 36.8s |  |  |  | problem in mud: index package `ppqsort` fails at configuring | CMake Error at cmake/CPM.cmake:19 (file):   file DOWNLOAD cannot compute hash on failed download      from url: "https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.38.7/CPM.cmake"     status: [7;"Could not connect to server"] |
-| tracy | v0.15.1 | macos | fails |  | 37.3s |  |  |  | problem in mud: index package `ppqsort` fails at configuring | CMake Error at cmake/CPM.cmake:19 (file):   file DOWNLOAD cannot compute hash on failed download      from url: "https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.38.7/CPM.cmake"     status: [7;"Couldn't connect to server"] |
-| tracy | v0.15.1 | windows | fails |  | 50.2s |  |  |  | problem in mud: index package `ppqsort` fails at configuring | CMake Error at cmake/CPM.cmake:19 (file):   file DOWNLOAD cannot compute hash on failed download      from url: "https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.38.7/CPM.cmake"     status: [7;"Could not connect to server"] |
-| transmission | 4.1.5 | linux | fails | curl | 1m18s |  |  |  | problem in mud: a nested CMake (ExternalProject) cannot find mud's Ninja | CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool. |
-| transmission | 4.1.5 | macos | fails | curl | 1m59s |  |  |  | problem in mud: a nested CMake (ExternalProject) cannot find mud's Ninja | CMake Error: CMake was unable to find a build program corresponding to "Ninja".  CMAKE_MAKE_PROGRAM is not set.  You probably need to select a different build tool. |
-| transmission | 4.1.5 | windows | fails | curl | 56.2s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:300 (message):   Unable to find any supported crypto library. |
-| uncrustify | uncrustify-0.84.0 | linux | builds with no manifest |  | 27.4s | 0.1s | pass (14) | pass |  |  |
-| uncrustify | uncrustify-0.84.0 | macos | builds with no manifest |  | 32.3s | 0.1s | fail 13/14 | pass |  |  |
-| uncrustify | uncrustify-0.84.0 | windows | builds with no manifest |  | 1m12s | 0.2s | timeout (14) | pass |  |  |
-| upx | v5.3.1 | linux | builds with no manifest |  | 18.5s | 0.0s | pass (1500) | pass |  |  |
-| upx | v5.3.1 | macos | builds with no manifest |  | 21.3s | 0.1s | fail 9/1500 | pass |  |  |
-| upx | v5.3.1 | windows | builds with no manifest |  | 24.2s | 0.2s | pass (1599) | pass |  |  |
-| UVAtlas | oct2025 | windows | builds with no manifest |  | 7.1s | 0.2s | skipped | fail (exit 2) |  |  |
-| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | linux | fails |  | 3.4s |  |  |  | unclassified: | CMake Error at /s/h/hook/mud-hook-bdbc794bce7386b2.cmake:1724:EVAL:8:EVAL:1 (_find_library):   Could not find Vulkan_LIBRARY using the following names: vulkan |
-| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | macos | fails |  | 6.2s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:111 (find_library):   Could not find Vulkan_LIBRARY using the following names: MoltenVK |
-| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | windows | builds with no manifest |  | 4m11s | 0.3s | skipped | builds is the result |  |  |
-| wabt | 1.0.42 | linux | builds with no manifest |  | 1m10s | 0.2s | no tests | pass |  |  |
-| wabt | 1.0.42 | macos | builds with no manifest |  | 1m03s | 0.5s | no tests | pass |  |  |
-| wabt | 1.0.42 | windows | builds with no manifest |  | 1m19s | 0.7s | no tests | pass |  |  |
-| weechat | v4.10.6 | linux | fails |  | 0.7s |  |  |  | missing from the index: libgcrypt (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libgcrypt>=1.8.0 |
-| weechat | v4.10.6 | macos | fails |  | 2.2s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libgcrypt>=1.8.0 |
-| woof | woof_16.0.0 | linux | builds after adds | sdl3, openal-soft | 1m58s | 0.0s | skipped | builds is the result |  |  |
-| woof | woof_16.0.0 | macos | builds after adds | sdl3, openal-soft | 1m28s | 0.0s | skipped | builds is the result |  |  |
-| woof | woof_16.0.0 | windows | fails | sdl3, openal-soft | 2m08s |  |  |  | problem in mud: index package `openal-soft` fails at building | C:\s\h\src\openal-soft-8a6f3f1e8e4317ef\alc\alc.cpp(1784): error C3889: call to object of class type 'std::ranges::views::_Transform_fn': no matching call operator found |
-| xmrig | v6.27.0 | linux | fails | hwloc | 13.0s |  |  |  | missing from the index: UV | error: `xmrig` requires the CMake package `UV`, which is neither a dependency nor in the index |
-| xmrig | v6.27.0 | macos | fails | hwloc | 41.6s |  |  |  | missing from the index: UV | error: `xmrig` requires the CMake package `UV`, which is neither a dependency nor in the index |
-| xmrig | v6.27.0 | windows | fails | hwloc | 3.0s |  |  |  | problem in mud: index package `hwloc` is built with `commands`, not on Windows | error: `hwloc` is built with `commands`, which Windows does not support yet |
-| xournalpp | v1.3.8 | linux | fails |  | 40.6s |  |  |  | missing from the index: glib-2.0 (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - glib-2.0 >= 2.32.0    - gtk+-3.0 >= 3.18.9    - poppler-glib >= 0.41.0    - gthread-2.0 >= 2.4.0    - libxml-2.0 >= 2.0.0 |
-| xournalpp | v1.3.8 | macos | fails |  | 25.6s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - glib-2.0 >= 2.32.0    - gtk+-3.0 >= 3.18.9    - poppler-glib >= 0.41.0    - |
-| yquake2 | QUAKE2_8_70 | linux | fails | sdl3, curl | 2m50s |  |  |  | unclassified: header curl/curl.h not found | /s/w/yquake2/yquake2/src/client/header/../curl/header/download.h:35:10: fatal error: curl/curl.h: No such file or directory |
+| textadept | textadept_13.1 | linux | fails |  | 0.7s |  |  |  | missing from the index: gtk+-3.0 (pkg-config) | CMake Error at CMakeLists.txt:44 (message):   No suitable UI found.        Missing `QT` (find_package, optional): mud add qt      Missing `Curses` (find_package, optional): mud add ncurses |
+| textadept | textadept_13.1 | macos | fails |  | 10.1s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at CMakeLists.txt:234 (add_library):   Cannot find source file:      /Users/runner/work/_temp/s/h/src/cdk-dc5b76ffaa4ca181/slider.c |
+| textadept | textadept_13.1 | windows | fails |  | 19.5s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at CMakeLists.txt:224 (add_library):   Cannot find source file:      C:/s/h/src/libtermkey-a9cbec1729b80c93/driver-win-pdcurses.c |
+| tic-80 | v1.4.1 | linux | builds with no manifest |  | 10.8s | 0.1s | skipped | builds is the result |  |  |
+| tic-80 | v1.4.1 | macos | builds with no manifest |  | 20.4s | 0.2s | skipped | builds is the result |  |  |
+| tic-80 | v1.4.1 | windows | fails |  | 40.2s |  |  |  | unclassified: | C:\s\w\tic-80\tic-80\src\studio\studio.c(2082): error C2220: the following warning is treated as an error |
+| tidy-html5 | 5.8.0 | linux | builds with no manifest |  | 1.6s | 0.0s | no tests | pass |  |  |
+| tidy-html5 | 5.8.0 | macos | builds with no manifest |  | 1.8s | 0.1s | no tests | pass |  |  |
+| tidy-html5 | 5.8.0 | windows | fails |  | 4.9s |  |  |  | unclassified: | LINK : fatal error LNK1201: error writing to program database 'C:\s\w\tidy-html5\tidy-html5\.mud\build\dev\tidyd.pdb'; check for insufficient disk space, invalid path, or insufficient privilege |
+| timg | v1.6.3 | linux | fails |  | 0.3s |  |  |  | missing from the index: libdeflate (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libsixel |
+| timg | v1.6.3 | macos | fails |  | 0.4s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libsixel |
+| tracy | v0.15.1 | linux | fails |  | 41.6s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at CMakeLists.txt:75 (packageProject):   Unknown CMake command "packageProject". |
+| tracy | v0.15.1 | macos | fails |  | 43.8s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at CMakeLists.txt:75 (packageProject):   Unknown CMake command "packageProject". |
+| tracy | v0.15.1 | windows | fails |  | 1m05s |  |  |  | problem in mud: FetchContent_Populate, which mud does not answer | CMake Error at CMakeLists.txt:75 (packageProject):   Unknown CMake command "packageProject". |
+| transmission | 4.1.5 | linux | builds after adds | curl | 3m01s | 0.1s | skipped | pass |  |  |
+| transmission | 4.1.5 | macos | builds after adds | curl | 5m15s | 1.2s | skipped | pass |  |  |
+| transmission | 4.1.5 | windows | fails | curl | 40.9s |  |  |  | unclassified: | CMake Error at CMakeLists.txt:300 (message):   Unable to find any supported crypto library.        Missing `FastFloat` (find_package, optional): mud add fast-float      Missing `Fmt` (find_package, optional): mud add fmt      Missing `RapidJSON` (find_package, optional): mud add rapidjson      Missi |
+| uncrustify | uncrustify-0.84.0 | linux | builds with no manifest |  | 24.4s | 0.1s | pass (14) | pass |  |  |
+| uncrustify | uncrustify-0.84.0 | macos | builds with no manifest |  | 54.4s | 0.2s | fail 13/14 | pass |  |  |
+| uncrustify | uncrustify-0.84.0 | windows | builds with no manifest |  | 1m18s | 0.3s | timeout (14) | pass |  |  |
+| upx | v5.3.1 | linux | builds with no manifest |  | 11.5s | 0.0s | pass (1500) | pass |  |  |
+| upx | v5.3.1 | macos | builds with no manifest |  | 24.2s | 0.3s | fail 9/1500 | pass |  |  |
+| upx | v5.3.1 | windows | builds with no manifest |  | 16.7s | 0.2s | pass (1599) | pass |  |  |
+| userver | v3.3 | linux | fails | boost, openssl, yaml-cpp, zstd, jemalloc, zlib, libev, nghttp2, liburing, c-ares, curl, sqlite3, hiredis | 13m54s |  |  |  | problem in mud: index package `clickhouse-cpp`: installs no CMake package | error: `clickhouse-cpp` installs no CMake package |
+| userver-core | v3.3 | linux | fails | boost, openssl, yaml-cpp, zstd, jemalloc, zlib, libev, nghttp2, liburing, c-ares, curl | 15m42s |  |  |  | missing from the index: libcrypto++ (pkg-config) | CMake Error at universal/CMakeLists.txt:241 (target_link_libraries):   Target "userver-universal" links to:      re2::re2    but the target was not found.  Possible reasons include:      * There is a typo in the target name.     * A find_package call is missing for an IMPORTED target.     * An ALIAS |
+| userver-core | v3.3 | macos | fails | boost, yaml-cpp, zstd, cryptopp, fmt | 23m48s |  |  |  | unclassified: | CMake Error at cmake/DetectVersion.cmake:168 (message):   Failed to find 'brew' |
+| UVAtlas | oct2025 | windows | builds with no manifest |  | 5.7s | 0.2s | skipped | fail (exit 2) |  |  |
+| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | linux | fails |  | 3.6s |  |  |  | unclassified: | CMake Error at /s/h/hook/mud-hook-d0c1100ffb46f81a.cmake:2662:EVAL:13:EVAL:1 (_find_library):   Could not find Vulkan_LIBRARY using the following names: vulkan |
+| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | macos | fails |  | 12.2s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/hook/mud-hook-d0c1100ffb46f81a.cmake:2662:EVAL:13:EVAL:1 (_find_library):   Could not find Vulkan_LIBRARY using the following names: MoltenVK |
+| vulkan-examples | 4415c09b08f3042d12c018944cc6641e1cca07d3 | windows | builds with no manifest |  | 4m49s | 1.1s | skipped | builds is the result |  |  |
+| wabt | 1.0.42 | linux | builds with no manifest |  | 48.1s | 0.1s | no tests | pass |  |  |
+| wabt | 1.0.42 | macos | builds with no manifest |  | 1m11s | 0.6s | no tests | pass |  |  |
+| wabt | 1.0.42 | windows | builds with no manifest |  | 1m37s | 0.7s | no tests | pass |  |  |
+| weechat | v4.10.6 | linux | fails |  | 0.5s |  |  |  | missing from the index: libgcrypt (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libgcrypt>=1.8.0 |
+| weechat | v4.10.6 | macos | fails |  | 2.0s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - libgcrypt>=1.8.0 |
+| woof | woof_16.0.0 | linux | builds after adds | sdl3, openal-soft | 1m24s | 0.0s | skipped | builds is the result |  |  |
+| woof | woof_16.0.0 | macos | builds after adds | sdl3, openal-soft | 1m32s | 0.1s | skipped | builds is the result |  |  |
+| woof | woof_16.0.0 | windows | fails | sdl3, openal-soft | 4m03s |  |  |  | problem in mud: index package `openal-soft` fails at building | C:\s\h\src\openal-soft-8a6f3f1e8e4317ef\alc\alc.cpp(1784): error C3889: call to object of class type 'std::ranges::views::_Transform_fn': no matching call operator found |
+| xmrig | v6.27.0 | linux | builds after adds | hwloc, libuv, openssl | 1m51s | 0.0s | no tests | pass |  |  |
+| xmrig | v6.27.0 | macos | builds after adds | hwloc, libuv, openssl | 1m52s | 0.1s | no tests | pass |  |  |
+| xmrig | v6.27.0 | windows | fails | hwloc | 2.5s |  |  |  | missing from the index: `hwloc` has no Windows recipe | error: `hwloc` needs `sh`, which is not installed |
+| xournalpp | v1.3.8 | linux | fails |  | 36.8s |  |  |  | missing from the index: glib-2.0 (pkg-config) | CMake Error at /s/h/tools/cmake-4.5.1/cmake-4.5.1-linux-x86_64/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - glib-2.0 >= 2.32.0    - gtk+-3.0 >= 3.18.9    - poppler-glib >= 0.41.0    - gthread-2.0 >= 2.4.0    - libxml-2.0 >= 2.0.0 |
+| xournalpp | v1.3.8 | macos | fails |  | 40.5s |  |  |  | unclassified: | CMake Error at /Users/runner/work/_temp/s/h/tools/cmake-4.5.1/cmake-4.5.1-macos-universal/CMake.app/Contents/share/cmake-4.5/Modules/FindPkgConfig.cmake:1250 (message):   The following required packages were not found:     - glib-2.0 >= 2.32.0    - gtk+-3.0 >= 3.18.9    - poppler-glib >= 0.41.0    - |
+| yquake2 | QUAKE2_8_70 | linux | builds after adds | sdl3, curl | 1m35s | 0.0s | skipped | builds is the result |  |  |
 | yquake2 | QUAKE2_8_70 | macos | builds after adds | sdl3, curl | 1m59s | 0.1s | skipped | builds is the result |  |  |
-| yquake2 | QUAKE2_8_70 | windows | fails | sdl3, curl | 1m18s |  |  |  | unclassified: header curl/curl.h not found | C:\s\w\yquake2\yquake2\src\client\header\../curl/header/download.h(35): fatal error C1083: Cannot open include file: 'curl/curl.h': No such file or directory |
-| z3 | z3-5.5.0 | linux | builds with no manifest |  | 14m17s | 0.1s | skipped | pass |  |  |
-| z3 | z3-5.5.0 | macos | builds with no manifest |  | 9m27s | 0.2s | skipped | pass |  |  |
-| z3 | z3-5.5.0 | windows | builds with no manifest |  | 18m00s | 0.2s | skipped | pass |  |  |
-| znc | znc-1.10.3 | linux | builds with no manifest |  | 41.9s | 0.0s | no tests | pass |  |  |
-| znc | znc-1.10.3 | macos | builds with no manifest |  | 33.1s | 0.1s | no tests | pass |  |  |
-| zopfli | zopfli-1.0.3 | linux | builds with no manifest |  | 1.5s | 0.0s | no tests | pass |  |  |
-| zopfli | zopfli-1.0.3 | macos | builds with no manifest |  | 1.3s | 0.0s | no tests | pass |  |  |
-| zopfli | zopfli-1.0.3 | windows | builds with no manifest |  | 4.0s | 0.2s | no tests | pass |  |  |
+| yquake2 | QUAKE2_8_70 | windows | builds after adds | sdl3, curl | 43.5s | 0.2s | skipped | builds is the result |  |  |
+| z3 | z3-5.5.0 | linux | builds with no manifest |  | 19m27s | 0.1s | skipped | pass |  |  |
+| z3 | z3-5.5.0 | macos | builds with no manifest |  | 8m53s | 0.1s | skipped | pass |  |  |
+| z3 | z3-5.5.0 | windows | builds with no manifest |  | 15m55s | 0.2s | skipped | pass |  |  |
+| znc | znc-1.10.3 | linux | builds with no manifest |  | 41.2s | 0.0s | no tests | pass |  |  |
+| znc | znc-1.10.3 | macos | builds with no manifest |  | 47.2s | 0.2s | no tests | pass |  |  |
+| zopfli | zopfli-1.0.3 | linux | builds with no manifest |  | 1.1s | 0.0s | no tests | pass |  |  |
+| zopfli | zopfli-1.0.3 | macos | builds with no manifest |  | 3.0s | 0.2s | no tests | pass |  |  |
+| zopfli | zopfli-1.0.3 | windows | builds with no manifest |  | 2.5s | 0.2s | no tests | pass |  |  |

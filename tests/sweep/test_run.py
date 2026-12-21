@@ -35,6 +35,10 @@ CASES = {
     "compile-unknown.txt": ("unknown", ""),
     "unsupported.txt": ("system", "Unsupported platform"),
     "nested-ninja.txt": ("mud", "Ninja"),
+    "help-semicolon.txt": ("unknown", ""),
+    "help-crlf.txt": ("unknown", ""),
+    "no-windows-recipe.txt": ("index", "hwloc"),
+    "populate.txt": ("mud", "FetchContent_Populate"),
 }
 
 
@@ -75,6 +79,14 @@ class Classify(unittest.TestCase):
         for name in ("index-find.txt", "index-fetch.txt"):
             text = (HERE / "errors" / name).read_text(encoding="utf-8")
             self.assertEqual(run.ADD_HELP.findall(text), [], name)
+
+    def test_add_help_after_a_missing_lookup(self):
+        for name, package in (("help-semicolon.txt", "openssl"), ("help-crlf.txt", "zlib")):
+            with open(HERE / "errors" / name, encoding="utf-8", newline="") as fh:
+                text = fh.read()
+            self.assertEqual(run.ADD_HELP.findall(text), [package], name)
+        self.assertEqual(run.ADD_HELP.findall(
+            "  help: add it with: mud add boost, or leave it to this machine with x\n"), ["boost"])
 
     def test_index_names_cover_find_names(self):
         names = run.index_names()
