@@ -870,6 +870,38 @@ class FetchContentPopulate(MudTestCase):
         self.assertEqual(self.entries("ix-base"), [])
         self.assertIn("populate-index-mybase", _lock_entries(proj / ".mud" / "mud.lock"))
 
+    def test_a_populated_repository_comes_with_its_submodules(self):
+        # As FetchContent clones it: devilutionX compiles libzt's sources from its submodules.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        helper = self.make_project(Path("libs") / "sub", {"sub.h": "#define SUB_VALUE 7\n"})
+        self._git(helper, "init", "--quiet")
+        self._git(helper, "add", "--all")
+        self._git(helper, "commit", "--quiet", "--message", "sub")
+        repo = self.tmp / "libs" / "ix-base"
+        self._git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet",
+                  helper.as_uri(), "ext/sub")
+        self._git(repo, "commit", "--quiet", "--message", "with a submodule")
+        self._git(repo, "tag", "v2")
+        self.registry({})
+        proj = self.make_project(
+            "populate-sub",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_sub C)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(withsub GIT_REPOSITORY {url} GIT_TAG v2)",
+                    "FetchContent_Populate(withsub)",
+                    "add_executable(app main.c)",
+                    "target_include_directories(app PRIVATE ${withsub_SOURCE_DIR}/ext/sub)",
+                ),
+                "main.c": '#include <stdio.h>\n#include "sub.h"\nint main(void) { printf("value=%d\\n", SUB_VALUE); return 0; }\n',
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+
     def test_a_populate_through_cpm_without_a_declaration_is_given_its_source(self):
         # tracy's CPM.cmake populates its DOWNLOAD_ONLY packages (imgui) in the direct form,
         # which takes no folder from CMake; CPM itself takes CPM_<name>_SOURCE. This

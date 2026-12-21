@@ -794,6 +794,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // written for: of the listed submodules, it gets those its commit has.
   build.pin.submodules = spec->settings.submodules;
   build.pin.submodules.only_present = is_declared(name);
+  // FetchContent_Populate clones a repository with its submodules, recursively (GIT_SUBMODULES
+  // left out), and so is what mud hands it: devilutionX compiles libzt's from them.
+  if (const ManifestDep* populating = entry(name);
+      populating != nullptr && !populating->populate.empty() && build.pin.kind == Pin::Kind::git) {
+    build.pin.submodules = Submodules{true, {}};
+  }
 
   // The source and the vendored sources. A folder is not fetched: what it holds now is the
   // source, known by its fingerprint (store.md, "Path sources").
