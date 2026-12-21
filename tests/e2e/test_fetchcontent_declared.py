@@ -661,6 +661,20 @@ class FetchContentSourceOnly(MudTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
 
+    def test_an_index_library_built_on_other_systems_only_is_still_fetched(self):
+        # textadept compiles libtermkey's files itself on Windows, where the index builds none.
+        url, rev = self.lib_repo("be-sources")
+        elsewhere = [system for system in ("linux", "macos", "windows") if system != mudtest_os()]
+        self.registry(
+            {"bes": {"version": "1.2.0", "git": url, "rev": rev, "build": "sources",
+                     "sources": {"files": ["src/*.c"], "include": ["include"]},
+                     "systems": elsewhere}}
+        )
+        proj = self.project_compiling(
+            "decl-elsewhere", "bes", f"FetchContent_Declare(bes GIT_REPOSITORY {url} GIT_TAG v1)"
+        )
+        self.assertBuiltByTheProject(proj, "bes", rev)
+
     def test_an_index_name_from_another_source_takes_its_place(self):
         # textadept declares lua from lua.org, which the index has from elsewhere, and compiles it.
         url, rev = self.lib_repo("be-sources")
@@ -754,13 +768,15 @@ class FetchContentPopulate(MudTestCase):
         return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
 
     def assertPopulated(self, proj, ran):
+        # A package of its own, named after the project, which takes no other's place.
+        package = proj.name + "-pp"
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
-        self.assertIn("Using pp, declared at CMakeLists.txt:", ran.err, msg=repr(ran))
+        self.assertIn(f"Using {package}, declared at CMakeLists.txt:", ran.err, msg=repr(ran))
         locked = _lock_entries(proj / ".mud" / "mud.lock")
-        self.assertEqual(locked["pp"]["declared"], "true")
-        self.assertEqual(locked["pp"]["populate"], "pp")
-        self.assertEqual(self.entries("pp"), [])
+        self.assertEqual(locked[package]["declared"], "true")
+        self.assertEqual(locked[package]["populate"], "pp")
+        self.assertEqual(self.entries(package), [])
         again = self.mud("build", cwd=proj)
         self.assertOk(again)
         self.assertNotIn("Configuring", again.err, msg=repr(again))

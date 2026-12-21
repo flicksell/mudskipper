@@ -66,8 +66,9 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
   const std::string trace =
       record("cpmaddpackage", R"("gh:TheLartians/PackageProject.cmake@1.11.1")",
              src + "/CMakeLists.txt", 28) +
+      // As CPM.cmake 0.38.7 writes it, the details one quoted list.
       record("fetchcontent_declare",
-             R"("PackageProject.cmake","GIT_REPOSITORY","https://github.com/TheLartians/PackageProject.cmake.git","GIT_TAG","v1.11.1")",
+             R"("PackageProject.cmake","GIT_REPOSITORY;https://github.com/TheLartians/PackageProject.cmake.git;GIT_TAG;v1.11.1")",
              build + "/cmake/CPM_0.38.7.cmake", 1000) +
       record("fetchcontent_populate", R"("PackageProject.cmake")",
              build + "/cmake/CPM_0.38.7.cmake", 1010) +
@@ -75,8 +76,8 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
              src + "/CMakeLists.txt", 40);
   // Frames: CPMAddPackage at 1, inside it at 2 (record() writes frame 2 for every line).
   std::string framed = trace;
-  const std::string first = "\"frame\":2";
-  framed.replace(framed.find(first), first.size(), "\"frame\":1");
+  const std::string first = "\"frame\":2,\"global_frame\":2";
+  framed.replace(framed.find(first), first.size(), "\"frame\":1,\"global_frame\":1");
   const auto found = mud::traced_downloads(framed, src, build);
   REQUIRE(found.size() == 2);
   CHECK(found[0].populate == "PackageProject.cmake");

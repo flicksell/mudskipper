@@ -72,7 +72,9 @@ std::optional<Traced> parse_record(std::string_view text) {
   if (const auto file = record.find("file"); file != record.end() && file->is_string()) {
     traced.file = fs::path(file->get<std::string>());
   }
-  for (const auto& [key, field] : {std::pair{"line", &traced.line}, {"frame", &traced.frame}}) {
+  // The depth across every file and directory of the configure, where the trace has it.
+  for (const auto& [key, field] : {std::pair{"line", &traced.line}, {"frame", &traced.frame},
+                                   {"global_frame", &traced.frame}}) {
     if (const auto it = record.find(key); it != record.end() && it->is_number_unsigned()) {
       *field = it->get<std::size_t>();
     }
@@ -82,7 +84,21 @@ std::optional<Traced> parse_record(std::string_view text) {
 
 // What a FetchContent_Declare or a direct FetchContent_Populate names after the name: the
 // source, as a Download's populate fields.
-Download declared_source(const std::vector<std::string>& args) {
+Download declared_source(const std::vector<std::string>& given) {
+  // The arguments as the command reads them: CPM.cmake passes the details as one quoted list
+  // (`FetchContent_Declare(${name} "${ARGN}")`), which FetchContent splits.
+  std::vector<std::string> args;
+  for (const std::string& arg : given) {
+    std::size_t start = 0;
+    while (true) {
+      const std::size_t end = arg.find(';', start);
+      args.push_back(arg.substr(start, end == std::string::npos ? std::string::npos : end - start));
+      if (end == std::string::npos) {
+        break;
+      }
+      start = end + 1;
+    }
+  }
   Download source;
   for (std::size_t i = 1; i + 1 < args.size(); ++i) {
     const std::string& key = args[i];

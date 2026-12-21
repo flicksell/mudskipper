@@ -421,9 +421,11 @@ std::string option_text(const OptionValue& value) {
 class Engine {
 public:
   Engine(std::vector<ManifestDep> entries, Index index, const Compiler& compiler,
-         const Tools& tools, const DepsRequest& request, int project_cpp)
+         const Tools& tools, const DepsRequest& request, int project_cpp,
+         std::string project_name)
       : entries_(std::move(entries)), index_(std::move(index)), compiler_(compiler),
-        tools_(tools), request_(request), project_cpp_(project_cpp) {}
+        tools_(tools), request_(request), project_cpp_(project_cpp),
+        project_name_(std::move(project_name)) {}
 
   Result<Graph> run();
 
@@ -565,6 +567,7 @@ private:
   const Tools& tools_;
   const DepsRequest& request_;
   int project_cpp_;
+  std::string project_name_; // the project's package name, which names what it populates
 
   NameMap names_;
   std::map<std::string, std::vector<KnownUrl>> urls_of_; // package -> normalised URLs
@@ -763,7 +766,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (!spec) {
     return std::unexpected(spec.error());
   }
-  if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
+  // A package that is only fetched is not built anywhere: where the index builds it does not
+  // matter (textadept compiles libtermkey's files itself, on Windows too).
+  const ManifestDep* fetched_only = entry(name);
+  const bool only_fetched =
+      fetched_only != nullptr &&
+      (!fetched_only->populate.empty() ||
+       (fetched_only->declared &&
+        (spec->settings.build == "sources" || spec->settings.build == "commands")));
+  if (const std::string systems = built_elsewhere(*spec); !systems.empty() && !only_fetched) {
     return fail(ticked(name) + " is built on " + systems + " only, not on " +
                     std::string(host_system()),
                 "its index entry's `systems` says where it is built; on " +
@@ -1381,8 +1392,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           given_sources.insert(std::move(lower_name));
         }
       }
+      // The source the configure read: a private copy, for a build that writes into it.
+      const fs::path configured_source =
+          build.private_source ? private_source_dir(build) : build.source_dir;
       auto downloads = handle_downloads(
-          name, build.source_dir, build_dir, build.source_dir, true, given, given_sources,
+          name, configured_source, build_dir, configured_source, true, given, given_sources,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
@@ -1415,7 +1429,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         remove_scratch(build);
         lock->release();
         for (const Download& download : downloads->populate) {
-          auto package = populate_for(name, build.source_dir, download);
+          auto package = populate_for(name, configured_source, download);
           if (!package) {
             return std::unexpected(package.error());
           }
@@ -2116,7 +2130,13 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
   }
   std::map<std::string, const Declaration*> seen;
   for (const Declaration& declaration : request_.declared) {
-    auto package = deps::declared_package(declaration, map, entries_);
+    // A populate wants the declared source and nothing else: a package of its own, which
+    // takes the place of none the build may need built (devilutionX populates libpng, which
+    // SDL2_image looks up).
+    auto package = declaration.populate
+                       ? Result<std::optional<std::string>>(
+                             deps::populated_package(project_name_, declaration.name))
+                       : deps::declared_package(declaration, map, entries_);
     if (!package) {
       return std::unexpected(package.error());
     }
@@ -2600,7 +2620,8 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
     }
     return graph;
   }
-  Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp);
+  Engine engine(std::move(entries), std::move(*index), compiler, tools, request, manifest.cpp,
+                manifest.name);
   return engine.run();
 }
 
