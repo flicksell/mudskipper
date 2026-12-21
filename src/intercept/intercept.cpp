@@ -34,6 +34,8 @@ constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.json"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
+constexpr std::string_view missing_file = "missing.txt";                     // the same
+constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
 
 // A CMake quoted argument holding `text` exactly.
 std::string quoted(std::string_view text) {
@@ -227,6 +229,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_MACHINE", &state.machine},
       {"MUD_MACHINE_ENV", &state.machine_environment_names},
       {"MUD_MACHINE_VARIABLES", &state.machine_variables},
+      {"MUD_SYSTEM_MACHINE", &state.system_machine},
   };
   for (const auto& [variable, items] : lists) {
     if (auto ok = out.set_list(variable, *items, "name or URL"); !ok) {
@@ -451,7 +454,8 @@ Result<fs::path> pkg_config_link(const fs::path& home) {
 std::vector<std::string> system_allowlist(Os os) {
   // Iconv, Intl and Backtrace are answered by CMake's own modules from the C library first
   // (glibc has all three; the macOS SDK has iconv).
-  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace"};
+  std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace",
+                                    "Vulkan"};
   // UUID is in the C library on macOS and is util-linux's libuuid on Linux, which every
   // distribution ships and which has no CMake build for mud to make.
   if (os != Os::windows) {
@@ -470,6 +474,19 @@ std::vector<std::string> system_allowlist(Os os) {
   return names;
 }
 
+std::vector<std::string> system_machine_allowlist() { return {"Vulkan"}; }
+
+void set_machine_environment(HookState& state,
+                             const std::map<std::string, std::string>& environment) {
+  state.machine_environment_names = machine_environment_names(environment);
+  state.machine_environment.clear();
+  for (const std::string& name : state.machine_environment_names) {
+    if (const auto it = environment.find(name); it != environment.end()) {
+      state.machine_environment.emplace(name, it->second);
+    }
+  }
+}
+
 std::vector<std::string> machine_environment_names(
     const std::map<std::string, std::string>& environment) {
   std::vector<std::string> names = {"PATH",
@@ -482,7 +499,8 @@ std::vector<std::string> machine_environment_names(
                                     "PKG_CONFIG",
                                     "PKG_CONFIG_PATH",
                                     "PKG_CONFIG_LIBDIR",
-                                    "PKG_CONFIG_SYSROOT_DIR"};
+                                    "PKG_CONFIG_SYSROOT_DIR",
+                                    "VULKAN_SDK"};
   for (const auto& [name, value] : environment) {
     const bool identifier =
         !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&
@@ -535,7 +553,7 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
-  for (const std::string_view file : {log_file, machine_variables_file}) {
+  for (const std::string_view file : {log_file, machine_variables_file, missing_file, output_file}) {
     fs::remove(hook_dir / file, error);
     if (error) {
       return fail("cannot remove " + (hook_dir / file).string() + ": " + os_message(error));
@@ -568,6 +586,36 @@ std::vector<std::pair<std::string, std::string>> read_machine_variables(const fs
   }
   return found;
 }
+
+std::vector<MissingFind> read_missing_finds(const fs::path& hook_dir) {
+  std::vector<MissingFind> found;
+  const std::string text = read_file(hook_dir / missing_file).value_or("");
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    std::string line = text.substr(start, end - start);
+    start = end + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::size_t tab = line.find('\t');
+    const std::size_t second = tab == std::string::npos ? tab : line.find('\t', tab + 1);
+    if (second == std::string::npos) continue;
+    MissingFind find{line.substr(0, tab), line.substr(tab + 1, second - tab - 1), {}};
+    if (find.variable.empty() ||
+        std::ranges::any_of(found, [&](const MissingFind& f) { return f.variable == find.variable; })) {
+      continue;
+    }
+    const std::string names = line.substr(second + 1);
+    for (std::size_t at = 0; at <= names.size();) {
+      const std::size_t next = std::min(names.find(';', at), names.size());
+      if (next > at) find.names.push_back(names.substr(at, next - at));
+      at = next + 1;
+    }
+    found.push_back(std::move(find));
+  }
+  return found;
+}
+
+fs::path configure_output_file(const fs::path& hook_dir) { return hook_dir / output_file; }
 
 bool has_requests(const fs::path& hook_dir) {
   std::error_code error;

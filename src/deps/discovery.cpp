@@ -373,11 +373,19 @@ constexpr SystemPackage system_packages[] = {
     {"DBus1", "libdbus-1-dev", "dbus-devel", "dbus"},
     {"xkbcommon", "libxkbcommon-dev", "libxkbcommon-devel", "libxkbcommon"},
     {"OpenGL", "libgl-dev", "mesa-libGL-devel", "mesa"},
+    {"Vulkan", "libvulkan-dev", "vulkan-loader-devel", "vulkan-icd-loader"},
 };
 
 } // namespace
 
 std::string system_install_help(std::string_view cmake_name, std::string_view os_release) {
+#ifndef __linux__
+  // The loader comes with the Vulkan SDK there (MoltenVK on macOS), which sets VULKAN_SDK.
+  if (cmake_name == "Vulkan") {
+    return "install the Vulkan SDK (https://vulkan.lunarg.com), which sets VULKAN_SDK; for the "
+           "headers alone, `mud add vulkan-headers`";
+  }
+#endif
   const Family family = linux_family(os_release);
   for (const SystemPackage& package : system_packages) {
     if (!std::ranges::equal(package.cmake_name, cmake_name, [](char a, char b) {

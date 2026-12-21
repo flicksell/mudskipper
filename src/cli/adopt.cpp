@@ -128,8 +128,9 @@ bool tool_from_platform(const Request& request) {
     return false;
   }
 #ifdef _WIN32
-  // The build environment's PATH there is the one the compiler's environment gives, the user's.
-  return true;
+  // The restricted search there reads no PATH, so a tool is found only as the machine's
+  // (winflexbison's win_flex), except the interpreter mud chooses itself.
+  return request.name.starts_with("Python");
 #else
   const std::string folder = fs::path(request.where).parent_path().generic_string();
   return request.where.empty() || folder == "/usr/bin" || folder == "/bin" ||
@@ -142,6 +143,12 @@ bool tool_from_platform(const Request& request) {
 bool built_subproject(const wrapped::Subproject& subproject) {
   return subproject.folder.starts_with(std::string(names::project_dir) + "/") ||
          has_component(fs::path(subproject.folder), "_deps");
+}
+
+// A lookup mud answered "not found" that something could answer (wrapped.md, "Lookups answered
+// not found"). Nothing is added for it: turning an optional feature on changes what is built.
+Row missing_row(const MissingLookup& missing) {
+  return {missing.name, "not found: " + missing_what(missing), missing_hint(missing)};
 }
 
 std::optional<NameMap> index_names() {
@@ -241,7 +248,12 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     }
     if (request.answer != Request::Answer::machine) continue;
     if (!request.found) {
-      add_row(adoption.rows, seen, {request.name, "not found here, and not required", ""});
+      // Listed below with what would answer it, when something would.
+      if (std::ranges::none_of(observed->lookups.missing, [&](const MissingLookup& missing) {
+            return missing.name == request.name;
+          })) {
+        add_row(adoption.rows, seen, {request.name, "not found here, and not required", ""});
+      }
       continue;
     }
     if (tool_from_platform(request)) {
@@ -268,6 +280,9 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     if (!module.prefix.empty()) source += ": " + module.prefix;
     add_row(adoption.rows, seen, {module.name, source, move_hint(map, module.name)});
   }
+  for (const MissingLookup& missing : observed->lookups.missing) {
+    add_row(adoption.rows, seen, missing_row(missing));
+  }
   std::vector<std::string> variables;
   for (const auto& [variable, value] : observed->lookups.variables) {
     // Only a name mud.toml can hold: letters, digits and `_`.
@@ -278,7 +293,7 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     variables.push_back(variable);
     add_row(adoption.rows, seen,
             {variable, "this machine: " + fs::path(value).generic_string(),
-             "a library or header the project finds itself"});
+             "a program, library or header the project finds itself"});
   }
   for (const wrapped::Subproject& subproject : observed->lookups.subprojects) {
     if (built_subproject(subproject)) continue;
@@ -298,6 +313,16 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   if (!machine.empty()) manifest += "from-machine = " + toml_list(machine) + "\n";
   if (!modules.empty()) manifest += "pkg-config-from-machine = " + toml_list(modules) + "\n";
   if (!variables.empty()) manifest += "variables-from-machine = " + toml_list(variables) + "\n";
+  // The catalog variables docbook's tools read (xsltproc's man pages), when the user has them:
+  // written down, so that the build stays what mud.toml says.
+  std::vector<std::string> environment;
+  for (const char* variable : {"XML_CATALOG_FILES", "SGML_CATALOG_FILES"}) {
+    if (get_env(variable)) environment.emplace_back(variable);
+  }
+  if (!environment.empty()) {
+    manifest += "# Passed from this machine to the build's own programs.\n"
+                "environment = " + toml_list(environment) + "\n";
+  }
   if (auto parsed = parse_manifest(manifest, names::manifest); !parsed) {
     return std::unexpected(parsed.error());
   }
@@ -388,6 +413,9 @@ Result<int> status(const fs::path& project_root) {
       }
       add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
     }
+    for (const MissingLookup& missing : last->missing) {
+      add_row(rows, seen, missing_row(missing));
+    }
     for (const wrapped::Subproject& subproject : last->subprojects) {
       if (built_subproject(subproject)) continue;
       add_row(rows, seen,
@@ -416,7 +444,7 @@ Result<int> status(const fs::path& project_root) {
   }
   for (const std::string& variable : manifest.variables_from_machine) {
     add_row(rows, seen, {variable, "this machine (the project's own find), not isolated",
-                         "a library or header the project finds itself"});
+                         "a program, library or header the project finds itself"});
   }
   if (rows.empty()) {
     mud::status("Nothing", last ? "the project uses no dependency"

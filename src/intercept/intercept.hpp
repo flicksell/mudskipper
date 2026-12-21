@@ -108,6 +108,8 @@ struct HookState {
   // finds nothing ('*' at the end: any ending; "*" alone: every one, for the observing
   // configure, which records those it found so into machine_variables_file).
   std::vector<std::string> machine_variables;
+  // system_machine_allowlist(): system answers searched as machine ones.
+  std::vector<std::string> system_machine;
   // mud init's observing configure: FetchContent declarations that the store does not answer
   // are logged and left to FetchContent, which fetches them as it does without mud.
   bool observe = false;
@@ -122,6 +124,16 @@ std::vector<std::string> machine_environment_names(
 
 // Platform packages that are never built by mud, for `os`.
 std::vector<std::string> system_allowlist(Os os);
+
+// Those of the system allowlist that are searched as a lookup left to the machine is, with the
+// search restrictions lifted and the user's environment in place: Vulkan, whose loader is the
+// graphics driver's or the Vulkan SDK's (VULKAN_SDK) on every system.
+std::vector<std::string> system_machine_allowlist();
+
+// Fills the user's values of the variables machine_environment_names gives, from
+// `environment` (the inherited one), into `state`.
+void set_machine_environment(HookState& state,
+                             const std::map<std::string, std::string>& environment);
 // Build tools that are looked up on the machine. The Python names are included only when an
 // interpreter was chosen for the configure, because FindPython does not obey the search
 // restrictions.
@@ -181,6 +193,20 @@ Result<std::vector<Request>> read_requests(const std::filesystem::path& hook_dir
 // what each found, in the order found, each once.
 std::vector<std::pair<std::string, std::string>>
 read_machine_variables(const std::filesystem::path& hook_dir);
+
+// A find_library, find_path, find_file or find_program call of the project's own, outside any
+// lookup, that ended not found: its kind ("library"...), its result variable and the names it
+// looked for. In the order made, each variable once.
+struct MissingFind {
+  std::string kind;
+  std::string variable;
+  std::vector<std::string> names;
+};
+std::vector<MissingFind> read_missing_finds(const std::filesystem::path& hook_dir);
+
+// Where mud keeps CMake's output of the last configure that used `hook_dir`; write_hook_state
+// removes it.
+std::filesystem::path configure_output_file(const std::filesystem::path& hook_dir);
 
 // Whether a configure wrote a request log into `hook_dir` since write_hook_state removed the
 // last one.

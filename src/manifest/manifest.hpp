@@ -100,6 +100,9 @@ struct Manifest {
   // The result variables of the project's own find_library, find_path, find_file and
   // find_program calls outside any find_package that may search the machine (docs/adopting.md).
   std::vector<std::string> variables_from_machine;
+  // The user's environment variables a program the project's build runs reads (xsltproc's
+  // XML_CATALOG_FILES): passed to its configure and build, and to nothing else.
+  std::vector<std::string> environment;
   // The project's own toolchain file, loaded by mud's: a path inside the project, an absolute
   // path, or one that starts with `$env{NAME}`. As written; see resolve_toolchain.
   std::optional<std::string> toolchain;

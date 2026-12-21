@@ -4,6 +4,7 @@
 #pragma once
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,6 +63,41 @@ struct FoundModule {
   std::string prefix; // its `prefix` variable, or empty
 };
 
+// A lookup of the project's own that mud answered "not found" (wrapped.md, "Lookups answered not
+// found").
+struct MissingLookup {
+  enum class Kind { find_package, pkg_config, library, path, file, program, include_file };
+  Kind kind = Kind::find_package;
+  std::string name; // the CMake package, pkg-config module, header, or find_*'s result variable
+  std::vector<std::string> looked_for; // find_*: the names it looked for
+  bool required = false;
+  std::string package; // the index package that would answer it, or empty
+  bool mentioned = false; // CMake's error output names it: likely the cause
+};
+
+// The lookups the last configure into `build_dir` answered "not found" that the index (not one
+// of `dependencies`) or a [cmake] line could answer, likely_first: optional and required
+// find_package calls (the hook's log), the project's own find_library, find_path, find_file and
+// find_program calls (the hook's record), pkg-config modules FindPkgConfig or cmake_pkg_config()
+// reported (CMake's output, which mud keeps), and headers of check_include_file (CMake's
+// configure log).
+std::vector<MissingLookup> missing_lookups(const std::filesystem::path& build_dir,
+                                           const std::set<std::string>& dependencies);
+
+// Ordered for the user: those CMake's error names first, then the required ones, then the rest,
+// each group in the order the configure made them.
+std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing);
+
+// What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
+// empty when neither applies.
+std::string missing_hint(const MissingLookup& missing);
+
+// How it was looked up: "find_program of luajit, optional".
+std::string missing_what(const MissingLookup& missing);
+
+// One line about it: "`ZLIB` (find_package, optional): mud add zlib".
+std::string missing_text(const MissingLookup& missing);
+
 // What one configure of the project's CMake looked up and built.
 struct Lookups {
   std::vector<Request> requests;                // the hook's log, in order
@@ -70,6 +106,9 @@ struct Lookups {
   // with what each found.
   std::vector<std::pair<std::string, std::string>> variables;
   std::vector<wrapped::Subproject> subprojects; // empty without a File API reply
+  // The lookups answered "not found" that the index, or a [cmake] line, could answer, with
+  // `package` and `mentioned` set.
+  std::vector<MissingLookup> missing;
 };
 
 struct Observation {

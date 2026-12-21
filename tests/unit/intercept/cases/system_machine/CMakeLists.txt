@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.28)
+project(system_machine LANGUAGES NONE)
+# mud's search restrictions, as its toolchain file sets them.
+set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)
+set(CMAKE_IGNORE_PREFIX_PATH "${DECOY}")
+find_package(SysMach QUIET)
+message(STATUS "R SysMach_FOUND=${SysMach_FOUND}")
+find_package(SysOther QUIET)
+message(STATUS "R SysOther_FOUND=${SysOther_FOUND}")
+message(STATUS "R ignored=${CMAKE_IGNORE_PREFIX_PATH}")

@@ -78,6 +78,9 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
   state.known = deps::known_packages(packages, all);
   state.system_allowlist = system_allowlist(current_os());
   state.tool_allowlist = tool_allowlist(python);
+  // Vulkan's loader is searched on the machine, with the user's VULKAN_SDK (interception.md).
+  state.system_machine = system_machine_allowlist();
+  set_machine_environment(state, inherited_environment());
   return state;
 }
 

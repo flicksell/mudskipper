@@ -69,7 +69,10 @@ PROJECTS = {
                 "libflac++-dev", "uuid-dev", "catch2"],
         "brew": ["mad", "libpng", "jpeg-turbo", "sdl2", "minizip", "libavif", "catch2", "flac"],
         # vcpkg's openal-soft config asks for a CMake older than the runner's CMake 4 accepts.
-        "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"}},
+        "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"},
+                         "vcpkg": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"}},
+        # On Windows its CMakeLists clones vcpkg and installs its own vcpkg.json.
+        "vcpkg": [],
     },
     "transmission": {
         "repo": "https://github.com/transmission/transmission", "ref": "4.1.5",
@@ -78,6 +81,8 @@ PROJECTS = {
                 "libevent-dev", "libfmt-dev", "libminiupnpc-dev", "libnatpmp-dev",
                 "libpsl-dev"],
         "brew": ["gettext", "libdeflate", "libevent", "libpsl", "miniupnpc", "pkgconf"],
+        # Curl and a crypto library are its only hard requirements; the rest is bundled.
+        "vcpkg": ["curl", "openssl"],
         "add": "libdeflate",
     },
     "doxygen": {
@@ -85,6 +90,8 @@ PROJECTS = {
         "apt": ["flex", "bison", "python3"],
         "brew": ["bison"],
         "env_commands": {"brew": {"PATH": 'echo "$(brew --prefix bison)/bin:$PATH"'}},
+        # Its README on Windows: winflexbison from Chocolatey; nothing from vcpkg.
+        "vcpkg": [], "choco": ["winflexbison3"],
     },
     "tracy": {
         # Ubuntu 24.04's wayland-protocols is older than the profiler's Wayland backend needs.
@@ -156,6 +163,9 @@ def install(spec, env):
     if PLATFORM == "vcpkg" and (packages or spec.get("vcpkg_toolchain")):
         env["CMAKE_TOOLCHAIN_FILE"] = str(
             Path(env["VCPKG_ROOT"]) / "scripts" / "buildsystems" / "vcpkg.cmake")
+    if PLATFORM == "vcpkg" and spec.get("choco"):
+        run(["choco", "install", "-y", "--no-progress", *spec["choco"]], ".", env=env,
+            check=True, quiet=True)
     if not packages:
         return
     if PLATFORM == "apt":

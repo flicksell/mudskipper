@@ -2,6 +2,7 @@
 machine, `mud status`, and moving that package to mud with `mud add` (docs/adopting.md)."""
 
 import os
+import subprocess
 
 from mudtest import MudTestCase
 
@@ -185,3 +186,146 @@ class AdoptionTest(MudTestCase):
                 self.assertIn(".mud", res.err, msg=repr(res))
         self.assertTrue((outside / "observe" / "keep.txt").exists())
         self.assertFalse((proj / "mud.toml").exists())
+
+
+MISSING = """\
+cmake_minimum_required(VERSION 3.20)
+project(missing C)
+include(CheckIncludeFile)
+find_package(PkgConfig QUIET)
+if(PKG_CONFIG_FOUND)
+  pkg_check_modules(SIX sixfake)
+endif()
+find_library(OPEN_LIBRARY NAMES openfake)
+check_include_file(pcrefake.h HAVE_PCREFAKE_H)
+find_program(LUAFAKE_PROGRAM NAMES luafake)
+find_package(custompkg)
+if(NOT custompkg_FOUND)
+  message(FATAL_ERROR "custompkg is required")
+endif()
+"""
+
+
+class MissingLookupsTest(MudTestCase):
+    """Lookups mud answers "not found" that the index could answer are named, with `mud add`,
+    the one the error names first (wrapped.md, "Lookups answered not found")."""
+
+    def index_of_fakes(self):
+        entries = {}
+        for package, fixture, find in (
+            ("basic-find", "basic-find", ["custompkg"]),
+            ("sixfake", "basic-leaf", None),
+            ("openfake", "basic-dev", None),
+            ("pcrefake", "basic-mid", None),
+            ("luafake", "basic-cpp", None),
+        ):
+            url, rev = self.lib_repo(fixture, tag="v1", branch="main")
+            entry = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}
+            if find:
+                entry["find"] = find
+            entries[package] = entry
+        self.registry(entries)
+
+    def test_each_kind_of_lookup_answered_not_found_is_named(self):
+        self.index_of_fakes()
+        proj = self.make_project("missing", {"CMakeLists.txt": MISSING})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        missing = [line.strip() for line in res.err.splitlines()
+                   if line.startswith("     Missing ")]
+        # The one CMake's error names comes first.
+        self.assertTrue(missing and "`custompkg`" in missing[0], msg=repr(res))
+        self.assertIn("mud add basic-find", missing[0])
+        text = "\n".join(missing)
+        self.assertIn("`OPEN_LIBRARY` (find_library of openfake, optional): mud add openfake", text)
+        self.assertIn("`pcrefake.h` (check_include_file, optional): mud add pcrefake", text)
+        self.assertIn("`LUAFAKE_PROGRAM` (find_program of luafake, optional): mud add luafake",
+                      text)
+        if os.name != "nt":
+            self.assertIn("`sixfake` (pkg-config, optional): mud add sixfake", text)
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("mud add basic-find", help_line)
+        self.assertIn("mud init", help_line)
+        # Nothing was added.
+        self.assertFalse((proj / "mud.toml").exists())
+
+        status = self.mud("status", cwd=proj)
+        self.assertOk(status)
+        for name, package in (("custompkg", "basic-find"), ("OPEN_LIBRARY", "openfake"),
+                              ("pcrefake.h", "pcrefake"), ("LUAFAKE_PROGRAM", "luafake")):
+            row = next(line for line in status.out.splitlines() if line.startswith(name + " "))
+            self.assertIn("not found", row)
+            self.assertIn("mud add " + package, row)
+
+    def test_init_names_what_the_machine_lacks_and_the_index_has(self):
+        self.index_of_fakes()
+        proj = self.make_project(
+            "missing-init",
+            {"CMakeLists.txt": MISSING.replace("message(FATAL_ERROR", "message(STATUS")})
+        res = self.mud("init", cwd=proj)
+        self.assertOk(res)
+        for name, package in (("custompkg", "basic-find"), ("OPEN_LIBRARY", "openfake"),
+                              ("pcrefake.h", "pcrefake")):
+            row = next(line for line in res.out.splitlines() if line.startswith(name + " "))
+            self.assertIn("mud add " + package, row)
+        # Moving them stays the user's choice: none is a dependency.
+        self.assertNotIn("[dependencies]", (proj / "mud.toml").read_text(encoding="utf-8"))
+
+
+class EnvironmentAndCmakePkgConfigTest(MudTestCase):
+    def test_environment_reaches_the_builds_programs_only_when_listed(self):
+        script = "file(WRITE \"${OUT}\" \"catalog=$ENV{XML_CATALOG_FILES}\")\n"
+        proj = self.make_project(
+            "env",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(env NONE)\n"
+                                  "add_custom_target(seen ALL COMMAND ${CMAKE_COMMAND} "
+                                  "-DOUT=${CMAKE_BINARY_DIR}/seen.txt "
+                                  "-P ${CMAKE_SOURCE_DIR}/seen.cmake)\n",
+                "seen.cmake": script,
+                "mud.toml": '[package]\nname = "env"\nversion = "0.1.0"\n\n[cmake]\n'
+                            'root = "CMakeLists.txt"\n',
+            },
+        )
+        env = self.env()
+        env["XML_CATALOG_FILES"] = "/somewhere/catalog"
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        seen = proj / ".mud" / "build" / "dev" / "seen.txt"
+        self.assertEqual(seen.read_text(encoding="utf-8"), "catalog=")
+        manifest = proj / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8") +
+                            'environment = ["XML_CATALOG_FILES"]\n', encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        self.assertEqual(seen.read_text(encoding="utf-8"), "catalog=/somewhere/catalog")
+
+    def test_init_writes_the_catalog_variable_it_finds(self):
+        proj = self.make_project(
+            "env-init", {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\n"
+                                           "project(envinit NONE)\n"})
+        env = self.env()
+        env["XML_CATALOG_FILES"] = "/somewhere/catalog"
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertIn('environment = ["XML_CATALOG_FILES"]',
+                      (proj / "mud.toml").read_text(encoding="utf-8"))
+
+    def test_init_leaves_cmake_pkg_config_modules_to_the_machine(self):
+        cmake = self.env().get("MUD_CMAKE") or "cmake"
+        version = subprocess.run([cmake, "--version"], capture_output=True, text=True).stdout
+        major, minor = (int(part) for part in version.split()[2].split(".")[:2])
+        if (major, minor) < (3, 31):
+            self.skipTest("cmake_pkg_config needs CMake 3.31")
+        pc = self.make_project("machine-pc", {
+            "fakemod.pc": "Name: fakemod\nVersion: 1.2\nDescription: d\nCflags: -DFAKEMOD\n"})
+        proj = self.make_project(
+            "cpc",
+            {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.31)\nproject(cpc NONE)\n"
+                               "cmake_pkg_config(EXTRACT fakemod REQUIRED)\n"
+                               "message(STATUS \"fakemod=${CMAKE_PKG_CONFIG_VERSION}\")\n"})
+        env = self.env()
+        env["PKG_CONFIG_PATH"] = str(pc)
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertIn('pkg-config-from-machine = ["fakemod"]',
+                      (proj / "mud.toml").read_text(encoding="utf-8"))
+        built = self.mud("-v", "build", cwd=proj, env=env)
+        self.assertOk(built)
+        self.assertIn("fakemod=1.2", built.err)

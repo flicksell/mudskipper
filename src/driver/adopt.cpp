@@ -3,10 +3,13 @@
 // Rules: docs/adopting.md, docs/contracts/cli.md (`init`, `status`) and interception.md ("Left
 // to the machine").
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -17,6 +20,7 @@
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
+#include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "manifest/manifest.hpp"
 #include "nlohmann/json.hpp"
@@ -134,6 +138,331 @@ std::vector<FoundModule> found_modules(const fs::path& build_dir) {
   return found;
 }
 
+std::string lowered(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+
+// The lines of `text`, without a final '\r'.
+std::vector<std::string_view> lines_of(std::string_view text) {
+  std::vector<std::string_view> lines;
+  while (!text.empty()) {
+    const std::size_t end = text.find('\n');
+    std::string_view line = text.substr(0, end);
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    lines.push_back(line);
+    if (end == std::string_view::npos) break;
+    text.remove_prefix(end + 1);
+  }
+  return lines;
+}
+
+// A pkg-config module of a `<module> [<op> <version>]` spec.
+std::string module_of(std::string_view spec) {
+  const std::size_t op = spec.find_first_of("<>=! ");
+  return std::string(spec.substr(0, op));
+}
+
+std::vector<std::string> split(std::string_view text, char separator) {
+  std::vector<std::string> parts;
+  for (std::size_t at = 0; at <= text.size();) {
+    const std::size_t next = std::min(text.find(separator, at), text.size());
+    if (next > at) parts.emplace_back(text.substr(at, next - at));
+    at = next + 1;
+  }
+  return parts;
+}
+
+void add_missing(std::vector<MissingLookup>& missing, MissingLookup lookup) {
+  const auto same = std::ranges::find_if(missing, [&](const MissingLookup& m) {
+    return m.kind == lookup.kind && m.name == lookup.name;
+  });
+  if (same == missing.end()) {
+    missing.push_back(std::move(lookup));
+  } else if (lookup.required) {
+    same->required = true;
+  }
+}
+
+// The pkg-config modules FindPkgConfig and cmake_pkg_config() reported not found in CMake's
+// output. A QUIET pkg_check_modules prints nothing, and is not seen.
+void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view output) {
+  const std::vector<std::string_view> lines = lines_of(output);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::string_view line = lines[i];
+    for (const std::string_view head :
+         {"-- Checking for module '", "-- Checking for modules '",
+          "-- Checking for one of the modules '"}) {
+      if (!line.starts_with(head) || !line.ends_with('\'')) continue;
+      const bool one_of = head.find("one of") != std::string_view::npos;
+      const std::string_view listed = line.substr(head.size(), line.size() - head.size() - 1);
+      std::vector<std::string> modules;
+      for (const std::string& spec : split(listed, ';')) modules.push_back(module_of(spec));
+      std::set<std::string> found;
+      for (std::size_t j = i + 1; j < lines.size() && lines[j].starts_with("--   "); ++j) {
+        if (lines[j].starts_with("--   Found ")) {
+          std::string_view rest = lines[j].substr(11);
+          found.insert(std::string(rest.substr(0, rest.find(','))));
+        }
+      }
+      if (one_of && !found.empty()) break;
+      for (const std::string& module : modules) {
+        if (!found.contains(module) && !module.empty()) {
+          add_missing(missing, {MissingLookup::Kind::pkg_config, module, {module}, false, {}, false});
+        }
+      }
+      break;
+    }
+    if (line == "The following required packages were not found:" ||
+        line.ends_with("The following required packages were not found:")) {
+      for (std::size_t j = i + 1; j < lines.size(); ++j) {
+        std::string_view item = lines[j];
+        while (item.starts_with(' ')) item.remove_prefix(1);
+        if (!item.starts_with("- ")) break;
+        const std::string module = module_of(item.substr(2));
+        add_missing(missing, {MissingLookup::Kind::pkg_config, module, {module}, true, {}, false});
+      }
+    }
+    const std::string_view cmake_pkg = "cmake_pkg_config Could not find pkg-config: '";
+    if (const std::size_t at = line.find(cmake_pkg); at != std::string_view::npos) {
+      std::string_view rest = line.substr(at + cmake_pkg.size());
+      const std::string module(rest.substr(0, rest.find('\'')));
+      add_missing(missing, {MissingLookup::Kind::pkg_config, module, {module}, true, {}, false});
+    }
+  }
+}
+
+// The headers of the project's own check_include_file and kin that did not compile, from
+// CMake's configure log.
+void include_misses(std::vector<MissingLookup>& missing, const fs::path& build_dir) {
+  const auto text = read_file(build_dir / "CMakeFiles" / "CMakeConfigureLog.yaml");
+  if (!text) return;
+  bool include_check = false;
+  bool own = false;
+  std::vector<std::string> headers;
+  int exit_code = 0;
+  const auto finish = [&] {
+    if (include_check && own && exit_code != 0) {
+      for (const std::string& header : headers) {
+        add_missing(missing, {MissingLookup::Kind::include_file, header, {header}, false, {}, false});
+      }
+    }
+    include_check = own = false;
+    headers.clear();
+    exit_code = 0;
+  };
+  bool after_include_frame = false;
+  for (std::string_view line : lines_of(*text)) {
+    if (line == "  -") {
+      finish();
+      after_include_frame = false;
+      continue;
+    }
+    if (line.starts_with("      - \"") && line.ends_with('"')) {
+      const std::string_view item = line.substr(9, line.size() - 10);
+      if (item.find("CheckIncludeFile") != std::string_view::npos) {
+        include_check = true;
+        after_include_frame = true;
+        continue;
+      }
+      if (after_include_frame) {
+        // The frame that called check_include_file: the project's, unless CMake's own modules.
+        own = item.find("/Modules/") == std::string_view::npos;
+        after_include_frame = false;
+        continue;
+      }
+      for (const std::string_view prefix :
+           {"Looking for include files ", "Looking for include file ", "Looking for "}) {
+        if (include_check && item.starts_with(prefix)) {
+          std::string list(item.substr(prefix.size()));
+          for (char& c : list) {
+            if (c == ',') c = ';';
+          }
+          for (std::string header : split(list, ';')) {
+            while (header.starts_with(' ')) header.erase(0, 1);
+            if (!header.empty()) headers.push_back(std::move(header));
+          }
+          break;
+        }
+      }
+      continue;
+    }
+    if (line.starts_with("      exitCode: ")) {
+      exit_code = std::atoi(std::string(line.substr(16)).c_str());
+    }
+  }
+  finish();
+}
+
+// The names an index package could be known by for a file or module name: `pcre2.h` gives
+// pcre2; `libsixel` libsixel and sixel; `gtk+-3.0` gtk+-3.0, gtk+ and gtk.
+std::vector<std::string> candidates(std::string_view name) {
+  std::string base(name.substr(name.find_last_of('/') == std::string_view::npos
+                                   ? 0
+                                   : name.find_last_of('/') + 1));
+  for (const std::string_view extension : {".hpp", ".hxx", ".hh", ".h", ".pc"}) {
+    if (base.ends_with(extension)) base.resize(base.size() - extension.size());
+  }
+  std::vector<std::string> out;
+  const auto add = [&](std::string candidate) {
+    candidate = lowered(candidate);
+    if (!candidate.empty() && std::ranges::find(out, candidate) == out.end()) {
+      out.push_back(std::move(candidate));
+    }
+  };
+  add(base);
+  std::string stem = base;
+  if (const std::size_t dash = stem.find_last_of('-');
+      dash != std::string::npos && dash + 1 < stem.size() &&
+      std::isdigit(static_cast<unsigned char>(stem[dash + 1]))) {
+    stem.resize(dash);
+    add(stem);
+  }
+  while (stem.ends_with('+')) stem.pop_back();
+  add(stem);
+  if (lowered(stem).starts_with("lib") && stem.size() > 3) {
+    add(stem.substr(3));
+  } else {
+    add("lib" + stem);
+  }
+  return out;
+}
+
+// Sets `package` of each lookup the index answers, and drops those neither the index nor a
+// [cmake] line can, and those of a package the build has already.
+void name_packages(std::vector<MissingLookup>& missing, const std::set<std::string>& dependencies,
+                   std::string_view output) {
+  auto index = load_index();
+  std::optional<NameMap> map;
+  if (index) {
+    if (auto made = make_name_map(*index, {})) map = std::move(*made);
+  }
+  const std::size_t error_at = output.find("CMake Error");
+  const std::string errors = lowered(error_at == std::string_view::npos ? std::string_view()
+                                                                         : output.substr(error_at));
+  std::erase_if(missing, [&](MissingLookup& lookup) {
+    if (index && map) {
+      if (lookup.kind == MissingLookup::Kind::find_package) {
+        if (auto package = map->package_for_find(lookup.name)) {
+          lookup.package = *package;
+        } else if (index->find(lowered(lookup.name))) {
+          lookup.package = lowered(lookup.name);
+        }
+      } else {
+        const std::vector<std::string>& names =
+            lookup.looked_for.empty() ? std::vector<std::string>{lookup.name} : lookup.looked_for;
+        for (const std::string& name : names) {
+          for (const std::string& candidate : candidates(name)) {
+            if (!lookup.package.empty()) break;
+            if (index->find(candidate)) {
+              lookup.package = candidate;
+            } else if (auto package = map->package_for_find(candidate)) {
+              lookup.package = *package;
+            }
+          }
+        }
+      }
+    }
+    for (const std::string& word : [&] {
+           std::vector<std::string> words = lookup.looked_for;
+           words.push_back(lookup.name);
+           return words;
+         }()) {
+      if (word.size() >= 3 && errors.find(lowered(word)) != std::string::npos) {
+        lookup.mentioned = true;
+      }
+    }
+    if (!lookup.package.empty() && dependencies.contains(lookup.package)) return true;
+    return lookup.package.empty() &&
+           (!lookup.mentioned || lookup.kind == MissingLookup::Kind::include_file);
+  });
+}
+
+} // namespace
+
+std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
+                                           const std::set<std::string>& dependencies) {
+  const fs::path hook_dir = build_dir / names::project_hook_dir;
+  std::vector<MissingLookup> missing;
+  if (auto requests = read_requests(hook_dir)) {
+    for (const Request& request : *requests) {
+      const bool refused = request.answer == Request::Answer::not_found ||
+                           ((request.answer == Request::Answer::machine ||
+                             request.answer == Request::Answer::library) &&
+                            !request.found);
+      if (request.kind != Request::Kind::find_package || request.depth != 0 || !refused) {
+        continue;
+      }
+      add_missing(missing, {MissingLookup::Kind::find_package, request.name, {}, request.required, {}, false});
+    }
+  }
+  for (const MissingFind& find : read_missing_finds(hook_dir)) {
+    MissingLookup lookup{MissingLookup::Kind::library, find.variable, find.names, false, {}, false};
+    if (find.kind == "path") lookup.kind = MissingLookup::Kind::path;
+    if (find.kind == "file") lookup.kind = MissingLookup::Kind::file;
+    if (find.kind == "program") lookup.kind = MissingLookup::Kind::program;
+    add_missing(missing, std::move(lookup));
+  }
+  const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
+  pkg_config_misses(missing, output);
+  include_misses(missing, build_dir);
+  name_packages(missing, dependencies, output);
+  return likely_first(std::move(missing));
+}
+
+std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing) {
+  std::ranges::stable_sort(missing, {}, [](const MissingLookup& m) {
+    return m.mentioned ? 0 : m.required ? 1 : 2;
+  });
+  return missing;
+}
+
+std::string missing_hint(const MissingLookup& missing) {
+  if (!missing.package.empty()) return std::string(names::tool) + " add " + missing.package;
+  const auto line = [&](std::string_view key) {
+    return "if this machine has it, add `" + std::string(key) + " = [\"" + missing.name +
+           "\"]` under [cmake]";
+  };
+  switch (missing.kind) {
+  case MissingLookup::Kind::find_package:
+    return line("from-machine");
+  case MissingLookup::Kind::pkg_config:
+    return line("pkg-config-from-machine");
+  case MissingLookup::Kind::include_file:
+    return {};
+  default:
+    return line("variables-from-machine");
+  }
+}
+
+std::string missing_what(const MissingLookup& missing) {
+  std::string what;
+  switch (missing.kind) {
+  case MissingLookup::Kind::find_package: what = "find_package"; break;
+  case MissingLookup::Kind::pkg_config: what = "pkg-config"; break;
+  case MissingLookup::Kind::include_file: what = "check_include_file"; break;
+  case MissingLookup::Kind::library: what = "find_library"; break;
+  case MissingLookup::Kind::path: what = "find_path"; break;
+  case MissingLookup::Kind::file: what = "find_file"; break;
+  case MissingLookup::Kind::program: what = "find_program"; break;
+  }
+  if (!missing.looked_for.empty() && missing.kind != MissingLookup::Kind::pkg_config &&
+      missing.kind != MissingLookup::Kind::include_file) {
+    what += " of " + missing.looked_for.front();
+  }
+  if (!missing.required) what += ", optional";
+  return what;
+}
+
+std::string missing_text(const MissingLookup& missing) {
+  const std::string hint = missing_hint(missing);
+  return "`" + missing.name + "` (" + missing_what(missing) + ")" +
+         (hint.empty() ? "" : ": " + hint);
+}
+
+namespace {
+
 Lookups lookups_of(const fs::path& build_dir) {
   Lookups lookups;
   if (auto requests = read_requests(build_dir / names::project_hook_dir)) {
@@ -141,12 +470,68 @@ Lookups lookups_of(const fs::path& build_dir) {
   }
   lookups.modules = found_modules(build_dir);
   lookups.variables = read_machine_variables(build_dir / names::project_hook_dir);
+  lookups.missing = missing_lookups(build_dir, {});
   if (wrapped::has_reply(build_dir)) {
     if (auto subprojects = wrapped::subprojects(build_dir)) {
       lookups.subprojects = std::move(*subprojects);
     }
   }
   return lookups;
+}
+
+// The modules the project's own CMake files import with CMake's cmake_pkg_config(), which
+// leaves no trace in the cache: `cmake_pkg_config(IMPORT|EXTRACT|POPULATE <module> ...)`. Build
+// folders, `.mud` and `.git` are not read.
+std::vector<std::string> cmake_pkg_config_modules(const fs::path& project_root) {
+  std::vector<std::string> modules;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::path& path = it->path();
+    const std::string file = path.filename().string();
+    if (it->is_directory(error)) {
+      if (file == names::project_dir || file == ".git" ||
+          fs::exists(path / "CMakeCache.txt", error)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (file != "CMakeLists.txt" && !file.ends_with(".cmake")) continue;
+    const std::string text = lowered(read_file(path).value_or(""));
+    for (std::size_t at = text.find("cmake_pkg_config"); at != std::string::npos;
+         at = text.find("cmake_pkg_config", at + 1)) {
+      std::size_t i = at + 16;
+      const auto skip = [&] {
+        while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+      };
+      skip();
+      if (i >= text.size() || text[i] != '(') continue;
+      ++i;
+      skip();
+      bool import = false;
+      for (const std::string_view word : {"import", "extract", "populate"}) {
+        if (text.compare(i, word.size(), word) == 0) {
+          i += word.size();
+          import = true;
+          break;
+        }
+      }
+      if (!import) continue;
+      skip();
+      std::size_t stop = i;
+      while (stop < text.size() && (std::isalnum(static_cast<unsigned char>(text[stop])) ||
+                                    std::string_view("_.+-").find(text[stop]) !=
+                                        std::string_view::npos)) {
+        ++stop;
+      }
+      if (stop > i) {
+        // As the project spells it: the text was lowered only to find the command.
+        std::string module = read_file(path).value_or("").substr(i, stop - i);
+        if (std::ranges::find(modules, module) == modules.end()) modules.push_back(module);
+      }
+    }
+  }
+  return modules;
 }
 
 void remove_quietly(const fs::path& path) {
@@ -234,12 +619,7 @@ Result<Observation> observe(const fs::path& project_root,
   hook->machine = {"*"};
   hook->machine_variables = {"*"};
   hook->observe = true;
-  hook->machine_environment_names = machine_environment_names(user);
-  for (const std::string& name : hook->machine_environment_names) {
-    if (const auto it = user.find(name); it != user.end()) {
-      hook->machine_environment.emplace(name, it->second);
-    }
-  }
+  set_machine_environment(*hook, user);
   hook->machine_pkg_config = machine_pkg_config_program(user);
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   if (auto written = write_hook_state(hook_dir, *hook); !written) {
@@ -285,10 +665,25 @@ Result<Observation> observe(const fs::path& project_root,
   detail(display(configure));
   auto result = capture(configure);
   if (!result) return std::unexpected(result.error());
+  (void)write_file(configure_output_file(hook_dir), result->out + result->err);
 
   Observation observation;
   observation.configured = result->exit_code == 0;
   observation.lookups = lookups_of(build_dir);
+  // cmake_pkg_config() modules the machine's pkg-config has are its to give, as
+  // pkg_check_modules ones are.
+  if (const std::vector<std::string> imported = cmake_pkg_config_modules(project_root);
+      !imported.empty()) {
+    if (auto copied = machine_pkg_config(build_dir / "cmake-pkg-config", imported, user)) {
+      for (const std::string& module : imported) {
+        if (std::ranges::find(copied->modules, module) != copied->modules.end() &&
+            std::ranges::find(observation.lookups.modules, module, &FoundModule::name) ==
+                observation.lookups.modules.end()) {
+          observation.lookups.modules.push_back({module, ""});
+        }
+      }
+    }
+  }
   if (observation.configured) return observation;
   // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
   if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {
