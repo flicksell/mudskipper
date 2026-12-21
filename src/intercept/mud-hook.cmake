@@ -765,11 +765,18 @@ endfunction()
 # Removes the stubs an earlier refusal left that a lookup of any of `names` with the arguments
 # ARGN would read, whatever the spelling they were written under: a file system that ignores
 # case finds LibeventConfig.cmake for find_package(LibEvent).
+#
+# The other spelling CMake's config search reads, `<name in lower case>-config.cmake`, goes too:
+# CPM.cmake writes it there before it fetches (and FetchContent does for OVERRIDE_FIND_PACKAGE),
+# naming the subdirectory it is about to add. A lookup the hook answers takes that subdirectory's
+# place, and the file, which defines no target, would end the search for the store's.
 function(_mud_remove_stubs names)
   set(wanted "")
   foreach(name IN LISTS names)
     _mud_stub_files(files "${name}" ${ARGN})
     list(APPEND wanted ${files})
+    string(TOLOWER "${name}" lower)
+    list(APPEND wanted "${lower}-config.cmake" "${lower}-config-version.cmake")
   endforeach()
   list(TRANSFORM wanted TOLOWER)
   file(GLOB present LIST_DIRECTORIES false "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/*")
@@ -1496,8 +1503,11 @@ function(_mud_find_end name)
       _mud_outside(outside "${MUD_PKG_${pkg}_ROOTS}" "${name}" "${module}" ${own})
       if(outside STREQUAL "")
         set(answer "store")
-        if(NOT ${name}_FOUND)
-          # Set by a Find module that sets only <NAME>_FOUND: CMake checks <Name>_FOUND.
+        if(NOT DEFINED ${name}_FOUND)
+          # Set by a Find module that sets only <NAME>_FOUND: CMake checks <Name>_FOUND. One the
+          # module set false stays false, as CMake leaves it: userver's Findre2 has
+          # find_package_handle_standard_args set both, then turns <Name>_FOUND off when the
+          # version is too old, and goes on to its own copy when it reads it off.
           set(${name}_FOUND TRUE PARENT_SCOPE)
         endif()
       else()
