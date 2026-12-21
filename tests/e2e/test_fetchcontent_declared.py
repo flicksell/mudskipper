@@ -842,6 +842,34 @@ class FetchContentPopulate(MudTestCase):
         )
         self.assertPopulated(proj, self.mud("run", cwd=proj))
 
+    def test_the_populated_source_of_an_index_package_takes_no_place(self):
+        # tracy populates imgui from the index's repository: what is populated answers to no
+        # URL, and the index's package stays the index's.
+        url, v1 = self.lib_repo("ix-base", tag="v1")
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
+        )
+        proj = self.make_project(
+            "populate-index",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_index CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)",
+                    "FetchContent_Populate(mybase)",
+                    "add_executable(app main.cpp ${mybase_SOURCE_DIR}/src/ix_base.cpp)",
+                    "target_include_directories(app PRIVATE ${mybase_SOURCE_DIR}/include)",
+                ),
+                "main.cpp": BASE_MAIN,
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertEqual(self.entries("ix-base"), [])
+        self.assertIn("populate-index-mybase", _lock_entries(proj / ".mud" / "mud.lock"))
+
     def test_a_populate_through_cpm_without_a_declaration_is_given_its_source(self):
         # tracy's CPM.cmake populates its DOWNLOAD_ONLY packages (imgui) in the direct form,
         # which takes no folder from CMake; CPM itself takes CPM_<name>_SOURCE. This

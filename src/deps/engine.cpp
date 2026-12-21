@@ -2421,8 +2421,13 @@ Result<Graph> Engine::run() {
       if (!spec) {
         return std::unexpected(spec.error());
       }
-      sources.push_back(NameSource{name, spec->settings.find, {locked.source.url}});
       roots_.insert(name);
+      // What is populated is handed its folder by FETCHCONTENT_SOURCE_DIR_<NAME>, and answers
+      // to no name or URL: its source may well be an index package's (tracy populates imgui).
+      if (!locked.populate.empty()) {
+        continue;
+      }
+      sources.push_back(NameSource{name, spec->settings.find, {locked.source.url}});
     }
     names = make_name_map(index_, sources);
     if (!names) {
