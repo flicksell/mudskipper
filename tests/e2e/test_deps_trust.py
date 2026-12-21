@@ -270,6 +270,30 @@ class SharedSourcesTest(MudTestCase):
                 self.assertEqual(res.out, "7\n", msg=repr(res))
                 self.assert_built_in_a_copy(home, "srcwrites", res, "data/written.txt")
 
+    @unittest.skipIf(sys.platform == "win32", "Windows creates files in a read-only folder")
+    @unittest.skipIf(AS_ROOT, "root writes into a read-only folder")
+    def test_a_build_copied_at_configure_that_fails_later_is_not_built_again(self):
+        """The copy made for a configure that wrote into its source is that build's: when the
+        build then fails for another reason (a leak), it is not started a second time."""
+        from test_intercept_isolation_and_leaks import InterceptIsolationAndLeaks
+
+        decoy = InterceptIsolationAndLeaks._install_decoy(self)
+        url, rev = self.lib_repo("src-writes")
+        dep = (f'srcwrites = {{ git = "{url}", rev = "{rev}", options = {{ '
+               f'SRCWRITES_WHEN = "configure", SRCWRITES_LEAK_DIR = "{decoy.as_posix()}" }} }}')
+        proj = self.make_project(
+            "app-leak", {"mud.toml": manifest(f"\n[dependencies]\n{dep}\n"),
+                         "src/main.cpp": "int main() { return 0; }\n"}
+        )
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        err, _ = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("`srcwrites` picked up", err, msg=repr(res))
+        self.assertEqual(res.err.count("Copying"), 1, msg=repr(res))
+        building = [line for line in res.err.splitlines()
+                    if line.strip().startswith("Building srcwrites")]
+        self.assertEqual(len(building), 1, msg=repr(res))
+
     @unittest.skipIf(sys.platform == "win32", "`commands` recipes are refused on Windows")
     def test_a_commands_recipe_that_builds_in_a_copy_of_its_source_tree_builds_in_a_copy(self):
         """A recipe that copies its source into its build folder and builds there, as LuaJIT's

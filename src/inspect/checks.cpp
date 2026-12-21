@@ -1206,6 +1206,13 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
     if (type != "FILEPATH" && type != "PATH") {
       continue;
     }
+    // Where the build writes, not what it took from the machine: a nested build that sets no
+    // install prefix holds CMake's default, /usr/local or C:/Program Files/<project>. Writing
+    // outside the prefix is the install check's to find.
+    if (key == "CMAKE_INSTALL_PREFIX" || key == "CMAKE_STAGING_PREFIX" ||
+        (key.starts_with("CMAKE_INSTALL_") && key.ends_with("DIR"))) {
+      continue;
+    }
 
     const std::string_view value = line.substr(eq + 1);
     std::size_t begin = 0;
