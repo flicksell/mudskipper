@@ -165,6 +165,8 @@ struct Request {
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty
   std::string hash;     // FetchContent: the declared URL_HASH ("SHA256=<hex>"), or empty
   std::string package;  // FetchContent answered from the store: the mud package that answered
+  std::string patch;    // FetchContent not answered: its declared PATCH_COMMAND, words joined by
+                        // spaces, or empty
   Answer answer = Answer::not_found;
   bool found = false;   // what the library saw: for `system` and `tool`, whether the machine had it
   std::vector<std::string> targets; // imported targets this lookup created, nested lookups excluded

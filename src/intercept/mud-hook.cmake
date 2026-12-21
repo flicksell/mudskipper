@@ -1737,6 +1737,34 @@ function(_mud_fetch_details index git hash package)
     ",\"git\":${git},\"hash\":${hash},\"package\":${package}")
 endfunction()
 
+# Adds to record `index` of the log the PATCH_COMMAND a FetchContent request declared (CPM.cmake's
+# PATCHES become one), its words joined by spaces, when it declared one: mud builds the declared
+# source as it was released, and says so.
+function(_mud_fetch_patch index)
+  list(FIND ARGN "PATCH_COMMAND" i)
+  if(i EQUAL -1)
+    return()
+  endif()
+  math(EXPR i "${i} + 1")
+  list(LENGTH ARGN n)
+  set(words "")
+  while(i LESS n)
+    list(GET ARGN ${i} word)
+    _mud_decode(word "${word}")
+    if(word MATCHES "^[A-Z][A-Z0-9_]*$")
+      break() # the next keyword of the declaration
+    endif()
+    list(APPEND words "${word}")
+    math(EXPR i "${i} + 1")
+  endwhile()
+  list(JOIN words " " patch)
+  if(patch STREQUAL "")
+    return()
+  endif()
+  _mud_json(patch "${patch}")
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"patch\":${patch}")
+endfunction()
+
 # Deferred to the end of the top-level directory by the first declaration that stood in as
 # populated: the configure has logged every declaration it reached, and stops here.
 function(_mud_declared_stop)
@@ -2021,8 +2049,15 @@ function(_mud_fetchcontent name)
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")
     _mud_fetch_details(${index} ${git} "${hash}" "")
+    _mud_fetch_patch(${index} ${ARGN})
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
+    elseif(redeclared)
+      string(CONCAT reason "the store's ${MUD_PKG_${pkg}_NAME} was built for "
+        "${MUD_PKG_${pkg}_DECLARED_URL} ${MUD_PKG_${pkg}_DECLARED_REF}"
+        "${MUD_PKG_${pkg}_DECLARED_HASH}, and this declares ${url} ${ref}${lower_hash}")
+    elseif(NOT url STREQUAL "")
+      set(reason "no package of this build has the URL ${key}")
     else()
       set(reason "")
     endif()

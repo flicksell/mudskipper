@@ -9,6 +9,8 @@ find = ["SDL2", "PrivateSDL2"]
 targets = ["SDL2::SDL2", "SDL2::SDL2main"]
 
 [options]
+# Found on a machine that has it installed, and then its header is the machine's.
+SDL_LIBSAMPLERATE = false
 SDL_SHARED = false
 SDL_STATIC = true
 

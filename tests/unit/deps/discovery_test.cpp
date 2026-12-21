@@ -187,6 +187,32 @@ TEST_CASE("pass: after a failed configure the last refused optional lookup is pr
   CHECK(decision->warnings[0].find("`curl`") != std::string::npos);
 }
 
+TEST_CASE("pass: only a refused optional lookup that the CMake error names is promoted") {
+  PassInput input = pass("cpr", {find("ZLIB", false), find("CURL", false)}, true);
+  input.configure_errors = "CMake Warning at CMakeLists.txt:3 (find_package):\n  CURL is old\n\n"
+                           "CMake Error at CMakeLists.txt:9 (message):\n"
+                           "  zlib was not found\n";
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  REQUIRE(decision->added.size() == 1);
+  CHECK(decision->added[0].package == "zlib");
+  CHECK(decision->added[0].promoted);
+}
+
+TEST_CASE("pass: a CMake error that names no refused lookup is the error, with no guess") {
+  // Boost 1.89's own error with this CMake: nothing it looked up optionally would fix it.
+  PassInput input = pass("boost", {find("ZLIB", false), find("CURL", false)}, true);
+  input.configure_errors =
+      "CMake Error at libs/locale/CMakeLists.txt:236 (source_group):\n"
+      "  source_group \"/b/libs/locale/include/boost/locale\" is not a prefix of file\n"
+      "  \"/b/libs/locale/include/boost/locale.hpp\"\n";
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(decision->added.empty());
+  CHECK(decision->warnings.empty());
+  CHECK(decision->configure_error);
+}
+
 TEST_CASE("pass: nothing is promoted when the configure succeeded") {
   const auto decision = mud::deps::decide_pass(pass("cpr", {find("CURL", false)}, false));
   REQUIRE(decision);

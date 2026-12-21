@@ -29,6 +29,9 @@ struct Declaration {
   std::string ref;   // GIT_TAG as written, or empty
   std::string hash;  // URL_HASH as written ("SHA256=<hex>"), or empty
   std::string where; // "<file>:<line>" of its FetchContent_Declare, for messages; may be empty
+  // Its PATCH_COMMAND, words joined by spaces, or empty. mud does not run it: the source is
+  // built as fetched, and a failed build says so.
+  std::string patch = {};
 };
 
 struct DepsRequest {

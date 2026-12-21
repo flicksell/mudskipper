@@ -62,6 +62,61 @@ Every second `mud build` with nothing changed took under 3 s, except DuckDB on L
 
 Size by itself broke nothing: every large project that failed did so on a lookup or a check in its first minute, and the largest (LLVM, 3 931 build steps) built and rebuilt like a small one. Windows is slower per project (OpenCV 2.5 times, binaryen 2 times) with Defender's scanning turned off.
 
+## drogon and userver
+
+Two web frameworks from their own repositories, swept on branch `frameworks` (sweep runs [50666296603](https://github.com/flicksell/mudskipper/actions/runs/50666296603), [50670942025](https://github.com/flicksell/mudskipper/actions/runs/50670942025), [50676389944](https://github.com/flicksell/mudskipper/actions/runs/50676389944), [50683215862](https://github.com/flicksell/mudskipper/actions/runs/50683215862), with the branch's own index).
+
+**drogon 1.9.14, whole.** What a user types, as its instructions install the libraries (`apt install libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev libsqlite3-dev libhiredis-dev libbrotli-dev libc-ares-dev libyaml-cpp-dev`):
+
+```
+mud add openssl sqlite3 libpq hiredis brotli c-ares yaml-cpp   # Linux and macOS; Windows without openssl and libpq
+mud build                                                      # asks for jsoncpp, then zlib
+mud add jsoncpp
+mud add zlib
+mud build
+```
+
+No options. `drogon_ctl version` then reports, on Linux and macOS: PostgreSQL (pipeline mode), SQLite, OpenSSL, brotli, hiredis, c-ares and yaml-cpp; MariaDB is not in the index. On Windows: SQLite, brotli, c-ares and yaml-cpp, no TLS (OpenSSL's Windows recipe is another branch's) and no PostgreSQL (libpq's recipe is a Unix one).
+
+| | Linux | macOS | Windows |
+|---|---:|---:|---:|
+| drogon, after the last `mud add` (its dependencies built from nothing) | 3m51s | 5m41s | 6m32s |
+| of which drogon itself | 1m21s | 2m14s | 3m45s |
+| again, nothing changed | 0.0s | 0.1s | 0.2s |
+
+What it needed in `mud`:
+
+- drogon looks jsoncpp up with `find_package(jsoncpp CONFIG)` and links `jsoncpp_lib`, the target of jsoncpp's shared build. The store builds jsoncpp static, whose target is `jsoncpp_static`, so `jsoncpp_lib` was a plain `-l` name and the include folder never reached the compile (`json/json.h: No such file or directory`). drogon's own `FindJsoncpp.cmake` was never involved: it is the fallback for when the config file is not found. The index entry now names the alias (`jsoncpp_lib = "jsoncpp_static"`), and an entry's `aliases` are defined when `find_package` answers it ([interception.md](../contracts/interception.md), "From the store"). As a dependency from the index, drogon had `USE_STATIC_LIBS_ONLY = true`, which links `jsoncpp_static`; that is why it built there.
+- The index's libpq recipe did not build PostgreSQL 19: `src/common` includes `catalog/pg_tablespace_d.h`, which `genbki.pl` writes; the recipe now runs `make -C src/include/catalog generated-headers` first.
+- trantor builds with `-Werror` under GCC and calls `X509_check_ip_asc`, which OpenSSL 4.1 deprecates. The index's OpenSSL is now configured with `--api=3.0`: everything is built, but a consumer sees 3.0's deprecations, the API projects are written against.
+- The sweep can now `mud add` what a project's instructions install before its first build (`add` in [projects.toml](../../tests/sweep/projects.toml)), and sweeps with the branch's own index.
+
+Left: Redis on Windows, where the dev profile builds hiredis as `hiredisd.lib` and drogon's `FindHiredis` looks for `hiredis` (the confined search on `main` now adds `d.lib`, not yet swept); TLS and PostgreSQL on Windows.
+
+**userver 3.3, core alone** (`userver-core`: every driver off, as in [projects.toml](../../tests/sweep/projects.toml)), Linux. userver looks each library up and, when it is not found, downloads it with CPM.cmake. With nothing added, `mud` builds each such declaration itself; what userver looks up `REQUIRED`, and the declarations `mud` cannot build, are asked for:
+
+```
+mud add boost      # its declaration patches Boost.Locale's CMake file, which mud does not apply
+mud add yaml-cpp
+mud add zstd
+mud add jemalloc
+```
+
+and the declarations of cctz, crypto++ (through cryptopp-cmake), fmt, base64, googletest, benchmark and re2 are built from userver's own files, with no line in `mud.toml`. OpenSSL's declaration is answered from the store's OpenSSL, which CPM reports as a local package; whether the targets userver then makes for OpenSSL itself (`./config` in the fetched folder at build time) link is not reached yet, and `mud add openssl` is the way out if not. The configure then stops at the wall below, after 19 minutes, most of them Boost (built four times, as OpenSSL and zstd join the dependencies Boost can use).
+
+What it needed in `mud`:
+
+- Boost: userver's `find_package(Boost)` is optional, because `USERVER_DOWNLOAD_PACKAGES` is on by default; on a machine with Boost installed it is found, under `mud` nothing answers it until Boost is a dependency, so userver declares Boost 1.89 through CPM, with a patch for `libs/locale/CMakeLists.txt`. The `source_group` error is Boost 1.89's own with CMake 4.5 (the patch is upstream PR 273), not the `.source` copy. `mud` does not apply a declaration's `PATCH_COMMAND`; it now says so when it announces the package, and the failed build's help says so too and ends with `mud add boost`, after which the index's Boost answers userver's `find_package` (or the CPM request) and the patch is not needed.
+- The discovery loop guessed five dependencies for that error, one 50-second configure each, because Boost had looked them up optionally before failing. It now guesses only a lookup that the configure's `CMake Error` text names, so an error no dependency fixes is shown at once.
+- The help of that error suggested submodules for a source that is an archive; it now does so only for a git source.
+- crypto++: cryptopp-cmake fetches the library's sources with `FetchContent`. A new index entry `cryptopp` builds cryptopp-cmake and pins those sources with `vendor`; userver's declaration of cryptopp-cmake maps to it by URL.
+- New index entries for what userver requires and the index lacked: `libev`, `jemalloc` (checked on Linux; on macOS its build does not find the SDK's `math.h`), `liburing` (Linux).
+- Declarations made from a function (CPM's), which no `FetchContent_Declare` in the project's files spells out, were forgotten from one configure to the next within a build: the hook was told only the last configure's declarations, so an earlier one was declared again and stopped the build ("its configure did not take what mud built"). Every declaration a build took is now told to the hook; the error, when it still happens, says why the hook did not take the request and names the index's package.
+
+**Next wall: Python packages from the network.** userver's core requires chaotic, its JSON-schema code generator, whose configure creates a Python virtual environment and `pip install`s Jinja2, PyYAML, pydantic (2.5.3 or newer) and transliterate from PyPI. `mud` keeps configures offline and gives them only downloads with a hash (the requirements are ranges), and Ubuntu 24.04's own packages cannot stand in (its pydantic is 1.10; transliterate is not packaged). Getting past it is a decision about `mud`: let a project's configure reach PyPI, or give it a folder of wheels (`USERVER_PIP_OPTIONS = "--no-index --find-links=<folder>"` with `USERVER_PIP_USE_SYSTEM_PACKAGES`). The full `userver` entry needs the same core and stops at the same place; of its drivers, SQLite, Redis, ClickHouse and RabbitMQ look reachable, PostgreSQL is not (userver links `libldap`, GSSAPI and the server's internal headers, or a shared `libpq`).
+
+**macOS, core:** userver's own Find modules ask Homebrew for each package's version (`brew list --versions`) and stop without `brew`, which `mud` keeps out of a build: not cheap.
+
 ## Problems in mud
 
 Grouped by cause, the cause that blocks most projects first. Each has the smallest `CMakeLists.txt` that reproduces it, taken from a failing project; "checked" means it was run with `mud` built from `main` at e274433 in an empty folder on a Mac and fails the same way.

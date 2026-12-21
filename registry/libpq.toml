@@ -23,6 +23,8 @@ configure = [[
 ]]
 build = [
   ["make", "-j{jobs}", "-C", "src/backend/utils", "../../../src/include/utils/header-stamp"],
+  # src/common reads the catalog headers that genbki.pl writes (catalog/pg_tablespace_d.h).
+  ["make", "-j{jobs}", "-C", "src/include/catalog", "generated-headers"],
   ["make", "-j{jobs}", "-C", "src/port", "libpgport_shlib.a", "pg_config_paths.h"],
   ["make", "-j{jobs}", "-C", "src/common", "libpgcommon_shlib.a"],
   ["make", "-j{jobs}", "-C", "src/interfaces/libpq", "SHLIB_PREREQS=", "libpq.a", "libpq.pc"],

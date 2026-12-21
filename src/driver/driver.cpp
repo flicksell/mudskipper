@@ -659,9 +659,37 @@ std::vector<Declaration> declarations_of(const fs::path& project_root,
   std::vector<Declaration> out;
   for (const Request& request : pending) {
     out.push_back(Declaration{request.name, request.url, request.git, request.ref, request.hash,
-                              declaration_place(project_root, request)});
+                              declaration_place(project_root, request), request.patch});
   }
   return out;
+}
+
+// The help for a declaration the project's configure asked for again after mud built it: a
+// project that builds the declared source on its own (userver runs OpenSSL's `./config` in the
+// fetched folder) takes an installed copy instead when its own lookup finds one, and the index's
+// package is that copy.
+std::string declined_declaration_help(const Declaration& declaration) {
+  std::optional<std::string> package;
+  if (auto index = load_index()) {
+    if (auto names = make_name_map(*index, {})) {
+      package = names->package_for_url(normalize_url(declaration.url), declaration.ref,
+                                       declaration.name);
+      if (!package) {
+        std::string lower = declaration.name;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (const auto it = names->by_find.find(lower); it != names->by_find.end()) {
+          package = it->second;
+        }
+      }
+    }
+  }
+  if (package) {
+    return "the index's " + ticked(*package) +
+           " answers the project's own lookup of it instead: mud add " + *package;
+  }
+  return "add it to mud.toml with the settings it needs, which takes the place of the "
+         "declaration";
 }
 
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
@@ -1238,16 +1266,25 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::vector<Declaration> declared;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
+  // Every declaration taken so far in this build, not only the last configure's: what a project
+  // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
+  // record of one is used only once a configure has made it, and the next configure may not make
+  // it again before the store answers it.
   const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
-    declared = declarations_of(options.project_root, pending);
-    for (const Declaration& declaration : declared) {
+    std::vector<Declaration> made = declarations_of(options.project_root, pending);
+    for (std::size_t i = 0; i < made.size(); ++i) {
+      const Declaration& declaration = made[i];
       const std::string id = declaration.name + '\n' + declaration.url + '\n' +
                              declaration.ref + '\n' + declaration.hash;
       if (!handled.insert(id).second) {
+        const std::string& reason = pending[i].reason;
         return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
                         (declaration.where.empty() ? "" : " at " + declaration.where) +
-                        " with FetchContent, and its configure did not take what mud built");
+                        " with FetchContent, and its configure did not take what mud built" +
+                        (reason.empty() ? "" : ": " + reason),
+                    declined_declaration_help(declaration));
       }
+      declared.push_back(declaration);
     }
     return {};
   };

@@ -1394,3 +1394,32 @@ if (pthread_create(&tid, nullptr, fn, &v) != 0) return 1;
 pthread_join(tid, nullptr);
 return v == 42 ? 0 : 1;
 """
+
+[consumers.libev]
+target = "libev::libev"
+includes = ["<ev.h>"]
+use = "return ev_version_major() > 0 ? 0 : 1;"
+
+[consumers.jemalloc]
+platforms = ["linux"]
+target = "jemalloc::jemalloc"
+includes = ["<cstddef>", "<jemalloc/jemalloc.h>"]
+use = """
+unsigned arenas = 0;
+size_t size = sizeof(arenas);
+return mallctl("arenas.narenas", &arenas, &size, nullptr, 0) == 0 && arenas > 0 ? 0 : 1;
+"""
+
+[consumers.liburing]
+platforms = ["linux"]
+target = "liburing::liburing"
+includes = ["<liburing.h>"]
+use = "return io_uring_major_version() >= 2 ? 0 : 1;"
+
+[consumers.cryptopp]
+target = "cryptopp::cryptopp"
+includes = ["<cryptopp/sha.h>"]
+use = """
+CryptoPP::SHA256 hash;
+return hash.DigestSize() == 32 ? 0 : 1;
+"""
