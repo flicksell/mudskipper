@@ -482,6 +482,18 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
     release = ["--release"] if project.get("release") else []
     env = dict(os.environ)
 
+    # What the project's instructions have a user install outside mud (a Python package for a
+    # code generator), as shell commands, run before anything of mud's.
+    setup = project.get("setup", {}).get(system, [])
+    for command in setup:
+        ran = run(["bash", "-ec", command], folder, log, max(60, deadline - time.monotonic()), env)
+        result["attempts"].append({"command": f"setup: {command}", **ran})
+        if ran["exit"] != 0:
+            result.update({"class": "runner", "detail": f"setup failed: {command}",
+                           "first_error": command})
+            remove_tree(home)
+            return result
+
     # The libraries the project's instructions say to install, added as a user would.
     given = project.get("add", [])
     for package in given.get(system, []) if isinstance(given, dict) else given:
