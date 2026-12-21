@@ -1,0 +1,259 @@
+name: Held-out checks
+
+# Follow-up jobs of the held-out sweep (docs/notes/held-out-projects.md): some failing projects
+# built with plain CMake on the same machines, and the smallest reproductions of the problems in
+# mud it found. Nothing fails the jobs: the logs are the result.
+on:
+  push:
+    branches: [held-out]
+    paths: [.github/workflows/held-out-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  plain-linux:
+    name: plain CMake, linux, ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: thrift, repo: https://github.com/apache/thrift, ref: v0.25.0, build: true }
+          - { name: clifm, repo: https://github.com/leo-arch/clifm, ref: v1.29, build: true }
+          - { name: stlink, repo: https://github.com/stlink-org/stlink, ref: v1.9.0, build: true }
+          - { name: rhubarb, repo: https://github.com/DanielSWolf/rhubarb-lip-sync, ref: v1.14.0, build: false }
+          - { name: duckstation, repo: https://github.com/stenzek/duckstation, ref: v0.1-13173, build: false }
+    steps:
+      - name: Build with plain CMake in the sweep's bare image
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          REF: ${{ matrix.ref }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          docker run --rm -i -e REPO -e REF -e BUILD -e DEBIAN_FRONTEND=noninteractive ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends \
+            build-essential ca-certificates curl git python3 xz-utils bzip2 unzip file \
+            bison flex pkg-config ninja-build \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            > /dev/null
+          curl -sSL https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz | tar xz -C /opt
+          export PATH=/opt/cmake-4.5.1-linux-x86_64/bin:$PATH
+          git clone -q --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules "$REPO" /src
+          cmake -S /src -B /b -G Ninja -DCMAKE_BUILD_TYPE=Debug; echo "configure exit $?"
+          if [ "$BUILD" = true ]; then cmake --build /b -j 4 2>&1 | grep -v '^\[' | tail -40; echo "build exit ${PIPESTATUS[0]}"; fi
+          SH
+
+  plain-windows:
+    name: plain CMake, windows, ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: cuberite, repo: https://github.com/cuberite/cuberite, ref: 7fd3fa5c9345a3f1b949c0988c4849db00a68486, options: "", build: true }
+          - { name: matplotplusplus, repo: https://github.com/alandefreitas/matplotplusplus, ref: v1.2.2, options: "-DMATPLOTPP_BUILD_EXAMPLES=OFF -DMATPLOTPP_BUILD_SHARED_LIBS=ON -DMATPLOTPP_BUILD_TESTS=OFF", build: true }
+          - { name: mumble, repo: https://github.com/mumble-voip/mumble, ref: v1.5.939, options: "", build: false }
+          - { name: azerothcore, repo: https://github.com/azerothcore/azerothcore-wotlk, ref: 21969f5dbd69bb5688e2d93a717439c9609eadb7, options: "", build: false }
+    steps:
+      - name: Build with plain CMake and MSVC
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          REF: ${{ matrix.ref }}
+          OPTIONS: ${{ matrix.options }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          git config --global core.longpaths true
+          mkdir -p /c/src && cd /c/src
+          git init -q . && git remote add origin "$REPO" && git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
+          git -c url.https://github.com/.insteadOf=git@github.com: submodule update -q --init --recursive --depth 1 || true
+          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+          cat > /c/b.cmd <<EOF
+          call "$vs\\VC\\Auxiliary\\Build\\vcvarsall.bat" x64 >nul
+          cmake -S C:\\src -B C:\\b -G Ninja -DCMAKE_BUILD_TYPE=Debug $OPTIONS
+          echo configure exit %ERRORLEVEL%
+          if "$BUILD"=="true" cmake --build C:\\b -j 4
+          echo build exit %ERRORLEVEL%
+          EOF
+          cmd //d //c 'C:\b.cmd' 2>&1 | grep -v '^\[' | grep -v ': warning ' | tail -60
+
+  repro:
+    name: mud reproductions, ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build mud (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target mud
+      - name: Build mud (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
+      - name: Write the reproductions
+        shell: bash
+        run: |
+          r=repro
+          mk() { mkdir -p "$r/$1"; cat > "$r/$1/CMakeLists.txt"; }
+          mk zlib-alias <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(zlibalias C)
+          find_package(ZLIB REQUIRED)
+          add_library(zlib SHARED IMPORTED GLOBAL)
+          EOF
+          mk module-path <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+          project(modulepath C)
+          include(${CMAKE_MODULE_PATH}/version.cmake)
+          EOF
+          mkdir -p $r/module-path/cmake && echo 'message(STATUS "version.cmake included")' > $r/module-path/cmake/version.cmake
+          mk quiet-required <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(quietrequired C)
+          find_package(ZLIB QUIET REQUIRED)
+          EOF
+          mk fetchcontent-private <<'EOF'
+          cmake_minimum_required(VERSION 3.24)
+          project(fcprivate CXX)
+          include(FetchContent)
+          FetchContent_Declare(googletest GIT_REPOSITORY https://github.com/google/googletest.git GIT_TAG v1.16.0)
+          FetchContent_MakeAvailable(googletest)
+          target_compile_options(gtest PRIVATE -w)
+          EOF
+          mk download-probe <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(downloadprobe C)
+          file(DOWNLOAD https://github.com/madler/zlib/blob/v1.3.1/README ${CMAKE_BINARY_DIR}/probe STATUS status)
+          find_package(ZLIB)
+          if(NOT ZLIB_FOUND)
+            message(FATAL_ERROR "zlib is required")
+          endif()
+          EOF
+          mk compile-after-optional <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(compileafter C)
+          find_package(ZLIB)
+          add_executable(a a.c)
+          EOF
+          printf '#include <zlib.h>\nint main(void) { return zlibVersion() == 0; }\n' > $r/compile-after-optional/a.c
+          mk pkgconfig-name <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(pkgconfigname C)
+          find_package(PkgConfig REQUIRED)
+          pkg_check_modules(NCURSES REQUIRED ncursesw)
+          EOF
+          mk nupkg <<'EOF'
+          cmake_minimum_required(VERSION 3.24)
+          project(nupkg C)
+          include(FetchContent)
+          FetchContent_Declare(microsoft_web_webview2 URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1150.38)
+          FetchContent_MakeAvailable(microsoft_web_webview2)
+          EOF
+          mk own-find-program <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(ownfindprogram C)
+          list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+          find_package(PowerShell REQUIRED)
+          EOF
+          mkdir -p $r/own-find-program/cmake
+          cat > $r/own-find-program/cmake/FindPowerShell.cmake <<'EOF'
+          find_program(POWERSHELL_EXE NAMES powershell pwsh)
+          include(FindPackageHandleStandardArgs)
+          find_package_handle_standard_args(PowerShell DEFAULT_MSG POWERSHELL_EXE)
+          EOF
+          mk find-program-path <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(findprogrampath C)
+          find_program(GIT_EXECUTABLE NAMES git git.cmd HINTS ENV PATH)
+          find_program(FXC fxc)
+          message(STATUS "git: ${GIT_EXECUTABLE}; fxc: ${FXC}")
+          if(NOT GIT_EXECUTABLE)
+            message(FATAL_ERROR "git not found")
+          endif()
+          EOF
+      - name: Run them (Linux, in the sweep's bare image)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends build-essential ca-certificates curl git python3 xz-utils bzip2 unzip file bison flex pkg-config > /dev/null
+          export MUD_HOME=/s/h
+          for d in zlib-alias module-path quiet-required fetchcontent-private download-probe compile-after-optional pkgconfig-name nupkg; do
+            echo "::group::$d"
+            cd /w/repro/$d
+            /w/build/mud build 2>&1 | grep -v '^\[' | tail -25
+            if [ "$d" = zlib-alias ] || [ "$d" = compile-after-optional ]; then
+              /w/build/mud add zlib 2>&1 | tail -3
+              /w/build/mud build 2>&1 | grep -v '^\[' | tail -25
+            fi
+            echo "::endgroup::"
+          done
+          SH
+      - name: Run them (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export MUD_HOME=C:/s/h
+          for d in own-find-program find-program-path module-path quiet-required; do
+            echo "::group::$d"
+            (cd repro/$d && ../../build/mud.exe build 2>&1 | grep -v '^\[' | tail -25)
+            echo "::endgroup::"
+          done
+          echo "git on PATH: $(command -v git)"; echo "fxc: $(where fxc 2>&1)"
+
+  qt:
+    name: mud reproduction, linux, Qt Widgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build mud
+        run: |
+          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target mud
+      - name: find_package(Qt6 COMPONENTS Core Network Widgets) in the sweep's bare image
+        shell: bash
+        run: |
+          mkdir -p repro/qt
+          cat > repro/qt/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.21)
+          project(qtwidgets CXX)
+          find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
+          EOF
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/w" -w /w/repro/qt ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends \
+            build-essential ca-certificates curl git python3 xz-utils bzip2 unzip file bison flex pkg-config \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
+          export MUD_HOME=/s/h
+          /w/build/mud add qt 2>&1 | tail -3
+          /w/build/mud -v build 2>&1 | grep -v '^\[' | grep -i -E 'qt6|widgets|network|not found|error|reason|mud:' | head -60
+          echo "--- what the store's qt installed:"
+          ls /s/h/store/qt-*/lib/cmake/ 2>&1 | head -60
+          SH
