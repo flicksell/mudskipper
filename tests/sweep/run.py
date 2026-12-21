@@ -2,6 +2,7 @@
 """Builds real CMake projects in wrapped mode and records what happened.
 
     run.py --list [--only a,b] [--system linux]      the projects, one per line
+    --file <toml>                                    another list than projects.toml
     run.py --plan --systems linux,macos [--only ...] [--shards N]
                                                      a GitHub Actions matrix, as JSON
     run.py --mud <mud> --system <s> --work <dir> --out <dir> <name>...
@@ -710,8 +711,9 @@ def main() -> int:
     ap.add_argument("--mud")
     ap.add_argument("--work", type=Path)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--file", type=Path, default=HERE / "projects.toml")
     args = ap.parse_args()
-    projects = load_projects()
+    projects = load_projects(args.file)
 
     if args.list:
         for p in select(projects, args.only):
