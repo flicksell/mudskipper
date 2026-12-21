@@ -21,3 +21,16 @@ install = [[
   "sh", "-ec",
   "dt=''; for w in $CFLAGS; do case \"$w\" in -mmacosx-version-min=*) dt=\"${{w#-mmacosx-version-min=}}\" ;; esac; done; if [ -n \"$dt\" ]; then export MACOSX_DEPLOYMENT_TARGET=\"$dt\"; fi; make install BUILDMODE=static PREFIX=\"{prefix}\" DESTDIR=\"{destdir}\" DEFAULT_CC=\"{cc}\" HOST_CC=\"{cc}\"",
 ]]
+
+# LuaJIT's own build for Visual C++, src\msvcbuild.bat, run on a copy of the source. Its static
+# library names no C runtime (`lib /nodefaultlib`), so it links with any.
+[windows.commands]
+tools = ["cmd"]
+build = [[
+  "cmd", "/d", "/c",
+  'xcopy /e /i /q "{source}" . >nul && (echo 1795877850)>.relver && cd src && msvcbuild.bat static',
+]]
+install = [[
+  "cmd", "/d", "/c",
+  'md "{prefix}\lib" "{prefix}\include" && copy src\lua51.lib "{prefix}\lib" && for %h in (lua.h lualib.h lauxlib.h luaconf.h lua.hpp luajit.h) do copy src\%h "{prefix}\include"',
+]]

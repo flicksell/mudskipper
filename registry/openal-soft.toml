@@ -1,9 +1,9 @@
 name = "openal-soft"
 version = "1.25.2"
 
+# 11 commits past 1.25.2: the last one builds with MSVC 14.52 (upstream issue 1303).
 git = "https://github.com/kcat/openal-soft"
-tag = "1.25.2"
-rev = "b2c48f7718ef3fcf67921a8b6534c4914e328970"
+rev = "7f9c6de1162b1d4604b9a2f8bcd6c53021566221"
 
 find = ["OpenAL"]
 

@@ -699,6 +699,45 @@ TEST_CASE("a recipe's part for one system is added on that system and dropped on
   CHECK(replaced.sources->all.links.empty());
 }
 
+TEST_CASE("a system table that chooses another build drops the top level's recipe") {
+  // hwloc: autotools on Linux and macOS, its CMake build for Windows on Windows.
+  mud::Settings top;
+  top.build = "commands";
+  top.commands = mud::CommandsRecipe{};
+  top.commands->tools = {"sh", "make"};
+  top.commands->build = {{"make"}};
+  top.commands->install = {{"make", "install"}};
+  mud::Settings windows;
+  windows.build = "cmake";
+  windows.subdir = "contrib/windows-cmake";
+  windows.options = {{"HWLOC_SKIP_TOOLS", "ON"}};
+  const std::map<std::string, mud::Settings> systems = {{"windows", windows}};
+
+  const mud::Settings on_windows = mud::settings_on_system(top, systems, "windows");
+  CHECK(on_windows.build == "cmake");
+  CHECK_FALSE(on_windows.commands.has_value());
+  CHECK(on_windows.subdir == "contrib/windows-cmake");
+  CHECK(mud::check_build_settings(on_windows).empty());
+  CHECK(mud::settings_on_system(top, systems, "linux") == top);
+
+  // The same way of building keeps the recipe below when the table gives none.
+  mud::Settings same;
+  same.build = "commands";
+  CHECK(mud::merge_settings(top, same).commands == top.commands);
+
+  // A recipe for another build drops a `sources` recipe too.
+  mud::Settings sources_top;
+  sources_top.build = "sources";
+  sources_top.sources = mud::SourcesRecipe{};
+  sources_top.sources->include = {"."};
+  mud::Settings commands_table;
+  commands_table.build = "commands";
+  commands_table.commands = top.commands;
+  const mud::Settings switched = mud::merge_settings(sources_top, commands_table);
+  CHECK_FALSE(switched.sources.has_value());
+  CHECK(switched.commands == top.commands);
+}
+
 TEST_CASE("host_system names one of the systems a table can be given for") {
   const std::string_view host = mud::host_system();
   CHECK((host == "linux" || host == "macos" || host == "windows"));

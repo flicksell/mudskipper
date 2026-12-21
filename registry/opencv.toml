@@ -14,3 +14,8 @@ BUILD_opencv_java_bindings_generator = false
 BUILD_opencv_python3 = false
 BUILD_opencv_python_bindings_generator = false
 BUILD_opencv_ts = false
+
+# Its config file for Windows chooses among the builds of a binary package by Visual Studio
+# version and knows none newer than 2022; the config file of this build goes in its place.
+[windows]
+options = { OPENCV_SKIP_CMAKE_ROOT_CONFIG = true }

@@ -6,6 +6,10 @@ sha256 = "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2"
 
 repositories = ["https://github.com/libffi/libffi"]
 
+# Not on Windows: Visual C++ builds it only through its configure script under an MSYS shell
+# (msvcc.sh).
+systems = ["linux", "macos"]
+
 build = "commands"
 
 [commands]
