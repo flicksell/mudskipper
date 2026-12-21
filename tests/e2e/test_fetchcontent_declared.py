@@ -413,6 +413,40 @@ class FetchContentDeclared(MudTestCase):
         self.assertOk(again)
         self.assertEqual(again.out, "101 11\n", msg=repr(again))
 
+    def test_a_rejecting_find_module_then_a_cpm_style_declaration(self):
+        # userver: its own Findre2, answered from the store, has find_package_handle_standard_args
+        # set re2_FOUND and RE2_FOUND, then turns re2_FOUND off for the version; CMake leaves it
+        # off, and userver goes on to CPM.cmake, which writes re2-config.cmake into the redirects
+        # folder before it fetches. The project must see re2_FOUND off, and the declaration must
+        # still give the store's targets.
+        url, v1, _ = self.base_repo()
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
+        )
+        proj = self.declaring_project(
+            "decl-rejecting",
+            [
+                'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")',
+                "find_package(IxBase QUIET)",
+                "if(IxBase_FOUND)",
+                '  message(FATAL_ERROR "IxBase_FOUND is on after the module turned it off")',
+                "endif()",
+                'file(WRITE "${CMAKE_FIND_PACKAGE_REDIRECTS_DIR}/ixbase-config.cmake" "# CPM\\n")',
+                f"FetchContent_Declare(my_base GIT_REPOSITORY {url} GIT_TAG v1)",
+                "FetchContent_MakeAvailable(my_base)",
+            ],
+            "IxBase::ix-base",
+        )
+        (proj / "cmake").mkdir()
+        (proj / "cmake" / "FindIxBase.cmake").write_text(
+            "set(IxBase_FOUND TRUE)\nset(IXBASE_FOUND TRUE)\n"
+            "# Too old for this project.\nset(IxBase_FOUND OFF)\n",
+            encoding="utf-8",
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+
     def test_two_declarations_are_built_after_one_configure(self):
         base_url, _, _ = self.base_repo()
         alpha_url, alpha_sha = self.lib_archive("alpha")

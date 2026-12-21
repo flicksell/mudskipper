@@ -99,6 +99,10 @@ A `<Name>_DIR` left in the cache by an earlier lookup (one nested in a lookup le
 
 CMake empties the redirects folder at the start of every configure, so no stub outlives the configure that wrote it.
 
+Before it answers a name from the store or the machine, the hook removes from that folder what would end the search there: its own stubs of an earlier refusal of the name, and `<name in lower case>-config.cmake` with its version file, which CPM.cmake writes before it fetches a package (and FetchContent for `OVERRIDE_FIND_PACKAGE`), naming the subdirectory it is about to add. The hook's answer takes that subdirectory's place, and the file defines no target: left there, userver's CPM declaration of re2, answered from the store, made no `re2::re2`.
+
+**What the library sees found.** A lookup counts as found, as with CMake, when `<Name>_FOUND` or `<NAME>_FOUND` is true. The hook sets `<Name>_FOUND` to true afterwards only when the lookup left it undefined (a Find module that sets `<NAME>_FOUND` alone). One the lookup set false stays false, as CMake leaves it: userver's `Findre2.cmake` has `find_package_handle_standard_args` set both, then turns `re2_FOUND` off when the version is too old, and goes on to its own copy when it reads it off.
+
 ### Left to the machine
 
 Adoption ([manifest.md](manifest.md), `[cmake] from-machine`; [docs/adopting.md](../adopting.md)): a project that does not take every package from `mud` yet names the CMake packages that still come from the machine. The hook is told the list (`MUD_MACHINE`), the user's values of the environment variables such lookups read (`MUD_MACHINE_ENV`, `MUD_MACHINE_ENV_VALUE_<name>`), and the machine's `pkg-config` (`MUD_MACHINE_PKG_CONFIG`). A dependency's configure is never told any of it.
