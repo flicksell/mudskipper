@@ -880,6 +880,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
     configure.args.push_back("-D" + variable + "=" + dep.source_dir.generic_string());
     current_options.insert(variable);
+    // And CPM.cmake's, which takes the folder where it populates without a declaration.
+    const std::string cpm_variable = cpm_source_variable(dep.populate);
+    if (!current_options.contains(cpm_variable)) {
+      configure.args.push_back("-D" + cpm_variable + "=" + dep.source_dir.generic_string());
+      current_options.insert(cpm_variable);
+    }
     std::string name = dep.populate;
     std::transform(name.begin(), name.end(), name.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

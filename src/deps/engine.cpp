@@ -1252,8 +1252,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     // What it populates with FetchContent_Populate, from the source mud pinned for it.
     for (const ResolvedPackage* package : closure) {
       if (!package->populate.empty()) {
-        configure.args.push_back("-D" + source_dir_variable(package->populate) + "=" +
-                                 package->source_dir.generic_string());
+        for (const std::string& variable : {source_dir_variable(package->populate),
+                                            cpm_source_variable(package->populate)}) {
+          configure.args.push_back("-D" + variable + "=" + package->source_dir.generic_string());
+        }
       }
     }
     configure.args.push_back("--no-warn-unused-cli");

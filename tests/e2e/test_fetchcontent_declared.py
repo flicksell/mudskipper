@@ -2,10 +2,12 @@
 "FetchContent declarations". The declared sources are local git repositories and archives."""
 
 import hashlib
+import http.server
 import json
 import re
 import sys
 import tarfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -839,6 +841,67 @@ class FetchContentPopulate(MudTestCase):
             },
         )
         self.assertPopulated(proj, self.mud("run", cwd=proj))
+
+    def test_a_populate_through_cpm_without_a_declaration_is_given_its_source(self):
+        # tracy's CPM.cmake populates its DOWNLOAD_ONLY packages (imgui) in the direct form,
+        # which takes no folder from CMake; CPM itself takes CPM_<name>_SOURCE. This
+        # CPMAddPackage keeps to that contract of CPM's.
+        file_url, sha256 = self.payload({"helper.cmake": "set(PP_VALUE 7)\n"})
+        # Over HTTP: the direct form downloads whatever FETCHCONTENT_FULLY_DISCONNECTED says,
+        # and a file:// URL works offline.
+        body = (self.tmp / "payload.tar.gz").read_bytes()
+        served = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                served.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/payload.tar.gz"
+        proj = self.make_project(
+            "populate-cpm",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_cpm C)",
+                    "include(FetchContent)",
+                    "function(CPMAddPackage name url hash)",
+                    '  if(NOT "${CPM_${name}_SOURCE}" STREQUAL "")',
+                    '    set(${name}_SOURCE_DIR "${CPM_${name}_SOURCE}" PARENT_SCOPE)',
+                    "    return()",
+                    "  endif()",
+                    "  FetchContent_Populate(${name} URL ${url} URL_HASH SHA256=${hash}",
+                    "    SOURCE_DIR ${CMAKE_BINARY_DIR}/${name}-src)",
+                    "  set(${name}_SOURCE_DIR ${CMAKE_BINARY_DIR}/${name}-src PARENT_SCOPE)",
+                    "endfunction()",
+                    f"CPMAddPackage(pp {url} {sha256})",
+                    "include(${pp_SOURCE_DIR}/helper.cmake)",
+                    "add_executable(app main.c)",
+                    "target_compile_definitions(app PRIVATE PP_VALUE=${PP_VALUE})",
+                ),
+                "main.c": '#include <stdio.h>\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
+            },
+        )
+        env = self.env()
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+        # Named at the CPMAddPackage call.
+        self.assertIn("Using populate-cpm-pp, declared at CMakeLists.txt:13", ran.err, msg=repr(ran))
+        self.assertTrue(served, msg=repr(ran))
+        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        self.assertEqual(locked["populate-cpm-pp"]["populate"], "pp")
 
 
 class FetchContentSettings(MudTestCase):

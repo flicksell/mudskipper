@@ -33,8 +33,10 @@ struct Download {
   std::string ref = {};
   std::string subdir = {};
   // A FetchContent_Populate that names its source in the call itself rather than in a
-  // declaration: CMake gives no way to hand it a folder, so mud cannot answer it.
+  // declaration: CMake gives no way to hand it a folder, so mud answers it only when CPM.cmake
+  // made it (`cpm`), through CPM's own CPM_<name>_SOURCE.
   bool direct = false;
+  bool cpm = false; // made on the way of a CPMAddPackage call
 };
 
 // "<file>:<line>" of where `download` was asked for, the file relative to `base` (both as their
@@ -96,6 +98,11 @@ bool populate_unsatisfied(std::string_view output);
 // FETCHCONTENT_SOURCE_DIR_<NAME>: the variable that hands a declared FetchContent_Populate (and
 // FetchContent_MakeAvailable) of `name` a folder, so that nothing is downloaded.
 std::string source_dir_variable(std::string_view name);
+
+// CPM_<name>_SOURCE: the variable that has CPM.cmake take a folder for its package `name` (its
+// NAME, as written) instead of fetching it, also where it populates in the direct form
+// (`DOWNLOAD_ONLY`, or with a source cache).
+std::string cpm_source_variable(std::string_view name);
 
 // After `name`'s configure in `build_dir` failed: when a CMake file under `source_root` mentions
 // a download, runs `traced` (the same configure with the given extra arguments) and reads its

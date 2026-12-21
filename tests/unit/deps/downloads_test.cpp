@@ -78,6 +78,8 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
   std::string framed = trace;
   const std::string first = "\"frame\":2,\"global_frame\":2";
   framed.replace(framed.find(first), first.size(), "\"frame\":1,\"global_frame\":1");
+  // The last call is the top-level file's own, outside any CPMAddPackage.
+  framed.replace(framed.rfind(first), first.size(), "\"frame\":1,\"global_frame\":1");
   const auto found = mud::traced_downloads(framed, src, build);
   REQUIRE(found.size() == 2);
   CHECK(found[0].populate == "PackageProject.cmake");
@@ -122,6 +124,23 @@ TEST_CASE("downloads: what a declared populate is answered with") {
   CHECK_FALSE(found[0].git);
   CHECK(found[0].line == 5);
   CHECK(found[1].hash == "MD5=cd");
+
+  // A direct populate made on the way of CPMAddPackage: CPM.cmake takes CPM_<name>_SOURCE.
+  std::string cpm_trace =
+      record("CPMAddPackage", R"("NAME","ImGui","GITHUB_REPOSITORY","ocornut/imgui","DOWNLOAD_ONLY","YES")",
+             "/p/cmake/vendor.cmake", 173) +
+      record("FetchContent_Populate",
+             R"("ImGui","SOURCE_DIR","/b/.cpm-cache/imgui","GIT_REPOSITORY;https://github.com/ocornut/imgui.git;GIT_TAG;v1.93.1")",
+             "/p/cmake/CPM.cmake", 1222);
+  const std::string outer = "\"frame\":2,\"global_frame\":2";
+  cpm_trace.replace(cpm_trace.find(outer), outer.size(), "\"frame\":1,\"global_frame\":1");
+  const auto via_cpm = mud::traced_downloads(cpm_trace);
+  REQUIRE(via_cpm.size() == 1);
+  CHECK(via_cpm[0].direct);
+  CHECK(via_cpm[0].cpm);
+  CHECK(via_cpm[0].url == "https://github.com/ocornut/imgui.git");
+  CHECK(via_cpm[0].ref == "v1.93.1");
+  CHECK(mud::cpm_source_variable("ImGui") == "CPM_ImGui_SOURCE");
 
   CHECK(mud::source_dir_variable("PackageProject.cmake") ==
         "FETCHCONTENT_SOURCE_DIR_PACKAGEPROJECT.CMAKE");

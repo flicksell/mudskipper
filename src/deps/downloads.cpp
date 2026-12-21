@@ -7,6 +7,7 @@
 #include <map>
 #include <random>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 #include "deps/plan.hpp"
@@ -173,7 +174,8 @@ std::vector<Download> traced_downloads(std::string_view trace, const fs::path& s
                                        const fs::path& build_dir) {
   std::vector<Download> out;
   std::map<std::string, Download> declared; // FetchContent name, lower case -> its source
-  std::vector<std::pair<fs::path, std::size_t>> stack; // the call at each frame, outermost first
+  // The call at each frame, outermost first: file, line, command in lower case.
+  std::vector<std::tuple<fs::path, std::size_t, std::string>> stack;
   std::error_code ignored;
   const fs::path root =
       source_root.empty() ? fs::path() : fs::weakly_canonical(source_root, ignored);
@@ -190,7 +192,7 @@ std::vector<Download> traced_downloads(std::string_view trace, const fs::path& s
       continue;
     }
     stack.resize(traced->frame);
-    stack.back() = {traced->file, traced->line};
+    stack.back() = {traced->file, traced->line, traced->cmd};
     if (auto download = parse_download(*traced)) {
       out.push_back(std::move(*download));
     } else if (traced->cmd == "fetchcontent_declare" && !traced->args.empty()) {
@@ -209,12 +211,24 @@ std::vector<Download> traced_downloads(std::string_view trace, const fs::path& s
       populate.populate = traced->args.front();
       populate.from = traced->file;
       populate.line = traced->line;
-      // CPMAddPackage in the source's own CMakeLists.txt, not the line of CPM.cmake that does it.
-      for (auto it = stack.rbegin(); !root.empty() && it != stack.rend(); ++it) {
-        if (resolves_inside(it->first, root) &&
-            (build_dir.empty() || !resolves_inside(it->first, build_dir))) {
-          populate.from = it->first;
-          populate.line = it->second;
+      populate.cpm = std::any_of(stack.begin(), stack.end(), [](const auto& frame) {
+        return std::get<2>(frame) == "cpmaddpackage";
+      });
+      // The CPMAddPackage call, else the innermost call in the source's own files: not the line
+      // of CPM.cmake or FetchContent that does it.
+      for (auto it = stack.rbegin(); populate.cpm && it != stack.rend(); ++it) {
+        if (std::get<2>(*it) == "cpmaddpackage") {
+          populate.from = std::get<0>(*it);
+          populate.line = std::get<1>(*it);
+          break;
+        }
+      }
+      for (auto it = stack.rbegin(); !populate.cpm && !root.empty() && it != stack.rend(); ++it) {
+        const fs::path& file = std::get<0>(*it);
+        if (resolves_inside(file, root) &&
+            (build_dir.empty() || !resolves_inside(file, build_dir))) {
+          populate.from = file;
+          populate.line = std::get<1>(*it);
           break;
         }
       }
@@ -335,6 +349,10 @@ bool populate_unsatisfied(std::string_view output) {
          std::string_view::npos;
 }
 
+std::string cpm_source_variable(std::string_view name) {
+  return "CPM_" + std::string(name) + "_SOURCE";
+}
+
 std::string source_dir_variable(std::string_view name) {
   std::string upper(name);
   std::transform(upper.begin(), upper.end(), upper.begin(),
@@ -417,7 +435,7 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
       if (populated.contains(lower(download.populate))) {
         continue;
       }
-      if (download.direct || download.url.empty()) {
+      if ((download.direct && !download.cpm) || download.url.empty()) {
         stopped.push_back(download);
       } else if (std::none_of(outcome.populate.begin(), outcome.populate.end(),
                               [&](const Download& seen) {
