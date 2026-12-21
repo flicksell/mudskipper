@@ -765,6 +765,8 @@ tag = "v3.3"
 systems = ["linux", "macos"]
 size = "large"
 tests = false
+# Its hello-world service, built with the samples.
+run = ["--bin", "userver-samples-hello_service", "--", "--help"]
 # Its code generators run in a Python virtual environment, which with this option takes the
 # packages userver's instructions install into the user's Python instead of downloading them.
 setup = { linux = [
@@ -774,7 +776,7 @@ setup = { linux = [
 # What its instructions install and mud cannot take from its CPM declarations; the rest is built
 # from those declarations.
 add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing", "c-ares", "curl"] }
-options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_CHAOTIC_FORMAT = false, USERVER_CHECK_PACKAGE_VERSIONS = false, USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
+options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_CHAOTIC_FORMAT = false, USERVER_CHECK_PACKAGE_VERSIONS = false, USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = true }
 from = "new"
 
 # The core with the drivers whose libraries mud can give: SQLite, Redis, RabbitMQ, ClickHouse.
