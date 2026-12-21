@@ -773,7 +773,7 @@ setup = { linux = [
 ] }
 # What its instructions install and mud cannot take from its CPM declarations; the rest is built
 # from those declarations.
-add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc"] }
+add = { linux = ["boost", "openssl", "yaml-cpp", "zstd", "jemalloc", "zlib", "libev", "nghttp2", "liburing"] }
 options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_FEATURE_CORE = true, USERVER_FEATURE_POSTGRESQL = false, USERVER_FEATURE_MONGODB = false, USERVER_FEATURE_REDIS = false, USERVER_FEATURE_CLICKHOUSE = false, USERVER_FEATURE_GRPC = false, USERVER_FEATURE_KAFKA = false, USERVER_FEATURE_RABBITMQ = false, USERVER_FEATURE_MYSQL = false, USERVER_FEATURE_ROCKS = false, USERVER_FEATURE_YDB = false, USERVER_FEATURE_OTLP = false, USERVER_FEATURE_S3API = false, USERVER_FEATURE_SQLITE = false, USERVER_FEATURE_ODBC = false, USERVER_FEATURE_TESTSUITE = false, USERVER_BUILD_TESTS = false, USERVER_BUILD_SAMPLES = false }
 from = "new"
 

@@ -168,8 +168,9 @@ COMPILE_ERROR = re.compile(
     r"|ninja: error: .*)$", re.M)
 CMAKE_ERROR = re.compile(r"^CMake Error.*$", re.M)
 MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
-# "add it with: mud add <name>", or any help that ends in that command.
-ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add (\S+)\s*$", re.M)
+# "add it with: mud add <name>", or any help that ends in that command, alone or before a comma
+# and another way out ("..., or leave it to this machine with ...").
+ADD_HELP = re.compile(r"^\s*help: (?:.*: )?mud add ([^\s,]+)(?:,.*)?$", re.M)
 
 
 def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
