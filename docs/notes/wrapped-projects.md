@@ -96,9 +96,13 @@ Left: PostgreSQL on Windows. Windows takes longer since OpenSSL is built there t
 **userver 3.3, core alone** (`userver-core`: every driver off, as in [projects.toml](../../tests/sweep/projects.toml)), Linux. userver looks each library up and, when it is not found, downloads it with CPM.cmake. `mud` builds each such declaration itself (cctz, crypto++ through cryptopp-cmake, fmt, base64, googletest, benchmark, re2), with no line in `mud.toml`; what userver looks up `REQUIRED`, and the declarations `mud` cannot build, are added. What a user does, once, outside `mud`, as userver's instructions say (Ubuntu 24.04; `--break-system-packages` is Debian's guard for the user's own Python):
 
 ```
-sudo apt install python3-venv python3-pip
-python3 -m pip install --user --break-system-packages 'Jinja2>=2.10' 'PyYAML>=6.0.1' 'pydantic>=2.5.3' 'transliterate>=1.10.2'
+sudo apt install python3-venv python3-pip python3-dev
+python3 -m pip install --user --break-system-packages -r scripts/chaotic/requirements.txt \
+  -r testsuite/requirements.txt -r testsuite/requirements-testsuite.txt \
+  -r testsuite/requirements-internal-tests.txt -r scripts/pylint/requirements.txt
 ```
+
+(the last four lists only for its tests; the first alone is Jinja2, PyYAML, pydantic and transliterate)
 
 and then, in the project:
 
@@ -113,6 +117,8 @@ with these lines of `mud.toml`, besides the drivers switched off:
 options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_CHAOTIC_FORMAT = false, USERVER_CHECK_PACKAGE_VERSIONS = false }
 ```
 
+and, for a program to run, `USERVER_BUILD_TESTS = true, USERVER_FEATURE_TESTSUITE = true` besides.
+
 `USERVER_PIP_USE_SYSTEM_PACKAGES` is userver's own switch: the virtual environment its code generators run in sees the packages of the Python `mud` chose (the first `python3` on `/usr/bin:/bin`, with the user's `HOME`, so the user's site-packages too). pip still asks PyPI whether newer versions exist; the offline proxy refuses it, pip retries a few seconds and keeps what is installed, so `USERVER_PIP_OPTIONS = "--no-index"` is not needed. `USERVER_CHAOTIC_FORMAT = false` because the formatting of generated code needs `clang-format`; with it installed, `variables-from-machine = ["CLANG_FORMAT_BIN"]` under `[cmake]` instead. Why each library is added:
 
 - boost: its declaration patches Boost.Locale's CMake file, which `mud` does not apply (below); the index's Boost answers userver's `find_package(Boost)`.
@@ -122,7 +128,9 @@ options = { USERVER_PIP_USE_SYSTEM_PACKAGES = true, USERVER_CHAOTIC_FORMAT = fal
 
 `USERVER_CHECK_PACKAGE_VERSIONS = false` is userver's switch too, which its own message suggests: userver reads a library's version from `dpkg`, else from its pkg-config file, and re2's says `10.0.0` (re2 numbers its `.pc` file by ABI, `Version: @SONAME@.0.0` in its own `re2.pc.in`, not `mud`), below the `20180101` userver asks for; crypto++ through cryptopp-cmake installs no `libcrypto++.pc` at all. With the check on, userver ignores the store's copy and falls back to its CPM declaration, which on this path cannot work with any `mud` (below, "Left").
 
-**The core library builds** ([50828140154](https://github.com/flicksell/mudskipper/actions/runs/50828140154)): every library of the core (`userver-core`, `userver-universal`, chaotic, utest, ubench), 866 build steps, in 14m40s with every dependency built from nothing (Boost about four of those minutes); `mud build` again 0.2s. userver defines no program of its own unless its tests are on: its samples (`hello_service`) come with `USERVER_BUILD_TESTS`, which brings its testsuite's virtual environments (pytest, yandex-taxi-testsuite and the rest of `testsuite/requirements*.txt`, pylint) and `USERVER_FEATURE_TESTSUITE`, without which `core/functional_tests/static_service` sets properties on a test that does not exist.
+**The core builds, and a service of its own runs** ([50863791249](https://github.com/flicksell/mudskipper/actions/runs/50863791249)): with its tests, 1749 build steps and 31 programs (its unit tests, benchmarks and the services of its functional tests) in 38m30s with every dependency built from nothing; `mud build` again 0.4s; `mud run --bin userver-core-tests-dynamic-configs -- --help` prints the service's usage. The libraries alone, without the tests, are 866 steps in 14m40s ([50828140154](https://github.com/flicksell/mudskipper/actions/runs/50828140154)). userver defines no program of its own without its tests, and builds its samples only with them; its tests need its testsuite on (without it, `core/functional_tests/static_service` sets properties on a test that does not exist) and the Python packages above.
+
+**Next wall: the samples do not link** ([50855051653](https://github.com/flicksell/mudskipper/actions/runs/50855051653)): `userver-samples-config_service` and `userver-samples-testsuite-support` stop at `cannot find -lnghttp2`, right after the store's `libcurl.a` on their link line, with no `-L` for nghttp2's folder; the core's own services, in folders below `core/`, link. The plain `nghttp2` is what curl's installed `FindNGHTTP2.cmake` makes `CURL::nghttp2` link, with nghttp2's library folder as its link directory; `samples/` is a sibling of `core/`, where userver looks curl up. The same layout (curl looked up in one folder, a program linking through it in a sibling) links on macOS, so the cause, on Linux, is still open.
 
 What it needed in `mud`:
 
