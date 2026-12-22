@@ -1,0 +1,42 @@
+name: Held-out checks
+
+# Follow-up jobs of the held-out sweep (docs/notes/held-out-projects.md): failing projects built
+# with plain CMake on the same machines, and the smallest reproductions of the problems in mud it
+# found. Each round replaced the jobs of the one before (runs 50887221223 and 50910624656 for
+# Linux, Windows and the reproductions). Nothing fails the jobs: the logs are the result.
+on:
+  push:
+    branches: [held-out]
+    paths: [.github/workflows/held-out-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  plain-macos:
+    name: plain CMake, macos, ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: matplotplusplus, repo: https://github.com/alandefreitas/matplotplusplus, ref: v1.2.2, options: "-DMATPLOTPP_BUILD_EXAMPLES=OFF -DMATPLOTPP_BUILD_SHARED_LIBS=ON -DMATPLOTPP_BUILD_TESTS=OFF", build: true }
+          - { name: webview, repo: https://github.com/webview/webview, ref: 0.12.0, options: "", build: false }
+          - { name: cataclysm-dda, repo: https://github.com/CleverRaven/Cataclysm-DDA, ref: 0.I-1, options: "", build: false }
+    steps:
+      - name: Build with plain CMake and Apple Clang
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          REF: ${{ matrix.ref }}
+          OPTIONS: ${{ matrix.options }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          set +e
+          command -v ninja >/dev/null || brew install ninja >/dev/null
+          echo "doxygen: $(command -v doxygen || echo none)"
+          git clone -q --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules "$REPO" src
+          cmake -S src -B b -G Ninja -DCMAKE_BUILD_TYPE=Debug $OPTIONS 2>&1 | grep -v '^-- \(Check\|Detect\|Looking\|Perform\)' | tail -40
+          echo "configure exit ${PIPESTATUS[0]}"
+          if [ "$BUILD" = true ]; then cmake --build b -j 3 2>&1 | grep -v '^\[' | grep -v 'warning:' | tail -30; echo "build exit ${PIPESTATUS[0]}"; fi

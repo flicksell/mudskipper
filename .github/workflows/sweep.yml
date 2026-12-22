@@ -14,6 +14,11 @@ on:
         required: false
         default: "linux,macos,windows"
         type: string
+      file:
+        description: "The list of projects"
+        required: false
+        default: "tests/sweep/projects.toml"
+        type: string
       shards:
         description: "Shards per system for the small and medium projects (large ones get a job each)"
         required: false
@@ -41,10 +46,11 @@ jobs:
           PROJECTS: ${{ inputs.projects }}
           SYSTEMS: ${{ inputs.systems }}
           SHARDS: ${{ inputs.shards }}
+          FILE: ${{ inputs.file }}
         run: |
           set -euo pipefail
           python3 tests/sweep/test_run.py
-          matrix=$(python3 tests/sweep/run.py --plan --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
+          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
           # One matrix per system, empty for a system with nothing to build.
           python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
           import json, sys
@@ -63,6 +69,7 @@ jobs:
     with:
       system: linux
       matrix: ${{ needs.plan.outputs.linux }}
+      file: ${{ inputs.file }}
 
   macos:
     needs: plan
@@ -71,6 +78,7 @@ jobs:
     with:
       system: macos
       matrix: ${{ needs.plan.outputs.macos }}
+      file: ${{ inputs.file }}
 
   windows:
     needs: plan
@@ -79,6 +87,7 @@ jobs:
     with:
       system: windows
       matrix: ${{ needs.plan.outputs.windows }}
+      file: ${{ inputs.file }}
 
   merge:
     name: Merge

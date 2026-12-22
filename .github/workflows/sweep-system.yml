@@ -12,6 +12,11 @@ on:
         description: "The jobs: {include: [...]} from tests/sweep/run.py --plan"
         required: true
         type: string
+      file:
+        description: "The list of projects"
+        required: false
+        default: "tests/sweep/projects.toml"
+        type: string
 
 permissions:
   contents: read
@@ -97,6 +102,7 @@ jobs:
         env:
           PROJECTS: ${{ matrix.projects }}
           SYSTEM: ${{ matrix.system }}
+          FILE: ${{ inputs.file }}
           # The index built into the mud being swept, so that a branch is swept with its own
           # index entries (on main the same as the one mud would fetch).
           MUD_INDEX: builtin
@@ -107,7 +113,7 @@ jobs:
             # The compiler, git and Python; what the platform provides (the system allowlist of
             # docs/contracts/interception.md) and the tools a developer has: never a library
             # the index could build. CMake and Ninja are mud's own.
-            docker run --rm -i -e PROJECTS -e SYSTEM -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
+            docker run --rm -i -e PROJECTS -e SYSTEM -e FILE -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
               -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
           set -euo pipefail
           apt-get update -q
@@ -122,7 +128,7 @@ jobs:
           mkdir -p /s/h /s/w
           export MUD_HOME=/s/h
           mud-bin/mud --version
-          python3 -u tests/sweep/run.py --mud mud-bin/mud --system "${SYSTEM}" \
+          python3 -u tests/sweep/run.py --file "${FILE}" --mud mud-bin/mud --system "${SYSTEM}" \
             --work /s/w --out sweep-out ${PROJECTS//,/ }
           df -h /
           chmod -R a+rwX sweep-out
@@ -138,7 +144,7 @@ jobs:
             mkdir -p "${root}/h" "${root}/w"
             export MUD_HOME="${root}/h"
             "${mud}" --version
-            "${python}" -u tests/sweep/run.py --mud "${mud}" --system "${SYSTEM}" \
+            "${python}" -u tests/sweep/run.py --file "${FILE}" --mud "${mud}" --system "${SYSTEM}" \
               --work "${root}/w" --out sweep-out ${PROJECTS//,/ }
             df -h . || true
             # mud makes the store's sources read-only.
