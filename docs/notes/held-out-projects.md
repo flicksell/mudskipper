@@ -134,6 +134,22 @@ Reproduced on Linux after `mud add zlib`: "add_library cannot create imported ta
 
 In `3rdparty/zlib/CMakeLists.txt`, inside `if(USE_SYSTEM_ZLIB)`, with `--release`: the configure stops with "mud: package ZLIB is not a dependency of this build", and `mud` prints no help and no Missing line. Not reduced: the same call alone in a three-line project is named (`mud add zlib`) on Linux and Windows.
 
+**Fixed** (branch `missing-lines`). The difference is RPCS3's own `buildfiles/cmake/FindZLIB.cmake` on `CMAKE_MODULE_PATH`, which takes itself off the path and looks `ZLIB` up again. The hook ran the project's module for the outer lookup and logged it found (a module that lets a `REQUIRED` lookup through decides it), and answered the nested one "not found"; `mud` named only lookups nested in none. Reduced:
+
+```cmake
+# CMakeLists.txt
+cmake_minimum_required(VERSION 3.20)
+project(wrapfind C)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(ZLIB QUIET REQUIRED)
+# cmake/FindZLIB.cmake
+list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+find_package(ZLIB)
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+```
+
+A lookup nested in another by a file of the project's source now counts as the project's, required when the one around it of the same name is ([wrapped.md](../contracts/wrapped.md), "Lookups answered not found"): ``Missing `ZLIB` (find_package): mud add zlib``, and the help ``mud answered `ZLIB` "not found": mud add zlib``.
+
 ### N3. The store's Qt refuses its own Widgets module: 1 project (2 project-systems), and behind others
 
 `find_package(Qt6 COMPONENTS ... Widgets)` reaches the store's `Qt6Config.cmake`, whose nested `find_package(Qt6Widgets)` is answered "mud: package Qt6Widgets is not a dependency of this build", though `lib/cmake/Qt6Widgets/Qt6WidgetsConfig.cmake` is installed. `mud` then says only that the built `qt` "does not satisfy" the components, not which. On Windows kdsingleapplication got past it.
@@ -181,6 +197,8 @@ endif()
 
 Reproduced on Linux: "configuring `downloadprobe` failed, and mud stopped a download it made", and no `Missing ZLIB` line.
 
+**Fixed** (branch `missing-lines`). The `Missing` lines are shown whatever the error, and a stopped `file(DOWNLOAD)` is the error only when the failure follows from it: CMake's error messages name its URL, its destination, its file and line, or a download at all, or there is no CMake error to tell by; a stopped `FetchContent_Populate` always is ([interception.md](../contracts/interception.md), "Downloads during a configure"). The reproduction (run on macOS) now ends ``Missing `ZLIB` (find_package, optional): mud add zlib`` and ``configuring `downloadprobe` failed``, help ``mud answered `ZLIB` "not found": mud add zlib``. arrayfire still stops at its `FetchContent_Populate` of forge (N8), after its `Missing` lines, `FFTW` first.
+
 ### N7. pkg-config modules named otherwise than their package are not matched to the index: 1 project (2 project-systems)
 
 notcurses asks pkg-config for `ncursesw` and `tinfo` (and `libavcodec`); the index has `ncurses` and `ffmpeg`, but a module is matched by its own name ([wrapped.md](../contracts/wrapped.md), "Lookups answered not found"), so the Missing lines say to leave them to the machine. An entry has no way to say which modules it provides.
@@ -193,6 +211,8 @@ pkg_check_modules(NCURSES REQUIRED ncursesw)
 ```
 
 Reproduced on Linux: `Missing ncursesw (pkg-config, optional): if this machine has it, add pkg-config-from-machine = ["ncursesw"]`.
+
+**Fixed** (branch `missing-lines`), with no key in any entry: [registry/installs.txt](../../registry/installs.txt) holds the pkg-config modules and the top-level include names each entry installed in a Library Corpus run ([51031618375](https://github.com/flicksell/mudskipper/actions/runs/51031618375): every entry on Linux, and the entries of two of its six Windows shards; 191 of the 193 entries, all but pybind11, which `mud` does not keep in the store because it looks up Python's development files, and pthreads4w, built on Windows only), written by [tests/corpus/installs.py](../../tests/corpus/installs.py), read like the index and checked against it by `mud_unit` ([index.md](../contracts/index.md), "What entries install"). A module or header one entry alone installs names it, and of the lookups CMake's error names, those the index answers come first: the reproduction gives ``Missing `ncursesw` (pkg-config, optional): mud add ncurses``; `libavcodec` gives `ffmpeg`. `tinfo` stays left to the machine: the index's ncurses is built without a separate terminfo library. (`libdeflate` and `flac++` were matched before; `gnutls` is not in the index.)
 
 ### N8. `FetchContent_Populate` downloads are stopped: 2 projects (4 project-systems)
 
@@ -261,6 +281,8 @@ add_executable(a a.c)   # a.c includes zlib.h
 ```
 
 Reproduced on Linux: the compile error, then `error: building ... failed`, and no Missing line.
+
+**Fixed** (branch `missing-lines`). The build's output is kept as it is shown, and after a failed build `mud` reads the headers and libraries the compiler and the linker could not find (GCC, Clang and MSVC; GNU ld, lld, Apple's ld and LINK), and shows the lookups of the last configure whose package installs one of them (by the table of N7, else by the file's name and folder: `openssl/ssl.h` gives `openssl`) or that looked for one by name, in the order the output names them ([wrapped.md](../contracts/wrapped.md), "Lookups answered not found"). The reproduction with OpenSSL (`find_package(OpenSSL)`, and `a.c` including `openssl/ssl.h`; run on macOS, whose SDK has a `zlib.h`) now ends ``Missing `OpenSSL` (find_package, optional): mud add openssl`` and ``building `compileafter` failed``, help ``mud answered `OpenSSL` "not found": mud add openssl``; a build that fails for another reason shows none.
 
 ### N13. FetchContent cannot unpack a NuGet package: 1 project (1 project-system)
 
