@@ -1,0 +1,638 @@
+# The second list of projects mud was never run on, drawn by the rule of held-out.toml, further down
+# the same order (docs/notes/held-out-2.md). Same format. `setup` is what the project's README, or
+# the page it points to, tells a user to install, and nothing where it says nothing: a project
+# plain CMake does not build says nothing about mud. No `add` and no `run`: no README here shows
+# a program's --version or --help.
+
+# ---------------------------------------------------------------------------------------------
+# Command-line tools (topic `cli`)
+[[project]]
+# Its list's qt5-default is not in Ubuntu 24.04: qtbase5-dev is what it stood for.
+name = "android-file-transfer"
+repo = "https://github.com/whoozle/android-file-transfer-linux"
+tag = "v4.6"
+systems = ["linux", "macos"]
+size = "medium"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qtbase5-dev libfuse-dev libreadline-dev qttools5-dev > /dev/null',
+], macos = [
+  'brew install -q qt5',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt5)\" >> \"$SWEEP_ENV\"",
+] }
+from = "cli"
+
+[[project]]
+name = "timewarrior"
+repo = "https://github.com/GothenburgBitFactory/timewarrior"
+tag = "v1.10.0"
+systems = ["linux", "macos"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends asciidoctor > /dev/null',
+], macos = [
+  'brew install -q asciidoctor',
+] }
+from = "cli"
+
+[[project]]
+name = "args"
+repo = "https://github.com/Taywee/args"
+tag = "6.6.1"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "cli"
+
+[[project]]
+name = "rang"
+repo = "https://github.com/agauniyal/rang"
+tag = "v3.3"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "cli"
+
+[[project]]
+# Its newest release, v1.3.2, is from 2022.
+name = "argh"
+repo = "https://github.com/adishavit/argh"
+rev = "c3f0d8c8a6dacb00df626b409248a34e3bcd15f5"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "cli"
+
+
+# ---------------------------------------------------------------------------------------------
+# Games (topic `game`)
+[[project]]
+# Its newest release is from 2020. Its instructions build Corrade first, from source.
+name = "magnum"
+repo = "https://github.com/mosra/magnum"
+rev = "b45274c9da47bd549e24146731fdadd69a700fa0"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+setup = { linux = [
+  'git init -q /tmp/corrade-src && cd /tmp/corrade-src && git fetch -q --depth 1 https://github.com/mosra/corrade 28b23a3270c16634a7ab3dee1ff198dcf4a4a2dd && git checkout -q FETCH_HEAD && cmake -S . -B b -DCMAKE_INSTALL_PREFIX=/usr > /dev/null && cmake --build b -j 4 --target install > /dev/null',
+], macos = [
+  'git init -q $HOME/corrade-src && cd $HOME/corrade-src && git fetch -q --depth 1 https://github.com/mosra/corrade 28b23a3270c16634a7ab3dee1ff198dcf4a4a2dd && git checkout -q FETCH_HEAD && cmake -S . -B b -DCMAKE_INSTALL_PREFIX="$HOME/corrade" > /dev/null && cmake --build b -j 3 --target install > /dev/null',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$HOME/corrade\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'git init -q C:/corrade-src && cd C:/corrade-src && git fetch -q --depth 1 https://github.com/mosra/corrade 28b23a3270c16634a7ab3dee1ff198dcf4a4a2dd && git checkout -q FETCH_HEAD && cmake -S . -B b -DCMAKE_INSTALL_PREFIX="C:/Sys" > /dev/null && cmake --build b --target install > /dev/null',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Sys\" \"PATH+=C:/Sys/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+# Its newest release is from 2020. Its instructions run its own dependency script.
+name = "noahgameframe"
+repo = "https://github.com/ketoo/NoahGameFrame"
+rev = "857a0f8ebc9716b12a67e2dadc566bab7269d71b"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends g++ cmake automake zip unzip curl sudo > /dev/null',
+  'cd Dependencies && chmod -R 755 build_dep.sh && ./build_dep.sh',
+], windows = [
+  "MSYS_NO_PATHCONV=1 cmd /d /c 'Dependencies\\build_dep.bat'",
+] }
+from = "game"
+
+[[project]]
+# Its own dependency scripts; on Linux the script says to build SDL 3 from source. On macOS its
+# instructions make an Xcode project with a script of its own: only its Homebrew packages here.
+name = "warzone2100"
+repo = "https://github.com/Warzone2100/warzone2100"
+tag = "4.7.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  './get-dependencies_linux.sh ubuntu build-dependencies > /dev/null',
+  'mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1 && cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build > /dev/null && cmake --build /tmp/sdl/build > /dev/null && cmake --install /tmp/sdl/build --prefix /usr/local > /dev/null && ldconfig',
+], macos = [
+  'brew install -q automake gettext asciidoctor',
+], windows = [
+  'export VCPKG_DEFAULT_TRIPLET=x64-windows; powershell -NoProfile -ExecutionPolicy Bypass -File get-dependencies_win.ps1 && rm -rf vcpkg/buildtrees vcpkg/packages vcpkg/downloads',
+  "printf '%s\\n' \"VCPKG_DEFAULT_TRIPLET=x64-windows\" \"CMAKE_TOOLCHAIN_FILE=$(pwd -W)/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+name = "fheroes2"
+repo = "https://github.com/ihhub/fheroes2"
+tag = "1.1.18"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gettext libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev > /dev/null',
+], macos = [
+  'brew install -q gettext sdl2 sdl2_mixer sdl2_image',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows sdl2 sdl2-image sdl2-mixer zlib',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+# Its newest release is from 2020. Its Windows page says its CMake build is for Linux only.
+name = "xray-16"
+repo = "https://github.com/OpenXRay/xray-16"
+rev = "2a8e51405682f9aae63c184a8174b6862ef8ef5d"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake make libopenal-dev libogg-dev libtheora-dev libvorbis-dev libsdl2-dev liblzo2-dev libjpeg-dev gcc g++ dpkg-dev libmimalloc-dev > /dev/null',
+], macos = [
+  'brew install -q sdl2 libogg libvorbis theora lzo mimalloc jpeg-turbo',
+] }
+from = "game"
+
+
+# ---------------------------------------------------------------------------------------------
+# Emulators (topic `emulator`)
+[[project]]
+# Its vcpkg submodule needs its history, as its troubleshooting says.
+name = "cemu"
+repo = "https://github.com/cemu-project/Cemu"
+tag = "v2.6"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake curl clang-15 freeglut3-dev git libbluetooth-dev libgcrypt20-dev libglm-dev libgtk-3-dev libpulse-dev libsecret-1-dev libsystemd-dev libtool nasm ninja-build libusb-1.0-0-dev > /dev/null',
+  'cd dependencies/vcpkg && { git fetch -q --unshallow || true; }',
+  "printf '%s\\n' \"CC=clang-15\" \"CXX=clang++-15\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q nasm automake libtool boost molten-vk',
+  'cd dependencies/vcpkg && { git fetch -q --unshallow || true; }',
+], windows = [
+  'cd dependencies/vcpkg && { git fetch -q --unshallow || true; }',
+] }
+from = "emulator"
+
+[[project]]
+name = "unicorn"
+repo = "https://github.com/unicorn-engine/unicorn"
+tag = "2.1.4"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake pkg-config > /dev/null',
+], macos = [
+  'brew install -q pkg-config',
+] }
+from = "emulator"
+
+[[project]]
+# Its list is for Ubuntu 26.04: libsdl3-dev is not in 24.04. It asks for CMake 3.31, and on Windows
+# for the clang-cl of Visual Studio 2026.
+name = "eglantine"
+repo = "https://github.com/Eglantine-Community/Eglantine"
+tag = "v1.1.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'mkdir -p /opt/cmake && curl -sfL https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz | tar xz -C /opt/cmake --strip-components=1',
+  'apt-get install -y -q --no-install-recommends autoconf cmake g++ gcc git glslang-tools libglu1-mesa-dev libhidapi-dev libpulse-dev libtool libudev-dev libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxext-dev libxkbcommon-x11-0 mesa-common-dev nasm ninja-build qt6-base-private-dev catch2 libfmt-dev liblz4-dev nlohmann-json3-dev libzstd-dev libssl-dev libavfilter-dev libavcodec-dev libswscale-dev pkg-config zlib1g-dev libva-dev libvdpau-dev qt6-tools-dev qt6-charts-dev libvulkan-dev spirv-tools spirv-headers libusb-1.0-0-dev libxbyak-dev libboost-dev libboost-fiber-dev libboost-context-dev libopus-dev libasound2t64 vulkan-utility-libraries-dev > /dev/null',
+  "printf '%s\\n' \"PATH+=/opt/cmake/bin\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q autoconf automake boost ffmpeg fmt glslang hidapi libtool libusb lz4 ninja nlohmann-json openssl pkg-config qt@6 sdl3 speexdsp zlib zstd cmake Catch2 molten-vk vulkan-loader spirv-tools vulkan-utility-libraries',
+], windows = [
+  'choco install -y --no-progress vulkan-sdk',
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
+  'python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtmultimedia qtcharts -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"Qt6_ROOT=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  "vs=$(\"/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe\" -latest -products \"*\" -property installationPath | tr \"\\\\\" /) && printf '%s\\n' \"PATH+=$vs/VC/Tools/Llvm/x64/bin\" \"CC=clang-cl\" \"CXX=clang-cl\" >> \"$SWEEP_ENV\"",
+  'for d in "/c/VulkanSDK"/*; do echo "VULKAN_SDK=$(cygpath -m "$d")" >> "$SWEEP_ENV"; done',
+] }
+from = "emulator"
+
+[[project]]
+# It has one release, whose name moves. It asks for the official Qt 6.11 where the system's is older.
+name = "vita3k"
+repo = "https://github.com/Vita3K/Vita3K"
+rev = "7546104ee237f8e217caf60e743c16a900de5efc"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake ninja-build libsdl2-dev pkg-config libgtk-3-dev clang lld xdg-desktop-portal openssl libssl-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.11.1 linux_gcc_64 -m qtmultimedia -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.11.1/gcc_64\" \"Qt6_ROOT=/opt/qt/6.11.1/gcc_64\" \"PATH+=/opt/qt/6.11.1/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"CC=clang\" \"CXX=clang++\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q molten-vk openssl qt',
+], windows = [
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
+  'python -m aqt install-qt windows desktop 6.11.1 win64_msvc2022_64 -m qtmultimedia -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.11.1/msvc2022_64\" \"Qt6_ROOT=C:/Qt/6.11.1/msvc2022_64\" \"PATH+=C:/Qt/6.11.1/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "emulator"
+
+[[project]]
+# On Windows its instructions build with MSYS2's GCC, not with Visual Studio: no setup there.
+name = "melonds"
+repo = "https://github.com/melonDS-emu/melonDS"
+tag = "1.1"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake extra-cmake-modules libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev libarchive-dev libenet-dev libzstd-dev libfaad-dev qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-svg-dev > /dev/null',
+], macos = [
+  'brew install -q pkg-config sdl2 qt@6 libarchive enet zstd faad2',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt@6);$(brew --prefix libarchive)\" >> \"$SWEEP_ENV\"",
+] }
+from = "emulator"
+
+
+# ---------------------------------------------------------------------------------------------
+# GUI applications (topic `qt`)
+[[project]]
+# It asks for GCC 15 and Qt 6.9, which Ubuntu 24.04 does not have; nor libkf6syntaxhighlighting-dev.
+name = "vicinae"
+repo = "https://github.com/vicinaehq/vicinae"
+tag = "v0.31.2"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends software-properties-common > /dev/null && add-apt-repository -y ppa:ubuntu-toolchain-r/test > /dev/null && apt-get update -q > /dev/null',
+  'apt-get install -y -q --no-install-recommends g++-15 build-essential cmake ninja-build nodejs npm qt6-base-dev qt6-base-private-dev qt6-svg-dev qt6-declarative-dev qt6-shadertools-dev qt6-tools-dev qt6-wayland-dev libcmark-gfm-dev libcmark-gfm-extensions-dev liblayershellqtinterface-dev libqalculate-dev qtkeychain-qt6-dev extra-cmake-modules libssl-dev libxkbcommon-dev libudev-dev libxcb-keysyms1-dev wayland-protocols > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.9.3 linux_gcc_64 -m qtshadertools -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.9.3/gcc_64\" \"Qt6_ROOT=/opt/qt/6.9.3/gcc_64\" \"PATH+=/opt/qt/6.9.3/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"CC=gcc-15\" \"CXX=g++-15\" >> \"$SWEEP_ENV\"",
+], macos = [
+  './scripts/macos-setup.sh',
+], windows = [
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
+  'python -m aqt install-qt windows desktop 6.11.1 win64_msvc2022_64 -m qtshadertools qtimageformats qtmultimedia -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.11.1/msvc2022_64\" \"Qt6_ROOT=C:/Qt/6.11.1/msvc2022_64\" \"PATH+=C:/Qt/6.11.1/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+# Its releases are from 2018 but for one whose name moves. The page its README names is offline: read
+# in the Internet Archive.
+name = "olive"
+repo = "https://github.com/olive-editor/olive"
+rev = "7e0e94abf6610026aebb9ddce8564c39522fac6e"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qtbase5-dev qttools5-dev qttools5-dev-tools libavformat-dev libavcodec-dev libavfilter-dev libavutil-dev libswscale-dev libswresample-dev libopenimageio-dev libopenexr-dev portaudio19-dev > /dev/null',
+  'git clone -q --depth 1 --branch v2.1.1 https://github.com/AcademySoftwareFoundation/OpenColorIO.git /tmp/ocio && cmake -S /tmp/ocio -B /tmp/ocio/build -DOCIO_BUILD_PYTHON=OFF > /dev/null && cmake --build /tmp/ocio/build -j 4 > /dev/null && cmake --install /tmp/ocio/build > /dev/null && ldconfig',
+], macos = [
+  'brew install -q qt5 ffmpeg openimageio opencolorio portaudio',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt5)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
+  'python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/5.15.2/msvc2019_64\" \"Qt5_ROOT=C:/Qt/5.15.2/msvc2019_64\" \"PATH+=C:/Qt/5.15.2/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows ffmpeg openimageio openexr opencolorio portaudio',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+# Neither its README nor its website says what to install to build it.
+name = "albert"
+repo = "https://github.com/albertlauncher/albert"
+tag = "v35.2.0"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+from = "gui"
+
+[[project]]
+# Its own scripts, which on macOS and Windows name an archive that its CMake downloads.
+name = "mixxx"
+repo = "https://github.com/mixxxdj/mixxx"
+tag = "2.6.1"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q sudo > /dev/null && tools/debian_buildenv.sh setup > /dev/null',
+], macos = [
+  'export GITHUB_ENV="$SWEEP_ENV" BUILDENV_BASEPATH="$HOME/mixxx-buildenv"; mkdir -p "$BUILDENV_BASEPATH"; source tools/macos_buildenv.sh setup',
+], windows = [
+  "export GITHUB_ENV=\"$(cygpath -w \"$SWEEP_ENV\")\" BUILDENV_BASEPATH='C:\\mixxx-buildenv'; MSYS_NO_PATHCONV=1 cmd /d /c 'tools\\windows_buildenv.bat setup'",
+] }
+from = "gui"
+
+[[project]]
+# qt5-default of its list is not in Ubuntu 24.04.
+name = "librecad"
+repo = "https://github.com/LibreCAD/LibreCAD"
+tag = "v2.2.1.6"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends g++ gcc make cmake git-core qtchooser libmuparser-dev librsvg2-bin libboost-dev libfreetype6-dev libicu-dev pkg-config libgl-dev libxcb-cursor0 libssl-dev libssl3 imagemagick libfuse2 rsync qtbase5-dev libqt5svg5-dev qttools5-dev qttools5-dev-tools > /dev/null',
+], macos = [
+  'brew install -q boost qt5',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt5)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/5.15.2/msvc2019_64;C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" \"PATH+=C:/Qt/5.15.2/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+
+# ---------------------------------------------------------------------------------------------
+# Network servers and daemons (topic `server`)
+[[project]]
+# The pages its wiki lists for Linux, macOS and Windows all use vcpkg.
+name = "forgottenserver"
+repo = "https://github.com/otland/forgottenserver"
+tag = "v1.6"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends zip unzip curl tar pkg-config > /dev/null && git clone -q https://github.com/microsoft/vcpkg.git /opt/vcpkg && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=/opt/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q pkg-config',
+  'git clone -q https://github.com/microsoft/vcpkg.git "$HOME/vcpkg" && "$HOME/vcpkg/bootstrap-vcpkg.sh" -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=$HOME/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-locale boost-beast boost-json luajit libmariadb pugixml openssl fmt zlib',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "server"
+
+[[project]]
+# It has no releases, and its tags are from 2020.
+name = "sapphire"
+repo = "https://github.com/SapphireServer/Sapphire"
+rev = "620aed104d06943b229c1dd2d18e60fd5088d76d"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake git libmariadb-dev zlib1g-dev mariadb-client xorg-dev > /dev/null',
+], macos = [
+  'brew install -q mariadb zlib',
+], windows = [
+  "curl -sfL -o C:/mariadb.msi https://archive.mariadb.org/mariadb-10.11.9/winx64-packages/mariadb-10.11.9-winx64.msi && MSYS_NO_PATHCONV=1 msiexec /i 'C:\\mariadb.msi' /qn ADDLOCAL=Client,DEVEL,SharedLibraries",
+] }
+from = "server"
+
+[[project]]
+name = "darkflame"
+repo = "https://github.com/DarkflameUniverse/DarkflameServer"
+tag = "v3.4.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential gcc zlib1g-dev libssl-dev openssl mariadb-server cmake > /dev/null',
+], macos = [
+  'brew install -q gcc mariadb openssl zlib',
+  "printf '%s\\n' \"OPENSSL_ROOT_DIR=$(brew --prefix openssl)\" >> \"$SWEEP_ENV\"",
+] }
+from = "server"
+
+[[project]]
+# Its documentation has no instructions to build it from source.
+name = "vix"
+repo = "https://github.com/vixcpp/vix"
+tag = "v3.0.2"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "server"
+
+[[project]]
+# It has no releases, and its tags are from 2016.
+name = "ngrest"
+repo = "https://github.com/loentar/ngrest"
+rev = "75801cde9c2c9d263ff39df5a810e4aa94b095ab"
+systems = ["linux", "macos", "windows"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake g++ > /dev/null',
+] }
+from = "server"
+
+
+# ---------------------------------------------------------------------------------------------
+# Scientific and numeric code (topic `scientific-computing`)
+[[project]]
+name = "tiledb"
+repo = "https://github.com/TileDB-Inc/TileDB"
+tag = "2.30.1"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "scientific"
+
+[[project]]
+name = "dealii"
+repo = "https://github.com/dealii/dealii"
+tag = "v9.8.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "scientific"
+
+[[project]]
+name = "itk"
+repo = "https://github.com/InsightSoftwareConsortium/ITK"
+tag = "v5.4.8"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+from = "scientific"
+
+[[project]]
+# The first of its configure commands that needs no MPI. They are for Unix. It names a Fortran
+# compiler, and BLAS and LAPACK as the libraries it looks for.
+name = "trilinos"
+repo = "https://github.com/trilinos/Trilinos"
+tag = "trilinos-release-17-3-0"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+options = { Trilinos_ENABLE_ALL_PACKAGES = true }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gfortran libblas-dev liblapack-dev > /dev/null',
+], macos = [
+  'brew install -q gcc',
+] }
+from = "scientific"
+
+[[project]]
+# Of the libraries it lists, Expat is the one it needs without options, on Linux and macOS.
+name = "geant4"
+repo = "https://github.com/Geant4/geant4"
+tag = "v11.5.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libexpat1-dev > /dev/null',
+] }
+from = "scientific"
+
+
+# ---------------------------------------------------------------------------------------------
+# Libraries built as projects with their own examples (topic `library`)
+[[project]]
+name = "librealsense"
+repo = "https://github.com/realsenseai/librealsense"
+tag = "v2.59.2"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libudev-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends libssl-dev pkg-config libgtk-3-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends git wget cmake build-essential > /dev/null',
+  'apt-get install -y -q --no-install-recommends libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev at > /dev/null',
+], macos = [
+  'brew install -q libusb pkg-config openssl',
+  "printf '%s\\n' \"OPENSSL_ROOT_DIR=$(brew --prefix openssl)\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "cgal"
+repo = "https://github.com/CGAL/cgal"
+tag = "v6.2.1"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libcgal-dev libboost-dev libgmp-dev libmpfr-dev > /dev/null',
+], macos = [
+  'brew install -q cgal',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows yasm-tool boost-headers gmp mpfr',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "libtorrent"
+repo = "https://github.com/arvidn/libtorrent"
+tag = "v2.1.3"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-tools-dev libboost-dev libboost-system-dev > /dev/null',
+], macos = [
+  'brew install -q boost-build boost openssl@3',
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+# Its list for all its features. Ubuntu's name for its lua5.1-dev is liblua5.1-0-dev.
+name = "lwan"
+repo = "https://github.com/lpereira/lwan"
+tag = "v0.7"
+systems = ["linux", "macos"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake zlib1g-dev pkg-config liblua5.1-0-dev libsqlite3-dev libmariadb-dev libmbedtls-dev > /dev/null',
+], macos = [
+  'brew install -q mariadb-connector-c sqlite lua@5.1 pkg-config',
+] }
+from = "library"
+
+[[project]]
+name = "projectm"
+repo = "https://github.com/projectM-visualizer/projectm"
+tag = "v4.1.8"
+systems = ["linux", "macos", "windows"]
+size = "medium"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential libgl1-mesa-dev mesa-common-dev libsdl2-dev libglm-dev > /dev/null',
+], macos = [
+  'brew install -q sdl2 glm',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+
+# ---------------------------------------------------------------------------------------------
+# Embedded-style C (topic `embedded`, C only)
+[[project]]
+# Its instructions build it with SCons; it has a CMakeLists.txt too. libgl1-mesa-glx of its list is
+# not in Ubuntu 24.04.
+name = "awtk"
+repo = "https://github.com/zlgopen/awtk"
+tag = "2.0.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gcc g++ scons libsndio-dev libgtk-3-dev libglu1-mesa libglu1-mesa-dev libgl1-mesa-dev libasound2-dev libibus-1.0-dev fcitx-libs-dev git vim clang-format libharfbuzz-dev nodejs libreadline-dev > /dev/null',
+], macos = [
+  'brew install -q scons sdl2 node',
+], windows = [
+  'python -m pip install -q scons pywin32',
+] }
+from = "embedded"
+
+[[project]]
+name = "unqlite"
+repo = "https://github.com/symisc/unqlite"
+tag = "1.2.1"
+systems = ["linux", "macos", "windows"]
+size = "small"
+from = "embedded"
+
+[[project]]
+# Without the fonts of its list, which only running it needs.
+name = "flutter-pi"
+repo = "https://github.com/ardera/flutter-pi"
+tag = "release/1.1.1"
+systems = ["linux"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdrm-dev libgbm-dev fontconfig libsystemd-dev libinput-dev libudev-dev libxkbcommon-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-alsa > /dev/null',
+] }
+from = "embedded"
+
+[[project]]
+# Its newest release is from 2017. Its instructions are for Linux.
+name = "paho-mqtt-embedded"
+repo = "https://github.com/eclipse-paho/paho.mqtt.embedded-c"
+rev = "6035ea2d4922bb7558b444fb2a051743f3f1974b"
+systems = ["linux"]
+size = "small"
+from = "embedded"
+
+[[project]]
+# On Windows its CMake instructions are for WSL.
+name = "acados"
+repo = "https://github.com/acados/acados"
+tag = "v0.6.2"
+systems = ["linux", "macos"]
+size = "medium"
+options = { ACADOS_WITH_QPOASES = true }
+from = "embedded"
