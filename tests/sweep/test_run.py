@@ -22,6 +22,7 @@ CASES = {
     "system-package.txt": ("system", "X11"),
     "tool.txt": ("system", "flex"),
     "program.txt": ("system", "gperf"),
+    "tool-module.txt": ("system", "Gettext"),
     "before-project.txt": ("mud", "before project()"),
     "dependency-failed.txt": ("mud", "sdl2"),
     "dependency-broken-package.txt": ("mud", "inih"),
