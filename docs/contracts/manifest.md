@@ -60,7 +60,7 @@ options = { MYAPP_GPU = true }  # CMake cache variables for the project's own co
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
 root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMakeLists.txt
 conventions = false             # wrapped mode only: apply the layout conventions
-from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine
+from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine; ["*"]: everything does
 pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
 variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
 toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file

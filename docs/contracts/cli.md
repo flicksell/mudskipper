@@ -7,11 +7,11 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | Command | Does |
 |---|---|
 | `mud new <name> [--lib] [--no-agents]` | Creates folder `<name>` with `mud.toml`, a starter source file, `.gitignore` and `AGENTS.md`. |
-| `mud init [--lib] [--name <name>] [--no-agents]` | The same, in the current folder. |
+| `mud init [--lib \| --isolated] [--name <name>] [--no-agents]` | The same, in the current folder. |
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
-| `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock` and `.mud/mud.lock` when they are files, not links) and removes the root `compile_commands.json`. |
+| `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock`, `.mud/mud.lock` and `.mud/.gitignore` when they are files, not links) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
@@ -35,6 +35,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
 | `-C <dir>` | all | Act as if started in `<dir>`. |
 | `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
+| `--isolated` | `init` | In a folder with a `CMakeLists.txt`: write a manifest that takes nothing from the machine, without observing a configure ([wrapped.md](wrapped.md), "Open and isolated builds"). Not with `--lib`. |
 | `--all` | `help` | Print every help topic's page. |
 | `--why <name>` | `tree` | Show the paths from the project to that package. |
 | `--dev` | `add` | Add to `[dev-dependencies]`. |
@@ -54,7 +55,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
-- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`), `.gitignore` and the wrapped form of `AGENTS.md`, and no starter source files. Without a `mud.toml` there, it first observes the project's configure and writes what reproduces today's build: the packages and pkg-config modules found on the machine, the project's own toolchain file, and a table of where each package came from ([wrapped.md](wrapped.md), "What `mud init` writes"). When that configure fails, nothing is written (exit 1).
+- In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`), `.gitignore` and the wrapped form of `AGENTS.md`, and no starter source files. Without a `mud.toml` there, it first observes the project's configure and writes what reproduces today's build: the packages and pkg-config modules found on the machine, the project's own toolchain file, and a table of where each package came from ([wrapped.md](wrapped.md), "What `mud init` writes"). When that configure fails, nothing is written (exit 1), unless plain CMake's passes: then the manifest leaves everything to the machine. With `--isolated` it observes nothing and lists nothing.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:
@@ -129,7 +130,7 @@ Each form takes `--dev`.
 - The line goes after the last entry of the table. A missing table is added at the end of the file. **Every other byte of `mud.toml` is left as it was**, comments included. When the table is written in a form `mud` cannot add a line to (an inline table, dotted keys), nothing is changed and the error's help is the line to add by hand.
 - Pins the dependency in `mud.lock`. An index package needs no network for that; a tag or branch is resolved with `git ls-remote`; `--url` without `--sha256` downloads the archive to hash it; a folder is pinned by its path alone, with the warning below when it is outside the project's repository.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
-- In a folder with a `CMakeLists.txt` and no `mud.toml`, creates the same wrapped manifest as `mud init` before adding the dependency, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
+- In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
 - Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or (without a source) a `find` name of its index entry, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
@@ -151,6 +152,7 @@ mud status
 ```
 
 - Lists on stdout, one row per dependency, `Package`, `From` and `To move it to mud`: `[dependencies]` and `[dev-dependencies]` (`mud store <version>, isolated`), entries pinned for the project's `FetchContent` declarations (`FetchContent, built by mud, isolated`, or `FetchContent, built with the project` for one built in the project's own build, [wrapped.md](wrapped.md), "Built with the project"), and from the last configure of `.mud/build/dev` (else `release`): the platform packages (`the platform`), each package left to the machine (`this machine: <prefix>, not isolated`, `vcpkg, not isolated`, `Conan: <folder>, not isolated`, or `this machine: not found`) with `mud add <package>` when the index has it and `not in the index: mud add <name> --git <url>` when not, and each vendored project (`vendored: <folder>`, [wrapped.md](wrapped.md), "Vendored code"). Entries of `from-machine` no lookup matched say `this machine: not looked up`; pkg-config modules say `pkg-config: <prefix>, not isolated`.
+- Of an open build ([wrapped.md](wrapped.md), "Open and isolated builds") also: each pkg-config module and each result of the project's own `find_*` calls from the machine, each library left to `FetchContent` (`FetchContent: <url>`), and each file the configure downloads with no hash (`downloaded at <file>:<line>, with no hash: <url>`).
 - Before any configure, lists what `mud.toml` says and prints `Note` ``mud build` shows what the project's CMake looks up as well``. With nothing to list, prints `Nothing ...`.
 - Builds, fetches and changes nothing. Works in a wrapped project without `mud.toml`.
 
@@ -277,7 +279,8 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 
 - Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
-- `Using <N> package(s) from this machine, not isolated: see mud status`: once, before `Finished`, when `[cmake] from-machine`, `pkg-config-from-machine` or `variables-from-machine` is not empty ([wrapped.md](wrapped.md), "Adoption").
+- Of a project with its own CMake, `Using ...` before `Finished` for what comes from this machine, and `, isolated`, `, isolated but for <N>` or `, not isolated` at the end of `Finished` ([wrapped.md](wrapped.md), "Open and isolated builds"). An open build's `Configuring` line ends in `as CMake does on this machine`.
+- `Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (<why>)`: once, when an open build leaves them to it.
 - `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
 - `Using <label> in the project's build (<why>)`: once, when a declared package is first built in the project's own build because the store's copy cannot stand in for it (`it installs a shared library`, ``CMakeLists.txt:12 changes its target `gtest` ``; [wrapped.md](wrapped.md), "Built with the project").
 - ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file").

@@ -187,7 +187,7 @@ In every toolchain file, on every platform:
 
 ## Build environment
 
-Every CMake process `mud` starts (configure, build and install, for dependencies, for probes and for the project) gets this environment **and nothing else** from the user's:
+Every CMake process `mud` starts (configure, build and install, for dependencies, for probes and for the project) gets this environment **and nothing else** from the user's, except in an open build of a wrapped project (below):
 
 | Variable | Value |
 |---|---|
@@ -217,6 +217,16 @@ Why nothing else: no CMake setting covers what Find modules and compilers read f
 *To be proven in milestone 1:* the spike ran these one variable at a time and built its 35 libraries in the user's full environment. A machine where the base tools are not under `/usr/bin` and `/bin` (NixOS) will not work with this `PATH`; that is a known limit until someone needs it.
 
 A project whose own `build.cmake` needs a variable from the user's environment has no way to get it in milestone 1. Wrapped mode (M2) decides how a manifest names such variables.
+
+### The environment of an open build
+
+The configure, build, tests and nested CMake of a project built as CMake builds it on this machine ([wrapped.md](wrapped.md), "Open and isolated builds") get the user's environment, whole, and none of the above but this:
+
+- Windows: `INCLUDE`, `LIB` and `LIBPATH` of the captured `vcvarsall.bat` environment, its folders first on `PATH`, its other variables where the user has none, and `CC` and `CXX` naming `cl` when the user names no compiler: what a Visual Studio prompt with `CC=cl` has, from any prompt.
+- The folders of `mud`'s Ninja and CMake last on `PATH`, for a nested build that looks for them. A Ninja or CMake of the user's comes first.
+- `CMAKE_POLICY_VERSION_MINIMUM=3.5`, when the user has none.
+
+No toolchain file of `mud`'s is passed, so no search restriction applies. Dependencies are built as always, with the environment above and `mud`'s toolchain file.
 
 ## Roots
 
