@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import unittest
 from pathlib import Path
 
 import mudtest
@@ -11,6 +12,29 @@ from mudtest import MudTestCase
 
 
 class BuildAndCleanTest(MudTestCase):
+    @unittest.skipIf(os.name == "nt", "needs a pseudo-terminal")
+    def test_on_a_terminal_each_step_is_written_over_the_one_before(self):
+        # mud keeps the build's output, so Ninja no longer sees the terminal (cli.md, "Output").
+        import pty
+        proj = self.make_project("steps", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(steps C)\n"
+                              "add_executable(steps a.c b.c)\n",
+            "a.c": "int main(void) { return 0; }\n", "b.c": "int b(void) { return 1; }\n"})
+        parent, child = pty.openpty()
+        running = subprocess.Popen([str(mudtest.MUD_BINARY), "build"], cwd=str(proj),
+                                   env=self.env(), stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=child)
+        os.close(child)
+        shown = b""
+        try:
+            while chunk := os.read(parent, 65536):
+                shown += chunk
+        except OSError:  # Linux: the last writer closed the terminal
+            pass
+        os.close(parent)
+        self.assertEqual(running.wait(timeout=600), 0, msg=shown)
+        self.assertRegex(shown, rb"\r\[1/3\] [^\n]*\r\[2/3\] [^\n]*\r\[3/3\] [^\n]*\r\n")
+
     def test_build_writes_only_mud_dir_and_compile_commands(self):
         proj = self.project("exe-only")
         before = self.project_entries(proj, ignore_mud=True)

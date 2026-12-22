@@ -1161,7 +1161,21 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (!pending.empty()) {
         return {};
       }
+      // Lookups mud answered "not found" that something could answer, the likely cause first
+      // (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
+      // the one an error found otherwise already names. Nothing is added to the build by itself.
+      const auto show_missing = [&](const Error* error) {
+        std::vector<MissingLookup> missing = missing_lookups(build_dir, dependency_names(graph));
+        std::erase_if(missing, [&](const MissingLookup& lookup) {
+          return error != nullptr && error->message.find(ticked(lookup.name)) != std::string::npos;
+        });
+        for (const MissingLookup& lookup : missing) {
+          status("Missing", missing_text(lookup));
+        }
+        return missing;
+      };
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+        show_missing(&*diagnosed);
         return std::unexpected(std::move(*diagnosed));
       }
       auto downloads = handle_downloads(
@@ -1179,6 +1193,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           },
           *home, tools.cmake);
       if (!downloads) {
+        show_missing(&downloads.error());
         return std::unexpected(downloads.error());
       }
       if (downloads->retry) {
@@ -1195,17 +1210,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
         std::fflush(stderr);
       }
-      // Lookups mud answered "not found" that something could answer, the likely cause first
-      // (wrapped.md, "Lookups answered not found"), also when a stopped download is the error.
-      // Nothing is added to the build by itself.
-      const std::vector<MissingLookup> missing =
-          missing_lookups(build_dir, dependency_names(graph));
-      for (const MissingLookup& lookup : missing) {
-        status("Missing", missing_text(lookup));
-      }
       if (downloads->error) {
+        show_missing(&*downloads->error);
         return std::unexpected(std::move(*downloads->error));
       }
+      const std::vector<MissingLookup> missing = show_missing(nullptr);
       std::string help;
       if (!missing.empty()) {
         const std::string hint = missing_hint(missing.front());

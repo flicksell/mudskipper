@@ -282,6 +282,20 @@ class MissingLookupsTest(MudTestCase):
         _, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertIn('mud answered `custompkg` "not found": mud add basic-find', help_line)
 
+    def test_a_required_lookup_that_is_the_error_keeps_the_other_missing_lines(self):
+        self.index_of_fakes()
+        proj = self.make_project("required", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(required C)\n"
+                              "find_package(OpenFake)\nfind_package(custompkg REQUIRED)\n"})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        # The error names custompkg itself.
+        self.assertEqual(self.missing_lines(res),
+                         ["`OpenFake` (find_package, optional): mud add openfake"], msg=repr(res))
+        message, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("requires the CMake package `custompkg`", message)
+        self.assertIn("mud add basic-find", help_line)
+
     def installs(self, text):
         """The table of what this test's index entries install, beside them."""
         (self.tmp / "registry" / "installs.txt").write_text(text, encoding="utf-8")

@@ -220,7 +220,7 @@ Two packages require each other. Disable the optional feature causing the back-e
 In a project of your own (wrapped mode), `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
 
 - `mud add <package>` when the line says so, then build again. A lookup of the project's own Find module that wraps CMake's (RPCS3's `FindZLIB.cmake`) is listed as the lookup it wraps.
-- After a failed **build**, only the lookups whose headers or libraries the failed commands could not find are listed (thrift: `openssl/ssl.h`, then `Missing `OpenSSL` (find_package, optional): mud add openssl`). None listed means none of them explains the failure.
+- After a failed **build**, only the lookups whose headers or libraries the failed commands could not find are listed (thrift: `openssl/ssl.h`, then ``Missing `OpenSSL` (find_package, optional): mud add openssl``). None listed means none of them explains the failure.
 - A pkg-config module or a header is matched to the index entry that installs it (`ncursesw` and `ncurses`, `libavcodec` and `ffmpeg`, `openssl/ssl.h` and `openssl`), from what each entry installed when it was last measured. One the index does not have says how to leave it to this machine instead (`pkg-config-from-machine`, `from-machine` or `variables-from-machine` under `[cmake]`).
 
 ### `` configuring `<name>` failed, and mud stopped a download it made: <url>, at <file>:<line> ``

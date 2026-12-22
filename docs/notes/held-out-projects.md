@@ -197,7 +197,7 @@ endif()
 
 Reproduced on Linux: "configuring `downloadprobe` failed, and mud stopped a download it made", and no `Missing ZLIB` line.
 
-**Fixed** (branch `missing-lines`). The `Missing` lines are shown whatever the error, and a stopped `file(DOWNLOAD)` is the error only when the failure follows from it: CMake's error messages name its URL, its destination, its file and line, or a download at all, or there is no CMake error to tell by; a stopped `FetchContent_Populate` always is ([interception.md](../contracts/interception.md), "Downloads during a configure"). The reproduction (run on macOS) now ends ``Missing `ZLIB` (find_package, optional): mud add zlib`` and ``configuring `downloadprobe` failed``, help ``mud answered `ZLIB` "not found": mud add zlib``. arrayfire still stops at its `FetchContent_Populate` of forge (N8), after its `Missing` lines, `FFTW` first.
+**Fixed** (branch `missing-lines`). The `Missing` lines are shown whatever explains the failure (less the lookup the error itself names), and a stopped `file(DOWNLOAD)` is the error only when the failure follows from it: CMake's error messages name its URL, its destination, its file and line, or a download at all, or there is no CMake error to tell by; a stopped `FetchContent_Populate` always is ([interception.md](../contracts/interception.md), "Downloads during a configure"). The reproduction (run on macOS) now ends ``Missing `ZLIB` (find_package, optional): mud add zlib`` and ``configuring `downloadprobe` failed``, help ``mud answered `ZLIB` "not found": mud add zlib``. arrayfire still stops at its `FetchContent_Populate` of forge (N8), after its `Missing` lines, `FFTW` first.
 
 ### N7. pkg-config modules named otherwise than their package are not matched to the index: 1 project (2 project-systems)
 
@@ -303,6 +303,15 @@ Reproduced on Linux.
 - **K4, downloads during configure** (problem 4, "a download without a hash is not let through"): shadPS4 downloads a prebuilt FFmpeg in its configure, with no hash (all three).
 - **K5, Ninja only** (problem 5): libgit2's library and its command-line program both write `git2.pdb` (LNK1201, Windows); uvwasi's static and shared libraries both write `uvwasi.lib` (wasm3, Windows).
 - **Problem 1** shows under N6 (arrayfire's FFTW is in the index and never named) and in a smaller way in the Missing lines themselves: on Windows `mud` says `mud add ncurses` for Cataclysm, and the add then skips `ncurses` because the index builds it on Linux and macOS only.
+
+### After the fixes of N2, N6, N7 and N12
+
+The four projects were built again with the branch, in sweep run [51053800378](https://github.com/flicksell/mudskipper/actions/runs/51053800378), and arrayfire once more in run [51064395897](https://github.com/flicksell/mudskipper/actions/runs/51064395897) after a mistake the first showed (its probe was still blamed, because the output of a sub-build was read as part of CMake's error). The numbers above are those of the first run and are not changed. None of the four builds yet; what each stops at now, on Linux:
+
+- RPCS3: named `zlib`, `sdl3`, `openal-soft` and `libusb`; then the index's `sdl3` does not configure with the static `libusb` beside it. On Windows (`zlib`, `sdl3`, `portaudio`), its prebuilt FFmpeg, downloaded with no hash (K4).
+- arrayfire: named `fftw3` first, on Windows too; then its `FetchContent_Populate` downloads (N8).
+- thrift: named `openssl` after the failed build; then `npm`, for its JavaScript library, which the image lacks.
+- notcurses: named `ncurses`, then `ffmpeg`, whose recipe needs `nasm`, which the image lacks.
 
 ## Against the 75 known projects
 
