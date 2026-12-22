@@ -188,8 +188,8 @@ size = "large"
 tests = false
 # Clang 23 is what its instructions ask for on every system but macOS.
 setup = { linux = [
-  "curl -sfL https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/llvm.asc && echo 'deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' > /etc/apt/sources.list.d/llvm.list && apt-get update -q > /dev/null",
-  'apt-get install -y -q --no-install-recommends clang-23 g++-14 libasound2-dev libpulse-dev libopenal-dev libssl-dev zlib1g-dev libedit-dev libudev-dev libevdev-dev libsdl2-dev libjack-dev libsndio-dev libvulkan-dev vulkan-validationlayers libpng-dev uuid-dev > /dev/null',
+  "curl -sfL https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/llvm.asc && echo 'deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' > /etc/apt/sources.list.d/llvm.list && apt-get install -y -q --no-install-recommends software-properties-common > /dev/null && add-apt-repository -y ppa:ubuntu-toolchain-r/test > /dev/null && apt-get update -q > /dev/null",
+  'apt-get install -y -q --no-install-recommends clang-23 g++-15 libasound2-dev libpulse-dev libopenal-dev libssl-dev zlib1g-dev libedit-dev libudev-dev libevdev-dev libsdl2-dev libjack-dev libsndio-dev libvulkan-dev vulkan-validationlayers libpng-dev uuid-dev > /dev/null',
   "printf '%s\\n' \"CC=clang-23\" \"CXX=clang++-23\" >> \"$SWEEP_ENV\"",
 ], macos = [
   'brew install -q clang-format meson ninja pkg-config llvm spirv-tools spirv-llvm-translator libclc',
@@ -327,6 +327,7 @@ size = "large"
 tests = false
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor-dev libcups2-dev libglib2.0-dev libproxy-dev qmake6 qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-wayland qt6-wayland-dev libqt6core5compat6-dev qt6-base-private-dev > /dev/null',
+  "printf '%s\\n' \"QMAKE=/usr/bin/qmake6\" >> \"$SWEEP_ENV\"",
 ], macos = [
   'brew install -q qt',
 ], windows = [
@@ -640,7 +641,7 @@ tests = false
 options = { PRODUCTION_OPTIMIZATION = true }
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libgl1-mesa-dev > /dev/null',
-  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev libssl-dev > /dev/null',
   'python3 -m pip install -q --break-system-packages aqtinstall',
   'python3 -m aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m qtgraphs qtquick3d qtshadertools qtquicktimeline qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O /opt/qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.11.2/gcc_64\" \"PATH+=/opt/qt/6.11.2/gcc_64/bin\" >> \"$SWEEP_ENV\"",
