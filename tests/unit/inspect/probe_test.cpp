@@ -15,6 +15,7 @@
 #include "intercept/intercept.hpp"
 #include "store/store.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
 #include "util/process.hpp"
 
 namespace fs = std::filesystem;
@@ -857,6 +858,50 @@ TEST_CASE("probe records a package that links another package of the prefix with
   CHECK(contains(result->broken[0].error, "does not load"));
   CHECK(result->broken[0].targets ==
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
+}
+
+TEST_CASE("probe loads what an entry was built against once for all its packages in doubt") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path base = temp.path / "store" / "base";
+  const fs::path base_dir = write_config_package(
+      base, "Base", "1.0.0",
+      "file(APPEND \"${CMAKE_CURRENT_LIST_DIR}/loads.txt\" \"x\")\n" +
+          define_imported("Base::base", "INTERFACE"));
+
+  const fs::path prefix = temp.path / "store" / "suite";
+  write_config_package(prefix, "Core", "1.0.0", define_imported("Core::core", "INTERFACE"));
+  for (const std::string name : {"Part1", "Part2", "Part3", "Part4", "Part5", "Part6"}) {
+    write_config_package(prefix, name, "1.0.0",
+                         "if(NOT TARGET Base::base)\n  message(FATAL_ERROR \"no Base\")\nendif()\n"
+                         "set(_name Core)\nif(NOT ${_name}_FOUND)\n"
+                         "  find_package(${_name} QUIET)\nendif()\n" +
+                             define_imported(name + "::part", "INTERFACE") + "set_property(TARGET " +
+                             name + "::part PROPERTY INTERFACE_LINK_LIBRARIES Core::core)\n");
+  }
+
+  mud::KnownPackage dependency;
+  dependency.name = "base";
+  dependency.prefix = base;
+  dependency.names = {mud::KnownName{"Base", base_dir, false}};
+  mud::HookState visible;
+  visible.known = {dependency};
+  mud::KnownPackage entry;
+  entry.name = "suite";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"Core", {}, false}};
+  entry.built_against = {"Base"};
+
+  const auto result = mud::discover_targets(
+      make_request(env, temp.path / "work", std::move(entry), std::move(visible)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK(result->broken.empty());
+  CHECK(result->packages.size() == 7);
+  // Once in the configure that looks up every package, once in the one for those in doubt.
+  const auto loads = mud::read_file(base_dir / "loads.txt");
+  REQUIRE(loads.has_value());
+  CHECK(*loads == "xx");
 }
 
 TEST_CASE("probe counts what a package's config files loaded in an earlier lookup as loaded by it") {

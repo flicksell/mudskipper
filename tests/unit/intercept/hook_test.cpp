@@ -1574,6 +1574,8 @@ TEST_CASE("arguments pass through the hook as written, and results reach the cal
   CHECK(printed(run, "OwnArgs_EMPTY is defined"));
   CHECK(printed(run, "OwnArgs_CHANGED=after"));
   CHECK(printed(run, "OwnArgs_GONE is unset"));
+  CHECK(printed(run, "OwnArgs_LINES=one|@OwnArgs_CHANGED@;[three\\"));
+  CHECK(printed(run, "odd name=after"));
   CHECK(printed(run, "OwnArgs_CACHED after FORCE=forced"));
   CHECK(printed(run, "hello from the module"));
   CHECK(printed(run, "OwnConfig_VALUE=D:\\sdk\\$<CONFIG>"));

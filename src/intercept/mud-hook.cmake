@@ -20,6 +20,8 @@ endif()
 include("${MUD_HOOK_DIR}/state.cmake")
 set_property(GLOBAL PROPERTY _MUD_LOG "${MUD_HOOK_DIR}/requests.json")
 set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT 0)
+set_property(GLOBAL PROPERTY _MUD_LOG_SETTLED 0)
+set_property(GLOBAL PROPERTY _MUD_LOG_TEXT "")
 set_property(GLOBAL PROPERTY _MUD_DEPTH 0)
 set_property(GLOBAL PROPERTY _MUD_CONFINED 0)
 set_property(GLOBAL PROPERTY _MUD_MACHINE_DEPTH 0)
@@ -634,14 +636,15 @@ function(_mud_json_bool out value)
   endif()
 endfunction()
 
-function(_mud_write_log)
-  get_property(log GLOBAL PROPERTY _MUD_LOG)
+# The log's text for the records from the first not settled yet, each after a comma but the
+# very first.
+function(_mud_log_records out)
+  get_property(first GLOBAL PROPERTY _MUD_LOG_SETTLED)
   get_property(count GLOBAL PROPERTY _MUD_REQUEST_COUNT)
-  set(text "[")
-  set(separator "\n")
-  if(count GREATER 0)
+  set(text "")
+  if(count GREATER first)
     math(EXPR last "${count} - 1")
-    foreach(i RANGE ${last})
+    foreach(i RANGE ${first} ${last})
       get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
       get_property(answer GLOBAL PROPERTY _MUD_REQUEST_${i}_ANSWER)
       get_property(found GLOBAL PROPERTY _MUD_REQUEST_${i}_FOUND)
@@ -660,11 +663,30 @@ function(_mud_write_log)
         list(APPEND items "${target}")
       endforeach()
       list(JOIN items "," items)
-      string(APPEND text "${separator}{${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}")
-      set(separator ",\n")
+      if(i GREATER 0)
+        string(APPEND text ",")
+      endif()
+      string(APPEND text "\n{${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}")
     endforeach()
   endif()
-  file(WRITE "${log}" "${text}\n]\n")
+  set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+# Written after every change, since a lookup may stop the configure.
+function(_mud_write_log)
+  get_property(log GLOBAL PROPERTY _MUD_LOG)
+  get_property(settled GLOBAL PROPERTY _MUD_LOG_TEXT)
+  _mud_log_records(text)
+  file(WRITE "${log}" "[${settled}${text}\n]\n")
+endfunction()
+
+# Keeps the text of the records there are: once a lookup nested in no other starts, they change
+# no more. A large package makes hundreds of lookups (Qt), and each writes the log.
+function(_mud_settle_log)
+  _mud_log_records(text)
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_LOG_TEXT "${text}")
+  get_property(count GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+  set_property(GLOBAL PROPERTY _MUD_LOG_SETTLED ${count})
 endfunction()
 
 # Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
@@ -672,6 +694,10 @@ endfunction()
 # the imported targets the lookup creates in this directory. Any further arguments are the
 # components the lookup requires, encoded.
 function(_mud_begin kind name answer required quiet mode version url ref from)
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
+  if(depth EQUAL 0)
+    _mud_settle_log()
+  endif()
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT ${count})
@@ -688,7 +714,6 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
     string(APPEND components "${separator}${component}")
     set(separator ",")
   endforeach()
-  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD
     "\"depth\":${depth},\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"ref\":${ref},\"from\":${from}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
@@ -890,7 +915,8 @@ endmacro()
 # and `args_out` its arguments, `module_out` whether a Find module may answer it and `own_out`
 # whether that is one on the library's module path. Those are the original ones, in Module mode for a Module-only
 # name, and kept to the store: HINTS and PATHS are dropped, and a search for config files skips
-# every place outside CMAKE_PREFIX_PATH and <Name>_ROOT.
+# every place outside CMAKE_PREFIX_PATH and <Name>_ROOT, and CMAKE_PREFIX_PATH too when the entry
+# has a config file for the name.
 #
 # Names compare without regard to case, file names on most file systems with it. A search for a
 # Find module uses the entry's spelling unless one with the caller's exists; a search for config
@@ -929,6 +955,11 @@ function(_mud_store_lookup lookup_out args_out module_out own_out name k)
     endif()
     list(APPEND args NO_CMAKE_ENVIRONMENT_PATH NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY
       NO_CMAKE_SYSTEM_PATH NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+    if(NOT "${MUD_NAME_${k}_DIR}" STREQUAL "")
+      # <Name>_DIR gives the file and <Name>_ROOT the entry, so nothing is left to re-root. CMake
+      # would re-root its ignored paths all the same, a tenth of a second a lookup on macOS.
+      list(APPEND args NO_CMAKE_PATH NO_CMAKE_FIND_ROOT_PATH)
+    endif()
   endif()
   set(module TRUE)
   set(own FALSE)
@@ -2385,28 +2416,56 @@ endfunction()
 set_property(GLOBAL PROPERTY _MUD_OWN_VARIABLES
   "^(_mud_|ARGC$|ARGN$|ARGV[0-9]*$|CMAKE_CURRENT_FUNCTION)")
 
+# Lists in `names` every variable of the provider's scope, and in `records` the same with their
+# values, one item each: the name, the character 2, the value. A large package's lookups set
+# thousands of variables (Qt's), and every lookup is recorded twice, so the values are read by
+# one string(CONFIGURE), not by a command each. It reads `@NAME@` for the characters below; a
+# variable whose name has another is added on its own.
+macro(_mud_record names records)
+  get_cmake_property(${names} VARIABLES)
+  get_property(_mud_own GLOBAL PROPERTY _MUD_OWN_VARIABLES)
+  list(FILTER ${names} EXCLUDE REGEX "${_mud_own}")
+  string(ASCII 1 _mud_end)
+  string(ASCII 2 _mud_is)
+  set(_mud_plain "${${names}}")
+  set(_mud_odd "")
+  if(_mud_plain MATCHES "[^A-Za-z0-9/_.+;-]")
+    set(_mud_odd "${${names}}")
+    list(FILTER _mud_plain EXCLUDE REGEX "[^A-Za-z0-9/_.+-]")
+    list(FILTER _mud_odd INCLUDE REGEX "[^A-Za-z0-9/_.+-]")
+  endif()
+  list(TRANSFORM _mud_plain REPLACE "^(.+)$" "\\1${_mud_is}@\\1@${_mud_end}")
+  list(JOIN _mud_plain "" _mud_plain)
+  string(CONFIGURE "${_mud_plain}" ${records} @ONLY)
+  foreach(_mud_v IN LISTS _mud_odd)
+    string(APPEND ${records} "${_mud_v}${_mud_is}${${_mud_v}}${_mud_end}")
+  endforeach()
+  # The characters that would split or join the items of a list become others: the values are
+  # compared, never read back.
+  set(_mud_i 3)
+  foreach(_mud_c IN ITEMS "\\" "[" "]" ";")
+    string(ASCII ${_mud_i} _mud_s)
+    string(REPLACE "${_mud_c}" "${_mud_s}" ${records} "${${records}}")
+    math(EXPR _mud_i "${_mud_i} + 1")
+  endforeach()
+  string(REPLACE "${_mud_end}" ";" ${records} "${${records}}")
+endmacro()
+
 # Records every variable of the provider's scope and its value, before the lookup.
 macro(_mud_snapshot)
-  get_cmake_property(_mud_before VARIABLES)
-  get_property(_mud_own GLOBAL PROPERTY _MUD_OWN_VARIABLES)
-  list(FILTER _mud_before EXCLUDE REGEX "${_mud_own}")
-  foreach(_mud_v IN LISTS _mud_before)
-    set("_mud_was_${_mud_v}" "${${_mud_v}}")
-  endforeach()
+  _mud_record(_mud_before _mud_was)
 endmacro()
 
 # Gives the caller what the lookup left in the provider's scope: every variable it set or
 # changed, and none it unset. A variable whose value is now its cache entry's is unset in the
 # caller rather than set, so that the caller reads the cache entry, as it would have.
 macro(_mud_propagate)
-  get_cmake_property(_mud_after VARIABLES)
-  list(FILTER _mud_after EXCLUDE REGEX "${_mud_own}")
-  foreach(_mud_v IN LISTS _mud_after)
-    if(DEFINED "_mud_was_${_mud_v}" AND "${${_mud_v}}" STREQUAL "${_mud_was_${_mud_v}}")
-      continue()
-    endif()
+  _mud_record(_mud_after _mud_now)
+  list(REMOVE_ITEM _mud_now "" ${_mud_was})
+  list(TRANSFORM _mud_now REPLACE "${_mud_is}.*$" "")
+  foreach(_mud_v IN LISTS _mud_now)
     if(DEFINED "CACHE{${_mud_v}}" AND "${${_mud_v}}" STREQUAL "$CACHE{${_mud_v}}")
-      if(DEFINED "_mud_was_${_mud_v}")
+      if("${_mud_v}" IN_LIST _mud_before)
         unset("${_mud_v}" PARENT_SCOPE)
       endif()
     else()

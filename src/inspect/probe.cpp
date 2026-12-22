@@ -1134,15 +1134,40 @@ Command probe_command(const ProbeRequest& request, const fs::path& pass_dir,
 
 // Of `wanted` (lookup -> targets), what each lookup defines when it is made in a directory of
 // its own, where nothing an earlier lookup loaded is visible. Nullopt when that configure fails.
+// What the entry was built against is loaded once, for every directory: the hook loads it before
+// it answers for the entry, and for each of Qt's eighty packages in doubt that is all of Qt.
 std::optional<std::set<std::pair<std::string, std::string>>>
 loads_alone(const ProbeRequest& request, const fs::path& pass_dir, const HookState& state,
             const std::vector<std::pair<const ProbeLookup*, std::set<std::string>>>& wanted) {
   std::string text = "cmake_minimum_required(VERSION 3.28)\nproject(mudprobe LANGUAGES C CXX)\n"
                      "file(WRITE \"${CMAKE_BINARY_DIR}/alone.tsv\" \"\")\n";
+  std::map<std::string, const KnownName*> dependencies;
+  for (const KnownPackage& known : state.known) {
+    for (const KnownName& name : known.names) {
+      dependencies.emplace(ascii_lower(name.find), &name);
+    }
+  }
+  text += "find_package(Threads QUIET GLOBAL)\n";
+  std::string loaded = "set_property(DIRECTORY PROPERTY _MUD_LOADED_THREADS TRUE)\n";
+  for (const std::string& find : request.entry.built_against) {
+    const std::string lower = ascii_lower(find);
+    text += "find_package(" + cmake_quoted(find) + " QUIET";
+    if (const auto it = dependencies.find(lower);
+        it != dependencies.end() && !it->second->components.empty()) {
+      text += " COMPONENTS";
+      for (const std::string& component : it->second->components) {
+        text += " " + cmake_quoted(component);
+      }
+    }
+    text += " GLOBAL)\n";
+    // What the hook marks a directory with once it has loaded a dependency there.
+    loaded += "set_property(DIRECTORY PROPERTY " + cmake_quoted("_MUD_LOADED_" + lower) +
+              " TRUE)\n";
+  }
   for (std::size_t i = 0; i < wanted.size(); ++i) {
     const auto& [lookup, targets] = wanted[i];
     const std::string dir = "p" + std::to_string(i);
-    std::string sub = "find_package(" + cmake_quoted(lookup->find) +
+    std::string sub = loaded + "find_package(" + cmake_quoted(lookup->find) +
                       (lookup->module_mode ? " MODULE QUIET" : " CONFIG QUIET");
     if (!lookup->components.empty()) {
       sub += " COMPONENTS";
