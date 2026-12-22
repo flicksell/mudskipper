@@ -639,10 +639,16 @@ std::set<std::string> dependency_names(const Graph& graph) {
 }
 
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
-// lookup caused it.
+// lookup caused it. With `plain_fetch`, FetchContent fetched what the project declares itself,
+// and CMake's own output says how that failed.
 std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
-                                                const fs::path& hook_dir) {
-  const std::vector<Request> requests = configured_requests(hook_dir.parent_path());
+                                                const fs::path& hook_dir, bool plain_fetch) {
+  std::vector<Request> requests = configured_requests(hook_dir.parent_path());
+  if (plain_fetch) {
+    std::erase_if(requests, [](const Request& request) {
+      return request.kind == Request::Kind::fetch_content;
+    });
+  }
   if (requests.empty()) {
     return std::nullopt;
   }
@@ -1445,7 +1451,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
-        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, plain_fetch)) {
           show_missing(&*diagnosed);
           return std::unexpected(std::move(*diagnosed));
         }
@@ -1621,15 +1627,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,
                                             dir / "toolchain" / (profile_name + ".cmake")))));
-  if (!current && is_wrapped(package) && !open) {
+  if (!current && is_wrapped(package)) {
     const std::string& root = *package.manifest.root;
     auto text = read_file(options.project_root / root);
     if (!text) {
       return std::unexpected(text.error());
     }
-    if (auto checked = wrapped::check(*text, root, tools.cmake_version,
-                                      tool_allowlist(!tools.python.empty()));
-        !checked) {
+    // What the other checks refuse would escape an isolated build; an open one withholds nothing.
+    auto checked = open ? wrapped::check_cmake_version(wrapped::scan(*text), root,
+                                                       tools.cmake_version)
+                        : wrapped::check(*text, root, tools.cmake_version,
+                                         tool_allowlist(!tools.python.empty()));
+    if (!checked) {
       return std::unexpected(checked.error());
     }
   }

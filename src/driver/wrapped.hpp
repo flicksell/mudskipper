@@ -93,6 +93,10 @@ std::optional<std::string> declared_owner(
 // after the numbers ("-rc1") is ignored.
 bool newer(std::string_view a, std::string_view b);
 
+// Fails when the project's cmake_minimum_required asks for a newer CMake than `cmake_version`.
+Result<void> check_cmake_version(const Scan& scan, std::string_view file,
+                                 std::string_view cmake_version);
+
 // The checks of wrapped.md, "Checks before configuring". `file` is the root's path relative to
 // the project root, for messages; `tools` the tool allowlist, whose packages find_package may
 // look up before project().

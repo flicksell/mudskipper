@@ -628,6 +628,16 @@ bool newer(std::string_view a, std::string_view b) {
   return false;
 }
 
+Result<void> check_cmake_version(const Scan& scan, std::string_view file,
+                                 std::string_view cmake_version) {
+  if (scan.min_version && newer(*scan.min_version, cmake_version)) {
+    return fail("`" + std::string(file) + "` requires CMake " + *scan.min_version +
+                    " or newer, and mud's CMake is " + std::string(cmake_version),
+                "set MUD_CMAKE to a newer cmake");
+  }
+  return {};
+}
+
 Result<void> check(std::string_view cmakelists, std::string_view file,
                    std::string_view cmake_version, const std::vector<std::string>& tools) {
   const Scan found = scan(cmakelists);
@@ -689,12 +699,7 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                     "() before project(), before mud's dependency hook is loaded",
                 "move the " + item.name + "() call after the first project() call", exit_usage);
   }
-  if (found.min_version && newer(*found.min_version, cmake_version)) {
-    return fail(name + " requires CMake " + *found.min_version + " or newer, and mud's CMake is " +
-                    std::string(cmake_version),
-                "set MUD_CMAKE to a newer cmake");
-  }
-  return {};
+  return check_cmake_version(found, file, cmake_version);
 }
 
 std::vector<BeforeProject> not_found_before_project(const Scan& scan,

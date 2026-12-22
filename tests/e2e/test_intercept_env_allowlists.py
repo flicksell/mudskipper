@@ -319,6 +319,7 @@ class InterceptEnvAndAllowlists(MudTestCase):
         chosen, decoy = pythons
         proj = self.project("wrapped/python-gen")
 
+        self.isolate(proj)
         run = self.mud("run", cwd=proj, env=env)
         self.assertOk(run)
         major, _, ran = run.out.strip().partition(" ")

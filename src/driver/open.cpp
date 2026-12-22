@@ -20,6 +20,7 @@
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {

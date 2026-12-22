@@ -168,8 +168,9 @@ class MudTestCase(unittest.TestCase):
 
     def isolate(self, proj):
         """Gives a CMake project the mud.toml of an isolated build: without one it is built as
-        CMake builds it on this machine (docs/contracts/wrapped.md)."""
-        self.assertOk(self.mud("init", "--isolated", "--no-agents", cwd=proj))
+        CMake builds it on this machine (docs/contracts/wrapped.md). Named after its folder, as
+        a project with no mud.toml is in messages."""
+        self.assertOk(self.mud("init", "--isolated", "--no-agents", "--name", proj.name, cwd=proj))
 
     # Fixture libraries: docs/contracts/testing.md, "Testing dependencies without the network".
 

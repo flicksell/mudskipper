@@ -70,7 +70,7 @@ class BuildAndCleanTest(MudTestCase):
         self.assertTrue((proj / ".mud").is_dir())
         self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
         self.assertFalse((proj / "compile_commands.json").exists())
-        self.assertEqual(self.project_entries(proj, ignore_mud=False), before | {".mud", ".mud/lock"})
+        self.assertEqual(self.project_entries(proj, ignore_mud=False), before | {".mud", ".mud/.gitignore", ".mud/lock"})
 
         # Building again after clean works.
         self.assertOk(self.mud("build", cwd=proj))

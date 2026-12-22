@@ -11,12 +11,17 @@ TOP = "cmake_minimum_required(VERSION 3.20)\n"
 
 
 class WrappedErrors(MudTestCase):
-    def build(self, name, cmakelists):
-        proj = self.make_project(name, {"CMakeLists.txt": cmakelists, "main.cpp": "int main() {}\n"})
+    def build(self, name, cmakelists, isolated=False):
+        files = {"CMakeLists.txt": cmakelists, "main.cpp": "int main() {}\n"}
+        if isolated: # written by hand: some of these projects are ones mud init refuses
+            files["mud.toml"] = (f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n'
+                                 '[cmake]\nroot = "CMakeLists.txt"\n')
+        proj = self.make_project(name, files)
         return proj, self.mud("build", cwd=proj)
 
     def test_own_toolchain_file_before_project(self):
         proj = self.project("wrapped/own-toolchain")
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 2)
         message, help_line = self.assertErrorFormat(res, require_help=True)
@@ -51,6 +56,7 @@ class WrappedErrors(MudTestCase):
             ),
             encoding="utf-8",
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 2)
         message, help_line = self.assertErrorFormat(res, require_help=True)
@@ -64,7 +70,8 @@ class WrappedErrors(MudTestCase):
         self.assertOk(self.mud("build", cwd=proj))
 
     def test_compiler_set_before_project(self):
-        _, res = self.build("compiler", TOP + "set(CMAKE_CXX_COMPILER g++)\nproject(x CXX)\n")
+        _, res = self.build("compiler", TOP + "set(CMAKE_CXX_COMPILER g++)\nproject(x CXX)\n",
+                            isolated=True)
         self.assertExit(res, 2)
         message, _ = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(
@@ -74,7 +81,7 @@ class WrappedErrors(MudTestCase):
         )
 
     def test_no_project_call(self):
-        _, res = self.build("no-project", TOP + "add_executable(x main.cpp)\n")
+        _, res = self.build("no-project", TOP + "add_executable(x main.cpp)\n", isolated=True)
         self.assertExit(res, 2)
         message, _ = self.assertErrorFormat(res, require_help=True)
         self.assertEqual(message, "error: `CMakeLists.txt` has no project() call")
@@ -171,7 +178,7 @@ class WrappedErrors(MudTestCase):
         }
         for label, (cmakelists, loc, token) in cases.items():
             with self.subTest(case=label):
-                proj, res = self.build(f"escape-{label}", cmakelists)
+                proj, res = self.build(f"escape-{label}", cmakelists, isolated=True)
                 self.assertExit(res, 2)
                 message, _ = self.assertErrorFormat(res, require_help=True)
                 self.assertIn(loc, message, msg=repr(res))
@@ -255,6 +262,7 @@ class WrappedErrors(MudTestCase):
                 "main.cpp": "int main() {}\n",
             },
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 2)
         message, help_line = self.assertErrorFormat(res, require_help=True)
@@ -276,6 +284,7 @@ class WrappedErrors(MudTestCase):
                 "main.cpp": "int main() {}\n",
             },
         )
+        self.isolate(proj)
         self.assertOk(self.mud("build", cwd=proj))
 
         # Editing the included file triggers a Ninja reconfigure during `mud build`.

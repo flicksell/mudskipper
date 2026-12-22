@@ -63,6 +63,7 @@ class Downloads(MudTestCase):
     def test_a_download_without_a_hash_is_named_with_what_to_do(self):
         # Ogre downloads pugixml with no hash in its configure.
         proj = self.project("wrapped/download")
+        self.isolate(proj)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         message, help_line = self.assertErrorFormat(failed, require_help=True)
@@ -88,6 +89,7 @@ class Downloads(MudTestCase):
             "file(DOWNLOAD http://127.0.0.1:9/README ${CMAKE_BINARY_DIR}/probe STATUS status)\n"
             "find_package(custompkg)\n"
             "if(NOT custompkg_FOUND)\n  message(FATAL_ERROR \"custompkg is required\")\nendif()\n")})
+        self.isolate(proj)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         message, help_line = self.assertErrorFormat(failed, require_help=True)
@@ -104,6 +106,7 @@ class Downloads(MudTestCase):
             "file(DOWNLOAD http://127.0.0.1:9/data.tar.gz ${CMAKE_BINARY_DIR}/data STATUS status)\n"
             "list(GET status 0 code)\n"
             "if(NOT code EQUAL 0)\n  message(FATAL_ERROR \"Downloading data failed\")\nendif()\n")})
+        self.isolate(proj)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         message, _ = self.assertErrorFormat(failed, require_help=True)

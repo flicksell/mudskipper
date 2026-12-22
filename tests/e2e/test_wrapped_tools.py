@@ -120,6 +120,7 @@ class WrappedTools(MudTestCase):
                 "main.c": "int main(void) { return 0; }\n",
             },
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 1)
         err, help_line = self.assertErrorFormat(res, require_help=True)
@@ -151,6 +152,7 @@ class WrappedTools(MudTestCase):
                 "main.c": "int main(void) { return 0; }\n",
             },
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         requests = _requests(proj)
         for name in ("Doxygen", "Gettext", "Wget", "Icotool"):
@@ -224,6 +226,7 @@ class WrappedTools(MudTestCase):
                         "cmake_minimum_required(VERSION 3.20)", "project(both C)",
                         both[0], both[1].format(required), stop)},
                 )
+                self.isolate(proj)
                 res = self.mud("build", cwd=proj)
                 if _requests(proj)["Icotool"]["found"]:
                     self.skipTest("this machine has icotool")

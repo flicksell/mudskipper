@@ -44,7 +44,14 @@ BASE_MAIN = (
 )
 
 
-class FetchContentDeclared(MudTestCase):
+class DeclaredTestCase(MudTestCase):
+    def assertNothingTaken(self, completed):
+        """No declaration was resolved by this run: every one was pinned before."""
+        self.assertNotRegex(completed.err, r"Using .*(, declared at |in the project's build)",
+                            msg=repr(completed))
+
+
+class FetchContentDeclared(DeclaredTestCase):
     def base_repo(self):
         """ix-base as a git repository: tag v1 returns 101, tag v2 (also on main) returns 202."""
         url, v1 = self.lib_repo("ix-base", tag="v1")
@@ -110,7 +117,7 @@ class FetchContentDeclared(MudTestCase):
         self.assertIn("Using ix-base v2, declared at CMakeLists.txt:4", ran.err, msg=repr(ran))
         self.assertEqual(ran.err.count("Configuring"), 2, msg=repr(ran))
         # Nothing is written into the project but compile_commands.json.
-        self.assertEqual(self.project_entries(proj) - before, {"compile_commands.json"})
+        self.assertEqual(self.project_entries(proj) - before, set())
         locked = _lock_entries(proj / ".mud" / "mud.lock")
         self.assertEqual(
             locked["ix-base"],
@@ -122,7 +129,7 @@ class FetchContentDeclared(MudTestCase):
         again = self.mud("build", cwd=proj)
         self.assertOk(again)
         self.assertNotIn("Configuring", again.err, msg=repr(again))
-        self.assertNotIn("Using", again.err, msg=repr(again))
+        self.assertNothingTaken(again)
 
         # Kept by `mud clean`, like mud.lock, and used again without asking the remote.
         self.assertOk(self.mud("clean", cwd=proj))
@@ -130,7 +137,7 @@ class FetchContentDeclared(MudTestCase):
         rebuilt = self.mud("run", cwd=proj)
         self.assertOk(rebuilt)
         self.assertEqual(rebuilt.out, "base=202\n", msg=repr(rebuilt))
-        self.assertNotIn("Using", rebuilt.err, msg=repr(rebuilt))
+        self.assertNothingTaken(rebuilt)
 
     def test_no_manifest_unknown_library_is_built_under_the_declared_name(self):
         url, _, _ = self.base_repo()
@@ -168,7 +175,7 @@ class FetchContentDeclared(MudTestCase):
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
-        self.assertNotIn("Using", ran.err, msg=repr(ran))
+        self.assertNothingTaken(ran)
         self.assertEqual(ran.err.count("Configuring"), 1, msg=repr(ran))
         locked = _lock_entries(proj / "mud.lock")
         self.assertEqual(locked["ix-base"].get("version"), "1.2.0")
@@ -306,7 +313,7 @@ class FetchContentDeclared(MudTestCase):
         self.assertOk(again)
         self.assertEqual(again.out, "base=101\n", msg=repr(again))
         self.assertIn("Configuring", again.err, msg=repr(again))
-        self.assertNotIn("Using", again.err, msg=repr(again))
+        self.assertNothingTaken(again)
         self.assertIn("ix-base", _lock_entries(lock))
 
         # Without the declaration the find_package alone does not keep it.
@@ -346,6 +353,7 @@ class FetchContentDeclared(MudTestCase):
             extra=(),
         )
         (proj / "fix.patch").write_text("", encoding="utf-8")
+        self.isolate(proj)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         self.assertIn("`ix-base` is declared with a patch (fix.patch), which mud does not apply",
@@ -359,7 +367,7 @@ class FetchContentDeclared(MudTestCase):
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
-        self.assertNotIn("Using", ran.err, msg=repr(ran))
+        self.assertNothingTaken(ran)
 
     def test_declarations_of_earlier_configures_are_still_answered(self):
         # userver declares its libraries through CPM.cmake, so no FetchContent_Declare in its
@@ -536,7 +544,7 @@ class FetchContentDeclared(MudTestCase):
 
 # A project that compiles be-sources' files itself, as Box2D's samples compile implot and imgui
 # and textadept compiles lua: FetchContent only fetched them, as none has a CMakeLists.txt.
-class FetchContentInTree(MudTestCase):
+class FetchContentInTree(DeclaredTestCase):
     """A declared library the store's copy cannot stand in for is built in the project's tree,
     as FetchContent builds it, from the source mud pinned (wrapped.md, "FetchContent
     declarations")."""
@@ -572,7 +580,7 @@ class FetchContentInTree(MudTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
         self.assertEqual(again.out, ran.out, msg=repr(again))
-        self.assertNotIn("Using", again.err, msg=repr(again))
+        self.assertNothingTaken(again)
         self.assertEqual(again.err.count("Configuring"), 1, msg=repr(again))
         return again
 
@@ -671,10 +679,11 @@ class FetchContentInTree(MudTestCase):
             '#include <cstdio>\nextern "C" int withsubs(void);\n'
             'int main() { std::printf("%d\\n", withsubs()); }\n',
         )
+        self.isolate(proj)
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "7\n", msg=repr(ran))
-        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        locked = _lock_entries(proj / "mud.lock")
         self.assertEqual(locked["withsubs"].get("in-tree"), "true", msg=repr(locked))
         self.assertEqual(locked["decl-subs-pp"].get("populate"), "pp", msg=repr(locked))
         self.assertNotIn("in-tree", locked["decl-subs-pp"], msg=repr(locked))
@@ -811,7 +820,7 @@ SOURCES_MAIN = (
 )
 
 
-class FetchContentSourceOnly(MudTestCase):
+class FetchContentSourceOnly(DeclaredTestCase):
     """A declared library with no CMake build of its own is fetched, pinned and populated, and
     the project compiles its files (wrapped.md, "FetchContent declarations")."""
 
@@ -939,7 +948,7 @@ class FetchContentSourceOnly(MudTestCase):
         self.assertBuiltByTheProject(proj, "bes", sha256)
 
 
-class FetchContentAnotherSource(MudTestCase):
+class FetchContentAnotherSource(DeclaredTestCase):
     def index_base(self):
         url, v1 = self.lib_repo("ix-base")
         self.registry(
@@ -995,13 +1004,13 @@ class FetchContentAnotherSource(MudTestCase):
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
-        self.assertNotIn("Using", ran.err, msg=repr(ran))
+        self.assertNothingTaken(ran)
         locked = _lock_entries(proj / "mud.lock")
         self.assertNotIn("declared", locked["ix-base"])
         self.assertIn(url, locked["ix-base"]["source"])
 
 
-class FetchContentPopulate(MudTestCase):
+class FetchContentPopulate(DeclaredTestCase):
     """FetchContent_Populate of declared content: the source is pinned, fetched and handed to
     the configure as FETCHCONTENT_SOURCE_DIR_<NAME>, and nothing is built from it."""
 
@@ -1023,7 +1032,7 @@ class FetchContentPopulate(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
         self.assertIn(f"Using {package}, declared at CMakeLists.txt:", ran.err, msg=repr(ran))
-        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        locked = _lock_entries(proj / "mud.lock")
         self.assertEqual(locked[package]["declared"], "true")
         self.assertEqual(locked[package]["populate"], "pp")
         self.assertEqual(self.entries(package), [])
@@ -1036,7 +1045,7 @@ class FetchContentPopulate(MudTestCase):
         self.assertOk(rebuilt)
         self.assertEqual(rebuilt.out, "value=7\n", msg=repr(rebuilt))
         self.assertEqual(rebuilt.err.count("Configuring"), 1, msg=repr(rebuilt))
-        self.assertNotIn("Using", rebuilt.err, msg=repr(rebuilt))
+        self.assertNothingTaken(rebuilt)
 
     def test_a_populated_declaration_is_given_its_source(self):
         # tracy, devilutionX and textadept populate this way (CPM.cmake before 0.40 too).
@@ -1065,6 +1074,7 @@ class FetchContentPopulate(MudTestCase):
                 "main.c": '#include <stdio.h>\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
             },
         )
+        self.isolate(proj)
         self.assertPopulated(proj, self.mud("run", cwd=proj))
 
     def test_a_populate_the_configure_only_warns_about_is_given_its_source(self):
@@ -1088,6 +1098,7 @@ class FetchContentPopulate(MudTestCase):
                 "main.c": '#include <stdio.h>\n#include "value.h"\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
             },
         )
+        self.isolate(proj)
         self.assertPopulated(proj, self.mud("run", cwd=proj))
 
     def test_the_populated_source_of_an_index_package_takes_no_place(self):
@@ -1112,11 +1123,12 @@ class FetchContentPopulate(MudTestCase):
                 "main.cpp": BASE_MAIN,
             },
         )
+        self.isolate(proj)
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
         self.assertEqual(self.entries("ix-base"), [])
-        self.assertIn("populate-index-mybase", _lock_entries(proj / ".mud" / "mud.lock"))
+        self.assertIn("populate-index-mybase", _lock_entries(proj / "mud.lock"))
 
     def test_a_populated_repository_comes_with_its_submodules(self):
         # As FetchContent clones it: devilutionX compiles libzt's sources from its submodules.
@@ -1146,6 +1158,7 @@ class FetchContentPopulate(MudTestCase):
                 "main.c": '#include <stdio.h>\n#include "sub.h"\nint main(void) { printf("value=%d\\n", SUB_VALUE); return 0; }\n',
             },
         )
+        self.isolate(proj)
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
@@ -1202,17 +1215,18 @@ class FetchContentPopulate(MudTestCase):
         )
         env = self.env()
         env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+        self.isolate(proj)
         ran = self.mud("run", cwd=proj, env=env)
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
         # Named at the CPMAddPackage call.
         self.assertIn("Using populate-cpm-pp, declared at CMakeLists.txt:13", ran.err, msg=repr(ran))
         self.assertTrue(served, msg=repr(ran))
-        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        locked = _lock_entries(proj / "mud.lock")
         self.assertEqual(locked["populate-cpm-pp"]["populate"], "pp")
 
 
-class FetchContentRemoteBranch(MudTestCase):
+class FetchContentRemoteBranch(DeclaredTestCase):
     def test_a_remote_qualified_branch_is_the_branch(self):
         # pistache: GIT_TAG origin/main, populated and then added as a subdirectory.
         url, _ = self.lib_repo("ix-base", tag="v1")
@@ -1246,10 +1260,11 @@ class FetchContentRemoteBranch(MudTestCase):
                         "main.cpp": BASE_MAIN,
                     },
                 )
+                self.isolate(proj)
                 ran = self.mud("run", cwd=proj)
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
-                lock = (proj / ".mud" / "mud.lock").read_text(encoding="utf-8")
+                lock = (proj / "mud.lock").read_text(encoding="utf-8")
                 self.assertIn(f"git+{url}?branch=main#", lock)
                 self.assertOk(self.mud("clean", cwd=proj))
                 again = self.mud("run", cwd=proj)
@@ -1257,7 +1272,7 @@ class FetchContentRemoteBranch(MudTestCase):
                 self.assertEqual(again.err.count("Configuring"), 1, msg=repr(again))
 
 
-class FetchContentSettings(MudTestCase):
+class FetchContentSettings(DeclaredTestCase):
     """What a declaration says of its source besides where it is: SOURCE_SUBDIR, and the
     submodules the declared version has."""
 
