@@ -1,0 +1,24 @@
+name = "libevdev"
+version = "1.14.0"
+
+url = "https://www.freedesktop.org/software/libevdev/libevdev-1.14.0.tar.xz"
+sha256 = "5a0966c7110648665983848bad696c7acba614a2160d2865d535397101007332"
+
+repositories = ["https://gitlab.freedesktop.org/libevdev/libevdev"]
+
+# Linux input event device library.
+systems = ["linux"]
+
+find = ["LIBEVDEV"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "python3"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-gcov",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]
