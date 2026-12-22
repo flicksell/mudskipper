@@ -80,7 +80,7 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
   framed.replace(framed.find(first), first.size(), "\"frame\":1,\"global_frame\":1");
   // The last call is the top-level file's own, outside any CPMAddPackage.
   framed.replace(framed.rfind(first), first.size(), "\"frame\":1,\"global_frame\":1");
-  const auto found = mud::traced_downloads(framed, src, build);
+  const auto found = mud::traced_downloads(framed, {src}, build);
   REQUIRE(found.size() == 2);
   CHECK(found[0].populate == "PackageProject.cmake");
   CHECK(found[0].url == "https://github.com/TheLartians/PackageProject.cmake.git");

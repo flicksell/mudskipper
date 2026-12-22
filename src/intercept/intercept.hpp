@@ -64,9 +64,10 @@ struct KnownPackage {
     std::string hash;
   };
   std::optional<Declared> declared;
-  // Declared and only fetched (no CMake build of its own): a FetchContent request for it gets
-  // the source folder and nothing else, as FetchContent itself would give. No names, no prefix.
-  bool source_only = false;
+  // Declared and built in the project's tree: a FetchContent request for it is left to
+  // FetchContent with the source folder as its source, so that FetchContent populates it and adds
+  // its subdirectory as it would. No names, no prefix.
+  bool in_tree = false;
 };
 
 // Everything the hook is told for one configure.
@@ -191,6 +192,8 @@ struct Request {
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty
   std::string hash;     // FetchContent: the declared URL_HASH ("SHA256=<hex>"), or empty
   std::string subdir = {}; // FetchContent: the declared SOURCE_SUBDIR, or empty
+  // FetchContent not answered: the declared GIT_SUBMODULES, when it gives one; may be empty
+  std::optional<std::vector<std::string>> submodules = {};
   std::string package;  // FetchContent answered from the store: the mud package that answered
   std::string patch;    // FetchContent not answered: its declared PATCH_COMMAND, words joined by
                         // spaces, or empty

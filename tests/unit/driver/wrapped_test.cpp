@@ -3,6 +3,7 @@
 #include "doctest/doctest.h"
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -539,4 +540,79 @@ TEST_CASE("wrapped: FetchContent declarations as the project's files write them"
   CHECK_FALSE(found[1].git);
   CHECK(found[1].hash == "SHA256=00");
   CHECK(found[2].hash == "MD5=ab");
+}
+
+TEST_CASE("wrapped: a configure's errors about changing an imported target") {
+  const std::string output =
+      "-- Configuring done\n"
+      "CMake Error at externals/spdlog/cmake/fmtlib.cmake:25 (target_compile_options):\n"
+      "  target_compile_options may only set INTERFACE properties on INTERFACE\n"
+      "  targets\n"
+      "Call Stack (most recent call first):\n"
+      "  externals/spdlog/CMakeLists.txt:80 (include)\n"
+      "\n"
+      "CMake Error at CMakeLists.txt:11 (target_link_libraries):\r\n"
+      "  IMPORTED library can only be used with the INTERFACE keyword of\r\n"
+      "  target_link_libraries\r\n"
+      "CMake Error at /abs/CMakeLists.txt:7 (target_include_directories):\n"
+      "  Cannot specify include directories for imported target \"GTest::gtest\".\n"
+      "CMake Error at CMakeLists.txt:17 (install):\n"
+      "  install TARGETS given target \"gtest\" which does not exist.\n"
+      "CMake Error at CMakeLists.txt:20 (message):\n"
+      "  something else\n";
+  const std::vector<ImportedTargetChange> changes = imported_target_changes(output);
+  REQUIRE(changes.size() == 4);
+  CHECK(changes[0].file == "externals/spdlog/cmake/fmtlib.cmake");
+  CHECK(changes[0].line == 25);
+  CHECK(changes[0].target.empty());
+  CHECK(changes[1].file == "CMakeLists.txt");
+  CHECK(changes[1].line == 11);
+  CHECK(changes[1].target.empty());
+  CHECK(changes[2].file == "/abs/CMakeLists.txt");
+  CHECK(changes[2].target == "GTest::gtest");
+  CHECK(changes[3].line == 17);
+  CHECK(changes[3].target == "gtest");
+  CHECK(imported_target_changes("CMake Error at x:y (z):\n  target_sources may only set "
+                                "INTERFACE properties on IMPORTED targets\n")
+            .empty());
+}
+
+TEST_CASE("wrapped: the first argument of the call at a line") {
+  const std::string text = "FetchContent_MakeAvailable(fmt)\n"
+                           "set_target_properties(fmt PROPERTIES FOLDER x)\n"
+                           "target_compile_options(\n"
+                           "  gmock # the mock library\n"
+                           "  PRIVATE -w)\n"
+                           "target_compile_options(${t} PRIVATE -w)\n";
+  CHECK(first_argument(text, 2) == "fmt");
+  CHECK(first_argument(text, 3) == "gmock");
+  CHECK(first_argument(text, 4).empty());
+  CHECK(first_argument(text, 6).empty());
+  CHECK(first_argument(text, 9).empty());
+}
+
+TEST_CASE("wrapped: the declared package whose store answer made a target") {
+  mud::Request fmt;
+  fmt.kind = mud::Request::Kind::fetch_content;
+  fmt.answer = mud::Request::Answer::store;
+  fmt.package = "fmt";
+  fmt.targets = {"fmt::fmt", "fmt::fmt-header-only"};
+  mud::Request gtest = fmt;
+  gtest.package = "googletest";
+  gtest.targets = {"GTest::gtest", "GTest::gmock"};
+  mud::Request found = fmt;
+  found.kind = mud::Request::Kind::find_package;
+  found.package = "zlib";
+  found.targets = {"ZLIB::ZLIB"};
+  const std::vector<mud::Request> requests = {fmt, gtest, found};
+  const std::map<std::string, std::vector<std::string>> declared = {
+      {"fmt", {}}, {"googletest", {"gmock_main"}}, {"zlib", {}}};
+  CHECK(declared_owner("fmt", requests, declared) == "fmt");
+  CHECK(declared_owner("fmt::fmt-header-only", requests, declared) == "fmt");
+  CHECK(declared_owner("gmock", requests, declared) == "googletest");
+  CHECK(declared_owner("gmock_main", requests, declared) == "googletest");
+  CHECK_FALSE(declared_owner("ZLIB", requests, declared));
+  CHECK_FALSE(declared_owner("mock", requests, declared));
+  // Only declared packages: one mud.toml names is not built in the project's tree.
+  CHECK_FALSE(declared_owner("fmt", requests, {{"googletest", {}}}));
 }
