@@ -89,6 +89,18 @@ class Classify(unittest.TestCase):
         self.assertEqual(run.ADD_HELP.findall(
             "  help: add it with: mud add boost, or leave it to this machine with x\n"), ["boost"])
 
+    def test_add_help_before_more_help_and_crlf(self):
+        text = ('  help: mud answered `Boost` "not found": mud add boost; `mud init` writes a '
+                'mud.toml\n  help: mud answered `Curses` "not found": mud add ncurses\r\n')
+        self.assertEqual(run.ADD_HELP.findall(text), ["boost", "ncurses"])
+
+    def test_missing_lines_name_index_packages(self):
+        text = ("    Missing `Allegro` (find_package, optional): if this machine has it, add "
+                "`from-machine = [\"Allegro\"]` under [cmake]\r\n"
+                "    Missing `SDL2` (find_package, optional): mud add sdl2\r\n"
+                "    Missing `LibLZMA` (find_package, optional): mud add xz\n")
+        self.assertEqual(run.MISSING_ADD.findall(text), ["sdl2", "xz"])
+
     def test_index_names_cover_find_names(self):
         names = run.index_names()
         self.assertEqual(names["zlib"], "zlib")

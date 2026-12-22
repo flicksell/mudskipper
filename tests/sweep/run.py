@@ -2,6 +2,7 @@
 """Builds real CMake projects in wrapped mode and records what happened.
 
     run.py --list [--only a,b] [--system linux]      the projects, one per line
+    --file <toml>                                    another list than projects.toml
     run.py --plan --systems linux,macos [--only ...] [--shards N]
                                                      a GitHub Actions matrix, as JSON
     run.py --mud <mud> --system <s> --work <dir> --out <dir> <name>...
@@ -173,6 +174,8 @@ MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
 # init` writes ..."); not `mud add <name> --git <url>`. A Windows log ends its lines in \r.
 ADD_HELP = re.compile(
     r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)[ \t]*(?:[,;].*)?\r?$", re.M)
+# A lookup mud answered "not found" that an index library could answer, listed before the error.
+MISSING_ADD = re.compile(r"^\s*Missing `[^`]+` \([^)]*\): mud add ([^\s,;]+)\s*$", re.M)
 
 
 def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
@@ -388,7 +391,9 @@ def git_env() -> dict:
 def clone(repo: str, ref: dict, dest: Path, submodules, log: Path, deadline: float) -> bool:
     """A shallow clone of one tag or commit, with its submodules (all, none or a list)."""
     env = git_env()
-    git = ["git", "-c", "core.longpaths=true", "-c", "advice.detachedHead=false"]
+    # A submodule given by an SSH URL is fetched over HTTPS: the runners have no SSH key.
+    git = ["git", "-c", "core.longpaths=true", "-c", "advice.detachedHead=false",
+           "-c", "url.https://github.com/.insteadOf=git@github.com:"]
     dest.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(2):
         remove_tree(dest)
@@ -452,7 +457,7 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         "name": name, "system": system, "from": project["from"], "size": project["size"],
         "repo": project["repo"], "ref": project.get("tag") or project.get("rev"),
         "status": "failed", "options": bool(project.get("options")), "adds": [],
-        "attempts": [], "clone_s": None, "build_s": None, "total_s": None, "rebuild_s": None,
+        "missing_adds": [], "attempts": [], "clone_s": None, "build_s": None, "total_s": None, "rebuild_s": None,
         "test": {"result": "not run"}, "run": {"result": "not run"},
         "class": None, "detail": "", "first_error": "", "mud_error": "",
     }
@@ -532,6 +537,11 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         text = read(log, mark)
         wanted = ADD_HELP.findall(text)
         package = wanted[-1] if wanted else None
+        if not package or package in result["adds"]:
+            # Else the first of the lookups mud lists as missing that `mud add` would answer.
+            package = next((p for p in MISSING_ADD.findall(text) if p not in result["adds"]), None)
+            if package:
+                result["missing_adds"].append(package)
         if attempt["timed_out"] or not package or package in result["adds"] or \
                 len(result["adds"]) >= MAX_ADDS:
             result.update(classify(text, system, names, attempt["timed_out"]))
@@ -721,8 +731,9 @@ def main() -> int:
     ap.add_argument("--mud")
     ap.add_argument("--work", type=Path)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--file", type=Path, default=HERE / "projects.toml")
     args = ap.parse_args()
-    projects = load_projects()
+    projects = load_projects(args.file)
 
     if args.list:
         for p in select(projects, args.only):
