@@ -133,8 +133,9 @@ bool tool_from_platform(const Request& request) {
   if (request.where.empty()) return true;
   const fs::path folder = fs::path(request.where).parent_path();
 #ifdef _WIN32
-  // There it searches the user's PATH too, without the folders of MSYS2 and Cygwin.
-  return !unix_layer_folder(folder);
+  // There it searches the user's PATH too, without the folders of MSYS2 and Cygwin. The Python
+  // interpreter is mud's own choice.
+  return request.name.starts_with("Python") || !unix_layer_folder(folder);
 #else
   const std::string text = folder.generic_string();
   return text == "/usr/bin" || text == "/bin" || text == "/usr/sbin" || text == "/sbin";
