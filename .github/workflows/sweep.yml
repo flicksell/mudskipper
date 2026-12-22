@@ -24,7 +24,11 @@ on:
         required: false
         default: "6"
         type: string
-
+      windows-image:
+        description: "The Windows runner: windows-2022 has Visual Studio 2022, windows-latest the newest"
+        required: false
+        default: "windows-latest"
+        type: string
       isolated:
         description: "No plain CMake first: builds that take nothing from the machine"
         required: false
@@ -53,11 +57,12 @@ jobs:
           SYSTEMS: ${{ inputs.systems }}
           SHARDS: ${{ inputs.shards }}
           FILE: ${{ inputs.file }}
+          WINDOWS_IMAGE: ${{ inputs.windows-image }}
           MODE: ${{ inputs.isolated && '--isolated' || '' }}
         run: |
           set -euo pipefail
           python3 tests/sweep/test_run.py
-          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" ${MODE})
+          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" --windows-image "${WINDOWS_IMAGE}" ${MODE})
           # One matrix per system, empty for a system with nothing to build.
           python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
           import json, sys

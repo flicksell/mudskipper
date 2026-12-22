@@ -581,7 +581,7 @@ setup = { linux = [
 ], windows = [
   'choco install -y --no-progress winflexbison3',
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid',
+  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-program-options boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid',
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "library"

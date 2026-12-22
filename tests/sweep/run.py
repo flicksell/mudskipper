@@ -104,7 +104,8 @@ def select(projects: list[dict], only: str) -> list[dict]:
     return list(chosen.values())
 
 
-def plan(projects: list[dict], systems: list[str], shards: int, control: bool = True) -> list[dict]:
+def plan(projects: list[dict], systems: list[str], shards: int, control: bool = True,
+         windows_image: str = "windows-latest") -> list[dict]:
     """Matrix entries: each large or huge project in a job of its own, the rest in shards
     balanced by size. With the control build every project is built twice."""
     builds = 2 if control else 1
@@ -134,7 +135,7 @@ def plan(projects: list[dict], systems: list[str], shards: int, control: bool = 
     for entry in include:
         entry["id"] = entry["system"] + "-" + re.sub(r"[^A-Za-z0-9._-]+", "-", entry["label"])
         entry["os"] = {"linux": "ubuntu-24.04", "macos": "macos-15",
-                       "windows": "windows-latest"}[entry["system"]]
+                       "windows": windows_image}[entry["system"]]
     return include
 
 
@@ -866,6 +867,8 @@ def main() -> int:
     ap.add_argument("--shards", type=int, default=6)
     ap.add_argument("--isolated", action="store_true",
                     help="no plain CMake; a mud.toml that takes nothing from the machine")
+    ap.add_argument("--windows-image", default="windows-latest",
+                    help="the runner of the Windows jobs of --plan")
     ap.add_argument("--mud")
     ap.add_argument("--work", type=Path)
     ap.add_argument("--out", type=Path)
@@ -884,7 +887,7 @@ def main() -> int:
         if unknown or not systems:
             raise SystemExit(f"unknown or no systems: {sorted(unknown)}")
         print(json.dumps({"include": plan(select(projects, args.only), systems, args.shards,
-                                           not args.isolated)}))
+                                           not args.isolated, args.windows_image)}))
         return 0
     if args.merge:
         if not args.out:

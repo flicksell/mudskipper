@@ -1529,7 +1529,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return std::unexpected(std::move(*downloads->error));
       }
       const std::vector<MissingLookup> missing = show_missing(nullptr);
-      const std::string help = missing.empty() ? std::string() : missing_help(missing.front());
+      // In an open build mud refused nothing: an optional lookup CMake's error does not name is
+      // not why it stopped.
+      const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
+                                              missing.front().required);
+      const std::string help = cause ? missing_help(missing.front()) : std::string();
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
   }

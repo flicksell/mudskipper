@@ -165,6 +165,20 @@ class OpenBuild(MudTestCase):
         self.assertIn("mud add basic-find", help_line, msg=repr(failed))
         self.assertFalse((proj / "mud.toml").exists())
 
+    def test_an_optional_lookup_is_not_blamed_for_another_failure(self):
+        self.index()
+        proj = self.make_project("reader", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(reader CXX)\n"
+                              "find_package(custompkg QUIET)\n"
+                              'message(FATAL_ERROR "the licence file is not here")\n'})
+        ran = self.mud("build", cwd=proj)
+        self.assertNotEqual(ran.code, 0, msg=repr(ran))
+        self.assertIn("the licence file is not here", ran.err)
+        self.assertEqual(_said(ran, "Missing"),
+                         ["Missing `custompkg` (find_package, optional): mud add basic-find"],
+                         msg=repr(ran))
+        self.assertEqual(_said(ran, "help:"), [], msg=repr(ran))
+
     def test_a_second_lookup_of_a_package_loads_its_other_components(self):
         # pcsx2 and mumble look Qt up once for its libraries and again for its translation tools.
         machine = self.machine()
