@@ -5,11 +5,14 @@ git = "https://github.com/zlib-ng/minizip-ng"
 tag = "4.2.2"
 rev = "7b2387161c542fa9f427352dcdef76097d0d692b"
 
-find = ["minizip-ng"]
-
 [options]
-# The compatibility layer compiles a zip.h shim that picks up the system zlib.h on Linux.
-MZ_COMPAT = false
+# The compatibility layer is the minizip API of zlib's contrib folder (zip.h and unzip.h under
+# include/minizip), under its names: minizip.pc, the library minizip and the CMake package
+# minizip with MINIZIP::minizip, which is what projects look for (endless-sky's pkg-config
+# minizip). Without it the names are minizip-ng's. Its headers include zlib.h when they can find
+# one, so zlib is required: built from the store, never the machine's.
+MZ_COMPAT = true
+CMAKE_REQUIRE_FIND_PACKAGE_ZLIB = true
 MZ_FETCH_LIBS = false
 MZ_FORCE_FETCH_LIBS = false
 MZ_LIBBSD = false

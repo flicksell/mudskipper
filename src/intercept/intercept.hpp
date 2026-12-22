@@ -165,6 +165,9 @@ struct Request {
   bool git = false;     // FetchContent: the URL was declared as GIT_REPOSITORY
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty
   std::string hash;     // FetchContent: the declared URL_HASH ("SHA256=<hex>"), or empty
+  std::string subdir = {}; // FetchContent: the declared SOURCE_SUBDIR, or empty
+  // FetchContent not answered: the declared GIT_SUBMODULES, when it gives one; may be empty
+  std::optional<std::vector<std::string>> submodules = {};
   std::string package;  // FetchContent answered from the store: the mud package that answered
   std::string patch;    // FetchContent not answered: its declared PATCH_COMMAND, words joined by
                         // spaces, or empty

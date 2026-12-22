@@ -288,6 +288,14 @@ One repository can hold two libraries released under different tags: msgpack-c's
 
 The rule is implemented twice, in C++ (`ref_prefix`, `NameMap::package_for_url`) and in the hook.
 
+### What entries install
+
+A project often asks for a library by a name its index entry does not give: a pkg-config module (`ncursesw`, `libavcodec`) or a header (`openssl/ssl.h`). An entry's `.pc` files and headers are known only once it is built, so they are measured, not written: `registry/installs.txt`, beside the entries, has one line per entry that a Library Corpus run built, ``<name> <version>[ pc=<module>,...][ include=<name>,...]``: the `.pc` files of its pkg-config folders (`lib/pkgconfig`, `lib64/pkgconfig`, `share/pkgconfig` and its `pkgconfig_dirs`), without `.pc`, and the names directly under its `include` folder, as any system the run covered found them. A line starting with `#` is a comment.
+
+- It is read like the index: from `MUD_REGISTRY`'s folder, else the fetched copy, else the built-in copy; none there is an empty table. It is not part of the index (not in its digest, never an entry), and only names packages in what `mud` says ([wrapped.md](wrapped.md), "Lookups answered not found"): a module by the rows that hold it, a header by the rows that hold its first folder or its file name (`openssl` for `openssl/ssl.h`), case ignored, when exactly one row does.
+- [tests/corpus/run.py](../../tests/corpus/run.py) records each store entry's names in its results (`installs`), and [tests/corpus/installs.py](../../tests/corpus/installs.py) writes the table from one or more runs' results: a row is what every run given found for the entry's current version, with what the row already held for it, and a row whose entry is gone or has another version is dropped. No entry key is needed for it.
+- `mud_unit` checks that every row names an index entry at its version: changing an entry's version needs a Library Corpus run of it (`only=<name>`) and `installs.py` on its results.
+
 ### URL normalisation
 
 A URL is compared by this key, computed in order:

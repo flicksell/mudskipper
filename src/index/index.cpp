@@ -370,6 +370,87 @@ Result<Index> load_index() {
   return index;
 }
 
+std::vector<Installs> parse_installs(std::string_view text) {
+  std::vector<Installs> rows;
+  while (!text.empty()) {
+    const std::size_t end = text.find('\n');
+    std::string_view line = text.substr(0, end);
+    text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+    std::vector<std::string_view> words;
+    for (std::size_t at = 0; at < line.size();) {
+      const std::size_t start = line.find_first_not_of(" \t\r", at);
+      if (start == std::string_view::npos) break;
+      const std::size_t stop = std::min(line.find_first_of(" \t\r", start), line.size());
+      words.push_back(line.substr(start, stop - start));
+      at = stop;
+    }
+    if (words.size() < 2 || words.front().starts_with('#')) continue;
+    Installs row{std::string(words[0]), std::string(words[1]), {}, {}};
+    bool good = true;
+    for (std::size_t i = 2; i < words.size(); ++i) {
+      const std::size_t equals = words[i].find('=');
+      const std::string_view key = words[i].substr(0, equals);
+      std::vector<std::string>* into = key == "pc"        ? &row.modules
+                                       : key == "include" ? &row.includes
+                                                          : nullptr;
+      if (into == nullptr || equals == std::string_view::npos) {
+        good = false;
+        break;
+      }
+      std::string_view list = words[i].substr(equals + 1);
+      while (!list.empty()) {
+        const std::size_t comma = list.find(',');
+        if (comma != 0) into->emplace_back(list.substr(0, comma));
+        list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
+      }
+    }
+    if (good) rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+std::vector<Installs> load_installs() {
+  constexpr std::string_view file = "installs.txt";
+  if (const auto env = get_env(names::env_registry); env && !env->empty()) {
+    return parse_installs(read_file(std::filesystem::path(*env) / file).value_or(""));
+  }
+  if (const auto source = index_source(); source && *source) {
+    if (const auto dir = fetched_index_dir(**source)) {
+      if (auto text = read_file(*dir / file)) return parse_installs(*text);
+    }
+  }
+  return parse_installs(embedded_file("registry/" + std::string(file)).value_or(""));
+}
+
+namespace {
+
+std::vector<std::string> packages_holding(const std::vector<Installs>& rows,
+                                          std::vector<std::string> Installs::*list,
+                                          std::string_view name) {
+  std::vector<std::string> out;
+  const std::string wanted = ascii_lower(name);
+  for (const Installs& row : rows) {
+    if (!wanted.empty() &&
+        std::ranges::any_of(row.*list, [&](const std::string& n) { return ascii_lower(n) == wanted; })) {
+      out.push_back(row.package);
+    }
+  }
+  return out;
+}
+
+} // namespace
+
+std::vector<std::string> packages_installing_module(const std::vector<Installs>& rows,
+                                                    std::string_view module) {
+  return packages_holding(rows, &Installs::modules, module);
+}
+
+std::vector<std::string> packages_installing_header(const std::vector<Installs>& rows,
+                                                    std::string_view header) {
+  std::string first(header.substr(0, header.find_first_of("/\\")));
+  return packages_holding(rows, &Installs::includes, first);
+}
+
 Result<std::string> load_index_digest() {
   bool fetched = false;
   auto files = index_files(fetched);

@@ -137,7 +137,7 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
   for (auto&& [key, _] : table) {
     const std::string_view k = key.str();
     if (k != "name" && k != "version" && k != "source" && k != "declared" && k != "url-hash" &&
-        k != "in-tree" && k != "entry") {
+        k != "in-tree" && k != "populate" && k != "entry") {
       return parse_fail(file_name, key.source(), "unknown key " + ticked(k) + " in [[package]]",
                         help);
     }
@@ -229,6 +229,16 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                         "`package.in-tree` must be a boolean, on a declared entry", help);
     }
     package.in_tree = in_tree_value->get();
+  }
+
+  if (const toml::node* populate_node = table.get("populate")) {
+    const auto* populate_value = populate_node->as_string();
+    if (!populate_value || populate_value->get().empty()) {
+      return parse_fail(file_name, populate_node->source(),
+                        "`package.populate` must be the FetchContent name it is populated as",
+                        help);
+    }
+    package.populate = populate_value->get();
   }
 
   if (const toml::node* entry_node = table.get("entry")) {
@@ -411,6 +421,11 @@ std::string serialize_lockfile(const Lockfile& lockfile) {
     }
     if (package->in_tree) {
       out += "in-tree = true\n";
+    }
+    if (!package->populate.empty()) {
+      out += "populate = ";
+      out += toml_string(package->populate);
+      out += '\n';
     }
     if (!package->entry.empty()) {
       out += "entry = ";

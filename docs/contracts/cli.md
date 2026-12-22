@@ -260,7 +260,7 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 - **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
-- **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program.
+- **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program. The project's build (`cmake --build`) is also kept, for what a failure says it could not find ([wrapped.md](wrapped.md), "Lookups answered not found"), so Ninja's output is not a terminal; on a terminal `mud` writes each of Ninja's status lines (`[3/10] ...`) over the one before, shortened in the middle to its width, as Ninja does there, and passes `CLICOLOR_FORCE=1` when colour is on.
 
 Status lines are a verb right-aligned to 12 columns, a space, then text:
 

@@ -86,6 +86,34 @@ class DepsRegressionTests(MudTestCase):
             }
         )
 
+    def test_an_optional_lookup_an_entry_makes_required_brings_its_dependency(self):
+        # minizip-ng looks zlib up QUIET; its entry makes the lookup required with
+        # CMAKE_REQUIRE_FIND_PACKAGE_ZLIB, and the dependency is built first, without a guess.
+        self._optional_registry()
+        registry = self.tmp / "registry" / "ix-opt-consumer.toml"
+        registry.write_text(
+            registry.read_text(encoding="utf-8")
+            + "options = { CMAKE_REQUIRE_FIND_PACKAGE_IxOptDep = true }\n",
+            encoding="utf-8",
+        )
+        proj = self.make_project(
+            "required-by-option",
+            {
+                "mud.toml": _manifest("required_by_option", 'ix-opt-consumer = "1.0.0"\n'),
+                "src/main.cpp": (
+                    "#include <cstdio>\n"
+                    '#include "ix_opt_consumer.hpp"\n'
+                    'int main() { std::printf("%d\\n", ix_opt_consumer_value()); }\n'
+                ),
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "1077\n", msg=repr(ran))
+        self.assertNotIn("guess", ran.err, msg=repr(ran))
+        [consumer] = self.entries("ix-opt-consumer")
+        self.assertIn("ix-opt-dep", consumer.meta["deps"])
+
     def test_a_recorded_resolution_does_not_give_an_optional_dependency_to_another_project(self):
         self._optional_registry()
         first = self.make_project(

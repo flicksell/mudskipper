@@ -28,6 +28,10 @@ struct LockedPackage {
   // source, not in the store: the store's copy cannot stand in for it (wrapped.md, "FetchContent
   // declarations"), or it has no CMake build of its own.
   bool in_tree = false;
+  // Pinned for a FetchContent_Populate of declared content, which gets only the source: the
+  // FetchContent name as written, which names FETCHCONTENT_SOURCE_DIR_<NAME>. On a declared
+  // entry the project's configure populates it; on any other, the configure of a dependency.
+  std::string populate = {};
 
   bool operator==(const LockedPackage&) const = default;
 };

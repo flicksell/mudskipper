@@ -437,6 +437,32 @@ std::vector<std::string> declared_sources(std::string_view cmake_text) {
   return out;
 }
 
+namespace {
+// The paths of a GIT_SUBMODULES whose values start at `args[at]`, up to the next keyword; empty
+// ones left out. Nothing when one is a variable, which only the configure knows.
+std::optional<std::vector<std::string>> submodules_after(const std::vector<std::string>& args,
+                                                         std::size_t at) {
+  std::vector<std::string> paths;
+  for (; at < args.size(); ++at) {
+    const std::string& path = args[at];
+    if (path.find("${") != std::string::npos) {
+      return std::nullopt;
+    }
+    if (path.empty()) {
+      continue;
+    }
+    if (std::isupper(static_cast<unsigned char>(path.front())) &&
+        std::all_of(path.begin(), path.end(), [](unsigned char c) {
+          return std::isupper(c) || std::isdigit(c) || c == '_';
+        })) {
+      break;
+    }
+    paths.push_back(path);
+  }
+  return paths;
+}
+} // namespace
+
 std::vector<Declaration> written_declarations(std::string_view cmake_text) {
   Reader reader(cmake_text);
   std::vector<Declaration> out;
@@ -453,11 +479,15 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
         declaration.url = value;
         declaration.git = key == "GIT_REPOSITORY";
       } else if (key == "GIT_TAG") {
-        declaration.ref = value;
+        declaration.ref = deps::declared_ref(value);
       } else if (key == "URL_HASH") {
         declaration.hash = value;
       } else if (key == "URL_MD5") {
         declaration.hash = "MD5=" + value;
+      } else if (key == "SOURCE_SUBDIR") {
+        declaration.subdir = value;
+      } else if (key == "GIT_SUBMODULES") {
+        declaration.submodules = submodules_after(command->args, i + 1);
       }
     }
     if (!declaration.url.empty()) {

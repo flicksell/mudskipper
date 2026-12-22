@@ -115,7 +115,7 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
   for (const LockedPackage& locked : lockfile->packages) {
     if (locked.declared) {
       graph.declared_all.insert(locked.name);
-      if (locked.in_tree) {
+      if (locked.in_tree || !locked.populate.empty()) {
         graph.in_tree.insert(locked.name);
       }
       if (!named.contains(locked.name)) {

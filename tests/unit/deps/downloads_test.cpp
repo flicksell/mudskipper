@@ -66,8 +66,9 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
   const std::string trace =
       record("cpmaddpackage", R"("gh:TheLartians/PackageProject.cmake@1.11.1")",
              src + "/CMakeLists.txt", 28) +
+      // As CPM.cmake 0.38.7 writes it, the details one quoted list.
       record("fetchcontent_declare",
-             R"("PackageProject.cmake","GIT_REPOSITORY","https://github.com/TheLartians/PackageProject.cmake.git","GIT_TAG","v1.11.1")",
+             R"("PackageProject.cmake","GIT_REPOSITORY;https://github.com/TheLartians/PackageProject.cmake.git;GIT_TAG;v1.11.1")",
              build + "/cmake/CPM_0.38.7.cmake", 1000) +
       record("fetchcontent_populate", R"("PackageProject.cmake")",
              build + "/cmake/CPM_0.38.7.cmake", 1010) +
@@ -75,20 +76,78 @@ TEST_CASE("downloads: a FetchContent_Populate, at the call in the source's own f
              src + "/CMakeLists.txt", 40);
   // Frames: CPMAddPackage at 1, inside it at 2 (record() writes frame 2 for every line).
   std::string framed = trace;
-  const std::string first = "\"frame\":2";
-  framed.replace(framed.find(first), first.size(), "\"frame\":1");
-  const auto found = mud::traced_downloads(framed, src, build);
-  REQUIRE(found.size() == 1);
+  const std::string first = "\"frame\":2,\"global_frame\":2";
+  framed.replace(framed.find(first), first.size(), "\"frame\":1,\"global_frame\":1");
+  // The last call is the top-level file's own, outside any CPMAddPackage.
+  framed.replace(framed.rfind(first), first.size(), "\"frame\":1,\"global_frame\":1");
+  const auto found = mud::traced_downloads(framed, {src}, build);
+  REQUIRE(found.size() == 2);
   CHECK(found[0].populate == "PackageProject.cmake");
   CHECK(found[0].url == "https://github.com/TheLartians/PackageProject.cmake.git");
+  CHECK(found[0].git);
+  CHECK(found[0].ref == "v1.11.1");
+  CHECK_FALSE(found[0].direct);
   CHECK(found[0].from == fs::path(src + "/CMakeLists.txt"));
   CHECK(found[0].line == 28);
   CHECK_FALSE(mud::can_provide(found[0], build));
-  const mud::Error error = mud::stopped_download_error("ppqsort", found, src, build, true);
-  CHECK(error.message.find("`PackageProject.cmake` with FetchContent_Populate from "
-                           "https://github.com/TheLartians/PackageProject.cmake.git, at "
-                           "CMakeLists.txt:28") != std::string::npos);
+  // The call names its source itself: no declaration, and a file:// URL is stopped too.
+  CHECK(found[1].populate == "local");
+  CHECK(found[1].direct);
+  CHECK(found[1].url == "file:///here/x.tar.gz");
+  CHECK_FALSE(found[1].git);
+  const mud::Error error =
+      mud::stopped_download_error("ppqsort", {found[1]}, src, build, true);
+  CHECK(error.message.find("`local` with FetchContent_Populate from file:///here/x.tar.gz, at "
+                           "CMakeLists.txt:40") != std::string::npos);
+  CHECK(error.help.find("not one the call names itself") != std::string::npos);
   CHECK(error.help.find("`vendor`") != std::string::npos);
+}
+
+TEST_CASE("downloads: what a declared populate is answered with") {
+  // The first declaration of a name is the one FetchContent keeps; URL_HASH and SOURCE_SUBDIR
+  // come with it.
+  const std::string trace =
+      record("FetchContent_Declare",
+             R"("Lib","URL","https://e.org/lib.tar.gz","URL_HASH","SHA256=ab","SOURCE_SUBDIR","_no_build_")",
+             "/p/CMakeLists.txt", 3) +
+      record("FetchContent_Declare", R"("lib","URL","https://e.org/other.tar.gz")",
+             "/p/CMakeLists.txt", 4) +
+      record("FetchContent_Populate", R"("Lib")", "/p/CMakeLists.txt", 5) +
+      record("FetchContent_Declare", R"("md5","URL","https://e.org/m.zip","URL_MD5","cd")",
+             "/p/CMakeLists.txt", 6) +
+      record("fetchcontent_populate", R"("md5")", "/p/CMakeLists.txt", 7);
+  const auto found = mud::traced_downloads(trace);
+  REQUIRE(found.size() == 2);
+  CHECK(found[0].url == "https://e.org/lib.tar.gz");
+  CHECK(found[0].hash == "SHA256=ab");
+  CHECK(found[0].subdir == "_no_build_");
+  CHECK_FALSE(found[0].git);
+  CHECK(found[0].line == 5);
+  CHECK(found[1].hash == "MD5=cd");
+
+  // A direct populate made on the way of CPMAddPackage: CPM.cmake takes CPM_<name>_SOURCE.
+  std::string cpm_trace =
+      record("CPMAddPackage", R"("NAME","ImGui","GITHUB_REPOSITORY","ocornut/imgui","DOWNLOAD_ONLY","YES")",
+             "/p/cmake/vendor.cmake", 173) +
+      record("FetchContent_Populate",
+             R"("ImGui","SOURCE_DIR","/b/.cpm-cache/imgui","GIT_REPOSITORY;https://github.com/ocornut/imgui.git;GIT_TAG;v1.93.1")",
+             "/p/cmake/CPM.cmake", 1222);
+  const std::string outer = "\"frame\":2,\"global_frame\":2";
+  cpm_trace.replace(cpm_trace.find(outer), outer.size(), "\"frame\":1,\"global_frame\":1");
+  const auto via_cpm = mud::traced_downloads(cpm_trace);
+  REQUIRE(via_cpm.size() == 1);
+  CHECK(via_cpm[0].direct);
+  CHECK(via_cpm[0].cpm);
+  CHECK(via_cpm[0].url == "https://github.com/ocornut/imgui.git");
+  CHECK(via_cpm[0].ref == "v1.93.1");
+  CHECK(mud::cpm_source_variable("ImGui") == "CPM_ImGui_SOURCE");
+
+  CHECK(mud::source_dir_variable("PackageProject.cmake") ==
+        "FETCHCONTENT_SOURCE_DIR_PACKAGEPROJECT.CMAKE");
+  CHECK(mud::populate_unsatisfied(
+      "CMake Warning at FetchContent.cmake:2089 (message):\n"
+      "  FETCHCONTENT_FULLY_DISCONNECTED is set to true, which requires the source directory"));
+  CHECK_FALSE(mud::populate_unsatisfied("-- Configuring done"));
 }
 
 TEST_CASE("downloads: which mud gives to a configure") {
@@ -125,6 +184,50 @@ TEST_CASE("downloads: the error names the download, where it was asked for and w
       base, "/b", true);
   CHECK(outside.message.find("and 1 more") == std::string::npos);
   CHECK(outside.help.find("only into the build folder, /b,") != std::string::npos);
+}
+
+TEST_CASE("downloads: a failure follows from a stopped download only when CMake's errors say so") {
+  // arrayfire tries a download only to see whether it is online, and goes on without it.
+  const mud::Download probe{"https://github.com/arrayfire/arrayfire/blob/v3.0.0/CMakeLists.txt",
+                            "/b/probe", "", "/p/CMakeModules/AFconfigure_deps_vars.cmake", 8};
+  const std::string later = "-- Found PkgConfig\n"
+                            "CMake Error at CMakeModules/InternalUtils.cmake:10 (message):\n"
+                            "  FFTW not found\n"
+                            "Call Stack (most recent call first):\n"
+                            "  CMakeLists.txt:264 (dependency_check)\n\n";
+  CHECK_FALSE(mud::failure_follows(probe, later));
+  // Named by its place, its URL, its destination, or as a download.
+  CHECK(mud::failure_follows(probe, "CMake Error at CMakeModules/AFconfigure_deps_vars.cmake:8 "
+                                    "(file):\n  bad\n"));
+  CHECK_FALSE(mud::failure_follows(probe, "CMake Error at CMakeModules/AFconfigure_deps_vars.cmake:"
+                                          "80 (message):\n  bad\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  cannot read "
+                                    "/b/probe\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  Downloading "
+                                    "pugixml failed\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  no https://github.com/"
+                                    "arrayfire/arrayfire/blob/v3.0.0/CMakeLists.txt\n"));
+  // What a warning says is not the error's, nor what a sub-build prints after it (arrayfire's
+  // FetchContent_Populate of forge, which also failed).
+  CHECK_FALSE(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  FFTW\n"
+                                          "CMake Warning at y.cmake:1 (message):\n  Build will "
+                                          "download Boost\n"));
+  CHECK_FALSE(mud::failure_follows(
+      probe, later + "[1/9] Creating directories for 'af_forge-populate'\r\n"
+                     "[2/9] No download step for 'af_forge-populate'\r\n"
+                     "CMake Error at CMakeModules/AFfetch_content.cmake:798 (message):\r\n"
+                     "  Build step for af_forge failed: 1\r\n"
+                     "Call Stack (most recent call first):\r\n"
+                     "  CMakeModules/AFconfigure_deps_vars.cmake:115 (FetchContent_Populate)\r\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  failed\n"
+                                    "Call Stack (most recent call first):\n"
+                                    "  CMakeModules/AFconfigure_deps_vars.cmake:8 (include)\n"));
+  // No CMake error to tell by: as before, the download is the likely cause.
+  CHECK(mud::failure_follows(probe, "-- Configuring incomplete\n"));
+  // A FetchContent_Populate that was stopped fails the configure itself.
+  mud::Download populate = probe;
+  populate.populate = "af_forge";
+  CHECK(mud::failure_follows(populate, later));
 }
 
 TEST_CASE("downloads: whether a source can make one") {

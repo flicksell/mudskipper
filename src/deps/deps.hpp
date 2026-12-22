@@ -33,6 +33,13 @@ struct Declaration {
   // Its PATCH_COMMAND, words joined by spaces, or empty. mud does not run it: the source is
   // built as fetched, and a failed build says so.
   std::string patch = {};
+  // Populated with FetchContent_Populate, not made available: only its source is wanted, given
+  // to the configure as FETCHCONTENT_SOURCE_DIR_<NAME>.
+  bool populate = false;
+  std::string subdir = {}; // SOURCE_SUBDIR as written, or empty
+  // GIT_SUBMODULES as written: the paths it lists, none for `GIT_SUBMODULES ""`. Not set when it
+  // is not given, which is every submodule. Read for a package built with the project.
+  std::optional<std::vector<std::string>> submodules = {};
 };
 
 struct DepsRequest {
@@ -74,10 +81,14 @@ struct ResolvedPackage {
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
   std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
-  // Declared, and built in the project's own build as FetchContent builds it, from the pinned
-  // source: FetchContent populates it, and adds it as a subdirectory when it has a CMake build of
-  // its own (wrapped.md, "FetchContent declarations"). No store entry; `prefix` is empty.
+  // No store entry (`prefix` is empty): FetchContent gets `source_dir`, the pinned source, as
+  // FETCHCONTENT_SOURCE_DIR_<NAME>, and does with it what it does without mud (wrapped.md, "Built
+  // with the project" and "FetchContent_Populate"). Declared: through the hook, which answers the
+  // FetchContent_MakeAvailable. With `populate`: on the configure's command line.
   bool in_tree = false;
+  // Pinned for a FetchContent_Populate: the FetchContent name, as written, whose
+  // FETCHCONTENT_SOURCE_DIR_<NAME> gets `source_dir`. Empty otherwise.
+  std::string populate = {};
 };
 
 struct Graph {

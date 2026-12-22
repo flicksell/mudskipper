@@ -390,7 +390,8 @@ Result<int> status(const fs::path& project_root) {
     if (locked.declared) {
       add_row(rows, seen,
               {locked.name,
-               locked.in_tree ? "FetchContent, built with the project" + version_of(locked.name)
+               locked.in_tree || !locked.populate.empty()
+                   ? "FetchContent, built with the project" + version_of(locked.name)
                               : "FetchContent, built by mud" + version_of(locked.name) + ", isolated",
                ""});
     }
