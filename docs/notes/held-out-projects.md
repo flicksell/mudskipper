@@ -194,7 +194,7 @@ pkg_check_modules(NCURSES REQUIRED ncursesw)
 
 Reproduced on Linux: `Missing ncursesw (pkg-config, optional): if this machine has it, add pkg-config-from-machine = ["ncursesw"]`.
 
-### N8. `FetchContent_Populate` downloads are stopped: 2 projects (4 project-systems)
+### N8. `FetchContent_Populate` downloads are stopped: 2 projects (4 project-systems), fixed
 
 pistache populates RapidJSON, and wasm-micro-runtime populates zycore on Windows, with `FetchContent_Populate`; the offline configure stops them, and `mud` answers only `FetchContent_MakeAvailable`. This is as [wrapped.md](../contracts/wrapped.md) says ("`FetchContent_Populate` and `ExternalProject` are unchanged"), and `mud` names it, but it is not among the problems of wrapped-projects.md, and plain CMake builds them.
 
@@ -207,6 +207,8 @@ FetchContent_Populate(rapidjson)
 ```
 
 From the projects' logs; this form was not run on its own.
+
+**Fixed** ([wrapped.md](../contracts/wrapped.md), "FetchContent_Populate"): the declared source is pinned, fetched and handed to the call. The reproduction builds; both projects make the call in this form. pistache's tests also declare googletest at `GIT_TAG origin/main`, which was refused as neither a tag nor a branch and is now read as the branch `main`. The two projects themselves were not built again.
 
 ### N9. On Windows, `find_program` does not find what is on `PATH`: 2 projects (2 project-systems)
 
@@ -236,7 +238,7 @@ find_package(PowerShell REQUIRED)
 
 with `cmake/FindPowerShell.cmake` a `find_program` and `find_package_handle_standard_args`. Reproduced on Windows.
 
-### N11. `mud` adds its folder to a `CMAKE_MODULE_PATH` the project set to one folder: 1 project (2 project-systems)
+### N11. `mud` adds its folder to a `CMAKE_MODULE_PATH` the project set to one folder: 1 project (2 project-systems), fixed
 
 stlink sets `CMAKE_MODULE_PATH` before `project()` and then includes `${CMAKE_MODULE_PATH}/get_version.cmake`; once `mud`'s hook adds its folder the variable is a list.
 
@@ -248,6 +250,8 @@ include(${CMAKE_MODULE_PATH}/version.cmake)
 ```
 
 Reproduced on Linux and Windows: "include requested file is a directory: .../.mud/build/dev/.mud-hook/modules". Checked: plain CMake goes past it, to its own libusb lookup.
+
+**Fixed** ([interception.md](../contracts/interception.md), "Find modules included by name"): the hook leaves `CMAKE_MODULE_PATH` alone in the project's own configure. Test: `test_a_module_path_set_to_one_folder_stays_that_folder`, fixture `wrapped/stlink-shape`.
 
 ### N12. A build that fails after a configure that passed shows no Missing list: 1 project (1 project-system)
 

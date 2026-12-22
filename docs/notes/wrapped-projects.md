@@ -108,6 +108,21 @@ LLVM with clang now builds on all three systems. Every second build with nothing
 
 Every failure of this run, by cause, the cause with most projects first. A `mud` problem that is new or still open has the smallest `CMakeLists.txt` that reproduces it, taken from the failing project; "checked" means it was run with `mud` built from `main` at 4cf7ed2 (which differs from f136ab1 only in index entries) in an empty folder on a Mac and fails the same way.
 
+### The eight projects of A to D, G and minizip, after the fixes
+
+Built again with the fixes. Linux and Windows: sweep run [51029810650](https://github.com/flicksell/mudskipper/actions/runs/51029810650), at 3e7a366. macOS had few runners that day, so its results come from earlier commits of the same fixes: [50926227723](https://github.com/flicksell/mudskipper/actions/runs/50926227723) and [50922193150](https://github.com/flicksell/mudskipper/actions/runs/50922193150) at ecf1a2f (box2d, tracy, textadept; devilutionX), and [50914636152](https://github.com/flicksell/mudskipper/actions/runs/50914636152) at c18187d (ioquake3, endless-sky). slang and Craft were not run on macOS.
+
+| Project | Linux | macOS | Windows |
+|---|---|---|---|
+| ioquake3 (B) | fails → **builds** | fails → **builds** | fails → **builds** |
+| box2d (C) | fails → **builds** | fails → **builds** | fails → **builds** |
+| devilutionX (A) | fails → **builds** | past its nine populates; its own old libpng includes `fp.h`, which the SDK no longer has (as mGBA's) | past them; MSVC 14.52 does not compile its own fmt (C2653, `stdext`) |
+| tracy (A) | past every populate; its CMake downloads pandoc into `~/.cache/tracy`, outside the build folder, which `mud` names and does not do. It has no option against it, but uses a pandoc 3.12.1 that its `find_program` finds | the same | past every populate; the index's tidy-html5 does not install (`tidy-static.pdb`) |
+| textadept (A) | stops before its populate, as before: no Qt, GTK or curses; with `mud add qt`, building Qt takes longer than the 25 minutes | its populate is answered; then sources its `PATCH_COMMAND`s create are missing (`cdk`'s `slider.c`) | its populate is answered; with `mud add qt`, building Qt takes longer than the 25 minutes |
+| slang (D) | past Boost.Regex; the index's mimalloc fails a leak check (`-lmimalloc` in its `mimalloc.pc`) | not run | past Boost.Regex; it wants the target `mimalloc-obj` of a mimalloc built inside it |
+| Craft (G) | no `GL/glu.h` on the runner, as before | not run (built before) | never links curl with MSVC, as before |
+| endless-sky (minizip) | past minizip; libmad is not in the index | the same | past OpenAL; asks for minizip under vcpkg's name, `unofficial-minizip` |
+
 ### `mud` named the fix, the sweep did not follow it: 12 projects (18 project-systems)
 
 cmake (all three: OpenSSL in its curl, zlib in its libarchive), neovim (all three: `mud add luajit` for its Lua interpreter), timg (Linux, macOS: libsixel), weechat (Linux, macOS: libgcrypt), exiv2 (Windows: inih), i2pd (Windows: zlib), endless-sky (Windows: openal-soft), lighttpd (macOS: pcre2), mgba (Windows: libepoxy), textadept (Linux: Qt or ncurses for its UI), transmission (Windows: fast-float, then a crypto library), openrct2 (Windows: libzip). Not problems in `mud`: the next build of each is not known.
@@ -148,7 +163,7 @@ ExternalProject_Add(tool SOURCE_DIR ${CMAKE_SOURCE_DIR}/tool
 
 with `cmake/helper.cmake` and a `tool/CMakeLists.txt` that does `include(helper)`. Checked: fails under `mud` with "include could not find requested file"; plain `cmake -G Ninja` builds it.
 
-**Fixed**: the hook appends its folder instead of putting it first. CMake reads its own modules only after every folder of `CMAKE_MODULE_PATH`, so `include(Find<Name>)` of one of them still reaches the hook's stand-in; the project's first folder stays first for a sub-build that takes one. What changed: an `include()` of a Find module the project ships in a folder it put on the path before `project()` reads that module directly. Test: `test_a_module_path_handed_to_an_external_project_keeps_the_projects_folder` in [test_wrapped_errors.py](../../tests/e2e/test_wrapped_errors.py), fixture `wrapped/ioquake3-shape`.
+**Fixed**: in the project's own configure the hook no longer touches `CMAKE_MODULE_PATH`, which the project's CMake reads as it set it: ioquake3 forwards it to an `ExternalProject`, and stlink (held-out N11) sets it to one folder and includes `${CMAKE_MODULE_PATH}/get_version.cmake`, which no place in the list could keep working. In a dependency's configure the folder of `include(Find<Name>)` stand-ins is still there, appended rather than first (CMake reads its own modules after every folder of the path, so it stands in front of them anyway). What changed: an `include(Find<Name>)` in the project's CMake reads the module CMake finds, under the search restrictions, and is not answered from the store; its `find_package` calls are, as before. Tests: `test_a_module_path_handed_to_an_external_project_keeps_the_projects_folder` and `test_a_module_path_set_to_one_folder_stays_that_folder` in [test_wrapped_errors.py](../../tests/e2e/test_wrapped_errors.py), fixtures `wrapped/ioquake3-shape` and `wrapped/stlink-shape`.
 
 ### C. The index entry's submodules applied to an older declared version: 1 project (3 project-systems), fixed
 
@@ -195,7 +210,7 @@ Ogre downloads pugixml, zlib, freetype and SDL with `file(DOWNLOAD)` and no `EXP
 
 Craft links `${CURL_LIBRARIES}` and compiles with `${CURL_INCLUDE_DIR}`, the variables `mud` now sets after the store answers FindCURL. The store's curl is static, whose users must define `CURL_STATICLIB`, which `CURL::libcurl` carries and the variables do not, so the objects ask for the DLL's `__imp_curl_easy_init`: LNK2019. Windows only, not checked on the Mac. (yquake2 builds: it loads curl at run time.)
 
-**The project's own.** Craft's `CMakeLists.txt` calls `target_link_libraries(craft ... ${CURL_LIBRARIES})` under `if(APPLE)`, `if(UNIX)` and `if(MINGW)` only: built with MSVC it never links curl at all, so `__imp_curl_easy_init` is unresolved whether or not `CURL_STATICLIB` is defined, and with any curl, also without `mud`. `CURL_LIBRARIES` holds `CURL::libcurl`, which carries the definition to whatever links it. Offering `<NAME>_DEFINITIONS` would not help Craft, and no project of the sweep reads one for a library the store answers; nothing was changed.
+**The project's own.** Craft's `CMakeLists.txt` calls `target_link_libraries(craft ... ${CURL_LIBRARIES})` under `if(APPLE)`, `if(UNIX)` and `if(MINGW)` only: built with MSVC it never links curl at all, so `__imp_curl_easy_init` is unresolved whether or not `CURL_STATICLIB` is defined, and with any curl, also without `mud`. `CURL_LIBRARIES` holds `CURL::libcurl`, which carries the definition to whatever links it. Offering `<NAME>_DEFINITIONS` would not help Craft, and CMake's own FindCURL sets none; nothing was changed.
 
 ### H. userver's CPM fallback of re2 makes no `re2::re2`: 1 project (Linux), open
 

@@ -221,7 +221,7 @@ Configures run offline, so that a build is reproducible. The configure of `<name
 
 - `mud` fetches a `file(DOWNLOAD)` itself, once, into `~/.mud/downloads/`, when it gives a hash (`EXPECTED_HASH` or `EXPECTED_MD5`) and goes into the build folder: that is how CPM's `get_cpm.cmake` fetches `CPM.cmake`, which therefore works. One without a hash cannot be checked and is downloaded again at every configure, so `mud` does not let it through.
 - Look for the option of `<name>` that uses an installed copy of what it downloads, or turns that feature off. For the project, set it under `[cmake] options` and `mud add` the library it then looks up (Ogre: `OGRE_BUILD_DEPENDENCIES = false`). For a dependency, set it in its `options`.
-- When the message says `with FetchContent_Populate`, the call names its source itself (`FetchContent_Populate(<name> URL ...)`) or no declaration names one: `mud` hands a populate the source of its declaration only. A dependency can be given the source with its `vendor` table: `vendor = { <name> = { git = "...", rev = "..." } }`.
+- When the message says `with FetchContent_Populate`, the call names its source itself (`FetchContent_Populate(<name> URL ...)`) or no declaration names one: `mud` hands a populate the source of its declaration only (and what CPM.cmake populates, whichever way it makes the call). A dependency can be given the source with its `vendor` table: `vendor = { <name> = { git = "...", rev = "..." } }`.
 
 ### `` `<name>` downloads <url> at <file>:<line>, and what it gives does not have the <algorithm> the project expects ``
 
