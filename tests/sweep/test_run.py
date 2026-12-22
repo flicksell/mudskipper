@@ -147,7 +147,8 @@ class Reports(unittest.TestCase):
              "ref": "v1", "status": "built", "options": False, "adds": [], "attempts": [],
              "clone_s": 1, "build_s": 2, "total_s": 2, "rebuild_s": 0.5,
              "test": {"result": "pass", "passed": 3, "total": 3}, "run": {"result": "pass"},
-             "class": None, "detail": "", "first_error": "", "mud_error": ""}
+             "class": None, "detail": "", "first_error": "", "mud_error": "",
+             "isolated": False, "control": None, "bare": not kw.get("adds")}
         r.update(kw)
         return r
 
@@ -166,6 +167,54 @@ class Reports(unittest.TestCase):
             self.assertIn("### linux: 2 / 2 build", text)
             self.assertIn("| builds with no manifest | 1 | a |", text)
             self.assertIn("| builds after adds (1 adds) | 1 | b (+1) |", text)
+
+
+    def test_comparison_counts_only_builds_with_nothing_added(self):
+        built = {"result": "built", "seconds": 1, "first_error": ""}
+        failed = {"result": "fail", "seconds": 1, "first_error": "no"}
+        text = run.summary([
+            self.result(name="a", control=built),
+            self.result(name="b", control=built, adds=["zlib"]),
+            self.result(name="c", control=built, status="failed", bare=False, **{"class": "mud"}),
+            self.result(name="d", control=failed, adds=["zlib"]),
+            self.result(name="e", control=failed),
+            self.result(name="f", control=failed, status="failed", bare=False, **{"class": "mud"}),
+        ])
+        self.assertIn("Of the 3 projects plain CMake builds, `mud build` builds 1.", text)
+        self.assertIn("| plain CMake and `mud build` | 1 | a |", text)
+        self.assertIn("| plain CMake, not `mud build` | 2 | b, c |", text)
+        self.assertIn("| `mud build`, not plain CMake | 1 | e |", text)
+        self.assertIn("| `mud build` after adds, not plain CMake | 1 | d |", text)
+        self.assertIn("| neither | 1 | f |", text)
+
+    def test_no_comparison_without_a_control(self):
+        self.assertNotIn("plain CMake builds", run.summary([self.result(name="a")]))
+
+
+class Setup(unittest.TestCase):
+    def test_manifest_takes_from_the_machine_unless_isolated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = {"name": "P", "options": {"A": True}}
+            run.write_manifest(Path(tmp), project, False)
+            text = Path(tmp, "mud.toml").read_text()
+            self.assertIn('from-machine = ["*"]', text)
+            self.assertIn("options = { A = true }", text)
+            run.write_manifest(Path(tmp), {"name": "P"}, True)
+            text = Path(tmp, "mud.toml").read_text()
+            self.assertNotIn("from-machine", text)
+            self.assertNotIn("options", text)
+
+    def test_exports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "env")
+            env = {"PATH": "/usr/bin", "X": "1"}
+            self.assertEqual(run.setup_environment(path, env), env)
+            path.write_text("CC=clang\nPATH+=/opt/bin\nFLAGS=-DA=1\n")
+            got = run.setup_environment(path, env)
+            self.assertEqual(got["CC"], "clang")
+            self.assertEqual(got["PATH"], "/opt/bin" + run.os.pathsep + "/usr/bin")
+            self.assertEqual(got["FLAGS"], "-DA=1")
+            self.assertEqual(run.cmake_option("A", False), "-DA=OFF")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,12 @@ on:
         default: "6"
         type: string
 
+      isolated:
+        description: "No plain CMake first: builds that take nothing from the machine"
+        required: false
+        default: false
+        type: boolean
+
 permissions:
   contents: read
 
@@ -47,10 +53,11 @@ jobs:
           SYSTEMS: ${{ inputs.systems }}
           SHARDS: ${{ inputs.shards }}
           FILE: ${{ inputs.file }}
+          MODE: ${{ inputs.isolated && '--isolated' || '' }}
         run: |
           set -euo pipefail
           python3 tests/sweep/test_run.py
-          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}")
+          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" ${MODE})
           # One matrix per system, empty for a system with nothing to build.
           python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
           import json, sys
@@ -70,6 +77,7 @@ jobs:
       system: linux
       matrix: ${{ needs.plan.outputs.linux }}
       file: ${{ inputs.file }}
+      isolated: ${{ inputs.isolated }}
 
   macos:
     needs: plan
@@ -79,6 +87,7 @@ jobs:
       system: macos
       matrix: ${{ needs.plan.outputs.macos }}
       file: ${{ inputs.file }}
+      isolated: ${{ inputs.isolated }}
 
   windows:
     needs: plan
@@ -88,6 +97,7 @@ jobs:
       system: windows
       matrix: ${{ needs.plan.outputs.windows }}
       file: ${{ inputs.file }}
+      isolated: ${{ inputs.isolated }}
 
   merge:
     name: Merge

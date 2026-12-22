@@ -2,7 +2,8 @@
 # Same format as projects.toml. `from` is the kind the project was chosen for. `systems` is from
 # each project's README, `run` only where the README shows a command-line program's --version or
 # --help, `options` only where the README's own build commands give them (CMAKE_* left out).
-# No `add`: the sweep adds what mud's errors name.
+# No `add`: the sweep adds what mud's errors name. `setup` is what the README, or the page it
+# points to, says to install, so that plain CMake has what a user's machine would have.
 
 # ---------------------------------------------------------------------------------------------
 # Command-line tools (topic `cli`)
@@ -21,6 +22,13 @@ repo = "https://github.com/dankamongmen/notcurses"
 tag = "v3.0.18"
 systems = ["linux", "macos", "windows"]
 size = "medium"
+# On Windows its instructions build with MSYS2's GCC, not with Visual Studio: no setup there.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends doctest-dev libavdevice-dev libdeflate-dev libgpm-dev libncurses-dev libqrcodegen-dev libswscale-dev libunistring-dev pandoc > /dev/null',
+], macos = [
+  'brew install -q doctest ffmpeg libdeflate libunistring ncurses pandoc',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix ncurses)\" >> \"$SWEEP_ENV\"",
+] }
 from = "cli"
 
 [[project]]
@@ -30,6 +38,14 @@ tag = "v1.14.0"
 systems = ["linux", "macos", "windows"]
 run = ["--bin", "rhubarb", "--", "--version"]
 size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-all-dev openjdk-8-jdk-headless > /dev/null',
+], macos = [
+  'brew install -q boost openjdk@8 || brew install -q boost openjdk',
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+] }
 from = "cli"
 
 [[project]]
@@ -47,6 +63,13 @@ repo = "https://github.com/leo-arch/clifm"
 tag = "v1.29"
 systems = ["linux", "macos"]
 size = "small"
+# Its dependencies are in its wiki, which the README names.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libcap-dev libacl1-dev libreadline-dev libmagic-dev gettext > /dev/null',
+], macos = [
+  'brew install -q gettext readline libmagic',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix gettext);$(brew --prefix readline)\" >> \"$SWEEP_ENV\"",
+] }
 from = "cli"
 
 
@@ -59,6 +82,16 @@ tag = "0.I-1"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libncurses5-dev libncursesw5-dev libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsdl2-mixer-dev libfreetype-dev gettext > /dev/null',
+], macos = [
+  'brew install -q sdl2 sdl2_image sdl2_ttf sdl2_mixer libvorbis libogg gettext ncurses',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix gettext);$(brew --prefix ncurses)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows sdl2 sdl2-image sdl2-mixer[libflac,mpg123,libmodplug] sdl2-ttf zlib gettext[tools] pdcurses',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "game"
 
 [[project]]
@@ -68,6 +101,17 @@ rev = "21969f5dbd69bb5688e2d93a717439c9609eadb7"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# Its installer script's packages (apps/installer/includes/os_configs).
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends clang libreadline-dev libbz2-dev libssl-dev libncurses-dev libboost-all-dev libmysqlclient-dev google-perftools > /dev/null',
+], macos = [
+  'brew install -q mysql boost openssl@3 readline',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3);$(brew --prefix readline)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+  'choco install -y --no-progress mysql --version=8.4.13 || true',
+] }
 from = "game"
 
 [[project]]
@@ -77,6 +121,14 @@ tag = "16.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends zlib1g-dev liblzma-dev libpng-dev liblzo2-dev libcurl4-openssl-dev libsdl2-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev libicu-dev > /dev/null',
+], macos = [
+  'brew install -q xz lzo libpng',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "game"
 
 [[project]]
@@ -86,6 +138,18 @@ tag = "1.19.30"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# SDL 3 is not in Ubuntu 24.04: built as its instructions say, with the commands of its own
+# Dockerfile (utils/dockerbuilds/CI/Dockerfile-base-2404-sdl3).
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake ninja-build gettext libboost-filesystem1.83-dev libboost-iostreams1.83-dev libboost-locale1.83-dev libboost-regex1.83-dev libboost-program-options1.83-dev libboost-random1.83-dev libboost-system1.83-dev libboost-thread1.83-dev libboost-test1.83-dev libboost-context1.83-dev libboost-coroutine1.83-dev libboost-graph1.83-dev libwebp-dev libpng-dev libreadline-dev libvorbis-dev libcairo2-dev libpango1.0-dev libbz2-dev zlib1g-dev libssl-dev libcurl4-openssl-dev libicu-dev libfontconfig-dev > /dev/null',
+  'for p in SDL:3.4.2 SDL_image:3.4.0 SDL_mixer:3.2.0; do mkdir -p /tmp/sdl/${p%:*} && curl -sfL https://github.com/libsdl-org/${p%:*}/archive/refs/tags/release-${p#*:}.tar.gz | tar xz -C /tmp/sdl/${p%:*} --strip-components=1 && cmake -G Ninja -S /tmp/sdl/${p%:*} -B /tmp/sdl/${p%:*}/build > /dev/null && cmake --build /tmp/sdl/${p%:*}/build > /dev/null && cmake --install /tmp/sdl/${p%:*}/build --prefix /usr/local > /dev/null; done; ldconfig',
+], macos = [
+  'brew install -q boost sdl3 sdl3_image sdl3_mixer cairo pango fontconfig libvorbis openssl@3 curl gettext readline',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3);$(brew --prefix gettext);$(brew --prefix readline)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "game"
 
 [[project]]
@@ -95,6 +159,21 @@ tag = "1.7.5"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# onnxruntime is the script of its instructions. On Windows, its Conan instructions with its own
+# prebuilt libraries.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev zlib1g-dev libavformat-dev libswscale-dev libboost-dev libboost-filesystem-dev libboost-system-dev libboost-thread-dev libboost-program-options-dev libboost-locale-dev libboost-iostreams-dev qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-svg-dev libtbb-dev libluajit-5.1-dev liblzma-dev libsqlite3-dev libminizip-dev libsquish-dev libfmt-dev > /dev/null',
+  'mkdir -p /opt/onnxruntime && curl -fsSL https://github.com/microsoft/onnxruntime/releases/download/v1.18.1/onnxruntime-linux-x64-1.18.1.tgz | tar -xz --strip-components=1 -C /opt/onnxruntime && ldconfig /opt/onnxruntime',
+  "printf '%s\\n' \"ONNXRUNTIME_ROOT=/opt/onnxruntime\" \"onnxruntime_ROOT=/opt/onnxruntime\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q boost minizip sdl2 sdl2_image sdl2_mixer sdl2_ttf tbb libsquish onnxruntime fmt glaze ffmpeg qt',
+], windows = [
+  'python -m pip install -q conan && conan profile detect',
+  'curl -sfL -o C:/vcmi-deps.txz https://github.com/vcmi/vcmi-dependencies/releases/download/2026-07-07/dependencies-windows-x64.txz && conan cache restore C:/vcmi-deps.txz && rm C:/vcmi-deps.txz',
+  'conan install . --output-folder=C:/vcmi-conan --build=never --profile=dependencies/conan_profiles/msvc-x64 -s "&:build_type=RelWithDebInfo"',
+  'export MSYS_NO_PATHCONV=1; cmd /d /c "C:\\vcmi-conan\\conanrun.bat && set PATH" | tr -d "\r" | sed -n "s/^P[Aa][Tt][Hh]=/PATH=/p" >> "$SWEEP_ENV"',
+  "printf '%s\\n' \"CMAKE_TOOLCHAIN_FILE=C:/vcmi-conan/conan_toolchain.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "game"
 
 
@@ -107,6 +186,18 @@ tag = "v.0.21.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# Clang 23 is what its instructions ask for on every system but macOS.
+setup = { linux = [
+  "curl -sfL https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/llvm.asc && echo 'deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' > /etc/apt/sources.list.d/llvm.list && apt-get update -q > /dev/null",
+  'apt-get install -y -q --no-install-recommends clang-23 libasound2-dev libpulse-dev libopenal-dev libssl-dev zlib1g-dev libedit-dev libudev-dev libevdev-dev libsdl2-dev libjack-dev libsndio-dev libvulkan-dev vulkan-validationlayers libpng-dev uuid-dev > /dev/null',
+  "printf '%s\\n' \"CC=clang-23\" \"CXX=clang++-23\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q clang-format meson ninja pkg-config llvm spirv-tools spirv-llvm-translator libclc',
+  'pip3 install -q --break-system-packages mako packaging pyyaml',
+], windows = [
+  "curl -sfL -o C:/llvm.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/LLVM-23.1.4-win64.exe && MSYS_NO_PATHCONV=1 C:/llvm.exe /S '/D=C:\\LLVM23' && rm C:/llvm.exe",
+  "printf '%s\\n' \"PATH+=C:/LLVM23/bin\" \"CC=clang-cl\" \"CXX=clang-cl\" >> \"$SWEEP_ENV\"",
+] }
 from = "emulator"
 
 [[project]]
@@ -117,6 +208,23 @@ systems = ["linux", "macos", "windows"]
 size = "huge"
 tests = false
 release = true
+# libsdl3-dev of its list is not in Ubuntu 24.04 (its submodule is used).
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libasound2-dev libpulse-dev libopenal-dev libglew-dev zlib1g-dev libedit-dev libvulkan-dev libudev-dev libevdev-dev libjack-dev libsndio-dev libcurl4-openssl-dev libxkbcommon-dev cmake python3 > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.12.1 linux_gcc_64 -m qtmultimedia -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.12.1/gcc_64\" \"PATH+=/opt/qt/6.12.1/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"Qt6_ROOT=/opt/qt/6.12.1/gcc_64\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q llvm qt@6 vulkan-headers vulkan-loader molten-vk sdl3 glew openal-soft ffmpeg',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtmultimedia -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64\" \"PATH+=C:/Qt/6.12.1/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"Qt6_ROOT=C:/Qt/6.12.1/msvc2022_64\" >> \"$SWEEP_ENV\"",
+  'choco install -y --no-progress vulkan-sdk',
+] }
 from = "emulator"
 
 [[project]]
@@ -126,6 +234,13 @@ tag = "v2.8.2"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# Its instructions build its dependencies, Qt among them, with its own script. On Windows they
+# are for its Visual Studio solution, not for CMake: no setup there.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends clang lld llvm cmake ninja-build extra-cmake-modules libaio-dev libcurl4-openssl-dev libdbus-1-dev libdecor-0-dev libevdev-dev libfontconfig-dev libfreetype-dev libgtk-3-dev libgudev-1.0-dev libharfbuzz-dev libinput-dev libopus-dev libpcap-dev libpipewire-0.3-dev libssl-dev libva-dev libvpl-dev libx11-xcb-dev libx264-dev libxcb1-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev libxcb-render0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev libxkbcommon-x11-dev nasm patchelf zlib1g-dev > /dev/null',
+  'BUILD_FFMPEG=1 .github/workflows/scripts/linux/build-dependencies-qt.sh /opt/pcsx2-deps > /tmp/pcsx2-deps.log 2>&1 || { tail -40 /tmp/pcsx2-deps.log; exit 1; }',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/pcsx2-deps\" \"CC=clang\" \"CXX=clang++\" >> \"$SWEEP_ENV\"",
+] }
 from = "emulator"
 
 [[project]]
@@ -135,6 +250,12 @@ tag = "2609b"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# The packages of its wiki that Ubuntu 24.04 has; the rest come from its submodules.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgl1-mesa-dev libxrandr-dev libxi-dev libegl1-mesa-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libudev-dev libevdev-dev libfmt-dev glslang-dev glslang-tools libpugixml-dev libenet-dev libxxhash-dev libbz2-dev liblzma-dev libzstd-dev zlib1g-dev liblzo2-dev liblz4-dev libspng-dev libcubeb-dev libusb-1.0-0-dev libsfml-dev libminiupnpc-dev libcurl4-openssl-dev libhidapi-dev libsystemd-dev libgtest-dev libasound2-dev libpulse-dev llvm-dev libbluetooth-dev qt6-base-dev qt6-base-private-dev qt6-svg-dev gettext > /dev/null',
+], macos = [
+  'brew install -q qt@6 ffmpeg',
+] }
 from = "emulator"
 
 [[project]]
@@ -144,6 +265,14 @@ tag = "v0.1-13173"
 systems = ["linux", "macos"]
 size = "large"
 tests = false
+# The dependencies pack is the release named in dep/PREBUILT-VERSION.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends autoconf automake clang extra-cmake-modules libcurl4-openssl-dev libdbus-1-dev libdecor-0-dev libevdev-dev libfontconfig-dev libfreetype-dev libgtk-3-dev libgudev-1.0-dev libharfbuzz-dev libinput-dev libpipewire-0.3-dev libssl-dev libx11-xcb-dev libxcb1-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev libxcb-render0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev libxkbcommon-x11-dev libtool lld llvm nasm zlib1g-dev > /dev/null',
+  'mkdir -p dep/prebuilt && curl -sfL "https://github.com/duckstation/dependencies/releases/download/$(cat dep/PREBUILT-VERSION)/deps-linux-x64.tar.xz" | tar xJ -C dep/prebuilt',
+  "printf '%s\\n' \"CC=clang\" \"CXX=clang++\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'mkdir -p dep/prebuilt && curl -sfL "https://github.com/duckstation/dependencies/releases/download/$(cat dep/PREBUILT-VERSION)/deps-macos-universal.tar.xz" | tar xJ -C dep/prebuilt',
+] }
 from = "emulator"
 
 
@@ -156,6 +285,16 @@ tag = "v4.2.1"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qtbase5-dev qtbase5-private-dev qtmultimedia5-dev libqt5x11extras5-dev qttools5-dev > /dev/null',
+], macos = [
+  'brew install -q qt@5',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix qt@5)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/5.15.2/msvc2019_64\" \"PATH+=C:/Qt/5.15.2/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
 from = "gui"
 
 [[project]]
@@ -165,6 +304,15 @@ tag = "v15.0.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qt6-base-dev qt6-tools-dev-tools qt6-svg-dev qt6-tools-dev qt6-l10n-tools extra-cmake-modules openssl > /dev/null',
+], macos = [
+  'brew install -q qt6',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+] }
 from = "gui"
 
 [[project]]
@@ -174,6 +322,15 @@ tag = "v0.15"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor-dev libcups2-dev libglib2.0-dev libproxy-dev qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-wayland qt6-wayland-dev libqt6core5compat6-dev qt6-base-private-dev > /dev/null',
+], macos = [
+  'brew install -q qt',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 -m qt5compat -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.5.3/msvc2019_64\" \"PATH+=C:/Qt/6.5.3/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
 from = "gui"
 
 [[project]]
@@ -183,6 +340,15 @@ tag = "v0.9.2"
 systems = ["linux", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends extra-cmake-modules libarchive-dev libsqlite3-dev zlib1g-dev qt6-base-dev qt6-base-private-dev libqt6opengl6-dev libqt6svg6-dev qt6-webengine-dev libxkbcommon-dev libxcb-keysyms1-dev > /dev/null',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtpositioning qtwebchannel qtwebengine -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "gui"
 
 [[project]]
@@ -192,6 +358,25 @@ tag = "12.0.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# Ubuntu 24.04's Qt is older than the 6.8 it requires.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends extra-cmake-modules pkg-config scdoc gamemode-dev openjdk-17-jdk-headless libcmark-dev libqrencode-dev libtomlplusplus-dev libarchive-dev zlib1g-dev libvulkan-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.9.3 linux_gcc_64 -m qtimageformats qtnetworkauth -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.9.3/gcc_64\" \"PATH+=/opt/qt/6.9.3/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q extra-cmake-modules openjdk@17 qt cmark qrencode tomlplusplus libarchive scdoc pkg-config',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix libarchive)\" >> \"$SWEEP_ENV\"",
+  "printf 'JAVA_HOME=%s\\n' \"$(brew --prefix openjdk@17)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtimageformats qtnetworkauth -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+  'echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$SWEEP_ENV"',
+] }
 from = "gui"
 
 
@@ -203,6 +388,15 @@ repo = "https://github.com/coturn/coturn"
 tag = "4.19.2"
 systems = ["linux", "macos", "windows"]
 size = "small"
+# On Windows, the libraries of its own MSVC build (.github/workflows/msvc.yml).
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libssl-dev libmicrohttpd-dev libsqlite3-dev libevent-dev libpq-dev libmysqlclient-dev libhiredis-dev > /dev/null',
+], macos = [
+  'brew install -q openssl@3 libevent libmicrohttpd sqlite hiredis libpq',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "server"
 
 [[project]]
@@ -212,6 +406,14 @@ tag = "v1.5.939"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# On Windows its instructions build 30 to 60 GB of static libraries with a script first: no
+# setup there.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qt5-qmake qtbase5-dev qttools5-dev qttools5-dev-tools libqt5svg5-dev libboost-dev libssl-dev libprotobuf-dev protobuf-compiler libprotoc-dev libcap-dev libxi-dev libasound2-dev libogg-dev libsndfile1-dev libopus-dev libspeechd-dev libavahi-compat-libdnssd-dev libxcb-xinerama0 libzeroc-ice-dev libpoco-dev g++-multilib > /dev/null',
+], macos = [
+  'brew install -q pkg-config qt5 boost libogg libvorbis flac libsndfile protobuf openssl poco ice',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix qt5);$(brew --prefix openssl)\" >> \"$SWEEP_ENV\"",
+] }
 from = "server"
 
 [[project]]
@@ -228,6 +430,12 @@ repo = "https://github.com/pistacheio/pistache"
 tag = "v0.4.25"
 systems = ["linux", "macos", "windows"]
 size = "small"
+# On Windows its instructions are for Meson only: no setup there.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libssl-dev rapidjson-dev libhowardhinnant-date-dev libbrotli-dev libzstd-dev libevent-dev libgtest-dev libgmock-dev libcurl4-openssl-dev doxygen > /dev/null',
+], macos = [
+  'brew install -q openssl@3 rapidjson howard-hinnant-date brotli zstd libevent googletest doxygen',
+] }
 from = "server"
 
 [[project]]
@@ -236,6 +444,9 @@ repo = "https://github.com/open62541/open62541"
 tag = "v1.5.11"
 systems = ["linux", "macos", "windows"]
 size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends python3 libmbedtls-dev check libsubunit-dev libpcap-dev libavahi-client-dev libavahi-common-dev > /dev/null',
+] }
 from = "server"
 
 
@@ -248,6 +459,17 @@ tag = "4.9.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# On Windows its page builds OpenBLAS and Armadillo by hand; vcpkg, which it also names, has the
+# same libraries.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libarmadillo-dev libensmallen-dev libcereal-dev libstb-dev > /dev/null',
+], macos = [
+  'brew install -q armadillo ensmallen cereal',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows armadillo ensmallen cereal',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "scientific"
 
 [[project]]
@@ -257,6 +479,11 @@ tag = "v1.2.2"
 systems = ["linux", "macos", "windows"]
 size = "medium"
 options = { MATPLOTPP_BUILD_EXAMPLES = false, MATPLOTPP_BUILD_SHARED_LIBS = true, MATPLOTPP_BUILD_TESTS = false }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gnuplot-nox libjpeg-dev libtiff-dev zlib1g-dev libpng-dev liblapack-dev libblas-dev libfftw3-dev > /dev/null',
+], macos = [
+  'brew install -q gnuplot jpeg libtiff libpng fftw',
+] }
 from = "scientific"
 
 [[project]]
@@ -266,6 +493,15 @@ tag = "v3.10.1"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# The CPU and OpenCL packages of its wiki. On Windows its vcpkg.json.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libfreeimage-dev libboost-all-dev libopenblas-dev libfftw3-dev liblapacke-dev ocl-icd-opencl-dev opencl-headers libglfw3-dev libfontconfig-dev libglu1-mesa-dev > /dev/null',
+], macos = [
+  'brew install -q freeimage boost fftw openblas glfw fontconfig',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "scientific"
 
 [[project]]
@@ -274,6 +510,14 @@ repo = "https://github.com/dpilger26/NumCpp"
 tag = "Version_2.18.0"
 systems = ["linux", "macos", "windows"]
 size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-all-dev libtbb-dev > /dev/null',
+], macos = [
+  'brew install -q boost',
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+] }
 from = "scientific"
 
 [[project]]
@@ -293,6 +537,9 @@ repo = "https://github.com/webview/webview"
 tag = "0.12.0"
 systems = ["linux", "macos", "windows"]
 size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev > /dev/null',
+] }
 from = "library"
 
 [[project]]
@@ -302,6 +549,18 @@ tag = "3.35.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+# The list of its wiki. On Windows its instructions name no way to install its libraries; these
+# are the ones it says it needs.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends opencl-c-headers ocl-icd-opencl-dev libmp3lame-dev libopus-dev libsoxr-dev libpam0g-dev xmlto libssl-dev docbook-xsl xsltproc libxkbfile-dev libxv-dev libxdamage-dev libxtst-dev libxinerama-dev libcups2-dev libpcsclite-dev libgsm1-dev libusb-1.0-0-dev uuid-dev libxml2-dev libfaad-dev libfaac-dev libsdl2-dev libsdl2-ttf-dev libcjson-dev libpkcs11-helper1-dev liburiparser-dev libkrb5-dev libsystemd-dev libfuse3-dev libswscale-dev libcairo2-dev libavutil-dev libavcodec-dev libswresample-dev libwebkit2gtk-4.1-dev > /dev/null',
+], macos = [
+  'brew install -q openssl@3 cjson ffmpeg libusb sdl2 sdl2_ttf pkcs11-helper uriparser opus krb5',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3);$(brew --prefix krb5)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib cjson uriparser ffmpeg',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "library"
 
 [[project]]
@@ -310,6 +569,18 @@ repo = "https://github.com/apache/thrift"
 tag = "v0.25.0"
 systems = ["linux", "macos", "windows"]
 size = "medium"
+# The requirements page the README names; on Windows as build/cmake/README.md says.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends automake bison flex libboost-all-dev libevent-dev libssl-dev libtool pkg-config zlib1g-dev > /dev/null',
+], macos = [
+  'brew install -q boost libevent openssl@3 bison',
+  'echo "PATH+=$(brew --prefix bison)/bin" >> "$SWEEP_ENV"',
+], windows = [
+  'choco install -y --no-progress winflexbison3',
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "library"
 
 [[project]]
@@ -318,6 +589,9 @@ repo = "https://github.com/libgit2/libgit2"
 tag = "v2.0.0"
 systems = ["linux", "macos", "windows"]
 size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libssl-dev > /dev/null',
+] }
 from = "library"
 
 [[project]]
@@ -327,6 +601,16 @@ tag = "v1.8.71"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libssl-dev zlib1g-dev gperf php-cli > /dev/null',
+], macos = [
+  'brew install -q gperf openssl@3',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'C:/vcpkg/vcpkg install --triplet x64-windows gperf openssl zlib',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "library"
 
 
@@ -348,6 +632,19 @@ systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
 options = { PRODUCTION_OPTIMIZATION = true }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgl1-mesa-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m qtgraphs qtquick3d qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.11.2/gcc_64\" \"PATH+=/opt/qt/6.11.2/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q qt@6',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.11.2 win64_msvc2022_64 -m qtgraphs qtquick3d qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.11.2/msvc2022_64\" \"PATH+=C:/Qt/6.11.2/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+] }
 from = "embedded"
 
 [[project]]
@@ -364,6 +661,14 @@ repo = "https://github.com/nanopb/nanopb"
 tag = "nanopb-0.4.9.3"
 systems = ["linux", "macos", "windows"]
 size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends python3-pip > /dev/null',
+  'python3 -m pip install -q --break-system-packages --upgrade protobuf grpcio-tools',
+], macos = [
+  'python3 -m pip install -q --break-system-packages --upgrade protobuf grpcio-tools',
+], windows = [
+  'python -m pip install -q --upgrade protobuf grpcio-tools',
+] }
 from = "embedded"
 
 [[project]]
@@ -372,4 +677,12 @@ repo = "https://github.com/stlink-org/stlink"
 tag = "v1.9.0"
 systems = ["linux", "macos", "windows"]
 size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libusb-1.0-0-dev libgtk-3-dev > /dev/null',
+], macos = [
+  'brew install -q libusb gtk+3',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
 from = "embedded"
