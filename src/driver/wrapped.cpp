@@ -746,16 +746,18 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
                                                 const NameMap& map, Os os,
                                                 std::string_view os_release) {
-  const Request* failed = nullptr;
-  for (auto it = requests.rbegin(); it != requests.rend(); ++it) {
-    if (it->required && !it->found) {
-      failed = &*it;
-      break;
-    }
+  std::vector<const Request*> log;
+  for (const Request& request : requests) {
+    log.push_back(&request);
   }
-  if (failed == nullptr) {
+  std::size_t at = log.size();
+  while (at > 0 && !(log[at - 1]->required && !log[at - 1]->found)) {
+    --at;
+  }
+  if (at == 0) {
     return std::nullopt;
   }
+  const Request* failed = log[--at];
 
   const std::string tool(names::tool);
   const std::string self = ticked(project_name);
@@ -790,9 +792,19 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     }
     const std::string copy =
         mapped ? "the built " + ticked(*mapped) : "the store's copy";
-    return Error{self + " requires " + what + ", which " + copy + " does not satisfy",
-                 "mud builds one version of each package; check the version or components required",
-                 exit_failure};
+    const std::string why = not_found_chain(log, at);
+    std::string help =
+        "mud builds one version of each package; check the version or components required";
+    // Parts of it that other packages provide: qtsvg for the Svg of Qt6.
+    if (const auto parts = deps::missing_parts(log, at, map); !parts.empty()) {
+      help = "add what it lacks with: ";
+      for (std::size_t i = 0; i < parts.size(); ++i) {
+        help += (i == 0 ? "" : " && ") + tool + " add " + parts[i].package;
+      }
+    }
+    return Error{self + " requires " + what + ", which " + copy + " does not satisfy" +
+                     (why.empty() ? "" : ": " + why),
+                 help, exit_failure};
   }
 
   if (failed->answer == Request::Answer::machine) {

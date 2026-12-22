@@ -456,3 +456,92 @@ TEST_CASE("resolution: a system or library answer is invalid once its name means
     CHECK_FALSE(mud::deps::resolution_valid(resolution, map, {}));
   }
 }
+
+// ---------------------------------------------------------------------------- split libraries
+
+namespace {
+
+// find_package(Qt6 REQUIRED COMPONENTS <components>) against a store that has qt alone.
+std::vector<Request> qt_lookup(std::vector<std::string> components) {
+  Request outer;
+  outer.name = "Qt6";
+  outer.required = true;
+  outer.answer = Answer::store_rejected;
+  outer.components = std::move(components);
+  std::vector<Request> log = {outer};
+  for (const char* name : {"Qt6Core", "Qt6Svg", "WrapThing"}) {
+    Request inner;
+    inner.name = name;
+    inner.depth = 1;
+    inner.answer = name == std::string("Qt6Core") ? Answer::store : Answer::not_found;
+    inner.found = inner.answer == Answer::store;
+    log.push_back(inner);
+  }
+  return log;
+}
+
+mud::NameMap qt_names() {
+  mud::NameMap map;
+  map.by_find = {{"qt6", "qt"}, {"qt6core", "qt"}, {"qt6svg", "qtsvg"},
+                 {"qt6linguisttools", "qttools"}, {"wrapthing", "thing"}};
+  return map;
+}
+
+std::vector<const Request*> pointers(const std::vector<Request>& log) {
+  std::vector<const Request*> out;
+  for (const Request& request : log) {
+    out.push_back(&request);
+  }
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("split: a lookup that lacks a component needs the package that provides it") {
+  using mud::deps::MissingPart;
+  // CMake stops at Svg: LinguistTools, which it did not reach, is named with it.
+  const std::vector<Request> log = qt_lookup({"Core", "Svg", "LinguistTools"});
+  CHECK(mud::deps::missing_parts(pointers(log), 0, qt_names()) ==
+        std::vector<MissingPart>{{"Qt6Svg", "qtsvg"}, {"Qt6LinguistTools", "qttools"}});
+  // Without components, what the config file itself looked up and did not get.
+  const std::vector<Request> bare = qt_lookup({});
+  CHECK(mud::deps::missing_parts(pointers(bare), 0, qt_names()) ==
+        std::vector<MissingPart>{{"Qt6Svg", "qtsvg"}, {"WrapThing", "thing"}});
+  // A component no package provides is not a missing part.
+  mud::NameMap without = qt_names();
+  without.by_find.erase("qt6svg");
+  without.by_find.erase("wrapthing");
+  CHECK(mud::deps::missing_parts(pointers(qt_lookup({"Core", "Svg"})), 0, without).empty());
+}
+
+TEST_CASE("pass: the part of a library that a required lookup lacks is a dependency") {
+  std::vector<Lookup> lookups;
+  for (Request& request : qt_lookup({"Core", "Svg"})) {
+    Lookup lookup;
+    lookup.package = mud::deps::package_for(request, "", qt_names());
+    lookup.request = std::move(request);
+    lookups.push_back(std::move(lookup));
+  }
+  PassInput input = pass("app", std::move(lookups), true);
+  input.deps = {"qt"};
+  input.names = qt_names();
+  const auto decision = mud::deps::decide_pass(input);
+  REQUIRE(decision);
+  CHECK(added(*decision) == std::vector<std::string>{"qtsvg"});
+  // Once it is in the set and the lookup still fails, the error says why.
+  input.deps = {"qt", "qtsvg"};
+  input.lookups[2].request.message = "Qt6Svg could not be found because of X";
+  const auto failed = mud::deps::decide_pass(input);
+  REQUIRE_FALSE(failed);
+  CHECK(failed.error().message.find("Qt6Svg could not be found because of X") !=
+        std::string::npos);
+}
+
+TEST_CASE("pass: what the library's own modules found on the machine is its own lookup") {
+  Lookup xkb = find("XKB", true, Answer::library);
+  xkb.request.found = true;
+  Lookup missing = find("Tslib", false, Answer::library);
+  const auto decision = mud::deps::decide_pass(pass("qt", {xkb, missing}));
+  REQUIRE(decision);
+  CHECK(decision->own_lookups == std::vector<std::string>{"XKB"});
+}

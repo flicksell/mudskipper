@@ -121,6 +121,46 @@ std::vector<std::string> link_order(const Edges& deps_of, const std::vector<std:
   return ordered(deps_of, start, false);
 }
 
+const BrokenConfig& named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
+                                 const std::vector<std::string>& find) {
+  std::vector<std::string> wanted = {lower(name)};
+  for (const std::string& item : find) {
+    wanted.push_back(lower(item));
+  }
+  const auto it = std::find_if(configs.begin(), configs.end(), [&](const BrokenConfig& config) {
+    return std::find(wanted.begin(), wanted.end(), lower(config.find)) != wanted.end();
+  });
+  return it == configs.end() ? configs.front() : *it;
+}
+
+std::string config_error(const BrokenConfig& config) {
+  std::string_view text = config.error;
+  if (text.starts_with("CMake Error")) {
+    const std::size_t end = text.find('\n');
+    if (end != std::string_view::npos && text.find_first_not_of(" \r\n", end) !=
+                                             std::string_view::npos) {
+      text.remove_prefix(end);
+    }
+  }
+  // The first paragraph, which CMake wraps.
+  std::string out;
+  while (!text.empty()) {
+    const std::size_t end = text.find('\n');
+    std::string_view line = text.substr(0, end);
+    text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+    const std::size_t first = line.find_first_not_of(" \t\r");
+    if (first == std::string_view::npos || line.starts_with("Call Stack")) {
+      if (out.empty()) {
+        continue;
+      }
+      break;
+    }
+    line = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
+    out += (out.empty() ? "" : " ") + std::string(line);
+  }
+  return out;
+}
+
 Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
                                               const EntryMeta& meta, bool root) {
   std::vector<std::string> exported;
@@ -175,11 +215,31 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
     }
   }
 
+  // A package of its own that does not load, with why: that of `target` (Qt6Widgets for
+  // Qt6::Widgets) when it names one, else the first.
+  const auto not_loaded = [&](const std::string& target) -> std::string {
+    std::vector<BrokenConfig> unloaded;
+    for (const BrokenConfig& broken : meta.broken_configs) {
+      if (broken.targets.empty()) {
+        unloaded.push_back(broken);
+      }
+    }
+    if (unloaded.empty()) {
+      return {};
+    }
+    std::string joined = target;
+    const std::size_t colons = target.find("::");
+    if (colons != std::string::npos) {
+      joined.erase(colons, 2);
+    }
+    const BrokenConfig& broken = named_config(unloaded, joined, {target.substr(0, colons)});
+    return ". Its CMake package " + broken.find + " does not load: " + config_error(broken);
+  };
   if (!settings.targets.empty()) {
     for (const std::string& target : settings.targets) {
       if (std::find(exported.begin(), exported.end(), target) == exported.end()) {
         return fail("`" + std::string(name) + "` does not export the target `" + target +
-                        "`; it exports " + listed,
+                        "`; it exports " + listed + not_loaded(target),
                     help);
       }
     }
@@ -188,7 +248,8 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
   if (!meta.default_targets.empty() || !root) {
     return meta.default_targets;
   }
-  return fail("`" + std::string(name) + "` has no default target to link; it exports " + listed,
+  return fail("`" + std::string(name) + "` has no default target to link; it exports " + listed +
+                  not_loaded(std::string(name)),
               help);
 }
 
@@ -254,6 +315,7 @@ KnownPackage known_package(const ResolvedPackage& package,
       known.built_against.push_back(exported.find);
     }
   }
+  known.own_lookups = package.meta.own_lookups;
   known.urls = package.urls;
   known.link_targets = package.link_targets;
   known.aliases = package.settings.aliases;

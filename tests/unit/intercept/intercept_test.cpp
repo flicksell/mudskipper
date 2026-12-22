@@ -314,3 +314,51 @@ TEST_CASE("machine pkg-config: the listed modules and what they require, relocat
   REQUIRE(continued.has_value());
   CHECK(continued->modules == std::vector<std::string>{"core-x", "glib-x", "poppler-x"});
 }
+
+TEST_CASE("a lookup that ended the configure gets its reason from CMake's error") {
+  std::vector<mud::Request> log(2);
+  log[0].name = "Qt6";
+  log[0].required = true;
+  log[1].name = "Qt6Svg";
+  log[1].depth = 1;
+  // As CMake prints it: wrapped, with the package's own text below.
+  mud::add_reasons(log,
+                   "CMake Error at CMakeLists.txt:3 (find_package):\n"
+                   "  Found package configuration file:\n\n"
+                   "    /store/qt/lib/cmake/Qt6/Qt6Config.cmake\n\n"
+                   "  but it set Qt6_FOUND to FALSE so package \"Qt6\" is considered to be NOT\n"
+                   "  FOUND.  Reason given by package:\n\n"
+                   "  Failed to find Qt component \"Svg\", which is a part that has a\n"
+                   "  long explanation.\n\n"
+                   "  Expected Config file at \"/x\" does NOT exist\n\n\n\n");
+  CHECK(log[0].message ==
+        "Failed to find Qt component \"Svg\", which is a part that has a long explanation");
+  CHECK(log[1].message.empty());
+  mud::add_reasons(log, "CMake Error: anything else\n");
+}
+
+TEST_CASE("the reason of a failed lookup follows the packages it names") {
+  std::vector<mud::Request> log(5);
+  const auto set = [&](std::size_t i, int depth, std::string name, std::string message) {
+    log[i].depth = depth;
+    log[i].name = std::move(name);
+    log[i].message = std::move(message);
+  };
+  set(0, 0, "Qt6", "");
+  set(1, 1, "Qt6Gui", "Qt6Gui could not be found because dependency XKB could not be found");
+  set(2, 2, "Qt6GuiPrivate", "not this one");
+  set(3, 2, "XKB", "XKB needs libxkbcommon");
+  set(4, 0, "Other", "of another lookup");
+  std::vector<const mud::Request*> requests;
+  for (const mud::Request& request : log) {
+    requests.push_back(&request);
+  }
+  CHECK(mud::not_found_chain(requests, 0) ==
+        "Qt6Gui could not be found because dependency XKB could not be found; XKB needs "
+        "libxkbcommon");
+  CHECK(mud::not_found_chain(requests, 4) == "of another lookup");
+  log[1].message.clear();
+  log[2].message.clear();
+  log[3].message.clear();
+  CHECK(mud::not_found_chain(requests, 0).empty());
+}

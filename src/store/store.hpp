@@ -166,6 +166,9 @@ struct EntryMeta {
   std::vector<BrokenConfig> broken_configs;
   std::vector<std::string> default_targets; // by the rule alone; may be empty
   std::vector<std::string> optional_not_found; // CMake package names it looked for and did not get
+  // CMake package names that Find modules or config files of its own found for its build: what it
+  // took from the platform by them is searched for the same way when it is loaded.
+  std::vector<std::string> own_lookups = {};
   std::vector<std::string> vendored;        // FetchContent names it built from pinned sources
   std::vector<PathNote> tools_used;         // programs its configure located on the machine
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform

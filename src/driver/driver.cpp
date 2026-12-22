@@ -550,13 +550,15 @@ std::set<std::string> dependency_names(const Graph& graph) {
 }
 
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
-// lookup caused it.
+// lookup caused it. `errors` is what CMake printed.
 std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
-                                                const fs::path& hook_dir) {
+                                                const fs::path& hook_dir,
+                                                std::string_view errors) {
   auto requests = read_requests(hook_dir);
   if (!requests || requests->empty()) {
     return std::nullopt;
   }
+  add_reasons(*requests, errors);
   auto index = load_index();
   if (!index) {
     return std::nullopt;
@@ -1205,7 +1207,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         if (!pending.empty()) {
           return {};
         }
-        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, result->err)) {
           show_missing(&*diagnosed);
           return std::unexpected(std::move(*diagnosed));
         }

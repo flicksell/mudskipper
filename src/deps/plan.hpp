@@ -222,6 +222,21 @@ struct Lookup {
   std::vector<UrlClaim> shared = {};
 };
 
+// A part of a library that another package provides (interception.md, "A library split over
+// several packages").
+struct MissingPart {
+  std::string name;    // its CMake package name: "Qt6Svg"
+  std::string package; // the package that provides it: "qtsvg"
+  bool operator==(const MissingPart&) const = default;
+};
+
+// The packages that the find_package `requests[at]`, which a store entry answered and which found
+// nothing, went without: those that the lookups nested in it that mud answered "not found" mean.
+// With required components, only the lookups a component names (`Qt6Svg` for Svg of Qt6), when
+// there are any, and then every required component that means a package so. Each package once.
+std::vector<MissingPart> missing_parts(const std::vector<const Request*>& requests, std::size_t at,
+                                       const NameMap& map);
+
 // The error for a FetchContent request of `self` whose URL the packages of `shared` share,
 // when nothing in it says which it means.
 Error shared_url_error(std::string_view self, const Request& request,
@@ -252,6 +267,7 @@ struct PassInput {
   // What the failed configure wrote to stderr. A refused optional lookup is promoted only when
   // its CMake errors name it; with none to read, the last one is.
   std::string configure_errors = {};
+  NameMap names = {}; // what CMake package names mean
 };
 
 struct Addition {
@@ -264,6 +280,8 @@ struct Addition {
 struct PassDecision {
   std::vector<Addition> added;                 // in log order, each package once
   std::vector<std::string> optional_not_found; // CMake names, sorted, each once
+  // CMake names the package's own Find modules or config files found; sorted, each once.
+  std::vector<std::string> own_lookups;
   std::vector<std::string> warnings;
   bool cut = false;             // an optional cycle was cut: the resolution is not recorded
   bool configure_error = false; // the configure failed and nothing here explains it
@@ -328,6 +346,15 @@ std::vector<std::string> link_order(const std::map<std::string, std::vector<std:
 // its default targets. A root or dev dependency with neither is an error.
 Result<std::vector<std::string>> link_targets(std::string_view name, const Settings& settings,
                                               const EntryMeta& meta, bool root);
+
+// Of the config packages that cannot be used, `configs` (not empty), the one an error is about:
+// the first that has the package's name or one of its `find` names, else the first.
+const BrokenConfig& named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
+                                 const std::vector<std::string>& find);
+
+// Why a config package cannot be used, as one line: without the `CMake Error at <file>:<line>`
+// that CMake puts above what the file itself says.
+std::string config_error(const BrokenConfig& config);
 
 // The components of `exported`'s targets that are in `targets`, or of all of them when `targets`
 // is empty; sorted, each once. Empty for a package that loads without components.

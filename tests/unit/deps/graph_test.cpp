@@ -204,3 +204,19 @@ TEST_CASE("hook: a second config file does not take a name from the package that
   REQUIRE(alone.size() == 1);
   CHECK(names(alone[0]) == std::vector<std::string>{"PkgA", "Secondary"});
 }
+
+TEST_CASE("targets: one whose package does not load says what it lacks") {
+  mud::EntryMeta meta;
+  meta.packages = {exported("Qt6Core", {"Qt6::Core"})};
+  meta.broken_configs = {
+      {"Qt6Dbus", "Qt6Dbus could not be found because dependency DBus1 could not be found", {}},
+      {"Qt6Gui",
+       "CMake Error at /store/qt/Qt6GuiConfig.cmake:12 (message):\n  XKB is not here\n", {}}};
+  mud::Settings settings;
+  settings.targets = {"Qt6::Gui"};
+  const auto failed = mud::deps::link_targets("qt", settings, meta, true);
+  REQUIRE_FALSE(failed);
+  CHECK(failed.error().message ==
+        "`qt` does not export the target `Qt6::Gui`; it exports Qt6::Core. Its CMake package "
+        "Qt6Gui does not load: XKB is not here");
+}

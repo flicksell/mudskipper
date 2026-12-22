@@ -60,7 +60,7 @@ Error unmapped_error(std::string_view self, const Lookup& lookup) {
                help, exit_failure};
 }
 
-Error rejected_error(std::string_view self, const Lookup& lookup) {
+Error rejected_error(std::string_view self, const Lookup& lookup, const std::string& why) {
   const Request& request = lookup.request;
   std::string what = ticked(request.name);
   if (!request.version.empty()) {
@@ -71,7 +71,8 @@ Error rejected_error(std::string_view self, const Lookup& lookup) {
   }
   const std::string copy = lookup.package ? "the built " + ticked(*lookup.package)
                                           : "the store's copy";
-  return Error{ticked(self) + " requires " + what + ", which " + copy + " does not satisfy",
+  return Error{ticked(self) + " requires " + what + ", which " + copy + " does not satisfy" +
+                   (why.empty() ? "" : ": " + why),
                "mud builds one version of each package; switch the feature off with `options` "
                "if it needs another version or components it lacks",
                exit_failure};
@@ -168,16 +169,76 @@ std::optional<std::string> package_for(const Request& request, std::string_view 
   return it->second;
 }
 
+std::vector<MissingPart> missing_parts(const std::vector<const Request*>& requests, std::size_t at,
+                                       const NameMap& map) {
+  const Request& outer = *requests[at];
+  std::vector<MissingPart> parts;
+  if (outer.kind != Request::Kind::find_package || outer.found ||
+      outer.answer != Request::Answer::store_rejected) {
+    return parts;
+  }
+  const std::optional<std::string> own = map.package_for_find(outer.name);
+  const auto part = [&](const std::string& name) -> std::optional<MissingPart> {
+    const auto package = map.package_for_find(name);
+    if (!package || package == own) {
+      return std::nullopt;
+    }
+    return MissingPart{name, *package};
+  };
+  const auto add = [](std::vector<MissingPart>& to, const MissingPart& item) {
+    if (std::none_of(to.begin(), to.end(),
+                     [&](const MissingPart& p) { return p.package == item.package; })) {
+      to.push_back(item);
+    }
+  };
+  std::set<std::string> refused; // lower case
+  for (std::size_t i = at + 1; i < requests.size() && requests[i]->depth > outer.depth; ++i) {
+    const Request& nested = *requests[i];
+    if (nested.kind != Request::Kind::find_package ||
+        nested.answer != Request::Answer::not_found) {
+      continue;
+    }
+    if (const auto found = part(nested.name)) {
+      refused.insert(lower(nested.name));
+      add(parts, *found);
+    }
+  }
+  // The config file stops at the first component it lacks (Qt's), or looks for all of them.
+  const auto named = [&](const std::string& component) { return outer.name + component; };
+  if (std::any_of(outer.components.begin(), outer.components.end(), [&](const std::string& c) {
+        return refused.contains(lower(named(c)));
+      })) {
+    parts.clear();
+    for (const std::string& component : outer.components) {
+      // Not one the store answered.
+      const bool answered = std::any_of(
+          requests.begin() + static_cast<std::ptrdiff_t>(at), requests.end(), [&](const Request* r) {
+            return r->found && lower(r->name) == lower(named(component));
+          });
+      if (const auto found = part(named(component)); found && !answered) {
+        add(parts, *found);
+      }
+    }
+  }
+  return parts;
+}
+
 Result<PassDecision> decide_pass(const PassInput& input) {
   PassDecision decision;
   std::set<std::string> added;
   std::set<std::string> not_found;
+  std::set<std::string> own_lookups;
   bool required_failed = false;
   const auto in_stack = [&](const std::string& package) {
     return std::find(input.stack.begin(), input.stack.end(), package) != input.stack.end();
   };
 
+  std::vector<const Request*> requests;
   for (const Lookup& lookup : input.lookups) {
+    requests.push_back(&lookup.request);
+  }
+  for (std::size_t at = 0; at < input.lookups.size(); ++at) {
+    const Lookup& lookup = input.lookups[at];
     const Request& request = lookup.request;
     RecordedLookup record{request.kind == Request::Kind::fetch_content,
                           request.name,
@@ -193,6 +254,9 @@ Result<PassDecision> decide_pass(const PassInput& input) {
         !decision.missing_system) {
       decision.missing_system = request.name;
     }
+    if (request.answer == Request::Answer::library && request.found) {
+      own_lookups.insert(request.name);
+    }
     if (answered(request.answer)) {
       record.decision = "answered";
       decision.record.push_back(std::move(record));
@@ -200,7 +264,26 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     }
     if (request.answer == Request::Answer::store_rejected) {
       if (request.required) {
-        return std::unexpected(rejected_error(input.self, lookup));
+        // It lacks parts that other packages provide: those are what is required.
+        bool progress = false;
+        for (const MissingPart& part : missing_parts(requests, at, input.names)) {
+          if (part.package == input.self || in_stack(part.package) ||
+              input.deps.contains(part.package)) {
+            continue;
+          }
+          progress = true;
+          if (added.insert(part.package).second) {
+            decision.added.push_back(Addition{part.package, part.name, false, false});
+          }
+          decision.record.push_back(RecordedLookup{false, part.name, "", true,
+                                                   Request::Answer::not_found, part.package,
+                                                   "added"});
+        }
+        if (progress) {
+          continue;
+        }
+        return std::unexpected(
+            rejected_error(input.self, lookup, not_found_chain(requests, at)));
       }
       not_found.insert(request.name);
       decision.record.push_back(std::move(record));
@@ -280,6 +363,7 @@ Result<PassDecision> decide_pass(const PassInput& input) {
     }
   }
   decision.optional_not_found.assign(not_found.begin(), not_found.end());
+  decision.own_lookups.assign(own_lookups.begin(), own_lookups.end());
   return decision;
 }
 

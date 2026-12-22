@@ -92,6 +92,11 @@ std::vector<MissingLookup> missing_lookups(const std::filesystem::path& build_di
 std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>& requests,
                                                      const std::string& source_dir);
 
+// The parts of a library that the project's failed find_package calls went without and that
+// another index package provides (interception.md, "A library split over several packages"):
+// `Qt6Svg`, qtsvg's, for find_package(Qt6 COMPONENTS Svg) with only qt.
+std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests);
+
 // Ordered for the user: those CMake's error names first, then the required ones, then the rest,
 // each group with those that have a package first, and otherwise in the order the configure
 // made them.

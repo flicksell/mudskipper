@@ -1000,6 +1000,7 @@ struct PassResult {
   std::string error_excerpt;
   std::vector<ExportedPackage> packages;
   std::vector<BrokenConfig> broken;
+  std::vector<BrokenConfig> not_found;
   std::vector<LinkItem> links; // of the targets of `packages` and `broken`
   std::vector<TargetIncludes> target_includes;
 };
@@ -1358,6 +1359,11 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   }
   result.python_development = std::ranges::any_of(*requests, python_development);
 
+  std::vector<const Request*> log;
+  for (const Request& req : *requests) {
+    log.push_back(&req);
+  }
+
   // Which lookup of this pass owns each target, aliases included.
   std::map<std::string, std::string> owner;
   for (const ProbeLookup& lk : lookups) {
@@ -1449,9 +1455,11 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     const std::string wanted_lower = ascii_lower(lk.find);
     bool found = false;
     std::string rejected_reason;
+    std::optional<std::size_t> refused_at;
     std::set<std::string> owned_targets;
 
-    for (const Request& req : *requests) {
+    for (std::size_t at = 0; at < requests->size(); ++at) {
+      const Request& req = (*requests)[at];
       if (req.kind != Request::Kind::find_package) {
         continue;
       }
@@ -1464,6 +1472,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
         // the store. That is a broken package, not a missing one.
         rejected_reason = req.reason;
         continue;
+      }
+      if (req.answer == Request::Answer::store_rejected && !refused_at) {
+        refused_at = at;
       }
       if (req.answer != Request::Answer::store) {
         continue;
@@ -1480,6 +1491,10 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     if (!found) {
       if (!rejected_reason.empty()) {
         result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason), {}});
+      } else if (!lk.module_mode && refused_at) {
+        if (std::string why = not_found_chain(log, *refused_at); !why.empty()) {
+          result.not_found.push_back(BrokenConfig{lk.find, std::move(why), {}});
+        }
       }
       continue;
     }
@@ -1608,11 +1623,18 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   return result;
 }
 
-void append_links(Discovery& discovery, const PassResult& pass) {
+void append_findings(Discovery& discovery, const PassResult& pass) {
   for (const LinkItem& link : pass.links) {
     if (std::find(discovery.links.begin(), discovery.links.end(), link) == discovery.links.end()) {
       discovery.links.push_back(link);
     }
+  }
+  for (const BrokenConfig& unfound : pass.not_found) {
+    const auto same = [&](const auto& item) {
+      return ascii_lower(item.find) == ascii_lower(unfound.find);
+    };
+    std::erase_if(discovery.not_found, same);
+    discovery.not_found.push_back(unfound);
   }
   for (const TargetIncludes& includes : pass.target_includes) {
     if (std::find(discovery.target_includes.begin(), discovery.target_includes.end(),
@@ -1753,7 +1775,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
     if (batch->exit_code == 0) {
       discovery.packages = std::move(batch->packages);
-      append_links(discovery, *batch);
+      append_findings(discovery, *batch);
       for (BrokenConfig& brk : batch->broken) {
         add_broken(std::move(brk));
       }
@@ -1772,7 +1794,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         if (one->exit_code != 0) {
           add_broken(BrokenConfig{config_lookups[i].find, std::move(one->error_excerpt), {}});
         } else {
-          append_links(discovery, *one);
+          append_findings(discovery, *one);
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
           }
@@ -1788,7 +1810,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   // components (SFML stops without any): look it up with those the setting names, else those
   // its folder names.
   const auto merge_pass = [&](PassResult& pass) {
-    append_links(discovery, pass);
+    append_findings(discovery, pass);
     for (ExportedPackage& pkg : pass.packages) {
       discovery.packages.push_back(std::move(pkg));
     }
@@ -1877,7 +1899,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
       return std::unexpected(mod_batch.error());
     }
     if (mod_batch->exit_code == 0) {
-      append_links(discovery, *mod_batch);
+      append_findings(discovery, *mod_batch);
       for (ExportedPackage& pkg : mod_batch->packages) {
         discovery.packages.push_back(std::move(pkg));
       }
@@ -1895,7 +1917,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
           return std::unexpected(one.error());
         }
         if (one->exit_code == 0) {
-          append_links(discovery, *one);
+          append_findings(discovery, *one);
           for (ExportedPackage& pkg : one->packages) {
             discovery.packages.push_back(std::move(pkg));
           }
@@ -1907,6 +1929,14 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
   }
 
+  // One found after all, with components or in Module mode, is not missing.
+  std::erase_if(discovery.not_found, [&](const BrokenConfig& unfound) {
+    const auto same = [&](const auto& item) {
+      return ascii_lower(item.find) == ascii_lower(unfound.find);
+    };
+    return std::any_of(discovery.packages.begin(), discovery.packages.end(), same) ||
+           std::any_of(discovery.broken.begin(), discovery.broken.end(), same);
+  });
   std::sort(discovery.packages.begin(), discovery.packages.end(),
             [](const ExportedPackage& a, const ExportedPackage& b) {
               if (a.module_mode != b.module_mode) {
@@ -1917,6 +1947,12 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
   std::sort(discovery.broken.begin(), discovery.broken.end(),
             [](const BrokenConfig& a, const BrokenConfig& b) { return a.find < b.find; });
 
+  // One that loads after all, with components.
+  std::erase_if(discovery.not_found, [&](const BrokenConfig& unfound) {
+    return std::ranges::any_of(discovery.packages, [&](const ExportedPackage& package) {
+      return ascii_lower(package.find) == ascii_lower(unfound.find);
+    });
+  });
   return discovery;
 }
 

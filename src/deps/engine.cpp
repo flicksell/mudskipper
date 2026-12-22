@@ -116,9 +116,15 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
 }
 
 // The help of a failed configure, build or install of the package whose source is in
-// `source_dir`: the log, and how to fetch submodules when the source has some that were not.
+// `source_dir`: the log, and that the disk was full, or how to fetch submodules when the source
+// has some that were not.
 std::string failure_help(const fs::path& log, const fs::path& source_dir, const Pin& pin) {
   std::string help = "see " + log.string();
+  const std::string text = read_file(log).value_or("");
+  if (text.find("No space left on device") != std::string::npos ||
+      text.find("not enough space on the disk") != std::string::npos) {
+    return "the disk is full: free some space and build again; " + help;
+  }
   std::error_code error;
   const Submodules& fetched = pin.submodules;
   // An archive holds what it holds: `submodules` is for a git source only.
@@ -486,6 +492,7 @@ private:
     Profile profile; // the dependency profile it is built with
     std::set<std::string> deps;
     std::vector<std::string> optional_not_found;
+    std::vector<std::string> own_lookups;
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
@@ -1046,23 +1053,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       linked.push_back(dependency.name);
     }
   }
-  for (const std::string& dep : linked) {
-    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
-      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
-    }
-    auto ensured = ensure(dep);
-    if (!ensured) {
-      return std::unexpected(ensured.error());
-    }
-    if ((*ensured)->link_targets.empty()) {
-      auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
-      return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
-                                                 " depends on, has no library to link",
-                                             {}, exit_failure}
-                                     : targets.error());
-    }
-    build.deps.insert(dep);
-  }
   LinkPlan plan;
   if (!linked.empty()) {
     Graph closure;
@@ -1302,6 +1292,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!requests) {
       return std::unexpected(requests.error());
     }
+    add_reasons(*requests, configured->err);
 
     deps::PassInput pass;
     pass.self = name;
@@ -1322,6 +1313,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     pass.stack.assign(stack_.begin(), stack_.end() - 1);
     pass.configure_failed = configured->exit_code != 0;
     pass.configure_errors = configured->err;
+    pass.names = names_;
     auto decision = deps::decide_pass(pass);
     if (!decision) {
       return std::unexpected(decision.error());
@@ -1480,6 +1472,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                                        {build.deps.begin(), build.deps.end()}, seen, trimmed});
     }
     build.optional_not_found = optional_not_found;
+    build.own_lookups = std::move(decision->own_lookups);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
@@ -1986,6 +1979,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   self.prefix = prefix;
   self.source_dir = build.source_dir;
   self.urls = urls_of(name);
+  self.meta.own_lookups = build.own_lookups;
   probe.entry = deps::known_package(self, closure);
   probe.visible = hook_state_for(closure);
   probe.components = build.spec.settings.components;
@@ -2028,6 +2022,10 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (auto leaks = check_links(discovery->links, roots, library_prefixes); !leaks.empty()) {
     return discard(leak_error(leaks));
   }
+  // A package that is not found for want of its own dependency is recorded with the broken
+  // ones: whoever needs a target of it is told why it is not there.
+  discovery->broken.insert(discovery->broken.end(), discovery->not_found.begin(),
+                           discovery->not_found.end());
   // Targets of packages that load but have an unusable target still take part in the default
   // rule, so that it never quietly picks another; using one is an error that says why.
   std::vector<ExportedPackage> candidates = discovery->packages;
@@ -2042,19 +2040,21 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
                            "mud links a dependency through the CMake package it installs",
                            exit_failure});
     }
-    const BrokenConfig& broken = discovery->broken.front();
+    const BrokenConfig& broken = deps::named_config(discovery->broken, name,
+                                                    build.spec.settings.find);
+    const std::string why = deps::config_error(broken);
     if (discovery->python_development) {
       return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
                                " looks up Python's development files, which mud does not "
                                "provide: it builds no Python and takes none from the machine (" +
-                               broken.error.substr(0, broken.error.find('\n')) + ")",
+                               why + ")",
                            "build a Python module with Python's own build tools (pip with "
                            "scikit-build-core or setuptools), which give CMake the Python the "
                            "module is for",
                            exit_failure});
     }
     return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
-                             ": " + broken.error.substr(0, broken.error.find('\n')),
+                             ": " + why,
                          "set the library's own option that leaves the broken part out, in "
                          "`options`; a package that loads only with components needs them "
                          "named in `components`",
@@ -2078,6 +2078,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.broken_configs = discovery->broken;
   meta.default_targets = default_targets(name, build.spec.settings.find, candidates).targets;
   meta.optional_not_found = build.optional_not_found;
+  meta.own_lookups = build.own_lookups;
   meta.vendored = build.vendored;
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;
