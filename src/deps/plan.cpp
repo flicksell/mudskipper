@@ -647,7 +647,8 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
   return declaration_pinned(literal, locked);
 }
 
-std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error) {
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
+                                                 bool patched) {
   const std::string own = ticked(name);
   struct Refusal {
     std::string_view text;   // what follows the name in the error
@@ -669,6 +670,22 @@ std::optional<std::string> store_cannot_stand_in(std::string_view name, const Er
   if (message.substr(0, ("the CMake package of " + own + " defines no target").size()) ==
       "the CMake package of " + own + " defines no target") {
     return std::string("its CMake package defines no target");
+  }
+  if (patched) {
+    return std::nullopt;
+  }
+  const std::string alone = "mud cannot build it on its own: ";
+  for (const std::string_view step : {"configuring", "building", "installing"}) {
+    if (message.starts_with(std::string(step) + " " + own + " failed")) {
+      return alone + std::string(step) + " it failed";
+    }
+  }
+  // A lookup, or a FetchContent request of its own, that nothing answers.
+  for (const std::string_view need : {" requires ", " fetches "}) {
+    if (message.starts_with(own + std::string(need))) {
+      const std::string_view rest = message.substr(own.size());
+      return alone + "it" + std::string(rest.substr(0, rest.find(", ")));
+    }
   }
   return std::nullopt;
 }

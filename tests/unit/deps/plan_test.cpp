@@ -1113,7 +1113,9 @@ TEST_CASE("recorded entry: used only for the pinned release from the index's sou
 }
 
 TEST_CASE("declarations: the store refusals a library built in the project's tree mends") {
-  using mud::deps::store_cannot_stand_in;
+  const auto store_cannot_stand_in = [](std::string_view name, const mud::Error& failure) {
+    return mud::deps::store_cannot_stand_in(name, failure, false);
+  };
   const auto error = [](std::string message) { return mud::Error{std::move(message), {}, 1}; };
   CHECK(store_cannot_stand_in("uvwasi", error("`uvwasi` installs a shared library: lib/libuvwasi.so")) ==
         "it installs a shared library");
@@ -1124,8 +1126,23 @@ TEST_CASE("declarations: the store refusals a library built in the project's tre
         "it installs no usable CMake package");
   CHECK(store_cannot_stand_in("x", error("the CMake package of `x` defines no target (X)")) ==
         "its CMake package defines no target");
-  // Another package's refusal, a failed build and a leak are not mended by building it here.
+  // It does not build on its own, where the project's settings do not reach it.
+  CHECK(store_cannot_stand_in("x", error("building `x` failed")) ==
+        "mud cannot build it on its own: building it failed");
+  CHECK(store_cannot_stand_in("x", error("configuring `x` failed, and mud stopped a download it "
+                                         "made: https://e/a, at CMakeLists.txt:3")) ==
+        "mud cannot build it on its own: configuring it failed");
+  CHECK(store_cannot_stand_in("qhotkey", error("`qhotkey` requires the CMake package `Qt5`, which "
+                                               "is neither a dependency nor in the index")) ==
+        "mud cannot build it on its own: it requires the CMake package `Qt5`");
+  CHECK(store_cannot_stand_in("x", error("`x` fetches `y` from https://e/y, which is nothing")) ==
+        "mud cannot build it on its own: it fetches `y` from https://e/y");
+  // Without its patch it fails in the project's tree too.
+  CHECK_FALSE(mud::deps::store_cannot_stand_in("x", error("building `x` failed"), true));
+  CHECK(mud::deps::store_cannot_stand_in("x", error("`x` installs nothing"), true));
+  // Another package's failure, a source that cannot be fetched and a leak are not mended by it.
   CHECK_FALSE(store_cannot_stand_in("uvwasi", error("`libuv` installs a shared library: lib/x.so")));
-  CHECK_FALSE(store_cannot_stand_in("x", error("building `x` failed")));
+  CHECK_FALSE(store_cannot_stand_in("x", error("building `y` failed")));
+  CHECK_FALSE(store_cannot_stand_in("x", error("`x`: cannot fetch https://e/x.git")));
   CHECK_FALSE(store_cannot_stand_in("x", error("`x` installs /usr/lib/a.a, outside its prefix")));
 }

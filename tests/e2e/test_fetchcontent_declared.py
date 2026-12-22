@@ -614,6 +614,41 @@ class FetchContentInTree(MudTestCase):
         self.assertEqual(ran.out, "910\n", msg=repr(ran))
         self.assertInTree(proj, "noinst", ran, "it installs nothing")
 
+    def test_a_library_that_needs_the_projects_settings_is_built_in_its_tree(self):
+        # flameshot's qhotkey looks up Qt 5 unless the project chose Qt 6 before the call, which
+        # a build in the store never sees.
+        url, _ = self.lib_repo("ix-base")
+        original = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit(
+            "ix-base",
+            {
+                "CMakeLists.txt": original.replace(
+                    "include(GNUInstallDirs)\n",
+                    "if(NOT IX_MODERN)\n  find_package(IxAncient REQUIRED)\nendif()\n"
+                    "include(GNUInstallDirs)\n",
+                    1,
+                )
+            },
+        )
+        self.registry({})
+        proj = self.project(
+            "decl-settings",
+            [
+                f"FetchContent_Declare(ixbase GIT_REPOSITORY {url} GIT_TAG {rev})",
+                "set(IX_MODERN ON)",
+                "FetchContent_MakeAvailable(ixbase)",
+            ],
+            "IxBase::ix-base",
+            BASE_MAIN,
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertInTree(
+            proj, "ixbase", ran,
+            "mud cannot build it on its own: it requires the CMake package `IxAncient`",
+        )
+
     def test_a_project_that_changes_a_declared_target_gets_it_built_in_its_tree(self):
         # rhubarb sets PRIVATE compile options on googletest's targets, and spdlog on fmt's;
         # imported targets take none. As a subdirectory the library also sees the project's

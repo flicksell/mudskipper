@@ -2133,8 +2133,8 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
   return {};
 }
 
-// A declared package that mud cannot build or link: the way out is mud.toml, which takes the
-// place of the declaration.
+// An error of a declared package. When its declaration patches its source, which mud does not do,
+// the way out is the index's copy.
 Error Engine::declared_error(const std::string& name, Error error) const {
   if (const auto patch = patches_.find(name);
       patch != patches_.end() && error.message.find(ticked(name)) != std::string::npos) {
@@ -2144,23 +2144,6 @@ Error Engine::declared_error(const std::string& name, Error error) const {
       error.help += "; the index's " + ticked(name) + " answers the project's own lookup of it "
                     "instead: mud add " + name;
     }
-    return error;
-  }
-  for (const std::string_view cannot :
-       {"installs no CMake package", "installs no usable CMake package", "defines no target",
-        "installs nothing", "has no CMakeLists.txt"}) {
-    if (error.message.find(cannot) == std::string::npos) {
-      continue;
-    }
-    const auto where = announced_.find(name);
-    const std::string declaration = where == announced_.end() || where->second.empty()
-                                        ? "the project's FetchContent declaration"
-                                        : "the FetchContent declaration at " + where->second;
-    error.help = "mud builds and installs a declared library on its own, and the project links "
-                 "what it installs; add " + ticked(name) + " to mud.toml with the settings it "
-                 "needs (`subdir`, `options`, `targets`, `build`), which takes the place of " +
-                 declaration;
-    break;
   }
   return error;
 }
@@ -2316,10 +2299,12 @@ Result<Graph> Engine::run() {
         }
       }
       auto ensured = ensure(dep.name);
-      // The store refused the entry for what it installs: FetchContent would have built the
-      // library in the project's tree, where none of that matters, and so does mud from now on.
+      // The store refused the entry for what it installs, or the library does not build on its
+      // own: FetchContent would have built it in the project's tree, where what it installs does
+      // not matter and the project's settings reach it, and so does mud from now on.
       if (!ensured && dep.declared && !declared_.at(dep.name).in_tree) {
-        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error())) {
+        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error(),
+                                                         patches_.contains(dep.name))) {
           declared_.at(dep.name).in_tree = true;
           status("Using", deps::label(declared_.at(dep.name)) + " in the project's build (" +
                               *why + ")");
