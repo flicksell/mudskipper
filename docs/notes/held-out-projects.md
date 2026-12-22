@@ -4,6 +4,8 @@ The 75 projects of [wrapped-projects.md](wrapped-projects.md) were measured, and
 
 **Which `mud`.** `main` at 4cf7ed2, with the index built into it (`MUD_INDEX=builtin`). Sweep runs [50874752564](https://github.com/flicksell/mudskipper/actions/runs/50874752564) (Linux and Windows) and [50886067910](https://github.com/flicksell/mudskipper/actions/runs/50886067910) (macOS, and 12 Linux and Windows results the harness fix below could change); checks in [50887221223](https://github.com/flicksell/mudskipper/actions/runs/50887221223), [50910624656](https://github.com/flicksell/mudskipper/actions/runs/50910624656) and [50916826062](https://github.com/flicksell/mudskipper/actions/runs/50916826062) ([held-out-check.yml](../../.github/workflows/held-out-check.yml)).
 
+**Since then** a project with no `mud.toml` is built with what the machine has. The same 40 projects, compared with plain CMake: [like-cmake.md](like-cmake.md).
+
 ## The rule
 
 Searched on GitHub on 2026-12-21, by stars, one topic per kind, repositories whose language is C or C++ and that are not archived (`archived:false`). For each kind, the first five in that order that:

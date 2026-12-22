@@ -544,7 +544,7 @@ size = "small"
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev doxygen graphviz > /dev/null',
 ], windows = [
-  'choco install -y --no-progress graphviz',
+  'choco install -y --no-progress doxygen.install graphviz',
   "printf '%s\\n' \"PATH+=C:/Program Files/Graphviz/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "library"
@@ -641,7 +641,7 @@ tests = false
 options = { PRODUCTION_OPTIMIZATION = true }
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libgl1-mesa-dev > /dev/null',
-  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev libssl-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev libssl-dev libnss3-dev > /dev/null',
   'python3 -m pip install -q --break-system-packages aqtinstall',
   'python3 -m aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m qtgraphs qtquick3d qtshadertools qtquicktimeline qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O /opt/qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.11.2/gcc_64\" \"PATH+=/opt/qt/6.11.2/gcc_64/bin\" >> \"$SWEEP_ENV\"",
