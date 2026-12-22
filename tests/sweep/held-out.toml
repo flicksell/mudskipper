@@ -44,7 +44,7 @@ setup = { linux = [
   'brew install -q boost openjdk@8 || brew install -q boost openjdk',
 ], windows = [
   'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
-  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "cli"
 
@@ -109,7 +109,7 @@ setup = { linux = [
   "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3);$(brew --prefix readline)\" >> \"$SWEEP_ENV\"",
 ], windows = [
   'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
-  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
   'choco install -y --no-progress mysql --version=8.4.13 || true',
 ] }
 from = "game"
@@ -234,12 +234,15 @@ tag = "v2.8.2"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
-# Its instructions build its dependencies, Qt among them, with its own script. On Windows they
-# are for its Visual Studio solution, not for CMake: no setup there.
+# Its instructions build its dependencies, Qt among them, with its own script; on Windows it
+# publishes them built.
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends clang lld llvm cmake ninja-build extra-cmake-modules libaio-dev libcurl4-openssl-dev libdbus-1-dev libdecor-0-dev libevdev-dev libfontconfig-dev libfreetype-dev libgtk-3-dev libgudev-1.0-dev libharfbuzz-dev libinput-dev libopus-dev libpcap-dev libpipewire-0.3-dev libssl-dev libva-dev libvpl-dev libx11-xcb-dev libx264-dev libxcb1-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev libxcb-render0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev libxkbcommon-x11-dev nasm patchelf zlib1g-dev > /dev/null',
   'BUILD_FFMPEG=1 .github/workflows/scripts/linux/build-dependencies-qt.sh /opt/pcsx2-deps > /tmp/pcsx2-deps.log 2>&1 || { tail -40 /tmp/pcsx2-deps.log; exit 1; }',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/pcsx2-deps\" \"CC=clang\" \"CXX=clang++\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'curl -sfL -o C:/pcsx2-deps.7z https://github.com/PCSX2/pcsx2-windows-dependencies/releases/download/latest-windows-dependencies/pcsx2-windows-dependencies.7z && 7z x -y -oC:/pcsx2-deps C:/pcsx2-deps.7z > /dev/null && rm C:/pcsx2-deps.7z && ls C:/pcsx2-deps',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/pcsx2-deps;C:/pcsx2-deps/deps\" \"PATH+=C:/pcsx2-deps/bin\" \"PATH+=C:/pcsx2-deps/deps/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "emulator"
 
@@ -516,7 +519,7 @@ setup = { linux = [
   'brew install -q boost',
 ], windows = [
   'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
-  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "scientific"
 
