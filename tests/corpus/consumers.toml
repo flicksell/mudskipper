@@ -1493,11 +1493,6 @@ target = "libunistring::libunistring"
 includes = ["<unistring/version.h>", "<unigbrk.h>"]
 use = "return _libunistring_version > 0 && uc_is_grapheme_break('a', 'b') ? 0 : 1;"
 
-[consumers.extra-cmake-modules]
-target = ""
-includes = ["<cstdlib>"]
-use = "return 0;"
-
 [consumers.qtsvg]
 timeout = 7200
 target = "Qt6::Svg"
@@ -1515,12 +1510,9 @@ use = "return QTTOOLS_VERSION > 0 ? 0 : 1;"
 
 [consumers.qtshadertools]
 timeout = 7200
-target = "Qt6::ShaderTools"
-includes = ["<rhi/qshaderbaker.h>"]
-use = """
-QShaderBaker baker;
-return 0;
-"""
+target = "Qt6::BundledGlslang_Glslang"
+includes = ["<cstdint>"]
+use = "return 0;"
 
 [consumers.qt5compat]
 timeout = 7200
@@ -1538,4 +1530,32 @@ includes = ["<QWebSocketHandshakeOptions>"]
 use = """
 QWebSocketHandshakeOptions opts;
 return opts.subprotocols().isEmpty() ? 0 : 1;
+"""
+
+[consumers.qtdeclarative]
+timeout = 7200
+target = "Qt6::Qml"
+includes = ["<QJSEngine>"]
+use = """
+QJSEngine engine;
+return engine.evaluate("1 + 2").toInt() == 3 ? 0 : 1;
+"""
+
+[consumers.qtmultimedia]
+timeout = 7200
+target = "Qt6::Multimedia"
+includes = ["<QAudioFormat>"]
+use = """
+QAudioFormat fmt;
+fmt.setSampleRate(44100);
+return fmt.sampleRate() == 44100 ? 0 : 1;
+"""
+
+[consumers.qtimageformats]
+timeout = 7200
+target = "Qt6::QTgaPlugin"
+includes = ["<QtPlugin>", "<QJsonObject>"]
+use = """
+extern const QStaticPlugin qt_static_plugin_QTgaPlugin();
+return qt_static_plugin_QTgaPlugin().metaData().isEmpty() ? 1 : 0;
 """

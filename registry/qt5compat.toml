@@ -9,3 +9,7 @@ repositories = ["https://code.qt.io/qt/qt5compat.git"]
 
 find = ["Qt6Core5Compat"]
 targets = ["Qt6::Core5Compat"]
+
+[linux]
+# Qt's FindWrapIconv.cmake runs try_compile inside Qt6Core5CompatConfig, which fails probing.
+options = { FEATURE_iconv = false }

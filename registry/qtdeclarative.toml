@@ -1,0 +1,20 @@
+name = "qtdeclarative"
+version = "6.12.1"
+
+git = "https://github.com/qt/qtdeclarative"
+tag = "v6.12.1"
+rev = "935c3c01bc74fee3b8725ae502cd67bb99e3b7e2"
+
+repositories = ["https://code.qt.io/qt/qtdeclarative.git"]
+
+find = [
+  "Qt6Qml", "Qt6QmlTools", "Qt6QmlModels", "Qt6QmlWorkerScript",
+  "Qt6QmlCore", "Qt6QmlNetwork", "Qt6QmlMeta", "Qt6QmlCompiler",
+  "Qt6QmlIntegration", "Qt6QmlLocalStorage", "Qt6QmlXmlListModel",
+  "Qt6Quick", "Qt6QuickTools", "Qt6QuickControls2", "Qt6QuickTemplates2",
+  "Qt6QuickWidgets", "Qt6QuickLayouts", "Qt6QuickShapes", "Qt6QuickDialogs2",
+  "Qt6QuickParticles", "Qt6QuickEffects", "Qt6QuickTest", "Qt6QuickVectorImage",
+]
+targets = ["Qt6::Qml"]
+# QtQuick is skipped unless qtshadertools's qsb tool is found; promote that optional lookup.
+options = { CMAKE_REQUIRE_FIND_PACKAGE_Qt6ShaderToolsTools = true }

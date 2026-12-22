@@ -7,7 +7,12 @@ rev = "5af1a37e31a869cd6eb8a73d82e2c71a450e6634"
 
 repositories = ["https://code.qt.io/qt/qtbase.git"]
 
-find = ["Qt6"]
+find = [
+  "Qt6", "Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Network",
+  "Qt6Concurrent", "Qt6Xml", "Qt6OpenGL", "Qt6OpenGLWidgets",
+  "Qt6PrintSupport", "Qt6Test", "Qt6DBus",
+  "Qt6CoreTools", "Qt6GuiTools", "Qt6WidgetsTools",
+]
 targets = ["Qt6::Core"]
 # Allow Qt6Config.cmake to find split-prefix Qt modules in separate store entries.
 find-variables = { QT_DISABLE_NO_DEFAULT_PATH_IN_QT_PACKAGES = true }
@@ -15,3 +20,11 @@ find-variables = { QT_DISABLE_NO_DEFAULT_PATH_IN_QT_PACKAGES = true }
 # dependency may not install. Its SQL drivers look for database clients on the machine
 # (PostgreSQL on the Windows runner).
 options = { FEATURE_framework = false, FEATURE_sql = false }
+
+[linux]
+# Qt's FindXKB.cmake is not on mud's system allowlist, so Qt6Gui fails under confinement.
+options = { FEATURE_xkbcommon = false }
+
+[macos]
+# Qt's FindGSSAPI.cmake is not on mud's system allowlist; bundled codecs avoid extra pulls.
+options = { FEATURE_gssapi = false, INPUT_libpng = "qt", INPUT_libjpeg = "qt", INPUT_harfbuzz = "qt", INPUT_freetype = "qt", INPUT_pcre = "qt" }
