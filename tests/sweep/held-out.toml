@@ -542,6 +542,9 @@ systems = ["linux", "macos", "windows"]
 size = "small"
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev doxygen graphviz > /dev/null',
+], windows = [
+  'choco install -y --no-progress graphviz',
+  "printf '%s\\n' \"PATH+=C:/Program Files/Graphviz/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "library"
 
@@ -561,7 +564,7 @@ setup = { linux = [
   "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix openssl@3);$(brew --prefix krb5)\" >> \"$SWEEP_ENV\"",
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib cjson uriparser ffmpeg',
+  'C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib cjson uriparser ffmpeg libusb sdl3 sdl3-ttf',
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "library"

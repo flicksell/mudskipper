@@ -919,7 +919,14 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
   if (failed->answer == Request::Answer::tool) {
     // The program the tool's Find module looks for.
     const std::string program = tool_program(failed->name, os);
-    return Error{self + " needs " + ticked(program) + ", which is not installed",
+    // With parts asked for, the program may be there and a part missing (Doxygen's `dot`).
+    std::string parts;
+    for (const std::string& part : failed->components) {
+      parts += (parts.empty() ? " with " : ", ") + ticked(part);
+    }
+    return Error{self + " needs " + ticked(program) + parts +
+                     (parts.empty() ? ", which is not installed"
+                                    : ", which this machine does not have"),
                  deps::tool_install_help(program, os, os_release,
                                          failed->name == "PkgConfig"
                                              ? ""

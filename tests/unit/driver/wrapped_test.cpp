@@ -402,6 +402,12 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(doxygen->message == "`app` needs `doxygen`, which is not installed");
   CHECK(doxygen->help == "install it with `brew install doxygen`, and add `from-machine = "
                          "[\"Doxygen\"]` under [cmake]: builds see only /usr/bin and /bin");
+  // Doxygen is there and its `dot`, which is Graphviz's, is not: the parts asked for are named.
+  mud::Request with_dot = make_find("Doxygen", true, mud::Request::Answer::tool);
+  with_dot.components = {"dot"};
+  const auto dot = diagnose_configure_failure("app", {with_dot}, map, mud::Os::macos);
+  REQUIRE(dot);
+  CHECK(dot->message == "`app` needs `doxygen` with `dot`, which this machine does not have");
   const auto gettext = diagnose_configure_failure(
       "app", {make_find("Gettext", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
       "ID=ubuntu\n");
