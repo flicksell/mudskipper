@@ -346,16 +346,19 @@ bool failure_follows(const Download& download, std::string_view output) {
   if (!download.populate.empty()) {
     return true;
   }
-  // The text of CMake's error messages, in lower case: each from its first line to the next
-  // warning.
+  // The text of CMake's error messages, in lower case: each its `CMake Error` line, the
+  // indented lines of the message and its call stack, and the empty lines between them. What
+  // follows (the output of a sub-build, the next message) is not the error's.
   std::string errors;
   bool in_error = false;
   for (std::size_t start = 0; start < output.size();) {
     const std::size_t end = std::min(output.find('\n', start), output.size());
-    const std::string_view line = output.substr(start, end - start);
+    std::string_view line = output.substr(start, end - start);
+    if (line.ends_with('\r')) line.remove_suffix(1);
     if (line.starts_with("CMake Error")) {
       in_error = true;
-    } else if (line.starts_with("CMake Warning") || line.starts_with("CMake Deprecation Warning")) {
+    } else if (!line.empty() && !line.starts_with(' ') && !line.starts_with('\t') &&
+               !line.starts_with("Call Stack")) {
       in_error = false;
     }
     if (in_error) {

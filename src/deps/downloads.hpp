@@ -68,8 +68,9 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
 
 // Whether the failure of a configure whose output (stdout and stderr) is `output` follows from
 // stopping `download`: a FetchContent_Populate stops the configure itself; a file(DOWNLOAD)
-// when CMake's error messages name its URL, its destination, the file and line that made it,
-// or a download at all, or when the output has no CMake error to tell.
+// when CMake's error messages (each its `CMake Error` line, its indented lines and its call
+// stack) name its URL, its destination, the file and line that made it, or a download at all,
+// or when the output has no CMake error to tell.
 bool failure_follows(const Download& download, std::string_view output);
 
 // What became of the downloads of a failed configure.

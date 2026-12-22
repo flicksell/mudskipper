@@ -148,10 +148,21 @@ TEST_CASE("downloads: a failure follows from a stopped download only when CMake'
                                     "pugixml failed\n"));
   CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  no https://github.com/"
                                     "arrayfire/arrayfire/blob/v3.0.0/CMakeLists.txt\n"));
-  // What a warning says is not the error's.
+  // What a warning says is not the error's, nor what a sub-build prints after it (arrayfire's
+  // FetchContent_Populate of forge, which also failed).
   CHECK_FALSE(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  FFTW\n"
                                           "CMake Warning at y.cmake:1 (message):\n  Build will "
                                           "download Boost\n"));
+  CHECK_FALSE(mud::failure_follows(
+      probe, later + "[1/9] Creating directories for 'af_forge-populate'\r\n"
+                     "[2/9] No download step for 'af_forge-populate'\r\n"
+                     "CMake Error at CMakeModules/AFfetch_content.cmake:798 (message):\r\n"
+                     "  Build step for af_forge failed: 1\r\n"
+                     "Call Stack (most recent call first):\r\n"
+                     "  CMakeModules/AFconfigure_deps_vars.cmake:115 (FetchContent_Populate)\r\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  failed\n"
+                                    "Call Stack (most recent call first):\n"
+                                    "  CMakeModules/AFconfigure_deps_vars.cmake:8 (include)\n"));
   // No CMake error to tell by: as before, the download is the likely cause.
   CHECK(mud::failure_follows(probe, "-- Configuring incomplete\n"));
   // A FetchContent_Populate that was stopped fails the configure itself.
