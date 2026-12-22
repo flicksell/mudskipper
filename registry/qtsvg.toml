@@ -9,3 +9,4 @@ repositories = ["https://code.qt.io/qt/qtsvg.git"]
 
 find = ["Qt6Svg", "Qt6SvgWidgets"]
 targets = ["Qt6::Svg"]
+options = { CMAKE_REQUIRE_FIND_PACKAGE_Qt6Gui = true, QT_DEBUG_FIND_PACKAGE = true }

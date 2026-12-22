@@ -264,12 +264,9 @@ use = "return glfwGetVersionString() != nullptr ? 0 : 1;"
 # Seconds per command: qtbase alone builds for about 25 minutes on a 4-core runner, and
 # about twice that with MSVC.
 timeout = 7200
-target = "Qt6::Widgets"
-includes = ["<QtGlobal>", "<QStyleOption>"]
-use = """
-QStyleOption opt;
-return qVersion() != nullptr && opt.version > 0 ? 0 : 1;
-"""
+target = "Qt6::Core"
+includes = ["<QtGlobal>"]
+use = "return qVersion() != nullptr ? 0 : 1;"
 
 [consumers.grpc]
 # Seconds per command: gRPC builds abseil, protobuf, re2, c-ares and its own BoringSSL first,
@@ -1493,8 +1490,8 @@ use = "return rl_library_version != nullptr ? 0 : 1;"
 
 [consumers.libunistring]
 target = "libunistring::libunistring"
-includes = ["<unigbrk.h>"]
-use = "return _libunistring_version > 0 ? 0 : 1;"
+includes = ["<unistring/version.h>", "<unigbrk.h>"]
+use = "return _libunistring_version > 0 && uc_is_grapheme_break('a', 'b') ? 0 : 1;"
 
 [consumers.extra-cmake-modules]
 target = ""
@@ -1508,4 +1505,37 @@ includes = ["<QSvgRenderer>"]
 use = """
 QSvgRenderer r;
 return !r.isValid() ? 0 : 1;
+"""
+
+[consumers.qttools]
+timeout = 7200
+target = "Qt6::Tools"
+includes = ["<QtTools/qttoolsversion.h>"]
+use = "return QTTOOLS_VERSION > 0 ? 0 : 1;"
+
+[consumers.qtshadertools]
+timeout = 7200
+target = "Qt6::ShaderTools"
+includes = ["<rhi/qshaderbaker.h>"]
+use = """
+QShaderBaker baker;
+return 0;
+"""
+
+[consumers.qt5compat]
+timeout = 7200
+target = "Qt6::Core5Compat"
+includes = ["<QTextCodec>"]
+use = """
+QTextCodec *codec = QTextCodec::codecForName("UTF-8");
+return codec != nullptr ? 0 : 1;
+"""
+
+[consumers.qtwebsockets]
+timeout = 7200
+target = "Qt6::WebSockets"
+includes = ["<QWebSocketHandshakeOptions>"]
+use = """
+QWebSocketHandshakeOptions opts;
+return opts.subprotocols().isEmpty() ? 0 : 1;
 """
