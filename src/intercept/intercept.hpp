@@ -117,9 +117,14 @@ struct HookState {
   std::vector<std::string> machine_variables;
   // system_machine_allowlist(): system answers searched as machine ones.
   std::vector<std::string> system_machine;
-  // mud init's observing configure: FetchContent declarations that the store does not answer
-  // are logged and left to FetchContent, which fetches them as it does without mud.
+  // FetchContent declarations that the store does not answer are logged and left to
+  // FetchContent, which fetches them as it does without mud: mud init's observing configure, and
+  // an open one whose declared libraries mud's copies did not fit.
   bool observe = false;
+  // The project's configure only (interception.md, "An open configure"): a find_package that no
+  // known package answers is logged as `machine` and left to CMake's own search, as if there
+  // were no hook, and no command is replaced. Whether CMake found it is in read_found_packages.
+  bool open = false;
 };
 
 // The names of the environment variables a lookup left to the machine sees as the user has
@@ -213,7 +218,9 @@ Result<std::filesystem::path> install_hook(const std::filesystem::path& home);
 
 // Writes what the hook reads into `hook_dir`, created if missing, and removes a request log
 // left there by an earlier configure.
-Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookState& state);
+// Without `forget`, the log stays: no configure is to follow, and the last one's still holds.
+Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookState& state,
+                              bool forget = true);
 
 // Every lookup of the last configure that used `hook_dir`, in the order they were made. The
 // hook rewrites its log after each lookup, so this is complete even when the configure
@@ -235,6 +242,25 @@ struct MissingFind {
   std::vector<std::string> names;
 };
 std::vector<MissingFind> read_missing_finds(const std::filesystem::path& hook_dir);
+
+// The packages an open configure's find_package calls found, nested ones too, as CMake names
+// them. `complete` when that configure went to its end: the lookups that were still going on
+// when one stopped are not among them.
+struct FoundPackages {
+  bool open = false; // the last configure was an open one
+  bool complete = false;
+  std::vector<std::string> names;
+};
+FoundPackages read_found_packages(const std::filesystem::path& hook_dir);
+
+// Writes the files read_machine_variables and read_missing_finds read, as the hook does.
+Result<void> write_finds(const std::filesystem::path& hook_dir,
+                         const std::vector<std::pair<std::string, std::string>>& machine,
+                         const std::vector<MissingFind>& missing);
+
+// Linux: whether `file`, a library or header under a platform root of `platform`, is the
+// platform's by its name, as the hook judges what find_library and kin find there.
+bool platform_file(const std::filesystem::path& file, const HookState& platform);
 
 // Where mud keeps CMake's output of the last configure that used `hook_dir`; write_hook_state
 // removes it.

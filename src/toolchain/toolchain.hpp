@@ -149,6 +149,13 @@ std::string user_program_folders(const std::map<std::string, std::string>& env);
 // on PATH (toolchain.md, "Search restrictions"). Nothing elsewhere.
 void add_user_programs(std::map<std::string, std::string>& env);
 
+// The environment of an open build (wrapped.md, "Open and isolated builds"): the user's own,
+// whole. On Windows with what vcvarsall.bat adds, its folders first on PATH, and CC and CXX
+// naming the compiler when the user names none, as a Visual Studio prompt with CC=cl. Everywhere
+// with the folders of `tools`' Ninja and CMake last on PATH, for a nested CMake that looks for
+// them, and CMAKE_POLICY_VERSION_MINIMUM for one that is given an old project.
+std::map<std::string, std::string> open_environment(const Compiler& compiler, const Tools& tools);
+
 // What a CMake process that a build starts by itself (ExternalProject, a nested `cmake`) reads
 // to configure as the one mud started does (toolchain.md, "Build environment"): the generator,
 // the toolchain file, and Ninja, which the toolchain file names from here. Added to the build

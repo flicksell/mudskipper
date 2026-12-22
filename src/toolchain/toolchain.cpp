@@ -601,6 +601,50 @@ void add_user_programs(std::map<std::string, std::string>& env) {
   }
 }
 
+std::map<std::string, std::string> open_environment(const Compiler& compiler, const Tools& tools) {
+  std::map<std::string, std::string> env = inherited_environment();
+  const bool windows = internal::host_os() == Os::windows;
+  // Windows names variables without regard to case ("Path").
+  const auto key_of = [&](std::string_view name) {
+    const auto same = [&](std::string_view key) {
+      return std::ranges::equal(key, name, [&](char a, char b) {
+        return windows ? std::tolower(static_cast<unsigned char>(a)) ==
+                             std::tolower(static_cast<unsigned char>(b))
+                       : a == b;
+      });
+    };
+    for (const auto& [key, value] : env) {
+      if (same(key)) return key;
+    }
+    return std::string(name);
+  };
+  const auto set_unless = [&](std::string_view name, const std::string& value) {
+    if (std::string& now = env[key_of(name)]; now.empty()) now = value;
+  };
+  const std::string separator = windows ? ";" : ":";
+  const std::string path = key_of("PATH");
+  if (windows && !compiler.environment.empty()) {
+    for (const auto& [name, value] : compiler.environment) {
+      const std::string key = key_of(name);
+      if (key == path) {
+        env[path] = value + (env[path].empty() ? "" : separator + env[path]);
+      } else if (key == "INCLUDE" || key == "LIB" || key == "LIBPATH") {
+        env[key] = value;
+      } else {
+        set_unless(name, value);
+      }
+    }
+    set_unless("CC", compiler.cc.string());
+    set_unless("CXX", compiler.cxx.string());
+  }
+  for (const fs::path& tool : {tools.ninja, tools.cmake}) {
+    const std::string folder = tool.parent_path().string();
+    if (!folder.empty()) env[path] += (env[path].empty() ? "" : separator) + folder;
+  }
+  set_unless("CMAKE_POLICY_VERSION_MINIMUM", "3.5");
+  return env;
+}
+
 std::map<std::string, std::string> nested_cmake_environment(const fs::path& toolchain_file,
                                                             const fs::path& ninja) {
   return {{"CMAKE_GENERATOR", "Ninja"},

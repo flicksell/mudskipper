@@ -944,9 +944,9 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
 
   if (failed->answer == Request::Answer::machine) {
     return Error{self + " requires the CMake package " + ticked(failed->name) +
-                     ", which [cmake] from-machine leaves to this machine, and it is not found here",
-                 mapped ? "install it as before, or move it to mud with: " + tool + " add " + *mapped
-                        : "install it as before: mud uses CMake's own search for it",
+                     ", which CMake does not find on this machine",
+                 mapped ? "install it, or take it from the index: " + tool + " add " + *mapped
+                        : "install it, as the project's instructions say",
                  exit_failure};
   }
   if (failed->answer != Request::Answer::not_found) {

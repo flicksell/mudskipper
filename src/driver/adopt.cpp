@@ -84,7 +84,8 @@ std::optional<std::string> preset_toolchain(const fs::path& project_root) {
         value = (*entry)["value"].get<std::string>();
       }
     }
-    if (value.empty()) continue;
+    // A package manager's only: a preset may also name a toolchain to compile for another machine.
+    if (!value.ends_with("vcpkg.cmake") && !value.ends_with("conan_toolchain.cmake")) continue;
     if (auto entry = toolchain_entry(project_root, value)) return entry;
   }
   return std::nullopt;
@@ -483,9 +484,8 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
                                            const std::set<std::string>& dependencies) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
-  if (auto requests = read_requests(hook_dir)) {
-    missing = project_lookups_not_found(*requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
-  }
+  missing = project_lookups_not_found(configured_requests(build_dir),
+                                      cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
   for (const MissingFind& find : read_missing_finds(hook_dir)) {
     MissingLookup lookup{MissingLookup::Kind::library, find.variable, find.names, false, {}, false};
     if (find.kind == "path") lookup.kind = MissingLookup::Kind::path;
@@ -494,9 +494,11 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
     add_missing(missing, std::move(lookup));
   }
   const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
+  const bool open = read_found_packages(hook_dir).open;
   pkg_config_misses(missing, output);
   include_misses(missing, build_dir);
   name_packages(missing, dependencies, output);
+  for (MissingLookup& lookup : missing) lookup.open = open;
   return likely_first(std::move(missing));
 }
 
@@ -519,6 +521,11 @@ std::string missing_hint(const MissingLookup& missing) {
 
 std::string missing_hint(const MissingLookup& missing, Os os, std::string_view os_release) {
   if (!missing.package.empty()) return std::string(names::tool) + " add " + missing.package;
+  // Nothing on the machine is refused in an open build: there is no line that would let it in.
+  if (missing.open && missing.kind != MissingLookup::Kind::tool &&
+      missing.kind != MissingLookup::Kind::program) {
+    return "install it, as the project's instructions say";
+  }
   const auto line = [&](std::string_view key) {
     return "if this machine has it, add `" + std::string(key) + " = [\"" + missing.name +
            "\"]` under [cmake]";
@@ -526,7 +533,8 @@ std::string missing_hint(const MissingLookup& missing, Os os, std::string_view o
   // A program: what installs it, where the build's search reaches (on Windows the user's PATH,
   // on Linux and macOS /usr/bin and /bin), and the line for a copy elsewhere.
   const auto install = [&](const std::string& program, std::string_view key) {
-    const std::string from_machine = "`" + std::string(key) + " = [\"" + missing.name + "\"]`";
+    const std::string from_machine =
+        missing.open ? "" : "`" + std::string(key) + " = [\"" + missing.name + "\"]`";
     return deps::tool_install_help(program, os, os_release, from_machine);
   };
   switch (missing.kind) {
@@ -551,7 +559,8 @@ std::string missing_help(const MissingLookup& missing) {
   // A program the search did not find is one the machine lacks, not one mud refused.
   const bool program = missing.package.empty() && (missing.kind == MissingLookup::Kind::program ||
                                                    missing.kind == MissingLookup::Kind::tool);
-  return (program ? "`" + missing.name + "` (" + missing_what(missing) + ") found nothing"
+  return (missing.open ? "CMake does not find `" + missing.name + "` on this machine"
+          : program ? "`" + missing.name + "` (" + missing_what(missing) + ") found nothing"
                   : "mud answered `" + missing.name + "` \"not found\"") +
          (hint.empty() ? "" : ": " + hint);
 }
@@ -688,13 +697,10 @@ std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& 
   return out;
 }
 
-namespace {
-
-Lookups lookups_of(const fs::path& build_dir) {
+Lookups configured_lookups(const fs::path& build_dir) {
   Lookups lookups;
-  if (auto requests = read_requests(build_dir / names::project_hook_dir)) {
-    lookups.requests = std::move(*requests);
-  }
+  lookups.requests = configured_requests(build_dir);
+  lookups.downloads = recorded_downloads(build_dir / names::project_hook_dir);
   lookups.modules = found_modules(build_dir);
   lookups.variables = read_machine_variables(build_dir / names::project_hook_dir);
   lookups.missing = missing_lookups(build_dir, {});
@@ -705,6 +711,8 @@ Lookups lookups_of(const fs::path& build_dir) {
   }
   return lookups;
 }
+
+namespace {
 
 // The modules the project's own CMake files import with CMake's cmake_pkg_config(), which
 // leaves no trace in the cache: `cmake_pkg_config(IMPORT|EXTRACT|POPULATE <module> ...)`. Build
@@ -897,7 +905,7 @@ Result<Observation> observe(const fs::path& project_root,
 
   Observation observation;
   observation.configured = result->exit_code == 0;
-  observation.lookups = lookups_of(build_dir);
+  observation.lookups = configured_lookups(build_dir);
   // cmake_pkg_config() modules the machine's pkg-config has are its to give, as
   // pkg_check_modules ones are.
   if (const std::vector<std::string> imported = cmake_pkg_config_modules(project_root);
@@ -949,7 +957,7 @@ Result<Observation> observe(const fs::path& project_root,
 std::optional<Lookups> last_configure(const fs::path& project_root) {
   for (const char* profile : {"dev", "release"}) {
     const fs::path build_dir = project_root / names::project_dir / "build" / profile;
-    if (has_requests(build_dir / names::project_hook_dir)) return lookups_of(build_dir);
+    if (has_requests(build_dir / names::project_hook_dir)) return configured_lookups(build_dir);
   }
   return std::nullopt;
 }

@@ -55,7 +55,23 @@ bool has_target(const std::vector<Target>& targets, std::string_view name) {
                      [&](const Target& target) { return target.name == name; });
 }
 
-Result<Package> load(const BuildOptions& options) { return load_package(options.project_root); }
+// Whether the project has a mud.toml. Without one it is its CMake's alone, built open, and mud
+// writes nothing outside .mud (wrapped.md, "Open and isolated builds").
+bool has_manifest(const fs::path& project_root) {
+  std::error_code error;
+  return fs::exists(project_root / names::manifest, error);
+}
+
+Result<Package> load(const BuildOptions& options) {
+  auto package = load_package(options.project_root);
+  if (package && !has_manifest(options.project_root)) {
+    // The toolchain file its package manager needs, which a mud.toml would name.
+    if (auto toolchain = find_project_toolchain(options.project_root)) {
+      package->manifest.toolchain = std::move(toolchain->entry);
+    }
+  }
+  return package;
+}
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
 struct State {
@@ -75,6 +91,10 @@ struct State {
   // profile -> the MSVC runtime the project's last configure used ("MT", ...), which its
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
+  // The profiles whose declared libraries are left to FetchContent, because mud's copies did not
+  // fit; and those that have been built to the end. Open builds only.
+  std::set<std::string> plain_fetch;
+  std::set<std::string> built;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -154,6 +174,16 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
+                                 std::pair{"built", &state.built}}) {
+    if (const auto all = json.find(key); all != json.end() && all->is_array()) {
+      for (const auto& profile : *all) {
+        if (profile.is_string()) {
+          set->insert(profile.get<std::string>());
+        }
+      }
+    }
+  }
   return state;
 }
 
@@ -167,6 +197,12 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["pkgconfig"] = state.pkgconfig;
   if (!state.populated.empty()) {
     json["populated"] = state.populated;
+  }
+  if (!state.plain_fetch.empty()) {
+    json["plain_fetch"] = state.plain_fetch;
+  }
+  if (!state.built.empty()) {
+    json["built"] = state.built;
   }
   json["paths"] = state.paths;
   if (!state.msvc_runtime.empty()) {
@@ -384,6 +420,28 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
+  if (is_open(manifest)) {
+    // The user's own, with the store's .pc folders first where the build has some.
+    std::map<std::string, std::string> open = open_environment(compiler, tools);
+    if (!pkgconfig_dirs.empty()) {
+#ifdef _WIN32
+      constexpr char separator = ';';
+#else
+      constexpr char separator = ':';
+#endif
+      std::string path;
+      for (const std::string& dir : pkgconfig_dirs) {
+        path += dir + separator;
+      }
+      open["PKG_CONFIG_PATH"] = path + open["PKG_CONFIG_PATH"];
+      // macOS has no pkg-config of its own: mud's reads those folders.
+      if (const auto own = hook_env->find("PKG_CONFIG");
+          own != hook_env->end() && machine_pkg_config_program(open).empty()) {
+        open["PKG_CONFIG"] = own->second;
+      }
+    }
+    return open;
+  }
   std::map<std::string, std::string> env = build_environment(compiler);
   add_user_programs(env);
   for (const auto& [name, value] : nested_cmake_environment(toolchain, tools.ninja)) {
@@ -415,6 +473,14 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
 Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_dirs,
                          const fs::path& project_root, const Manifest& manifest,
                          const Graph& graph) {
+  if (is_open(manifest)) {
+    // Nothing is refused, so nothing has to be judged or put back.
+    hook.open = true;
+    hook.platform_roots.clear();
+    hook.platform_libraries.clear();
+    hook.platform_headers.clear();
+    return {};
+  }
   if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty() &&
       manifest.variables_from_machine.empty()) {
     return {};
@@ -499,7 +565,11 @@ std::optional<Error> read_wrapped_error(const fs::path& build_dir) {
 }
 
 // Copies compile_commands.json to the project root so editors follow the profile built last.
+// Not without a mud.toml: a build writes nothing into someone's repository but .mud.
 Result<void> refresh_compile_commands(const fs::path& project_root, const fs::path& build_dir) {
+  if (!has_manifest(project_root)) {
+    return {};
+  }
   if (auto commands = read_file(build_dir / compile_commands)) {
     auto copied = write_file_if_changed(project_root / compile_commands, *commands);
     if (!copied) {
@@ -553,6 +623,12 @@ std::string os_release() {
 #endif
 }
 
+// Whether the lockfile pins libraries for the project's FetchContent declarations.
+bool has_declared(const fs::path& project_root) {
+  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  return lockfile && std::ranges::any_of(lockfile->packages, &LockedPackage::declared);
+}
+
 // The names of the packages of the build.
 std::set<std::string> dependency_names(const Graph& graph) {
   std::set<std::string> names;
@@ -566,8 +642,8 @@ std::set<std::string> dependency_names(const Graph& graph) {
 // lookup caused it.
 std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
                                                 const fs::path& hook_dir) {
-  auto requests = read_requests(hook_dir);
-  if (!requests || requests->empty()) {
+  const std::vector<Request> requests = configured_requests(hook_dir.parent_path());
+  if (requests.empty()) {
     return std::nullopt;
   }
   auto index = load_index();
@@ -589,7 +665,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
   if (!names) {
     return std::nullopt;
   }
-  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names, this_os(),
+  return wrapped::diagnose_configure_failure(package.manifest.name, requests, *names, this_os(),
                                              os_release());
 }
 
@@ -880,9 +956,45 @@ struct Unanswered {
   std::vector<Declaration> populate; // FetchContent_Populate of one
   // Declared packages to build in the project's tree, each with why.
   std::map<std::string, std::string> in_tree;
+  // An open build whose configure failed with mud's copies of declared libraries in it: why.
+  std::string plain_fetch;
 
-  bool any() const { return !pending.empty() || !populate.empty() || !in_tree.empty(); }
+  bool any() const {
+    return !pending.empty() || !populate.empty() || !in_tree.empty() || !plain_fetch.empty();
+  }
 };
+
+// The compiler of a configured build folder, when it is not mud's `compiler` by its identity and
+// version (by path it may be: macOS's /usr/bin/c++ runs the one mud names); else empty.
+std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) {
+  std::error_code error;
+  for (const std::string language : {"CXX", "C"}) {
+    for (fs::directory_iterator it(build_dir / "CMakeFiles", error), end; !error && it != end;
+         it.increment(error)) {
+      const auto text = read_file(it->path() / ("CMake" + language + "Compiler.cmake"));
+      if (!text) {
+        continue;
+      }
+      const auto value = [&](const std::string& name) {
+        const std::string head = "set(CMAKE_" + language + "_COMPILER" + name + " \"";
+        const std::size_t at = text->find(head);
+        const std::size_t start = at == std::string::npos ? text->size() : at + head.size();
+        return text->substr(start, text->find('"', start) - start);
+      };
+      const std::string id = value("_ID");
+      const std::string version = value("_VERSION");
+      const bool cxx = language == "CXX";
+      const std::string& own = cxx ? compiler.version : compiler.c_version;
+      // CMake's version may have parts mud's leaves out ("21.0.0.21000401").
+      if (id.empty() || (id == (cxx ? compiler.id : compiler.c_id) &&
+                         (version.starts_with(own) || own.starts_with(version)))) {
+        return {};
+      }
+      return value("");
+    }
+  }
+  return {};
+}
 
 // The declared packages, answered from the store, whose targets a failed configure, printing
 // `output`, changed as the project's own (a PRIVATE setting on `gtest`, install(TARGETS fmt)),
@@ -966,8 +1078,15 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
     chained = std::move(*resolved);
   }
-  const std::string toolchain = toolchain_file(profile, !wrapped || package.manifest.cpp_set,
-                                               chained, wrapped_error_file);
+  // An open build has no toolchain file of mud's: the text only records what the build directory
+  // is for, so that a change starts it afresh.
+  const bool open = is_open(package.manifest);
+  const bool plain_fetch = open && state.plain_fetch.contains(profile_name);
+  const std::string toolchain =
+      open ? "# An open build uses no toolchain file of mud's.\n# " + compiler.cxx.generic_string() +
+                 "\n# " + chained.generic_string() + "\n"
+           : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
+                            wrapped_error_file);
   const Generated generated = generate(package, dependency_links(graph));
 
   auto home = home_dir();
@@ -984,6 +1103,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (!hook) {
     return std::unexpected(hook.error());
   }
+  const HookState platform = *hook; // what an isolated build would judge finds by
+  hook->observe = plain_fetch;
   if (auto machine =
           add_machine(*hook, graph_pkgconfig, options.project_root, package.manifest, graph);
       !machine) {
@@ -1004,28 +1125,33 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
+  if (!open || !chained.empty()) {
+    configure.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" +
+                             (open ? chained : toolchain_path).string());
+  }
   configure.args.insert(configure.args.end(),
                         {"-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
-                         "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
                          "-DCMAKE_BUILD_TYPE=" + profile.build_type,
                          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                          "-DMUD_PROFILE=" + profile_name});
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, prefixes(graph))) {
     configure.args.push_back(std::move(argument));
   }
-  if (!tools.python.empty()) {
+  if (!open && !tools.python.empty()) {
     // With '/': a project may write the path into CMake code it reads again, where a
     // backslash (C:\Users) starts an escape sequence.
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
       configure.args.push_back("-D" + std::string(name) + "=" + tools.python.generic_string());
     }
   }
-  configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
-  configure.args.push_back("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
+  if (!open) {
+    configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
+    configure.args.push_back("-DFETCHCONTENT_FULLY_DISCONNECTED=ON");
+  }
   // Optional lookups before project(), where nothing of mud's is loaded yet, are not found
   // (wrapped.md, "Checks before configuring"); the hook switches the variable off once it loads.
   std::vector<wrapped::BeforeProject> not_found;
-  if (wrapped) {
+  if (wrapped && !open) {
     auto root_text = read_file(options.project_root / *package.manifest.root);
     if (!root_text) {
       return std::unexpected(root_text.error());
@@ -1072,8 +1198,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     populated.insert(std::move(name));
     populated_packages.push_back(dep.name);
   }
-  if (wrapped) {
+  if (wrapped && has_manifest(options.project_root)) {
     configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
+  }
+  if (wrapped) {
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   }
   configure.args.push_back("--no-warn-unused-cli");
@@ -1091,6 +1219,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   for (const std::string& name : package.manifest.pkg_config_from_machine) {
     configure_input += "machine module " + name + '\n';
+  }
+  if (plain_fetch) {
+    configure_input += "plain FetchContent\n";
   }
   for (const auto& [name, content] : generated.files) {
     configure_input += name + '\n' + content;
@@ -1132,7 +1263,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   // A cache that names another toolchain file is no longer one mud made.
   const bool replaced_toolchain =
-      build_exists && foreign_toolchain(build_dir, toolchain_path).has_value();
+      !open && build_exists && foreign_toolchain(build_dir, toolchain_path).has_value();
   const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
@@ -1193,7 +1324,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     return std::unexpected(written.error());
   }
   hook->not_found_before_project = not_found_names;
-  if (auto written = write_hook_state(hook_dir, *hook); !written) {
+  if (auto written = write_hook_state(hook_dir, *hook, needs_configure); !written) {
     return written;
   }
 
@@ -1215,7 +1346,24 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return std::unexpected(written.error());
       }
     }
-    status("Configuring", title);
+    status("Configuring", title + (open ? " as CMake does on this machine" : ""));
+    if (open && !chained.empty()) {
+      status("Using", "the toolchain file " + ticked(*package.manifest.toolchain));
+    }
+    // The downloads an open configure makes are its own to make; which they were is said after.
+    const fs::path trace_file = build_dir / names::project_hook_dir / "trace.json";
+    if (open) {
+      const std::vector<fs::path> traced =
+          download_sources(project_cmake_files(options.project_root));
+      if (!traced.empty()) {
+        for (std::string& argument : trace_arguments(trace_file)) {
+          configure.args.push_back(std::move(argument));
+        }
+        for (const fs::path& file : traced) {
+          configure.args.push_back("--trace-source=" + file.generic_string());
+        }
+      }
+    }
     for (const wrapped::BeforeProject& lookup : not_found) {
       if (std::find(not_found_names.begin(), not_found_names.end(), lookup.package) !=
           not_found_names.end()) {
@@ -1246,8 +1394,20 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
       // Kept for what mud says about lookups it answered "not found" (wrapped.md).
       (void)write_file(configure_output_file(hook_dir), result->out + result->err);
+      if (open) {
+        if (auto recorded = record_open_finds(build_dir, options.project_root, platform, compiler);
+            !recorded) {
+          return recorded;
+        }
+        if (auto recorded = record_downloads(hook_dir, read_file(trace_file).value_or(""),
+                                             options.project_root);
+            !recorded) {
+          return recorded;
+        }
+        fs::remove(trace_file, error);
+      }
       const bool unsatisfied =
-          exit_code == 0 && populate_unsatisfied(result->out + result->err);
+          !open && exit_code == 0 && populate_unsatisfied(result->out + result->err);
       if (exit_code == 0 && !unsatisfied) {
         break;
       }
@@ -1266,7 +1426,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       };
       if (exit_code != 0) {
         // The toolchain and hook checks of wrapped.md say what went wrong themselves.
-        if (wrapped) {
+        if (wrapped && !open) {
           if (auto wrapped_error = read_wrapped_error(build_dir)) {
             return std::unexpected(std::move(*wrapped_error));
           }
@@ -1277,6 +1437,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         unanswered.in_tree = changed_declared_targets(result->out + result->err,
                                                       options.project_root, source_dir, hook_dir);
         if (unanswered.any()) {
+          return {};
+        }
+        if (open && std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
+          unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
         if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
@@ -1307,7 +1471,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           }
         }
       }
-      auto downloads = handle_downloads(
+      auto downloads = open ? Result<DownloadOutcome>(DownloadOutcome{}) : handle_downloads(
           package.manifest.name, source_roots, build_dir, options.project_root, false,
           result->out + result->err, given, handed,
           [&](const std::vector<std::string>& trace) -> Result<int> {
@@ -1357,14 +1521,24 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return std::unexpected(std::move(*downloads->error));
       }
       const std::vector<MissingLookup> missing = show_missing(nullptr);
-      std::string help = missing.empty() ? std::string() : missing_help(missing.front());
-      std::error_code manifest_error;
-      if (wrapped && !fs::exists(options.project_root / names::manifest, manifest_error)) {
-        help += std::string(help.empty() ? "" : "; ") + "`" + std::string(names::tool) +
-                " init` writes a mud.toml that takes from this machine what the project finds "
-                "there today";
-      }
+      const std::string help = missing.empty() ? std::string() : missing_help(missing.front());
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
+    }
+  }
+
+  // The store's libraries are built with mud's compiler. A project that chose another one, in its
+  // toolchain file or its own CMake, cannot link them.
+  if (open && !graph.packages.empty()) {
+    if (const std::string used = other_compiler(build_dir, compiler); !used.empty()) {
+      if (std::ranges::any_of(graph.packages, &ResolvedPackage::declared) &&
+          package.manifest.dependencies.empty() && package.manifest.dev_dependencies.empty()) {
+        unanswered.plain_fetch = "the project compiles with " + ticked(used);
+        return {};
+      }
+      return fail(ticked(package.manifest.name) + " compiles with " + ticked(used) +
+                      ", and mud builds its dependencies with " +
+                      ticked(compiler.cxx.generic_string()),
+                  "set CC and CXX to the compiler the project uses", exit_usage);
     }
   }
 
@@ -1430,6 +1604,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
   const std::string title = title_of(package, profile_name);
+  // Built as CMake builds it on this machine, less what [dependencies] answers.
+  const bool open = is_open(package.manifest);
 
   // Unchanged input, a configured build directory and every store entry it used: straight to
   // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
@@ -1441,9 +1617,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
-                         !foreign_toolchain(build_dir,
-                                            dir / "toolchain" / (profile_name + ".cmake"))));
-  if (!current && is_wrapped(package)) {
+                         (open || !foreign_toolchain(build_dir,
+                                            dir / "toolchain" / (profile_name + ".cmake")))));
+  if (!current && is_wrapped(package) && !open) {
     const std::string& root = *package.manifest.root;
     auto text = read_file(options.project_root / root);
     if (!text) {
@@ -1547,6 +1723,34 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     return {};
   };
+  // An open build takes the libraries the project declares from mud's store where that works, and
+  // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
+  // build, or whose copy the project does not configure or build with. All of them, because what
+  // one fetched library links, another one brings. False when they were left already.
+  const auto leave_declared = [&](const std::string& why) -> Result<bool> {
+    if (!open || state.plain_fetch.contains(profile_name)) {
+      return false;
+    }
+    state.plain_fetch.insert(profile_name);
+    state.configured.erase(profile_name);
+    state.hash.clear();
+    if (auto written = write_state(dir / "state.json", state); !written) {
+      return std::unexpected(written.error());
+    }
+    declared.clear();
+    in_tree.clear();
+    if (auto kept = keep_declared(options.project_root, {}, {}); !kept) {
+      return std::unexpected(kept.error());
+    }
+    status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
+                    "copies do not fit (" + why + ")");
+    return true;
+  };
+  // A library a toolchain file's package manager provides goes with that file's settings, which
+  // mud's store knows nothing of.
+  if (open && package.manifest.toolchain) {
+    state.plain_fetch.insert(profile_name);
+  }
   for (;;) {
     if (!current) {
       if (!have_compiler) {
@@ -1560,12 +1764,23 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (!written_declarations) {
         written_declarations = written_declarations_of(options.project_root);
       }
+      const bool plain_fetch = state.plain_fetch.contains(profile_name);
       auto graph = ensure_dependencies(
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
-                      *written_declarations, runtime, in_tree},
+                      plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
+                      in_tree},
           compiler, tools);
       if (!graph) {
+        if (!declared.empty()) {
+          auto left = leave_declared(graph.error().message);
+          if (!left) {
+            return std::unexpected(left.error());
+          }
+          if (*left) {
+            continue;
+          }
+        }
         return std::unexpected(graph.error());
       }
       hash = input_hash(options, package, tools);
@@ -1578,8 +1793,19 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
+      if (!unanswered.plain_fetch.empty()) {
+        auto left = leave_declared(unanswered.plain_fetch);
+        if (!left) {
+          return std::unexpected(left.error());
+        }
+        continue;
+      }
       if (unanswered.any()) {
         if (auto taken = take(unanswered.pending, unanswered.populate); !taken) {
+          auto left = leave_declared("the configure did not take one");
+          if (left && *left) {
+            continue;
+          }
           return std::unexpected(taken.error());
         }
         in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
@@ -1603,7 +1829,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
 
     // Remove any stale error file before building: Ninja may re-run CMake during the build step.
-    if (is_wrapped(package)) {
+    if (is_wrapped(package) && !open) {
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
     status("Building", title);
@@ -1628,7 +1854,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       return std::unexpected(built.error());
     }
     if (built->exit_code != 0) {
-      if (is_wrapped(package)) {
+      if (is_wrapped(package) && !open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
         }
@@ -1660,6 +1886,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         current = false;
         continue;
       }
+      // A first build that fails with mud's copies in it is tried with the project's own. Not
+      // one after a build that went through: that one failed for what was edited since.
+      if (!state.built.contains(profile_name) && has_declared(options.project_root)) {
+        auto left = leave_declared("the build failed with them");
+        if (!left) {
+          return std::unexpected(left.error());
+        }
+        if (*left) {
+          current = false;
+          continue;
+        }
+      }
       (void)refresh_compile_commands(options.project_root, build_dir);
       // Lookups the configure answered "not found" whose headers or libraries the failed
       // commands could not find (wrapped.md, "Lookups answered not found").
@@ -1684,9 +1922,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
     // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
-    if (is_wrapped(package)) {
+    if (is_wrapped(package) && !open) {
       if (auto wrapped_error = read_wrapped_error(build_dir)) {
         return std::unexpected(std::move(*wrapped_error));
+      }
+    }
+    if (open && state.built.insert(profile_name).second) {
+      if (auto written = write_state(dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
       }
     }
     if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
@@ -1740,16 +1983,34 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
-  // One line, never more, while anything is left to the machine (docs/adopting.md).
-  if (const std::size_t machine = package.manifest.from_machine.size() +
+  // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
+  // project's own CMake, which kind of build it was.
+  std::string kind = is_wrapped(package) ? ", isolated" : "";
+  if (open) {
+    const Lookups lookups = configured_lookups(build_dir);
+    const std::string used = machine_use_text(machine_use(options.project_root, lookups),
+                                              lookups.downloads.size());
+    const std::string tool(names::tool);
+    const bool manifest = has_manifest(options.project_root);
+    if (!used.empty()) {
+      status("Using", used + ": " + tool + " status lists them" +
+                          (manifest ? "" : ", " + tool + " init records them"));
+    } else {
+      status("Using", "nothing from this machine but its platform: " +
+                          (manifest ? "without `from-machine = [\"*\"]` it stays so"
+                                    : tool + " init --isolated keeps it so"));
+    }
+    kind = ", not isolated";
+  } else if (const std::size_t machine = package.manifest.from_machine.size() +
                                   package.manifest.pkg_config_from_machine.size() +
                                   package.manifest.variables_from_machine.size();
       machine > 0) {
     status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
                         " from this machine, not isolated: see " + std::string(names::tool) +
                         " status");
+    kind = ", isolated but for " + std::to_string(machine);
   }
-  status("Finished", profile_name + " in " + seconds);
+  status("Finished", profile_name + " in " + seconds + kind);
   return BuildResult{std::move(package), build_dir};
 }
 
@@ -2090,6 +2351,21 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   return *code == 0 ? 0 : 1;
 }
 
+std::string isolation_obstacle(const fs::path& project_root) {
+  const fs::path dir = project_root / names::project_dir;
+  const State state = read_state(dir / "state.json");
+  for (const char* profile : {"dev", "release"}) {
+    const fs::path hook_dir = dir / "build" / profile / names::project_hook_dir;
+    if (const auto downloads = recorded_downloads(hook_dir); !downloads.empty()) {
+      return "its configure downloads files with no hash (" + downloads.front().second + ")";
+    }
+    if (state.plain_fetch.contains(profile) && !find_project_toolchain(project_root)) {
+      return "mud's copies of the libraries it declares with FetchContent do not fit it";
+    }
+  }
+  return {};
+}
+
 std::optional<std::vector<std::filesystem::path>>
 recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile) {
   const State state = read_state(project_root / names::project_dir / "state.json");
@@ -2134,7 +2410,8 @@ Result<void> clean(const std::filesystem::path& project_root) {
       // Without mud.toml, .mud/mud.lock is the project's lockfile, and is kept like mud.lock.
       std::error_code type_error;
       const bool kept = (it->path().filename() == names::project_lock ||
-                         it->path().filename() == names::lockfile) &&
+                         it->path().filename() == names::lockfile ||
+                         it->path().filename() == ".gitignore") &&
                         it->symlink_status(type_error).type() == fs::file_type::regular;
       if (!kept) {
         entries.push_back(it->path());

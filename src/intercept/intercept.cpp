@@ -35,6 +35,7 @@ constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.json"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
 constexpr std::string_view missing_file = "missing.txt";                     // the same
+constexpr std::string_view found_file = "found.txt";                         // the same
 constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
 
 // A CMake quoted argument holding `text` exactly.
@@ -209,6 +210,7 @@ Result<std::string> state_text(const HookState& state) {
   }
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
   out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
+  out.set("MUD_OPEN", state.open ? "TRUE" : "FALSE");
   out.set("MUD_PROGRAM_FOLDERS", state.program_folders);
   out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
   for (const std::string& name : state.machine_environment_names) {
@@ -606,7 +608,7 @@ Result<fs::path> install_hook(const fs::path& home) {
   return path;
 }
 
-Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) {
+Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state, bool forget) {
   auto text = state_text(state);
   if (!text) {
     return std::unexpected(text.error());
@@ -616,7 +618,11 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
-  for (const std::string_view file : {log_file, machine_variables_file, missing_file, output_file}) {
+  for (const std::string_view file :
+       {log_file, machine_variables_file, missing_file, output_file, found_file}) {
+    if (!forget) {
+      break;
+    }
     fs::remove(hook_dir / file, error);
     if (error) {
       return fail("cannot remove " + (hook_dir / file).string() + ": " + os_message(error));
@@ -676,6 +682,69 @@ std::vector<MissingFind> read_missing_finds(const fs::path& hook_dir) {
     found.push_back(std::move(find));
   }
   return found;
+}
+
+FoundPackages read_found_packages(const fs::path& hook_dir) {
+  FoundPackages found;
+  const auto text = read_file(hook_dir / found_file);
+  if (!text) return found;
+  found.open = true;
+  for (std::size_t start = 0; start < text->size();) {
+    const std::size_t end = std::min(text->find('\n', start), text->size());
+    std::string name = text->substr(start, end - start);
+    start = end + 1;
+    if (name.ends_with('\r')) name.pop_back();
+    if (name == ".") {
+      found.complete = true; // written at the end of the top-level directory
+    } else if (!name.empty()) {
+      found.names.push_back(std::move(name));
+    }
+  }
+  return found;
+}
+
+Result<void> write_finds(const fs::path& hook_dir,
+                         const std::vector<std::pair<std::string, std::string>>& machine,
+                         const std::vector<MissingFind>& missing) {
+  std::string text;
+  for (const auto& [variable, value] : machine) text += variable + '=' + value + '\n';
+  if (auto written = write_file(hook_dir / machine_variables_file, text); !written) return written;
+  text.clear();
+  for (const MissingFind& find : missing) {
+    text += find.kind + '\t' + find.variable + '\t';
+    for (std::size_t i = 0; i < find.names.size(); ++i) text += (i == 0 ? "" : ";") + find.names[i];
+    text += '\n';
+  }
+  return write_file(hook_dir / missing_file, text);
+}
+
+bool platform_file(const fs::path& file, const HookState& platform) {
+  const auto listed = [](const std::vector<std::string>& patterns, std::string_view name) {
+    return std::ranges::any_of(patterns, [&](std::string_view pattern) {
+      if (!pattern.ends_with('*')) return name == pattern;
+      pattern.remove_suffix(1);
+      return name.starts_with(pattern);
+    });
+  };
+  const std::string name = file.filename().string();
+  if (name.ends_with(".a") || name.ends_with(".so") || name.find(".so.") != std::string::npos) {
+    // The name -l takes: libbrotlidec.so.1 gives brotlidec.
+    const std::size_t so = name.find(".so");
+    std::string library = name.substr(0, so != std::string::npos ? so : name.size() - 2);
+    if (library.starts_with("lib") && library.size() > 3) library.erase(0, 3);
+    return listed(platform.platform_libraries, library);
+  }
+  // A header, by the first part of its path below an include folder and a multiarch folder.
+  for (const fs::path& root : platform.platform_roots) {
+    const fs::path relative = file.lexically_relative(root / "include");
+    if (relative.empty() || *relative.begin() == ".." || *relative.begin() == ".") continue;
+    auto part = relative.begin();
+    if (part->string().find("-linux-") != std::string::npos && std::next(part) != relative.end()) {
+      ++part;
+    }
+    return listed(platform.platform_headers, part->string());
+  }
+  return true;
 }
 
 fs::path configure_output_file(const fs::path& hook_dir) { return hook_dir / output_file; }

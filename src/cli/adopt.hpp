@@ -27,6 +27,10 @@ struct Adoption {
 Result<Adoption> observe_project(const std::filesystem::path& folder, const std::string& name,
                                  std::string manifest);
 
+// `manifest` (a wrapped one, ending in its [cmake] table) for the first `mud add` in a project
+// built open: what [dependencies] does not name is still the machine's.
+std::string open_manifest(const std::filesystem::path& folder, std::string manifest);
+
 // The table of `rows` on stdout, when there are any.
 void print_rows(const std::vector<Row>& rows);
 

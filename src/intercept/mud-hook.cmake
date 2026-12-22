@@ -702,6 +702,21 @@ function(_mud_write_log)
     endforeach()
   endif()
   file(WRITE "${log}" "${text}\n]\n")
+  _mud_write_found("")
+endfunction()
+
+# An open configure (below, "An open configure") does not see how CMake's own search ends: the
+# names CMake has recorded as found so far, one a line, are written beside the log instead, with
+# `end` after them: "." once the top-level directory is through.
+function(_mud_write_found end)
+  get_property(open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
+  if(open)
+    get_property(log GLOBAL PROPERTY _MUD_LOG)
+    get_filename_component(folder "${log}" DIRECTORY)
+    get_property(found GLOBAL PROPERTY PACKAGES_FOUND)
+    list(JOIN found "\n" found)
+    file(WRITE "${folder}/found.txt" "${found}\n${end}\n")
+  endif()
 endfunction()
 
 # Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
@@ -2330,7 +2345,8 @@ function(_mud_fetchcontent name)
     # The project's own declaration of a source: mud builds it between configures. Until then
     # it stands in as populated by an empty folder, so that the configure goes on and logs the
     # declarations after it; it stops at the end of the top-level directory.
-    # mud init's observing configure: FetchContent fetches it as it does without mud.
+    # Left to FetchContent, which fetches it as it does without mud (mud init's observing
+    # configure, and an open one whose declared libraries mud's copies did not fit).
     if(MUD_OBSERVE)
       return()
     endif()
@@ -2574,6 +2590,60 @@ function(_mud_continued name)
   endif()
 endfunction()
 
+# --- An open configure ------------------------------------------------------------------------
+
+# A project with no mud.toml, or whose from-machine is "*" (MUD_OPEN), is configured as CMake
+# configures it without mud: a find_package that no package of the build answers is logged, and
+# CMake's own search goes on in the caller's scope, as if there were no provider. `out` is true
+# for such a lookup. One nested in a store package's own files stays that package's business.
+function(_mud_open_lookup out name)
+  _mud_state()
+  set(${out} FALSE PARENT_SCOPE)
+  if(NOT MUD_OPEN)
+    return()
+  endif()
+  string(TOLOWER "${name}" lower)
+  if(lower IN_LIST MUD_NAMES_LOWER)
+    return()
+  endif()
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
+  if(depth GREATER 0)
+    return()
+  endif()
+  set(${out} TRUE PARENT_SCOPE)
+  if(NOT name MATCHES "^[A-Za-z0-9_.+-]+$")
+    return()
+  endif()
+  set(required FALSE)
+  if("REQUIRED" IN_LIST ARGN OR CMAKE_REQUIRE_FIND_PACKAGE_${name})
+    set(required TRUE)
+  endif()
+  set(quiet FALSE)
+  if("QUIET" IN_LIST ARGN)
+    set(quiet TRUE)
+  endif()
+  _mud_mode(mode ${ARGN})
+  set(version "")
+  if(ARGC GREATER 2)
+    _mud_decode(first "${ARGV2}")
+    if(first MATCHES "^[0-9]")
+      set(version "${first}")
+    endif()
+  endif()
+  _mud_keyword_items(components COMPONENTS ${ARGN})
+  _mud_keyword_items(required_components REQUIRED ${ARGN})
+  list(APPEND components ${required_components})
+  _mud_begin(find_package "${name}" machine ${required} ${quiet} "${mode}" "${version}" "" ""
+    "${CMAKE_CURRENT_LIST_FILE}" ${components})
+  _mud_finish(targets machine FALSE)
+endfunction()
+
+# The last lookups are found after their log is written.
+get_property(_mud_open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
+if(_mud_open)
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_write_found ".")
+endif()
+
 # --- The provider -----------------------------------------------------------------------------
 
 # Variables of the provider's own scope that are never the lookup's results: the hook's, and
@@ -2637,6 +2707,10 @@ function(_mud_provide_dependency _mud_method _mud_name)
     if(NOT _mud_in_tree_variable STREQUAL "")
       set(${_mud_in_tree_variable} "${_mud_in_tree_source}" PARENT_SCOPE)
     endif()
+    return()
+  endif()
+  _mud_open_lookup(_mud_left "${_mud_name}" ${_mud_given})
+  if(_mud_left)
     return()
   endif()
   _mud_snapshot()
@@ -2893,7 +2967,12 @@ endif()
 # names it looked for, so that mud can say which library would answer it (wrapped.md, "Lookups
 # answered not found"): `missing.txt` in the hook folder, one "<kind>\t<variable>\t<names>" line
 # each.
+# Not in an open configure, which replaces no command: CMake's configure log has them there.
 get_property(_mud_record GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+if(_mud_open)
+  set(_mud_record FALSE)
+endif()
+unset(_mud_open)
 if(_mud_record)
   macro(_mud_find_record kind)
     get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)

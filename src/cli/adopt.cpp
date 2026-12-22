@@ -45,101 +45,8 @@ fs::path real_path(const fs::path& path) {
   return (error ? path : result).lexically_normal();
 }
 
-// `path` relative to `root` when inside it, with '/'; else nothing.
-std::optional<std::string> inside(const fs::path& root, const fs::path& path) {
-  const fs::path relative = path.lexically_relative(root);
-  const std::string text = relative.generic_string();
-  if (text.empty() || text == "." || text.starts_with("..")) return std::nullopt;
-  return text;
-}
-
 bool has_component(const fs::path& path, std::string_view name) {
   return std::ranges::any_of(path, [&](const fs::path& part) { return part == name; });
-}
-
-// The install prefix of a found file or folder: what comes before its lib, include or share.
-std::string prefix_of(const fs::path& path) {
-  fs::path prefix;
-  for (const fs::path& part : path) {
-    for (const char* stop : {"lib", "lib64", "include", "share", "Frameworks", "bin", "cmake"}) {
-      if (part == stop && !prefix.empty() && prefix != prefix.root_path()) {
-        return prefix.generic_string();
-      }
-    }
-    prefix /= part;
-  }
-  return path.generic_string();
-}
-
-// Where a package a lookup found came from, and whether mud's build must leave it to the
-// machine: everything outside the project, and what a package manager or another build put in
-// a build folder inside it. Something else inside the project is the project's own, which the
-// hook lets its own Find module or config file find.
-struct Place {
-  bool machine = true;
-  std::string source;
-};
-
-Place place_of(const fs::path& root, const std::string& where) {
-  const fs::path path = real_path(where);
-  const std::string text = path.generic_string();
-  const auto relative = inside(root, path);
-  if (text.find("/vcpkg_installed/") != std::string::npos ||
-      text.find("/vcpkg/installed/") != std::string::npos) {
-    return {true, "vcpkg"};
-  }
-  if (text.find("/.conan2/") != std::string::npos ||
-      (relative && has_component(path, "generators"))) {
-    return {true, "Conan"};
-  }
-  if (!relative) return {true, "this machine: " + prefix_of(path)};
-  bool built = has_component(fs::path(*relative), names::project_dir);
-  std::error_code error;
-  for (fs::path folder = path; !built && folder != root && folder.has_relative_path();
-       folder = folder.parent_path()) {
-    if (fs::is_regular_file(folder / "conan_toolchain.cmake", error)) {
-      return {true, "Conan: " + *relative};
-    }
-    built = fs::is_regular_file(folder / "CMakeCache.txt", error);
-    if (folder == folder.parent_path()) break;
-  }
-  if (built) return {true, "a build folder: " + *relative};
-  return {false, "the project: " + *relative};
-}
-
-// A lookup of the project's own CMake: not one nested in another lookup, nor one of a
-// FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart. A
-// lookup may come from a file outside the project: vcpkg's find_package runs the
-// vcpkg-cmake-wrapper.cmake a package installs, which makes the lookup.
-bool own_lookup(const Request& request) {
-  return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
-}
-
-// A build tool of the allowlist that mud's build finds as well: one in a folder find_program
-// searches there (toolchain.md, "Search restrictions"), or pkg-config, whose modules
-// `pkg-config-from-machine` lists instead. Only a tool the user's PATH finds elsewhere
-// (Homebrew's bison) is left to the machine.
-bool tool_from_platform(const Request& request) {
-  const std::vector<std::string> tools = tool_allowlist(true);
-  if (std::ranges::find(tools, request.name) == tools.end()) return false;
-  if (request.name == "PkgConfig") return true;
-  // A component of Python's besides the interpreter is a library (Development.Embed): the build
-  // judges it as any library, so it is left to the machine.
-  if (request.name.starts_with("Python") &&
-      std::ranges::any_of(request.components,
-                          [](const std::string& component) { return component != "Interpreter"; })) {
-    return false;
-  }
-  if (request.where.empty()) return true;
-  const fs::path folder = fs::path(request.where).parent_path();
-#ifdef _WIN32
-  // There it searches the user's PATH too, without the folders of MSYS2 and Cygwin. The Python
-  // interpreter is mud's own choice.
-  return request.name.starts_with("Python") || !unix_layer_folder(folder);
-#else
-  const std::string text = folder.generic_string();
-  return text == "/usr/bin" || text == "/bin" || text == "/usr/sbin" || text == "/sbin";
-#endif
 }
 
 // A folder with a project() call of the build folder's own, not the project's: FetchContent's and
@@ -217,14 +124,20 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   mud::status("Observing", "the configure of " + ticked(name) + " on this machine");
   auto observed = observe(folder, toolchain ? std::optional(toolchain->entry) : std::nullopt);
   if (!observed) return std::unexpected(observed.error());
+  // What an isolated build with a list cannot do for this project, as far as mud knows.
+  std::string obstacle = isolation_obstacle(folder);
+  if (!observed->configured && observed->plain_configured) {
+    obstacle = "it configures with CMake alone, and not with the names mud would list";
+  }
+  if (!obstacle.empty()) {
+    mud::status("Note", "everything stays this machine's: " + obstacle);
+    Adoption open;
+    open.manifest = open_manifest(folder, std::move(manifest));
+    return open;
+  }
   if (!observed->configured) {
     std::fwrite(observed->output.data(), 1, observed->output.size(), stderr);
     std::fflush(stderr);
-    if (observed->plain_configured) {
-      return fail("CMake alone configures " + ticked(name) +
-                      " on this machine, and mud's observing configure does not",
-                  "that is a fault of mud's: the end of its output is above", exit_failure);
-    }
     return fail(ticked(name) + " does not configure on this machine, with mud or without",
                 "the end of CMake's output is above: install what it is missing, then run " +
                     ticked(tool + " init") + " again",
@@ -311,8 +224,8 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   if (toolchain) manifest += "toolchain = " + toml_string(toolchain->entry) + "\n";
   std::ranges::sort(variables);
   if (!machine.empty() || !modules.empty() || !variables.empty()) {
-    manifest += "# Found on this machine by `mud init`, which builds them as before. `mud status`\n"
-                "# lists them; `mud add <name>` moves one to mud.\n";
+    manifest += "# What the project found on this machine at `mud init`, and takes from it still. All\n"
+                "# else is isolated. `mud status` lists them; `mud add <name>` moves one to mud.\n";
   }
   if (!machine.empty()) manifest += "from-machine = " + toml_list(machine) + "\n";
   if (!modules.empty()) manifest += "pkg-config-from-machine = " + toml_list(modules) + "\n";
@@ -332,6 +245,16 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   }
   adoption.manifest = std::move(manifest);
   return adoption;
+}
+
+std::string open_manifest(const fs::path& folder, std::string manifest) {
+  if (const auto toolchain = find_project_toolchain(folder)) {
+    manifest += "toolchain = " + toml_string(toolchain->entry) + "\n";
+  }
+  return manifest +
+         "# What [dependencies] does not name still comes from this machine, as CMake finds it:\n"
+         "# `mud status` lists it. Names in place of \"*\" isolate the build from all others.\n"
+         "from-machine = [\"*\"]\n";
 }
 
 void print_rows(const std::vector<Row>& rows) {
@@ -357,6 +280,7 @@ void print_rows(const std::vector<Row>& rows) {
 Result<int> status(const fs::path& project_root) {
   Manifest manifest;
   std::error_code error;
+  bool open = false;
   // Reads only, and so creates no `.mud`; one that is there must not be a link.
   if (fs::exists(fs::symlink_status(project_root / names::project_dir, error))) {
     if (auto prepared = prepare_project_dir(project_root); !prepared) {
@@ -367,6 +291,9 @@ Result<int> status(const fs::path& project_root) {
     auto package = load_package(project_root);
     if (!package) return std::unexpected(package.error());
     manifest = std::move(package->manifest);
+    open = is_open(manifest);
+  } else {
+    open = true;
   }
   Lockfile lockfile;
   if (fs::is_regular_file(lockfile_path(project_root), error)) {
@@ -401,6 +328,17 @@ Result<int> status(const fs::path& project_root) {
     }
   }
   std::set<std::string> matched;
+  // An open build: what a list in place of "*" would name.
+  MachineUse use;
+  if (last && open) {
+    use = machine_use(root, *last);
+    for (const Request& request : last->requests) {
+      if (request.kind == Request::Kind::fetch_content &&
+          request.answer == Request::Answer::not_found && own_lookup(request)) {
+        add_row(rows, seen, {request.name, "FetchContent: " + request.url, ""});
+      }
+    }
+  }
   if (last) {
     for (const Request& request : last->requests) {
       if (!own_lookup(request)) continue;
@@ -411,6 +349,18 @@ Result<int> status(const fs::path& project_root) {
       if (request.answer != Request::Answer::machine) continue;
       for (const std::string& pattern : manifest.from_machine) {
         if (machine_pattern_matches(pattern, request.name)) matched.insert(pattern);
+      }
+      if (open && (tool_from_platform(request) ||
+                   (request.found && !request.where.empty() &&
+                    !place_of(root, request.where).machine))) {
+        add_row(rows, seen,
+                {request.name,
+                 tool_from_platform(request) ? "the platform" : place_of(root, request.where).source,
+                 ""});
+        continue;
+      }
+      if (open && !request.found) {
+        continue; // among the missing ones, when something would answer it
       }
       std::string source = "this machine, not isolated";
       if (!request.found) {
@@ -432,8 +382,27 @@ Result<int> status(const fs::path& project_root) {
                    : ""});
     }
   }
+  if (last && open) {
+    for (const FoundModule& module : last->modules) {
+      add_row(rows, seen,
+              {module.name,
+               "pkg-config" + (module.prefix.empty() ? "" : ": " + module.prefix) +
+                   ", not isolated",
+               move_hint(map, module.name)});
+    }
+    for (const auto& [variable, value] : last->variables) {
+      add_row(rows, seen,
+              {variable, "this machine: " + fs::path(value).generic_string() + ", not isolated",
+               "a program, library or header the project finds itself"});
+    }
+    for (const auto& [url, place] : last->downloads) {
+      add_row(rows, seen,
+              {url.substr(url.find_last_of('/') + 1),
+               "downloaded at " + place + ", with no hash: " + url, ""});
+    }
+  }
   for (const std::string& pattern : manifest.from_machine) {
-    if (!matched.contains(pattern)) {
+    if (!matched.contains(pattern) && pattern != "*") {
       add_row(rows, seen,
               {pattern, last ? "this machine: not looked up" : "this machine, not isolated",
                pattern.ends_with('*') ? "" : move_hint(map, pattern)});

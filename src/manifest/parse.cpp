@@ -1137,6 +1137,15 @@ void read_adoption(const Section& cmake, Manifest& manifest) {
     const std::string_view key = list.key;
     std::set<std::string> seen;
     *list.names = cmake.strings(key, [&](const Region& where, std::string& item) {
+                   // Alone in from-machine: everything [dependencies] does not answer is the
+                   // machine's, and the project is built as CMake builds it (wrapped.md, "Open
+                   // and isolated builds"). The other lists are lists of names.
+                   if (item == "*" && key == "from-machine") {
+                     if (!seen.insert(item).second) {
+                       ctx.fail(where, cmake.name_of(key) + " lists `*` twice");
+                     }
+                     return;
+                   }
                    if (item == "*") {
                      ctx.fail(where,
                               cmake.name_of(key) + " cannot be `*` alone: that would leave every " +
@@ -1346,6 +1355,10 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 }
 
 } // namespace
+
+bool is_open(const Manifest& manifest) {
+  return std::ranges::find(manifest.from_machine, "*") != manifest.from_machine.end();
+}
 
 bool machine_pattern_matches(std::string_view pattern, std::string_view name) {
   if (pattern.ends_with('*')) {
