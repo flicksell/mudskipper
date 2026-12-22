@@ -3,6 +3,8 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -302,9 +304,14 @@ struct Tee {
   std::mutex mutex;
   HANDLE target = nullptr;
   bool on = false;
+  const std::function<void(std::string_view)>* callback = nullptr;
 
   void write(const char* data, DWORD size) {
     const std::lock_guard<std::mutex> hold(mutex);
+    if (callback != nullptr) {
+      (*callback)(std::string_view(data, size));
+      return;
+    }
     while (on && size > 0) {
       DWORD written = 0;
       if (!WriteFile(target, data, size, &written, nullptr)) {
@@ -374,7 +381,9 @@ Result<Captured> capture(const Command& command) {
   }
 
   Tee tee;
-  if (command.tee_to_stderr) {
+  if (command.on_output) {
+    tee.callback = &command.on_output;
+  } else if (command.tee_to_stderr) {
     std::fflush(stderr);
     tee.target = GetStdHandle(STD_ERROR_HANDLE);
     tee.on = tee.target != nullptr && tee.target != INVALID_HANDLE_VALUE;
@@ -742,7 +751,9 @@ Result<Captured> capture(const Command& command) {
       const ssize_t count = read(streams[i].fd, buffer, sizeof buffer);
       if (count > 0) {
         sinks[i]->append(buffer, static_cast<std::size_t>(count));
-        if (tee && !write_all(STDERR_FILENO, buffer, static_cast<std::size_t>(count))) {
+        if (command.on_output) {
+          command.on_output(std::string_view(buffer, static_cast<std::size_t>(count)));
+        } else if (tee && !write_all(STDERR_FILENO, buffer, static_cast<std::size_t>(count))) {
           tee = false;
         }
       } else if (count == 0 || errno != EINTR) {

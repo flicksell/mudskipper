@@ -215,9 +215,17 @@ Two packages require each other. Disable the optional feature causing the back-e
 - If the error came from tests, examples, or docs inside the library, disable the library's CMake option in `options`.
 - If a `commands` install fails with `` `<name>` installed into its prefix instead of the staging folder ``, its Makefile overrides `DESTDIR` from the environment; pass `DESTDIR={destdir}` explicitly in the `install` command.
 
+### `` Missing `<name>` (<kind>...): mud add <package> `` and `` help: mud answered `<name>` "not found" ``
+
+In a project of your own (wrapped mode), `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
+
+- `mud add <package>` when the line says so, then build again. A lookup of the project's own Find module that wraps CMake's (RPCS3's `FindZLIB.cmake`) is listed as the lookup it wraps.
+- After a failed **build**, only the lookups whose headers or libraries the failed commands could not find are listed (thrift: `openssl/ssl.h`, then ``Missing `OpenSSL` (find_package, optional): mud add openssl``). None listed means none of them explains the failure.
+- A pkg-config module or a header is matched to the index entry that installs it (`ncursesw` and `ncurses`, `libavcodec` and `ffmpeg`, `openssl/ssl.h` and `openssl`), from what each entry installed when it was last measured. One the index does not have says how to leave it to this machine instead (`pkg-config-from-machine`, `from-machine` or `variables-from-machine` under `[cmake]`).
+
 ### `` configuring `<name>` failed, and mud stopped a download it made: <url>, at <file>:<line> ``
 
-Configures run offline, so that a build is reproducible. The configure of `<name>` (the project, or a dependency) downloaded something itself, `mud` stopped it, and then the configure failed. `<file>:<line>` is where it asked.
+Configures run offline, so that a build is reproducible. The configure of `<name>` (the project, or a dependency) downloaded something itself, `mud` stopped it, and then the configure failed because of it: CMake's error names the download, its file or the line that made it, or the download was a `FetchContent_Populate`. A download the configure only tried and went on without (a check that the machine is online) is not blamed; the `Missing` lines above the error are shown in both cases, and may be what to fix first. `<file>:<line>` is where it asked.
 
 - `mud` fetches a `file(DOWNLOAD)` itself, once, into `~/.mud/downloads/`, when it gives a hash (`EXPECTED_HASH` or `EXPECTED_MD5`) and goes into the build folder: that is how CPM's `get_cpm.cmake` fetches `CPM.cmake`, which therefore works. One without a hash cannot be checked and is downloaded again at every configure, so `mud` does not let it through.
 - Look for the option of `<name>` that uses an installed copy of what it downloads, or turns that feature off. For the project, set it under `[cmake] options` and `mud add` the library it then looks up (Ogre: `OGRE_BUILD_DEPENDENCIES = false`). For a dependency, set it in its `options`.

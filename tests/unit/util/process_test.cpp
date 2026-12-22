@@ -367,6 +367,22 @@ TEST_CASE("capture with tee_to_stderr copies both streams to stderr and still ca
   CHECK(silent.empty());
 }
 
+TEST_CASE("capture gives each piece of the output to on_output, and still captures it") {
+  mud::Command command = sh("printf out; printf err >&2; exit 3");
+  command.tee_to_stderr = true; // on_output takes its place
+  std::string seen;
+  command.on_output = [&](std::string_view text) { seen += text; };
+  mud::Result<mud::Captured> result = mud::Captured{};
+  const std::string err =
+      test::capture_fd(STDERR_FILENO, [&] { result = mud::capture(command); });
+  REQUIRE(result.has_value());
+  CHECK(err.empty());
+  CHECK(result->exit_code == 3);
+  CHECK(result->out == "out");
+  CHECK(result->err == "err");
+  CHECK((seen == "outerr" || seen == "errout"));
+}
+
 TEST_CASE("capture with tee_to_stderr streams output live before the child exits") {
   test::TempDir temp;
   const std::filesystem::path gate = temp.path / "gate";

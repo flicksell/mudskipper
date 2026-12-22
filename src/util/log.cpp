@@ -7,7 +7,9 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
 #else
+#include <sys/ioctl.h>
 #include <unistd.h>
 #endif
 
@@ -48,6 +50,22 @@ std::string coloured(std::string_view text, std::string_view colour) {
 }
 
 } // namespace
+
+std::optional<std::size_t> terminal_columns() {
+#ifdef _WIN32
+  if (_isatty(_fileno(stderr)) == 0) return std::nullopt;
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &info)) return std::nullopt;
+  return static_cast<std::size_t>(info.srWindow.Right - info.srWindow.Left + 1);
+#else
+  if (isatty(STDERR_FILENO) == 0) return std::nullopt;
+  winsize size{};
+  if (ioctl(STDERR_FILENO, TIOCGWINSZ, &size) != 0 || size.ws_col == 0) return std::size_t{80};
+  return static_cast<std::size_t>(size.ws_col);
+#endif
+}
+
+bool colour_allowed() { return use_colour(); }
 
 void set_verbosity(Verbosity verbosity) { current_verbosity = verbosity; }
 

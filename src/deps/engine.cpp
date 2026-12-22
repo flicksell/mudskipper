@@ -1327,7 +1327,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       // when it has a hash, else the error.
       const std::size_t before = given.size();
       auto downloads = handle_downloads(
-          name, build.source_dir, build_dir, build.source_dir, true, given,
+          name, build.source_dir, build_dir, build.source_dir, true,
+          configured->out + configured->err, given,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());

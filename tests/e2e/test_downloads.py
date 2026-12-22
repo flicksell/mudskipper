@@ -74,6 +74,44 @@ class Downloads(MudTestCase):
         self.assertIn("Downloading pugixml failed", failed.err, msg=repr(failed))
         self.assertFalse((self.home / "downloads").exists())
 
+    def probe_index(self):
+        url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry({"basic-find": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                                      "find": ["custompkg"]}})
+
+    def test_a_download_the_failure_does_not_follow_from_is_not_blamed(self):
+        # arrayfire downloads a file only to see whether it is online, and goes on without it;
+        # what stops it is a library mud answered "not found" (held-out-projects.md, N6).
+        self.probe_index()
+        proj = self.make_project("probe", {"CMakeLists.txt": (
+            "cmake_minimum_required(VERSION 3.20)\nproject(probe C)\n"
+            "file(DOWNLOAD http://127.0.0.1:9/README ${CMAKE_BINARY_DIR}/probe STATUS status)\n"
+            "find_package(custompkg)\n"
+            "if(NOT custompkg_FOUND)\n  message(FATAL_ERROR \"custompkg is required\")\nendif()\n")})
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertTrue(message.endswith("configuring `probe` failed"), msg=repr(failed))
+        self.assertIn("     Missing `custompkg` (find_package, optional): mud add basic-find",
+                      failed.err, msg=repr(failed))
+        self.assertIn("mud add basic-find", help_line)
+
+    def test_a_stopped_download_that_is_the_error_keeps_the_missing_lines(self):
+        self.probe_index()
+        proj = self.make_project("both", {"CMakeLists.txt": (
+            "cmake_minimum_required(VERSION 3.20)\nproject(both C)\n"
+            "find_package(custompkg)\n"
+            "file(DOWNLOAD http://127.0.0.1:9/data.tar.gz ${CMAKE_BINARY_DIR}/data STATUS status)\n"
+            "list(GET status 0 code)\n"
+            "if(NOT code EQUAL 0)\n  message(FATAL_ERROR \"Downloading data failed\")\nendif()\n")})
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("mud stopped a download it made: http://127.0.0.1:9/data.tar.gz, at "
+                      "CMakeLists.txt:4", message)
+        self.assertIn("     Missing `custompkg` (find_package, optional): mud add basic-find",
+                      failed.err, msg=repr(failed))
+
     def test_a_download_with_a_hash_is_fetched_once_and_given_to_the_configure(self):
         # Projects fetch CPM.cmake this way, with CPM's get_cpm.cmake.
         proj = self.project("wrapped/download-hashed")

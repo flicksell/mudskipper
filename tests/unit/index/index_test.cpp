@@ -1439,3 +1439,43 @@ TEST_CASE("package file: a library may keep its own tests and tools with trim = 
   CHECK(own_ok("trim = false\n").settings.trim == false);
   CHECK_FALSE(own_ok("targets = [\"their::their\"]\n").settings.trim);
 }
+
+TEST_CASE("index: the table of what entries install") {
+  const std::vector<mud::Installs> rows = mud::parse_installs(
+      "# a comment\n"
+      "\n"
+      "ncurses 6.6 pc=formw,ncursesw include=ncursesw\r\n"
+      "ffmpeg 9.1 pc=libavcodec,libavutil\n"
+      "openssl 3.5.1 include=openssl\n"
+      "zlib 1.3.1\n"
+      "lonely\n"
+      "broken 1.0 pc=a other=b\n"
+      "glew 2.2.0 include=GL\n"
+      "glad 2.0.8 include=GL,KHR,glad\n");
+  REQUIRE(rows.size() == 6);
+  CHECK(rows[0].package == "ncurses");
+  CHECK(rows[0].version == "6.6");
+  CHECK(rows[0].modules == std::vector<std::string>{"formw", "ncursesw"});
+  CHECK(rows[0].includes == std::vector<std::string>{"ncursesw"});
+  CHECK(rows[3].modules.empty());
+  CHECK(mud::packages_installing_module(rows, "NcursesW") == std::vector<std::string>{"ncurses"});
+  CHECK(mud::packages_installing_module(rows, "tinfo").empty());
+  CHECK(mud::packages_installing_header(rows, "openssl/ssl.h") ==
+        std::vector<std::string>{"openssl"});
+  CHECK(mud::packages_installing_header(rows, "openssl\\ssl.h") ==
+        std::vector<std::string>{"openssl"});
+  CHECK(mud::packages_installing_header(rows, "GL/gl.h") ==
+        (std::vector<std::string>{"glew", "glad"}));
+  CHECK(mud::packages_installing_header(rows, "ssl.h").empty());
+}
+
+TEST_CASE("index: the table of what entries install is the one beside the index in use") {
+  test::TempDir dir;
+  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
+  test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
+  CHECK(mud::load_installs().empty());
+  test::put(dir.path / "installs.txt", "fmt 1.0.0 include=fmt\n");
+  const std::vector<mud::Installs> rows = mud::load_installs();
+  REQUIRE(rows.size() == 1);
+  CHECK(rows[0].includes == std::vector<std::string>{"fmt"});
+}

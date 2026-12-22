@@ -127,6 +127,50 @@ TEST_CASE("downloads: the error names the download, where it was asked for and w
   CHECK(outside.help.find("only into the build folder, /b,") != std::string::npos);
 }
 
+TEST_CASE("downloads: a failure follows from a stopped download only when CMake's errors say so") {
+  // arrayfire tries a download only to see whether it is online, and goes on without it.
+  const mud::Download probe{"https://github.com/arrayfire/arrayfire/blob/v3.0.0/CMakeLists.txt",
+                            "/b/probe", "", "/p/CMakeModules/AFconfigure_deps_vars.cmake", 8};
+  const std::string later = "-- Found PkgConfig\n"
+                            "CMake Error at CMakeModules/InternalUtils.cmake:10 (message):\n"
+                            "  FFTW not found\n"
+                            "Call Stack (most recent call first):\n"
+                            "  CMakeLists.txt:264 (dependency_check)\n\n";
+  CHECK_FALSE(mud::failure_follows(probe, later));
+  // Named by its place, its URL, its destination, or as a download.
+  CHECK(mud::failure_follows(probe, "CMake Error at CMakeModules/AFconfigure_deps_vars.cmake:8 "
+                                    "(file):\n  bad\n"));
+  CHECK_FALSE(mud::failure_follows(probe, "CMake Error at CMakeModules/AFconfigure_deps_vars.cmake:"
+                                          "80 (message):\n  bad\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  cannot read "
+                                    "/b/probe\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  Downloading "
+                                    "pugixml failed\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  no https://github.com/"
+                                    "arrayfire/arrayfire/blob/v3.0.0/CMakeLists.txt\n"));
+  // What a warning says is not the error's, nor what a sub-build prints after it (arrayfire's
+  // FetchContent_Populate of forge, which also failed).
+  CHECK_FALSE(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  FFTW\n"
+                                          "CMake Warning at y.cmake:1 (message):\n  Build will "
+                                          "download Boost\n"));
+  CHECK_FALSE(mud::failure_follows(
+      probe, later + "[1/9] Creating directories for 'af_forge-populate'\r\n"
+                     "[2/9] No download step for 'af_forge-populate'\r\n"
+                     "CMake Error at CMakeModules/AFfetch_content.cmake:798 (message):\r\n"
+                     "  Build step for af_forge failed: 1\r\n"
+                     "Call Stack (most recent call first):\r\n"
+                     "  CMakeModules/AFconfigure_deps_vars.cmake:115 (FetchContent_Populate)\r\n"));
+  CHECK(mud::failure_follows(probe, "CMake Error at x.cmake:3 (message):\n  failed\n"
+                                    "Call Stack (most recent call first):\n"
+                                    "  CMakeModules/AFconfigure_deps_vars.cmake:8 (include)\n"));
+  // No CMake error to tell by: as before, the download is the likely cause.
+  CHECK(mud::failure_follows(probe, "-- Configuring incomplete\n"));
+  // A FetchContent_Populate that was stopped fails the configure itself.
+  mud::Download populate = probe;
+  populate.populate = "af_forge";
+  CHECK(mud::failure_follows(populate, later));
+}
+
 TEST_CASE("downloads: whether a source can make one") {
   test::TempDir dir;
   REQUIRE(mud::write_file(dir.path / "CMakeLists.txt", "project(x)\nadd_subdirectory(sub)\n"));

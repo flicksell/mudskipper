@@ -533,6 +533,15 @@ std::string os_release() {
 #endif
 }
 
+// The names of the packages of the build.
+std::set<std::string> dependency_names(const Graph& graph) {
+  std::set<std::string> names;
+  for (const ResolvedPackage& dep : graph.packages) {
+    names.insert(dep.name);
+  }
+  return names;
+}
+
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
 // lookup caused it.
 std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
@@ -717,6 +726,107 @@ Result<int> run_tool(Command command, bool show) {
   }
   command.stdout_to_stderr = true;
   return run(command);
+}
+
+// Ninja's output on a terminal, which mud keeps and so is no longer Ninja's: Ninja then prints a
+// line per step ("[3/10] Building C object a.o"), and each is written over the one before, as
+// Ninja does on a terminal itself, shortened in the middle to the terminal's width.
+class BuildPrinter {
+public:
+  explicit BuildPrinter(std::optional<std::size_t> columns) : columns_(columns) {}
+
+  void write(std::string_view text) {
+    if (!columns_) {
+      std::fwrite(text.data(), 1, text.size(), stderr);
+      std::fflush(stderr);
+      return;
+    }
+    partial_ += text;
+    for (std::size_t end = partial_.find('\n'); end != std::string::npos;
+         end = partial_.find('\n')) {
+      line(std::string_view(partial_).substr(0, end));
+      partial_.erase(0, end + 1);
+    }
+  }
+
+  void finish() {
+    if (!partial_.empty()) {
+      line(partial_);
+      partial_.clear();
+    }
+    if (status_width_ > 0) {
+      std::fputc('\n', stderr);
+      std::fflush(stderr);
+      status_width_ = 0;
+    }
+  }
+
+private:
+  static bool is_status(std::string_view line) {
+    if (!line.starts_with('[')) return false;
+    const std::size_t slash = line.find('/');
+    const std::size_t close = line.find("] ");
+    const auto digits = [](std::string_view text) {
+      return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+    };
+    return slash != std::string_view::npos && close != std::string_view::npos && slash < close &&
+           digits(line.substr(1, slash - 1)) && digits(line.substr(slash + 1, close - slash - 1));
+  }
+
+  void line(std::string_view text) {
+    if (text.ends_with('\r')) text.remove_suffix(1);
+    std::string out;
+    if (is_status(text)) {
+      const std::size_t width = *columns_ > 1 ? *columns_ - 1 : *columns_;
+      std::string shown(text);
+      if (shown.size() > width && width > 9) {
+        const std::size_t head = (width - 3) / 2;
+        shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
+      }
+      // Blanks over what is left of a longer line, then the line again: no escape sequence.
+      out = "\r" + shown;
+      if (shown.size() < status_width_) {
+        out.append(status_width_ - shown.size(), ' ');
+        out += "\r" + shown;
+      }
+      status_width_ = shown.size();
+    } else {
+      if (status_width_ > 0) out = "\n";
+      status_width_ = 0;
+      out.append(text);
+      out += '\n';
+    }
+    std::fwrite(out.data(), 1, out.size(), stderr);
+    std::fflush(stderr);
+  }
+
+  std::optional<std::size_t> columns_;
+  std::string partial_;
+  std::size_t status_width_ = 0; // of the status line on the screen; 0 when there is none
+};
+
+// Runs the build of the project as run_tool would, keeping its output (stdout and stderr) for
+// what a failure says it could not find.
+Result<Captured> run_build(Command command, bool show) {
+  detail(display(command));
+  if (!show) {
+    auto captured = capture(command);
+    if (captured && captured->exit_code != 0) {
+      std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
+      std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
+      std::fflush(stderr);
+    }
+    return captured;
+  }
+  const std::optional<std::size_t> columns = terminal_columns();
+  if (columns && colour_allowed()) {
+    command.env["CLICOLOR_FORCE"] = "1"; // Ninja keeps the colours it would show on a terminal
+  }
+  BuildPrinter printer(columns);
+  command.on_output = [&](std::string_view text) { printer.write(text); };
+  auto captured = capture(command);
+  printer.finish();
+  return captured;
 }
 
 // The error for a configure that stopped because the compiler cannot build the standard that
@@ -1051,12 +1161,26 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (!pending.empty()) {
         return {};
       }
+      // Lookups mud answered "not found" that something could answer, the likely cause first
+      // (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
+      // the one an error found otherwise already names. Nothing is added to the build by itself.
+      const auto show_missing = [&](const Error* error) {
+        std::vector<MissingLookup> missing = missing_lookups(build_dir, dependency_names(graph));
+        std::erase_if(missing, [&](const MissingLookup& lookup) {
+          return error != nullptr && error->message.find(ticked(lookup.name)) != std::string::npos;
+        });
+        for (const MissingLookup& lookup : missing) {
+          status("Missing", missing_text(lookup));
+        }
+        return missing;
+      };
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+        show_missing(&*diagnosed);
         return std::unexpected(std::move(*diagnosed));
       }
       auto downloads = handle_downloads(
           package.manifest.name, options.project_root, build_dir, options.project_root, false,
-          given,
+          captured ? captured->out + captured->err : std::string(), given,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
@@ -1069,6 +1193,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           },
           *home, tools.cmake);
       if (!downloads) {
+        show_missing(&downloads.error());
         return std::unexpected(downloads.error());
       }
       if (downloads->retry) {
@@ -1086,18 +1211,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         std::fflush(stderr);
       }
       if (downloads->error) {
+        show_missing(&*downloads->error);
         return std::unexpected(std::move(*downloads->error));
       }
-      // Lookups mud answered "not found" that something could answer, the likely cause first
-      // (wrapped.md, "Lookups answered not found"). Nothing is added to the build by itself.
-      std::set<std::string> dependencies;
-      for (const ResolvedPackage& dep : graph.packages) {
-        dependencies.insert(dep.name);
-      }
-      const std::vector<MissingLookup> missing = missing_lookups(build_dir, dependencies);
-      for (const MissingLookup& lookup : missing) {
-        status("Missing", missing_text(lookup));
-      }
+      const std::vector<MissingLookup> missing = show_missing(nullptr);
       std::string help;
       if (!missing.empty()) {
         const std::string hint = missing_hint(missing.front());
@@ -1362,11 +1479,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (verbosity() == Verbosity::verbose) {
       build.args.push_back("--verbose");
     }
-    auto code = run_tool(build, verbosity() != Verbosity::quiet);
-    if (!code) {
-      return std::unexpected(code.error());
+    auto built = run_build(build, verbosity() != Verbosity::quiet);
+    if (!built) {
+      return std::unexpected(built.error());
     }
-    if (*code != 0) {
+    if (built->exit_code != 0) {
       if (is_wrapped(package)) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
@@ -1390,7 +1507,27 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         continue;
       }
       (void)refresh_compile_commands(options.project_root, build_dir);
-      return fail("building " + ticked(package.manifest.name) + " failed");
+      // Lookups the configure answered "not found" whose headers or libraries the failed
+      // commands could not find (wrapped.md, "Lookups answered not found").
+      std::set<std::string> dependencies;
+      for (const auto* list : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+        for (const Dependency& dep : *list) {
+          dependencies.insert(dep.name);
+        }
+      }
+      const std::vector<MissingLookup> explained =
+          explaining_lookups(missing_lookups(build_dir, dependencies),
+                             missing_files(built->out + built->err));
+      for (const MissingLookup& lookup : explained) {
+        status("Missing", missing_text(lookup));
+      }
+      std::string help;
+      if (!explained.empty()) {
+        const std::string hint = missing_hint(explained.front());
+        help = "mud answered `" + explained.front().name + "` \"not found\"" +
+               (hint.empty() ? "" : ": " + hint);
+      }
+      return fail("building " + ticked(package.manifest.name) + " failed", help);
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
     // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
