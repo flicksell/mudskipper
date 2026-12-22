@@ -313,6 +313,7 @@ bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
   if (recorded.repositories != index.repositories || mine.find != theirs.find ||
       mine.module_only != theirs.module_only || mine.vendor != theirs.vendor ||
       mine.submodules != theirs.submodules || mine.build != theirs.build ||
+      mine.deps != theirs.deps ||
       mine.sources != theirs.sources || mine.commands != theirs.commands ||
       recorded.systems != index.systems) {
     return false;

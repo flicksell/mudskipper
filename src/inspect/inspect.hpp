@@ -173,6 +173,11 @@ struct BuiltAgainst {
   EntryMeta meta;
 };
 
+// Whether the entry at `prefix` holds anything of a library: a header under `include/`, a static
+// library or a `.pc` file. One that holds a CMake package and none of these is a package of CMake
+// modules (extra-cmake-modules), not a library whose install went wrong.
+bool installs_library(const std::filesystem::path& prefix);
+
 // Writes a CMake package into the entry at `prefix`, under `lib/cmake/mud-generated/`, for an
 // entry whose own packages (`found`) define no target. Its targets are `<name>::<pc name>`, one
 // per `.pc` file, when the entry has any; else `<name>::<name>`, an INTERFACE target for headers

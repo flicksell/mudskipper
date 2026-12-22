@@ -64,7 +64,8 @@ struct Reader {
     if (node == nullptr) {
       return out;
     }
-    const std::string full = std::string(path) + "." + std::string(key);
+    const std::string full =
+        path.empty() ? std::string(key) : std::string(path) + "." + std::string(key);
     const toml::array* array = node->as_array();
     if (array == nullptr) {
       wrong(*node, full, "an array of strings");
@@ -145,6 +146,7 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
       reader.wrong(*node, "build", "a string");
     }
   }
+  settings.deps = reader.strings(table, "deps", "");
   if (const toml::table* sources = reader.table_at(table, "sources", "sources")) {
     if (system.empty()) {
       reader.check_keys(*sources, "sources",

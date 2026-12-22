@@ -1053,6 +1053,33 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       linked.push_back(dependency.name);
     }
   }
+  // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
+  for (const std::string& dep : settings.deps) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    if (auto ensured = ensure(dep); !ensured) {
+      return std::unexpected(ensured.error());
+    }
+    build.deps.insert(dep);
+  }
+  for (const std::string& dep : linked) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    auto ensured = ensure(dep);
+    if (!ensured) {
+      return std::unexpected(ensured.error());
+    }
+    if ((*ensured)->link_targets.empty()) {
+      auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
+      return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
+                                                 " depends on, has no library to link",
+                                             {}, exit_failure}
+                                     : targets.error());
+    }
+    build.deps.insert(dep);
+  }
   LinkPlan plan;
   if (!linked.empty()) {
     Graph closure;
@@ -1142,7 +1169,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
 
   // Step 1: a valid recorded resolution. One that names a package being resolved is not used:
   // the loop meets that lookup again and applies the cycle rule to it.
-  const std::string record_id = name + "-" + short_key(resolution_id(input));
+  // The entry's `deps` are part of the question: a record made with others does not answer it.
+  std::string question = resolution_id(input);
+  if (!settings.deps.empty()) {
+    question = sha256_hex(question + "\n" + nlohmann::json(settings.deps).dump());
+  }
+  const std::string record_id = name + "-" + short_key(question);
   const fs::path record_path = layout_.resolved() / (record_id + ".json");
   const std::vector<deps::Resolution> records =
       deps::parse_resolutions(read_file(record_path).value_or(""));
@@ -1985,9 +2017,11 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   probe.components = build.spec.settings.components;
   auto discovery = discover_targets(probe);
   // An entry whose packages define no target gets one written by mud, which the probe then
-  // reads like any other.
+  // reads like any other. One that installs a package and nothing of a library is a package of
+  // CMake modules, and is complete as it is.
   std::optional<GeneratedPackage> generated;
   if (discovery && discovery->broken.empty() &&
+      (discovery->packages.empty() || !discovery->not_found.empty() || installs_library(prefix)) &&
       std::all_of(discovery->packages.begin(), discovery->packages.end(),
                   [](const ExportedPackage& package) { return package.targets.empty(); })) {
     std::vector<BuiltAgainst> dependencies;

@@ -205,6 +205,14 @@ TEST_CASE("hook: a second config file does not take a name from the package that
   CHECK(names(alone[0]) == std::vector<std::string>{"PkgA", "Secondary"});
 }
 
+TEST_CASE("targets: a package of CMake modules has nothing to link, which is no error") {
+  mud::EntryMeta meta;
+  meta.packages = {exported("ECM", {})};
+  const auto none = mud::deps::link_targets("extra-cmake-modules", {}, meta, true);
+  REQUIRE(none);
+  CHECK(none->empty());
+}
+
 TEST_CASE("targets: one whose package does not load says what it lacks") {
   mud::EntryMeta meta;
   meta.packages = {exported("Qt6Core", {"Qt6::Core"})};

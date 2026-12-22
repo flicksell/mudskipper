@@ -553,6 +553,13 @@ std::string count(std::size_t n, std::string_view one, std::string_view many) {
 
 } // namespace
 
+bool installs_library(const fs::path& prefix) {
+  std::vector<SkippedFile> skipped;
+  const Contents contents = survey(canonical_or_self(prefix), skipped);
+  return contents.headers > 0 || !contents.libraries.empty() || !contents.pc_files.empty() ||
+         !skipped.empty();
+}
+
 Result<GeneratedPackage> generate_package(std::string_view name, const fs::path& prefix,
                                           const std::vector<ExportedPackage>& found,
                                           const std::vector<BuiltAgainst>& built_against,

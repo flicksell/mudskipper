@@ -760,3 +760,25 @@ TEST_CASE("check_subdir accepts a relative folder and names what is wrong") {
     CHECK(mud::check_subdir(subdir) == "must not have an empty or `.` part");
   }
 }
+
+TEST_CASE("deps: a CMake build's, replaced by a higher layer, dropped by a recipe") {
+  mud::Settings index;
+  index.deps = {"openblas"};
+  CHECK(mud::check_build_settings(index).empty());
+  CHECK(mud::merge_settings(index, {}).deps == index.deps);
+  mud::Settings own;
+  own.deps = {"lapack", "zlib"};
+  CHECK(mud::merge_settings(index, own).deps == own.deps);
+
+  // A recipe lists its own.
+  mud::Settings recipe;
+  recipe.build = "sources";
+  recipe.sources = mud::SourcesRecipe{};
+  recipe.sources->include = {"."};
+  CHECK(mud::merge_settings(index, recipe).deps.empty());
+  recipe.deps = {"zlib"};
+  CHECK(mud::check_build_settings(recipe) ==
+        "`deps` is for a CMake build; a recipe lists them as `sources.deps`");
+  index.deps = {"Open BLAS"};
+  CHECK(mud::check_build_settings(index) == "`deps`: `Open BLAS` is not a package name");
+}
