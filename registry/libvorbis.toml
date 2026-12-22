@@ -7,4 +7,5 @@ rev = "0657aee69dec8508a0011f47f3b69d7538e9d262"
 
 repositories = ["https://gitlab.xiph.org/xiph/vorbis"]
 
-find = ["Vorbis"]
+find = ["Vorbis", "VorbisFile"]
+targets = ["Vorbis::vorbis", "Vorbis::vorbisfile"]

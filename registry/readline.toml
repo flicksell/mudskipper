@@ -1,0 +1,23 @@
+name = "readline"
+version = "8.3"
+
+url = "https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz"
+sha256 = "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc"
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+find = ["Readline"]
+targets = ["readline::readline"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+deps = ["ncurses"]
+configure = [[
+  "sh", "-ec",
+  "export CPPFLAGS=\"-I{deps.ncurses}/include -I{deps.ncurses}/include/ncursesw\" LDFLAGS=\"-L{deps.ncurses}/lib {ldflags}\"; exec sh \"{source}/configure\" --prefix=\"{prefix}\" --disable-shared --enable-static --with-curses",
+]]
+build = [["make", "-j{jobs}", "static"]]
+install = [["make", "install-static", "DESTDIR={destdir}"]]

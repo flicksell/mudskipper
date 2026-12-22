@@ -8,7 +8,7 @@ rev = "5af1a37e31a869cd6eb8a73d82e2c71a450e6634"
 repositories = ["https://code.qt.io/qt/qtbase.git"]
 
 find = ["Qt6"]
-targets = ["Qt6::Core"]
+targets = ["Qt6::Core", "Qt6::Widgets"]
 # On Apple platforms Qt builds its modules as frameworks, static ones included, which a
 # dependency may not install. Its SQL drivers look for database clients on the machine
 # (PostgreSQL on the Windows runner).

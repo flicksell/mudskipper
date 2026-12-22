@@ -264,9 +264,12 @@ use = "return glfwGetVersionString() != nullptr ? 0 : 1;"
 # Seconds per command: qtbase alone builds for about 25 minutes on a 4-core runner, and
 # about twice that with MSVC.
 timeout = 7200
-target = "Qt6::Core"
-includes = ["<QtGlobal>"]
-use = "return qVersion() != nullptr ? 0 : 1;"
+target = "Qt6::Widgets"
+includes = ["<QtGlobal>", "<QStyleOption>"]
+use = """
+QStyleOption opt;
+return qVersion() != nullptr && opt.version > 0 ? 0 : 1;
+"""
 
 [consumers.grpc]
 # Seconds per command: gRPC builds abseil, protobuf, re2, c-ares and its own BoringSSL first,
@@ -1422,4 +1425,87 @@ includes = ["<cryptopp/sha.h>"]
 use = """
 CryptoPP::SHA256 hash;
 return hash.DigestSize() == 32 ? 0 : 1;
+"""
+
+[consumers.libvorbis]
+target = "Vorbis::vorbisfile"
+includes = ["<vorbis/codec.h>", "<vorbis/vorbisfile.h>"]
+use = """
+OggVorbis_File vf{};
+ov_clear(&vf);
+return vorbis_version_string() != nullptr ? 0 : 1;
+"""
+
+[consumers.plutovg]
+target = "plutovg::plutovg"
+includes = ["<plutovg.h>"]
+use = """
+plutovg_surface_t *s = plutovg_surface_create(4, 4);
+if (!s) return 1;
+int ok = plutovg_surface_get_width(s) == 4 && plutovg_version() > 0;
+plutovg_surface_destroy(s);
+return ok ? 0 : 1;
+"""
+
+[consumers.openblas]
+target = "OpenBLAS::OpenBLAS"
+includes = ["<cblas.h>"]
+use = """
+double a[2] = {1.0, 2.0};
+double b[2] = {3.0, 4.0};
+return cblas_ddot(2, a, 1, b, 1) == 11.0 ? 0 : 1;
+"""
+
+[consumers.armadillo]
+target = "armadillo::armadillo"
+includes = ["<armadillo>"]
+use = """
+arma::mat A = {{1.0, 2.0}, {3.0, 4.0}};
+arma::mat B = arma::inv(A);
+return B.n_rows == 2 && B.n_cols == 2 ? 0 : 1;
+"""
+
+[consumers.libmicrohttpd]
+target = "libmicrohttpd::libmicrohttpd"
+includes = ["<microhttpd.h>"]
+use = "return MHD_get_version() != nullptr ? 0 : 1;"
+
+[consumers.libevdev]
+platforms = ["linux"]
+target = "libevdev::libevdev"
+includes = ["<libevdev/libevdev.h>"]
+use = """
+struct libevdev *dev = libevdev_new();
+if (!dev) return 1;
+libevdev_free(dev);
+return 0;
+"""
+
+[consumers.libmagic]
+target = "libmagic::libmagic"
+includes = ["<magic.h>"]
+use = "return magic_version() > 0 ? 0 : 1;"
+
+[consumers.readline]
+target = "readline::readline"
+includes = ["<cstdio>", "<readline/readline.h>"]
+use = "return rl_library_version != nullptr ? 0 : 1;"
+
+[consumers.libunistring]
+target = "libunistring::libunistring"
+includes = ["<unigbrk.h>"]
+use = "return _libunistring_version > 0 ? 0 : 1;"
+
+[consumers.extra-cmake-modules]
+target = ""
+includes = ["<cstdlib>"]
+use = "return 0;"
+
+[consumers.qtsvg]
+timeout = 7200
+target = "Qt6::Svg"
+includes = ["<QSvgRenderer>"]
+use = """
+QSvgRenderer r;
+return !r.isValid() ? 0 : 1;
 """

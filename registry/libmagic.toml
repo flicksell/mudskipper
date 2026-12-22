@@ -1,0 +1,25 @@
+name = "libmagic"
+version = "5.48"
+
+url = "https://fossies.org/linux/misc/file-5.48.tar.gz"
+sha256 = "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283"
+
+repositories = ["https://github.com/file/file"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+find = ["Magic"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-zlib", "--disable-bzlib",
+  "--disable-xzlib", "--disable-zstdlib", "--disable-lzlib",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]
