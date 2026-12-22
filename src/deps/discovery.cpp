@@ -193,6 +193,10 @@ Result<PassDecision> decide_pass(const PassInput& input) {
         !decision.missing_system) {
       decision.missing_system = request.name;
     }
+    if (request.answer == Request::Answer::tool && request.required && !request.found &&
+        input.configure_failed && !decision.missing_tool) {
+      decision.missing_tool = request.name;
+    }
     if (answered(request.answer)) {
       record.decision = "answered";
       decision.record.push_back(std::move(record));

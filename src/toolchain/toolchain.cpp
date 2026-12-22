@@ -541,10 +541,9 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     }
     text += "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n";
   } else {
-    // find_program searches what Visual Studio's environment and the user's PATH hold, without
-    // MSYS2 and Cygwin: a program run by the build brings no library into it. Read from the
-    // environment, so that this file, and every dependency's build key, is the same whatever is
-    // on PATH.
+    // find_program searches the folders of Visual Studio's environment and, in the project's own
+    // configure, of the user's PATH: a program run by the build brings no library into it. Read
+    // from the environment, so that this file is the same whatever is on PATH.
     const std::string variable(names::env_program_path);
     text += "file(TO_CMAKE_PATH \"$ENV{" + variable + "}\" CMAKE_SYSTEM_PROGRAM_PATH)\n";
   }
@@ -562,11 +561,10 @@ namespace {
 // otherwise, where Linux and macOS read UTF-8: a generator script that reads a UTF-8 file failed
 // on Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
 // 3.15 does by default. And the folders the toolchain file gives find_program: those of `env`'s
-// PATH (Visual Studio's, which has the Windows SDK's tools), then the user's.
+// PATH (Visual Studio's, which has the Windows SDK's tools).
 std::map<std::string, std::string> windows_additions(std::map<std::string, std::string> env) {
   env["PYTHONUTF8"] = "1";
-  const std::string user = get_env("PATH").value_or("");
-  env[std::string(names::env_program_path)] = program_folders({env["PATH"], user});
+  env[std::string(names::env_program_path)] = program_folders({env["PATH"]});
   return env;
 }
 
@@ -585,6 +583,22 @@ std::map<std::string, std::string> build_environment() {
     }
   }
   return environment;
+}
+
+std::string user_program_folders([[maybe_unused]] const std::map<std::string, std::string>& env) {
+#ifdef _WIN32
+  const auto path = env.find("PATH");
+  const std::string user = get_env("PATH").value_or("");
+  return program_folders({path == env.end() ? std::string_view() : path->second, user});
+#else
+  return {};
+#endif
+}
+
+void add_user_programs(std::map<std::string, std::string>& env) {
+  if (std::string folders = user_program_folders(env); !folders.empty()) {
+    env[std::string(names::env_program_path)] = std::move(folders);
+  }
 }
 
 std::map<std::string, std::string> nested_cmake_environment(const fs::path& toolchain_file,

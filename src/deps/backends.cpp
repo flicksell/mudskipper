@@ -623,6 +623,18 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
   return help;
 }
 
+std::string dependency_tool_help(std::string_view tool, Os os, std::string_view os_release) {
+  if (os != Os::macos) {
+    return tool_install_help(tool, os, os_release, "");
+  }
+  if (std::ranges::find(xcode_tools, tool) != std::end(xcode_tools)) {
+    return "install the Xcode command line tools, which put it in /usr/bin: xcode-select "
+           "--install";
+  }
+  return "switch off what needs it with `options`: a dependency's build sees only the programs of "
+         "/usr/bin and /bin, which has none of Homebrew's";
+}
+
 std::string recipe_json(const Settings& settings,
                         const std::map<std::string, std::string>& tool_ids) {
   nlohmann::json object;

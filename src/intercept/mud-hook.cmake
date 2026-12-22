@@ -741,6 +741,7 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${name}")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_OPENS FALSE)
+  set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SAVED FALSE)
@@ -880,9 +881,6 @@ endfunction()
 function(_mud_components out name)
   string(TOLOWER "${name}" lower)
   list(FIND MUD_NAMES_LOWER "${lower}" k)
-  # The answer the log records, when it is not `answer`: a project's own Find module that finds
-  # programs only is answered as the library's module is, and recorded as a tool.
-  set(logged "")
   set(result "")
   if(k GREATER -1 AND NOT "${MUD_NAME_${k}_COMPONENTS}" STREQUAL "")
     set(result COMPONENTS ${MUD_NAME_${k}_COMPONENTS})
@@ -1017,6 +1015,9 @@ endfunction()
 set_property(GLOBAL PROPERTY _MUD_OPEN_VARIABLES CMAKE_IGNORE_PREFIX_PATH CMAKE_IGNORE_PATH
   CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH
   CMAKE_FIND_USE_PACKAGE_REGISTRY CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY PKG_CONFIG_EXECUTABLE)
+
+# What a tool a dependency requires is searched with, on Windows (MUD_PROGRAM_FOLDERS).
+set_property(GLOBAL PROPERTY _MUD_PROGRAM_VARIABLES CMAKE_SYSTEM_PROGRAM_PATH)
 
 # Saves the search-root variables as the calling function sees them under `key`. A macro, like
 # the one below, so that it reads and sets the scope of the function that calls it.
@@ -1366,6 +1367,7 @@ function(_mud_find_begin name)
   # The answer the log records, when it is not `answer`: a project's own Find module that finds
   # programs only is answered as the library's module is, and recorded as a tool.
   set(logged "")
+  set(extra_tool FALSE)
   # A system allowlist name compared without regard to case: a library that ships its own Find
   # module spells the package its own way (SFML's FindUDev for `udev`).
   set(system "")
@@ -1388,13 +1390,19 @@ function(_mud_find_begin name)
     endif()
     if(NOT machine AND name IN_LIST MUD_TOOL_ALLOWLIST)
       set(answer "tool")
+      # A dependency's build: a tool that only makes extras (documentation, bindings) is found
+      # when the library requires it, and never because this machine happens to have it.
+      if(NOT required AND name IN_LIST MUD_TOOLS_WHEN_REQUIRED)
+        set(answer "not-found")
+        set(extra_tool TRUE)
+      endif()
     else()
       set(answer "not-found")
     endif()
   endif()
   if(answer STREQUAL "not-found" AND machine)
     set(answer "machine")
-  elseif(answer STREQUAL "not-found")
+  elseif(answer STREQUAL "not-found" AND NOT extra_tool)
     set(own FALSE)
     set(own_entry -1)
     # A name that means a mud package is the store's to answer: the library's own Find module
@@ -1502,6 +1510,13 @@ function(_mud_find_begin name)
       endif()
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
       _mud_machine_env_enter()
+    endif()
+    # A dependency on Windows, whose find_program searches Visual Studio's folders only: a tool the
+    # library requires is looked for in the user's PATH too.
+    if(logged STREQUAL "tool" AND required AND NOT "${MUD_PROGRAM_FOLDERS}" STREQUAL "")
+      _mud_vars_save(_MUD_FRAME_PROGRAMS_${depth} _MUD_PROGRAM_VARIABLES)
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS TRUE)
+      set(CMAKE_SYSTEM_PROGRAM_PATH "${MUD_PROGRAM_FOLDERS}" PARENT_SCOPE)
     endif()
     if(answer STREQUAL "library" AND own)
       # Its own Find module, or one a store entry being loaded installed, and never a config file
@@ -1688,6 +1703,10 @@ function(_mud_find_end name)
   get_property(confines GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES)
   if(confines)
     _mud_confine_leave()
+  endif()
+  get_property(programs GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS)
+  if(programs)
+    _mud_vars_load(_MUD_FRAME_PROGRAMS_${depth} _MUD_PROGRAM_VARIABLES)
   endif()
   get_property(opens GLOBAL PROPERTY _MUD_FRAME_${depth}_OPENS)
   if(opens)
@@ -2098,9 +2117,6 @@ function(_mud_fetchcontent name)
   # whatever its name.
   string(TOLOWER "${name}" lower)
   list(FIND MUD_NAMES_LOWER "${lower}" k)
-  # The answer the log records, when it is not `answer`: a project's own Find module that finds
-  # programs only is answered as the library's module is, and recorded as a tool.
-  set(logged "")
   if(k GREATER -1)
     list(GET MUD_NAME_PKG ${k} named)
   else()

@@ -266,12 +266,10 @@ TEST_CASE("build_environment for a compiler is its captured environment on Windo
   compiler.environment = {{"INCLUDE", "C:\\VS\\include"}, {"PATH", "C:\\VS\\bin"}};
   if (mud::internal::host_os() == Os::windows) {
     // With Python in UTF-8 mode, as on Linux and macOS, and the folders find_program searches:
-    // Visual Studio's, then the user's.
+    // Visual Studio's.
     auto expected = compiler.environment;
     expected["PYTHONUTF8"] = "1";
-    expected["MUD_PROGRAM_PATH"] =
-        mud::program_folders({"C:\\VS\\bin", mud::get_env("PATH").value_or("")});
-    CHECK(expected["MUD_PROGRAM_PATH"].starts_with("C:/VS/bin;"));
+    expected["MUD_PROGRAM_PATH"] = "C:/VS/bin";
     CHECK(mud::build_environment(compiler) == expected);
   } else {
     CHECK(mud::build_environment(compiler) == mud::build_environment());
@@ -294,10 +292,15 @@ TEST_CASE("build_environment on Windows holds the system folders and none of the
   CHECK(environment.contains("SystemRoot"));
   CHECK(environment.contains("TEMP"));
   CHECK(environment.at("PYTHONUTF8") == "1");
-  // find_program reaches the user's folders, after the build environment's own.
+  // find_program reaches the build environment's folders only; the project's own configure adds
+  // the user's after them.
   REQUIRE(environment.contains("MUD_PROGRAM_PATH"));
-  const std::string programs = environment.at("MUD_PROGRAM_PATH");
+  CHECK_FALSE(contains(environment.at("MUD_PROGRAM_PATH"), "hostile"));
+  auto project = environment;
+  mud::add_user_programs(project);
+  const std::string programs = project.at("MUD_PROGRAM_PATH");
   CHECK(contains(programs, "C:/hostile/bin"));
+  CHECK(programs == mud::user_program_folders(environment));
   CHECK(programs.find("System32") < programs.find("C:/hostile/bin"));
 }
 

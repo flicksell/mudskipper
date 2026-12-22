@@ -209,6 +209,7 @@ Result<std::string> state_text(const HookState& state) {
   }
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
   out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
+  out.set("MUD_PROGRAM_FOLDERS", state.program_folders);
   out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
   for (const std::string& name : state.machine_environment_names) {
     if (const auto it = state.machine_environment.find(name);
@@ -222,6 +223,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_NAME_PKG", &name_packages},      {"MUD_URL_KEYS", &url_keys},
       {"MUD_URL_PKGS", &url_packages},       {"MUD_SYSTEM_ALLOWLIST", &state.system_allowlist},
       {"MUD_TOOL_ALLOWLIST", &state.tool_allowlist},
+      {"MUD_TOOLS_WHEN_REQUIRED", &state.tools_when_required},
       {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
       {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
@@ -524,15 +526,13 @@ const std::vector<ToolModule>& cmake_tool_modules() {
   // such an installation, as a program. tests/unit/intercept/intercept_test.cpp holds the
   // modules that are not tools, and fails on one that is in neither list.
   static const std::vector<ToolModule> modules = {
-      {"BISON", "bison"},        {"CVS", "cvs"},          {"Cygwin", "cygwin"},
-      {"Doxygen", "doxygen"},    {"EnvModules", "lmod"},  {"FLEX", "flex"},
-      {"GCCXML", "gccxml"},      {"Gettext", "msgfmt"},   {"Git", "git"},
-      {"Gnuplot", "gnuplot"},    {"Hg", "hg"},            {"Icotool", "icotool"},
-      {"Java", "java"},          {"LATEX", "latex"},      {"Msys", "msys2"},
-      {"Patch", "patch"},        {"Perl", "perl"},        {"PkgConfig", "pkg-config"},
-      {"PythonInterp", "python"}, {"SelfPackers", "upx"}, {"SWIG", "swig"},
-      {"Squish", "squishrunner"}, {"Subversion", "svn"},  {"Tclsh", "tclsh"},
-      {"UnixCommands", "bash"},  {"Wget", "wget"},        {"Wish", "wish"},
+      {"BISON", "bison", true}, {"CVS", "cvs"}, {"Cygwin", "cygwin"}, {"Doxygen", "doxygen"},
+      {"EnvModules", "lmod"}, {"FLEX", "flex", true}, {"GCCXML", "gccxml"}, {"Gettext", "msgfmt"},
+      {"Git", "git", true}, {"Gnuplot", "gnuplot"}, {"Hg", "hg"}, {"Icotool", "icotool"},
+      {"Java", "java"}, {"LATEX", "latex"}, {"Msys", "msys2"}, {"Patch", "patch"},
+      {"Perl", "perl", true}, {"PkgConfig", "pkg-config", true}, {"PythonInterp", "python", true},
+      {"SelfPackers", "upx"}, {"SWIG", "swig"}, {"Squish", "squishrunner"}, {"Subversion", "svn"},
+      {"Tclsh", "tclsh"}, {"UnixCommands", "bash"}, {"Wget", "wget"}, {"Wish", "wish"},
   };
   return modules;
 }
@@ -551,6 +551,16 @@ std::vector<std::string> tool_allowlist(bool python_chosen) {
   names.insert(names.end(), {"CCache", "ccache", "sccache"});
   if (python_chosen) {
     names.insert(names.end(), {"Python3", "Python"});
+  }
+  return names;
+}
+
+std::vector<std::string> tools_when_required() {
+  std::vector<std::string> names;
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (!module.builds) {
+      names.emplace_back(module.name);
+    }
   }
   return names;
 }

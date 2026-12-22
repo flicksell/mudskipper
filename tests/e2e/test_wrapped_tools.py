@@ -167,6 +167,84 @@ class WrappedTools(MudTestCase):
             self.assertIn("brew install icoutils", help_line, msg=repr(res))
             self.assertIn('`from-machine = ["Icotool"]`', help_line, msg=repr(res))
 
+    def test_a_dependency_gets_an_extra_tool_only_when_it_requires_it(self):
+        # Documentation and binding tools would change a shared entry by machine, under one key.
+        # patch is on nearly every machine; what is asked for optionally is not found all the same.
+        self.lib_repo("ix-base")
+        repo = self.tmp / "libs" / "ix-base"
+        cmake = (repo / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("ix-base", {"CMakeLists.txt": cmake + _cmake(
+            "",
+            "find_package(Patch)",
+            "if(Patch_FOUND)",
+            '  message(FATAL_ERROR "found ${Patch_EXECUTABLE}")',
+            "endif()",
+            'option(IX_ICONS "Make the icons" OFF)',
+            "if(IX_ICONS)",
+            "  find_package(Icotool REQUIRED)",
+            "endif()",
+        )})
+        self.registry({})
+
+        def manifest(options):
+            return (
+                '[package]\nname = "extras"\nversion = "0.1.0"\n\n[dependencies]\n'
+                f'ix-base = {{ git = "{repo.as_uri()}", rev = "{rev}"{options} }}\n'
+            )
+
+        proj = self.make_project(
+            "extras",
+            {
+                "mud.toml": manifest(""),
+                "src/main.cpp": '#include "ix_base.hpp"\nint main() { return ix_base_value() != 101; }\n',
+            },
+        )
+        self.assertOk(self.mud("run", cwd=proj))
+        if shutil.which("icotool"):
+            self.skipTest("this machine has icotool")
+        (proj / "mud.toml").write_text(manifest(", options = { IX_ICONS = true }"), encoding="utf-8")
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        err, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("`ix-base` needs `icotool`, which is not installed", err, msg=repr(res))
+        # No line of the project's mud.toml opens a dependency's build to the machine.
+        self.assertNotIn("from-machine", help_line, msg=repr(res))
+
+    def test_a_missing_tool_and_a_missing_library_are_one_message(self):
+        # The required tool is the error; the library is the Missing line before it, and the tool
+        # is not said a second time in other words.
+        self.registry({"zlib": {"version": "1.3.1", "git": "https://example.invalid/zlib",
+                                "rev": "0" * 40, "find": ["ZLIB"]}})
+        both = ("find_package(ZLIB)", "find_package(Icotool{})")
+        for required, stop in ((" REQUIRED", ""), ("", 'message(FATAL_ERROR "ZLIB and Icotool")')):
+            with self.subTest(required=required):
+                proj = self.make_project(
+                    "both" + required.strip().lower(),
+                    {"CMakeLists.txt": _cmake(
+                        "cmake_minimum_required(VERSION 3.20)", "project(both C)",
+                        both[0], both[1].format(required), stop)},
+                )
+                res = self.mud("build", cwd=proj)
+                if _requests(proj)["Icotool"]["found"]:
+                    self.skipTest("this machine has icotool")
+                self.assertExit(res, 1)
+                err, help_line = self.assertErrorFormat(res, require_help=True)
+                missing = [line.strip() for line in res.err.splitlines()
+                           if line.strip().startswith("Missing ")]
+                self.assertEqual(missing[0], "Missing `ZLIB` (find_package, optional): mud add zlib",
+                                 msg=repr(res))
+                if required:
+                    self.assertIn("needs `icotool`, which is not installed", err, msg=repr(res))
+                    self.assertEqual(len(missing), 1, msg=repr(res))
+                else:
+                    self.assertIn('mud answered `ZLIB` "not found": mud add zlib', help_line,
+                                  msg=repr(res))
+                    self.assertEqual(len(missing), 2, msg=repr(res))
+                    self.assertTrue(
+                        missing[1].startswith("Missing `Icotool` (find_package, optional): "),
+                        msg=repr(res))
+                    self.assertNotIn("if this machine has it, add", missing[1], msg=repr(res))
+
     def test_a_program_the_configure_does_not_find_is_named_with_its_install(self):
         # TDLib: find_program(GPERF_EXECUTABLE gperf), then its own error naming it.
         proj = self.make_project(

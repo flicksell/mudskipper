@@ -140,6 +140,15 @@ std::map<std::string, std::string> build_environment();
 // captured from vcvarsall.bat, which cl.exe needs; elsewhere build_environment().
 std::map<std::string, std::string> build_environment(const Compiler& compiler);
 
+// Windows: the folders of the PATH of `env`, a build environment, then those of the user's, as
+// program_folders gives them. Empty elsewhere.
+std::string user_program_folders(const std::map<std::string, std::string>& env);
+
+// Windows: lets find_program search the user's PATH too, in the project's own configure and
+// build. A dependency's does not get it: its entry is shared, and its key does not hold what is
+// on PATH (toolchain.md, "Search restrictions"). Nothing elsewhere.
+void add_user_programs(std::map<std::string, std::string>& env);
+
 // What a CMake process that a build starts by itself (ExternalProject, a nested `cmake`) reads
 // to configure as the one mud started does (toolchain.md, "Build environment"): the generator,
 // the toolchain file, and Ninja, which the toolchain file names from here. Added to the build

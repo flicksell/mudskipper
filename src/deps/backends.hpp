@@ -76,6 +76,11 @@ Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& c
 std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
                               std::string_view from_machine);
 
+// The same for a tool a dependency's configure requires. It sees only /usr/bin and /bin on macOS
+// and Linux, and no [cmake] line changes that: for a tool the Xcode command line tools do not
+// have, the help is to switch off what needs it.
+std::string dependency_tool_help(std::string_view tool, Os os, std::string_view os_release);
+
 // ---------------------------------------------------------------------------- the key
 
 // The `build` member of the build key, as canonical JSON: the recipe as written, and for

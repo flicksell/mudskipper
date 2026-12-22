@@ -78,6 +78,11 @@ struct HookState {
   std::vector<KnownPackage> known;          // dependencies before dependents
   std::vector<std::string> system_allowlist; // CMake package names passed to the machine
   std::vector<std::string> tool_allowlist;   // the same, for build tools
+  // A dependency's configure: the tools answered only when the lookup is REQUIRED, and "not
+  // found" otherwise (tools_when_required()); and, on Windows, the folders a REQUIRED tool is
+  // looked for in, the user's PATH among them, joined with ';'. Both empty for the project's own.
+  std::vector<std::string> tools_when_required = {};
+  std::string program_folders = {};
   // Lower-cased CMake package names that mean a mud package. A lookup of one is answered from
   // the store or refused, even when the library ships its own Find module for it.
   std::vector<std::string> package_names;
@@ -140,6 +145,9 @@ void set_machine_environment(HookState& state,
 struct ToolModule {
   std::string_view name;
   std::string_view program;
+  // Answered in a dependency's build when the lookup is optional too: a tool that a library's own
+  // build uses (interception.md, "Tools in a dependency's build").
+  bool builds = false;
 };
 const std::vector<ToolModule>& cmake_tool_modules();
 
@@ -147,6 +155,11 @@ const std::vector<ToolModule>& cmake_tool_modules();
 // compiler caches. The Python names (PythonInterp too) are included only when an interpreter was
 // chosen for the configure, because FindPython does not obey the search restrictions.
 std::vector<std::string> tool_allowlist(bool python_chosen);
+
+// Those of the allowlist that a dependency's build is given only when it requires them: they
+// make documentation, bindings and other extras, which would differ between machines under one
+// build key.
+std::vector<std::string> tools_when_required();
 
 // The program a tool lookup of `name` looks for: the module's, python or python3 for Python,
 // else the name in lower case (a project's own FindPowerShell.cmake: powershell).

@@ -404,6 +404,19 @@ TEST_CASE("resolution: a record for the same set replaces the old one, duplicate
 
 // ---------------------------------------------------------------------------- system packages
 
+TEST_CASE("tools: a required tool the machine lacks is named, not a generic failure") {
+  Lookup doxygen = find("Doxygen", true, Answer::tool);
+  doxygen.request.found = false;
+  const auto decision = mud::deps::decide_pass(pass("lib", {doxygen}, true));
+  REQUIRE(decision);
+  REQUIRE(decision->missing_tool);
+  CHECK(*decision->missing_tool == "Doxygen");
+  // Not when the configure went on without it, nor for an optional one.
+  CHECK_FALSE(mud::deps::decide_pass(pass("lib", {doxygen}))->missing_tool);
+  doxygen.request.required = false;
+  CHECK_FALSE(mud::deps::decide_pass(pass("lib", {doxygen}, true))->missing_tool);
+}
+
 TEST_CASE("system: a required system package the machine lacks is named, not a generic failure") {
   Lookup x11 = find("X11", true, Answer::system);
   x11.request.found = false;

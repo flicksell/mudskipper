@@ -270,6 +270,8 @@ struct PassDecision {
   // A required lookup of a system-allowlist package that the machine does not have: the CMake
   // name. The configure failure is then this, not a generic one.
   std::optional<std::string> missing_system;
+  // The same for a build tool, when the configure failed.
+  std::optional<std::string> missing_tool;
   std::vector<RecordedLookup> record;
 };
 

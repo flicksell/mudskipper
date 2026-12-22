@@ -219,6 +219,43 @@ TEST_CASE("allowlisted names go to CMake's own search") {
   CHECK(run.requests[4].answer == Answer::not_found);
 }
 
+TEST_CASE("a dependency gets a tool that makes extras only when it requires it") {
+  test::TempDir temp;
+  const fs::path tools = temp.path / "tools";
+  for (const char* name : {"wget", "cvs"}) {
+#ifdef _WIN32
+    test::put(tools / (std::string(name) + ".exe"), "MZ");
+#else
+    test::put(tools / name, "#!/bin/sh\n");
+    fs::permissions(tools / name, fs::perms::owner_all);
+#endif
+  }
+  mud::HookState state;
+  state.tool_allowlist = mud::tool_allowlist(false);
+  state.tools_when_required = mud::tools_when_required();
+  state.program_folders = tools.generic_string();
+  const itest::Run run = configure(temp.path, "dependency_tools", state,
+                                   {"-DMUD_CASE_TOOLS=" + tools.generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // Optional: not found though the program is there, and the library's own module does not run.
+  CHECK(printed(run, "optional Wget_FOUND=0"));
+  CHECK(printed(run, "optional Doxygen_FOUND=0"));
+  CHECK_FALSE(contains(run.output, "own FindDoxygen ran"));
+  // Required, by the lookup or by CMAKE_REQUIRE_FIND_PACKAGE_<Name>: from the program folders.
+  CHECK(contains(run.output, "required Wget " + tools.generic_string() + "/wget"));
+  CHECK(contains(run.output, "asked for CVS " + tools.generic_string() + "/cvs"));
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].answer == Answer::not_found);
+  CHECK(run.requests[1].answer == Answer::not_found);
+  CHECK(run.requests[2].name == "Git"); // a tool of the build itself, optional or not
+  CHECK(run.requests[2].answer == Answer::tool);
+  CHECK(run.requests[3].answer == Answer::tool);
+  CHECK(run.requests[3].found);
+  CHECK(run.requests[4].required);
+  CHECK(run.requests[4].found);
+}
+
 TEST_CASE("an unknown name is not found in every mode, with a copy within reach") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";

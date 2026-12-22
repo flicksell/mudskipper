@@ -582,6 +582,13 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
         "on PATH");
   CHECK(tool_install_help("make", Os::windows, "", "").find("not one for Windows") !=
         std::string::npos);
+  // A dependency's configure: no [cmake] line reaches it, and Homebrew's copy is not seen.
+  using mud::deps::dependency_tool_help;
+  CHECK(dependency_tool_help("doxygen", Os::linux_os, "ID=ubuntu\n") == "sudo apt install doxygen");
+  CHECK(dependency_tool_help("bison", Os::macos, "").find("xcode-select") != std::string::npos);
+  const std::string mac = dependency_tool_help("doxygen", Os::macos, "");
+  CHECK(mac.find("`options`") != std::string::npos);
+  CHECK(mac.find("brew install") == std::string::npos);
 }
 
 namespace {

@@ -191,13 +191,15 @@ A `commands` recipe (or a wrapped project's `find_package` of a tool: `FLEX`, `B
 - **macOS:** the Xcode command line tools for `bison`, `flex`, `gperf`, `git`, `perl`; Homebrew for the rest (`brew install nasm`, `brew install doxygen`), and for a configure's lookup the `[cmake]` line the help names, because builds see only `/usr/bin` and `/bin`.
 - **Windows:** `winget` or `choco`: `winget install WinFlexBison.win_flex_bison` for `flex` and `bison` (CMake finds its `win_flex` and `win_bison`), `winget install NASM.NASM` (then put `C:\Program Files\NASM` on `PATH`), `choco install gperf`, `winget install mlocati.GetText`. Open a new terminal afterwards: the search reads the user's `PATH`.
 
+When `<name>` is a dependency, the tool is one its build requires; if it only makes documentation or bindings, switch that off in the dependency's `options` instead. No `[cmake]` line of the project reaches a dependency's build.
+
 ### `` `<VARIABLE>` (find_program of <program>) found nothing ``
 
 A project's own `find_program` found nothing, and the project stopped (TDLib's `gperf`). Install the program with the command in `help`. On Linux and macOS the search sees only `/usr/bin` and `/bin`: for a copy elsewhere (Homebrew's), add the `variables-from-machine` line the help names under `[cmake]`. On Windows the search reads Visual Studio's and your `PATH`, without the folders of MSYS2 and Cygwin: a program found only there (Git's `usr\bin`) is not used.
 
 ### A failed build that ran `/usr/bin/bison` on macOS
 
-The Xcode command line tools' bison is 2.3, and takes none of bison 3's options (thrift's `--file-prefix-map`: ``bison: unrecognized option``). Install a newer one with `brew install bison`, put its folder first on `PATH` (`export PATH="$(brew --prefix bison)/bin:$PATH"`, as Homebrew does not link it), and add `from-machine = ["BISON"]` under `[cmake]`, so that the project's lookup searches your `PATH`.
+The Xcode command line tools' bison is 2.3, and takes none of bison 3's options (thrift's `--file-prefix-map`: ``bison: unrecognized option``). Install a newer one with `brew install bison`, put its folder first on `PATH` (`export PATH="$(brew --prefix bison)/bin:$PATH"`, as Homebrew does not link it), and add `from-machine = ["BISON"]` under `[cmake]`, so that the project's lookup searches your `PATH`. `mud` says this when the command that failed ran it.
 
 ### `cannot unpack <url>: unsupported archive type`
 

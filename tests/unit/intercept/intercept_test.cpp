@@ -203,6 +203,16 @@ TEST_CASE("the allowlists") {
     CHECK(std::ranges::find(with, name) != with.end());
   }
   CHECK(with.size() == without.size() + 3);
+  // In a dependency's build, what only makes extras is given when the library requires it.
+  const std::vector<std::string> required = mud::tools_when_required();
+  for (const char* name : {"Doxygen", "SWIG", "Java", "LATEX", "Gettext"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(required, name) != required.end());
+  }
+  for (const char* name : {"PkgConfig", "Git", "Perl", "FLEX", "BISON", "PythonInterp"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(required, name) == required.end());
+  }
   CHECK(mud::tool_program("Gettext", Os::linux_os) == "msgfmt");
   CHECK(mud::tool_program("Subversion", Os::macos) == "svn");
   CHECK(mud::tool_program("Python3", Os::windows) == "python");

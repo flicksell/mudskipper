@@ -709,6 +709,11 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
     all[name] = &package;
   }
   HookState state = make_hook_state(closure, all, !tools_.python.empty());
+  // A dependency's entry is shared and its key does not hold the machine's programs, so what
+  // only makes extras is not found unless the library requires it (interception.md, "Tools in a
+  // dependency's build").
+  state.tools_when_required = tools_when_required();
+  state.program_folders = user_program_folders(build_environment(compiler_));
   for (const auto& [find, package] : names_.by_find) {
     state.package_names.push_back(find);
   }
@@ -1330,6 +1335,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
                       ", a system package that is not installed",
                   deps::system_install_help(*decision->missing_system, os_release()));
+    }
+    if (decision->missing_tool) {
+      const std::string program = tool_program(*decision->missing_tool, current_os());
+      return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
+                  deps::dependency_tool_help(program, current_os(), os_release()));
     }
     for (const std::string& message : decision->warnings) {
       warning(message);

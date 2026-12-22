@@ -384,6 +384,7 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
     return std::unexpected(hook_env.error());
   }
   std::map<std::string, std::string> env = build_environment(compiler);
+  add_user_programs(env);
   for (const auto& [name, value] : nested_cmake_environment(toolchain, tools.ninja)) {
     env[name] = value;
   }

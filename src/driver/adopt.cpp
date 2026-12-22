@@ -865,6 +865,7 @@ Result<Observation> observe(const fs::path& project_root,
 
   // pkg-config as the user runs it: their program, their search path.
   std::map<std::string, std::string> env = build_environment(*compiler);
+  add_user_programs(env);
   for (const char* name : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR"}) {
     if (const auto it = user.find(name); it != user.end()) env[name] = it->second;
   }
