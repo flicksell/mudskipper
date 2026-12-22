@@ -22,6 +22,7 @@
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
+#include "util/process.hpp"
 #include "util/project_dir.hpp"
 
 namespace mud::adopt {
