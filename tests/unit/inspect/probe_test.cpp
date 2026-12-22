@@ -828,6 +828,15 @@ TEST_CASE("probe records a package that links another package of the prefix with
                            define_imported("Guarded::guarded", "INTERFACE") +
                            "set_property(TARGET Guarded::guarded PROPERTY "
                            "INTERFACE_LINK_LIBRARIES Core::core)\n");
+  // As Qt's: the names are data for a loop, and skipped once found.
+  write_config_package(prefix, "Listed", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nset(_deps \"Core\\;1.0.0\")\n"
+                       "foreach(_dep IN LISTS _deps)\n  list(GET _dep 0 _name)\n"
+                       "  if(NOT ${_name}_FOUND)\n    find_dependency(${_name})\n  endif()\n"
+                       "endforeach()\n" +
+                           define_imported("Listed::listed", "INTERFACE") +
+                           "set_property(TARGET Listed::listed PROPERTY "
+                           "INTERFACE_LINK_LIBRARIES Core::core)\n");
 
   mud::KnownPackage entry;
   entry.name = "suite";
@@ -841,7 +850,7 @@ TEST_CASE("probe records a package that links another package of the prefix with
   for (const mud::ExportedPackage& pkg : result->packages) {
     finds.push_back(pkg.find);
   }
-  CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Loads"});
+  CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Listed", "Loads"});
   REQUIRE(result->broken.size() == 1);
   CHECK(result->broken[0].find == "Extra");
   CHECK(contains(result->broken[0].error, "Core::core"));

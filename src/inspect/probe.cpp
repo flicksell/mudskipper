@@ -348,6 +348,8 @@ void scan_installed_cmake_candidates(const fs::path& abs_prefix, std::set<std::s
 // A config file that loads a dependency only when it is not loaded yet
 // (`if(NOT boost_assert_FOUND) find_dependency(boost_assert ...)`, as Boost's do) makes no
 // lookup when the probe has loaded that package before, and still loads it for a consumer.
+// Only a yes counts: a list of dependencies can be spelled in any way (Qt's is data for a
+// macro), so a no is settled by loading the package alone (`loads_alone`).
 bool names_dependency(const fs::path& config_dir, std::string_view package) {
   const std::string wanted = ascii_lower(package);
   std::error_code error;
@@ -1087,6 +1089,95 @@ void assign_components(std::vector<ExportedTarget>& targets, const std::set<std:
   }
 }
 
+// The configure of the probe project in `pass_dir` (its `src`, `build` and `hook` folders), told
+// of `state`.
+Command probe_command(const ProbeRequest& request, const fs::path& pass_dir,
+                      const HookState& state) {
+  std::vector<fs::path> prefixes;
+  prefixes.reserve(state.known.size());
+  for (const KnownPackage& known : state.known) {
+    prefixes.push_back(known.prefix);
+  }
+
+  Command cmd;
+  cmd.program = request.tools.cmake;
+  cmd.args = {
+      "-S",
+      (pass_dir / "src").string(),
+      "-B",
+      (pass_dir / "build").string(),
+      "-G",
+      "Ninja",
+      "-DCMAKE_MAKE_PROGRAM=" + request.tools.ninja.string(),
+  };
+  if (!request.toolchain_file.empty()) {
+    cmd.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.toolchain_file.string());
+  }
+  if (!request.build_type.empty()) {
+    cmd.args.push_back("-DCMAKE_BUILD_TYPE=" + request.build_type);
+  }
+  const std::vector<std::string> hargs = hook_arguments(request.hook_file, pass_dir / "hook", prefixes);
+  cmd.args.insert(cmd.args.end(), hargs.begin(), hargs.end());
+  if (!request.tools.python.empty()) {
+    const std::string py = request.tools.python.generic_string();
+    cmd.args.push_back("-DPython3_EXECUTABLE=" + py);
+    cmd.args.push_back("-DPython_EXECUTABLE=" + py);
+    cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);
+  }
+  cmd.args.push_back("--no-warn-unused-cli");
+  if (!request.environment.empty()) {
+    cmd.base_env = request.environment;
+  }
+  return cmd;
+}
+
+// Of `wanted` (lookup -> targets), what each lookup defines when it is made in a directory of
+// its own, where nothing an earlier lookup loaded is visible. Nullopt when that configure fails.
+std::optional<std::set<std::pair<std::string, std::string>>>
+loads_alone(const ProbeRequest& request, const fs::path& pass_dir, const HookState& state,
+            const std::vector<std::pair<const ProbeLookup*, std::set<std::string>>>& wanted) {
+  std::string text = "cmake_minimum_required(VERSION 3.28)\nproject(mudprobe LANGUAGES C CXX)\n"
+                     "file(WRITE \"${CMAKE_BINARY_DIR}/alone.tsv\" \"\")\n";
+  for (std::size_t i = 0; i < wanted.size(); ++i) {
+    const auto& [lookup, targets] = wanted[i];
+    const std::string dir = "p" + std::to_string(i);
+    std::string sub = "find_package(" + cmake_quoted(lookup->find) +
+                      (lookup->module_mode ? " MODULE QUIET" : " CONFIG QUIET");
+    if (!lookup->components.empty()) {
+      sub += " COMPONENTS";
+      for (const std::string& component : lookup->components) {
+        sub += " " + cmake_quoted(component);
+      }
+    }
+    sub += ")\n";
+    for (const std::string& target : targets) {
+      sub += "if(TARGET " + cmake_quoted(target) + ")\n" +
+             "  file(APPEND \"${CMAKE_BINARY_DIR}/alone.tsv\" " +
+             cmake_quoted(lookup->find + "\t" + target + "\n") + ")\nendif()\n";
+    }
+    if (!write_file(pass_dir / "src" / dir / "CMakeLists.txt", sub)) {
+      return std::nullopt;
+    }
+    text += "add_subdirectory(" + dir + ")\n";
+  }
+  if (!write_file(pass_dir / "src" / "CMakeLists.txt", text) ||
+      !write_hook_state(pass_dir / "hook", state)) {
+    return std::nullopt;
+  }
+  const auto ran = capture(probe_command(request, pass_dir, state));
+  const auto found = read_file(pass_dir / "build" / "alone.tsv");
+  if (!ran || ran->exit_code != 0 || !found) {
+    return std::nullopt;
+  }
+  std::set<std::pair<std::string, std::string>> out;
+  for (const auto& [find, targets] : parse_link_items_tsv(*found)) {
+    for (const std::string& target : targets) {
+      out.emplace(find, target);
+    }
+  }
+  return out;
+}
+
 // Runs one probe configure for `lookups` under `pass_dir`.
 Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& abs_prefix,
                                   const fs::path& pass_dir,
@@ -1170,42 +1261,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     return std::unexpected(wrote_state.error());
   }
 
-  std::vector<fs::path> prefixes;
-  prefixes.reserve(state.known.size());
-  for (const KnownPackage& known : state.known) {
-    prefixes.push_back(known.prefix);
-  }
-
-  Command cmd;
-  cmd.program = request.tools.cmake;
-  cmd.args = {
-      "-S",
-      src_dir.string(),
-      "-B",
-      build_dir.string(),
-      "-G",
-      "Ninja",
-      "-DCMAKE_MAKE_PROGRAM=" + request.tools.ninja.string(),
-  };
-  if (!request.toolchain_file.empty()) {
-    cmd.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.toolchain_file.string());
-  }
-  if (!request.build_type.empty()) {
-    cmd.args.push_back("-DCMAKE_BUILD_TYPE=" + request.build_type);
-  }
-  const std::vector<std::string> hargs = hook_arguments(request.hook_file, hook_dir, prefixes);
-  cmd.args.insert(cmd.args.end(), hargs.begin(), hargs.end());
-  if (!request.tools.python.empty()) {
-    const std::string py = request.tools.python.generic_string();
-    cmd.args.push_back("-DPython3_EXECUTABLE=" + py);
-    cmd.args.push_back("-DPython_EXECUTABLE=" + py);
-    cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);
-  }
-  cmd.args.push_back("--no-warn-unused-cli");
-  if (!request.environment.empty()) {
-    cmd.base_env = request.environment;
-  }
-
+  const Command cmd = probe_command(request, pass_dir, state);
   auto ran = capture(cmd);
   if (!ran) {
     return std::unexpected(ran.error());
@@ -1320,6 +1376,75 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     }
   }
 
+  // A target of one lookup's package that links one another package of this prefix defines
+  // must have it from a package its own lookup loads, or a consumer that loads only that
+  // package goes without it: {lookup in lower case, target} -> the target it goes without.
+  std::map<std::pair<std::string, std::string>, std::string> not_loaded;
+  std::vector<std::pair<const ProbeLookup*, std::set<std::string>>> doubted;
+  for (const ProbeLookup& lk : lookups) {
+    const std::string wanted_lower = ascii_lower(lk.find);
+    const auto span = spans.find(wanted_lower);
+    if (span == spans.end()) {
+      continue;
+    }
+    std::set<std::string> loaded;
+    for (std::size_t i = span->second.first; i < span->second.second && i < requests->size(); ++i) {
+      if ((*requests)[i].kind == Request::Kind::find_package) {
+        loaded.insert(ascii_lower((*requests)[i].name));
+      }
+    }
+    // A package loaded by an earlier lookup is not asked for again (Qt's config files skip a
+    // package already found), so what a file of this package's config folder asked for in any
+    // lookup is loaded by it too.
+    if (!lk.config_dir_abs.empty()) {
+      const fs::path own_dir = resolve_path(lk.config_dir_abs);
+      for (const Request& req : *requests) {
+        if (req.kind == Request::Kind::find_package && !req.from.empty() &&
+            is_within(resolve_path(fs::path(req.from).parent_path()), own_dir)) {
+          loaded.insert(ascii_lower(req.name));
+        }
+      }
+    }
+    std::set<std::string> doubts;
+    for (const Request& req : *requests) {
+      if (req.kind != Request::Kind::find_package || req.answer != Request::Answer::store ||
+          ascii_lower(req.name) != wanted_lower) {
+        continue;
+      }
+      for (const std::string& target : req.targets) {
+        const auto links = defined_links.find(target);
+        if (links == defined_links.end()) {
+          continue;
+        }
+        for (const std::string& link : links->second) {
+          const auto own = owner.find(link);
+          if (own != owner.end() && ascii_lower(own->second) != wanted_lower &&
+              !loaded.contains(ascii_lower(own->second)) &&
+              !names_dependency(lk.config_dir_abs, own->second)) {
+            not_loaded.emplace(std::pair{wanted_lower, target}, link);
+            doubts.insert(link);
+          }
+        }
+      }
+    }
+    if (!doubts.empty()) {
+      doubted.emplace_back(&lk, std::move(doubts));
+    }
+  }
+  if (!doubted.empty()) {
+    // Asked of CMake. When even that fails, nothing shows the package to be broken.
+    const auto alone = loads_alone(request, pass_dir / "alone", state, doubted);
+    for (const auto& [lookup, links] : doubted) {
+      for (const std::string& link : links) {
+        if (!alone || alone->contains({lookup->find, link})) {
+          std::erase_if(not_loaded, [&](const auto& item) {
+            return item.first.first == ascii_lower(lookup->find) && item.second == link;
+          });
+        }
+      }
+    }
+  }
+
   for (const ProbeLookup& lk : lookups) {
     const std::string wanted_lower = ascii_lower(lk.find);
     bool found = false;
@@ -1409,57 +1534,14 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       assign_components(pkg.targets, owned_targets, lk.components, component_targets);
     }
 
-    // The packages this lookup loaded itself: a target it links that another package of this
-    // prefix defines must come from one of them, or a consumer that loads only this package
-    // goes without it.
-    std::set<std::string> loaded;
-    const auto span = spans.find(wanted_lower);
-    if (span != spans.end()) {
-      for (std::size_t i = span->second.first; i < span->second.second && i < requests->size();
-           ++i) {
-        if ((*requests)[i].kind == Request::Kind::find_package) {
-          loaded.insert(ascii_lower((*requests)[i].name));
-        }
-      }
-    }
-    // A package loaded by an earlier lookup is not asked for again (Qt's config files skip a
-    // package already found), so what a file of this package's config folder asked for in any
-    // lookup is loaded by it too.
-    if (!lk.config_dir_abs.empty()) {
-      const fs::path own_dir = resolve_path(lk.config_dir_abs);
-      for (const Request& req : *requests) {
-        if (req.kind == Request::Kind::find_package && !req.from.empty() &&
-            is_within(resolve_path(fs::path(req.from).parent_path()), own_dir)) {
-          loaded.insert(ascii_lower(req.name));
-        }
-      }
-    }
-    const auto not_loaded = [&](const std::string& target) -> std::string {
-      if (span == spans.end()) {
-        return {};
-      }
-      const auto it = defined_links.find(target);
-      if (it == defined_links.end()) {
-        return {};
-      }
-      for (const std::string& link : it->second) {
-        const auto own = owner.find(link);
-        if (own != owner.end() && ascii_lower(own->second) != wanted_lower &&
-            !loaded.contains(ascii_lower(own->second)) &&
-            !names_dependency(lk.config_dir_abs, own->second)) {
-          return "target " + target + " links " + link + ", which " + own->second +
-                 " defines and " + lk.find + " does not load";
-        }
-      }
-      return {};
-    };
-
     // Why each target cannot be used. A package is broken only when all of them are.
     std::map<std::string, std::string> reasons;
     for (const std::string& target : owned_targets) {
       std::string reason = unusable_target({target}, target_paths, undefined_links);
-      if (reason.empty()) {
-        reason = not_loaded(target);
+      if (const auto it = not_loaded.find({wanted_lower, target});
+          reason.empty() && it != not_loaded.end()) {
+        reason = "target " + target + " links " + it->second + ", which " + owner[it->second] +
+                 " defines and " + lk.find + " does not load";
       }
       if (!reason.empty()) {
         reasons.emplace(target, std::move(reason));
