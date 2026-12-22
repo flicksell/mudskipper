@@ -2015,6 +2015,8 @@ function(_mud_fetchcontent name)
     endif()
   else()
     _mud_detail(ref GIT_TAG ${ARGN})
+    # `origin/main` is the branch `main` of the clone's remote, as CMake's documentation has it.
+    string(REGEX REPLACE "^origin/" "" ref "${ref}")
   endif()
   # By URL. By name only when no URL was declared, or when packages share the URL and GIT_TAG
   # has no prefix to tell them apart by: a URL that matches nothing means a different project,

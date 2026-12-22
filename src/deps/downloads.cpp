@@ -108,7 +108,7 @@ Download declared_source(const std::vector<std::string>& given) {
       source.url = value;
       source.git = key == "GIT_REPOSITORY";
     } else if (key == "GIT_TAG") {
-      source.ref = value;
+      source.ref = deps::declared_ref(value);
     } else if (key == "URL_HASH") {
       source.hash = value;
     } else if (key == "URL_MD5") {

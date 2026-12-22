@@ -606,6 +606,11 @@ std::optional<UrlHash> parse_url_hash(std::string_view hash) {
   return std::nullopt;
 }
 
+std::string declared_ref(std::string_view git_tag) {
+  constexpr std::string_view remote = "origin/";
+  return std::string(git_tag.starts_with(remote) ? git_tag.substr(remote.size()) : git_tag);
+}
+
 Result<std::string> declared_subdir(std::string_view source_subdir) {
   if (source_subdir.find("${") != std::string_view::npos) {
     return std::string();

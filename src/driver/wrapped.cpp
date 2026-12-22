@@ -452,7 +452,7 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
         declaration.url = value;
         declaration.git = key == "GIT_REPOSITORY";
       } else if (key == "GIT_TAG") {
-        declaration.ref = value;
+        declaration.ref = deps::declared_ref(value);
       } else if (key == "URL_HASH") {
         declaration.hash = value;
       } else if (key == "URL_MD5") {

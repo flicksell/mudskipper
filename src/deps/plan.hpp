@@ -175,6 +175,10 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
 // project's configure makes that declaration only when one of its files writes it so.
 bool declaration_written(const Declaration& written, const LockedPackage& locked);
 
+// The GIT_TAG of a declaration without the `origin/` of a remote-qualified branch: FetchContent
+// clones the repository as the remote `origin`, and `origin/main` is its branch `main`.
+std::string declared_ref(std::string_view git_tag);
+
 // The SOURCE_SUBDIR of a declaration as the `subdir` of its package: the folder, with a trailing
 // `/` and `./` parts dropped, or empty for none and for one that names a variable no file
 // expands (`${...}`). Error: one that leads outside the source, or that check_subdir refuses.

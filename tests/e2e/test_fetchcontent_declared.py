@@ -964,6 +964,51 @@ class FetchContentPopulate(MudTestCase):
         self.assertEqual(locked["populate-cpm-pp"]["populate"], "pp")
 
 
+class FetchContentRemoteBranch(MudTestCase):
+    def test_a_remote_qualified_branch_is_the_branch(self):
+        # pistache: GIT_TAG origin/main, populated and then added as a subdirectory.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        for label, take, links in (
+            ("made-available", ["FetchContent_MakeAvailable(Base)"], "IxBase::ix-base"),
+            (
+                "populated",
+                [
+                    "if(NOT Base_POPULATED)",
+                    "  FetchContent_Populate(Base)",
+                    "  add_subdirectory(${base_SOURCE_DIR} ${base_BINARY_DIR})",
+                    "endif()",
+                ],
+                "ix-base",
+            ),
+        ):
+            with self.subTest(form=label):
+                proj = self.make_project(
+                    "branch-" + label,
+                    {
+                        "CMakeLists.txt": _cmake(
+                            "cmake_minimum_required(VERSION 3.20)",
+                            "project(branch CXX)",
+                            "include(FetchContent)",
+                            f"FetchContent_Declare(Base GIT_REPOSITORY {url} GIT_TAG origin/main GIT_SHALLOW true)",
+                            *take,
+                            "add_executable(app main.cpp)",
+                            f"target_link_libraries(app PRIVATE {links})",
+                        ),
+                        "main.cpp": BASE_MAIN,
+                    },
+                )
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                lock = (proj / ".mud" / "mud.lock").read_text(encoding="utf-8")
+                self.assertIn(f"git+{url}?branch=main#", lock)
+                self.assertOk(self.mud("clean", cwd=proj))
+                again = self.mud("run", cwd=proj)
+                self.assertOk(again)
+                self.assertEqual(again.err.count("Configuring"), 1, msg=repr(again))
+
+
 class FetchContentSettings(MudTestCase):
     """What a declaration says of its source besides where it is: SOURCE_SUBDIR, and the
     submodules the declared version has."""

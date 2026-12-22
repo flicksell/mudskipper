@@ -639,6 +639,13 @@ TEST_CASE("declarations: the package a declaration means") {
   CHECK(mud::deps::declared_entry(mine, map, zlib) == nullptr);
 }
 
+TEST_CASE("declarations: a remote-qualified branch is the branch") {
+  CHECK(mud::deps::declared_ref("origin/main") == "main");
+  CHECK(mud::deps::declared_ref("origin/release/1.2") == "release/1.2");
+  CHECK(mud::deps::declared_ref("v1.1.0") == "v1.1.0");
+  CHECK(mud::deps::declared_ref("").empty());
+}
+
 TEST_CASE("declarations: SOURCE_SUBDIR as the package's subdir") {
   CHECK(mud::deps::declared_subdir("") == std::string());
   CHECK(mud::deps::declared_subdir("build/cmake") == std::string("build/cmake"));
