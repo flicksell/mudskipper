@@ -63,6 +63,9 @@ SETTING_KINDS = {
 KNOWN_SECONDS = {
     "grpc": 2200, "qt": 1400, "arrow": 900, "folly": 900, "opencv": 750, "protobuf": 670,
     "boost": 240, "abseil": 240, "harfbuzz": 150, "curl": 120, "openssl": 100,
+    # Each builds qt first.
+    "qtdeclarative": 6500, "qtmultimedia": 1800, "qt5compat": 1500, "qtimageformats": 1500,
+    "qtshadertools": 1500, "qtsvg": 1500, "qttools": 1500, "qtwebsockets": 1500, "armadillo": 260,
 }
 DEFAULT_SECONDS = 60
 
