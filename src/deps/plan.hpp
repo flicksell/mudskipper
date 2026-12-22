@@ -169,6 +169,10 @@ const ManifestDep* declared_entry(const Declaration& declaration, const NameMap&
 // archive whose declared hash, if any, is the pinned one.
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
 
+// The error of a declared package that requires `needed`, which an open build leaves to the
+// machine (DepsRequest::open): store_cannot_stand_in gives it a reason.
+std::unexpected<Error> machine_dependency_error(std::string_view name, std::string_view needed);
+
 // Why the store's build of `name`, a declared package, cannot stand in for the library
 // FetchContent would have built in the project's tree, read from the error its build ended with
 // (wrapped.md, "Built with the project"): what it installs is refused (a shared library, no

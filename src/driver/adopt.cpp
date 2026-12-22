@@ -776,8 +776,12 @@ void remove_quietly(const fs::path& path) {
 
 } // namespace
 
-std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_root) {
-  if (auto entry = preset_toolchain(project_root)) return ProjectToolchain{*entry, "CMakePresets.json"};
+std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_root,
+                                                       bool without_preset) {
+  if (auto entry = preset_toolchain(project_root);
+      entry && (!without_preset || entry->starts_with("$env{"))) {
+    return ProjectToolchain{*entry, "CMakePresets.json"};
+  }
   if (const auto value = get_env("CMAKE_TOOLCHAIN_FILE")) {
     if (auto entry = toolchain_entry(project_root, *value)) {
       return ProjectToolchain{*entry, "CMAKE_TOOLCHAIN_FILE"};

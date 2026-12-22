@@ -58,6 +58,7 @@ class WrappedTools(MudTestCase):
                 "main.c": "int main(void) { return 0; }\n",
             },
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj, env=env)
         self.assertOk(res)
         # The toolchain file names no folder: the same text whatever PATH holds.
@@ -298,6 +299,7 @@ class WrappedTools(MudTestCase):
                 ),
             },
         )
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 1)
         err, help_line = self.assertErrorFormat(res, require_help=True)

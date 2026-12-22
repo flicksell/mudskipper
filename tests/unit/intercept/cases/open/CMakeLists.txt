@@ -4,6 +4,11 @@ project(open_case NONE)
 find_package(Listed QUIET)
 message(STATUS "R Listed_FOUND=${Listed_FOUND}")
 message(STATUS "R from the config file=${LISTED_SAW_INNER}")
+# A second lookup of the same package is searched too: CMake takes a true Listed_FOUND, left by
+# the first, for the provider's answer.
+unset(LISTED_SAW_INNER)
+find_package(Listed QUIET COMPONENTS more)
+message(STATUS "R again from the config file=${LISTED_SAW_INNER}")
 find_package(Alpha REQUIRED)
 get_filename_component(alpha_folder "${Alpha_DIR}/../../.." ABSOLUTE)
 message(STATUS "R alpha=${alpha_folder}")

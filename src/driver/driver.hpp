@@ -55,8 +55,11 @@ struct ProjectToolchain {
 // The first of: the toolchain file a configure preset of CMakePresets.json names, the
 // CMAKE_TOOLCHAIN_FILE environment variable, vcpkg's when there is a vcpkg.json and VCPKG_ROOT
 // is set, and a conan_toolchain.cmake in build/ or its generators
-// folders. Only a file that exists counts.
-std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::path& project_root);
+// folders. Only a file that exists counts. `without_preset`: as plain CMake configures it, with
+// no --preset, so a preset's counts only when the user set the variable it goes by
+// ("$env{VCPKG_ROOT}/...").
+std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::path& project_root,
+                                                       bool without_preset = false);
 
 // A pkg-config module a configure found.
 struct FoundModule {

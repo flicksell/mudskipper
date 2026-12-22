@@ -687,6 +687,11 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
   return declaration_pinned(literal, locked);
 }
 
+std::unexpected<Error> machine_dependency_error(std::string_view name, std::string_view needed) {
+  return fail(ticked(name) + " requires " + ticked(needed) + ", which comes from this machine",
+              "name both in [dependencies] to have them built by " + std::string(names::tool));
+}
+
 std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
                                                  bool patched) {
   const std::string own = ticked(name);
@@ -710,6 +715,10 @@ std::optional<std::string> store_cannot_stand_in(std::string_view name, const Er
   if (message.substr(0, ("the CMake package of " + own + " defines no target").size()) ==
       "the CMake package of " + own + " defines no target") {
     return std::string("its CMake package defines no target");
+  }
+  if (message.starts_with(own + " requires ") &&
+      message.ends_with(", which comes from this machine")) {
+    return "it" + std::string(message.substr(own.size()));
   }
   if (patched) {
     return std::nullopt;

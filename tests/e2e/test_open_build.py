@@ -165,6 +165,32 @@ class OpenBuild(MudTestCase):
         self.assertIn("mud add basic-find", help_line, msg=repr(failed))
         self.assertFalse((proj / "mud.toml").exists())
 
+    def test_a_second_lookup_of_a_package_loads_its_other_components(self):
+        # pcsx2 and mumble look Qt up once for its libraries and again for its translation tools.
+        machine = self.machine()
+        config = self.tmp / "machine" / "lib" / "cmake" / "parts" / "parts-config.cmake"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            "foreach(part IN LISTS parts_FIND_COMPONENTS)\n"
+            "  add_library(parts::${part} INTERFACE IMPORTED)\n"
+            "endforeach()\nset(parts_FOUND TRUE)\n", encoding="utf-8")
+        proj = self.make_project(
+            "twice",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\nproject(twice CXX)\n"
+                    "find_package(parts COMPONENTS core REQUIRED)\n"
+                    "find_package(parts COMPONENTS gui REQUIRED)\n"
+                    "add_executable(twice main.cpp)\n"
+                    "target_link_libraries(twice PRIVATE parts::core parts::gui)\n"
+                ),
+                "main.cpp": "int main() {}\n",
+            },
+        )
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
+
     def test_the_users_environment_reaches_the_build(self):
         proj = self.make_project(
             "environ",
@@ -275,6 +301,30 @@ class OpenFetchContent(MudTestCase):
         self.assertOk(again)
         self.assertNotIn("Using FetchContent", again.err, msg=repr(again))
         self.assertNotIn("Configuring", again.err, msg=repr(again))
+
+    def test_a_library_that_requires_a_package_of_the_machine_is_built_with_the_project(self):
+        # flameshot and Notepad Next declare Qt libraries: the project takes Qt from the machine,
+        # and so must they, not from a second Qt built from the index.
+        qt_url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry({"basic-find": {"version": "1.0.0", "git": qt_url, "tag": "v1", "rev": rev,
+                                      "find": ["custompkg"]}})
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        cmake = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit("ix-base", {
+            "CMakeLists.txt": cmake + "\nfind_package(custompkg REQUIRED)\n"})
+        prefix = self.make_project("machine", {
+            "lib/cmake/custompkg/custompkg-config.cmake": CONFIG.format(name="custompkg")})
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        proj = self.declaring("needy",
+                              f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main)")
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("in the project's build (it requires `basic-find`, which comes from this "
+                      "machine)", ran.err, msg=repr(ran))
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+        self.assertEqual(self.entries("basic-find"), [])
 
     def test_a_build_that_fails_with_muds_copy_is_tried_with_fetchcontents(self):
         # The project reads a file of the library's source by its place beside the build folder,

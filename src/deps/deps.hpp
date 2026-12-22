@@ -60,6 +60,10 @@ struct DepsRequest {
   // each with why ("CMakeLists.txt:12 changes its target `gtest`"): it changes their targets as
   // its own. Each is built in the project's tree from then on.
   std::map<std::string, std::string> in_tree = {};
+  // The project takes every package it does not name from this machine (an open build): what a
+  // declared library requires is the machine's too, so one that requires any is built in the
+  // project's tree, never against a second copy from the index.
+  bool open = false;
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without

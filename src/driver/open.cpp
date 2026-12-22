@@ -160,7 +160,7 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log) {
       const std::string& own = frames.front();
       const bool nested = std::ranges::any_of(
           frames, [](const std::string& f) { return f.ends_with(" (find_package)"); });
-      if (!nested && !fs::path(own).is_absolute() && !own.starts_with("..")) {
+      if (!nested && !fs::path(own).has_root_directory() && !own.starts_with("..")) {
         const auto same = std::ranges::find(finds, find.variable, &LoggedFind::variable);
         if (same == finds.end()) {
           finds.push_back(find);

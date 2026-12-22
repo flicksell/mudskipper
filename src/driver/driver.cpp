@@ -66,7 +66,7 @@ Result<Package> load(const BuildOptions& options) {
   auto package = load_package(options.project_root);
   if (package && !has_manifest(options.project_root)) {
     // The toolchain file its package manager needs, which a mud.toml would name.
-    if (auto toolchain = find_project_toolchain(options.project_root)) {
+    if (auto toolchain = find_project_toolchain(options.project_root, true)) {
       package->manifest.toolchain = std::move(toolchain->entry);
     }
   }
@@ -1780,7 +1780,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
                       plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
-                      in_tree},
+                      in_tree, open},
           compiler, tools);
       if (!graph) {
         if (!declared.empty()) {
@@ -2375,7 +2375,7 @@ std::string isolation_obstacle(const fs::path& project_root) {
     if (const auto downloads = recorded_downloads(hook_dir); !downloads.empty()) {
       return "its configure downloads files with no hash (" + downloads.front().second + ")";
     }
-    if (state.plain_fetch.contains(profile) && !find_project_toolchain(project_root)) {
+    if (state.plain_fetch.contains(profile) && !find_project_toolchain(project_root, true)) {
       return "mud's copies of the libraries it declares with FetchContent do not fit it";
     }
   }

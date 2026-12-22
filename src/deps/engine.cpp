@@ -1190,10 +1190,18 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // What the loop has seen. A loop that starts from a record keeps the record's lookups, so the
   // record it writes says why each package is in the set.
   std::vector<deps::RecordedLookup> seen;
+  // A package only the machine may give this one (DepsRequest::open).
+  const auto of_the_machine = [&](const std::string& dep) {
+    return request_.open && declared_.contains(name) && !roots_.contains(dep);
+  };
   for (const deps::Resolution& record : records) {
     if (!deps::resolution_valid(record, names_, roots_) ||
         std::any_of(record.deps.begin(), record.deps.end(), in_stack)) {
       continue;
+    }
+    if (const auto left = std::find_if(record.deps.begin(), record.deps.end(), of_the_machine);
+        left != record.deps.end()) {
+      return deps::machine_dependency_error(name, *left);
     }
     for (const std::string& dep : record.deps) {
       if (auto ensured = ensure(dep); !ensured) {
@@ -1383,6 +1391,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       remove_scratch(build);
       lock->release();
       for (const deps::Addition& addition : decision->added) {
+        if (of_the_machine(addition.package)) {
+          return deps::machine_dependency_error(name, addition.package);
+        }
         if (auto added = spec_for(addition.package); added) {
           if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
             return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "

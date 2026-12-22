@@ -110,3 +110,19 @@ TEST_CASE("open: a download without a hash is recorded with its place, once") {
   CHECK(downloads[0].first == "https://example.com/a.h");
   CHECK(downloads[0].second == "CMakeLists.txt:1");
 }
+
+TEST_CASE("open: a preset's toolchain file counts only through a variable the user set") {
+  test::TempDir temp;
+  test::put(temp.path / "vcpkg" / "scripts" / "buildsystems" / "vcpkg.cmake", "");
+  const auto preset = [&](const std::string& file) {
+    test::put(temp.path / "CMakePresets.json",
+              R"({"version": 3, "configurePresets": [{"name": "default", "toolchainFile": ")" +
+                  file + "\"}]}");
+  };
+  preset("vcpkg/scripts/buildsystems/vcpkg.cmake"); // PrismLauncher's submodule
+  CHECK(mud::find_project_toolchain(temp.path));
+  CHECK_FALSE(mud::find_project_toolchain(temp.path, true));
+  const test::ScopedEnv root("MUD_TEST_VCPKG_ROOT", (temp.path / "vcpkg").generic_string());
+  preset("$env{MUD_TEST_VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake");
+  CHECK(mud::find_project_toolchain(temp.path, true));
+}
