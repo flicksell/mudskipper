@@ -465,7 +465,9 @@ public:
 
   // A dependency ninja recorded under a platform root: a header, or a linker input when CMake
   // records link dependencies. The toolchain's startup objects (Scrt1.o, crti.o, crtbeginS.o)
-  // are the platform's; libraries take the library rule; everything else the header rule.
+  // are the platform's; libraries take the library rule; everything else the header rule. A
+  // CMake file is there because the configure read it (AUTOMOC's step depends on every one):
+  // the hook has judged the lookup that led to it, and nothing of it is compiled in.
   bool dependency_allowed(const fs::path& path) const {
     if (!contents_) {
       return true;
@@ -473,7 +475,8 @@ public:
     if (is_library_path(path)) {
       return library_allowed(path);
     }
-    if (ascii_lower(path.extension().string()) == ".o") {
+    if (const std::string extension = ascii_lower(path.extension().string());
+        extension == ".o" || extension == ".cmake") {
       return true;
     }
     return header_allowed(path);

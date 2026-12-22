@@ -161,7 +161,7 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
 TEST_CASE("the header check allows only the platform's headers and linker inputs under a platform root") {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
-  std::string deps = "obj.o: #deps 9, deps mtime 1 (VALID)\n";
+  std::string deps = "obj.o: #deps 16, deps mtime 1 (VALID)\n";
   for (const fs::path& header :
        {usr.include / "stdio.h", usr.include / "x86_64-linux-gnu/bits/types.h",
         usr.include / "c++/13/vector", usr.include / "x86_64-linux-gnu/c++/13/bits/c++config.h",
@@ -170,7 +170,9 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
         usr.include / "zlib.h", usr.lib / "glib-2.0/include/glibconfig.h",
         // Linker inputs, which CMake records too when the linker writes dependencies.
         usr.lib / "Scrt1.o", usr.usr / "lib/gcc/x86_64-linux-gnu/13/crtbeginS.o",
-        usr.lib / "libstdc++.so.6", usr.lib / "libbrotlidec.so"}) {
+        usr.lib / "libstdc++.so.6", usr.lib / "libbrotlidec.so",
+        // What the configure read, which AUTOMOC's step depends on.
+        usr.lib / "cmake/PulseAudio/PulseAudioConfig.cmake"}) {
     deps += "    " + header.string() + "\n";
   }
   const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", usr.roots);
