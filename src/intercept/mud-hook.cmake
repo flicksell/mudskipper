@@ -168,10 +168,14 @@ foreach(_mud_file IN LISTS _mud_wanted)
     file(WRITE "${_mud_dir}/${_mud_file}" "${_mud_text}")
   endif()
 endforeach()
-# Appended, not put first: a project that hands its list on in one argument
-# (`-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in ExternalProject's CMAKE_ARGS, which splits at
-# `;`, as ioquake3 does) keeps its own folder first, where the sub-build takes it.
-list(APPEND CMAKE_MODULE_PATH "${_mud_dir}")
+# In a dependency's configure only, and appended there, not put first. The project's own
+# CMake reads the variable as it set it: stlink includes `${CMAKE_MODULE_PATH}/get_version.cmake`,
+# and ioquake3 hands the list on in one argument (`-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in
+# ExternalProject's CMAKE_ARGS, which splits at `;`); a dependency that does the same keeps its
+# own folder first, where a sub-build takes it.
+if(NOT MUD_PROJECT)
+  list(APPEND CMAKE_MODULE_PATH "${_mud_dir}")
+endif()
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
 unset(_mud_dir)
