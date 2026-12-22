@@ -62,6 +62,8 @@ TEST_CASE("the table of what the built-in entries install is current") {
   // The names notcurses asks pkg-config for (docs/notes/held-out-projects.md, N7).
   CHECK(mud::packages_installing_module(rows, "ncursesw") == std::vector<std::string>{"ncurses"});
   CHECK(mud::packages_installing_module(rows, "libavcodec") == std::vector<std::string>{"ffmpeg"});
-  CHECK(mud::packages_installing_header(rows, "openssl/ssl.h") ==
-        std::vector<std::string>{"openssl"});
+  // gRPC installs an `openssl` folder too: the folder's own name then decides
+  // (missing_test.cpp).
+  const std::vector<std::string> ssl = mud::packages_installing_header(rows, "openssl/ssl.h");
+  CHECK(std::find(ssl.begin(), ssl.end(), "openssl") != ssl.end());
 }
