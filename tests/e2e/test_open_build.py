@@ -179,6 +179,20 @@ class OpenBuild(MudTestCase):
                          msg=repr(ran))
         self.assertEqual(_said(ran, "help:"), [], msg=repr(ran))
 
+    def test_a_module_that_never_says_it_found_anything_is_not_blamed(self):
+        # FreeRDP's Findlibusb-1.0.cmake sets no libusb-1.0_FOUND, and CMake goes on after it.
+        proj = self.make_project("quiet", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(quiet CXX)\n"
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(silent REQUIRED)\n"
+                              'message(FATAL_ERROR "the licence file is not here")\n',
+            "Findsilent.cmake": "set(SILENT_LIBRARIES m)\n"})
+        ran = self.mud("build", cwd=proj)
+        self.assertNotEqual(ran.code, 0, msg=repr(ran))
+        self.assertIn("the licence file is not here", ran.err)
+        self.assertIn("configuring `quiet` failed", ran.err)
+        self.assertNotIn("`silent`", ran.err, msg=repr(ran))
+
     def test_a_second_lookup_of_a_package_loads_its_other_components(self):
         # pcsx2 and mumble look Qt up once for its libraries and again for its translation tools.
         machine = self.machine()

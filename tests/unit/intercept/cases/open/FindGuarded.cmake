@@ -1,0 +1,5 @@
+if(Guarded_FOUND)
+  return()
+endif()
+add_library(Guarded::Guarded INTERFACE IMPORTED)
+set(Guarded_FOUND TRUE)

@@ -1512,11 +1512,13 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(printed(run, "Listed_FOUND=1"));
   CHECK(printed(run, "from the config file=1"));
   CHECK(printed(run, "again from the config file=1"));
+  CHECK(printed(run, "Cached is found twice"));
+  CHECK(printed(run, "Guarded is found twice"));
   CHECK(printed(run, "alpha=" + state.known[0].prefix.generic_string()));
   CHECK(printed(run, "Absent_FOUND=0"));
   CHECK(printed(run, "library found"));
 
-  REQUIRE(run.requests.size() == 6);
+  REQUIRE(run.requests.size() == 10);
   CHECK(run.requests[0].name == "Listed");
   CHECK(run.requests[0].answer == Answer::machine);
   CHECK(run.requests[0].quiet);
@@ -1524,14 +1526,14 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(run.requests[1].answer == Answer::machine);
   CHECK(run.requests[2].name == "Listed");
   CHECK(run.requests[2].components == std::vector<std::string>{"more"});
-  CHECK(run.requests[4].name == "Alpha");
-  CHECK(run.requests[4].answer == Answer::store);
-  CHECK(run.requests[4].found);
-  CHECK(run.requests[5].name == "Absent");
-  CHECK(run.requests[5].answer == Answer::machine);
-  CHECK_FALSE(run.requests[5].required);
-  CHECK(run.requests[5].version == "2.1");
-  CHECK(run.requests[5].components == std::vector<std::string>{"part"});
+  CHECK(run.requests[8].name == "Alpha");
+  CHECK(run.requests[8].answer == Answer::store);
+  CHECK(run.requests[8].found);
+  CHECK(run.requests[9].name == "Absent");
+  CHECK(run.requests[9].answer == Answer::machine);
+  CHECK_FALSE(run.requests[9].required);
+  CHECK(run.requests[9].version == "2.1");
+  CHECK(run.requests[9].components == std::vector<std::string>{"part"});
 
   // What CMake found, written when the configure is over.
   const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
@@ -1553,7 +1555,7 @@ TEST_CASE("an open configure that stops keeps its log, and is not called complet
   const itest::Run run = configure(temp.path, "open", state, {"-DSTOP=ON"});
   INFO(run.output);
   REQUIRE(run.exit_code != 0);
-  CHECK(run.requests.size() == 4);
+  CHECK(run.requests.size() == 8);
   const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
   CHECK(found.open);
   CHECK_FALSE(found.complete);

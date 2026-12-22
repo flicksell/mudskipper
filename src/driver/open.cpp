@@ -279,15 +279,15 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
     request.where = found_at(cache, request.name);
     request.found = std::ranges::find(found.names, request.name) != found.names.end();
     // A configure that stopped wrote no last list: of its last lookup only the cache and CMake's
-    // own error tell. One no error names was found, and the project stopped for another reason.
-    if (!request.found && !found.complete) {
-      const bool last = i + 1 == requests.size();
-      const bool named =
-          output.find("Could NOT find " + request.name) != std::string::npos ||
-          output.find("provided by \"" + request.name + "\"") != std::string::npos ||
-          output.find("configuration file for package \"" + request.name + "\"") !=
+    // own error tell. And a module that never sets <Name>_FOUND (FreeRDP's Findlibusb-1.0.cmake)
+    // is on no list. A required lookup no error names was found: CMake went on after it, or the
+    // project stopped for another reason.
+    if (!request.found && (request.required || (!found.complete && !request.where.empty()))) {
+      request.found =
+          output.find("Could NOT find " + request.name) == std::string::npos &&
+          output.find("provided by \"" + request.name + "\"") == std::string::npos &&
+          output.find("configuration file for package \"" + request.name + "\"") ==
               std::string::npos;
-      request.found = !named && (!request.where.empty() || (last && request.required));
     }
     if (!request.found) request.where.clear();
     // A file outside the source asked: a package's own, and so nested in the lookup that loaded

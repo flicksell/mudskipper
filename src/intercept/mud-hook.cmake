@@ -2711,12 +2711,12 @@ function(_mud_provide_dependency _mud_method _mud_name)
   endif()
   _mud_open_lookup(_mud_left "${_mud_name}" ${_mud_given})
   if(_mud_left)
-    # CMake takes a true <Name>_FOUND for the provider's answer and does not search: one that an
-    # earlier lookup left (find_package(Qt6 COMPONENTS Core), then another of Gui) goes first.
-    if(DEFINED "CACHE{${_mud_name}_FOUND}")
-      set("${_mud_name}_FOUND" FALSE PARENT_SCOPE)
-    else()
-      unset("${_mud_name}_FOUND" PARENT_SCOPE)
+    # CMake takes a <Name>_FOUND that is TRUE, ON, YES, Y or 1 for the provider's answer and does
+    # not search: one an earlier lookup left (find_package(Qt6 COMPONENTS Core), then another of
+    # Gui) is spelled otherwise. It stays true for if(): a module may return early on it, or read
+    # it from the cache (FreeRDP's FindOSS.cmake).
+    if("${${_mud_name}_FOUND}")
+      set("${_mud_name}_FOUND" "found before" PARENT_SCOPE)
     endif()
     return()
   endif()
