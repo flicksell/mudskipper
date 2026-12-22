@@ -1502,17 +1502,17 @@ QSvgRenderer r;
 return !r.isValid() ? 0 : 1;
 """
 
+# consumers/qttools: a Qt Widgets application with translations and an SVG.
 [consumers.qttools]
 timeout = 7200
 target = "Qt6::Tools"
-includes = ["<QtTools/qttoolsversion.h>"]
-use = "return QTTOOLS_VERSION > 0 ? 0 : 1;"
+deps = ["qt", "qtsvg"]
 
 [consumers.qtshadertools]
 timeout = 7200
-target = "Qt6::BundledGlslang_Glslang"
-includes = ["<cstdint>"]
-use = "return 0;"
+target = "Qt6::ShaderTools"
+includes = ["<QCoreApplication>"]
+use = "return qVersion() != nullptr ? 0 : 1;"
 
 [consumers.qt5compat]
 timeout = 7200

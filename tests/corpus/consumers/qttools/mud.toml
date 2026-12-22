@@ -1,0 +1,6 @@
+[package]
+name = "corpus-qt-widgets"
+version = "0.1.0"
+
+[cmake]
+root = "CMakeLists.txt"

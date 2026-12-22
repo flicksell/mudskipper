@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -415,6 +416,11 @@ def resolve_consumer_source(
     consumers_data: dict[str, dict[str, Any]],
     consumers_dir: Path,
 ) -> tuple[str, str] | None:
+    """The file of `name`'s consumer program in its project, and its text. A consumer that is a
+    folder is a CMake project of its own: create_scratch_project copies all of it."""
+    cmake_file = consumers_dir / name / "CMakeLists.txt"
+    if cmake_file.is_file():
+        return ("CMakeLists.txt", cmake_file.read_text(encoding="utf-8"))
     cpp_file = consumers_dir / f"{name}.cpp"
     if cpp_file.is_file():
         return ("src/main.cpp", cpp_file.read_text(encoding="utf-8"))
@@ -465,7 +471,11 @@ def create_scratch_project(
     project_dir: Path,
     source_relpath: str,
     source_content: str,
+    folder: Path,
 ) -> None:
+    if folder.is_dir():
+        shutil.copytree(folder, project_dir, dirs_exist_ok=True)
+        return
     project_dir.mkdir(parents=True, exist_ok=True)
     src_path = project_dir / source_relpath
     src_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1457,6 +1467,33 @@ def skip_reason(
     return None
 
 
+class DiskWatch:
+    """The most disk a library's build took at once, in GiB, on the volume of `folder`: what its
+    sources, build folders and entries added to what was in use before."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.before = self.least = shutil.disk_usage(folder).free
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self._watch, daemon=True)
+        self.thread.start()
+
+    def _watch(self) -> None:
+        while not self.done.wait(2):
+            self.least = min(self.least, shutil.disk_usage(self.folder).free)
+
+    def stop(self) -> dict[str, float]:
+        self.done.set()
+        self.thread.join()
+        free = shutil.disk_usage(self.folder).free
+        gib = 1 << 30
+        return {
+            "peak_gib": round((self.before - min(self.least, free)) / gib, 1),
+            "kept_gib": round((self.before - free) / gib, 1),
+            "free_gib": round(free / gib, 1),
+        }
+
+
 def run_stages(
     stages: list[tuple[str, list[str]]],
     proj_dir: Path,
@@ -1763,9 +1800,16 @@ def main(argv: list[str] | None = None) -> int:
             source_relpath, source_content = consumer
             timeout = library_timeout(args.timeout, consumers_data.get(name))
             proj_dir = projects_dir / name
-            create_scratch_project(proj_dir, source_relpath, source_content)
+            create_scratch_project(
+                proj_dir, source_relpath, source_content, consumers_dir / name
+            )
 
-            init_cmd = [mud_bin, "init", "--name", safe_package_name(name)]
+            # A consumer that is a CMake project comes with its mud.toml.
+            init_cmds = (
+                []
+                if (proj_dir / "mud.toml").exists()
+                else [[mud_bin, "init", "--name", safe_package_name(name)]]
+            )
             add_cmd, dep_mode = build_add_command(
                 mud_bin, lib, bare=args.bare, index_packages=index_packages
             )
@@ -1783,7 +1827,7 @@ def main(argv: list[str] | None = None) -> int:
 
             base_record["mode"] = dep_mode
             base_record["commands"] = [
-                shlex.join(init_cmd),
+                *[shlex.join(cmd) for cmd in init_cmds],
                 *[shlex.join(cmd) for cmd in extra_add_cmds],
                 shlex.join(add_cmd),
                 shlex.join(build_cmd),
@@ -1804,7 +1848,8 @@ def main(argv: list[str] | None = None) -> int:
             before_hooks = snapshot_hook_dirs(build_dir)
 
             total_start = time.monotonic()
-            first = run_stages([("init", init_cmd)], proj_dir, mud_env, timeout, label)
+            disk = DiskWatch(tmp_root)
+            first = run_stages([("init", cmd) for cmd in init_cmds], proj_dir, mud_env, timeout, label)
             if first["failed_stage"] is None:
                 if source_relpath == "src/main.c":
                     starter_cpp = proj_dir / "src" / "main.cpp"
@@ -1832,6 +1877,11 @@ def main(argv: list[str] | None = None) -> int:
                     save_failure(logs_dir, name, failed_stage, first["out"], first["err"], proj_dir)
 
             total_seconds = round(time.monotonic() - total_start, 3)
+            disk_use = disk.stop()
+            sys.stderr.write(
+                f"{label}: disk {disk_use['peak_gib']} GiB at most, {disk_use['kept_gib']} GiB kept, "
+                f"{disk_use['free_gib']} GiB free\n"
+            )
             lock_packages = parse_lockfile_packages(proj_dir / "mud.lock")
             (
                 pulled_packages,
@@ -1876,6 +1926,7 @@ def main(argv: list[str] | None = None) -> int:
                     "refused_lookups": refused_lookups,
                     "writes_into_source": extract_copied_sources("\n".join(first["stderr"])),
                     "seconds": total_seconds,
+                    "disk": disk_use,
                     "stage_seconds": first["seconds"],
                     "pulled_packages": pulled_packages,
                     "tools_used": tools_used,
