@@ -1331,6 +1331,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                       ", a system package that is not installed",
                   deps::system_install_help(*decision->missing_system, os_release()));
     }
+    // A configure that failed for no lookup it had to have, and that writes into its source, runs
+    // again in a copy of it before anything is guessed from the failure. This pass's lookups
+    // are seen again.
+    const bool unexplained =
+        decision->configure_error ||
+        std::any_of(decision->added.begin(), decision->added.end(),
+                    [](const deps::Addition& addition) { return addition.promoted; });
+    if (unexplained && wants_private_source(build)) {
+      copy_wanted_ = false; // made now, so a later failure is not a reason for another
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      denied = true;
+      continue;
+    }
     for (const std::string& message : decision->warnings) {
       warning(message);
     }
@@ -1377,17 +1392,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     const bool unsatisfied = configured->exit_code == 0 &&
                              populate_unsatisfied(configured->out + configured->err);
     if (decision->configure_error || unsatisfied) {
-      if (decision->configure_error && wants_private_source(build)) {
-        // Configured again in a copy of the source; this pass's lookups are seen again. The
-        // copy is made now, so a later failure of this build is not a reason for another.
-        copy_wanted_ = false;
-        seen.resize(seen.size() - decision->record.size());
-        remove_scratch(build);
-        lock->release();
-        build.private_source = true;
-        denied = true;
-        continue;
-      }
       // A download the configure made itself, stopped by the offline environment: given to it
       // when it has a hash, else the error.
       const std::size_t before = given.size();
