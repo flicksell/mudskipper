@@ -92,7 +92,7 @@ near   = { path = "../near" }                                  # a folder on thi
 |---|---|
 | A string, or a table with none of `git`, `url` and `path` | The package of that name in the built-in index ([index.md](index.md)). The string, or the table's optional `version`, is the lowest version accepted: one to four numbers separated by dots, or `"*"` for any. Milestone 1's index has one version of each library; ranges and a choice of versions are milestone 3 |
 | `git` | A git repository. At most one of `tag`, `rev`, `branch`; with none, the default branch. `rev` is the full 40-character commit |
-| `url` | An archive (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). `sha256` is required |
+| `url` | An archive: zip (`.zip`, a NuGet `.nupkg`) or tar, plain or compressed with gzip, bzip2, xz or zstd, known by its content, whatever the URL's name. `sha256` is required |
 | `path` | A folder on this machine, relative to the folder of the `mud.toml` that names it; it may lie outside the project (`../mylib`). It is built where it is, never copied, and rebuilt when a file in it changes ([store.md](store.md), "Path sources"). It is not reproducible: `mud.lock` records only the path ([lockfile.md](lockfile.md)) |
 
 - More than one of `git`, `url` and `path` (``takes only one of `git`, `url` and `path` ``), `version` together with any of them, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.

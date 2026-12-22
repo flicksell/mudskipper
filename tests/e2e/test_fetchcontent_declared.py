@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import unittest
+import zipfile
 
 import mudtest
 from mudtest import MudTestCase
@@ -658,6 +659,24 @@ class FetchContentSourceOnly(MudTestCase):
             (proj / "CMakeLists.txt").read_text(encoding="utf-8") + "# touched\n", encoding="utf-8")
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
+
+    def test_a_nuget_package_is_unpacked_as_the_zip_archive_it_is(self):
+        # webview declares the WebView2 SDK by NuGet's URL, which names no file: a .nupkg is a
+        # zip archive, its files at the top.
+        staged = self.tmp / "archives" / "staged"
+        self._copy_lib("be-sources", staged)
+        package = self.tmp / "archives" / "package" / "Be.Sources" / "1.2.0"
+        package.parent.mkdir(parents=True)
+        with zipfile.ZipFile(package, "w") as archive:
+            for path in sorted(staged.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(staged).as_posix())
+        archive_sha = hashlib.sha256(package.read_bytes()).hexdigest()
+        self.registry({})
+        proj = self.project_compiling(
+            "decl-nupkg", "bes", f"FetchContent_Declare(bes URL {package.as_uri()})"
+        )
+        self.assertBuiltByTheProject(proj, "bes", archive_sha)
 
     def test_an_index_name_from_another_source_takes_its_place(self):
         # textadept declares lua from lua.org, which the index has from elsewhere, and compiles it.

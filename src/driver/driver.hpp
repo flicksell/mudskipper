@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -66,7 +67,8 @@ struct FoundModule {
 // A lookup of the project's own that mud answered "not found" (wrapped.md, "Lookups answered not
 // found").
 struct MissingLookup {
-  enum class Kind { find_package, pkg_config, library, path, file, program, include_file };
+  // `tool`: a find_package of a build tool (interception.md, "Allowlists") that was not found.
+  enum class Kind { find_package, tool, pkg_config, library, path, file, program, include_file };
   Kind kind = Kind::find_package;
   std::string name; // the CMake package, pkg-config module, header, or find_*'s result variable
   std::vector<std::string> looked_for; // find_*: the names it looked for
@@ -91,6 +93,14 @@ std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing);
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.
 std::string missing_hint(const MissingLookup& missing);
+// The same for a lookup on `os`, whose /etc/os-release is `os_release` on Linux. A program, or a
+// build tool, is named with what installs it there.
+std::string missing_hint(const MissingLookup& missing, Os os, std::string_view os_release);
+
+// After a build that failed, the help about a program of the platform it ran that is older than
+// projects often need, read from the project's CMakeCache.txt (`cache`): on macOS the Xcode
+// command line tools' bison 2.3. Empty when there is none.
+std::string old_tool_help(std::string_view cache, Os os);
 
 // How it was looked up: "find_program of luajit, optional".
 std::string missing_what(const MissingLookup& missing);

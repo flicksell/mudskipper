@@ -1147,3 +1147,44 @@ TEST_CASE("changing MUD_CMAKE or MUD_NINJA changes the input hash and re-runs wr
 }
 #endif
 
+
+TEST_CASE("a program the configure did not find is named with what installs it") {
+  using mud::MissingLookup;
+  using mud::Os;
+  // TDLib: find_program(GPERF_EXECUTABLE gperf), and a FATAL_ERROR that names gperf.
+  const MissingLookup gperf{MissingLookup::Kind::program, "GPERF_EXECUTABLE", {"gperf"}, false, {}, true};
+  CHECK(mud::missing_hint(gperf, Os::linux_os, "ID=ubuntu\n") ==
+        "sudo apt install gperf; if this machine has it outside /usr/bin and "
+        "/bin, add `variables-from-machine = [\"GPERF_EXECUTABLE\"]` under [cmake]");
+  // Windows searches the user's PATH: only the install.
+  CHECK(mud::missing_hint(gperf, Os::windows, "") ==
+        "install gperf: choco install gperf, then open a new terminal");
+  CHECK(mud::missing_hint(gperf, Os::macos, "").find("xcode-select --install") !=
+        std::string::npos);
+  CHECK(mud::missing_what(gperf) == "find_program of gperf, optional");
+  // Cataclysm-DDA: an optional find_package(Gettext), then its own error.
+  const MissingLookup gettext{MissingLookup::Kind::tool, "Gettext", {}, false, {}, true};
+  CHECK(mud::missing_hint(gettext, Os::linux_os, "ID=ubuntu\n") ==
+        "sudo apt install gettext; if this machine has it outside /usr/bin and /bin, add "
+        "`from-machine = [\"Gettext\"]` under [cmake]");
+  CHECK(mud::missing_what(gettext) == "find_package, optional");
+  // An index package still comes first.
+  MissingLookup indexed = gperf;
+  indexed.package = "gperf";
+  CHECK(mud::missing_hint(indexed, Os::linux_os, "") == "mud add gperf");
+}
+
+TEST_CASE("a failed build that ran macOS's bison 2.3 says how to use a newer one") {
+  // thrift passes --file-prefix-map, which bison 2.3 does not take.
+  const std::string cache = "CMAKE_BUILD_TYPE:STRING=Debug\r\n"
+                            "BISON_EXECUTABLE:FILEPATH=/usr/bin/bison\r\n";
+  const std::string help = mud::old_tool_help(cache, mud::Os::macos);
+  CHECK(help.find("/usr/bin/bison") != std::string::npos);
+  CHECK(help.find("brew install bison") != std::string::npos);
+  CHECK(help.find("`from-machine = [\"BISON\"]`") != std::string::npos);
+  CHECK(mud::old_tool_help(cache, mud::Os::linux_os).empty());
+  CHECK(mud::old_tool_help("BISON_EXECUTABLE:FILEPATH=/opt/homebrew/opt/bison/bin/bison\n",
+                           mud::Os::macos)
+            .empty());
+  CHECK(mud::old_tool_help("", mud::Os::macos).empty());
+}

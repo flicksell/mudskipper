@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -134,10 +135,22 @@ std::vector<std::string> system_machine_allowlist();
 // `environment` (the inherited one), into `state`.
 void set_machine_environment(HookState& state,
                              const std::map<std::string, std::string>& environment);
-// Build tools that are looked up on the machine. The Python names are included only when an
-// interpreter was chosen for the configure, because FindPython does not obey the search
-// restrictions.
+// A Find module CMake ships that finds programs and no library, and the program the help for a
+// missing one names (Gettext: msgfmt).
+struct ToolModule {
+  std::string_view name;
+  std::string_view program;
+};
+const std::vector<ToolModule>& cmake_tool_modules();
+
+// Build tools that are looked up on the machine: every module of cmake_tool_modules() and the
+// compiler caches. The Python names (PythonInterp too) are included only when an interpreter was
+// chosen for the configure, because FindPython does not obey the search restrictions.
 std::vector<std::string> tool_allowlist(bool python_chosen);
+
+// The program a tool lookup of `name` looks for: the module's, python or python3 for Python,
+// else the name in lower case (a project's own FindPowerShell.cmake: powershell).
+std::string tool_program(std::string_view name, Os os);
 
 // One lookup the hook saw.
 struct Request {

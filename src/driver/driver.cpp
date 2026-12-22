@@ -524,6 +524,17 @@ std::string title_of(const Package& package, const std::string& profile_name) {
          profile_name + ")";
 }
 
+// The system this program runs on.
+constexpr Os this_os() {
+#if defined(__APPLE__)
+  return Os::macos;
+#elif defined(_WIN32)
+  return Os::windows;
+#else
+  return Os::linux_os;
+#endif
+}
+
 // The text of /etc/os-release on Linux, for system-package install hints; empty elsewhere.
 std::string os_release() {
 #if defined(__linux__)
@@ -560,14 +571,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
   if (!names) {
     return std::nullopt;
   }
-#if defined(__APPLE__)
-  constexpr Os os = Os::macos;
-#elif defined(_WIN32)
-  constexpr Os os = Os::windows;
-#else
-  constexpr Os os = Os::linux_os;
-#endif
-  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names, os,
+  return wrapped::diagnose_configure_failure(package.manifest.name, *requests, *names, this_os(),
                                              os_release());
 }
 
@@ -1100,9 +1104,14 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
       std::string help;
       if (!missing.empty()) {
-        const std::string hint = missing_hint(missing.front());
-        help = "mud answered `" + missing.front().name + "` \"not found\"" +
-               (hint.empty() ? "" : ": " + hint);
+        const MissingLookup& first = missing.front();
+        const std::string hint = missing_hint(first);
+        // A program the search did not find is one the machine lacks, not one mud refused.
+        const bool program = first.kind == MissingLookup::Kind::program ||
+                             first.kind == MissingLookup::Kind::tool;
+        help = program ? "`" + first.name + "` (" + missing_what(first) + ") found nothing"
+                       : "mud answered `" + first.name + "` \"not found\"";
+        help += hint.empty() ? "" : ": " + hint;
       }
       std::error_code manifest_error;
       if (wrapped && !fs::exists(options.project_root / names::manifest, manifest_error)) {
@@ -1390,7 +1399,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         continue;
       }
       (void)refresh_compile_commands(options.project_root, build_dir);
-      return fail("building " + ticked(package.manifest.name) + " failed");
+      return fail("building " + ticked(package.manifest.name) + " failed",
+                  old_tool_help(read_file(build_dir / "CMakeCache.txt").value_or(""),
+                                this_os()));
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
     // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).

@@ -515,16 +515,59 @@ std::vector<std::string> machine_environment_names(
   return names;
 }
 
+const std::vector<ToolModule>& cmake_tool_modules() {
+  // Read from the modules of CMake 4.5: each calls find_program and none find_library,
+  // find_package or pkg-config, except FindFLEX (its libfl, for the few scanners that link it) and
+  // FindPkgConfig (for pkg_check_modules); the find_path calls of FindLATEX, FindSWIG and
+  // FindSquish look for the programs' own folders. FindCygwin and FindMsys find the folder of
+  // such an installation, as a program. tests/unit/intercept/intercept_test.cpp holds the
+  // modules that are not tools, and fails on one that is in neither list.
+  static const std::vector<ToolModule> modules = {
+      {"BISON", "bison"},        {"CVS", "cvs"},          {"Cygwin", "cygwin"},
+      {"Doxygen", "doxygen"},    {"EnvModules", "lmod"},  {"FLEX", "flex"},
+      {"GCCXML", "gccxml"},      {"Gettext", "msgfmt"},   {"Git", "git"},
+      {"Gnuplot", "gnuplot"},    {"Hg", "hg"},            {"Icotool", "icotool"},
+      {"Java", "java"},          {"LATEX", "latex"},      {"Msys", "msys2"},
+      {"Patch", "patch"},        {"Perl", "perl"},        {"PkgConfig", "pkg-config"},
+      {"PythonInterp", "python"}, {"SelfPackers", "upx"}, {"SWIG", "swig"},
+      {"Squish", "squishrunner"}, {"Subversion", "svn"},  {"Tclsh", "tclsh"},
+      {"UnixCommands", "bash"},  {"Wget", "wget"},        {"Wish", "wish"},
+  };
+  return modules;
+}
+
 std::vector<std::string> tool_allowlist(bool python_chosen) {
-  // FLEX and BISON are found under /usr/bin: the Xcode command line tools have both, and a Linux
-  // distribution's packages install them there. A compiler cache, under the names projects give
-  // their own Find modules for it, changes no output (OpenRCT2 looks CCache up before project()).
-  std::vector<std::string> names = {"PkgConfig", "Git",    "Perl",   "FLEX",
-                                    "BISON",     "CCache", "ccache", "sccache"};
+  // Every CMake module that finds programs only: a program the build runs brings no library into
+  // it. PythonInterp only with an interpreter (below). A compiler cache, under the names projects
+  // give their own Find modules for it, changes no output (OpenRCT2 looks CCache up before
+  // project()).
+  std::vector<std::string> names;
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (module.name != "PythonInterp" || python_chosen) {
+      names.emplace_back(module.name);
+    }
+  }
+  names.insert(names.end(), {"CCache", "ccache", "sccache"});
   if (python_chosen) {
-    names.insert(names.end(), {"Python3", "Python", "PythonInterp"});
+    names.insert(names.end(), {"Python3", "Python"});
   }
   return names;
+}
+
+std::string tool_program(std::string_view name, Os os) {
+  if (name.starts_with("Python")) {
+    return os == Os::windows ? "python" : "python3";
+  }
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (module.name == name) {
+      return std::string(module.program);
+    }
+  }
+  std::string program(name);
+  for (char& c : program) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return program;
 }
 
 Result<fs::path> install_hook(const fs::path& home) {

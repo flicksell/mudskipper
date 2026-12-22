@@ -373,14 +373,44 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   REQUIRE(flex_err);
   CHECK(flex_err->exit_code == mud::exit_failure);
   CHECK(flex_err->message == "`app` needs `flex`, which is not installed");
-  CHECK(flex_err->help == "sudo apt install flex");
+  CHECK(flex_err->help == "sudo apt install flex; if this machine has it outside /usr/bin and "
+                          "/bin, add `from-machine = [\"FLEX\"]` under [cmake]");
+  // pkg-config is never left to the machine: its program is mud's choice.
   const auto pkg_config_err = diagnose_configure_failure(
-      "app", {make_find("PkgConfig", true, mud::Request::Answer::tool)}, map, mud::Os::macos);
+      "app", {make_find("PkgConfig", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
+      "ID=ubuntu\n");
   REQUIRE(pkg_config_err);
   CHECK(pkg_config_err->message == "`app` needs `pkg-config`, which is not installed");
-  CHECK(pkg_config_err->help.find("xcode-select --install") != std::string::npos);
-  // The configure's PATH has no Homebrew folder: a copy from Homebrew would not be seen.
-  CHECK(pkg_config_err->help.find("brew install") == std::string::npos);
+  CHECK(pkg_config_err->help == "sudo apt install pkg-config");
+  // macOS: the Xcode command line tools' flex, or Homebrew's left to the machine.
+  const auto mac_flex = diagnose_configure_failure(
+      "app", {make_find("FLEX", true, mud::Request::Answer::tool)}, map, mud::Os::macos);
+  REQUIRE(mac_flex);
+  CHECK(mac_flex->help.find("xcode-select --install") != std::string::npos);
+  CHECK(mac_flex->help.find("`from-machine = [\"FLEX\"]`") != std::string::npos);
+  // Windows (thrift): WinFlexBison, which the search finds on PATH.
+  const auto win_flex = diagnose_configure_failure(
+      "app", {make_find("FLEX", true, mud::Request::Answer::tool)}, map, mud::Os::windows);
+  REQUIRE(win_flex);
+  CHECK(win_flex->help.find("winget install WinFlexBison.win_flex_bison") != std::string::npos);
+  // A CMake module that finds programs only (webview's Doxygen, Cataclysm-DDA's Gettext), and a
+  // project's own module that does (Dolphin's FindPowerShell.cmake), name the program.
+  const auto doxygen = diagnose_configure_failure(
+      "app", {make_find("Doxygen", true, mud::Request::Answer::tool)}, map, mud::Os::macos);
+  REQUIRE(doxygen);
+  CHECK(doxygen->message == "`app` needs `doxygen`, which is not installed");
+  CHECK(doxygen->help == "install it with `brew install doxygen`, and add `from-machine = "
+                         "[\"Doxygen\"]` under [cmake]: builds see only /usr/bin and /bin");
+  const auto gettext = diagnose_configure_failure(
+      "app", {make_find("Gettext", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
+      "ID=ubuntu\n");
+  REQUIRE(gettext);
+  CHECK(gettext->message == "`app` needs `msgfmt`, which is not installed");
+  CHECK(gettext->help.starts_with("sudo apt install gettext"));
+  const auto powershell = diagnose_configure_failure(
+      "app", {make_find("PowerShell", true, mud::Request::Answer::tool)}, map, mud::Os::windows);
+  REQUIRE(powershell);
+  CHECK(powershell->message == "`app` needs `powershell`, which is not installed");
 
   // find_package mapped to the index (same name and aliased CMake name).
   const auto fmt_err = diagnose_configure_failure("app", {make_find("fmt", true)}, map, mud::Os::linux_os);

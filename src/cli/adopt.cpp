@@ -114,27 +114,29 @@ bool own_lookup(const Request& request) {
   return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
 }
 
-// A build tool of the allowlist that mud's build finds as well: one in a folder of the build
-// environment's PATH, or pkg-config, whose modules `pkg-config-from-machine` lists instead. Only
-// a tool the user's PATH finds elsewhere (Homebrew's bison) is left to the machine.
+// A build tool of the allowlist that mud's build finds as well: one in a folder find_program
+// searches there (toolchain.md, "Search restrictions"), or pkg-config, whose modules
+// `pkg-config-from-machine` lists instead. Only a tool the user's PATH finds elsewhere
+// (Homebrew's bison) is left to the machine.
 bool tool_from_platform(const Request& request) {
   const std::vector<std::string> tools = tool_allowlist(true);
   if (std::ranges::find(tools, request.name) == tools.end()) return false;
   if (request.name == "PkgConfig") return true;
-  // A component besides the interpreter is a library (Python's Development.Embed): the build
+  // A component of Python's besides the interpreter is a library (Development.Embed): the build
   // judges it as any library, so it is left to the machine.
-  if (std::ranges::any_of(request.components,
+  if (request.name.starts_with("Python") &&
+      std::ranges::any_of(request.components,
                           [](const std::string& component) { return component != "Interpreter"; })) {
     return false;
   }
+  if (request.where.empty()) return true;
+  const fs::path folder = fs::path(request.where).parent_path();
 #ifdef _WIN32
-  // The restricted search there reads no PATH, so a tool is found only as the machine's
-  // (winflexbison's win_flex), except the interpreter mud chooses itself.
-  return request.name.starts_with("Python");
+  // There it searches the user's PATH too, without the folders of MSYS2 and Cygwin.
+  return !unix_layer_folder(folder);
 #else
-  const std::string folder = fs::path(request.where).parent_path().generic_string();
-  return request.where.empty() || folder == "/usr/bin" || folder == "/bin" ||
-         folder == "/usr/sbin" || folder == "/sbin";
+  const std::string text = folder.generic_string();
+  return text == "/usr/bin" || text == "/bin" || text == "/usr/sbin" || text == "/sbin";
 #endif
 }
 

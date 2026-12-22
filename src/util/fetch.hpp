@@ -12,11 +12,18 @@ namespace mud {
 // writes to a temporary file beside `dest` and renames it into place on success.
 Result<void> download(const std::string& url, const std::filesystem::path& dest);
 
-// Unpacks `archive` into `dest_dir` (created if missing).
-//   .tar, .tar.gz, .tgz, .tar.xz, .tar.bz2 -> the system `tar`; on Windows `cmake -E tar` when
+// What an archive is, by its first bytes, whatever its name: a NuGet package (.nupkg) is a zip
+// archive, and a download's URL often names no file at all.
+enum class ArchiveKind { unknown, zip, tar };
+ArchiveKind archive_kind(const std::filesystem::path& archive);
+
+// Unpacks `archive` into `dest_dir` (created if missing). The kind is read from its content
+// (archive_kind), never from its name:
+//   tar, plain or compressed with gzip, bzip2, xz or zstd -> the system `tar`; on Windows
+//           `cmake -E tar` when
 //           `cmake` is given, because Windows' own tar reads entry names in the system's code
 //           page (it is not given only where CMake itself is being installed)
-//   .zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
+//   zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
 //           in the zip (notably the executable bit) are restored on macOS and Linux.
 // Entries that archive_entry_problem refuses and symbolic links that lead outside `dest_dir`
 // are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing

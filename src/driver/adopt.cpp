@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "deps/backends.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
 #include "driver/wrapped.hpp"
@@ -342,7 +343,7 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
   const std::string errors = lowered(error_at == std::string_view::npos ? std::string_view()
                                                                          : output.substr(error_at));
   std::erase_if(missing, [&](MissingLookup& lookup) {
-    if (index && map) {
+    if (index && map && lookup.kind != MissingLookup::Kind::tool) {
       if (lookup.kind == MissingLookup::Kind::find_package) {
         if (auto package = map->package_for_find(lookup.name)) {
           lookup.package = *package;
@@ -389,12 +390,16 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
     for (const Request& request : *requests) {
       const bool refused = request.answer == Request::Answer::not_found ||
                            ((request.answer == Request::Answer::machine ||
-                             request.answer == Request::Answer::library) &&
+                             request.answer == Request::Answer::library ||
+                             request.answer == Request::Answer::tool) &&
                             !request.found);
       if (request.kind != Request::Kind::find_package || request.depth != 0 || !refused) {
         continue;
       }
-      add_missing(missing, {MissingLookup::Kind::find_package, request.name, {}, request.required, {}, false});
+      // A tool the machine lacks: one to install, never a package of the index.
+      const auto kind = request.answer == Request::Answer::tool ? MissingLookup::Kind::tool
+                                                                : MissingLookup::Kind::find_package;
+      add_missing(missing, {kind, request.name, {}, request.required, {}, false});
     }
   }
   for (const MissingFind& find : read_missing_finds(hook_dir)) {
@@ -419,12 +424,33 @@ std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing) {
 }
 
 std::string missing_hint(const MissingLookup& missing) {
+#if defined(__APPLE__)
+  return missing_hint(missing, Os::macos, "");
+#elif defined(_WIN32)
+  return missing_hint(missing, Os::windows, "");
+#else
+  return missing_hint(missing, Os::linux_os, read_file("/etc/os-release").value_or(""));
+#endif
+}
+
+std::string missing_hint(const MissingLookup& missing, Os os, std::string_view os_release) {
   if (!missing.package.empty()) return std::string(names::tool) + " add " + missing.package;
   const auto line = [&](std::string_view key) {
     return "if this machine has it, add `" + std::string(key) + " = [\"" + missing.name +
            "\"]` under [cmake]";
   };
+  // A program: what installs it, where the build's search reaches (on Windows the user's PATH,
+  // on Linux and macOS /usr/bin and /bin), and the line for a copy elsewhere.
+  const auto install = [&](const std::string& program, std::string_view key) {
+    const std::string from_machine = "`" + std::string(key) + " = [\"" + missing.name + "\"]`";
+    return deps::tool_install_help(program, os, os_release, from_machine);
+  };
   switch (missing.kind) {
+  case MissingLookup::Kind::tool:
+    return install(tool_program(missing.name, os), "from-machine");
+  case MissingLookup::Kind::program:
+    return install(missing.looked_for.empty() ? missing.name : missing.looked_for.front(),
+                   "variables-from-machine");
   case MissingLookup::Kind::find_package:
     return line("from-machine");
   case MissingLookup::Kind::pkg_config:
@@ -436,10 +462,29 @@ std::string missing_hint(const MissingLookup& missing) {
   }
 }
 
+std::string old_tool_help(std::string_view cache, Os os) {
+  if (os != Os::macos) return {};
+  for (std::string_view rest = cache; !rest.empty();) {
+    std::string_view line = rest.substr(0, rest.find('\n'));
+    rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    // The Xcode command line tools' bison is 2.3, from 2006, and takes none of bison 3's options
+    // (thrift's --file-prefix-map).
+    if (line.starts_with("BISON_EXECUTABLE:") && line.ends_with("=/usr/bin/bison")) {
+      return "the build ran /usr/bin/bison, the Xcode command line tools' bison 2.3: if the step "
+             "that failed runs it, the project needs a newer one: brew install bison, put its "
+             "folder first on PATH (export PATH=\"$(brew --prefix bison)/bin:$PATH\") and add "
+             "`from-machine = [\"BISON\"]` under [cmake]";
+    }
+  }
+  return {};
+}
+
 std::string missing_what(const MissingLookup& missing) {
   std::string what;
   switch (missing.kind) {
-  case MissingLookup::Kind::find_package: what = "find_package"; break;
+  case MissingLookup::Kind::find_package:
+  case MissingLookup::Kind::tool: what = "find_package"; break;
   case MissingLookup::Kind::pkg_config: what = "pkg-config"; break;
   case MissingLookup::Kind::include_file: what = "check_include_file"; break;
   case MissingLookup::Kind::library: what = "find_library"; break;

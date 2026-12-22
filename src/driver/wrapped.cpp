@@ -764,13 +764,14 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                  deps::system_install_help(failed->name, os_release), exit_failure};
   }
   if (failed->answer == Request::Answer::tool) {
-    // The program the tool's Find module looks for, which is also its package's name.
-    const std::string program = failed->name == "PkgConfig" ? "pkg-config"
-                                : failed->name.starts_with("Python")
-                                    ? (os == Os::windows ? "python" : "python3")
-                                    : lower(failed->name);
+    // The program the tool's Find module looks for.
+    const std::string program = tool_program(failed->name, os);
     return Error{self + " needs " + ticked(program) + ", which is not installed",
-                 deps::tool_install_help(program, os, os_release, false), exit_failure};
+                 deps::tool_install_help(program, os, os_release,
+                                         failed->name == "PkgConfig"
+                                             ? ""
+                                             : "`from-machine = [\"" + failed->name + "\"]`"),
+                 exit_failure};
   }
 
   const std::optional<std::string> mapped =

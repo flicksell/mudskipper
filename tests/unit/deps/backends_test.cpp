@@ -533,24 +533,54 @@ TEST_CASE("backends: sources.libraries is read from an index file and a manifest
 TEST_CASE("backends: the help for a missing tool names an install that the search reaches") {
   using mud::Os;
   using mud::deps::tool_install_help;
-  // A recipe's `tools` are looked for in the user's PATH too: Homebrew's copy is found.
-  CHECK(tool_install_help("nasm", Os::macos, "", true).find("brew install nasm") !=
+  const std::string bison_line = "`from-machine = [\"BISON\"]`";
+  // A recipe's `tools` are looked for in the user's PATH too: Homebrew's copy is found. nasm is
+  // not one of the Xcode command line tools (FreeRDP and vcmi, for the index's ffmpeg).
+  CHECK(tool_install_help("nasm", Os::macos, "", "") ==
+        "install it, for example with `brew install nasm`");
+  CHECK(tool_install_help("flex", Os::macos, "", "").find("xcode-select --install") !=
         std::string::npos);
-  // A configure's lookup sees /usr/bin and /bin only: the Xcode command line tools.
-  const std::string configure = tool_install_help("flex", Os::macos, "", false);
+  // A configure's lookup sees /usr/bin and /bin only: the Xcode command line tools, or
+  // Homebrew's copy with the line that leaves it to the machine.
+  const std::string configure = tool_install_help("bison", Os::macos, "", bison_line);
   CHECK(configure.find("xcode-select --install") != std::string::npos);
-  CHECK(configure.find("brew install") == std::string::npos);
-  for (const bool user_path : {true, false}) {
-    CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", user_path) ==
-          "sudo apt install flex");
-  }
-  // Windows: Perl from winget, nmake from Visual Studio's C++ tools.
-  CHECK(tool_install_help("perl", Os::windows, "", true).find(
-            "winget install StrawberryPerl.StrawberryPerl") != std::string::npos);
-  CHECK(tool_install_help("nmake", Os::windows, "", true).find("Visual Studio") !=
+  CHECK(configure.find(bison_line) != std::string::npos);
+  CHECK(tool_install_help("doxygen", Os::macos, "", "`from-machine = [\"Doxygen\"]`") ==
+        "install it with `brew install doxygen`, and add `from-machine = [\"Doxygen\"]` under "
+        "[cmake]: builds see only /usr/bin and /bin");
+  CHECK(tool_install_help("msgfmt", Os::macos, "", "").find("brew install gettext") !=
         std::string::npos);
-  CHECK(tool_install_help("nasm", Os::windows, "", true) == "install `nasm` and put it on PATH");
-  CHECK(tool_install_help("make", Os::windows, "", true).find("not one for Windows") !=
+  // Linux: the distribution's package, by the program's package where its name differs
+  // (Cataclysm-DDA's msgfmt), and the line for a copy outside /usr/bin and /bin.
+  CHECK(tool_install_help("flex", Os::linux_os, "ID=ubuntu\n", "") == "sudo apt install flex");
+  CHECK(tool_install_help("msgfmt", Os::linux_os, "ID=ubuntu\n", "") ==
+        "sudo apt install gettext");
+  CHECK(tool_install_help("gperf", Os::linux_os, "ID=ubuntu\n",
+                          "`variables-from-machine = [\"GPERF_EXECUTABLE\"]`") ==
+        "sudo apt install gperf; if this machine has it outside /usr/bin and /bin, add "
+        "`variables-from-machine = [\"GPERF_EXECUTABLE\"]` under [cmake]");
+  CHECK(tool_install_help("hg", Os::linux_os, "ID=fedora\n", "") ==
+        "sudo dnf install mercurial");
+  // Windows: winget and choco, flex and bison from WinFlexBison (thrift), gperf (TDLib), nasm,
+  // gettext; Perl from winget, nmake from Visual Studio's C++ tools.
+  for (const std::string_view tool : {"flex", "bison"}) {
+    CHECK(tool_install_help(tool, Os::windows, "", bison_line).find(
+              "winget install WinFlexBison.win_flex_bison") != std::string::npos);
+  }
+  CHECK(tool_install_help("gperf", Os::windows, "", "").find("choco install gperf") !=
+        std::string::npos);
+  CHECK(tool_install_help("nasm", Os::windows, "", "").find("winget install NASM.NASM") !=
+        std::string::npos);
+  CHECK(tool_install_help("msgfmt", Os::windows, "", "").find("winget install mlocati.GetText") !=
+        std::string::npos);
+  CHECK(tool_install_help("perl", Os::windows, "", "").find(
+            "winget install StrawberryPerl.StrawberryPerl") != std::string::npos);
+  CHECK(tool_install_help("nmake", Os::windows, "", "").find("Visual Studio") !=
+        std::string::npos);
+  CHECK(tool_install_help("ragel", Os::windows, "", "") ==
+        "install `ragel` (winget search ragel or choco search ragel finds a package) and put it "
+        "on PATH");
+  CHECK(tool_install_help("make", Os::windows, "", "").find("not one for Windows") !=
         std::string::npos);
 }
 

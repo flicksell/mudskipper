@@ -345,8 +345,9 @@ TEST_CASE("extract removes what it unpacked when it fails, and only that") {
 
 TEST_CASE("extract reports tar's first line of error, without a full stop") {
   test::TempDir temp;
-  test::put(temp.path / "not-a-tar.tar", "this is not a tar archive");
-  auto result = extract(temp.path / "not-a-tar.tar", temp.path / "out");
+  // gzip's magic, then nothing gzip can read: tar's to judge.
+  test::put(temp.path / "not-a-tar.tar.gz", std::string("\x1f\x8b", 2) + "this is not gzip");
+  auto result = extract(temp.path / "not-a-tar.tar.gz", temp.path / "out");
   REQUIRE_FALSE(result.has_value());
   const std::string& message = result.error().message;
   CHECK(message.find('\n') == std::string::npos);
@@ -526,8 +527,54 @@ TEST_CASE("extract fails for a damaged, missing or unknown archive") {
   REQUIRE_FALSE(missing.has_value());
   CHECK(missing.error().message.find((temp.path / "missing.zip").string()) != std::string::npos);
 
-  test::put(temp.path / "archive.rar", "whatever");
+  test::put(temp.path / "archive.rar", "Rar!\x1a\x07\x01");
   auto unknown = extract(temp.path / "archive.rar", out);
   REQUIRE_FALSE(unknown.has_value());
   CHECK(unknown.error().message.find("unsupported") != std::string::npos);
+  // Named as a zip and a tar, they are neither.
+  for (const char* name : {"text.zip", "text.tar"}) {
+    test::put(temp.path / name, "this is not an archive");
+    auto text = extract(temp.path / name, out);
+    REQUIRE_FALSE(text.has_value());
+    CHECK(text.error().message.find("unsupported archive type") != std::string::npos);
+  }
+}
+
+TEST_CASE("extract reads what an archive is from its content, not its name") {
+  test::TempDir temp;
+  // A NuGet package is a zip archive (webview's WebView2 SDK), and its URL names no file:
+  // .../package/Microsoft.Web.WebView2/1.0.1150.38.
+  const std::string zip = make_zip({{"build/native/include/WebView2.h", "// header\n", 0100644}});
+  for (const char* name : {"sdk.nupkg", "1.0.1150.38", "archive", "named.tar.gz"}) {
+    CAPTURE(name);
+    test::put(temp.path / name, zip);
+    CHECK(mud::archive_kind(temp.path / name) == mud::ArchiveKind::zip);
+    const fs::path out = temp.path / "out" / name;
+    REQUIRE(extract(temp.path / name, out).has_value());
+    CHECK(test::get(out / "build" / "native" / "include" / "WebView2.h") == "// header\n");
+  }
+
+  // A tar archive, plain and compressed, under names that say nothing or the wrong thing.
+  const fs::path source = temp.path / "source";
+  test::put(source / "lib-1.0" / "README.txt", "read me\n");
+  for (const auto& [name, flags] : {std::pair{"plain", "-cf"}, std::pair{"gzipped.zip", "-czf"},
+                                    std::pair{"bzipped", "-cjf"}}) {
+    CAPTURE(name);
+    const fs::path archive = temp.path / name;
+    auto packed = mud::capture(tar({flags, archive.string(), "lib-1.0"}, source));
+    REQUIRE(packed.has_value());
+    REQUIRE(packed->exit_code == 0);
+    CHECK(mud::archive_kind(archive) == mud::ArchiveKind::tar);
+    const fs::path out = temp.path / "unpacked" / name;
+    REQUIRE(extract(archive, out).has_value());
+    CHECK(test::get(out / "lib-1.0" / "README.txt") == "read me\n");
+  }
+
+  test::put(temp.path / "xz", std::string("\xfd" "7zXZ\0", 6) + "rest");
+  test::put(temp.path / "zstd", std::string("\x28\xb5\x2f\xfd", 4) + "rest");
+  test::put(temp.path / "short", "PK");
+  CHECK(mud::archive_kind(temp.path / "xz") == mud::ArchiveKind::tar);
+  CHECK(mud::archive_kind(temp.path / "zstd") == mud::ArchiveKind::tar);
+  CHECK(mud::archive_kind(temp.path / "short") == mud::ArchiveKind::unknown);
+  CHECK(mud::archive_kind(temp.path / "missing") == mud::ArchiveKind::unknown);
 }

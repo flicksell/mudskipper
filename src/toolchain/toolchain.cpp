@@ -25,6 +25,7 @@
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/names.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -539,6 +540,13 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
           "set(CMAKE_RANLIB " + cmake_quoted(profile.compiler.ranlib.generic_string()) + ")\n";
     }
     text += "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n";
+  } else {
+    // find_program searches what Visual Studio's environment and the user's PATH hold, without
+    // MSYS2 and Cygwin: a program run by the build brings no library into it. Read from the
+    // environment, so that this file, and every dependency's build key, is the same whatever is
+    // on PATH.
+    const std::string variable(names::env_program_path);
+    text += "file(TO_CMAKE_PATH \"$ENV{" + variable + "}\" CMAKE_SYSTEM_PROGRAM_PATH)\n";
   }
   if (profile.os == Os::macos) {
     text += "set(CMAKE_IGNORE_PATH "
@@ -549,12 +557,16 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
 
 namespace {
 
-// Windows: Python before 3.15 reads and writes text in the ANSI code page unless told otherwise,
-// where Linux and macOS read UTF-8. A generator script that reads a UTF-8 file failed on
-// Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
-// 3.15 does by default (toolchain.md, "Build environment").
-std::map<std::string, std::string> with_python_utf8(std::map<std::string, std::string> env) {
+// Windows, what every process mud starts gets besides `env` (toolchain.md, "Build
+// environment"). Python before 3.15 reads and writes text in the ANSI code page unless told
+// otherwise, where Linux and macOS read UTF-8: a generator script that reads a UTF-8 file failed
+// on Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
+// 3.15 does by default. And the folders the toolchain file gives find_program: those of `env`'s
+// PATH (Visual Studio's, which has the Windows SDK's tools), then the user's.
+std::map<std::string, std::string> windows_additions(std::map<std::string, std::string> env) {
   env["PYTHONUTF8"] = "1";
+  const std::string user = get_env("PATH").value_or("");
+  env[std::string(names::env_program_path)] = program_folders({env["PATH"], user});
   return env;
 }
 
@@ -562,7 +574,7 @@ std::map<std::string, std::string> with_python_utf8(std::map<std::string, std::s
 
 std::map<std::string, std::string> build_environment() {
   if (internal::host_os() == Os::windows) {
-    return with_python_utf8(internal::windows_base_environment());
+    return windows_additions(internal::windows_base_environment());
   }
   std::map<std::string, std::string> environment;
   environment["PATH"] = std::string(internal::build_path);
@@ -584,7 +596,7 @@ std::map<std::string, std::string> nested_cmake_environment(const fs::path& tool
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
-    return with_python_utf8(compiler.environment);
+    return windows_additions(compiler.environment);
   }
   return build_environment();
 }

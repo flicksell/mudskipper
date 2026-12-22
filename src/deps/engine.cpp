@@ -232,7 +232,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
       }
     }
     if (!found.contains(tool)) {
-      std::string help = deps::tool_install_help(tool, current_os(), os_release(), true);
+      std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
       if (!passed_over.empty()) {
         help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
       }

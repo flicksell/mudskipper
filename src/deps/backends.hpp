@@ -68,11 +68,13 @@ CompilerFlags profile_flags(const Profile& profile);
 Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
                                                 const std::map<std::string, std::string>& values);
 
-// The help for a missing tool: the command that installs it. `user_path`: the tool is looked
-// for in the user's PATH too (a `commands` recipe's `tools`), not only in the build
-// environment's, which on macOS holds no Homebrew folder.
+// The help for a missing tool: the command that installs it on `os` (on Linux by the
+// distribution `os_release` names). `from_machine` is the [cmake] line that leaves the lookup to
+// the machine (`from-machine = ["BISON"]`), for a configure's lookup, which on macOS and Linux
+// sees only /usr/bin and /bin; empty when the user's PATH is searched (a `commands` recipe's
+// `tools`). On Windows every search reads the user's PATH, and it is not used.
 std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
-                              bool user_path);
+                              std::string_view from_machine);
 
 // ---------------------------------------------------------------------------- the key
 

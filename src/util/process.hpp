@@ -58,6 +58,16 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
                                                   std::string_view path_variable,
                                                   std::filesystem::path* passed_over = nullptr);
 
+// Whether `folder` holds programs of MSYS2 or Cygwin, as find_program above judges them: it holds
+// msys-2.0.dll or cygwin1.dll, or the usr/bin beside it holds msys-2.0.dll (Git's bin).
+bool unix_layer_folder(const std::filesystem::path& folder);
+
+// The folders of the PATH values in `path_values`, in order, as one `;`-separated list with `/`
+// separators: without empty and relative entries, those seen before (compared without regard to
+// case), and those of MSYS2 or Cygwin (unix_layer_folder). Windows: the folders a project's
+// find_program searches (toolchain.md, "Search restrictions").
+std::string program_folders(const std::vector<std::string_view>& path_values);
+
 // The environment mud was started with.
 std::map<std::string, std::string> inherited_environment();
 
