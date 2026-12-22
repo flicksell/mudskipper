@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
+#include "util/fs.hpp"
 
 namespace mud::deps {
 namespace {
@@ -90,6 +91,43 @@ bool is_header(std::string_view path) {
   return false;
 }
 
+// Whether `text` is C or C++ that begins, after its comments, with `#include`, `#ifndef`, `#if`,
+// `#pragma` or `#define`, as every header does and no script, licence or makefile.
+bool begins_with_directive(std::string_view text) {
+  while (true) {
+    const std::size_t start = text.find_first_not_of(" \t\r\n");
+    if (start == std::string_view::npos) {
+      return false;
+    }
+    text.remove_prefix(start);
+    const std::string_view end = text.starts_with("//") ? "\n" : text.starts_with("/*") ? "*/" : "";
+    if (end.empty()) {
+      break;
+    }
+    const std::size_t stop = text.find(end, 2);
+    if (stop == std::string_view::npos) {
+      return false;
+    }
+    text.remove_prefix(stop + end.size());
+  }
+  if (!text.starts_with('#')) {
+    return false;
+  }
+  text.remove_prefix(1); // and the word at once: `# include flags` is a makefile's comment
+  const std::string_view word = text.substr(0, text.find_first_of(" \t\r\n(<\""));
+  return word == "include" || word == "ifndef" || word == "ifdef" || word == "if" ||
+         word == "pragma" || word == "define";
+}
+
+// A header whose name has no extension, as `armadillo`, `Eigen/Dense` and `QString` have.
+bool is_bare_header(const std::filesystem::path& root, const std::string& file) {
+  if (std::filesystem::path(file).has_extension()) {
+    return false;
+  }
+  const auto text = read_file(root / file);
+  return text && begins_with_directive(*text);
+}
+
 bool under(std::string_view path, std::string_view folder) {
   return folder == "." || (path.size() > folder.size() && path.starts_with(folder) &&
                            path[folder.size()] == '/');
@@ -157,8 +195,9 @@ Result<void> expand_library(std::string_view name, const SourcesPart& part,
   std::set<std::string> headers;
   if (header_globs.empty()) {
     for (const std::string& file : files_on_disk) {
-      if (is_header(file) && std::any_of(layout.include.begin(), layout.include.end(),
-                                         [&](const std::string& dir) { return under(file, dir); })) {
+      if (std::any_of(layout.include.begin(), layout.include.end(),
+                      [&](const std::string& dir) { return under(file, dir); }) &&
+          (is_header(file) || is_bare_header(root, file))) {
         headers.insert(file);
       }
     }

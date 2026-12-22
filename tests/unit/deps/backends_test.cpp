@@ -10,6 +10,7 @@
 #include "manifest/manifest.hpp"
 #include "spec/spec.hpp"
 #include "store/store.hpp"
+#include "../util/test_support.hpp"
 
 namespace {
 
@@ -599,4 +600,27 @@ TEST_CASE("build key: a system table changes the key on that system only") {
   const std::string with_windows = recipe + "[sources.windows]\nlinks = [\"ws2_32\"]\n";
   CHECK(key_on(with_windows, "linux") == key_on(recipe, "linux"));
   CHECK(key_on(with_windows, "windows") != key_on(recipe, "windows"));
+}
+
+TEST_CASE("backends: a public header without an extension is known by how it begins") {
+  test::TempDir dir;
+  test::put(dir.path / "include/armadillo",
+            "// SPDX-License-Identifier: Apache-2.0\n/* Copyright\n * ... */\n\n"
+            "#ifndef ARMA_INCLUDES\n#define ARMA_INCLUDES\n#endif\n");
+  test::put(dir.path / "include/Dense", "#include \"Core\"\n");
+  test::put(dir.path / "include/armadillo_bits/x.hpp", "");
+  test::put(dir.path / "include/LICENSE", "Apache License\n#include it with copies\n");
+  test::put(dir.path / "include/configure", "#! /bin/sh\n# if you\n#include <stdio.h>\n");
+  test::put(dir.path / "include/Makefile", "# include flags\nCC = cc\n");
+  SourcesRecipe recipe;
+  recipe.include = {"include"};
+  const auto layout = mud::deps::expand_sources(
+      "armadillo", "", recipe, mud::Os::linux_os, dir.path,
+      {"include/armadillo", "include/Dense", "include/armadillo_bits/x.hpp", "include/LICENSE",
+       "include/configure", "include/Makefile"});
+  REQUIRE(layout);
+  CHECK(layout->headers == std::vector<std::pair<std::string, std::string>>{
+                               {"include/Dense", ""},
+                               {"include/armadillo", ""},
+                               {"include/armadillo_bits/x.hpp", "armadillo_bits"}});
 }
