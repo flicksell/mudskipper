@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(corpus-ecm VERSION 1.2.3 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
 
 find_package(ECM 6 REQUIRED NO_MODULE)
 list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
