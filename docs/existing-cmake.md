@@ -114,7 +114,7 @@ A library that `FetchContent` itself would not build, because it has no `CMakeLi
 The configure runs offline, so that a build is reproducible. A `file(DOWNLOAD)` that the project's CMake makes itself is stopped, and so is one in a dependency's configure.
 
 - **With a hash** (`EXPECTED_HASH`, or `EXPECTED_MD5`), into the build folder: `mud` fetches the file once into `~/.mud/downloads/`, checks it against the hash, and puts it where the configure asked for it; CMake then finds it with that hash and does not download it. This is how projects fetch `CPM.cmake` (CPM's `get_cpm.cmake`), so CPM itself works, and the packages it adds reach `FetchContent_MakeAvailable`, which `mud` answers. The hash is in the project's own files, so the build stays reproducible.
-- **Without a hash**, or to a folder outside the build folder: the configure fails, and the error names the URL and the file and line that asked: ``configuring `ogre` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMake/Dependencies.cmake:118``. `mud` cannot check what such a download gives, and CMake downloads it again at every configure, so there is no setting that lets it through. Look for the project's option that uses an installed copy instead (Ogre has `OGRE_BUILD_DEPENDENCIES`), set it under `[cmake] options`, and `mud add` the libraries it then looks up.
+- **Without a hash**, or to a folder outside the build folder: when the configure fails because of it, the error names the URL and the file and line that asked: ``configuring `ogre` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMake/Dependencies.cmake:118``. `mud` cannot check what such a download gives, and CMake downloads it again at every configure, so there is no setting that lets it through. Look for the project's option that uses an installed copy instead (Ogre has `OGRE_BUILD_DEPENDENCIES`), set it under `[cmake] options`, and `mud add` the libraries it then looks up. A download the project only tries and goes on without (arrayfire's check that it is online) is not blamed for a failure that comes later; the `Missing` lines say what is missing instead.
 
 ## Variables of CMake's old Find modules
 
@@ -161,6 +161,22 @@ root = "CMakeLists.txt"
 fmt = "12.2.1"
 ```
 
+An optional lookup gets "not found" without an error, and the project may then stop with a message of its own (arrayfire's `FFTW not found`) or a compile error (thrift's `openssl/ssl.h: No such file or directory`). `mud` then lists the lookups it answered "not found" that the index could answer, the likely cause first, and the help names the first:
+
+```mud
+$ mud build
+ Configuring thrift (dev)
+    Building thrift (dev)
+...
+lib/cpp/src/thrift/transport/TSSLSocket.h:27:10: fatal error: openssl/ssl.h: No such file or directory
+ninja: build stopped: subcommand failed.
+     Missing `OpenSSL` (find_package, optional): mud add openssl
+error: building `thrift` failed
+  help: mud answered `OpenSSL` "not found": mud add openssl
+```
+
+After a configure that failed, every such lookup is listed; after a build that failed, those whose headers or libraries the failed commands could not find. A pkg-config module or a header is matched to the index entry that installs it (`pkg_check_modules(... ncursesw)` gives `mud add ncurses`), and a lookup in the project's own Find module that wraps CMake's is listed as the lookup it wraps. Nothing is added by itself.
+
 You also want a `mud.toml` when you need:
 
 - **CMake cache options** for the project: `[cmake] options = { MY_FEATURE = true }`.
@@ -192,7 +208,8 @@ In wrapped mode, automatic target discovery (`src/`, `include/`, `tests/`) is **
 | `` `CMakeLists.txt:<line>` sets CMAKE_PREFIX_PATH before project(), which would override mud's search restrictions `` | `2` | Same for `CMAKE_IGNORE_*`, `CMAKE_SYSTEM_IGNORE_*`, `CMAKE_FIND_USE_*`, `CMAKE_FIND_ROOT_PATH*`, and `CMAKE_FIND_FRAMEWORK`. Remove the line or move it after `project()`. |
 | `` `CMakeLists.txt:<line>` calls find_package() before project(), before mud's toolchain and hook are loaded `` | `2` | A `REQUIRED` `find_package` before `project()`, where `mud` cannot answer it yet; same for `find_library`, `find_path`, `find_file`, `find_program`, `FetchContent_MakeAvailable`, and `FetchContent_Populate`. Tools are let through (`find_package(Git)`, `find_package(CCache)`, `find_program(... ccache)`), and so is an optional `find_package`, answered "not found" with a warning. Move the call after `project()`. |
 | `` warning: `CMakeLists.txt:<line>` looks `<Pkg>` up before project(), where mud cannot answer it: there it is not found `` | `0` | An optional `find_package` before `project()`. It is not found there; after `project()` the same name is answered as usual. Move it after `project()` to have it answered from the store. |
-| `` configuring `<proj>` failed, and mud stopped a download it made: <url>, at <file>:<line> `` | `1` | The configure downloads something itself, with no hash `mud` can check (see "Downloads during the configure"). Set the project's option that uses an installed copy, and `mud add` that library. |
+| `` configuring `<proj>` failed, and mud stopped a download it made: <url>, at <file>:<line> `` | `1` | The configure downloads something itself, with no hash `mud` can check, and fails because of it (see "Downloads during the configure"). Set the project's option that uses an installed copy, and `mud add` that library. |
+| `` configuring `<proj>` failed `` or `` building `<proj>` failed ``, after `` Missing `<Pkg>` (...): mud add <name> `` lines | `1` | An optional lookup `mud` answered "not found" is the likely cause (see "When `mud add` or `mud.toml` is needed"). Run the `mud add` the help names, or turn the feature off in `[cmake] options`. |
 | `` `CMakeLists.txt` requires CMake <min> or newer, and mud's CMake is <version> `` | `1` | The project's `cmake_minimum_required` is newer than `mud`'s CMake. Point `MUD_CMAKE` at a newer `cmake`. |
 | `` `<proj>` requires the CMake package `<Pkg>`, which is in the index `` | `1` | Third-party library needed by `find_package`. Run the suggested `mud add <name>`. |
 | `` `<proj>` requires `<Pkg>`, and the index builds `<pkg>` on windows only `` | `1` | The library exists on some systems only ([index](contributing-to-index.md), `systems`): pthreads4w is Windows' pthreads. Look it up only on those systems (`if(WIN32)`), or switch off what needs it. Naming it in `mud.toml` is fine: elsewhere it is left out. |
