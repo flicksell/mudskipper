@@ -223,7 +223,7 @@ $ mud init --name my-app
     Creating application `my-app`
 ```
 
-If the directory already has a `CMakeLists.txt`, `mud init` creates a wrapped-mode manifest instead and writes no starter source files. See [Existing CMake projects](existing-cmake.md).
+If the directory already has a `CMakeLists.txt`, you need no `mud init`: run `mud build`, and `mud` builds the project as CMake does on this machine. `mud init` there lists in `mud.toml` what the project takes from the machine, and isolates it from the rest. See [Adopting mud in an existing project](adopting.md).
 
 ## Project layout conventions
 
@@ -346,5 +346,5 @@ Every build generates `.mud/build/<profile>/compile_commands.json` and copies it
 ## Next steps
 
 - Learn how dependencies, `[overrides]`, and `mud.lock` work in [Dependencies](dependencies.md).
-- Drive an existing CMake project in [Existing CMake projects](existing-cmake.md).
+- Build a CMake project you already have, and move its libraries one at a time: [Adopting mud in an existing project](adopting.md).
 - Browse the full [`mud.toml` reference](manifest.md) or [Command reference](commands.md).

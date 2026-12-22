@@ -1,14 +1,25 @@
 # Existing CMake projects
 
-Wrapped mode drives a project that already has its own `CMakeLists.txt`, without modifying that file. The project's `CMakeLists.txt` stays the real CMake root. `mud` adds its toolchain file, its dependency hook, and a small generated file (`.mud/gen/mud-targets.cmake`) included right after the first `project()` call.
+Run `mud build` in a project that has a `CMakeLists.txt` and no `mud.toml`, and `mud` builds it as CMake does on this machine: with the libraries, programs and environment you have today. If plain CMake builds the project here, `mud build` should too. It changes no file of the project, and says what the build took from the machine.
 
-You can adopt `mud` in stages and stop at any stage:
+You can go on from there in stages, and stop at any stage:
 
-1. No `mud.toml` at all: run `mud build`, `mud run`, `mud test`, and `mud clean` directly.
-2. Add a small `mud.toml` with `[cmake] root = "CMakeLists.txt"` for `[dependencies]` and `[cmake] options`.
-3. Optionally define additional targets in `mud.toml` alongside your CMake targets.
+1. **No `mud.toml`:** `mud build`, `mud run`, `mud test` and `mud clean`. Nothing of the machine is withheld.
+2. **`mud add <name>`**, one library at a time: that library then comes from `mud`'s store, the rest still from the machine.
+3. **A `mud.toml` that names what still comes from the machine, or nothing:** the build is isolated from everything else.
 
-A project that takes its libraries from the system, vcpkg or Conan today can keep them while it moves to `mud` one library at a time: `mud init` writes a `mud.toml` that builds it as before, and `mud add <name>` moves one library. See [Adopting mud in an existing project](adopting.md).
+[Adopting mud in an existing project](adopting.md) walks through the stages. The rules are in [contracts/wrapped.md](contracts/wrapped.md) ("Open and isolated builds").
+
+## What is reproducible
+
+| State | From `mud`'s store, pinned in `mud.lock` | From this machine |
+|---|---|---|
+| No `mud.toml` | What the project declares with `FetchContent` and `mud` builds; the pins stay in `.mud/mud.lock`, which you do not commit | Everything else |
+| `from-machine = ["*"]` (what `mud add` writes) | `[dependencies]`, and those declarations | Everything else |
+| `from-machine = ["OpenSSL", ...]` (what `mud init` writes) | `[dependencies]`, and those declarations | The packages listed, the compiler and the platform |
+| No `from-machine` (`mud init --isolated`, `mud new`) | Every library | The compiler and the platform |
+
+In the first two states a build that works here may fail on another machine, or use another version there, exactly as with plain CMake. `mud build` ends with which build it was: `Finished dev in 3.58s, not isolated`, `isolated but for 3`, or `isolated`.
 
 ## What works with no `mud.toml`
 
@@ -16,13 +27,14 @@ Run `mud build`, `mud run`, `mud test`, or `mud clean` from the folder containin
 
 ```mud
 $ mud build
- Configuring wordcount (dev)
+ Configuring wordcount (dev) as CMake does on this machine
     Building wordcount (dev)
 [1/4] Building CXX object CMakeFiles/test_wordcount.dir/test.cpp.o
 [2/4] Linking CXX executable test_wordcount
 [3/4] Building CXX object CMakeFiles/wordcount.dir/main.cpp.o
 [4/4] Linking CXX executable wordcount
-    Finished dev in 0.91s
+       Using nothing from this machine but its platform: mud init --isolated keeps it so
+    Finished dev in 0.91s, not isolated
 $ printf 'one two three\n' | mud run
     Building wordcount (dev)
 ninja: no work to do.
@@ -46,13 +58,17 @@ $ mud clean
     Removing .mud/gen
     Removing .mud/state.json
     Removing .mud/toolchain
-    Removing compile_commands.json
 ```
 
 How each command behaves without a manifest:
 
 - **Starting folder only:** without a `mud.toml`, `mud` does not walk upward looking for `CMakeLists.txt`. Run it in the folder holding the top-level `CMakeLists.txt`.
-- **No project files modified:** `mud` writes only `.mud/` and `compile_commands.json` (and `.mud/mud.lock` if `FetchContent` declarations are pinned). It does not create `mud.toml` or `mud.lock`.
+- **Nothing outside `.mud/`:** `mud` creates no `mud.toml` and no `mud.lock`, and `.mud/` holds a `.gitignore` of its own, so `git status` stays clean. For an editor, `compile_commands.json` is in `.mud/build/dev/`; with a `mud.toml` it is copied to the project's folder.
+- **Your environment, whole:** `PATH`, `CC`, `CXX`, `CXXFLAGS`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `VCPKG_ROOT` and everything else reach the configure, the build and the tests. The compiler is the one `CC` and `CXX` name, else the one CMake finds first; on Windows `mud` finds Visual Studio itself, so any prompt will do.
+- **The project's own toolchain file is used:** one named by a configure preset, by `CMAKE_TOOLCHAIN_FILE`, or vcpkg's or Conan's (see [Adopting mud](adopting.md#vcpkg-and-conan)). Without one, there is none.
+- **Always Ninja, always `mud`'s CMake:** `mud` configures with `-G Ninja`. A project that builds only with Make or only with Visual Studio's solutions fails with it, as it does with `cmake -G Ninja`. Name another CMake with `MUD_CMAKE`.
+- **`Debug` by default:** `CMAKE_BUILD_TYPE` is `Debug`, or `Release` with `--release`; plain CMake leaves it empty.
+- **Downloads go through:** the configure may use the network, as with CMake. `mud` counts the `file(DOWNLOAD)` calls that give no hash, because nothing checks what those give: `Using 2 packages from this machine and 1 file its configure downloads, with no hash`.
 - **Compiler standard untouched:** `mud` does not force `CMAKE_CXX_STANDARD` on the project; the project's `CMakeLists.txt` keeps its own C++ standard.
 - **Old CMake minimums:** `mud` passes `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`, so older projects still configure under CMake 4.
 - **Executable selection in `mud run`:** `mud` reads CMake's File API reply for `EXECUTABLE` targets and ignores executables registered as CTest tests (unless every executable is a test). If one remains, `mud run` runs it; if several remain, pass `--bin <target-or-filename>`. Targets marked `EXCLUDE_FROM_ALL` are built on demand when selected with `--bin`.
@@ -62,6 +78,8 @@ How each command behaves without a manifest:
 ## What `FetchContent` declarations do
 
 If the project's own CMake calls `FetchContent_Declare` followed by `FetchContent_MakeAvailable` (or uses CPM.cmake 0.40+ with CMake 3.30.3+), `mud` intercepts the declaration, builds the declared git tag/commit or archive through the shared store (`~/.mud/store/`), and answers `FetchContent_MakeAvailable` from the store — with no `mud.toml` required.
+
+With no `mud.toml`, or with `from-machine = ["*"]`, plain `FetchContent` is what `mud` falls back to: when a declared library does not build in the store or with the project, or the project does not configure or build with `mud`'s copies, `mud` configures again and leaves every declaration to CMake. It says so once: ``Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (configuring `ix-base` failed)``. A project with a toolchain file of its own (vcpkg's, say) starts there. What `FetchContent` then fetches is what the project's files name, and is not in the lockfile. `mud clean` makes `mud` try again.
 
 Suppose `CMakeLists.txt` contains:
 
@@ -79,13 +97,14 @@ Running `mud run` logs the declaration, builds it into the store, and pins it in
 
 ```mud
 $ mud run
- Configuring fcproj (dev)
+ Configuring fcproj (dev) as CMake does on this machine
        Using tinymath v1.0.0, declared at CMakeLists.txt:4
- Configuring fcproj (dev)
+ Configuring fcproj (dev) as CMake does on this machine
     Building fcproj (dev)
 [1/2] Building CXX object CMakeFiles/fcproj.dir/main.cpp.o
 [2/2] Linking CXX executable fcproj
-    Finished dev in 1.73s
+       Using nothing from this machine but its platform: mud init --isolated keeps it so
+    Finished dev in 1.73s, not isolated
      Running .mud/build/dev/fcproj
 81
 ```
@@ -121,17 +140,17 @@ For a library built in the store:
 - **`SOURCE_SUBDIR` says where the library's `CMakeLists.txt` is**, as for `FetchContent`; one with none there (`SOURCE_SUBDIR _no_build_`) makes `mud` only fetch the source. `GIT_SUBMODULES` is not read for a library built in the store (use `submodules` in `mud.toml`); one built with your project gets the submodules it asks for. Of the submodules the index lists for a library, a declaration of another version gets only those its commit has.
 - **Its targets are imported**, so your CMake can link them and set `INTERFACE` properties on them; anything more builds the library with your project (above).
 
-For every library:
+For every library of an isolated build (in an open one CMake does both of these itself, unpinned):
 
 - **`FetchContent_Populate(<name>)` gets the source its declaration names**, pinned in the lockfile like any declaration, through CMake's own `FETCHCONTENT_SOURCE_DIR_<NAME>`: `<name>_SOURCE_DIR`, `<name>_BINARY_DIR` and `<name>_POPULATED` are set, and nothing is built from it. This covers old projects and CPM.cmake before 0.40, in the project and in a dependency. The first configure after a change finds the call and stops; `mud` fetches the source and configures again. A `FetchContent_Populate` that names its source in the call itself, with no declaration, is answered when CPM.cmake made it (a `DOWNLOAD_ONLY` package), through CPM's `CPM_<name>_SOURCE`; any other is not, and the error names it.
 - **`ExternalProject` stays blocked** by the offline build environment.
 
-## Downloads during the configure
+## Downloads during an isolated configure
 
-The configure runs offline, so that a build is reproducible. A `file(DOWNLOAD)` that the project's CMake makes itself is stopped, and so is one in a dependency's configure.
+With no `mud.toml`, or with `from-machine = ["*"]`, the configure downloads what it likes. An isolated configure runs offline, so that the build is reproducible. A `file(DOWNLOAD)` that the project's CMake makes itself is stopped, and so is one in a dependency's configure.
 
 - **With a hash** (`EXPECTED_HASH`, or `EXPECTED_MD5`), into the build folder: `mud` fetches the file once into `~/.mud/downloads/`, checks it against the hash, and puts it where the configure asked for it; CMake then finds it with that hash and does not download it. This is how projects fetch `CPM.cmake` (CPM's `get_cpm.cmake`), so CPM itself works, and the packages it adds reach `FetchContent_MakeAvailable`, which `mud` answers. The hash is in the project's own files, so the build stays reproducible.
-- **Without a hash**, or to a folder outside the build folder: when the configure fails because of it, the error names the URL and the file and line that asked: ``configuring `ogre` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMake/Dependencies.cmake:118``. `mud` cannot check what such a download gives, and CMake downloads it again at every configure, so there is no setting that lets it through. Look for the project's option that uses an installed copy instead (Ogre has `OGRE_BUILD_DEPENDENCIES`), set it under `[cmake] options`, and `mud add` the libraries it then looks up. A download the project only tries and goes on without (arrayfire's check that it is online) is not blamed for a failure that comes later; the `Missing` lines say what is missing instead.
+- **Without a hash**, or to a folder outside the build folder: when the configure fails because of it, the error names the URL and the file and line that asked: ``configuring `ogre` failed, and mud stopped a download it made: https://github.com/zeux/pugixml/releases/download/v1.15/pugixml-1.15.tar.gz, at CMake/Dependencies.cmake:118``. `mud` cannot check what such a download gives, and CMake downloads it again at every configure, so no setting lets it through in an isolated build. Look for the project's option that uses an installed copy instead (Ogre has `OGRE_BUILD_DEPENDENCIES`), set it under `[cmake] options`, and `mud add` the libraries it then looks up. A download the project only tries and goes on without (arrayfire's check that it is online) is not blamed for a failure that comes later; the `Missing` lines say what is missing instead.
 
 ## Variables of CMake's old Find modules
 
@@ -139,34 +158,35 @@ A project written for CMake's Find modules reads variables rather than linking t
 
 Some projects link a library by a name its installed package does not define: drogon links `jsoncpp_lib`, the name of jsoncpp's shared build, where the store's static copy is `jsoncpp_static`. An index entry's `aliases` say what such a name means. A name with `::` (`PThreads4W::PThreads4W`) is defined by the `find_package` answer, as the library's own package would define it. A plain one (`jsoncpp_lib`, `sodium`, `zlib`) is never made a target, because your project may have a target of that name itself (azerothcore makes its own `zlib` after `find_package(ZLIB)`): at the end of the configure, a link to that name reaches the library's target unless your project has a target called so, which then stays the one linked.
 
-## When `mud add` or `mud.toml` is needed
+## Libraries the machine does not have
 
-Because `mud` keeps builds isolated from libraries installed on your machine, a `find_package(<Pkg> REQUIRED)` call for a third-party library fails until you add it. For example, in a CMake project named `My.App` that calls `find_package(fmt REQUIRED)`:
+You need not install a library the project asks for: when the index has it, `mud add` supplies it. For example, in a CMake project named `My.App` that calls `find_package(fmt REQUIRED)`, on a machine without fmt:
 
 ```mud
 $ mud build
- Configuring My.App (dev)
-error: `My.App` requires the CMake package `fmt`, which is in the index
-  help: add it with: mud add fmt
+ Configuring My.App (dev) as CMake does on this machine
+error: `My.App` requires the CMake package `fmt`, which CMake does not find on this machine
+  help: install it, or take it from the index: mud add fmt
 ```
 
-Running `mud add fmt` in that folder creates a wrapped `mud.toml` automatically (normalizing `My.App` to `my-app` and migrating `.mud/mud.lock` to `mud.lock` if present), adds `fmt`, and lets `mud run` build cleanly without editing `CMakeLists.txt`:
+Running `mud add fmt` in that folder creates a `mud.toml` (normalizing `My.App` to `my-app` and moving `.mud/mud.lock` to `mud.lock` if present) and adds `fmt`, without editing `CMakeLists.txt`:
 
 ```mud
 $ mud add fmt
     Creating mud.toml for `my-app` (named after `My.App`)
       Adding fmt 12.2.1 to dependencies
 $ mud run
- Configuring my-app v0.1.0 (dev)
+ Configuring my-app v0.1.0 (dev) as CMake does on this machine
     Building my-app v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/myapp.dir/main.cpp.o
 [2/2] Linking CXX executable myapp
-    Finished dev in 0.82s
+       Using nothing from this machine but its platform: without `from-machine = ["*"]` it stays so
+    Finished dev in 0.82s, not isolated
      Running .mud/build/dev/myapp
 wrapped ok
 ```
 
-The `mud.toml` created by `mud add` (or `mud init`):
+The `mud.toml` it created:
 
 ```toml
 [package]
@@ -175,17 +195,22 @@ version = "0.1.0"
 
 [cmake]
 root = "CMakeLists.txt"
+# What [dependencies] does not name still comes from this machine, as CMake finds it:
+# `mud status` lists it. Names in place of "*" isolate the build from all others.
+from-machine = ["*"]
 
 [dependencies]
 fmt = "12.2.1"
 ```
 
-An optional lookup gets "not found" without an error, and the project may then stop with a message of its own (arrayfire's `FFTW not found`) or a compile error (thrift's `openssl/ssl.h: No such file or directory`). `mud` then lists the lookups it answered "not found" that the index could answer, the likely cause first, and the help names the first:
+Nothing else comes from the machine here, so the `from-machine` line can go, and the build is isolated: from then on a library that is neither in `[dependencies]` nor the platform's is not found, on any machine.
+
+An optional lookup of a library that is missing gives no error of its own, and the project may then stop with a message of its own (arrayfire's `FFTW not found`) or a compile error (thrift's `openssl/ssl.h: No such file or directory`). `mud` then lists the lookups that found nothing and that the index could answer, the likely cause first, and the help names the first. In an isolated build of thrift:
 
 ```mud
 $ mud build
- Configuring thrift (dev)
-    Building thrift (dev)
+ Configuring thrift v0.1.0 (dev)
+    Building thrift v0.1.0 (dev)
 ...
 lib/cpp/src/thrift/transport/TSSLSocket.h:27:10: fatal error: openssl/ssl.h: No such file or directory
 ninja: build stopped: subcommand failed.
@@ -214,7 +239,7 @@ In wrapped mode, automatic target discovery (`src/`, `include/`, `tests/`) is **
 
 ## Errors you may meet in wrapped mode
 
-`mud` checks the top-level `CMakeLists.txt` before configuring, and checks `CMAKE_TOOLCHAIN_FILE` and the dependency hook right after `project()`.
+In an isolated build, `mud` checks the top-level `CMakeLists.txt` before configuring, and checks `CMAKE_TOOLCHAIN_FILE` and the dependency hook right after `project()`. With no `mud.toml`, or with `from-machine = ["*"]`, only the CMake version, a package CMake does not find, and the project's own failures below are errors.
 
 | Error | Exit | Meaning and fix |
 |---|---|---|
@@ -230,6 +255,7 @@ In wrapped mode, automatic target discovery (`src/`, `include/`, `tests/`) is **
 | `` configuring `<proj>` failed, and mud stopped a download it made: <url>, at <file>:<line> `` | `1` | The configure downloads something itself, with no hash `mud` can check, and fails because of it (see "Downloads during the configure"). Set the project's option that uses an installed copy, and `mud add` that library. |
 | `` configuring `<proj>` failed `` or `` building `<proj>` failed ``, after `` Missing `<Pkg>` (...): mud add <name> `` lines | `1` | An optional lookup `mud` answered "not found" is the likely cause (see "When `mud add` or `mud.toml` is needed"). Run the `mud add` the help names, or turn the feature off in `[cmake] options`. |
 | `` `CMakeLists.txt` requires CMake <min> or newer, and mud's CMake is <version> `` | `1` | The project's `cmake_minimum_required` is newer than `mud`'s CMake. Point `MUD_CMAKE` at a newer `cmake`. |
+| `` `<proj>` requires the CMake package `<Pkg>`, which CMake does not find on this machine `` | `1` | The build is not isolated, and the library is not installed. Install it as the project says, or run the `mud add` in `help`. |
 | `` `<proj>` requires the CMake package `<Pkg>`, which is in the index `` | `1` | Third-party library needed by `find_package`. Run the suggested `mud add <name>`. |
 | `` `<proj>` requires `<Pkg>`, and the index builds `<pkg>` on windows only `` | `1` | The library exists on some systems only ([index](contributing-to-index.md), `systems`): pthreads4w is Windows' pthreads. Look it up only on those systems (`if(WIN32)`), or switch off what needs it. Naming it in `mud.toml` is fine: elsewhere it is left out. |
 | `` `<proj>` requires the CMake package `<Pkg>`, which is neither a dependency nor in the index `` | `1` | Third-party library not in the index. Add it with `mud add <name> --git <url>`, or turn off the feature in `[cmake] options`. |

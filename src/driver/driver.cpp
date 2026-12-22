@@ -2000,13 +2000,17 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::string kind = is_wrapped(package) ? ", isolated" : "";
   if (open) {
     const Lookups lookups = configured_lookups(build_dir);
-    const std::string used = machine_use_text(machine_use(options.project_root, lookups),
-                                              lookups.downloads.size());
+    const MachineUse use = machine_use(options.project_root, lookups);
+    const std::string used = machine_use_text(use, lookups.downloads.size());
+    const bool one = use.packages.size() + use.modules.size() + use.variables.size() +
+                         lookups.downloads.size() ==
+                     1;
+    const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
     const bool manifest = has_manifest(options.project_root);
     if (!used.empty()) {
-      status("Using", used + ": " + tool + " status lists them" +
-                          (manifest ? "" : ", " + tool + " init records them"));
+      status("Using", used + ": " + tool + " status lists " + which +
+                          (manifest ? "" : ", " + tool + " init records " + which));
     } else {
       status("Using", "nothing from this machine but its platform: " +
                           (manifest ? "without `from-machine = [\"*\"]` it stays so"

@@ -235,7 +235,7 @@ Two packages require each other. Disable the optional feature causing the back-e
 
 ### `` Missing `<name>` (<kind>...): mud add <package> `` and `` help: mud answered `<name>` "not found" ``
 
-In a project of your own (wrapped mode), `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
+In an isolated build of a project with its own CMake, `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. (With no `mud.toml`, it is CMake that did not find it on this machine: installing it helps too.) When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
 
 - `mud add <package>` when the line says so, then build again. A lookup of the project's own Find module that wraps CMake's (RPCS3's `FindZLIB.cmake`) is listed as the lookup it wraps.
 - After a failed **build**, only the lookups whose headers or libraries the failed commands could not find are listed (thrift: `openssl/ssl.h`, then ``Missing `OpenSSL` (find_package, optional): mud add openssl``). None listed means none of them explains the failure.

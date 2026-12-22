@@ -64,7 +64,7 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 
 | Build | Lines |
 |---|---|
-| Open, something from the machine | ``Using <N> packages from this machine: mud status lists them, mud init records them`` (with a `mud.toml`: `mud status lists them`), then ``Finished <profile> in <time>, not isolated`` |
+| Open, something from the machine | ``Using <N> packages from this machine: mud status lists them, mud init records them`` (with a `mud.toml`: `mud status lists them`; `it` for one), then ``Finished <profile> in <time>, not isolated`` |
 | Open, with `file(DOWNLOAD)`s that have no hash | The same, with `and <N> files its configure downloads, with no hash` after `from this machine`; or that alone |
 | Open, nothing | ``Using nothing from this machine but its platform: mud init --isolated keeps it so`` (with a `mud.toml`: ``without `from-machine = ["*"]` it stays so``) |
 | Isolated, with entries in `from-machine` or its kin | ``Using <N> package(s) from this machine, not isolated: see mud status``, then `Finished <profile> in <time>, isolated but for <N>` |

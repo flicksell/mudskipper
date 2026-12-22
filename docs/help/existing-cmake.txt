@@ -1,17 +1,25 @@
 existing-cmake: building a CMake project with mud, unchanged
 
-In the folder of a project's top-level CMakeLists.txt, mud builds it as it is,
-with no file of mud's in the project:
+In the folder of a project's top-level CMakeLists.txt, with no mud.toml, mud
+builds it as CMake does on this machine: with the libraries installed here and
+your environment, and mud's CMake and Ninja. It writes only .mud/.
 
-  mud build             configure with mud's compiler, CMake and Ninja; build
+  mud build             configure and build; says what came from this machine
   mud run               build, then run its executable (--bin <target>)
   mud test              build, then run the tests its add_test() registers
-  mud clean             delete .mud/ and compile_commands.json
+  mud status            list what comes from this machine, and how to move it
+  mud clean             empty .mud/
 
-To give it options or dependencies, add a manifest:
+That build is as reproducible as plain CMake's. Move one library at a time:
 
-  mud init              writes mud.toml with [cmake] root, .gitignore and
-                        AGENTS.md (a page on how the project is built)
+  mud add zlib          writes mud.toml: zlib from mud's store, pinned; the
+                        rest still from this machine (from-machine = ["*"])
+
+Or isolate the build from what the machine has:
+
+  mud init              writes mud.toml with what the project finds here now
+                        in from-machine; anything else is no longer found
+  mud init --isolated   lists nothing: every library must come from mud
 
   [package]
   name = "myproject"
@@ -20,6 +28,7 @@ To give it options or dependencies, add a manifest:
   [cmake]
   root = "CMakeLists.txt"
   options = { MYPROJECT_BUILD_TESTS = true }
+  from-machine = ["OpenSSL"]     # "*" alone: everything, not isolated
 
   [dependencies]
   fmt = "12"
@@ -37,15 +46,16 @@ What stays and what changes:
 - The CMake files remain the root and define the targets, as before. [lib],
   [[bin]] and [[test]] in mud.toml add targets of mud's beside them, and
   conventions = true also applies mud's folder layout (mud help manifest).
-- mud's toolchain file chooses the compiler; CC and CXX choose another. The
-  project keeps its own C++ standard unless mud.toml sets package.cpp.
-- find_package() finds the store, and a few platform packages (Threads,
-  OpenGL, ...), never Homebrew or /usr/local. Nothing is downloaded during a
-  configure.
-- The build folder is .mud/build/dev (.mud/build/release with --release), and
-  compile_commands.json is copied to the project root for editors.
+- CC and CXX choose the compiler. The project keeps its own C++ standard
+  unless mud.toml sets package.cpp.
+- In an isolated build find_package() finds the store, a few platform packages
+  (Threads, OpenGL, ...) and what from-machine lists, never the rest of
+  Homebrew or /usr/local, and nothing is downloaded during a configure.
+- The build folder is .mud/build/dev (.mud/build/release with --release). With
+  a mud.toml, compile_commands.json is copied to the project root for editors.
 
-Refused before configuring (exit 2), because mud would be bypassed:
+Refused before configuring an isolated build (exit 2), because it would be
+bypassed:
 
 - setting CMAKE_TOOLCHAIN_FILE, a compiler, CMAKE_PREFIX_PATH or another
   search setting before the first project() call;
