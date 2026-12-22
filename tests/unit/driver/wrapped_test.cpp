@@ -456,6 +456,22 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   CHECK(rej_err->message == "`app` requires `PNG` version 1.7 with components apng, which the "
                             "built `libpng` does not satisfy");
 
+  // One that lacks components other packages provide names those packages, and says why.
+  mud::NameMap parts;
+  parts.by_find = {{"qt6", "qt"}, {"qt6svg", "qtsvg"}, {"qt6linguisttools", "qttools"}};
+  mud::Request qt = make_find("Qt6", true, mud::Request::Answer::store_rejected);
+  qt.components = {"Svg", "LinguistTools"};
+  qt.message = "Failed to find Qt component \"Svg\"";
+  mud::Request svg = make_find("Qt6Svg", false);
+  svg.depth = 1;
+  const auto parts_err = diagnose_configure_failure("app", {qt, svg}, parts, mud::Os::linux_os);
+  REQUIRE(parts_err);
+  CHECK(parts_err->message ==
+        "`app` requires `Qt6` with components Svg, LinguistTools, which the built `qt` does not "
+        "satisfy: Failed to find Qt component \"Svg\"");
+  CHECK(parts_err->help ==
+        "add what it lacks with: mud add qtsvg, then mud add qttools");
+
   // Missing required system package uses distro install help.
   const auto sys_err = diagnose_configure_failure(
       "app", {make_find("X11", true, mud::Request::Answer::system)}, map, mud::Os::linux_os, "ID=ubuntu\n");

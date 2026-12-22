@@ -799,7 +799,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     if (const auto parts = deps::missing_parts(log, at, map); !parts.empty()) {
       help = "add what it lacks with: ";
       for (std::size_t i = 0; i < parts.size(); ++i) {
-        help += (i == 0 ? "" : " && ") + tool + " add " + parts[i].package;
+        help += (i == 0 ? "" : ", then ") + tool + " add " + parts[i].package;
       }
     }
     return Error{self + " requires " + what + ", which " + copy + " does not satisfy" +
