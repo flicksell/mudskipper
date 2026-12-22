@@ -697,6 +697,24 @@ def load_all_store_entries(store_dir: Path) -> list[tuple[Path, dict[str, Any]]]
     return entries
 
 
+def installed_names(prefix: Path, meta: dict[str, Any]) -> dict[str, list[str]]:
+    """What a store entry installed that a project may ask for by name: its pkg-config modules
+    (the `.pc` files of its pkg-config folders) and the names directly under its include
+    folder, each sorted. tests/corpus/installs.py writes them into registry/installs.txt."""
+    folders = ["lib/pkgconfig", "lib64/pkgconfig", "share/pkgconfig"]
+    raw = meta.get("pkgconfig_dirs")
+    if isinstance(raw, list):
+        folders += [str(folder) for folder in raw if isinstance(folder, str)]
+    modules: set[str] = set()
+    for folder in folders:
+        if (prefix / folder).is_dir():
+            modules.update(path.stem for path in (prefix / folder).glob("*.pc") if path.is_file())
+    include = prefix / "include"
+    names = sorted(path.name for path in include.iterdir()
+                   if not path.name.startswith(".")) if include.is_dir() else []
+    return {"pc": sorted(modules), "include": names}
+
+
 def collect_store_facts(
     store_dir: Path,
     before_meta: set[Path],
@@ -827,6 +845,7 @@ def collect_store_facts(
                 "system_paths": sorted(set(entry_sys_paths)),
                 "optional_not_found": sorted(set(entry_opt_not_found)),
                 "unresolved_requires": sorted(set(entry_unresolved)),
+                "installs": installed_names(meta_path.parent, meta),
             }
         )
 
