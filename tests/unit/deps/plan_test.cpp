@@ -1166,6 +1166,8 @@ TEST_CASE("declarations: the store refusals a library built in the project's tre
         "mud cannot build it on its own: it requires the CMake package `Qt5`");
   CHECK(store_cannot_stand_in("x", error("`x` fetches `y` from https://e/y, which is nothing")) ==
         "mud cannot build it on its own: it fetches `y` from https://e/y");
+  CHECK(store_cannot_stand_in("x", error("`x` needs `doxygen`, which is not installed")) ==
+        "mud cannot build it on its own: it needs `doxygen`");
   // Without its patch it fails in the project's tree too.
   CHECK_FALSE(mud::deps::store_cannot_stand_in("x", error("building `x` failed"), true));
   CHECK(mud::deps::store_cannot_stand_in("x", error("`x` installs nothing"), true));

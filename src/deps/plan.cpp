@@ -720,8 +720,9 @@ std::optional<std::string> store_cannot_stand_in(std::string_view name, const Er
       return alone + std::string(step) + " it failed";
     }
   }
-  // A lookup, or a FetchContent request of its own, that nothing answers.
-  for (const std::string_view need : {" requires ", " fetches "}) {
+  // A lookup, or a FetchContent request of its own, that nothing answers, or a tool it requires
+  // that the machine lacks: the project may have switched off what needs it.
+  for (const std::string_view need : {" requires ", " fetches ", " needs `"}) {
     if (message.starts_with(own + std::string(need))) {
       const std::string_view rest = message.substr(own.size());
       return alone + "it" + std::string(rest.substr(0, rest.find(", ")));

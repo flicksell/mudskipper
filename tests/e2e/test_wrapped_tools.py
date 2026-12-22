@@ -212,6 +212,41 @@ class WrappedTools(MudTestCase):
         # No line of the project's mud.toml opens a dependency's build to the machine.
         self.assertNotIn("from-machine", help_line, msg=repr(res))
 
+    def test_a_declared_library_that_needs_a_tool_is_built_with_the_projects_settings(self):
+        # On its own it requires a tool this machine lacks; the project switches that off.
+        if shutil.which("icotool"):
+            self.skipTest("this machine has icotool")
+        url, _ = self.lib_repo("ix-base")
+        cmake = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("ix-base", {"CMakeLists.txt": cmake + _cmake(
+            "",
+            'option(IX_ICONS "Make the icons" ON)',
+            "if(IX_ICONS)",
+            "  find_package(Icotool REQUIRED)",
+            "endif()",
+        )})
+        self.registry({})
+        proj = self.make_project(
+            "declared-tool",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(declaredtool CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(ix-base GIT_REPOSITORY {url} GIT_TAG {rev})",
+                    'set(IX_ICONS OFF CACHE BOOL "" FORCE)',
+                    "FetchContent_MakeAvailable(ix-base)",
+                    "add_executable(app main.cpp)",
+                    "target_link_libraries(app PRIVATE ix-base)",
+                ),
+                "main.cpp": '#include "ix_base.hpp"\nint main() { return ix_base_value() != 101; }\n',
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("in the project's build (mud cannot build it on its own: it needs `icotool`)",
+                      res.err, msg=repr(res))
+
     def test_a_missing_tool_and_a_missing_library_are_one_message(self):
         # The required tool is the error; the library is the Missing line before it, and the tool
         # is not said a second time in other words.
