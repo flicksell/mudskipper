@@ -110,7 +110,7 @@ Every failure of this run, by cause, the cause with most projects first. A `mud`
 
 ### The eight projects of A to D, G and minizip, after the fixes
 
-Built again with the fixes. Linux and Windows: sweep run [51029810650](https://github.com/flicksell/mudskipper/actions/runs/51029810650), at 3e7a366. macOS had few runners that day, so its results come from earlier commits of the same fixes: [50926227723](https://github.com/flicksell/mudskipper/actions/runs/50926227723) and [50922193150](https://github.com/flicksell/mudskipper/actions/runs/50922193150) at ecf1a2f (box2d, tracy, textadept; devilutionX), and [50914636152](https://github.com/flicksell/mudskipper/actions/runs/50914636152) at c18187d (ioquake3, endless-sky). slang and Craft were not run on macOS.
+Built again with the fixes by sweep run [51029810650](https://github.com/flicksell/mudskipper/actions/runs/51029810650), all three systems, at 3e7a366.
 
 | Project | Linux | macOS | Windows |
 |---|---|---|---|
@@ -119,8 +119,8 @@ Built again with the fixes. Linux and Windows: sweep run [51029810650](https://g
 | devilutionX (A) | fails → **builds** | past its nine populates; its own old libpng includes `fp.h`, which the SDK no longer has (as mGBA's) | past them; MSVC 14.52 does not compile its own fmt (C2653, `stdext`) |
 | tracy (A) | past every populate; its CMake downloads pandoc into `~/.cache/tracy`, outside the build folder, which `mud` names and does not do. It has no option against it, but uses a pandoc 3.12.1 that its `find_program` finds | the same | past every populate; the index's tidy-html5 does not install (`tidy-static.pdb`) |
 | textadept (A) | stops before its populate, as before: no Qt, GTK or curses; with `mud add qt`, building Qt takes longer than the 25 minutes | its populate is answered; then sources its `PATCH_COMMAND`s create are missing (`cdk`'s `slider.c`) | its populate is answered; with `mud add qt`, building Qt takes longer than the 25 minutes |
-| slang (D) | past Boost.Regex; the index's mimalloc fails a leak check (`-lmimalloc` in its `mimalloc.pc`) | not run | past Boost.Regex; it wants the target `mimalloc-obj` of a mimalloc built inside it |
-| Craft (G) | no `GL/glu.h` on the runner, as before | not run (built before) | never links curl with MSVC, as before |
+| slang (D) | past Boost.Regex; the index's mimalloc fails a leak check (`-lmimalloc` in its `mimalloc.pc`) | past Boost.Regex; it wants the target `mimalloc-obj` of a mimalloc built inside it | past Boost.Regex; it wants the target `mimalloc-obj` of a mimalloc built inside it |
+| Craft (G) | no `GL/glu.h` on the runner, as before | **builds**, as before | never links curl with MSVC, as before |
 | endless-sky (minizip) | past minizip; libmad is not in the index | the same | past OpenAL; asks for minizip under vcpkg's name, `unofficial-minizip` |
 
 ### `mud` named the fix, the sweep did not follow it: 12 projects (18 project-systems)
