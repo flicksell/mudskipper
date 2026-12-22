@@ -16,5 +16,7 @@ find = [
   "Qt6QuickParticles", "Qt6QuickEffects", "Qt6QuickTest", "Qt6QuickVectorImage",
 ]
 targets = ["Qt6::Qml"]
-# QtQuick is skipped unless qtshadertools's qsb tool is found; promote that optional lookup.
-options = { CMAKE_REQUIRE_FIND_PACKAGE_Qt6ShaderToolsTools = true }
+# Qt Quick is left out unless qsb, qtshadertools's program, is found.
+deps = ["qtshadertools"]
+# A precompiled header for each of its hundred modules takes more disk than all the rest.
+options = { BUILD_WITH_PCH = false }
