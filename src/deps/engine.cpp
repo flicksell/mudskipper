@@ -2074,8 +2074,8 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
                            "mud links a dependency through the CMake package it installs",
                            exit_failure});
     }
-    const BrokenConfig& broken = deps::named_config(discovery->broken, name,
-                                                    build.spec.settings.find);
+    const BrokenConfig broken = deps::named_config(discovery->broken, name,
+                                                   build.spec.settings.find);
     const std::string why = deps::config_error(broken);
     if (discovery->python_development) {
       return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +

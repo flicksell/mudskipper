@@ -349,8 +349,8 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
 
 // Of the config packages that cannot be used, `configs` (not empty), the one an error is about:
 // the first that has the package's name or one of its `find` names, else the first.
-const BrokenConfig& named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
-                                 const std::vector<std::string>& find);
+BrokenConfig named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
+                          const std::vector<std::string>& find);
 
 // Why a config package cannot be used, as one line: without the `CMake Error at <file>:<line>`
 // that CMake puts above what the file itself says.

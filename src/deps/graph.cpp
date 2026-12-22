@@ -121,8 +121,8 @@ std::vector<std::string> link_order(const Edges& deps_of, const std::vector<std:
   return ordered(deps_of, start, false);
 }
 
-const BrokenConfig& named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
-                                 const std::vector<std::string>& find) {
+BrokenConfig named_config(const std::vector<BrokenConfig>& configs, std::string_view name,
+                          const std::vector<std::string>& find) {
   std::vector<std::string> wanted = {lower(name)};
   for (const std::string& item : find) {
     wanted.push_back(lower(item));
@@ -232,7 +232,7 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
     if (colons != std::string::npos) {
       joined.erase(colons, 2);
     }
-    const BrokenConfig& broken = named_config(unloaded, joined, {target.substr(0, colons)});
+    const BrokenConfig broken = named_config(unloaded, joined, {target.substr(0, colons)});
     return ". Its CMake package " + broken.find + " does not load: " + config_error(broken);
   };
   if (!settings.targets.empty()) {
