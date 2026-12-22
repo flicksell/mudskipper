@@ -141,6 +141,7 @@ Valid with any source form. When a package is also in the built-in index, tables
 | `find` | array of strings | CMake package names that refer to this dependency besides its own name. | `find = ["glfw3"]` |
 | `module-only` | array of strings | Names answered by CMake's Find module rather than a config file. Each must be the package name or in `find`. | `module-only = ["ZLIB"]` |
 | `components` | array of strings | Components to pass to `find_package` when the package defines no target without them and its files do not name them. | `components = ["System", "Window"]` |
+| `deps` | array of strings | Packages the library's CMake build needs but does not look up by a name `mud` knows. Built first, and found by it. | `deps = ["openblas"]` |
 | `aliases` | table (string values) | Extra target aliases (`alias = "exported::target"`) exposed when another library pulls this one via `FetchContent`. | `aliases = { zlibstatic = "ZLIB::ZLIB" }` |
 | `find-variables` | table (string, boolean, or integer) | CMake variables set before looking this package up. | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | table of tables | `FetchContent` requests built internally by the library from a pinned source (`{ git, rev }` or `{ url, sha256 }`). | `vendor = { imgui = { git = "https://github.com/ocornut/imgui", rev = "4f1c2ab3..." } }` |

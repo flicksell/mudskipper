@@ -162,6 +162,7 @@ Many CMake libraries build with no settings at all. When a library needs tuning,
 | `find` | Another library looks this package up under a different `find_package` name. | `find = ["glfw3"]` |
 | `module-only` | Answer lookups with CMake's built-in Find module instead of the library's config file. | `module-only = ["ZLIB"]` |
 | `components` | Pass `COMPONENTS` to `find_package` when the package defines no targets without components and its files do not name them. | `components = ["System", "Window"]` |
+| `deps` | Packages the library's CMake build needs but does not look up by a name `mud` knows. Built first, and found by it. | `deps = ["openblas"]` |
 | `aliases` | Expose extra target names, whether the package is reached by `find_package` or `FetchContent`. | `aliases = { zlibstatic = "ZLIB::ZLIB" }` |
 | `find-variables` | Set CMake variables before looking up this package. | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | Pin a source for a `FetchContent` helper that is not installable on its own. | `vendor = { imgui = { git = "...", rev = "..." } }` |
