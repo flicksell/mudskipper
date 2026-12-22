@@ -1,6 +1,7 @@
 // The only way any module starts a child process.
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -32,6 +33,9 @@ struct Command {
   // capture() only: copy the child's stdout and stderr to the parent's stderr as they arrive,
   // while still capturing them separately in Captured.
   bool tee_to_stderr = false;
+  // capture() only, in place of tee_to_stderr: called with each piece of the child's stdout and
+  // stderr as it arrives, one call at a time, while they are still captured.
+  std::function<void(std::string_view)> on_output;
 };
 
 struct Captured {

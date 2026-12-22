@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,10 +24,24 @@ struct Download {
   std::filesystem::path from;        // the file that asked
   std::size_t line = 0;
   // Set for a FetchContent_Populate (CPM.cmake before 0.40 fetches with it), which
-  // FETCHCONTENT_FULLY_DISCONNECTED stops: the name it populates. `url` is then what its
-  // declaration names, and `from` and `line` the call that led to it in the source's own files.
+  // FETCHCONTENT_FULLY_DISCONNECTED stops: the name it populates, as written. `url` is then what
+  // its declaration names, `git` whether as GIT_REPOSITORY, `ref` its GIT_TAG, `hash` its
+  // URL_HASH (URL_MD5 as `MD5=<hex>`), `subdir` its SOURCE_SUBDIR, and `from` and `line` the
+  // call that led to it in the source's own files.
   std::string populate = {};
+  bool git = false;
+  std::string ref = {};
+  std::string subdir = {};
+  // A FetchContent_Populate that names its source in the call itself rather than in a
+  // declaration: CMake gives no way to hand it a folder, so mud answers it only when CPM.cmake
+  // made it (`cpm`), through CPM's own CPM_<name>_SOURCE.
+  bool direct = false;
+  bool cpm = false; // made on the way of a CPMAddPackage call
 };
+
+// "<file>:<line>" of where `download` was asked for, the file relative to `base` (both as their
+// links resolve: CMake may name a folder by another path than mud does).
+std::string download_place(const Download& download, const std::filesystem::path& base);
 
 // The arguments that make a configure write CMake's trace, its variables expanded, to `trace`.
 std::vector<std::string> trace_arguments(const std::filesystem::path& trace);
@@ -66,21 +81,48 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
                              const std::filesystem::path& base,
                              const std::filesystem::path& build_dir, bool dependency);
 
+// Whether the failure of a configure whose output (stdout and stderr) is `output` follows from
+// stopping `download`: a FetchContent_Populate stops the configure itself; a file(DOWNLOAD)
+// when CMake's error messages (each its `CMake Error` line, its indented lines and its call
+// stack) name its URL, its destination, the file and line that made it, or a download at all,
+// or when the output has no CMake error to tell.
+bool failure_follows(const Download& download, std::string_view output);
+
 // What became of the downloads of a failed configure.
 struct DownloadOutcome {
   bool retry = false;          // some were given to it: configure again
   std::optional<Error> error;  // none could be, and some were stopped: the error to give
+  // FetchContent_Populate calls of declared content, which the caller answers: it pins and
+  // fetches each source and configures again with FETCHCONTENT_SOURCE_DIR_<NAME> naming it.
+  std::vector<Download> populate = {};
 };
 
-// After `name`'s configure in `build_dir` failed: when a CMake file under `source_root` mentions
-// a download, runs `traced` (the same configure with the given extra arguments) and reads its
-// trace. Each download it can give whose destination is none of those of `provided` is
-// fetched, given and added to `provided`; then the outcome is to retry. Otherwise those
-// stopped make the error. Neither, when the configure made no download that was stopped.
+// Whether a configure's output says that a FetchContent_Populate found no source: with
+// FETCHCONTENT_FULLY_DISCONNECTED that is a warning only, unless policy CMP0170 is NEW, so the
+// configure may succeed without the content.
+bool populate_unsatisfied(std::string_view output);
+
+// FETCHCONTENT_SOURCE_DIR_<NAME>: the variable that hands a declared FetchContent_Populate (and
+// FetchContent_MakeAvailable) of `name` a folder, so that nothing is downloaded.
+std::string source_dir_variable(std::string_view name);
+
+// CPM_<name>_SOURCE: the variable that has CPM.cmake take a folder for its package `name` (its
+// NAME, as written) instead of fetching it, also where it populates in the direct form
+// (`DOWNLOAD_ONLY`, or with a source cache).
+std::string cpm_source_variable(std::string_view name);
+
+// After `name`'s configure in `build_dir` failed, printing `output`: when a CMake file under
+// `source_root` mentions a download, runs `traced` (the same configure with the given extra
+// arguments) and reads its trace. Each download it can give whose destination is none of those
+// of `provided` is fetched, given and added to `provided`; then the outcome is to retry. A
+// FetchContent_Populate of declared content whose name (lower case) is not in `populated` goes
+// to the outcome's `populate`. Otherwise those stopped that the failure follows from
+// (failure_follows) make the error. None of these, when the configure made no such download.
 Result<DownloadOutcome>
 handle_downloads(std::string_view name, const std::filesystem::path& source_root,
                  const std::filesystem::path& build_dir, const std::filesystem::path& base,
-                 bool dependency, std::vector<Download>& provided,
+                 bool dependency, std::string_view output, std::vector<Download>& provided,
+                 const std::set<std::string>& populated,
                  const std::function<Result<int>(const std::vector<std::string>&)>& traced,
                  const std::filesystem::path& home, const std::filesystem::path& cmake);
 

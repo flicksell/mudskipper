@@ -86,9 +86,32 @@ struct MissingLookup {
 std::vector<MissingLookup> missing_lookups(const std::filesystem::path& build_dir,
                                            const std::set<std::string>& dependencies);
 
+// The find_package calls of `requests` (the hook's log) that ended not found, as MissingLookup
+// with no package yet: those not nested in another lookup, and those nested ones a file under
+// `source_dir` made (the project's own Find module around CMake's). A nested one is required
+// when the lookup it is nested in, of the same name, is.
+std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>& requests,
+                                                     const std::string& source_dir);
+
 // Ordered for the user: those CMake's error names first, then the required ones, then the rest,
-// each group in the order the configure made them.
+// each group with those that have a package first, and otherwise in the order the configure
+// made them.
 std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing);
+
+// A header or library a failed build says it could not find, from the compiler's or the
+// linker's error: `openssl/ssl.h`, or `ssl` for `-lssl` and `ssl.lib`.
+struct MissingFile {
+  bool library = false;
+  std::string name;
+};
+// In the order the output names them, each once.
+std::vector<MissingFile> missing_files(std::string_view output);
+
+// Those of `missing` that `files` could be explained by, in the order of the files: a lookup
+// whose package installs the file (the table of what entries install, else the file's name and
+// folder as missing_lookups matches names), or that looked for it by name.
+std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
+                                              const std::vector<MissingFile>& files);
 
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.
@@ -97,10 +120,19 @@ std::string missing_hint(const MissingLookup& missing);
 // build tool, is named with what installs it there.
 std::string missing_hint(const MissingLookup& missing, Os os, std::string_view os_release);
 
-// After a build that failed, the help about a program of the platform it ran that is older than
-// projects often need, read from the project's CMakeCache.txt (`cache`): on macOS the Xcode
-// command line tools' bison 2.3. Empty when there is none.
-std::string old_tool_help(std::string_view cache, Os os);
+// The help of a configure or a build whose likely cause it is: "mud answered `ZLIB` "not found":
+// mud add zlib", or for a program or build tool the machine lacks "`Doxygen` (find_package)
+// found nothing: sudo apt install doxygen".
+std::string missing_help(const MissingLookup& missing);
+
+// Whether an error's message already says it: by its name, or a build tool by its program
+// ("needs `msgfmt`" for Gettext).
+bool names_missing(std::string_view error, const MissingLookup& missing, Os os);
+
+// After a build that failed, the help about a program of the platform that the failed command in
+// its `output` ran and that is older than projects often need: on macOS the Xcode command line
+// tools' bison 2.3. Empty when there is none.
+std::string old_tool_help(std::string_view output, Os os);
 
 // How it was looked up: "find_program of luajit, optional".
 std::string missing_what(const MissingLookup& missing);

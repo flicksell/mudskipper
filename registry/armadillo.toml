@@ -1,0 +1,43 @@
+name = "armadillo"
+version = "15.8.1"
+
+url = "https://downloads.sourceforge.net/project/arma/armadillo-15.8.1.tar.xz"
+sha256 = "16f3248cb9c6479ee99e0e7e8e50a1b2f9597b1a0a7190861a7552b8516263a2"
+
+repositories = ["https://gitlab.com/conradsnicta/armadillo-code"]
+
+find = ["Armadillo"]
+
+[macos]
+options = { STATIC_LIB = true, BUILD_SMOKE_TEST = false }
+aliases = { "armadillo::armadillo" = "armadillo" }
+
+# Armadillo's CMake build finds BLAS/LAPACK with bare find_library, which cannot pull openblas;
+# build its two-file wrapper directly against openblas on Linux and Windows.
+[linux]
+build = "commands"
+
+[linux.commands]
+tools = ["sh", "ar"]
+deps = ["openblas"]
+build = [[
+  "sh", "-ec",
+  "\"{cxx}\" $CXXFLAGS -DARMA_USE_WRAPPER -DARMA_USE_BLAS -DARMA_USE_LAPACK -I\"{source}/include\" -c \"{source}/src/wrapper1.cpp\" -o wrapper1.o && \"{cxx}\" $CXXFLAGS -DARMA_USE_WRAPPER -DARMA_USE_BLAS -DARMA_USE_LAPACK -I\"{source}/include\" -c \"{source}/src/wrapper2.cpp\" -o wrapper2.o && ar rcs libarmadillo.a wrapper1.o wrapper2.o",
+]]
+install = [[
+  "sh", "-ec",
+  "d=\"{destdir}{prefix}\"; mkdir -p \"$d/lib/pkgconfig\" \"$d/include\"; cp libarmadillo.a \"$d/lib/\"; cp -R \"{source}/include/.\" \"$d/include/\"; sed 's|^// #define ARMA_USE_WRAPPER|#define ARMA_USE_WRAPPER|' \"{source}/include/armadillo_bits/config.hpp\" > \"$d/include/armadillo_bits/config.hpp\"; printf 'prefix=${{pcfiledir}}/../..\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\nName: armadillo\\nVersion: 15.8.1\\nRequires: openblas\\nLibs: -L${{libdir}} -larmadillo\\nCflags: -I${{includedir}}\\n' > \"$d/lib/pkgconfig/armadillo.pc\"",
+]]
+
+[windows]
+build = "commands"
+
+[windows.commands]
+tools = ["cmd", "python"]
+deps = ["openblas"]
+build = [["cmd", "/d", "/c", 'cl /nologo /c {cxxflags} /DARMA_USE_WRAPPER /DARMA_USE_BLAS /DARMA_USE_LAPACK /I"{source}\include" "{source}\src\wrapper1.cpp" "{source}\src\wrapper2.cpp" && lib /nologo /out:armadillo.lib wrapper1.obj wrapper2.obj']]
+install = [[
+  "python", "-c",
+  "import os,shutil,sys; src,pre=sys.argv[1],sys.argv[2]; os.makedirs(pre+'/lib/pkgconfig',exist_ok=True); shutil.copyfile('armadillo.lib',pre+'/lib/armadillo.lib'); shutil.copytree(src+'/include',pre+'/include',copy_function=shutil.copyfile,dirs_exist_ok=True); p=pre+'/include/armadillo_bits/config.hpp'; t=open(p,encoding='utf-8').read(); open(p,'w',encoding='utf-8').write(t.replace('// #define ARMA_USE_WRAPPER','#define ARMA_USE_WRAPPER',1)); open(pre+'/lib/pkgconfig/armadillo.pc','w').write('prefix=${{pcfiledir}}/../..\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\nName: armadillo\\nVersion: 15.8.1\\nRequires: openblas\\nLibs: -L${{libdir}} -larmadillo\\nCflags: -I${{includedir}}\\n')",
+  "{source}", "{prefix}",
+]]

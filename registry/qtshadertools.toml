@@ -1,0 +1,14 @@
+name = "qtshadertools"
+version = "6.12.1"
+
+git = "https://github.com/qt/qtshadertools"
+tag = "v6.12.1"
+rev = "e727b6e7e5f0f3b33f6472d8fb66dff637ac2cb1"
+
+repositories = ["https://code.qt.io/qt/qtshadertools.git"]
+
+find = ["Qt6ShaderTools", "Qt6ShaderToolsTools"]
+# Target discovery marks Qt6ShaderTools broken because it loads Qt6BundledSpirv_Cross
+# through Qt's dependency list rather than find_dependency(); Qt6ShaderToolsTools (qsb)
+# and find_package(Qt6ShaderTools) still work for CMake consumers and qtdeclarative.
+targets = ["Qt6::BundledGlslang_Glslang"]

@@ -54,4 +54,6 @@ Refused before configuring (exit 2), because mud would be bypassed:
 
 The error names the file and line: move that line after project(). A
 configure that fails because a required package was not found says which
-library to add, as `mud add <name>`.
+library to add, as `mud add <name>`. When an optional one was not found and
+the configure or the build then fails, a `Missing` line names each library
+that could be the cause, and the help the likeliest: `mud add <name>`.

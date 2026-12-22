@@ -219,6 +219,21 @@ class WrappedErrors(MudTestCase):
         cache = (proj / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
         self.assertNotIn("CMAKE_DISABLE_FIND_PACKAGE_alpha", cache)
 
+    def test_a_module_path_handed_to_an_external_project_keeps_the_projects_folder(self):
+        # ioquake3 passes -DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH} to an ExternalProject, which
+        # takes only the list's first folder: mud's own folder of Find modules goes last.
+        proj = self.project("wrapped/ioquake3-shape")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("ioquake3-shape", res.out)
+
+    def test_a_module_path_set_to_one_folder_stays_that_folder(self):
+        # stlink sets CMAKE_MODULE_PATH to one folder and includes a file by its value.
+        proj = self.project("wrapped/stlink-shape")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "stlink-shape 1.8.0\n", msg=repr(res))
+
     def test_project_called_only_in_the_branches_of_an_if(self):
         # SkyEmu: project() in each branch of an if/else, lookups after it.
         proj = self.project("wrapped/skyemu-shape")

@@ -6,10 +6,6 @@ sha256 = "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
 
 repositories = ["https://github.com/unicode-org/icu"]
 
-# Not on Windows: its Visual Studio solution builds DLLs only; static libraries need its configure
-# script under an MSYS or Cygwin shell.
-systems = ["linux", "macos"]
-
 find = ["ICU"]
 targets = ["icu::icu-uc", "icu::icu-i18n"]
 subdir = "source"
@@ -26,3 +22,16 @@ configure = [[
 ]]
 build = [["make", "-j{jobs}"]]
 install = [["make", "install", "LOCAL_SUBDIRS=common i18n io data", "DESTDIR={destdir}"]]
+
+# Static libraries built with MSVC from ICU's own source lists and prebuilt data archive.
+[windows.commands]
+tools = ["cmd", "python"]
+build = [
+  ["python", "-c", "import struct,sys; d=open(sys.argv[1],'rb').read(); s=b'icudt79_dat\\0'; open('icudt.obj','wb').write(struct.pack('<HHIIIHH',0,1,0,60+len(d),1,0,0)+struct.pack('<8sIIIIIIHHI',b'.rdata\\0\\0',0,0,len(d),60,0,0,0,0,0x40500040)+d+struct.pack('<IIIHHBB',0,4,0,1,0,2,0)+struct.pack('<I',4+len(s))+s)", "{source}/data/in/icudt79l.dat"],
+  ["cmd", "/d", "/c", 'md o_uc o_in o_io && (for %f in ("{source}\common\*.cpp") do @echo "%f")>uc.rsp && (for %f in ("{source}\i18n\*.cpp") do @echo "%f")>in.rsp && (for %f in ("{source}\io\*.cpp") do @echo "%f")>io.rsp && cl /nologo /c /MP{jobs} {cxxflags} /utf-8 /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 /D_CRT_SECURE_NO_DEPRECATE /DU_STATIC_IMPLEMENTATION /DU_ATTRIBUTE_DEPRECATED= /DU_COMMON_IMPLEMENTATION /DU_PLATFORM_USES_ONLY_WIN32_API=1 /I"{source}\common" /Fo"o_uc\\" @uc.rsp && cl /nologo /c /MP{jobs} {cxxflags} /utf-8 /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 /D_CRT_SECURE_NO_DEPRECATE /DU_STATIC_IMPLEMENTATION /DU_ATTRIBUTE_DEPRECATED= /DU_I18N_IMPLEMENTATION /I"{source}\common" /I"{source}\i18n" /Fo"o_in\\" @in.rsp && cl /nologo /c /MP{jobs} {cxxflags} /utf-8 /DWINVER=0x0601 /D_WIN32_WINNT=0x0601 /D_CRT_SECURE_NO_DEPRECATE /DU_STATIC_IMPLEMENTATION /DU_ATTRIBUTE_DEPRECATED= /DU_IO_IMPLEMENTATION /I"{source}\common" /I"{source}\i18n" /I"{source}\io" /Fo"o_io\\" @io.rsp && lib /nologo /out:icudt.lib icudt.obj && lib /nologo /out:icuuc.lib o_uc\*.obj && lib /nologo /out:icuin.lib o_in\*.obj && lib /nologo /out:icuio.lib o_io\*.obj'],
+]
+install = [[
+  "python", "-c",
+  "import glob,os,shutil,sys; src,pre=sys.argv[1],sys.argv[2]; os.makedirs(pre+'/lib/pkgconfig',exist_ok=True); os.makedirs(pre+'/include/unicode',exist_ok=True); [shutil.copyfile(f,pre+'/lib/'+f) for f in ('icudt.lib','icuuc.lib','icuin.lib','icuio.lib')]; [shutil.copyfile(h,pre+'/include/unicode/'+os.path.basename(h)) for d in ('common','i18n','io') for h in glob.glob(src+'/'+d+'/unicode/*.h')]; p=pre+'/include/unicode/platform.h'; t=open(p,encoding='utf-8').read(); open(p,'w',encoding='utf-8').write('#define U_STATIC_IMPLEMENTATION 1\\n'+t); pc='prefix=${{pcfiledir}}/../..\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\nVersion: 79.1\\nCflags: -I${{includedir}} -DU_STATIC_IMPLEMENTATION\\n'; open(pre+'/lib/pkgconfig/icu-uc.pc','w').write(pc+'Name: icu-uc\\nLibs: -L${{libdir}} -licuuc -licudt\\nLibs.private: advapi32\\n'); open(pre+'/lib/pkgconfig/icu-i18n.pc','w').write(pc+'Name: icu-i18n\\nRequires: icu-uc\\nLibs: -L${{libdir}} -licuin\\n'); open(pre+'/lib/pkgconfig/icu-io.pc','w').write(pc+'Name: icu-io\\nRequires: icu-i18n\\nLibs: -L${{libdir}} -licuio\\n')",
+  "{source}", "{prefix}",
+]]

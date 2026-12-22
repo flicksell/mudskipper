@@ -2,11 +2,15 @@
 "FetchContent declarations". The declared sources are local git repositories and archives."""
 
 import hashlib
+import http.server
 import json
 import re
 import sys
+import tarfile
+import threading
 import unittest
 import zipfile
+from pathlib import Path
 
 import mudtest
 from mudtest import MudTestCase
@@ -678,6 +682,20 @@ class FetchContentSourceOnly(MudTestCase):
         )
         self.assertBuiltByTheProject(proj, "bes", archive_sha)
 
+    def test_an_index_library_built_on_other_systems_only_is_still_fetched(self):
+        # textadept compiles libtermkey's files itself on Windows, where the index builds none.
+        url, rev = self.lib_repo("be-sources")
+        elsewhere = [system for system in ("linux", "macos", "windows") if system != mudtest_os()]
+        self.registry(
+            {"bes": {"version": "1.2.0", "git": url, "rev": rev, "build": "sources",
+                     "sources": {"files": ["src/*.c"], "include": ["include"]},
+                     "systems": elsewhere}}
+        )
+        proj = self.project_compiling(
+            "decl-elsewhere", "bes", f"FetchContent_Declare(bes GIT_REPOSITORY {url} GIT_TAG v1)"
+        )
+        self.assertBuiltByTheProject(proj, "bes", rev)
+
     def test_an_index_name_from_another_source_takes_its_place(self):
         # textadept declares lua from lua.org, which the index has from elsewhere, and compiles it.
         url, rev = self.lib_repo("be-sources")
@@ -752,6 +770,353 @@ class FetchContentAnotherSource(MudTestCase):
         locked = _lock_entries(proj / "mud.lock")
         self.assertNotIn("declared", locked["ix-base"])
         self.assertIn(url, locked["ix-base"]["source"])
+
+
+class FetchContentPopulate(MudTestCase):
+    """FetchContent_Populate of declared content: the source is pinned, fetched and handed to
+    the configure as FETCHCONTENT_SOURCE_DIR_<NAME>, and nothing is built from it."""
+
+    def payload(self, files):
+        """An archive of `files` in one top-level folder, as file:// URL and SHA-256. Its
+        CMakeLists.txt would stop the configure if anything added it."""
+        staged = self.tmp / "payload-src" / "payload"
+        staged.mkdir(parents=True)
+        for name, text in {"CMakeLists.txt": 'message(FATAL_ERROR "built")\n', **files}.items():
+            (staged / name).write_text(text, encoding="utf-8")
+        archive = self.tmp / "payload.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(staged, arcname="payload")
+        return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
+
+    def assertPopulated(self, proj, ran):
+        # A package of its own, named after the project, which takes no other's place.
+        package = proj.name + "-pp"
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+        self.assertIn(f"Using {package}, declared at CMakeLists.txt:", ran.err, msg=repr(ran))
+        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        self.assertEqual(locked[package]["declared"], "true")
+        self.assertEqual(locked[package]["populate"], "pp")
+        self.assertEqual(self.entries(package), [])
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+        # A clean build directory: the lockfile's pin is used, and the first configure has it.
+        self.assertOk(self.mud("clean", cwd=proj))
+        rebuilt = self.mud("run", cwd=proj)
+        self.assertOk(rebuilt)
+        self.assertEqual(rebuilt.out, "value=7\n", msg=repr(rebuilt))
+        self.assertEqual(rebuilt.err.count("Configuring"), 1, msg=repr(rebuilt))
+        self.assertNotIn("Using", rebuilt.err, msg=repr(rebuilt))
+
+    def test_a_populated_declaration_is_given_its_source(self):
+        # tracy, devilutionX and textadept populate this way (CPM.cmake before 0.40 too).
+        url, sha256 = self.payload({"helper.cmake": "set(PP_VALUE 7)\n"})
+        proj = self.make_project(
+            "populate",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate C)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(pp URL {url} URL_HASH SHA256={sha256})",
+                    "FetchContent_GetProperties(pp)",
+                    "if(NOT pp_POPULATED)",
+                    "  FetchContent_Populate(pp)",
+                    "endif()",
+                    # As CMake's own populate with a folder given: the binary folder is named,
+                    # not made.
+                    'if(NOT pp_POPULATED OR NOT pp_BINARY_DIR MATCHES "/pp-build$")',
+                    '  message(FATAL_ERROR "pp: ${pp_POPULATED} ${pp_BINARY_DIR}")',
+                    "endif()",
+                    "include(${pp_SOURCE_DIR}/helper.cmake)",
+                    "add_executable(app main.c)",
+                    "target_compile_definitions(app PRIVATE PP_VALUE=${PP_VALUE})",
+                ),
+                "main.c": '#include <stdio.h>\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
+            },
+        )
+        self.assertPopulated(proj, self.mud("run", cwd=proj))
+
+    def test_a_populate_the_configure_only_warns_about_is_given_its_source(self):
+        # Without policy CMP0170 a populate that finds no source is a warning, and the configure
+        # succeeds without the content; the build would fail.
+        url, sha256 = self.payload({"value.h": "#define PP_VALUE 7\n"})
+        proj = self.make_project(
+            "populate-warns",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_warns C)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(pp URL {url} URL_HASH SHA256={sha256})",
+                    "FetchContent_Populate(pp)",
+                    "add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/value.h",
+                    "  COMMAND ${CMAKE_COMMAND} -E copy ${pp_SOURCE_DIR}/value.h ${CMAKE_BINARY_DIR}/value.h)",
+                    "add_executable(app main.c ${CMAKE_BINARY_DIR}/value.h)",
+                    "target_include_directories(app PRIVATE ${CMAKE_BINARY_DIR})",
+                ),
+                "main.c": '#include <stdio.h>\n#include "value.h"\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
+            },
+        )
+        self.assertPopulated(proj, self.mud("run", cwd=proj))
+
+    def test_the_populated_source_of_an_index_package_takes_no_place(self):
+        # tracy populates imgui from the index's repository: what is populated answers to no
+        # URL, and the index's package stays the index's.
+        url, v1 = self.lib_repo("ix-base", tag="v1")
+        self.registry(
+            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
+        )
+        proj = self.make_project(
+            "populate-index",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_index CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)",
+                    "FetchContent_Populate(mybase)",
+                    "add_executable(app main.cpp ${mybase_SOURCE_DIR}/src/ix_base.cpp)",
+                    "target_include_directories(app PRIVATE ${mybase_SOURCE_DIR}/include)",
+                ),
+                "main.cpp": BASE_MAIN,
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertEqual(self.entries("ix-base"), [])
+        self.assertIn("populate-index-mybase", _lock_entries(proj / ".mud" / "mud.lock"))
+
+    def test_a_populated_repository_comes_with_its_submodules(self):
+        # As FetchContent clones it: devilutionX compiles libzt's sources from its submodules.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        helper = self.make_project(Path("libs") / "sub", {"sub.h": "#define SUB_VALUE 7\n"})
+        self._git(helper, "init", "--quiet")
+        self._git(helper, "add", "--all")
+        self._git(helper, "commit", "--quiet", "--message", "sub")
+        repo = self.tmp / "libs" / "ix-base"
+        self._git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet",
+                  helper.as_uri(), "ext/sub")
+        self._git(repo, "commit", "--quiet", "--message", "with a submodule")
+        self._git(repo, "tag", "v2")
+        self.registry({})
+        proj = self.make_project(
+            "populate-sub",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_sub C)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(withsub GIT_REPOSITORY {url} GIT_TAG v2)",
+                    "FetchContent_Populate(withsub)",
+                    "add_executable(app main.c)",
+                    "target_include_directories(app PRIVATE ${withsub_SOURCE_DIR}/ext/sub)",
+                ),
+                "main.c": '#include <stdio.h>\n#include "sub.h"\nint main(void) { printf("value=%d\\n", SUB_VALUE); return 0; }\n',
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+
+    def test_a_populate_through_cpm_without_a_declaration_is_given_its_source(self):
+        # tracy's CPM.cmake populates its DOWNLOAD_ONLY packages (imgui) in the direct form,
+        # which takes no folder from CMake; CPM itself takes CPM_<name>_SOURCE. This
+        # CPMAddPackage keeps to that contract of CPM's.
+        file_url, sha256 = self.payload({"helper.cmake": "set(PP_VALUE 7)\n"})
+        # Over HTTP: the direct form downloads whatever FETCHCONTENT_FULLY_DISCONNECTED says,
+        # and a file:// URL works offline.
+        body = (self.tmp / "payload.tar.gz").read_bytes()
+        served = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                served.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/payload.tar.gz"
+        proj = self.make_project(
+            "populate-cpm",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_cpm C)",
+                    "include(FetchContent)",
+                    "function(CPMAddPackage name url hash)",
+                    '  if(NOT "${CPM_${name}_SOURCE}" STREQUAL "")',
+                    '    set(${name}_SOURCE_DIR "${CPM_${name}_SOURCE}" PARENT_SCOPE)',
+                    "    return()",
+                    "  endif()",
+                    "  FetchContent_Populate(${name} URL ${url} URL_HASH SHA256=${hash}",
+                    "    SOURCE_DIR ${CMAKE_BINARY_DIR}/${name}-src)",
+                    "  set(${name}_SOURCE_DIR ${CMAKE_BINARY_DIR}/${name}-src PARENT_SCOPE)",
+                    "endfunction()",
+                    f"CPMAddPackage(pp {url} {sha256})",
+                    "include(${pp_SOURCE_DIR}/helper.cmake)",
+                    "add_executable(app main.c)",
+                    "target_compile_definitions(app PRIVATE PP_VALUE=${PP_VALUE})",
+                ),
+                "main.c": '#include <stdio.h>\nint main(void) { printf("value=%d\\n", PP_VALUE); return 0; }\n',
+            },
+        )
+        env = self.env()
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
+        # Named at the CPMAddPackage call.
+        self.assertIn("Using populate-cpm-pp, declared at CMakeLists.txt:13", ran.err, msg=repr(ran))
+        self.assertTrue(served, msg=repr(ran))
+        locked = _lock_entries(proj / ".mud" / "mud.lock")
+        self.assertEqual(locked["populate-cpm-pp"]["populate"], "pp")
+
+
+class FetchContentRemoteBranch(MudTestCase):
+    def test_a_remote_qualified_branch_is_the_branch(self):
+        # pistache: GIT_TAG origin/main, populated and then added as a subdirectory.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        for label, take, links in (
+            ("made-available", ["FetchContent_MakeAvailable(Base)"], "IxBase::ix-base"),
+            (
+                "populated",
+                [
+                    "if(NOT Base_POPULATED)",
+                    "  FetchContent_Populate(Base)",
+                    "  add_subdirectory(${base_SOURCE_DIR} ${base_BINARY_DIR})",
+                    "endif()",
+                ],
+                "ix-base",
+            ),
+        ):
+            with self.subTest(form=label):
+                proj = self.make_project(
+                    "branch-" + label,
+                    {
+                        "CMakeLists.txt": _cmake(
+                            "cmake_minimum_required(VERSION 3.20)",
+                            "project(branch CXX)",
+                            "include(FetchContent)",
+                            f"FetchContent_Declare(Base GIT_REPOSITORY {url} GIT_TAG origin/main GIT_SHALLOW true)",
+                            *take,
+                            "add_executable(app main.cpp)",
+                            f"target_link_libraries(app PRIVATE {links})",
+                        ),
+                        "main.cpp": BASE_MAIN,
+                    },
+                )
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                lock = (proj / ".mud" / "mud.lock").read_text(encoding="utf-8")
+                self.assertIn(f"git+{url}?branch=main#", lock)
+                self.assertOk(self.mud("clean", cwd=proj))
+                again = self.mud("run", cwd=proj)
+                self.assertOk(again)
+                self.assertEqual(again.err.count("Configuring"), 1, msg=repr(again))
+
+
+class FetchContentSettings(MudTestCase):
+    """What a declaration says of its source besides where it is: SOURCE_SUBDIR, and the
+    submodules the declared version has."""
+
+    def test_source_subdir_says_where_the_cmake_build_is(self):
+        url, _ = self.lib_repo("basic-subdir")
+        self.registry({})
+        proj = self.make_project(
+            "decl-subdir",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(decl_subdir CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(basic-subdir GIT_REPOSITORY {url} GIT_TAG v1 SOURCE_SUBDIR sub)",
+                    "FetchContent_MakeAvailable(basic-subdir)",
+                    "add_executable(app main.cpp)",
+                    "target_link_libraries(app PRIVATE basic-subdir::basic-subdir)",
+                ),
+                "main.cpp": '#include <cstdio>\n#include "basic_subdir.hpp"\nint main() { std::printf("%d\\n", basic_subdir_value()); }\n',
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "55\n", msg=repr(ran))
+        self.assertEqual(len(self.entries("basic-subdir")), 1)
+
+    def test_a_source_subdir_with_no_cmakelists_makes_it_only_fetched(self):
+        # slang: Boost.Regex with SOURCE_SUBDIR _no_build_, for its headers; the root
+        # CMakeLists.txt installs nothing.
+        url, _ = self.lib_repo("ix-no-install")
+        self.registry({})
+        proj = self.make_project(
+            "decl-no-build",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(decl_no_build CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(noinst GIT_REPOSITORY {url} GIT_TAG v1 SOURCE_SUBDIR _no_build_)",
+                    "FetchContent_MakeAvailable(noinst)",
+                    "add_executable(app main.cpp ${noinst_SOURCE_DIR}/src/ix_no_install.cpp)",
+                    "target_include_directories(app PRIVATE ${noinst_SOURCE_DIR}/include)",
+                ),
+                "main.cpp": '#include <cstdio>\n#include "ix_no_install.hpp"\nint main() { std::printf("%d\\n", ix_no_install_value()); }\n',
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "910\n", msg=repr(ran))
+        self.assertEqual(self.entries("noinst"), [])
+
+    def test_the_index_submodules_a_declared_version_lacks_are_left_out(self):
+        # Box2D declares nativefiledialog-extended v1.3.0; the index entry, at v1.4.1, lists a
+        # submodule that v1.3.0 does not have.
+        url, v1 = self.lib_repo("ix-base", tag="v1")
+        helper = self.make_project(Path("libs") / "wp", {"wp.h": "\n"})
+        self._git(helper, "init", "--quiet")
+        self._git(helper, "add", "--all")
+        self._git(helper, "commit", "--quiet", "--message", "wp")
+        repo = self.tmp / "libs" / "ix-base"
+        self._git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet",
+                  helper.as_uri(), "3ps/wp")
+        self._git(repo, "commit", "--quiet", "--message", "with a submodule")
+        self._git(repo, "tag", "v2")
+        v2 = self._git(repo, "rev-parse", "HEAD")
+        self.registry(
+            {"ix-base": {"version": "2.0.0", "git": url, "tag": "v2", "rev": v2, "find": ["IxBase"],
+                         "submodules": ["3ps/wp"]}}
+        )
+        proj = self.make_project(
+            "decl-submodules",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(decl_submodules CXX)",
+                    "include(FetchContent)",
+                    f"FetchContent_Declare(ix-base GIT_REPOSITORY {url} GIT_TAG v1)",
+                    "FetchContent_MakeAvailable(ix-base)",
+                    "add_executable(app main.cpp)",
+                    "target_link_libraries(app PRIVATE IxBase::ix-base)",
+                ),
+                "main.cpp": BASE_MAIN,
+            },
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn(v1, _lock_entries(proj / ".mud" / "mud.lock")["ix-base"]["source"])
 
 
 def mudtest_os():

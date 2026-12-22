@@ -330,15 +330,59 @@ std::vector<std::string> candidates(std::string_view name) {
   return out;
 }
 
+// The index, its name map and the table of what its entries install, for naming packages.
+struct Namer {
+  std::optional<Index> index;
+  std::optional<NameMap> map;
+  std::vector<Installs> installs;
+
+  Namer() {
+    if (auto loaded = load_index()) {
+      index = std::move(*loaded);
+      if (auto made = make_name_map(*index, {})) map = std::move(*made);
+      installs = load_installs();
+    }
+  }
+
+  // The one index package of `packages`, else nothing.
+  std::optional<std::string> only(const std::vector<std::string>& packages) const {
+    if (packages.size() != 1 || !index->find(packages.front())) return std::nullopt;
+    return packages.front();
+  }
+
+  // The package a pkg-config module, header, file or library name means: by the table of what
+  // entries install (a module, or a header's first folder or file), else by candidates() of the
+  // name and, for a header in a folder, of that folder (`openssl/ssl.h` gives openssl).
+  std::optional<std::string> package_for(std::string_view name, MissingLookup::Kind kind) const {
+    if (!index || !map) return std::nullopt;
+    if (kind == MissingLookup::Kind::pkg_config) {
+      if (auto package = only(packages_installing_module(installs, name))) return package;
+    } else if (kind == MissingLookup::Kind::include_file || kind == MissingLookup::Kind::path ||
+               kind == MissingLookup::Kind::file) {
+      if (auto package = only(packages_installing_header(installs, name))) return package;
+    }
+    std::vector<std::string> names = candidates(name);
+    if (const std::size_t slash = name.find_first_of("/\\");
+        slash != std::string_view::npos && kind != MissingLookup::Kind::pkg_config) {
+      for (std::string& candidate : candidates(name.substr(0, slash))) {
+        names.push_back(std::move(candidate));
+      }
+    }
+    for (const std::string& candidate : names) {
+      if (index->find(candidate)) return candidate;
+      if (auto package = map->package_for_find(candidate)) return package;
+    }
+    return std::nullopt;
+  }
+};
+
 // Sets `package` of each lookup the index answers, and drops those neither the index nor a
 // [cmake] line can, and those of a package the build has already.
 void name_packages(std::vector<MissingLookup>& missing, const std::set<std::string>& dependencies,
                    std::string_view output) {
-  auto index = load_index();
-  std::optional<NameMap> map;
-  if (index) {
-    if (auto made = make_name_map(*index, {})) map = std::move(*made);
-  }
+  const Namer namer;
+  const std::optional<Index>& index = namer.index;
+  const std::optional<NameMap>& map = namer.map;
   const std::size_t error_at = output.find("CMake Error");
   const std::string errors = lowered(error_at == std::string_view::npos ? std::string_view()
                                                                          : output.substr(error_at));
@@ -354,13 +398,9 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
         const std::vector<std::string>& names =
             lookup.looked_for.empty() ? std::vector<std::string>{lookup.name} : lookup.looked_for;
         for (const std::string& name : names) {
-          for (const std::string& candidate : candidates(name)) {
-            if (!lookup.package.empty()) break;
-            if (index->find(candidate)) {
-              lookup.package = candidate;
-            } else if (auto package = map->package_for_find(candidate)) {
-              lookup.package = *package;
-            }
+          if (auto package = namer.package_for(name, lookup.kind)) {
+            lookup.package = *package;
+            break;
           }
         }
       }
@@ -380,27 +420,71 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
   });
 }
 
+// A value of the CMake cache of `build_dir`, or empty.
+std::string cache_value(const fs::path& build_dir, std::string_view name) {
+  const auto text = read_file(build_dir / "CMakeCache.txt");
+  if (!text) return {};
+  for (std::string_view line : lines_of(*text)) {
+    if (line.starts_with(name) && line.size() > name.size() && line[name.size()] == ':') {
+      const std::size_t equals = line.find('=');
+      if (equals != std::string_view::npos) return std::string(line.substr(equals + 1));
+    }
+  }
+  return {};
+}
+
+// Whether `file` is inside the folder `root`, both as CMake writes them ('/', absolute).
+bool inside(std::string file, std::string root) {
+  if (root.empty()) return false;
+#ifdef _WIN32
+  file = lowered(file);
+  root = lowered(root);
+#endif
+  if (!root.ends_with('/')) root += '/';
+  return file.starts_with(root);
+}
+
 } // namespace
+
+std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>& requests,
+                                                     const std::string& source_dir) {
+  std::vector<MissingLookup> missing;
+  for (std::size_t i = 0; i < requests.size(); ++i) {
+    const Request& request = requests[i];
+    const bool refused = request.answer == Request::Answer::not_found ||
+                         ((request.answer == Request::Answer::machine ||
+                           request.answer == Request::Answer::library ||
+                           request.answer == Request::Answer::tool) &&
+                          !request.found);
+    if (request.kind != Request::Kind::find_package || !refused) continue;
+    // A tool the machine lacks: one to install, never a package of the index.
+    const auto kind = request.answer == Request::Answer::tool ? MissingLookup::Kind::tool
+                                                              : MissingLookup::Kind::find_package;
+    bool required = request.required;
+    if (request.depth != 0) {
+      // Nested: the project's own when a file of its source asked, as its own Find module
+      // wrapping CMake's does (RPCS3's FindZLIB.cmake). Required when the lookup it is nested
+      // in, of the same name, was.
+      if (!inside(request.from, source_dir)) continue;
+      for (std::size_t j = i; j-- > 0;) {
+        if (requests[j].depth == request.depth - 1) {
+          required = required || (requests[j].required && lowered(requests[j].name) ==
+                                                               lowered(request.name));
+          break;
+        }
+      }
+    }
+    add_missing(missing, {kind, request.name, {}, required, {}, false});
+  }
+  return missing;
+}
 
 std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
                                            const std::set<std::string>& dependencies) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
   if (auto requests = read_requests(hook_dir)) {
-    for (const Request& request : *requests) {
-      const bool refused = request.answer == Request::Answer::not_found ||
-                           ((request.answer == Request::Answer::machine ||
-                             request.answer == Request::Answer::library ||
-                             request.answer == Request::Answer::tool) &&
-                            !request.found);
-      if (request.kind != Request::Kind::find_package || request.depth != 0 || !refused) {
-        continue;
-      }
-      // A tool the machine lacks: one to install, never a package of the index.
-      const auto kind = request.answer == Request::Answer::tool ? MissingLookup::Kind::tool
-                                                                : MissingLookup::Kind::find_package;
-      add_missing(missing, {kind, request.name, {}, request.required, {}, false});
-    }
+    missing = project_lookups_not_found(*requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
   }
   for (const MissingFind& find : read_missing_finds(hook_dir)) {
     MissingLookup lookup{MissingLookup::Kind::library, find.variable, find.names, false, {}, false};
@@ -418,7 +502,7 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
 
 std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing) {
   std::ranges::stable_sort(missing, {}, [](const MissingLookup& m) {
-    return m.mentioned ? 0 : m.required ? 1 : 2;
+    return std::pair(m.mentioned ? 0 : m.required ? 1 : 2, m.package.empty());
   });
   return missing;
 }
@@ -462,20 +546,35 @@ std::string missing_hint(const MissingLookup& missing, Os os, std::string_view o
   }
 }
 
-std::string old_tool_help(std::string_view cache, Os os) {
+std::string missing_help(const MissingLookup& missing) {
+  const std::string hint = missing_hint(missing);
+  // A program the search did not find is one the machine lacks, not one mud refused.
+  const bool program = missing.package.empty() && (missing.kind == MissingLookup::Kind::program ||
+                                                   missing.kind == MissingLookup::Kind::tool);
+  return (program ? "`" + missing.name + "` (" + missing_what(missing) + ") found nothing"
+                  : "mud answered `" + missing.name + "` \"not found\"") +
+         (hint.empty() ? "" : ": " + hint);
+}
+
+bool names_missing(std::string_view error, const MissingLookup& missing, Os os) {
+  return error.find("`" + missing.name + "`") != std::string_view::npos ||
+         (missing.kind == MissingLookup::Kind::tool &&
+          error.find("needs `" + tool_program(missing.name, os) + "`") != std::string_view::npos);
+}
+
+std::string old_tool_help(std::string_view output, Os os) {
   if (os != Os::macos) return {};
-  for (std::string_view rest = cache; !rest.empty();) {
-    std::string_view line = rest.substr(0, rest.find('\n'));
-    rest.remove_prefix(std::min(line.size() + 1, rest.size()));
-    if (line.ends_with('\r')) line.remove_suffix(1);
-    // The Xcode command line tools' bison is 2.3, from 2006, and takes none of bison 3's options
-    // (thrift's --file-prefix-map).
-    if (line.starts_with("BISON_EXECUTABLE:") && line.ends_with("=/usr/bin/bison")) {
-      return "the build ran /usr/bin/bison, the Xcode command line tools' bison 2.3: if the step "
-             "that failed runs it, the project needs a newer one: brew install bison, put its "
-             "folder first on PATH (export PATH=\"$(brew --prefix bison)/bin:$PATH\") and add "
+  // Ninja prints "FAILED: ..." and then the command. The Xcode command line tools' bison is 2.3,
+  // from 2006, and takes none of bison 3's options (thrift's --file-prefix-map).
+  bool failed = false;
+  for (const std::string_view line : lines_of(output)) {
+    if (failed && line.find("/usr/bin/bison ") != std::string_view::npos) {
+      return "the command that failed ran /usr/bin/bison, the Xcode command line tools' bison "
+             "2.3; for a project that needs a newer one: brew install bison, put its folder first "
+             "on PATH (export PATH=\"$(brew --prefix bison)/bin:$PATH\") and add "
              "`from-machine = [\"BISON\"]` under [cmake]";
     }
+    failed = line.starts_with("FAILED: ");
   }
   return {};
 }
@@ -504,6 +603,89 @@ std::string missing_text(const MissingLookup& missing) {
   const std::string hint = missing_hint(missing);
   return "`" + missing.name + "` (" + missing_what(missing) + ")" +
          (hint.empty() ? "" : ": " + hint);
+}
+
+std::vector<MissingFile> missing_files(std::string_view output) {
+  std::vector<MissingFile> files;
+  const auto add = [&](bool library, std::string_view name) {
+    while (!name.empty() && (name.back() == ' ' || name.back() == '\'' || name.back() == '"')) {
+      name.remove_suffix(1);
+    }
+    if (name.empty()) return;
+    MissingFile file{library, std::string(name)};
+    if (std::ranges::find_if(files, [&](const MissingFile& f) {
+          return f.library == file.library && f.name == file.name;
+        }) == files.end()) {
+      files.push_back(std::move(file));
+    }
+  };
+  // The text between `head` and `tail` in `line`, after the first `head`.
+  const auto between = [](std::string_view line, std::string_view head,
+                          std::string_view tail) -> std::optional<std::string_view> {
+    const std::size_t at = line.find(head);
+    if (at == std::string_view::npos) return std::nullopt;
+    std::string_view rest = line.substr(at + head.size());
+    const std::size_t end = tail.empty() ? rest.size() : rest.find(tail);
+    if (end == std::string_view::npos) return std::nullopt;
+    return rest.substr(0, end);
+  };
+  for (const std::string_view line : lines_of(output)) {
+    // GCC: "fatal error: openssl/ssl.h: No such file or directory"; Clang: "fatal error:
+    // 'openssl/ssl.h' file not found"; MSVC: "fatal error C1083: Cannot open include file:
+    // 'openssl/ssl.h': No such file or directory".
+    if (auto name = between(line, "Cannot open include file: '", "'")) {
+      add(false, *name);
+    } else if (auto clang = between(line, "fatal error: '", "' file not found")) {
+      add(false, *clang);
+    } else if (auto gcc = between(line, "fatal error: ", ": No such file or directory")) {
+      add(false, *gcc);
+    }
+    // GNU ld: "cannot find -lssl"; lld: "unable to find library -lssl"; Apple's ld: "library
+    // not found for -lssl" and "library 'ssl' not found"; MSVC: "LNK1104: cannot open file
+    // 'ssl.lib'".
+    for (const std::string_view head :
+         {"cannot find -l", "unable to find library -l", "library not found for -l"}) {
+      if (auto name = between(line, head, "")) {
+        add(true, name->substr(0, name->find_first_of(": ")));
+        break;
+      }
+    }
+    if (auto name = between(line, "library '", "' not found")) add(true, *name);
+    if (auto name = between(line, "LNK1104: cannot open file '", "'");
+        name && lowered(*name).ends_with(".lib")) {
+      add(true, name->substr(0, name->size() - 4));
+    }
+  }
+  return files;
+}
+
+std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
+                                              const std::vector<MissingFile>& files) {
+  const Namer namer;
+  std::vector<MissingLookup> out;
+  for (const MissingFile& file : files) {
+    const std::string name = lowered(file.name);
+    const std::string base = name.substr(name.find_last_of("/\\") + 1);
+    const std::optional<std::string> package = namer.package_for(
+        file.name, file.library ? MissingLookup::Kind::library : MissingLookup::Kind::include_file);
+    for (const MissingLookup& lookup : missing) {
+      // What it looked for, as the build names it: the header or its file name, the library.
+      const bool named = std::ranges::any_of(lookup.looked_for, [&](const std::string& word) {
+        const std::string looked = lowered(word);
+        if (looked == name || looked == base) return true;
+        const std::vector<std::string> spellings = file.library ? candidates(word)
+                                                                 : std::vector<std::string>{};
+        return std::ranges::find(spellings, name) != spellings.end();
+      });
+      if ((named || (package && lookup.package == *package)) &&
+          std::ranges::find_if(out, [&](const MissingLookup& m) {
+            return m.kind == lookup.kind && m.name == lookup.name;
+          }) == out.end()) {
+        out.push_back(lookup);
+      }
+    }
+  }
+  return out;
 }
 
 namespace {

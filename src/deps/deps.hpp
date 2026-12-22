@@ -32,6 +32,10 @@ struct Declaration {
   // Its PATCH_COMMAND, words joined by spaces, or empty. mud does not run it: the source is
   // built as fetched, and a failed build says so.
   std::string patch = {};
+  // Populated with FetchContent_Populate, not made available: only its source is wanted, given
+  // to the configure as FETCHCONTENT_SOURCE_DIR_<NAME>.
+  bool populate = false;
+  std::string subdir = {}; // SOURCE_SUBDIR as written, or empty
 };
 
 struct DepsRequest {
@@ -72,6 +76,9 @@ struct ResolvedPackage {
   // Declared, and only fetched: it has no CMake build of its own, so FetchContent would only have
   // populated it, and the project compiles its files. No store entry; `prefix` is empty.
   bool source_only = false;
+  // Pinned for a FetchContent_Populate: the FetchContent name, as written, whose
+  // FETCHCONTENT_SOURCE_DIR_<NAME> gets `source_dir`. Empty otherwise.
+  std::string populate = {};
 };
 
 struct Graph {

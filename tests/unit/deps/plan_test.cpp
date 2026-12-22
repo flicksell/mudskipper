@@ -639,6 +639,35 @@ TEST_CASE("declarations: the package a declaration means") {
   CHECK(mud::deps::declared_entry(mine, map, zlib) == nullptr);
 }
 
+TEST_CASE("declarations: a remote-qualified branch is the branch") {
+  CHECK(mud::deps::declared_ref("origin/main") == "main");
+  CHECK(mud::deps::declared_ref("origin/release/1.2") == "release/1.2");
+  CHECK(mud::deps::declared_ref("v1.1.0") == "v1.1.0");
+  CHECK(mud::deps::declared_ref("").empty());
+}
+
+TEST_CASE("declarations: SOURCE_SUBDIR as the package's subdir") {
+  CHECK(mud::deps::declared_subdir("") == std::string());
+  CHECK(mud::deps::declared_subdir("build/cmake") == std::string("build/cmake"));
+  CHECK(mud::deps::declared_subdir("./build/cmake/") == std::string("build/cmake"));
+  CHECK(mud::deps::declared_subdir("_no_build_") == std::string("_no_build_"));
+  // A variable no file expands is the configure's to give.
+  CHECK(mud::deps::declared_subdir("${SUB}") == std::string());
+  for (const char* outside : {"../x", "/abs", "C:/x", "a/../../b", "a\\b"}) {
+    const auto refused = mud::deps::declared_subdir(outside);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().message.find("SOURCE_SUBDIR") != std::string::npos);
+  }
+}
+
+TEST_CASE("declarations: the package of a dependency's FetchContent_Populate") {
+  CHECK(mud::deps::populated_package("ppqsort", "PackageProject.cmake") ==
+        "ppqsort-packageproject-cmake");
+  CHECK(mud::deps::populated_package("lib", "My Thing+1") == "lib-my-thing-1");
+  CHECK(mud::is_package_name(mud::deps::populated_package("lib", "Pop_1")));
+  CHECK(mud::deps::populated_package(std::string(60, 'a'), "longer").size() == 64);
+}
+
 TEST_CASE("declarations: a recorded pin stands while the declaration asks for the same") {
   mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
   pinned.declared = true;

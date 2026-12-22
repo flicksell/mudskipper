@@ -1057,9 +1057,9 @@ TEST_CASE("configure passes offline environment variables and puts mud's own arg
   CHECK(cpm_idx < args.size());
 
   const std::string env_text = test::get(env_dump);
-  CHECK(contains(env_text, "HTTP_PROXY=http://127.0.0.1:9"));
-  CHECK(contains(env_text, "HTTPS_PROXY=http://127.0.0.1:9"));
-  CHECK(contains(env_text, "ALL_PROXY=http://127.0.0.1:9"));
+  CHECK(contains(env_text, "HTTP_PROXY=http://mud-offline.invalid:9"));
+  CHECK(contains(env_text, "HTTPS_PROXY=http://mud-offline.invalid:9"));
+  CHECK(contains(env_text, "ALL_PROXY=http://mud-offline.invalid:9"));
   CHECK(contains(env_text, "GIT_ALLOW_PROTOCOL=file"));
 }
 
@@ -1174,17 +1174,44 @@ TEST_CASE("a program the configure did not find is named with what installs it")
   CHECK(mud::missing_hint(indexed, Os::linux_os, "") == "mud add gperf");
 }
 
-TEST_CASE("a failed build that ran macOS's bison 2.3 says how to use a newer one") {
+TEST_CASE("a tool and a library missing in one configure are said the same way") {
+  using mud::MissingLookup;
+  using mud::Os;
+  const MissingLookup zlib{MissingLookup::Kind::find_package, "ZLIB", {}, false, "zlib", false};
+  const MissingLookup gettext{MissingLookup::Kind::tool, "Gettext", {}, true, {}, false};
+  const MissingLookup luajit{MissingLookup::Kind::program, "LUA", {"luajit"}, false, "luajit", false};
+  CHECK(mud::missing_help(zlib) == "mud answered `ZLIB` \"not found\": mud add zlib");
+  CHECK(mud::missing_help(gettext).starts_with("`Gettext` (find_package) found nothing: "));
+  // A program the index has is mud's to give.
+  CHECK(mud::missing_help(luajit) == "mud answered `LUA` \"not found\": mud add luajit");
+  // The help repeats what the lookup's own line says to do.
+  for (const MissingLookup& lookup : {zlib, gettext, luajit}) {
+    CHECK(mud::missing_help(lookup).ends_with(mud::missing_hint(lookup)));
+    CHECK(mud::missing_text(lookup).ends_with(mud::missing_hint(lookup)));
+  }
+  // The error for a required tool names its program, so its line is not shown again.
+  const std::string error = "`app` needs `msgfmt`, which is not installed";
+  CHECK(mud::names_missing(error, gettext, Os::linux_os));
+  CHECK_FALSE(mud::names_missing(error, zlib, Os::linux_os));
+  CHECK(mud::names_missing("`app` requires the CMake package `ZLIB`", zlib, Os::linux_os));
+}
+
+TEST_CASE("a failed command that ran macOS's bison 2.3 says how to use a newer one") {
   // thrift passes --file-prefix-map, which bison 2.3 does not take.
-  const std::string cache = "CMAKE_BUILD_TYPE:STRING=Debug\r\n"
-                            "BISON_EXECUTABLE:FILEPATH=/usr/bin/bison\r\n";
-  const std::string help = mud::old_tool_help(cache, mud::Os::macos);
-  CHECK(help.find("/usr/bin/bison") != std::string::npos);
+  const std::string output =
+      "[1/9] Building C object a.o\nFAILED: [code=1] thrifty.cc\n"
+      "cd /b && /usr/bin/bison \"--file-prefix-map=/b=''\" -d -o thrifty.cc thrifty.yy\n"
+      "/usr/bin/bison: unrecognized option\n";
+  const std::string help = mud::old_tool_help(output, mud::Os::macos);
+  CHECK(help.find("bison 2.3") != std::string::npos);
   CHECK(help.find("brew install bison") != std::string::npos);
   CHECK(help.find("`from-machine = [\"BISON\"]`") != std::string::npos);
-  CHECK(mud::old_tool_help(cache, mud::Os::linux_os).empty());
-  CHECK(mud::old_tool_help("BISON_EXECUTABLE:FILEPATH=/opt/homebrew/opt/bison/bin/bison\n",
+  CHECK(mud::old_tool_help(output, mud::Os::linux_os).empty());
+  // Another command failed, or another bison ran.
+  CHECK(mud::old_tool_help("[1/2] /usr/bin/bison -d a.yy\nFAILED: a.o\ncc -c a.c\n",
                            mud::Os::macos)
             .empty());
-  CHECK(mud::old_tool_help("", mud::Os::macos).empty());
+  CHECK(mud::old_tool_help("FAILED: a.cc\n/opt/homebrew/opt/bison/bin/bison -d a.yy\n",
+                           mud::Os::macos)
+            .empty());
 }

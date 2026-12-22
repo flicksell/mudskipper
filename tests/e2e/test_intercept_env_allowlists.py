@@ -1,11 +1,13 @@
 """End-to-end interception tests: pkg-config, allowlists, old CMake, offline downloads, reserved options."""
 
+import hashlib
 import http.server
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import unittest
 from pathlib import Path
@@ -38,13 +40,12 @@ def _entry_metas(entries):
     return metas
 
 
-def _start_recording_http_server():
+def _start_recording_http_server(body=b"unexpected network payload\n"):
     requests_seen = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             requests_seen.append(self.path)
-            body = b"unexpected network payload\n"
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -439,10 +440,22 @@ class InterceptEnvAndAllowlists(MudTestCase):
             server.shutdown()
             server.server_close()
 
-    def test_fetchcontent_populate_during_configure_is_blocked_with_zero_requests(self):
+    def test_fetchcontent_populate_during_configure_is_given_a_pinned_source(self):
+        # The configure itself downloads nothing: mud fetches and pins the declared archive, and
+        # the next pass gets it as FETCHCONTENT_SOURCE_DIR_<NAME> (interception.md, "Downloads
+        # during a configure").
         url, rev = self.lib_repo("ix-dl-fc-populate")
         self.registry({})
-        server, requests_seen = _start_recording_http_server()
+        staged = self.tmp / "pop-payload" / "payload"
+        staged.mkdir(parents=True)
+        (staged / "CMakeLists.txt").write_text(
+            "add_library(ix_populated_payload INTERFACE)\n", encoding="utf-8"
+        )
+        archive = self.tmp / "pop-payload" / "payload.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(staged, arcname="payload")
+        body = archive.read_bytes()
+        server, requests_seen = _start_recording_http_server(body)
         try:
             port = server.server_address[1]
             dl_url = f"http://127.0.0.1:{port}/archive.tar.gz"
@@ -458,19 +471,19 @@ class InterceptEnvAndAllowlists(MudTestCase):
                     "src/main.cpp": "int main() { return 0; }\n",
                 },
             )
-
-            failed = self.mud("build", cwd=proj)
-            self.assertExit(failed, 1)
-            err, help_line = self.assertErrorFormat(failed, require_help=True)
-            self.assertIn("`ix-dl-fc-populate`", err, msg=repr(failed))
-            self.assertIn(
-                f"`ix_unintercepted_pop` with FetchContent_Populate from {dl_url}, at "
-                "CMakeLists.txt:20",
-                err,
-            )
-            self.assertIn("`vendor`", help_line, msg=repr(failed))
-            self.assertEqual(requests_seen, [], msg=f"server received unexpected requests: {requests_seen!r}")
-            self.assertEqual(_entry_metas(self.entries("ix-dl-fc-populate")), [])
+            env = self.env()
+            env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+            built = self.mud("build", cwd=proj, env=env)
+            self.assertOk(built)
+            self.assertIn("`ix-dl-fc-populate` populates at CMakeLists.txt:20", built.err)
+            # Asked for by mud alone: the configure runs offline.
+            self.assertTrue(requests_seen, msg=repr(built))
+            self.assertEqual(set(requests_seen), {"/archive.tar.gz"})
+            self.assertEqual(len(_entry_metas(self.entries("ix-dl-fc-populate"))), 1)
+            lock = (proj / "mud.lock").read_text(encoding="utf-8")
+            self.assertIn('name = "ix-dl-fc-populate-ix_unintercepted_pop"', lock)
+            self.assertIn('populate = "ix_unintercepted_pop"', lock)
+            self.assertIn(hashlib.sha256(body).hexdigest(), lock)
         finally:
             server.shutdown()
             server.server_close()

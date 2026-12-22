@@ -83,6 +83,30 @@ Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> lo
 // error; nothing is skipped. Never uses the network.
 Result<Index> load_index();
 
+// What one index entry installs that a project may ask for by name (index.md, "What entries
+// install"): one row of `installs.txt` beside the index's files.
+struct Installs {
+  std::string package;
+  std::string version;               // the entry's version when it was measured
+  std::vector<std::string> modules;  // its pkg-config modules, without `.pc`
+  std::vector<std::string> includes; // the names directly under its include folder
+};
+
+// The rows of an `installs.txt`. A line that is empty or starts with `#` is skipped, and so is
+// one with fewer than two words or a word other than `pc=` and `include=` after them.
+std::vector<Installs> parse_installs(std::string_view text);
+
+// The `installs.txt` beside the index load_index uses: in MUD_REGISTRY's folder, else in the
+// fetched copy, else the built-in one. Empty when there is none.
+std::vector<Installs> load_installs();
+
+// The packages whose rows hold `name` among `modules` (pkg-config) or `includes` (a header's
+// first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.
+std::vector<std::string> packages_installing_module(const std::vector<Installs>& rows,
+                                                    std::string_view module);
+std::vector<std::string> packages_installing_header(const std::vector<Installs>& rows,
+                                                    std::string_view header);
+
 // The SHA-256 of the files of the index load_index uses, by name and bytes, read but not parsed:
 // what a project's input hash takes to notice a changed index entry (generated-cmake.md,
 // "Regeneration"). Fails as load_index does on a MUD_REGISTRY that is not a readable folder.

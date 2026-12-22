@@ -1423,3 +1423,139 @@ use = """
 CryptoPP::SHA256 hash;
 return hash.DigestSize() == 32 ? 0 : 1;
 """
+
+[consumers.libvorbis]
+target = "Vorbis::vorbisfile"
+includes = ["<vorbis/codec.h>", "<vorbis/vorbisfile.h>"]
+use = """
+OggVorbis_File vf{};
+ov_clear(&vf);
+return vorbis_version_string() != nullptr ? 0 : 1;
+"""
+
+[consumers.plutovg]
+target = "plutovg::plutovg"
+includes = ["<plutovg.h>"]
+use = """
+plutovg_surface_t *s = plutovg_surface_create(4, 4);
+if (!s) return 1;
+int ok = plutovg_surface_get_width(s) == 4 && plutovg_version() > 0;
+plutovg_surface_destroy(s);
+return ok ? 0 : 1;
+"""
+
+[consumers.openblas]
+target = "OpenBLAS::OpenBLAS"
+includes = ["<cblas.h>"]
+use = """
+double a[2] = {1.0, 2.0};
+double b[2] = {3.0, 4.0};
+return cblas_ddot(2, a, 1, b, 1) == 11.0 ? 0 : 1;
+"""
+
+[consumers.armadillo]
+target = "armadillo::armadillo"
+includes = ["<armadillo>"]
+use = """
+arma::mat A = {{1.0, 2.0}, {3.0, 4.0}};
+arma::mat B = arma::inv(A);
+return B.n_rows == 2 && B.n_cols == 2 ? 0 : 1;
+"""
+
+[consumers.libmicrohttpd]
+target = "libmicrohttpd::libmicrohttpd"
+includes = ["<microhttpd.h>"]
+use = "return MHD_get_version() != nullptr ? 0 : 1;"
+
+[consumers.libevdev]
+platforms = ["linux"]
+target = "libevdev::libevdev"
+includes = ["<libevdev/libevdev.h>"]
+use = """
+struct libevdev *dev = libevdev_new();
+if (!dev) return 1;
+libevdev_free(dev);
+return 0;
+"""
+
+[consumers.libmagic]
+target = "libmagic::libmagic"
+includes = ["<magic.h>"]
+use = "return magic_version() > 0 ? 0 : 1;"
+
+[consumers.readline]
+target = "readline::readline"
+includes = ["<cstdio>", "<readline/readline.h>"]
+use = "return rl_library_version != nullptr ? 0 : 1;"
+
+[consumers.libunistring]
+target = "libunistring::libunistring"
+includes = ["<unistring/version.h>", "<unigbrk.h>"]
+use = "return _libunistring_version > 0 && uc_is_grapheme_break('a', 'b') ? 0 : 1;"
+
+[consumers.qtsvg]
+timeout = 7200
+target = "Qt6::Svg"
+includes = ["<QSvgRenderer>"]
+use = """
+QSvgRenderer r;
+return !r.isValid() ? 0 : 1;
+"""
+
+[consumers.qttools]
+timeout = 7200
+target = "Qt6::Tools"
+includes = ["<QtTools/qttoolsversion.h>"]
+use = "return QTTOOLS_VERSION > 0 ? 0 : 1;"
+
+[consumers.qtshadertools]
+timeout = 7200
+target = "Qt6::BundledGlslang_Glslang"
+includes = ["<cstdint>"]
+use = "return 0;"
+
+[consumers.qt5compat]
+timeout = 7200
+target = "Qt6::Core5Compat"
+includes = ["<QTextCodec>"]
+use = """
+QTextCodec *codec = QTextCodec::codecForName("UTF-8");
+return codec != nullptr ? 0 : 1;
+"""
+
+[consumers.qtwebsockets]
+timeout = 7200
+target = "Qt6::WebSockets"
+includes = ["<QWebSocketHandshakeOptions>"]
+use = """
+QWebSocketHandshakeOptions opts;
+return opts.subprotocols().isEmpty() ? 0 : 1;
+"""
+
+[consumers.qtdeclarative]
+timeout = 7200
+target = "Qt6::Qml"
+includes = ["<QJSEngine>"]
+use = """
+QJSEngine engine;
+return engine.evaluate("1 + 2").toInt() == 3 ? 0 : 1;
+"""
+
+[consumers.qtmultimedia]
+timeout = 7200
+target = "Qt6::Multimedia"
+includes = ["<QAudioFormat>"]
+use = """
+QAudioFormat fmt;
+fmt.setSampleRate(44100);
+return fmt.sampleRate() == 44100 ? 0 : 1;
+"""
+
+[consumers.qtimageformats]
+timeout = 7200
+target = "Qt6::QTgaPlugin"
+includes = ["<QtPlugin>", "<QJsonObject>"]
+use = """
+extern const QStaticPlugin qt_static_plugin_QTgaPlugin();
+return qt_static_plugin_QTgaPlugin().metaData().isEmpty() ? 1 : 0;
+"""
