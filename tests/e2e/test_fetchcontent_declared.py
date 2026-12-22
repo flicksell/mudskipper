@@ -579,8 +579,11 @@ class FetchContentInTree(MudTestCase):
         proj = self.project(
             "decl-shared",
             [
-                # So that the DLL is found beside the program on Windows.
+                # So that the DLL is found beside the program on Windows, and has an import
+                # library: the fixture marks nothing for export. A variable of the project
+                # reaches a library built with it.
                 'set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")',
+                "set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)",
                 f"FetchContent_Declare(basicshared GIT_REPOSITORY {url} GIT_TAG v1)",
                 "FetchContent_MakeAvailable(basicshared)",
             ],
@@ -591,7 +594,7 @@ class FetchContentInTree(MudTestCase):
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "shared=33\n", msg=repr(ran))
-        self.assertIn("Using basicshared v1, declared at CMakeLists.txt:5", ran.err, msg=repr(ran))
+        self.assertIn("Using basicshared v1, declared at CMakeLists.txt:6", ran.err, msg=repr(ran))
         self.assertInTree(proj, "basicshared", ran, "it installs a shared library")
         self.assertEqual(self.entries("basicshared"), [])
 
