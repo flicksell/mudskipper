@@ -1125,13 +1125,13 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
+  configure.args.push_back("-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string());
   if (!open || !chained.empty()) {
     configure.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" +
                              (open ? chained : toolchain_path).string());
   }
   configure.args.insert(configure.args.end(),
-                        {"-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string(),
-                         "-DCMAKE_BUILD_TYPE=" + profile.build_type,
+                        {"-DCMAKE_BUILD_TYPE=" + profile.build_type,
                          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                          "-DMUD_PROFILE=" + profile_name});
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, prefixes(graph))) {
@@ -1433,7 +1433,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         }
         // Before anything the failure is explained by: a library built in the project's tree, or
         // built at all, can make a missing lookup or a stopped download of this pass moot.
-        unanswered.pending = pending_declarations(hook_dir);
+        if (!plain_fetch) { // else FetchContent itself was asked, and is what failed
+          unanswered.pending = pending_declarations(hook_dir);
+        }
         unanswered.in_tree = changed_declared_targets(result->out + result->err,
                                                       options.project_root, source_dir, hook_dir);
         if (unanswered.any()) {
@@ -1860,7 +1862,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         }
       }
       // Ninja ran the configure again, and it stopped at a new declaration.
-      if (auto pending = pending_declarations(hook_dir); !pending.empty()) {
+      if (auto pending = pending_declarations(hook_dir);
+          !pending.empty() && !state.plain_fetch.contains(profile_name)) {
         if (auto taken = take(pending, {}); !taken) {
           return std::unexpected(taken.error());
         }

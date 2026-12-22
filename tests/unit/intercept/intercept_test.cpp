@@ -383,3 +383,17 @@ TEST_CASE("machine pkg-config: the listed modules and what they require, relocat
   REQUIRE(continued.has_value());
   CHECK(continued->modules == std::vector<std::string>{"core-x", "glib-x", "poppler-x"});
 }
+
+TEST_CASE("platform_file judges a library and a header by their names") {
+  mud::HookState platform;
+  platform.platform_roots = {"/usr"};
+  platform.platform_libraries = {"m", "X11", "xcb*"};
+  platform.platform_headers = {"X11", "math.h"};
+  CHECK(mud::platform_file("/usr/lib/x86_64-linux-gnu/libX11.so", platform));
+  CHECK(mud::platform_file("/usr/lib/libm.so.6", platform));
+  CHECK(mud::platform_file("/usr/lib/libxcb-shm.a", platform));
+  CHECK_FALSE(mud::platform_file("/usr/lib/libfmt.a", platform));
+  CHECK(mud::platform_file("/usr/include/X11/Xlib.h", platform));
+  CHECK(mud::platform_file("/usr/include/x86_64-linux-gnu/math.h", platform));
+  CHECK_FALSE(mud::platform_file("/usr/include/fmt/core.h", platform));
+}

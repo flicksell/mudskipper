@@ -133,7 +133,7 @@ class WrappedUxTest(MudTestCase):
 
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
-        self.assertIn("add it with: mud add alpha", failed.err, msg=repr(failed))
+        self.assertIn("mud add alpha", failed.err, msg=repr(failed))
 
         res = self.mud("add", "alpha", cwd=proj)
         self.assertOk(res)
@@ -160,6 +160,13 @@ class WrappedUxTest(MudTestCase):
         )
         # Indexed package (different CMake find name -> index package name).
         proj = self.project("wrapped/find-package")
+        # On this machine's terms: it lacks the library, and the index has it.
+        lacking = self.mud("build", cwd=proj)
+        self.assertExit(lacking, 1)
+        message, help_line = self.assertErrorFormat(lacking, require_help=True)
+        self.assertIn("`alpha`, which CMake does not find on this machine", message)
+        self.assertIn("mud add alpha-pkg", help_line, msg=repr(lacking))
+        self.isolate(proj)
         missing = self.mud("build", cwd=proj)
         self.assertExit(missing, 1)
         message, help_line = self.assertErrorFormat(missing, require_help=True)
@@ -188,6 +195,11 @@ class WrappedUxTest(MudTestCase):
                 "main.cpp": "int main() { return 0; }\n",
             },
         )
+        lacking = self.mud("build", cwd=unmapped)
+        self.assertExit(lacking, 1)
+        _, help_line = self.assertErrorFormat(lacking, require_help=True)
+        self.assertIn("install it, as the project's instructions say", help_line)
+        self.isolate(unmapped)
         res = self.mud("build", cwd=unmapped)
         self.assertExit(res, 1)
         message, help_line = self.assertErrorFormat(res, require_help=True)
@@ -237,6 +249,7 @@ class WrappedUxTest(MudTestCase):
 
         # Before adding: the declaration is a dependency of its own, ix-base by its URL, from the
         # source it names, which cannot be reached; the error says where it is declared.
+        self.isolate(proj)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         message, help_line = self.assertErrorFormat(failed, require_help=True)
@@ -275,6 +288,7 @@ class WrappedUxTest(MudTestCase):
                 ),
             },
         )
+        self.isolate(unmapped)
         res = self.mud("build", cwd=unmapped)
         self.assertExit(res, 1)
         message, help_line = self.assertErrorFormat(res, require_help=True)
@@ -341,6 +355,7 @@ class WrappedUxTest(MudTestCase):
                     ),
                 },
             )
+            self.isolate(wrapped_pop)
             pop = self.mud("build", cwd=wrapped_pop)
             self.assertExit(pop, 1)
             self.assertErrorFormat(pop)
@@ -357,6 +372,7 @@ class WrappedUxTest(MudTestCase):
                     ),
                 },
             )
+            self.isolate(wrapped_dl)
             dl = self.mud("build", cwd=wrapped_dl)
             self.assertExit(dl, 1)
             self.assertErrorFormat(dl)

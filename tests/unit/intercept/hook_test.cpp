@@ -1492,6 +1492,70 @@ TEST_CASE("a from-machine name searches the machine, with its nested lookups, an
   CHECK(run.requests[4].found);
 }
 
+TEST_CASE("an open configure answers from the store, logs the rest and leaves it to CMake") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Listed", "1.0",
+                 "find_package(Inner QUIET)\nset(LISTED_SAW_INNER \"${Inner_FOUND}\")\n" +
+                     defines("Listed::Listed"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  config_package(decoy, "Alpha", "9.0", "message(FATAL_ERROR \"the machine's Alpha\")\n");
+  test::put(decoy / "lib" / "libdecoylib.a", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const std::string prefix = "-DCMAKE_PREFIX_PATH=" + decoy.generic_string();
+
+  const itest::Run run = configure(temp.path, "open", state, {prefix});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Listed_FOUND=1"));
+  CHECK(printed(run, "from the config file=1"));
+  CHECK(printed(run, "alpha=" + state.known[0].prefix.generic_string()));
+  CHECK(printed(run, "Absent_FOUND=0"));
+  CHECK(printed(run, "library found"));
+
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].name == "Listed");
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].quiet);
+  CHECK(run.requests[1].name == "Inner");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[2].name == "Alpha");
+  CHECK(run.requests[2].answer == Answer::store);
+  CHECK(run.requests[2].found);
+  CHECK(run.requests[3].name == "Absent");
+  CHECK(run.requests[3].answer == Answer::machine);
+  CHECK_FALSE(run.requests[3].required);
+  CHECK(run.requests[3].version == "2.1");
+  CHECK(run.requests[3].components == std::vector<std::string>{"part"});
+
+  // What CMake found, written when the configure is over.
+  const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
+  CHECK(found.open);
+  CHECK(found.complete);
+  const auto has = [&](const char* name) {
+    return std::ranges::find(found.names, name) != found.names.end();
+  };
+  CHECK(has("Listed"));
+  CHECK(has("Inner"));
+  CHECK_FALSE(has("Absent"));
+}
+
+TEST_CASE("an open configure that stops keeps its log, and is not called complete") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const itest::Run run = configure(temp.path, "open", state, {"-DSTOP=ON"});
+  INFO(run.output);
+  REQUIRE(run.exit_code != 0);
+  CHECK(run.requests.size() == 3);
+  const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
+  CHECK(found.open);
+  CHECK_FALSE(found.complete);
+}
+
 TEST_CASE("a from-machine name the machine lacks is not found, with mud's reason") {
   test::TempDir temp;
   mud::HookState state;

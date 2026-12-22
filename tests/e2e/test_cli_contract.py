@@ -180,7 +180,7 @@ class ExitCodeTest(MudTestCase):
         res = self.mud("run", "--bin", "no_such_bin", cwd=multi)
         self.assertExit(res, 2)
         self.assertIn("no_such_bin", res.err, msg=repr(res))
-        self.assertEqual([p.name for p in (multi / ".mud").iterdir()], ["lock"])
+        self.assertEqual(sorted(p.name for p in (multi / ".mud").iterdir()), [".gitignore", "lock"])
 
         lib = self.project("lib-only")
         res = self.mud("run", cwd=lib)

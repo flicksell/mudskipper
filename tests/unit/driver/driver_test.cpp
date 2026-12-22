@@ -361,7 +361,8 @@ TEST_CASE("build generates, configures with the contract's command line, and bui
   CHECK(test::names_in(f.root) ==
         std::vector<std::string>{".mud", "compile_commands.json", "mud.toml", "src"});
   CHECK(test::names_in(f.root / ".mud") ==
-        std::vector<std::string>{"build", "gen", "lock", "state.json", "toolchain"});
+        std::vector<std::string>{".gitignore", "build", "gen", "lock", "state.json",
+                                 "toolchain"});
   CHECK(test::get(f.root / "compile_commands.json") ==
         test::get(f.build_dir() / "compile_commands.json"));
 }
@@ -885,7 +886,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
                "    Removing .mud/toolchain\n"
                "    Removing compile_commands.json\n");
   CHECK(test::names_in(f.root) == std::vector<std::string>{".mud", "mud.toml", "src"});
-  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
   // The lock file was never unlinked or recreated.
   CHECK(file_identity(f.root / ".mud/lock") == before);
@@ -894,7 +895,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
   CHECK(cleaned.has_value());
   CHECK(err2 == "");
-  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
   // Cleaning a project that has never been built creates nothing.
   Fixture fresh;

@@ -89,7 +89,7 @@ class CliTest(MudTestCase):
 
         res = self.mud("-C", proj, "clean", cwd=elsewhere)
         self.assertOk(res)
-        self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+        self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
         self.assertFalse((proj / "compile_commands.json").exists())
 
     def test_dash_c_nonexistent_dir_fails(self):

@@ -68,7 +68,7 @@ class BuildAndCleanTest(MudTestCase):
         self.assertOk(clean_res)
         self.assertStatusLine(clean_res, "Removing")
         self.assertTrue((proj / ".mud").is_dir())
-        self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+        self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
         self.assertFalse((proj / "compile_commands.json").exists())
         self.assertEqual(self.project_entries(proj, ignore_mud=False), before | {".mud", ".mud/lock"})
 
