@@ -1213,6 +1213,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   std::vector<std::string> optional_not_found;
   bool cut = false;
   bool announced = false;
+  bool short_names = false; // of the object files and their folders
   while (true) {
     build.key = key_for(build.deps);
     const fs::path build_dir = layout_.build_dir(name, build.key);
@@ -1287,6 +1288,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
     }
     configure.args.push_back("--no-warn-unused-cli");
+    if (short_names) {
+      configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
+    }
     if (project && project->package) {
       configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
     }
@@ -1513,6 +1517,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       remove_scratch(build);
       lock->release();
       return finish(build, std::move(**existing));
+    }
+    // An object file's path is too long for the compiler (260 characters on Windows), and
+    // CMake says so: configured again with names it makes short. Not always, since those say
+    // nothing of the file a build's output is about.
+    if (!short_names && (configured->out + configured->err)
+                                .find("cannot be safely placed under this directory") !=
+                            std::string::npos) {
+      remove_scratch(build);
+      lock->release();
+      short_names = true;
+      continue;
     }
     auto meta = build_entry(build);
     if (!meta && std::exchange(copy_wanted_, false)) {

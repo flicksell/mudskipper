@@ -18,5 +18,6 @@ find = [
 targets = ["Qt6::Qml"]
 # Qt Quick is left out unless qsb, qtshadertools's program, is found.
 deps = ["qtshadertools"]
-# A precompiled header for each of its hundred modules takes more disk than all the rest.
+# With a precompiled header for each of its hundred modules the build filled the disk of a CI
+# runner; without, it takes 41 GB.
 options = { BUILD_WITH_PCH = false }

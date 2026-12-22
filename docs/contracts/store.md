@@ -172,7 +172,7 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 
 1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
 2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`. For a `sources` recipe and for a native `mud` project, the folder configured is `build/<name>-<key16>.src/`, which holds the files `mud` writes; a `mud` project's configure also gets `-DMUD_PROJECT_DIR=<its source folder>`.
-3. If trimming switches an option or the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it.
+3. If trimming switches an option or the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it. When CMake warned that an object file's path is longer than the compiler takes (`CMAKE_OBJECT_PATH_MAX`, 250 characters on Windows, which a library with long folder and target names reaches), configure once more from step 1 with `-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT`, which names object files and their folders by a hash. The key does not change: the names are in no installed file but the member names of a static library.
 4. Cache check.
 5. Build (`cmake --build`).
 6. Header check.
