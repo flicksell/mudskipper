@@ -4,6 +4,8 @@ name: Adoption
 # and real projects with their dependencies installed as their README says.
 on:
   push:
+    # Only where it is merged: it uses many macOS machines, of which GitHub gives out few.
+    branches: [main, integration, adopt]
     paths:
       - .github/workflows/adoption.yml
       - tests/adoption/**
