@@ -121,6 +121,8 @@ New ones first, each with its smallest reproduction. "Reproduced" means run with
 
 ### N1. An index entry's aliases collide with the project's own targets: 1 project (2 project-systems)
 
+**Fixed since.** A `find_package` answer no longer defines an alias without `::`; a link that names one reaches the library's target at the end of the configure, unless the project has a target of that name ([interception.md](../contracts/interception.md), "From the store", step 8).
+
 The zlib entry has `aliases = { zlib = "ZLIB::ZLIB", ... }`, and aliases are defined whenever the package is answered, by `find_package` too ([index.md](../contracts/index.md)). azerothcore makes its own `zlib` target after `find_package(ZLIB)`:
 
 ```cmake
@@ -168,6 +170,8 @@ Reproduced on Linux after `mud add qt`. flameshot stops here on Linux and macOS;
 
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 
+**Fixed since.** The library is built in the project's own build, as FetchContent builds it, from the pinned source ([wrapped.md](../contracts/wrapped.md), "Built with the project").
+
 The store's targets are imported, and a project that sets private properties on the targets it declared stops: rhubarb's `target_compile_options(gmock PRIVATE ...)` on googletest, shadPS4's spdlog doing the same to `fmt`.
 
 ```cmake
@@ -182,6 +186,8 @@ target_compile_options(gtest PRIVATE -w)
 Reproduced on Linux: "target_compile_options may only set INTERFACE properties on INTERFACE targets".
 
 ### N5. A FetchContent library that also builds a shared library is refused: 2 projects (3 project-systems)
+
+**Fixed since**, as N4. A declared library that fails to build in the store is built with the project too: that takes wasm3 past uvwasi's K5 on Windows, because its `UVWASI_BUILD_SHARED OFF` then reaches uvwasi.
 
 wasm3 declares uvwasi, which builds a static and a shared library; `mud` builds it and stops: "`uvwasi` installs a shared library: lib/libuvwasi.so" (Linux, macOS). flameshot's kdsingleapplication on Windows: "installs a shared library: bin/kdsingleapplication-qt6.dll". The help is to find the library's own option. Not reduced beyond those two.
 

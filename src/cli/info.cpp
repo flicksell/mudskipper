@@ -144,7 +144,8 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
   }
   line(out, "pinned", (locked->version.empty() ? "" : locked->version + ", ") + "in " +
                           generic_relative(lockfile_path(*root), *root) +
-                          (locked->declared ? ", for a FetchContent declaration" : ""));
+                          (locked->declared ? ", for a FetchContent declaration" : "") +
+                          (locked->in_tree ? ", built with the project" : ""));
   source_lines(out, locked->source);
   return out;
 }

@@ -174,6 +174,63 @@ class InterceptFetchContent(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out, "203\n", msg=repr(run))
 
+    def test_an_alias_never_takes_a_name_the_project_gives_a_target_of_its_own(self):
+        # azerothcore looks ZLIB up and then makes a target `zlib` of its own; the zlib entry's
+        # aliases have `zlib`. In either order the project's target is the one linked.
+        base_url, base_rev = self.lib_repo("ix-base")
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0",
+                    "git": base_url,
+                    "rev": base_rev,
+                    "find": ["IxBase"],
+                    "aliases": {"ixbase_shared": "IxBase::ix-base"},
+                },
+            }
+        )
+        main = (
+            "#include <cstdio>\n"
+            '#include "ix_base.hpp"\n'
+            "#ifndef OWN_TARGET\n"
+            "#error the alias was linked, not the project's own target\n"
+            "#endif\n"
+            'int main() { std::printf("%d\\n", OWN_TARGET + ix_base_value()); }\n'
+        )
+        own = (
+            "add_library(ixbase_shared INTERFACE)\n"
+            "target_compile_definitions(ixbase_shared INTERFACE OWN_TARGET=1)\n"
+            "target_link_libraries(ixbase_shared INTERFACE IxBase::ix-base)\n"
+        )
+        for order, body in (
+            ("after", "find_package(IxBase CONFIG REQUIRED)\n" + own),
+            ("before", "add_subdirectory(own)\nfind_package(IxBase CONFIG REQUIRED)\n"),
+        ):
+            with self.subTest(order=order):
+                files = {
+                    "mud.toml": (
+                        f'[package]\nname = "own-{order}"\nversion = "0.1.0"\n\n'
+                        '[cmake]\nroot = "CMakeLists.txt"\n\n'
+                        '[dependencies]\nix-base = "1.2.0"\n'
+                    ),
+                    "CMakeLists.txt": (
+                        "cmake_minimum_required(VERSION 3.20)\n"
+                        "project(repro LANGUAGES CXX)\n"
+                        + body
+                        + "add_executable(app main.cpp)\n"
+                        "target_link_libraries(app PRIVATE ixbase_shared)\n"
+                    ),
+                    "main.cpp": main,
+                }
+                if order == "before":
+                    files["own/CMakeLists.txt"] = (
+                        "find_package(IxBase CONFIG REQUIRED GLOBAL)\n" + own
+                    )
+                proj = self.make_project(f"own-{order}", files)
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertEqual(run.out, "102\n", msg=repr(run))
+
     def test_a_find_modules_own_target_is_not_given_a_short_name_that_links_it(self):
         # curl's FindZstd, answered from the store in curl's configure, makes CURL::zstd link the
         # plain name `zstd`; `zstd` must not become a name for CURL::zstd, a cycle in which

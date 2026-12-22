@@ -200,7 +200,7 @@ Result<std::string> state_text(const HookState& state) {
     }
     out.set(prefix + "VARIABLES", joined(indexes(package.find_variables.size()), ";"));
     out.set(prefix + "DECLARED", package.declared ? "TRUE" : "FALSE");
-    out.set(prefix + "SOURCE_ONLY", package.source_only ? "TRUE" : "FALSE");
+    out.set(prefix + "IN_TREE", package.in_tree ? "TRUE" : "FALSE");
     if (package.declared) {
       out.set(prefix + "DECLARED_URL", package.declared->url);
       out.set(prefix + "DECLARED_REF", package.declared->ref);
@@ -369,6 +369,14 @@ Result<Request> parse_request(const nlohmann::json& json) {
       return fail("field 'reason' is not a string");
     }
     request.reason = reason->get<std::string>();
+  }
+  if (const auto submodules = json.find("submodules"); submodules != json.end()) {
+    if (!submodules->is_array() ||
+        !std::all_of(submodules->begin(), submodules->end(),
+                     [](const nlohmann::json& path) { return path.is_string(); })) {
+      return fail("field 'submodules' is not a list of strings");
+    }
+    request.submodules = submodules->get<std::vector<std::string>>();
   }
   // FetchContent only, and absent from a log written by an older hook.
   for (const auto& [key, field] : {std::pair<const char*, std::string*>{"ref", &request.ref},

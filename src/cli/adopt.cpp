@@ -393,7 +393,10 @@ Result<int> status(const fs::path& project_root) {
   for (const LockedPackage& locked : lockfile.packages) {
     if (locked.declared) {
       add_row(rows, seen,
-              {locked.name, "FetchContent, built by mud" + version_of(locked.name) + ", isolated",
+              {locked.name,
+               locked.in_tree || !locked.populate.empty()
+                   ? "FetchContent, built with the project" + version_of(locked.name)
+                              : "FetchContent, built by mud" + version_of(locked.name) + ", isolated",
                ""});
     }
   }

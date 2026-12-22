@@ -446,6 +446,27 @@ TEST_CASE("lockfile: an entry pinned for a FetchContent declaration is marked") 
   CHECK(has(parse_err(empty_populate, 6).message, "`package.populate` must be"));
 }
 
+TEST_CASE("lockfile: a declared entry built in the project's tree is marked") {
+  mud::Lockfile lockfile;
+  mud::LockedPackage declared{"googletest", "",
+                              git_pin("https://github.com/google/googletest.git", "tag",
+                                      "v1.16.0", std::string(commit_b))};
+  declared.declared = true;
+  declared.in_tree = true;
+  lockfile.set(declared);
+  const std::string text = mud::serialize_lockfile(lockfile);
+  CHECK(has(text, "\"\ndeclared = true\nin-tree = true\n"));
+  CHECK(parse_ok(text) == lockfile);
+  CHECK(parse_ok(text).find("googletest")->in_tree);
+
+  const std::string head =
+      "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" + std::string(sha256_a);
+  CHECK(has(parse_err(head + "\"\nin-tree = true\n", 6).message,
+            "`package.in-tree` must be a boolean, on a declared entry"));
+  CHECK(has(parse_err(head + "\"\ndeclared = true\nin-tree = 1\n", 7).message,
+            "`package.in-tree` must be a boolean"));
+}
+
 TEST_CASE("lockfile: a lockfile at a path of its own") {
   test::TempDir temp;
   const std::filesystem::path path = temp.path / ".mud" / "mud.lock";

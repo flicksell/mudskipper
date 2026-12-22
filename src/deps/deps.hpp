@@ -4,6 +4,7 @@
 // entry"), lockfile.md ("Behaviour") and cli.md (`add`, `remove`, `update`).
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -36,6 +37,9 @@ struct Declaration {
   // to the configure as FETCHCONTENT_SOURCE_DIR_<NAME>.
   bool populate = false;
   std::string subdir = {}; // SOURCE_SUBDIR as written, or empty
+  // GIT_SUBMODULES as written: the paths it lists, none for `GIT_SUBMODULES ""`. Not set when it
+  // is not given, which is every submodule. Read for a package built with the project.
+  std::optional<std::vector<std::string>> submodules = {};
 };
 
 struct DepsRequest {
@@ -52,6 +56,10 @@ struct DepsRequest {
   // The MSVC runtime library the project links, which its dependencies are built for
   // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
   MsvcRuntime msvc_runtime = {};
+  // Declared packages the project's configure showed the store's copy cannot stand in for,
+  // each with why ("CMakeLists.txt:12 changes its target `gtest`"): it changes their targets as
+  // its own. Each is built in the project's tree from then on.
+  std::map<std::string, std::string> in_tree = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
@@ -73,9 +81,11 @@ struct ResolvedPackage {
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
   std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
-  // Declared, and only fetched: it has no CMake build of its own, so FetchContent would only have
-  // populated it, and the project compiles its files. No store entry; `prefix` is empty.
-  bool source_only = false;
+  // No store entry (`prefix` is empty): FetchContent gets `source_dir`, the pinned source, as
+  // FETCHCONTENT_SOURCE_DIR_<NAME>, and does with it what it does without mud (wrapped.md, "Built
+  // with the project" and "FetchContent_Populate"). Declared: through the hook, which answers the
+  // FetchContent_MakeAvailable. With `populate`: on the configure's command line.
+  bool in_tree = false;
   // Pinned for a FetchContent_Populate: the FetchContent name, as written, whose
   // FETCHCONTENT_SOURCE_DIR_<NAME> gets `source_dir`. Empty otherwise.
   std::string populate = {};

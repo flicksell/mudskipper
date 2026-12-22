@@ -48,10 +48,10 @@ std::vector<std::string> trace_arguments(const std::filesystem::path& trace);
 
 // The file(DOWNLOAD) and FetchContent_Populate calls of a trace written with trace_arguments(),
 // in order. Those of a file:// URL are left out: they work offline. A FetchContent_Populate is
-// placed at the innermost call on its way that is in a file under `source_root` and outside
+// placed at the innermost call on its way that is in a file under one of `source_roots` and outside
 // `build_dir` (where a downloaded CPM.cmake is).
 std::vector<Download> traced_downloads(std::string_view trace,
-                                       const std::filesystem::path& source_root = {},
+                                       const std::vector<std::filesystem::path>& source_roots = {},
                                        const std::filesystem::path& build_dir = {});
 
 // Whether a CMake file under `root` (a CMakeLists.txt or a .cmake file, outside .git, .mud and
@@ -111,15 +111,15 @@ std::string source_dir_variable(std::string_view name);
 // (`DOWNLOAD_ONLY`, or with a source cache).
 std::string cpm_source_variable(std::string_view name);
 
-// After `name`'s configure in `build_dir` failed, printing `output`: when a CMake file under
-// `source_root` mentions a download, runs `traced` (the same configure with the given extra
+// After `name`'s configure in `build_dir` failed, printing `output`: when a CMake file under one
+// of `source_roots` (its source, and those of the libraries built with it) mentions a download, runs `traced` (the same configure with the given extra
 // arguments) and reads its trace. Each download it can give whose destination is none of those
 // of `provided` is fetched, given and added to `provided`; then the outcome is to retry. A
 // FetchContent_Populate of declared content whose name (lower case) is not in `populated` goes
 // to the outcome's `populate`. Otherwise those stopped that the failure follows from
 // (failure_follows) make the error. None of these, when the configure made no such download.
 Result<DownloadOutcome>
-handle_downloads(std::string_view name, const std::filesystem::path& source_root,
+handle_downloads(std::string_view name, const std::vector<std::filesystem::path>& source_roots,
                  const std::filesystem::path& build_dir, const std::filesystem::path& base,
                  bool dependency, std::string_view output, std::vector<Download>& provided,
                  const std::set<std::string>& populated,
