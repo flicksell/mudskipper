@@ -71,36 +71,36 @@ Every failure, read from the log. "Checked" means a plain CMake build on the sam
 | Project | Linux | macOS | Windows |
 |---|---|---|---|
 | arrayfire | mud: N6 (FFTW) | mud: N6 | mud: N6 |
-| azerothcore | mud: N1 (then `readline`, missing) | mud: N1 | mud: N9 (git) |
+| azerothcore | mud: N1 (then `readline`, missing; `readline` added since) | mud: N1 | mud: N9 (git) |
 | Cataclysm-DDA | tool: gettext (`msgfmt`), named in its build docs | project: its Curses lookup finds the SDK's library but no header (`CURSES_INCLUDE_PATH`); `Curses` is the system's on macOS (checked, plain CMake fails the same) | missing: `ncurses` is built on Linux and macOS only |
-| clifm | missing: libmagic (no lookup; checked, plain CMake fails the same) | system package: libintl (`Intl`), in its dependencies list | (not supported) |
+| clifm | missing: libmagic (no lookup; checked, plain CMake fails the same; `libmagic` added since, though clifm has no lookup for it) | system package: libintl (`Intl`), in its dependencies list | (not supported) |
 | Clipboard | built | built | built |
-| coturn | missing: libmicrohttpd (after `openssl`, `libevent`, `libpq`, `hiredis`) | missing: libmicrohttpd | entry: `pthreads4w` does not answer `pthreads` |
+| coturn | missing: libmicrohttpd (after `openssl`, `libevent`, `libpq`, `hiredis`; `libmicrohttpd` added since) | missing: libmicrohttpd (added since) | entry: `pthreads4w` does not answer `pthreads` (fixed since) |
 | cuberite | built | built | project: its bundled fmt uses `stdext::checked_array_iterator`, which this MSVC lacks (checked) |
-| Dolphin | missing: libevdev | missing: Qt Svg (after `zlib`, `qt`) | mud: N10 (PowerShell) |
+| Dolphin | missing: libevdev (added since) | missing: Qt Svg (after `zlib`, `qt`; `qtsvg` added since, though `find_package(Qt6 COMPONENTS ...)` does not suggest split module entries) | mud: N10 (PowerShell) |
 | DuckStation | project: needs its prebuilt dependency pack (checked) | project: the same | (not supported) |
-| flameshot | mud: N3 (Qt Widgets) | mud: N3 | mud: N5 (kdsingleapplication's DLL) |
+| flameshot | mud: N3 (Qt Widgets; worked around in `qt` since; underlying `mud` issue remains) | mud: N3 (worked around in `qt` since; underlying `mud` issue remains) | mud: N5 (kdsingleapplication's DLL) |
 | FreeRDP | tool: nasm, for the index's `ffmpeg` | tool: nasm | missing: `ffmpeg` is built on Linux and macOS only |
 | libgit2 | built (`openssl`) | built | mud: K5 (`git2.pdb` twice) |
 | matplotplusplus | built (options) | project: its Debug flags add `-fsanitize=leak`, which Apple Clang refuses (checked) | project: C4834 as an error, `/WX` of its own (checked) |
 | mfem | built | built | built |
-| mlpack | missing: Armadillo | missing: Armadillo | missing: Armadillo |
+| mlpack | missing: Armadillo (`armadillo` and `openblas` added since, though mlpack uses `find_path` rather than `find_package`) | missing: Armadillo (added since) | missing: Armadillo (added since) |
 | mumble | tool: `g++-multilib` for its 32-bit overlay, named in its Linux build docs (after `openssl`) | missing: Qt 5 | mud: N9 (`fxc`; checked, plain CMake finds it) |
 | nanopb | tool: `protoc` and Python's `protobuf`, named in its README | tool: the same | tool: the same |
-| notcurses | mud: N7 (`ncursesw`, `tinfo`) | mud: N7 | missing: libunistring (after `doctest`) |
-| NotepadNext | missing: Qt Core5Compat (and N3) | missing: Qt Core5Compat | missing: Qt Core5Compat |
+| notcurses | mud: N7 (`ncursesw`, `tinfo`) | mud: N7 | missing: libunistring (after `doctest`; `libunistring` added for Linux and macOS only — upstream requires Cygwin or MSYS on Windows) |
+| NotepadNext | missing: Qt Core5Compat (and N3; `qt5compat` added and N3 worked around since, though `find_package(Qt6 COMPONENTS ...)` does not suggest split module entries) | missing: Qt Core5Compat (same) | missing: Qt Core5Compat (same) |
 | NumCpp | built (`boost`) | built (`boost`) | built (`boost`) |
 | open62541 | built | built | built |
 | OpenTTD | built (`sdl2`) | built | built |
-| PCSX2 | missing: plutovg (after 7 adds) | missing: plutovg | missing: plutovg |
+| PCSX2 | missing: plutovg (after 7 adds; `plutovg` added since) | missing: plutovg (added since) | missing: plutovg (added since) |
 | pistache | mud: N8 (RapidJSON) | mud: N8 | mud: N8 |
-| PrismLauncher | missing: ECM | missing: ECM | missing: ECM |
-| QtScrcpy | missing: Qt Multimedia (and N3) | missing: Qt Multimedia | missing: Qt Multimedia |
+| PrismLauncher | missing: ECM (CMake modules only; `mud` rejects packages that define no target) | missing: ECM (same) | missing: ECM (same) |
+| QtScrcpy | missing: Qt Multimedia (and N3; `qtmultimedia` added since, though `mud` probe/leak issues and split `Qt6` component suggestions remain) | missing: Qt Multimedia (same) | missing: Qt Multimedia (same) |
 | rhubarb | mud: N4 (googletest) | tool: a JDK 8 for its Spine extension, named in its README (Gradle fails on Java 25) | mud: N4 |
 | RPCS3 | mud: N2 | mud: N2 | mud: N2 |
-| Serial Studio | missing: Qt Qml | missing: Qt Qml | missing: Qt Qml |
+| Serial Studio | missing: Qt Qml (`qtdeclarative` and `qtshadertools` added since, though Windows disk-space limits and split `Qt6` component suggestions remain) | missing: Qt Qml (same) | missing: Qt Qml (same) |
 | shadPS4 | mud: K4 (prebuilt FFmpeg, no hash) | mud: K4 | mud: N4 (spdlog's fmt), then K4 |
-| stlink | mud: N11 (checked) | mud: N11 | entry: the built `libusb` is refused ("does not satisfy") |
+| stlink | mud: N11 (checked) | mud: N11 | entry: the built `libusb` is refused ("does not satisfy"; stlink's own `Findlibusb.cmake` aborts on MSVC without `VCPKG_TARGET_TRIPLET`, not a `libusb` entry fault) |
 | tabulate | built (options) | built (options) | built (options) |
 | TDLib | tool: gperf, named in its README | built | tool: gperf |
 | thrift | mud: N12 (OpenSSL) | tool: bison; the Xcode tools' 2.3 does not take the project's `--file-prefix-map` | tool: flex, named in its Windows install doc |
@@ -108,8 +108,8 @@ Every failure, read from the log. "Checked" means a plain CMake build on the sam
 | wasm-micro-runtime | built | built | mud: N8 (zycore) |
 | wasm3 | mud: N5 (uvwasi) | mud: N5 | mud: K5 (`uvwasi.lib` twice) |
 | webview | system package: GTK and WebKitGTK, named in its README | mud: N10 (Doxygen, for its documentation, on by default; the runner has no doxygen either) | mud: N13 (WebView2 `.nupkg`) |
-| wesnoth | entry: `libvorbis` does not answer `VorbisFile` (after 4 adds) | entry: the same (after the same 4 adds) | missing: `icu` is built on Linux and macOS only |
-| zeal | missing: ECM | (not supported) | missing: Qt WebEngine and WebChannel |
+| wesnoth | entry: `libvorbis` does not answer `VorbisFile` (after 4 adds; fixed since) | entry: the same (after the same 4 adds; fixed since) | missing: `icu` is built on Linux and macOS only (Windows recipe added since) |
+| zeal | missing: ECM (CMake modules only; `mud` rejects packages that define no target) | (not supported) | missing: Qt WebEngine and WebChannel |
 
 Missing from the index, by how many project-systems they block: Qt modules beyond qtbase (Core5Compat, Qml, Multimedia, Svg, WebEngine, and Qt 5 for mumble: 12), ECM (4), `ffmpeg`, `icu` and `ncurses` on Windows (4), plutovg (3), Armadillo (3), libmicrohttpd (2), libevdev, libmagic, libunistring (1 each), and readline behind azerothcore's first stop. Of the tools, nasm blocks four (the index's `ffmpeg` recipe needs it; neither FreeRDP's nor vcmi's README names it, so these four are counted with the tools only loosely) and gperf two.
 
@@ -145,6 +145,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
 ```
 
 Reproduced on Linux after `mud add qt`. flameshot stops here on Linux and macOS; NotepadNext, QtScrcpy and Dolphin ask for Widgets too, but are counted under the modules the index lacks, which they also need.
+
+*Cause and index workaround (since this run):* The fault is in `mud`. On Linux, `Qt6GuiDependencies.cmake` looks up `XKB` via Qt's bundled `FindXKB.cmake`, but `src/intercept/intercept.cpp` puts `"xkbcommon"` (not `"XKB"`) on `MUD_SYSTEM_ALLOWLIST`; `mud-hook.cmake` therefore treats `XKB` as a confined library Find module (`CMAKE_FIND_ROOT_PATH = <qt>`, `ONLY`), so `FindXKB.cmake` cannot see `/usr` and fails, causing `Qt6Gui` and `Qt6Widgets` to set `FOUND = FALSE` and `mud-hook.cmake` to emit the misleading `"not a dependency of this build"` stub. On macOS, `Qt6NetworkDependencies.cmake` similarly looks up `GSSAPI` (not on macOS's `MUD_SYSTEM_ALLOWLIST`), and `qt`'s configure writes into source before `wants_private_source` runs, promoting optional lookups (`PNG`, `JPEG`, `harfbuzz`, `PCRE2`). Separately, `src/inspect/probe.cpp`'s `names_dependency()` misses Qt's data-driven `*Dependencies.cmake` lists, falsely marking `Qt6Widgets` (and `Qt6ShaderTools` and `Qt6Multimedia`) broken for direct target linking. `registry/qt.toml` works around the confinement failures with `FEATURE_xkbcommon = false` on Linux and `FEATURE_gssapi = false` plus bundled codecs on macOS.
 
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 
