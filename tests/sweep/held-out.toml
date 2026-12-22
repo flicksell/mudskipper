@@ -170,7 +170,7 @@ setup = { linux = [
 ], windows = [
   'python -m pip install -q conan && conan profile detect',
   'curl -sfL -o C:/vcmi-deps.txz https://github.com/vcmi/vcmi-dependencies/releases/download/2026-07-07/dependencies-windows-x64.txz && conan cache restore C:/vcmi-deps.txz && rm C:/vcmi-deps.txz',
-  'conan install . --output-folder=C:/vcmi-conan --build=never --profile=dependencies/conan_profiles/msvc-x64 -s "&:build_type=RelWithDebInfo"',
+  'conan install . --output-folder=C:/vcmi-conan --build=never --profile=dependencies/conan_profiles/msvc-x64 -s "&:build_type=RelWithDebInfo" -c tools.cmake.cmaketoolchain:generator=Ninja',
   'export MSYS_NO_PATHCONV=1; cmd /d /c "C:\\vcmi-conan\\conanrun.bat && set PATH" | tr -d "\r" | sed -n "s/^P[Aa][Tt][Hh]=/PATH=/p" >> "$SWEEP_ENV"',
   "printf '%s\\n' \"CMAKE_TOOLCHAIN_FILE=C:/vcmi-conan/conan_toolchain.cmake\" >> \"$SWEEP_ENV\"",
 ] }
@@ -189,13 +189,13 @@ tests = false
 # Clang 23 is what its instructions ask for on every system but macOS.
 setup = { linux = [
   "curl -sfL https://apt.llvm.org/llvm-snapshot.gpg.key > /etc/apt/trusted.gpg.d/llvm.asc && echo 'deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' > /etc/apt/sources.list.d/llvm.list && apt-get update -q > /dev/null",
-  'apt-get install -y -q --no-install-recommends clang-23 libasound2-dev libpulse-dev libopenal-dev libssl-dev zlib1g-dev libedit-dev libudev-dev libevdev-dev libsdl2-dev libjack-dev libsndio-dev libvulkan-dev vulkan-validationlayers libpng-dev uuid-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends clang-23 g++-14 libasound2-dev libpulse-dev libopenal-dev libssl-dev zlib1g-dev libedit-dev libudev-dev libevdev-dev libsdl2-dev libjack-dev libsndio-dev libvulkan-dev vulkan-validationlayers libpng-dev uuid-dev > /dev/null',
   "printf '%s\\n' \"CC=clang-23\" \"CXX=clang++-23\" >> \"$SWEEP_ENV\"",
 ], macos = [
   'brew install -q clang-format meson ninja pkg-config llvm spirv-tools spirv-llvm-translator libclc',
   'pip3 install -q --break-system-packages mako packaging pyyaml',
 ], windows = [
-  "curl -sfL -o C:/llvm.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/LLVM-23.1.4-win64.exe && MSYS_NO_PATHCONV=1 C:/llvm.exe /S '/D=C:\\LLVM23' && rm C:/llvm.exe",
+  'curl -sfL -o C:/llvm.txz https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.4/clang+llvm-23.1.4-x86_64-pc-windows-msvc.tar.xz && mkdir -p C:/LLVM23 && C:/Windows/System32/tar.exe -xf C:/llvm.txz -C C:/LLVM23 --strip-components=1 && rm C:/llvm.txz',
   "printf '%s\\n' \"PATH+=C:/LLVM23/bin\" \"CC=clang-cl\" \"CXX=clang-cl\" >> \"$SWEEP_ENV\"",
 ] }
 from = "emulator"
@@ -538,7 +538,7 @@ tag = "0.12.0"
 systems = ["linux", "macos", "windows"]
 size = "small"
 setup = { linux = [
-  'apt-get install -y -q --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev doxygen graphviz > /dev/null',
 ] }
 from = "library"
 
@@ -636,13 +636,13 @@ setup = { linux = [
   'apt-get install -y -q --no-install-recommends libgl1-mesa-dev > /dev/null',
   'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
   'python3 -m pip install -q --break-system-packages aqtinstall',
-  'python3 -m aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m qtgraphs qtquick3d qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O /opt/qt',
+  'python3 -m aqt install-qt linux desktop 6.11.2 linux_gcc_64 -m qtgraphs qtquick3d qtshadertools qtquicktimeline qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O /opt/qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.11.2/gcc_64\" \"PATH+=/opt/qt/6.11.2/gcc_64/bin\" >> \"$SWEEP_ENV\"",
 ], macos = [
   'brew install -q qt@6',
 ], windows = [
-  'python -m pip install -q aqtinstall',
-  'python -m aqt install-qt windows desktop 6.11.2 win64_msvc2022_64 -m qtgraphs qtquick3d qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O C:/Qt',
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
+  'python -m aqt install-qt windows desktop 6.11.2 win64_msvc2022_64 -m qtgraphs qtquick3d qtshadertools qtquicktimeline qtwebsockets qtserialport qtconnectivity qt5compat qtwebengine qtwebchannel qtpositioning -O C:/Qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.11.2/msvc2022_64\" \"PATH+=C:/Qt/6.11.2/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "embedded"
