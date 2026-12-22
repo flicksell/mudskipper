@@ -167,7 +167,7 @@ Reproduced on Linux: "target_compile_options may only set INTERFACE properties o
 
 ### N5. A FetchContent library that also builds a shared library is refused: 2 projects (3 project-systems)
 
-**Fixed since**, as N4. uvwasi on Windows still stops at K5.
+**Fixed since**, as N4. A declared library that fails to build in the store is built with the project too: that takes wasm3 past uvwasi's K5 on Windows, because its `UVWASI_BUILD_SHARED OFF` then reaches uvwasi.
 
 wasm3 declares uvwasi, which builds a static and a shared library; `mud` builds it and stops: "`uvwasi` installs a shared library: lib/libuvwasi.so" (Linux, macOS). flameshot's kdsingleapplication on Windows: "installs a shared library: bin/kdsingleapplication-qt6.dll". The help is to find the library's own option. Not reduced beyond those two.
 
