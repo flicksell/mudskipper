@@ -219,7 +219,7 @@ setup = { linux = [
 ], macos = [
   'brew install -q llvm qt@6 vulkan-headers vulkan-loader molten-vk sdl3 glew openal-soft ffmpeg',
 ], windows = [
-  'python -m pip install -q aqtinstall',
+  'python -m pip install -q git+https://github.com/miurahr/aqtinstall',
   'python -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtmultimedia -O C:/Qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64\" \"PATH+=C:/Qt/6.12.1/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
   "printf '%s\\n' \"Qt6_ROOT=C:/Qt/6.12.1/msvc2022_64\" >> \"$SWEEP_ENV\"",
