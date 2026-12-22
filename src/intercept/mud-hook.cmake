@@ -4,7 +4,7 @@
 # Rules: docs/contracts/interception.md.
 #
 # Reads  ${MUD_HOOK_DIR}/state.cmake    what this configure may be answered from (intercept.cpp)
-# Writes ${MUD_HOOK_DIR}/requests.json  every lookup, rewritten after each one
+# Writes ${MUD_HOOK_DIR}/requests.jsonl every lookup: a line when it starts and one when it ends
 
 if(CMAKE_VERSION VERSION_LESS 3.28)
   message(FATAL_ERROR "mud: CMake 3.28 or newer is required; this is ${CMAKE_VERSION}")
@@ -18,14 +18,12 @@ if(NOT DEFINED MUD_HOOK_DIR)
   message(FATAL_ERROR "mud: the hook was included without MUD_HOOK_DIR")
 endif()
 include("${MUD_HOOK_DIR}/state.cmake")
-set_property(GLOBAL PROPERTY _MUD_LOG "${MUD_HOOK_DIR}/requests.json")
+set_property(GLOBAL PROPERTY _MUD_LOG "${MUD_HOOK_DIR}/requests.jsonl")
 set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT 0)
-set_property(GLOBAL PROPERTY _MUD_LOG_SETTLED 0)
-set_property(GLOBAL PROPERTY _MUD_LOG_TEXT "")
 set_property(GLOBAL PROPERTY _MUD_DEPTH 0)
 set_property(GLOBAL PROPERTY _MUD_CONFINED 0)
 set_property(GLOBAL PROPERTY _MUD_MACHINE_DEPTH 0)
-file(WRITE "${MUD_HOOK_DIR}/requests.json" "[]\n")
+file(WRITE "${MUD_HOOK_DIR}/requests.jsonl" "")
 
 # --- Names -------------------------------------------------------------------------------------
 
@@ -636,57 +634,30 @@ function(_mud_json_bool out value)
   endif()
 endfunction()
 
-# The log's text for the records from the first not settled yet, each after a comma but the
-# very first.
-function(_mud_log_records out)
-  get_property(first GLOBAL PROPERTY _MUD_LOG_SETTLED)
-  get_property(count GLOBAL PROPERTY _MUD_REQUEST_COUNT)
-  set(text "")
-  if(count GREATER first)
-    math(EXPR last "${count} - 1")
-    foreach(i RANGE ${first} ${last})
-      get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
-      get_property(answer GLOBAL PROPERTY _MUD_REQUEST_${i}_ANSWER)
-      get_property(found GLOBAL PROPERTY _MUD_REQUEST_${i}_FOUND)
-      get_property(targets GLOBAL PROPERTY _MUD_REQUEST_${i}_TARGETS)
-      get_property(reason GLOBAL PROPERTY _MUD_REQUEST_${i}_REASON)
-      get_property(where GLOBAL PROPERTY _MUD_REQUEST_${i}_WHERE)
-      get_property(message GLOBAL PROPERTY _MUD_REQUEST_${i}_MESSAGE)
-      _mud_json(message "${message}")
-      _mud_json(answer "${answer}")
-      _mud_json(reason "${reason}")
-      _mud_json(where "${where}")
-      _mud_json_bool(found "${found}")
-      set(items "")
-      foreach(target IN LISTS targets)
-        _mud_json(target "${target}")
-        list(APPEND items "${target}")
-      endforeach()
-      list(JOIN items "," items)
-      if(i GREATER 0)
-        string(APPEND text ",")
-      endif()
-      string(APPEND text "\n{${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}")
-    endforeach()
-  endif()
-  set(${out} "${text}" PARENT_SCOPE)
-endfunction()
-
-# Written after every change, since a lookup may stop the configure.
-function(_mud_write_log)
+# Adds record `i` to the log as it stands. A record is written when its lookup starts, since that
+# may stop the configure, and again when it ends: the last line of an index counts. Lines are
+# only ever added, because a large package makes thousands of lookups (Qt with its plugins).
+function(_mud_log_record i)
   get_property(log GLOBAL PROPERTY _MUD_LOG)
-  get_property(settled GLOBAL PROPERTY _MUD_LOG_TEXT)
-  _mud_log_records(text)
-  file(WRITE "${log}" "[${settled}${text}\n]\n")
-endfunction()
-
-# Keeps the text of the records there are: once a lookup nested in no other starts, they change
-# no more. A large package makes hundreds of lookups (Qt), and each writes the log.
-function(_mud_settle_log)
-  _mud_log_records(text)
-  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_LOG_TEXT "${text}")
-  get_property(count GLOBAL PROPERTY _MUD_REQUEST_COUNT)
-  set_property(GLOBAL PROPERTY _MUD_LOG_SETTLED ${count})
+  get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
+  get_property(answer GLOBAL PROPERTY _MUD_REQUEST_${i}_ANSWER)
+  get_property(found GLOBAL PROPERTY _MUD_REQUEST_${i}_FOUND)
+  get_property(targets GLOBAL PROPERTY _MUD_REQUEST_${i}_TARGETS)
+  get_property(reason GLOBAL PROPERTY _MUD_REQUEST_${i}_REASON)
+  get_property(where GLOBAL PROPERTY _MUD_REQUEST_${i}_WHERE)
+  get_property(message GLOBAL PROPERTY _MUD_REQUEST_${i}_MESSAGE)
+  _mud_json(message "${message}")
+  _mud_json(answer "${answer}")
+  _mud_json(reason "${reason}")
+  _mud_json(where "${where}")
+  _mud_json_bool(found "${found}")
+  set(items "")
+  foreach(target IN LISTS targets)
+    _mud_json(target "${target}")
+    list(APPEND items "${target}")
+  endforeach()
+  list(JOIN items "," items)
+  file(APPEND "${log}" "{\"index\":${i},${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}\n")
 endfunction()
 
 # Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
@@ -695,9 +666,6 @@ endfunction()
 # components the lookup requires, encoded.
 function(_mud_begin kind name answer required quiet mode version url ref from)
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
-  if(depth EQUAL 0)
-    _mud_settle_log()
-  endif()
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT ${count})
@@ -738,7 +706,7 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_SAVED_${depth} FALSE)
   math(EXPR depth "${depth} + 1")
   set_property(GLOBAL PROPERTY _MUD_DEPTH ${depth})
-  _mud_write_log()
+  _mud_log_record(${index})
 endfunction()
 
 # The imported targets frame `depth` has created so far: `created_out` with those of the lookups
@@ -777,7 +745,7 @@ function(_mud_finish out answer found)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_FOUND "${found}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_TARGETS "${own}")
-  _mud_write_log()
+  _mud_log_record(${index})
   set(${out} "${own}" PARENT_SCOPE)
 endfunction()
 
@@ -2485,6 +2453,18 @@ endmacro()
 # function's scope is copied back to the caller (_mud_propagate). Functions, macros and targets
 # a Find module or config file defines are not scoped and need nothing.
 function(_mud_provide_dependency _mud_method _mud_name)
+  # Set by target discovery's second configure (probe.cpp), once everything is loaded: a lookup of
+  # one of these names is only noted, to tell what a package looks up itself.
+  get_property(_mud_noted GLOBAL PROPERTY _MUD_NOTED_NAMES)
+  if(_mud_noted AND _mud_method STREQUAL "FIND_PACKAGE")
+    string(TOLOWER "${_mud_name}" _mud_lower)
+    if(_mud_lower IN_LIST _mud_noted)
+      get_property(_mud_file GLOBAL PROPERTY _MUD_NOTED_FILE)
+      file(APPEND "${_mud_file}" "\t${_mud_lower}\n")
+      set("${_mud_name}_FOUND" TRUE PARENT_SCOPE)
+      return()
+    endif()
+  endif()
   set(_mud_given "")
   if(ARGC GREATER 2)
     math(EXPR _mud_last "${ARGC} - 1")

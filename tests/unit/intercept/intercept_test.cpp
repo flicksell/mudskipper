@@ -37,18 +37,18 @@ TEST_CASE("install_hook writes the embedded hook under its content's id") {
 TEST_CASE("write_hook_state removes the previous log; read_requests reads what is there") {
   test::TempDir temp;
   const fs::path dir = temp.path / "a" / "hook";
-  test::put(dir / "requests.json", "[]");
+  test::put(dir / "requests.jsonl", "");
   REQUIRE(mud::write_hook_state(dir, mud::HookState{}).has_value());
-  CHECK_FALSE(fs::exists(dir / "requests.json"));
+  CHECK_FALSE(fs::exists(dir / "requests.jsonl"));
 
   const auto none = mud::read_requests(dir);
   REQUIRE(none.has_value());
   CHECK(none->empty());
 
-  test::put(dir / "requests.json",
-            R"([{"kind":"FetchContent","name":"fmt","required":true,"quiet":false,"mode":"",)"
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"FetchContent","name":"fmt","required":true,"quiet":false,"mode":"",)"
             R"("version":"","url":"https://github.com/fmtlib/fmt","from":"/p/CMakeLists.txt",)"
-            R"("answer":"store","found":true,"targets":["fmt::fmt"]}])");
+            R"("answer":"store","found":true,"targets":["fmt::fmt"]})");
   const auto one = mud::read_requests(dir);
   REQUIRE(one.has_value());
   REQUIRE(one->size() == 1);
@@ -58,16 +58,16 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
 
   // A lookup the library's own Find module answered: its own answer when it was found, a refusal
   // when it was not. A reason is read when there is one.
-  test::put(dir / "requests.json",
-            R"([{"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
-            R"("found":true,"targets":[],"reason":""},)"
-            R"({"kind":"find_package","name":"Own","required":false,"quiet":false,)"
+            R"("found":true,"targets":[],"reason":""})" "\n"
+            R"({"index":1,"kind":"find_package","name":"Own","required":false,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
-            R"("found":false,"targets":[]},)"
-            R"({"kind":"find_package","name":"PNG","required":true,"quiet":false,)"
+            R"("found":false,"targets":[]})" "\n"
+            R"({"index":2,"kind":"find_package","name":"PNG","required":true,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"store-rejected",)"
-            R"("found":false,"targets":[],"reason":"PNG::PNG uses /usr/lib/libpng.a"}])");
+            R"("found":false,"targets":[],"reason":"PNG::PNG uses /usr/lib/libpng.a"})");
   const auto three = mud::read_requests(dir);
   REQUIRE(three.has_value());
   REQUIRE(three->size() == 3);
@@ -76,11 +76,23 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
   CHECK((*three)[2].answer == mud::Request::Answer::store_rejected);
   CHECK((*three)[2].reason == "PNG::PNG uses /usr/lib/libpng.a");
 
-  test::put(dir / "requests.json", "[{\"kind\":\"find_package\"");
+  // Written when it starts and again when it ends: the last line counts.
+  const std::string start = R"({"index":0,"kind":"find_package","name":"Z","required":false,)"
+                            R"("quiet":false,"mode":"","version":"","url":"","from":"",)";
+  test::put(dir / "requests.jsonl",
+            start + R"("answer":"store-rejected","found":false,"targets":[]})" + "\r\n" + start +
+                R"("answer":"store","found":true,"targets":["Z::z"]})" + "\r\n");
+  const auto twice = mud::read_requests(dir);
+  REQUIRE(twice.has_value());
+  REQUIRE(twice->size() == 1);
+  CHECK((*twice)[0].answer == mud::Request::Answer::store);
+  CHECK((*twice)[0].targets == std::vector<std::string>{"Z::z"});
+
+  test::put(dir / "requests.jsonl", "{\"index\":0,\"kind\":\"find_package\"");
   CHECK_FALSE(mud::read_requests(dir).has_value());
-  test::put(dir / "requests.json",
-            R"([{"kind":"find_package","name":"x","required":true,"quiet":false,"mode":"",)"
-            R"("version":"","url":"","from":"","answer":"maybe","found":true,"targets":[]}])");
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"find_package","name":"x","required":true,"quiet":false,"mode":"",)"
+            R"("version":"","url":"","from":"","answer":"maybe","found":true,"targets":[]})");
   CHECK_FALSE(mud::read_requests(dir).has_value());
 }
 

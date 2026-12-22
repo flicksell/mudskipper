@@ -439,16 +439,16 @@ def save_failure(
     logs_dir: Path, name: str, stage: str, stdout: str, stderr: str, project: Path
 ) -> None:
     """Keeps what explains a failed stage: its whole output, and the lookups the project's
-    configure made (`requests.json` of the dependency hook), as `<name>.<stage>.txt` and
-    `<name>.<profile>.requests.json`."""
+    configure made (`requests.jsonl` of the dependency hook), as `<name>.<stage>.txt` and
+    `<name>.<profile>.requests.jsonl`."""
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / f"{name}.{stage}.txt").write_text(
             strip_ansi(stdout) + "\n" + strip_ansi(stderr), encoding="utf-8"
         )
-        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.json")):
+        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.jsonl")):
             profile = requests.parent.parent.name
-            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.json")
+            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.jsonl")
     except OSError as exc:
         sys.stderr.write(f"warning: cannot keep the output of {name}: {exc}\n")
 

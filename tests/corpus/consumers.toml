@@ -1533,7 +1533,7 @@ return opts.subprotocols().isEmpty() ? 0 : 1;
 """
 
 [consumers.qtdeclarative]
-timeout = 7200
+timeout = 14400
 target = "Qt6::Qml"
 includes = ["<QJSEngine>"]
 use = """

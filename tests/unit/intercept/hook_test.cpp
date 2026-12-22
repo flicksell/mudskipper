@@ -707,7 +707,7 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(printed(run, "cmathx_FOUND=0"));
 
   // Logged as the library's; to the rest of mud, the machine's answer or a refusal.
-  const std::string log = test::get(temp.path / "hook" / "requests.json");
+  const std::string log = test::get(temp.path / "hook" / "requests.jsonl");
   CHECK(contains(log, R"("name":"CMathX","required":true)"));
   CHECK(contains(log, R"("answer":"library","found":true,"targets":["CMathX::CMathX"])"));
   CHECK(contains(log, R"("answer":"library","found":false)"));
@@ -1018,7 +1018,7 @@ TEST_CASE("an unknown name the library's own trees hold a config file for is sea
   CHECK_FALSE(contains(run.output, "decoy"));
 
   // Logged as the library's; to the rest of mud, the machine's answer or a refusal.
-  const std::string log = test::get(temp.path / "hook" / "requests.json");
+  const std::string log = test::get(temp.path / "hook" / "requests.jsonl");
   CHECK(contains(log, R"("answer":"library","found":true,"targets":["OwnBuild::OwnBuild"])"));
   REQUIRE(run.requests.size() == 9);
   const std::vector<std::string> names = {"OwnBuild", "OwnPaths", "OwnGen", "Both", "Outside",

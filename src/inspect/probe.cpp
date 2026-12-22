@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1132,6 +1133,77 @@ Command probe_command(const ProbeRequest& request, const fs::path& pass_dir,
   return cmd;
 }
 
+// ` COMPONENTS a b`, quoted, or nothing.
+std::string components_text(const std::vector<std::string>& components) {
+  std::string text;
+  for (const std::string& component : components) {
+    text += (text.empty() ? " COMPONENTS " : " ") + cmake_quoted(component);
+  }
+  return text;
+}
+
+// What each lookup's package looks up itself, of the packages of `lookups`: names in lower case.
+// A package loaded before is often not asked for again (`if(NOT Qt6Core_FOUND)`), so once all
+// are loaded each config file is read again with every `<Name>_FOUND` unset, and the hook only
+// notes what it asks for. A file that does not stand a second reading ends the list early: only
+// what is in it counts.
+std::map<std::string, std::set<std::string>>
+looks_up_itself(const ProbeRequest& request, const fs::path& pass_dir, const HookState& state,
+                const std::vector<ProbeLookup>& lookups) {
+  std::string text = "cmake_minimum_required(VERSION 3.28)\nproject(mudprobe LANGUAGES C CXX)\n";
+  std::string names;
+  std::string noted;
+  std::string again;
+  for (const ProbeLookup& lookup : lookups) {
+    const std::string name = cmake_quoted(lookup.find);
+    const std::string components = components_text(lookup.components);
+    text += "find_package(" + name + (lookup.module_mode ? " MODULE" : " CONFIG") + " QUIET" +
+            components + ")\n";
+    names += " " + name;
+    noted += " " + cmake_quoted(ascii_lower(lookup.find));
+    if (!lookup.module_mode) {
+      again += "_mud_read_again(" + name + " " +
+               cmake_quoted(lookup.config_dir_abs.generic_string()) + components + ")\n";
+    }
+  }
+  text += "set(_mud_file \"${CMAKE_BINARY_DIR}/noted.tsv\")\n"
+          "file(WRITE \"${_mud_file}\" \"\")\n"
+          "set_property(GLOBAL PROPERTY _MUD_NOTED_FILE \"${_mud_file}\")\n"
+          "set_property(GLOBAL PROPERTY _MUD_NOTED_NAMES" +
+          noted +
+          ")\n"
+          "function(_mud_read_again _mud_find _mud_dir)\n"
+          "  foreach(_mud_name IN ITEMS" +
+          names +
+          ")\n"
+          "    unset(\"${_mud_name}_FOUND\")\n"
+          "  endforeach()\n"
+          "  set(\"${_mud_find}_DIR\" \"${_mud_dir}\")\n"
+          "  file(APPEND \"${_mud_file}\" \"${_mud_find}\\n\")\n"
+          "  find_package(\"${_mud_find}\" CONFIG QUIET ${ARGN} BYPASS_PROVIDER)\n"
+          "endfunction()\n" +
+          again;
+  std::map<std::string, std::set<std::string>> found;
+  if (!write_file(pass_dir / "src" / "CMakeLists.txt", text) ||
+      !write_hook_state(pass_dir / "hook", state) ||
+      !capture(probe_command(request, pass_dir, state))) {
+    return found;
+  }
+  std::istringstream lines(read_file(pass_dir / "build" / "noted.tsv").value_or(""));
+  std::set<std::string>* current = nullptr;
+  for (std::string line; std::getline(lines, line);) {
+    line = std::string(strip_cr(line));
+    if (line.starts_with('\t')) {
+      if (current != nullptr) {
+        current->insert(line.substr(1));
+      }
+    } else {
+      current = &found[ascii_lower(line)];
+    }
+  }
+  return found;
+}
+
 // Of `wanted` (lookup -> targets), what each lookup defines when it is made in a directory of
 // its own, where nothing an earlier lookup loaded is visible. Nullopt when that configure fails.
 // What the entry was built against is loaded once, for every directory: the hook loads it before
@@ -1151,15 +1223,10 @@ loads_alone(const ProbeRequest& request, const fs::path& pass_dir, const HookSta
   std::string loaded = "set_property(DIRECTORY PROPERTY _MUD_LOADED_THREADS TRUE)\n";
   for (const std::string& find : request.entry.built_against) {
     const std::string lower = ascii_lower(find);
-    text += "find_package(" + cmake_quoted(find) + " QUIET";
-    if (const auto it = dependencies.find(lower);
-        it != dependencies.end() && !it->second->components.empty()) {
-      text += " COMPONENTS";
-      for (const std::string& component : it->second->components) {
-        text += " " + cmake_quoted(component);
-      }
-    }
-    text += " GLOBAL)\n";
+    const auto known = dependencies.find(lower);
+    text += "find_package(" + cmake_quoted(find) + " QUIET" +
+            (known == dependencies.end() ? "" : components_text(known->second->components)) +
+            " GLOBAL)\n";
     // What the hook marks a directory with once it has loaded a dependency there.
     loaded += "set_property(DIRECTORY PROPERTY " + cmake_quoted("_MUD_LOADED_" + lower) +
               " TRUE)\n";
@@ -1168,14 +1235,8 @@ loads_alone(const ProbeRequest& request, const fs::path& pass_dir, const HookSta
     const auto& [lookup, targets] = wanted[i];
     const std::string dir = "p" + std::to_string(i);
     std::string sub = loaded + "find_package(" + cmake_quoted(lookup->find) +
-                      (lookup->module_mode ? " MODULE QUIET" : " CONFIG QUIET");
-    if (!lookup->components.empty()) {
-      sub += " COMPONENTS";
-      for (const std::string& component : lookup->components) {
-        sub += " " + cmake_quoted(component);
-      }
-    }
-    sub += ")\n";
+                      (lookup->module_mode ? " MODULE QUIET" : " CONFIG QUIET") +
+                      components_text(lookup->components) + ")\n";
     for (const std::string& target : targets) {
       sub += "if(TARGET " + cmake_quoted(target) + ")\n" +
              "  file(APPEND \"${CMAKE_BINARY_DIR}/alone.tsv\" " +
@@ -1462,15 +1523,45 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       doubted.emplace_back(&lk, std::move(doubts));
     }
   }
+  const auto settle = [&](const ProbeLookup& lookup, const std::string& link) {
+    std::erase_if(not_loaded, [&](const auto& item) {
+      return item.first.first == ascii_lower(lookup.find) && item.second == link;
+    });
+  };
   if (!doubted.empty()) {
-    // Asked of CMake. When even that fails, nothing shows the package to be broken.
+    // Asked of CMake: first of all of them at once, by following what each looks up itself.
+    const auto direct = looks_up_itself(request, pass_dir / "direct", state, lookups);
+    for (auto& [lookup, links] : doubted) {
+      std::set<std::string> reached = {ascii_lower(lookup->find)};
+      std::vector<std::string> next(reached.begin(), reached.end());
+      while (!next.empty()) {
+        const auto it = direct.find(next.back());
+        next.pop_back();
+        for (const std::string& name :
+             it == direct.end() ? std::set<std::string>{} : it->second) {
+          if (reached.insert(name).second) {
+            next.push_back(name);
+          }
+        }
+      }
+      std::erase_if(links, [&](const std::string& link) {
+        const bool loads = reached.contains(ascii_lower(owner[link]));
+        if (loads) {
+          settle(*lookup, link);
+        }
+        return loads;
+      });
+    }
+    std::erase_if(doubted, [](const auto& item) { return item.second.empty(); });
+  }
+  if (!doubted.empty()) {
+    // Then of those left, each on its own, which takes a directory for each and loads all it
+    // needs there. When even that fails, nothing shows the package to be broken.
     const auto alone = loads_alone(request, pass_dir / "alone", state, doubted);
     for (const auto& [lookup, links] : doubted) {
       for (const std::string& link : links) {
         if (!alone || alone->contains({lookup->find, link})) {
-          std::erase_if(not_loaded, [&](const auto& item) {
-            return item.first.first == ascii_lower(lookup->find) && item.second == link;
-          });
+          settle(*lookup, link);
         }
       }
     }

@@ -33,7 +33,7 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
-constexpr std::string_view log_file = "requests.json"; // written by the hook
+constexpr std::string_view log_file = "requests.jsonl"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
 constexpr std::string_view missing_file = "missing.txt";                     // the same
 constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
@@ -723,18 +723,31 @@ Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {
   if (!text) {
     return std::unexpected(text.error());
   }
-  const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
-  if (json.is_discarded() || !json.is_array()) {
-    return fail("the dependency hook's request log " + path.string() + " does not parse");
-  }
+  // A line for each change of a record: the last one of an index is how the lookup ended.
   std::vector<Request> requests;
-  for (const nlohmann::json& record : json) {
+  std::istringstream lines(*text);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.empty() || line == "\r") {
+      continue;
+    }
+    const nlohmann::json record = nlohmann::json::parse(line, nullptr, false);
+    const std::size_t index = record.is_object() && record.contains("index") &&
+                                      record["index"].is_number_unsigned()
+                                  ? record["index"].get<std::size_t>()
+                                  : requests.size() + 1;
+    if (index > requests.size()) {
+      return fail("the dependency hook's request log " + path.string() + " does not parse");
+    }
     auto request = parse_request(record);
     if (!request) {
       return fail("the dependency hook's request log " + path.string() +
                   " does not parse: " + request.error().message);
     }
-    requests.push_back(std::move(*request));
+    if (index == requests.size()) {
+      requests.push_back(std::move(*request));
+    } else {
+      requests[index] = std::move(*request);
+    }
   }
   return requests;
 }

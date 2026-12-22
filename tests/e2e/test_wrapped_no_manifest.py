@@ -231,7 +231,7 @@ class WrappedNoManifest(MudTestCase):
         )
         res = self.mud("build", cwd=proj)
         self.assertOk(res)
-        self.assertTrue((proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json").is_file())
+        self.assertTrue((proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.jsonl").is_file())
         self.assertFalse((proj / ".mud" / "hook").exists())
 
     @unittest.skipUnless(sys.platform == "darwin", "Objective-C is built with Apple's compilers")
