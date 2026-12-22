@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -84,9 +85,32 @@ struct MissingLookup {
 std::vector<MissingLookup> missing_lookups(const std::filesystem::path& build_dir,
                                            const std::set<std::string>& dependencies);
 
+// The find_package calls of `requests` (the hook's log) that ended not found, as MissingLookup
+// with no package yet: those not nested in another lookup, and those nested ones a file under
+// `source_dir` made (the project's own Find module around CMake's). A nested one is required
+// when the lookup it is nested in, of the same name, is.
+std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>& requests,
+                                                     const std::string& source_dir);
+
 // Ordered for the user: those CMake's error names first, then the required ones, then the rest,
-// each group in the order the configure made them.
+// each group with those that have a package first, and otherwise in the order the configure
+// made them.
 std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing);
+
+// A header or library a failed build says it could not find, from the compiler's or the
+// linker's error: `openssl/ssl.h`, or `ssl` for `-lssl` and `ssl.lib`.
+struct MissingFile {
+  bool library = false;
+  std::string name;
+};
+// In the order the output names them, each once.
+std::vector<MissingFile> missing_files(std::string_view output);
+
+// Those of `missing` that `files` could be explained by, in the order of the files: a lookup
+// whose package installs the file (the table of what entries install, else the file's name and
+// folder as missing_lookups matches names), or that looked for it by name.
+std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
+                                              const std::vector<MissingFile>& files);
 
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.

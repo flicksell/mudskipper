@@ -342,9 +342,52 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
                exit_failure};
 }
 
+bool failure_follows(const Download& download, std::string_view output) {
+  if (!download.populate.empty()) {
+    return true;
+  }
+  // The text of CMake's error messages, in lower case: each from its first line to the next
+  // warning.
+  std::string errors;
+  bool in_error = false;
+  for (std::size_t start = 0; start < output.size();) {
+    const std::size_t end = std::min(output.find('\n', start), output.size());
+    const std::string_view line = output.substr(start, end - start);
+    if (line.starts_with("CMake Error")) {
+      in_error = true;
+    } else if (line.starts_with("CMake Warning") || line.starts_with("CMake Deprecation Warning")) {
+      in_error = false;
+    }
+    if (in_error) {
+      errors += lower(line);
+      errors += '\n';
+    }
+    start = end + 1;
+  }
+  if (errors.empty() || errors.find("download") != std::string::npos ||
+      (!download.url.empty() && errors.find(lower(download.url)) != std::string::npos) ||
+      (!download.destination.empty() &&
+       errors.find(lower(download.destination.generic_string())) != std::string::npos)) {
+    return true;
+  }
+  // "<file>:<line>" as CMake writes a place, relative or not, and not the start of a longer line
+  // number.
+  const std::string at = lower(download.from.filename().string()) + ":" +
+                         std::to_string(download.line);
+  for (std::size_t found = errors.find(at); found != std::string::npos;
+       found = errors.find(at, found + 1)) {
+    const std::size_t after = found + at.size();
+    if (after >= errors.size() || !std::isdigit(static_cast<unsigned char>(errors[after]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 Result<DownloadOutcome>
 handle_downloads(std::string_view name, const fs::path& source_root, const fs::path& build_dir,
-                 const fs::path& base, bool dependency, std::vector<Download>& provided,
+                 const fs::path& base, bool dependency, std::string_view output,
+                 std::vector<Download>& provided,
                  const std::function<Result<int>(const std::vector<std::string>&)>& traced,
                  const fs::path& home, const fs::path& cmake) {
   if (!mentions_download(source_root)) {
@@ -372,7 +415,9 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
       continue;
     }
     if (!can_provide(download, build_dir)) {
-      stopped.push_back(download);
+      if (failure_follows(download, output)) {
+        stopped.push_back(download);
+      }
       continue;
     }
     if (auto given = provide_download(download, home, cmake); !given) {

@@ -3,6 +3,7 @@ machine, `mud status`, and moving that package to mud with `mud add` (docs/adopt
 
 import os
 import subprocess
+import unittest
 
 from mudtest import MudTestCase
 
@@ -256,6 +257,77 @@ class MissingLookupsTest(MudTestCase):
             row = next(line for line in status.out.splitlines() if line.startswith(name + " "))
             self.assertIn("not found", row)
             self.assertIn("mud add " + package, row)
+
+    def missing_lines(self, res):
+        return [line.strip()[len("Missing "):] for line in res.err.splitlines()
+                if line.startswith("     Missing ")]
+
+    def test_a_lookup_nested_in_the_projects_own_find_module_is_named(self):
+        # RPCS3: its own FindZLIB.cmake looks ZLIB up again, and that lookup is the one mud
+        # answers "not found" (docs/notes/held-out-projects.md, N2).
+        self.index_of_fakes()
+        proj = self.make_project("nested", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(nested C)\n"
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)\n"
+                              "add_subdirectory(sub)\n",
+            "cmake/Findcustompkg.cmake": "list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n"
+                                         "find_package(custompkg)\n"
+                                         "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n",
+            "sub/CMakeLists.txt": "find_package(custompkg QUIET REQUIRED)\n",
+        })
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("`custompkg` (find_package): mud add basic-find", self.missing_lines(res),
+                      msg=repr(res))
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn('mud answered `custompkg` "not found": mud add basic-find', help_line)
+
+    def installs(self, text):
+        """The table of what this test's index entries install, beside them."""
+        (self.tmp / "registry" / "installs.txt").write_text(text, encoding="utf-8")
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    def test_a_pkg_config_module_is_named_by_what_entries_install(self):
+        # notcurses asks for ncursesw, which the index's ncurses installs (N7).
+        self.index_of_fakes()
+        self.installs("openfake 1.0.0 pc=fakessl-mod,other include=fakessl\n")
+        proj = self.make_project("module", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(module C)\n"
+                              "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_search_module(SSL REQUIRED tinyssl fakessl-mod)\n"})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        missing = self.missing_lines(res)
+        # Of the two the error names, the one the index has comes first.
+        self.assertEqual(missing[0], "`fakessl-mod` (pkg-config, optional): mud add openfake",
+                         msg=repr(res))
+        self.assertIn("`tinyssl` (pkg-config, optional): if this machine has it", missing[1])
+        _, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("mud add openfake", help_line)
+
+    def test_a_failed_build_names_the_lookup_whose_header_is_missing(self):
+        # thrift: OpenSSL optional and not found, then openssl/ssl.h does not compile (N12).
+        self.index_of_fakes()
+        self.installs("openfake 1.0.0 include=fakessl\n")
+        proj = self.make_project("compileafter", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(compileafter C)\n"
+                              "find_package(custompkg)\nfind_package(OpenFake)\n"
+                              "add_executable(a a.c)\n",
+            "a.c": "#include <fakessl/ssl.h>\nint main(void) { return 0; }\n"})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        # Only the lookup the failure names: custompkg is not found too, and explains nothing.
+        self.assertEqual(self.missing_lines(res),
+                         ["`OpenFake` (find_package, optional): mud add openfake"], msg=repr(res))
+        message, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertTrue(message.endswith("building `compileafter` failed"), msg=message)
+        self.assertIn('mud answered `OpenFake` "not found": mud add openfake', help_line)
+
+        # A build that fails for another reason names nothing.
+        (proj / "a.c").write_text("int main(void) { return }\n", encoding="utf-8")
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertEqual(self.missing_lines(res), [], msg=repr(res))
 
     def test_init_names_what_the_machine_lacks_and_the_index_has(self):
         self.index_of_fakes()

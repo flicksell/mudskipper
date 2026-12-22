@@ -39,3 +39,29 @@ TEST_CASE("the built-in openssl entry has a recipe for each system") {
           windows);
   }
 }
+
+// What entries install (index.md, "What entries install") is measured by a Library Corpus run:
+// a row whose entry is gone or has changed version is out of date, and so is the table.
+TEST_CASE("the table of what the built-in entries install is current") {
+  const auto text = mud::embedded_file("registry/installs.txt");
+  REQUIRE(text.has_value());
+  const auto index = mud::load_index();
+  REQUIRE(index.has_value());
+  const std::vector<mud::Installs> rows = mud::parse_installs(*text);
+  CHECK(rows.size() > index->entries.size() / 2);
+  for (const mud::Installs& row : rows) {
+    CAPTURE(row.package);
+    const mud::IndexEntry* entry = index->find(row.package);
+    REQUIRE_MESSAGE(entry != nullptr,
+                    "registry/installs.txt has a row for an entry the index does not have: "
+                    "run tests/corpus/installs.py on a Library Corpus run's results");
+    CHECK_MESSAGE(entry->version == row.version,
+                  "registry/installs.txt was measured at another version of this entry: run the "
+                  "Library Corpus workflow for it and tests/corpus/installs.py on its results");
+  }
+  // The names notcurses asks pkg-config for (docs/notes/held-out-projects.md, N7).
+  CHECK(mud::packages_installing_module(rows, "ncursesw") == std::vector<std::string>{"ncurses"});
+  CHECK(mud::packages_installing_module(rows, "libavcodec") == std::vector<std::string>{"ffmpeg"});
+  CHECK(mud::packages_installing_header(rows, "openssl/ssl.h") ==
+        std::vector<std::string>{"openssl"});
+}

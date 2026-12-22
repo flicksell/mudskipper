@@ -66,21 +66,28 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
                              const std::filesystem::path& base,
                              const std::filesystem::path& build_dir, bool dependency);
 
+// Whether the failure of a configure whose output (stdout and stderr) is `output` follows from
+// stopping `download`: a FetchContent_Populate stops the configure itself; a file(DOWNLOAD)
+// when CMake's error messages name its URL, its destination, the file and line that made it,
+// or a download at all, or when the output has no CMake error to tell.
+bool failure_follows(const Download& download, std::string_view output);
+
 // What became of the downloads of a failed configure.
 struct DownloadOutcome {
   bool retry = false;          // some were given to it: configure again
   std::optional<Error> error;  // none could be, and some were stopped: the error to give
 };
 
-// After `name`'s configure in `build_dir` failed: when a CMake file under `source_root` mentions
-// a download, runs `traced` (the same configure with the given extra arguments) and reads its
-// trace. Each download it can give whose destination is none of those of `provided` is
-// fetched, given and added to `provided`; then the outcome is to retry. Otherwise those
-// stopped make the error. Neither, when the configure made no download that was stopped.
+// After `name`'s configure in `build_dir` failed, printing `output`: when a CMake file under
+// `source_root` mentions a download, runs `traced` (the same configure with the given extra
+// arguments) and reads its trace. Each download it can give whose destination is none of those
+// of `provided` is fetched, given and added to `provided`; then the outcome is to retry.
+// Otherwise those stopped that the failure follows from (failure_follows) make the error.
+// Neither, when the configure made no such download.
 Result<DownloadOutcome>
 handle_downloads(std::string_view name, const std::filesystem::path& source_root,
                  const std::filesystem::path& build_dir, const std::filesystem::path& base,
-                 bool dependency, std::vector<Download>& provided,
+                 bool dependency, std::string_view output, std::vector<Download>& provided,
                  const std::function<Result<int>(const std::vector<std::string>&)>& traced,
                  const std::filesystem::path& home, const std::filesystem::path& cmake);
 
