@@ -859,12 +859,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.work_dir = project->cmake_dir;
     }
   }
-  // A declared library that FetchContent itself would not build, because it has no CMake build
-  // of its own, is only fetched and pinned: the project compiles its files (wrapped.md,
-  // "FetchContent declarations"). So too one the index builds from a recipe.
-  if (is_declared(name) && !project &&
-      (backend == "sources" || backend == "commands" ||
-       !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error))) {
+  // A declared library is built in the project's tree, as FetchContent builds it, from the
+  // pinned source (wrapped.md, "FetchContent declarations"): when the store's copy cannot stand in
+  // for it, and when it has no CMake build of its own, which FetchContent only populates for the
+  // project to compile its files. So too one the index builds from a recipe.
+  if (is_declared(name) &&
+      (declared_.at(name).in_tree ||
+       (!project && (backend == "sources" || backend == "commands" ||
+                     !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error))))) {
+    declared_.at(name).in_tree = true;
     ResolvedPackage package;
     package.name = name;
     package.label = build.label;
@@ -875,7 +878,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     package.urls = urls_of(name);
     package.declared = true;
     package.url_hash = declared_.at(name).url_hash;
-    package.source_only = true;
+    package.in_tree = true;
     return &built_.insert_or_assign(name, std::move(package)).first->second;
   }
   // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
@@ -2109,6 +2112,13 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       patches_[name] = declaration.patch;
     }
   }
+  // The project's configure changes targets of these as its own: they are built in its tree.
+  for (const auto& [name, why] : request_.in_tree) {
+    if (const auto it = declared_.find(name); it != declared_.end() && !it->second.in_tree) {
+      it->second.in_tree = true;
+      status("Using", deps::label(it->second) + " in the project's build (" + why + ")");
+    }
+  }
   for (const auto& [name, locked] : declared_) {
     ManifestDep dep;
     dep.name = name;
@@ -2305,7 +2315,18 @@ Result<Graph> Engine::run() {
                   "), which mud does not apply: it is built as released");
         }
       }
-      if (auto ensured = ensure(dep.name); !ensured) {
+      auto ensured = ensure(dep.name);
+      // The store refused the entry for what it installs: FetchContent would have built the
+      // library in the project's tree, where none of that matters, and so does mud from now on.
+      if (!ensured && dep.declared && !declared_.at(dep.name).in_tree) {
+        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error())) {
+          declared_.at(dep.name).in_tree = true;
+          status("Using", deps::label(declared_.at(dep.name)) + " in the project's build (" +
+                              *why + ")");
+          ensured = ensure(dep.name);
+        }
+      }
+      if (!ensured) {
         return std::unexpected(dep.declared ? declared_error(dep.name, ensured.error())
                                             : ensured.error());
       }

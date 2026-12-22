@@ -166,6 +166,13 @@ const ManifestDep* declared_entry(const Declaration& declaration, const NameMap&
 // archive whose declared hash, if any, is the pinned one.
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
 
+// Why the store's build of `name`, a declared package, cannot stand in for the library
+// FetchContent would have built in the project's tree, read from the error that refused the
+// entry: it installs a shared library, no usable CMake package, a package without targets, or
+// nothing (wrapped.md, "FetchContent declarations"). A short reason ("it installs a shared
+// library"), or nullopt for any other failure, which in-tree would not mend.
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error);
+
 // Whether `written`, a FetchContent_Declare as the project's files write it (variables not
 // expanded), can be the declaration `locked` was pinned for: the same URL, and the same GIT_TAG
 // or hash where the text gives them. A lockfile entry of a declaration is used before the

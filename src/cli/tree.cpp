@@ -39,6 +39,7 @@ struct Graph {
   std::map<std::string, std::vector<std::string>> edges; // built package -> its dependencies
   std::map<std::string, std::string> labels;     // name -> "<name> <version or commit>"
   std::set<std::string> declared_all;            // every package pinned for a declaration
+  std::set<std::string> in_tree;                 // declared, built in the project's own build
   bool recorded = false;                         // a build recorded its entries
 };
 
@@ -114,6 +115,9 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
   for (const LockedPackage& locked : lockfile->packages) {
     if (locked.declared) {
       graph.declared_all.insert(locked.name);
+      if (locked.in_tree) {
+        graph.in_tree.insert(locked.name);
+      }
       if (!named.contains(locked.name)) {
         graph.declared.push_back(locked.name);
       }
@@ -139,10 +143,13 @@ std::string marked(const Graph& graph, const std::string& name) {
   if (graph.overridden.contains(name)) {
     text += " (override)";
   }
-  if (graph.declared_all.contains(name)) {
+  if (graph.in_tree.contains(name)) {
+    text += " (FetchContent, built with the project)";
+  } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
   }
-  if (!graph.edges.contains(name)) {
+  // One built with the project has no store entry to record.
+  if (!graph.edges.contains(name) && !graph.in_tree.contains(name)) {
     text += " (not built)";
   }
   return text;

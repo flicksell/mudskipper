@@ -1111,3 +1111,21 @@ TEST_CASE("recorded entry: used only for the pinned release from the index's sou
   CHECK(mud::deps::recorded_entry_usable(
       index, index, locked("fmt", "", git("https://e/me/fmt", "rev", commit_b, commit_b))));
 }
+
+TEST_CASE("declarations: the store refusals a library built in the project's tree mends") {
+  using mud::deps::store_cannot_stand_in;
+  const auto error = [](std::string message) { return mud::Error{std::move(message), {}, 1}; };
+  CHECK(store_cannot_stand_in("uvwasi", error("`uvwasi` installs a shared library: lib/libuvwasi.so")) ==
+        "it installs a shared library");
+  CHECK(store_cannot_stand_in("x", error("`x` installs nothing")) == "it installs nothing");
+  CHECK(store_cannot_stand_in("x", error("`x` installs no CMake package")) ==
+        "it installs no CMake package");
+  CHECK(store_cannot_stand_in("x", error("`x` installs no usable CMake package: X: broken")) ==
+        "it installs no usable CMake package");
+  CHECK(store_cannot_stand_in("x", error("the CMake package of `x` defines no target (X)")) ==
+        "its CMake package defines no target");
+  // Another package's refusal, a failed build and a leak are not mended by building it here.
+  CHECK_FALSE(store_cannot_stand_in("uvwasi", error("`libuv` installs a shared library: lib/x.so")));
+  CHECK_FALSE(store_cannot_stand_in("x", error("building `x` failed")));
+  CHECK_FALSE(store_cannot_stand_in("x", error("`x` installs /usr/lib/a.a, outside its prefix")));
+}

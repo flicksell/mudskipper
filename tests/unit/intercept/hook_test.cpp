@@ -1322,8 +1322,10 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
   // CMake ships no FindGamma.cmake: no upper-case names.
   CHECK(printed(run, "GAMMA_LIBRARIES="));
   CHECK(printed(run, "GAMMA_INCLUDE_DIR="));
-  // The alias, seen in its directory only, as the target it names is.
-  CHECK(printed(run, "alias gamma global=FALSE links=Gamma::gamma"));
+  // An alias without `::` is never a target, which the project may want for its own; a link
+  // of it reaches the target it names.
+  CHECK_FALSE(printed(run, "alias gamma is a target"));
+  CHECK(printed(run, "user links Gamma::gamma"));
 
   CHECK(printed(run, "GTest_LIBRARIES=GTest::gtest"));
   CHECK(printed(run, "GTEST_LIBRARIES=GTest::gtest"));
@@ -1334,10 +1336,9 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
   CHECK(printed(run, "closure loaded without aliases"));
   CHECK(printed(run, "sub sees Delta::Delta"));
   CHECK_FALSE(printed(run, "top sees Delta::Delta"));
-  // The alias is part of what its lookup created.
   REQUIRE(run.requests.size() == 4);
   CHECK(run.requests[0].name == "Gamma");
-  CHECK(std::ranges::find(run.requests[0].targets, "gamma") != run.requests[0].targets.end());
+  CHECK(std::ranges::find(run.requests[0].targets, "gamma") == run.requests[0].targets.end());
 }
 
 TEST_CASE("a store answer whose links or Find-module results leave the store is rejected") {

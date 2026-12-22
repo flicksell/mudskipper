@@ -4,6 +4,7 @@
 // entry"), lockfile.md ("Behaviour") and cli.md (`add`, `remove`, `update`).
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -48,6 +49,10 @@ struct DepsRequest {
   // The MSVC runtime library the project links, which its dependencies are built for
   // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
   MsvcRuntime msvc_runtime = {};
+  // Declared packages the project's configure showed the store's copy cannot stand in for,
+  // each with why ("CMakeLists.txt:12 changes its target `gtest`"): it changes their targets as
+  // its own. Each is built in the project's tree from then on.
+  std::map<std::string, std::string> in_tree = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
@@ -69,9 +74,10 @@ struct ResolvedPackage {
   std::vector<std::string> link_targets; // `settings.targets`, else the entry's default targets
   bool declared = false; // pinned for a FetchContent declaration of the project, not mud.toml
   std::string url_hash = {}; // declared: the URL_HASH of another algorithm it was checked with
-  // Declared, and only fetched: it has no CMake build of its own, so FetchContent would only have
-  // populated it, and the project compiles its files. No store entry; `prefix` is empty.
-  bool source_only = false;
+  // Declared, and built in the project's own build as FetchContent builds it, from the pinned
+  // source: FetchContent populates it, and adds it as a subdirectory when it has a CMake build of
+  // its own (wrapped.md, "FetchContent declarations"). No store entry; `prefix` is empty.
+  bool in_tree = false;
 };
 
 struct Graph {

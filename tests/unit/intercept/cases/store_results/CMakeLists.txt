@@ -11,11 +11,18 @@ foreach(suffix IN ITEMS FOUND INCLUDE_DIR INCLUDE_DIRS LIBRARY LIBRARIES VERSION
   message(STATUS "R Gamma_${suffix}=${Gamma_${suffix}}")
   message(STATUS "R GAMMA_${suffix}=${GAMMA_${suffix}}")
 endforeach()
+# The alias `gamma` names no target: a link of it reaches Gamma::gamma at the end of the
+# configure, after every target exists (the hook's deferred call was made first, so runs first).
 if(TARGET gamma)
-  get_target_property(global gamma IMPORTED_GLOBAL)
-  get_target_property(links gamma INTERFACE_LINK_LIBRARIES)
-  message(STATUS "R alias gamma global=${global} links=${links}")
+  message(STATUS "R alias gamma is a target")
 endif()
+add_library(user INTERFACE)
+target_link_libraries(user INTERFACE gamma)
+function(report_links)
+  get_target_property(links user INTERFACE_LINK_LIBRARIES)
+  message(STATUS "R user links ${links}")
+endfunction()
+cmake_language(DEFER CALL report_links)
 # CMake's FindGTest gives GTEST_ names: they are set too, from a config-mode answer.
 find_package(GTest CONFIG)
 foreach(suffix IN ITEMS FOUND INCLUDE_DIRS LIBRARIES VERSION_STRING)

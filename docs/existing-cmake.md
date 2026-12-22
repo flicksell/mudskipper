@@ -98,15 +98,27 @@ How `mud` picks source and settings for a `FetchContent` declaration:
 - If the declared name is that of an index library but the URL is another (textadept declares `lua` from lua.org), the declaration wins: the project was written against that source, so `mud` builds it from there, without the index entry's settings, in that library's place.
 - Otherwise, `mud` builds it as a plain CMake library from the declared source.
 
-A library that `FetchContent` itself would not build, because it has no `CMakeLists.txt` (Box2D's samples declare `implot` and `imgui` and compile their files themselves), is only fetched and pinned: the project gets `<name>_SOURCE_DIR`, `<name>_BINARY_DIR` and `<name>_POPULATED` as from `FetchContent`, and no targets. The same holds for an index library that `mud` would otherwise build from a recipe, such as `imgui` or `lua`.
+### Built with the project
+
+Some declared libraries are built inside your project's build, as plain `FetchContent` builds them, instead of in the store. `mud` still fetches the source, pins it in the lockfile and builds offline; it hands that source to `FetchContent` (as `FETCHCONTENT_SOURCE_DIR_<NAME>`), and `FetchContent` adds it as a subdirectory. That happens when:
+
+- **It has no CMake build of its own.** Box2D's samples declare `implot` and `imgui`, which have no `CMakeLists.txt`, and compile their files themselves: the project gets `<name>_SOURCE_DIR`, `<name>_BINARY_DIR` and `<name>_POPULATED`, and no targets. The same holds for an index library that `mud` would otherwise build from a recipe, such as `imgui` or `lua`.
+- **The store cannot hold it**: it builds a shared library (the store holds static ones), or it has no install rules or installs no CMake package. `mud` says so once: `Using uvwasi 1a2b3c4d5e in the project's build (it installs a shared library)`.
+- **Your CMake changes its targets as your own**, which `mud`'s imported targets do not allow: `target_compile_options(gtest PRIVATE -w)` after `FetchContent_MakeAvailable(googletest)` would fail with `target_compile_options may only set INTERFACE properties on INTERFACE targets`. `mud` reads that error, builds googletest with your project and configures again: ``Using googletest v1.16.0 in the project's build (CMakeLists.txt:105 changes its target `gmock`)``.
+
+Then the library behaves exactly as with `FetchContent`: its targets are ordinary targets, the variables you set before the call reach it, and it is shared or static as your build makes it. Its own `find_package` calls are your project's, so one that the store does not answer prints a `Missing` line with the `mud add` that answers it. The cost is build time: it is built in each project's build folder, for each profile and again after `mud clean`, where a store entry is built once per machine; and the store's leak checks do not cover it, as they do not cover your own code. The choice is recorded in the lockfile entry (`in-tree = true`), so the next build goes straight to it, and `mud tree` marks the library `(FetchContent, built with the project)`.
+
+The store is tried first, because the index entry's settings (which switch off a library's tests, examples or a desktop backend) are often what makes it build in `mud`'s isolated configure, and a store entry is shared by every project. A library listed in `mud.toml` is always built in the store with the settings given there.
 
 `mud clean` keeps `.mud/mud.lock` so pinned declarations are not lost. If you remove the `FetchContent_Declare` from your CMake files, the next completed configure removes its `declared = true` entry from the lockfile.
 
 ### Differences from plain `FetchContent`
 
+For a library built in the store:
+
 - **Variables set before `FetchContent_MakeAvailable` do not reach the library.** Because the library is built as an isolated store entry, cache variables set in your `CMakeLists.txt` before the call (such as `set(BUILD_GMOCK OFF)`) do not apply to it. To pass options to that library, list it in `mud.toml` with `options = { ... }`.
 - **`SOURCE_SUBDIR` and `GIT_SUBMODULES` are not read** from `FetchContent_Declare`; use `subdir` and `submodules` in `mud.toml` instead.
-- **Install rules are required:** the library must install a usable CMake package (or `.pc` files, headers alone, or headers plus one static library).
+- **Its targets are imported**, so your CMake can link them and set `INTERFACE` properties on them; anything more builds the library with your project (above).
 - **`FetchContent_Populate` and `ExternalProject` stay blocked** by `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the offline build environment. When a configure fails after `mud` stopped a `FetchContent_Populate`, the error names what it fetches and the line that asked (for CPM.cmake before 0.40, the `CPMAddPackage` line).
 
 ## Downloads during the configure
@@ -119,6 +131,8 @@ The configure runs offline, so that a build is reproducible. A `file(DOWNLOAD)` 
 ## Variables of CMake's old Find modules
 
 A project written for CMake's Find modules reads variables rather than linking targets: `include_directories(${CURL_INCLUDE_DIR})`, `target_link_libraries(app ${ZLIB_LIBRARIES})`. When `mud` answers `find_package(<Name>)` from the store, it sets those the package's own files left out (`<Name>_FOUND`, `_INCLUDE_DIR`, `_INCLUDE_DIRS`, `_LIBRARY`, `_LIBRARIES`, `_VERSION_STRING`, and the upper-case `<NAME>_` forms where CMake's own module uses them), from the package's targets, so linking the variable carries the include folders and definitions with it. A variable the package's files or the project already set is never changed.
+
+Some projects link a library by a name its installed package does not define: drogon links `jsoncpp_lib`, the name of jsoncpp's shared build, where the store's static copy is `jsoncpp_static`. An index entry's `aliases` say what such a name means. A name with `::` (`PThreads4W::PThreads4W`) is defined by the `find_package` answer, as the library's own package would define it. A plain one (`jsoncpp_lib`, `sodium`, `zlib`) is never made a target, because your project may have a target of that name itself (azerothcore makes its own `zlib` after `find_package(ZLIB)`): at the end of the configure, a link to that name reaches the library's target unless your project has a target called so, which then stays the one linked.
 
 ## When `mud add` or `mud.toml` is needed
 

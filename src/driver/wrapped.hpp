@@ -4,6 +4,7 @@
 #pragma once
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -64,6 +65,29 @@ std::vector<std::string> declared_sources(std::string_view cmake_text);
 // URL after GIT_REPOSITORY or URL, GIT_TAG, and URL_HASH (URL_MD5 as `MD5=<hash>`). Variables
 // are not expanded. Calls without a URL are left out.
 std::vector<Declaration> written_declarations(std::string_view cmake_text);
+
+// An error of a configure that says a target was changed as only a target the project builds
+// itself can be: a PRIVATE or PUBLIC setting, or install(TARGETS), on an imported target. A
+// project does this to the targets of a library it declared with FetchContent, which the store
+// answers with imported ones (wrapped.md, "FetchContent declarations").
+struct ImportedTargetChange {
+  std::string file;      // as CMake printed it: relative to the top-level source folder, or absolute
+  std::size_t line = 0;
+  std::string target;    // the target the message names; empty when only the call does
+};
+// Every such error in a configure's output, in order.
+std::vector<ImportedTargetChange> imported_target_changes(std::string_view output);
+
+// The first argument of the command that starts at `line` of `cmake_text`, when it is a plain
+// word with no variable in it; else empty.
+std::string first_argument(std::string_view cmake_text, std::size_t line);
+
+// The package, of `declared` (each with the names of its `aliases`), whose FetchContent answer
+// from the store in `requests` made `target`: one of the imported targets it created, a short
+// name `x` of one of them (`ns::x`), or one of its aliases. Nothing when none did.
+std::optional<std::string> declared_owner(
+    std::string_view target, const std::vector<Request>& requests,
+    const std::map<std::string, std::vector<std::string>>& declared);
 
 // True when the dotted version `a` is newer than `b`. Missing parts count as 0; anything
 // after the numbers ("-rc1") is ignored.

@@ -647,6 +647,32 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
   return declaration_pinned(literal, locked);
 }
 
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error) {
+  const std::string own = ticked(name);
+  struct Refusal {
+    std::string_view text;   // what follows the name in the error
+    std::string_view reason;
+  };
+  static constexpr Refusal refusals[] = {
+      {" installs a shared library", "it installs a shared library"},
+      {" installs no usable CMake package", "it installs no usable CMake package"},
+      {" installs no CMake package", "it installs no CMake package"},
+      {" installs nothing", "it installs nothing"},
+  };
+  const std::string_view message = error.message;
+  for (const Refusal& refusal : refusals) {
+    const std::string start = own + std::string(refusal.text);
+    if (message.substr(0, start.size()) == start) {
+      return std::string(refusal.reason);
+    }
+  }
+  if (message.substr(0, ("the CMake package of " + own + " defines no target").size()) ==
+      "the CMake package of " + own + " defines no target") {
+    return std::string("its CMake package defines no target");
+  }
+  return std::nullopt;
+}
+
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest) {
   if (const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name)) {

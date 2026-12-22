@@ -753,9 +753,61 @@ std::optional<Error> missing_standard(std::string_view output, const Manifest& m
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
 // put in `pending` and the result is success: the caller builds them and comes back.
+// The declared packages, answered from the store, whose targets a failed configure changed as
+// the project's own (a PRIVATE setting on `gtest`, install(TARGETS fmt)), which imported targets
+// cannot take; each with why. Those are built in the project's tree, as FetchContent builds them
+// (wrapped.md, "FetchContent declarations"). `source_dir` is the configure's top-level folder,
+// against which CMake prints the files of its errors.
+std::map<std::string, std::string> changed_declared_targets(std::string_view output,
+                                                            const fs::path& source_dir,
+                                                            const Graph& graph,
+                                                            const fs::path& hook_dir) {
+  std::map<std::string, std::string> out;
+  const std::vector<wrapped::ImportedTargetChange> changes =
+      wrapped::imported_target_changes(output);
+  if (changes.empty()) {
+    return out;
+  }
+  std::map<std::string, std::vector<std::string>> declared;
+  for (const ResolvedPackage& package : graph.packages) {
+    if (package.declared && !package.in_tree) {
+      std::vector<std::string>& aliases = declared[package.name];
+      for (const auto& [alias, target] : package.settings.aliases) {
+        aliases.push_back(alias);
+      }
+    }
+  }
+  auto requests = read_requests(hook_dir);
+  if (declared.empty() || !requests) {
+    return out;
+  }
+  for (const wrapped::ImportedTargetChange& change : changes) {
+    std::string target = change.target;
+    fs::path file(change.file);
+    if (file.is_relative()) {
+      file = source_dir / file;
+    }
+    if (target.empty()) {
+      if (auto text = read_file(file)) {
+        target = wrapped::first_argument(*text, change.line);
+      }
+    }
+    if (target.empty()) {
+      continue;
+    }
+    if (const auto owner = wrapped::declared_owner(target, *requests, declared);
+        owner && !out.contains(*owner)) {
+      out[*owner] = change.file + ":" + std::to_string(change.line) + " changes its target " +
+                    ticked(target);
+    }
+  }
+  return out;
+}
+
 Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
                         const Compiler& compiler, const Graph& graph, const std::string& title,
-                        const std::string& hash, State state, std::vector<Request>& pending) {
+                        const std::string& hash, State state, std::vector<Request>& pending,
+                        std::map<std::string, std::string>& in_tree) {
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
@@ -1020,14 +1072,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       detail(display(configure));
       int exit_code = 0;
       std::optional<Captured> captured;
+      std::string output; // what the configure printed, shown or not
       if (verbose) {
         Command shown = configure;
-        shown.stdout_to_stderr = true;
-        auto code = run(shown);
-        if (!code) {
-          return std::unexpected(code.error());
+        shown.tee_to_stderr = true;
+        auto result = capture(shown);
+        if (!result) {
+          return std::unexpected(result.error());
         }
-        exit_code = *code;
+        exit_code = result->exit_code;
+        output = result->out + result->err;
       } else {
         auto result = capture(configure);
         if (!result) {
@@ -1035,8 +1089,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         }
         exit_code = result->exit_code;
         captured = std::move(*result);
+        output = captured->out + captured->err;
         // Kept for what mud says about lookups it answered "not found" (wrapped.md).
-        (void)write_file(configure_output_file(hook_dir), captured->out + captured->err);
+        (void)write_file(configure_output_file(hook_dir), output);
       }
       if (exit_code == 0) {
         break;
@@ -1049,6 +1104,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
       pending = pending_declarations(hook_dir);
       if (!pending.empty()) {
+        return {};
+      }
+      in_tree = changed_declared_targets(output, source_dir, graph, hook_dir);
+      if (!in_tree.empty()) {
         return {};
       }
       if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
@@ -1264,6 +1323,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // "FetchContent declarations").
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<Declaration> declared;
+  // Declared packages a configure showed the store cannot stand in for, each with why.
+  std::map<std::string, std::string> in_tree;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   // Every declaration taken so far in this build, not only the last configure's: what a project
@@ -1304,7 +1365,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       auto graph = ensure_dependencies(
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
-                      *written_declarations, runtime},
+                      *written_declarations, runtime, in_tree},
           compiler, tools);
       if (!graph) {
         return std::unexpected(graph.error());
@@ -1312,8 +1373,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       std::vector<Request> pending;
-      auto done =
-          regenerate(options, package, tools, compiler, *graph, title, hash, state, pending);
+      std::map<std::string, std::string> wanted;
+      auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
+                             pending, wanted);
       if (!done) {
         return std::unexpected(done.error());
       }
@@ -1322,6 +1384,10 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         if (auto taken = take(pending); !taken) {
           return std::unexpected(taken.error());
         }
+        continue;
+      }
+      if (!wanted.empty()) {
+        in_tree.insert(wanted.begin(), wanted.end());
         continue;
       }
       auto followed = follow_runtime();

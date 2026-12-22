@@ -1659,7 +1659,7 @@ function(_mud_find_end name)
   # lookup created. Not for mud's own lookups: their names are not the project's.
   get_property(by_mud GLOBAL PROPERTY _MUD_FRAME_${depth}_BY_MUD)
   if(answer STREQUAL "store" AND NOT by_mud)
-    _mud_define_aliases(${pkg})
+    _mud_define_aliases(${pkg} LINKED)
   endif()
   get_property(own_module GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE)
   _mud_finish(targets "${answer}" ${found} "${reason}")
@@ -1828,14 +1828,124 @@ function(_mud_short_name name target)
 endfunction()
 
 # Defines store entry `pkg`'s `aliases` whose targets exist and whose names do not.
+# With LINKED, for a find_package answer, an alias without `::` is not made at all. Such a name
+# (`zlib`, `sodium`) may be one the project gives a target of its own, before the lookup or after
+# it (azerothcore makes its own `zlib` after find_package(ZLIB)), and a target made for it could
+# not be taken back. The links that name it instead reach the target it names, at the end of the
+# configure, where no target has taken the name (_mud_linked_aliases). A name with `::` is what
+# the package's own config file would make, and is made as before.
 function(_mud_define_aliases pkg)
   foreach(i IN LISTS MUD_PKG_${pkg}_ALIASES)
     set(alias "${MUD_PKG_${pkg}_ALIAS_${i}_NAME}")
     set(target "${MUD_PKG_${pkg}_ALIAS_${i}_TARGET}")
+    if(ARGV1 STREQUAL "LINKED" AND NOT alias MATCHES "::")
+      if(TARGET "${target}")
+        get_target_property(real "${target}" ALIASED_TARGET)
+        if(NOT real)
+          set(real "${target}")
+        endif()
+        get_target_property(global "${real}" IMPORTED_GLOBAL)
+        get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
+        if(NOT names)
+          cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_linked_aliases)
+        endif()
+        if(NOT alias IN_LIST names)
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIASES "${alias}")
+          set_property(GLOBAL PROPERTY _MUD_LINKED_ALIAS_${alias}_TARGET "${target}")
+        endif()
+        # Where a link may reach it: everywhere, or the directories at and below the lookup.
+        if(global)
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS "/")
+        else()
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
+      endif()
+      continue()
+    endif()
     if(NOT TARGET "${alias}" AND TARGET "${target}")
       _mud_short_name("${alias}" "${target}" FOLLOW)
     endif()
   endforeach()
+endfunction()
+
+# Whether a target named `name` is visible in directory `dir`: one that is not imported, or is
+# imported GLOBAL, or an imported target of `dir` or of a directory above it.
+function(_mud_target_in out name dir)
+  if(TARGET "${name}")
+    set(${out} TRUE PARENT_SCOPE)
+    return()
+  endif()
+  while(NOT dir STREQUAL "")
+    get_property(imported DIRECTORY "${dir}" PROPERTY IMPORTED_TARGETS)
+    if(name IN_LIST imported)
+      set(${out} TRUE PARENT_SCOPE)
+      return()
+    endif()
+    get_property(dir DIRECTORY "${dir}" PROPERTY PARENT_DIRECTORY)
+  endwhile()
+  set(${out} FALSE PARENT_SCOPE)
+endfunction()
+
+# Deferred to the end of the top-level directory: a link, of any target the configure made, to a
+# plain name that is an alias of a find_package answer and that no target took is pointed at the
+# target the alias names, where that target is visible (wrapped.md, "FetchContent declarations";
+# interception.md, "From the store"). Nothing is defined, so no name is taken from the project.
+function(_mud_linked_aliases)
+  get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
+  set(queue "${CMAKE_SOURCE_DIR}")
+  while(queue)
+    list(POP_FRONT queue dir)
+    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    list(APPEND queue ${subdirectories})
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+      foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+        get_target_property(items "${target}" ${property})
+        if(NOT items)
+          continue()
+        endif()
+        set(changed FALSE)
+        set(result "")
+        foreach(item IN LISTS items)
+          set(name "${item}")
+          set(only FALSE)
+          if(item MATCHES "^[$]<LINK_ONLY:([^<>]+)>$")
+            set(name "${CMAKE_MATCH_1}")
+            set(only TRUE)
+          endif()
+          if(name IN_LIST names)
+            _mud_target_in(taken "${name}" "${dir}")
+            get_property(real GLOBAL PROPERTY _MUD_LINKED_ALIAS_${name}_TARGET)
+            get_property(reach GLOBAL PROPERTY _MUD_LINKED_ALIAS_${name}_DIRS)
+            set(visible FALSE)
+            foreach(top IN LISTS reach)
+              if(top STREQUAL "/")
+                set(visible TRUE)
+              else()
+                cmake_path(IS_PREFIX top "${dir}" NORMALIZE under)
+                if(under)
+                  set(visible TRUE)
+                endif()
+              endif()
+            endforeach()
+            if(NOT taken AND visible)
+              if(only)
+                set(item "$<LINK_ONLY:${real}>")
+              else()
+                set(item "${real}")
+              endif()
+              set(changed TRUE)
+            endif()
+          endif()
+          list(APPEND result "${item}")
+        endforeach()
+        if(changed)
+          set_property(TARGET "${target}" PROPERTY ${property} "${result}")
+        endif()
+      endforeach()
+    endforeach()
+  endwhile()
 endfunction()
 
 # Sets, in the scope of the function that calls it, what CMake's Find modules give in variables
@@ -2100,20 +2210,36 @@ function(_mud_fetchcontent name)
     message(FATAL_ERROR "mud: FetchContent request ${name} (${url}) is not a dependency of this build")
   endif()
 
-  # A declared library with no CMake build of its own: FetchContent only populates it, and the
-  # project compiles its files. Nothing is loaded and no target is made. <name>_BINARY_DIR is the
-  # folder FetchContent would have given it, empty.
-  if(MUD_PKG_${pkg}_SOURCE_ONLY)
+  # A declared library built in the project's tree: FetchContent itself takes the request on,
+  # with mud's pinned source as FETCHCONTENT_SOURCE_DIR_<NAME>, so that nothing is downloaded. It
+  # populates the library and adds its subdirectory when it has a CMake build of its own (with
+  # SOURCE_SUBDIR, EXCLUDE_FROM_ALL and SYSTEM as declared), as without mud; without one the
+  # project compiles its files. The variable is set in the scope of the
+  # FetchContent_MakeAvailable call (_mud_provide_dependency passes it on).
+  if(MUD_PKG_${pkg}_IN_TREE)
     _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${ref}"
       "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")
     _mud_fetch_details(${index} ${git} "${hash}" "${MUD_PKG_${pkg}_NAME}")
     _mud_finish(targets store TRUE)
-    string(TOLOWER "${name}" lower)
-    set(binary "${CMAKE_BINARY_DIR}/_deps/${lower}-build")
+    # Given a source folder, FetchContent makes no build folder; it would have made one, which
+    # a project that compiles the files itself may write into.
+    _mud_detail(binary BINARY_DIR ${ARGN})
+    if(binary STREQUAL "")
+      string(TOLOWER "${name}" lower)
+      set(binary "${FETCHCONTENT_BASE_DIR}/${lower}-build")
+    endif()
     file(MAKE_DIRECTORY "${binary}")
-    FetchContent_SetPopulated("${name}" SOURCE_DIR "${MUD_PKG_${pkg}_SOURCE}" BINARY_DIR "${binary}")
+    string(TOUPPER "${name}" upper)
+    # FetchContent keeps the variable in the cache; the next configure forgets it when the hook
+    # loads, and gives it again from the source mud pins then.
+    set(forget "${_MUD_IN_TREE_SOURCE_VARS}")
+    list(APPEND forget "FETCHCONTENT_SOURCE_DIR_${upper}")
+    list(REMOVE_DUPLICATES forget)
+    set(_MUD_IN_TREE_SOURCE_VARS "${forget}" CACHE INTERNAL "")
+    set(_mud_in_tree_variable "FETCHCONTENT_SOURCE_DIR_${upper}" PARENT_SCOPE)
+    set(_mud_in_tree_source "${MUD_PKG_${pkg}_SOURCE}" PARENT_SCOPE)
     return()
   endif()
 
@@ -2366,7 +2492,11 @@ function(_mud_provide_dependency _mud_method _mud_name)
   endif()
   set_property(GLOBAL PROPERTY _MUD_CONTINUED "")
   if(NOT _mud_method STREQUAL "FIND_PACKAGE")
+    set(_mud_in_tree_variable "")
     _mud_fetchcontent("${_mud_name}" ${_mud_given})
+    if(NOT _mud_in_tree_variable STREQUAL "")
+      set(${_mud_in_tree_variable} "${_mud_in_tree_source}" PARENT_SCOPE)
+    endif()
     return()
   endif()
   _mud_snapshot()
@@ -2399,6 +2529,13 @@ endfunction()
 
 cmake_language(SET_DEPENDENCY_PROVIDER _mud_provide_dependency
   SUPPORTED_METHODS FIND_PACKAGE FETCHCONTENT_MAKEAVAILABLE_SERIAL)
+# The FETCHCONTENT_SOURCE_DIR_<NAME> cache entries of the last configure's in-tree libraries: a
+# FetchContent request finds the provider only while its variable is empty, and this configure
+# gives each one again.
+foreach(_mud_v IN LISTS _MUD_IN_TREE_SOURCE_VARS)
+  unset(${_mud_v} CACHE)
+endforeach()
+unset(_MUD_IN_TREE_SOURCE_VARS CACHE)
 # Lets the project side check that this file really ran.
 set_property(GLOBAL PROPERTY MUD_HOOK_LOADED TRUE)
 

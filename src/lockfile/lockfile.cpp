@@ -137,7 +137,7 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
   for (auto&& [key, _] : table) {
     const std::string_view k = key.str();
     if (k != "name" && k != "version" && k != "source" && k != "declared" && k != "url-hash" &&
-        k != "entry") {
+        k != "in-tree" && k != "entry") {
       return parse_fail(file_name, key.source(), "unknown key " + ticked(k) + " in [[package]]",
                         help);
     }
@@ -220,6 +220,15 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                         help);
     }
     package.url_hash = hash_value->get();
+  }
+
+  if (const toml::node* in_tree_node = table.get("in-tree")) {
+    const auto* in_tree_value = in_tree_node->as_boolean();
+    if (!in_tree_value || !package.declared) {
+      return parse_fail(file_name, in_tree_node->source(),
+                        "`package.in-tree` must be a boolean, on a declared entry", help);
+    }
+    package.in_tree = in_tree_value->get();
   }
 
   if (const toml::node* entry_node = table.get("entry")) {
@@ -399,6 +408,9 @@ std::string serialize_lockfile(const Lockfile& lockfile) {
       out += "url-hash = ";
       out += toml_string(package->url_hash);
       out += '\n';
+    }
+    if (package->in_tree) {
+      out += "in-tree = true\n";
     }
     if (!package->entry.empty()) {
       out += "entry = ";

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -464,6 +465,123 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
     }
   }
   return out;
+}
+
+std::vector<ImportedTargetChange> imported_target_changes(std::string_view output) {
+  std::vector<ImportedTargetChange> out;
+  std::vector<std::string_view> lines;
+  for (std::size_t start = 0; start <= output.size();) {
+    std::size_t end = output.find('\n', start);
+    if (end == std::string_view::npos) {
+      end = output.size();
+    }
+    std::string_view line = output.substr(start, end - start);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    lines.push_back(line);
+    start = end + 1;
+  }
+  // The quoted word after `after` in `text`, or empty.
+  const auto quoted = [](std::string_view text, std::string_view after) -> std::string {
+    const std::size_t at = text.find(after);
+    if (at == std::string_view::npos) {
+      return {};
+    }
+    const std::size_t begin = at + after.size();
+    const std::size_t close = text.find('"', begin);
+    return close == std::string_view::npos ? std::string()
+                                           : std::string(text.substr(begin, close - begin));
+  };
+  constexpr std::string_view at_prefix = "CMake Error at ";
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    // "CMake Error at <file>:<line> (<command>):"
+    const std::string_view head = lines[i];
+    if (!head.starts_with(at_prefix) || !head.ends_with("):")) {
+      continue;
+    }
+    const std::size_t open = head.rfind(" (");
+    const std::size_t colon = open == std::string_view::npos ? open : head.rfind(':', open);
+    if (colon == std::string_view::npos || colon < at_prefix.size() || colon + 1 >= open ||
+        !std::all_of(head.begin() + static_cast<std::ptrdiff_t>(colon + 1),
+                     head.begin() + static_cast<std::ptrdiff_t>(open),
+                     [](char c) { return c >= '0' && c <= '9'; })) {
+      continue;
+    }
+    // The message: the indented lines that follow, joined as one.
+    std::string message;
+    for (std::size_t j = i + 1; j < lines.size() && lines[j].starts_with("  "); ++j) {
+      std::string_view part = lines[j];
+      while (!part.empty() && part.front() == ' ') {
+        part.remove_prefix(1);
+      }
+      message += (message.empty() ? "" : " ") + std::string(part);
+    }
+    ImportedTargetChange change{
+        std::string(head.substr(at_prefix.size(), colon - at_prefix.size())),
+        static_cast<std::size_t>(std::stoul(std::string(head.substr(colon + 1, open - colon - 1)))),
+        {}};
+    // CMake's words from 3.28 on: the first two name no target, the call does. Older CMake
+    // named the target.
+    const std::string_view text = message;
+    if (text.find(" may only set INTERFACE properties on ") != std::string_view::npos ||
+        text.starts_with("INTERFACE library can only be used with the INTERFACE keyword") ||
+        text.starts_with("IMPORTED library can only be used with the INTERFACE keyword")) {
+    } else if (text.starts_with("Cannot specify ") &&
+               text.find(" for imported target \"") != std::string_view::npos) {
+      change.target = quoted(text, " for imported target \"");
+    } else if (text.starts_with("install TARGETS given target \"") &&
+               (text.find("\" which does not exist") != std::string_view::npos ||
+                text.find("\" which is not built by this project") != std::string_view::npos)) {
+      change.target = quoted(text, "given target \"");
+    } else {
+      continue;
+    }
+    out.push_back(std::move(change));
+  }
+  return out;
+}
+
+std::string first_argument(std::string_view cmake_text, std::size_t line) {
+  Reader reader(cmake_text);
+  while (auto command = reader.next()) {
+    if (command->line == line) {
+      if (command->args.empty() || command->args.front().empty() ||
+          command->args.front().find("${") != std::string::npos ||
+          command->args.front().find("$<") != std::string::npos) {
+        return {};
+      }
+      return command->args.front();
+    }
+    if (command->line > line) {
+      break;
+    }
+  }
+  return {};
+}
+
+std::optional<std::string> declared_owner(
+    std::string_view target, const std::vector<Request>& requests,
+    const std::map<std::string, std::vector<std::string>>& declared) {
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::fetch_content || request.answer != Request::Answer::store) {
+      continue;
+    }
+    const auto it = declared.find(request.package);
+    if (it == declared.end()) {
+      continue;
+    }
+    const bool made =
+        std::any_of(request.targets.begin(), request.targets.end(), [&](const std::string& t) {
+          return t == target || (t.size() > target.size() + 2 && t.ends_with(target) &&
+                                 t.substr(t.size() - target.size() - 2, 2) == "::");
+        }) ||
+        std::find(it->second.begin(), it->second.end(), target) != it->second.end();
+    if (made) {
+      return request.package;
+    }
+  }
+  return std::nullopt;
 }
 
 bool newer(std::string_view a, std::string_view b) {
