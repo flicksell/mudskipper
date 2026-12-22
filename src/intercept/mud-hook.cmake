@@ -109,8 +109,9 @@ endif()
 # --- Find modules included by name -------------------------------------------------------------
 
 # include(Find<Name>) loads a Find module without find_package, so the provider never sees it:
-# harfbuzz loads FreeType so. The module path is the one place to stand in front of it. A folder
-# of the hook's, first on CMAKE_MODULE_PATH, holds a Find<Name>.cmake for every Find module CMake
+# harfbuzz loads FreeType so. The module path is the one place to stand in front of it: CMake
+# reads its own modules only after every folder of CMAKE_MODULE_PATH. A folder of the hook's,
+# appended to CMAKE_MODULE_PATH, holds a Find<Name>.cmake for every Find module CMake
 # ships and every CMake package name of this configure's packages, which answers as
 # find_package(<Name>) would (_mud_included_find). The helpers CMake ships under such names are
 # not Find modules. Nor are the modules a policy removes (CMP0146, CMP0148, CMP0167): under the
@@ -167,7 +168,14 @@ foreach(_mud_file IN LISTS _mud_wanted)
     file(WRITE "${_mud_dir}/${_mud_file}" "${_mud_text}")
   endif()
 endforeach()
-list(PREPEND CMAKE_MODULE_PATH "${_mud_dir}")
+# In a dependency's configure only, and appended there, not put first. The project's own
+# CMake reads the variable as it set it: stlink includes `${CMAKE_MODULE_PATH}/get_version.cmake`,
+# and ioquake3 hands the list on in one argument (`-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in
+# ExternalProject's CMAKE_ARGS, which splits at `;`); a dependency that does the same keeps its
+# own folder first, where a sub-build takes it.
+if(NOT MUD_PROJECT)
+  list(APPEND CMAKE_MODULE_PATH "${_mud_dir}")
+endif()
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
 unset(_mud_dir)
@@ -1266,7 +1274,9 @@ function(_mud_find_begin name)
     set(by_mud TRUE)
   endif()
   set(required FALSE)
-  if("REQUIRED" IN_LIST ARGN)
+  # CMAKE_REQUIRE_FIND_PACKAGE_<Name> makes the lookup REQUIRED, as CMake treats it: a package's
+  # options use it to make an optional lookup of a dependency it needs required (minizip's zlib).
+  if("REQUIRED" IN_LIST ARGN OR CMAKE_REQUIRE_FIND_PACKAGE_${name})
     set(required TRUE)
   endif()
   set(quiet FALSE)
@@ -2005,6 +2015,8 @@ function(_mud_fetchcontent name)
     endif()
   else()
     _mud_detail(ref GIT_TAG ${ARGN})
+    # `origin/main` is the branch `main` of the clone's remote, as CMake's documentation has it.
+    string(REGEX REPLACE "^origin/" "" ref "${ref}")
   endif()
   # By URL. By name only when no URL was declared, or when packages share the URL and GIT_TAG
   # has no prefix to tell them apart by: a URL that matches nothing means a different project,
@@ -2066,6 +2078,12 @@ function(_mud_fetchcontent name)
     math(EXPR index "${index} - 1")
     _mud_fetch_details(${index} ${git} "${hash}" "")
     _mud_fetch_patch(${index} ${ARGN})
+    # SOURCE_SUBDIR: where FetchContent looks for the library's CMakeLists.txt.
+    _mud_detail(subdir SOURCE_SUBDIR ${ARGN})
+    if(NOT subdir STREQUAL "")
+      _mud_json(subdir "${subdir}")
+      set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"subdir\":${subdir}")
+    endif()
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
     elseif(redeclared)

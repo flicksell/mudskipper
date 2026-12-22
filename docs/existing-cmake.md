@@ -105,9 +105,10 @@ A library that `FetchContent` itself would not build, because it has no `CMakeLi
 ### Differences from plain `FetchContent`
 
 - **Variables set before `FetchContent_MakeAvailable` do not reach the library.** Because the library is built as an isolated store entry, cache variables set in your `CMakeLists.txt` before the call (such as `set(BUILD_GMOCK OFF)`) do not apply to it. To pass options to that library, list it in `mud.toml` with `options = { ... }`.
-- **`SOURCE_SUBDIR` and `GIT_SUBMODULES` are not read** from `FetchContent_Declare`; use `subdir` and `submodules` in `mud.toml` instead.
+- **`SOURCE_SUBDIR` says where the library's `CMakeLists.txt` is**, as for `FetchContent`; one with none there (`SOURCE_SUBDIR _no_build_`) makes `mud` only fetch the source. `GIT_SUBMODULES` is not read: use `submodules` in `mud.toml`. Of the submodules the index lists for a library, a declaration of another version gets only those its commit has.
 - **Install rules are required:** the library must install a usable CMake package (or `.pc` files, headers alone, or headers plus one static library).
-- **`FetchContent_Populate` and `ExternalProject` stay blocked** by `FETCHCONTENT_FULLY_DISCONNECTED=ON` and the offline build environment. When a configure fails after `mud` stopped a `FetchContent_Populate`, the error names what it fetches and the line that asked (for CPM.cmake before 0.40, the `CPMAddPackage` line).
+- **`FetchContent_Populate(<name>)` gets the source its declaration names**, pinned in the lockfile like any declaration, through CMake's own `FETCHCONTENT_SOURCE_DIR_<NAME>`: `<name>_SOURCE_DIR`, `<name>_BINARY_DIR` and `<name>_POPULATED` are set, and nothing is built from it. This covers old projects and CPM.cmake before 0.40, in the project and in a dependency. The first configure after a change finds the call and stops; `mud` fetches the source and configures again. A `FetchContent_Populate` that names its source in the call itself, with no declaration, is answered when CPM.cmake made it (a `DOWNLOAD_ONLY` package), through CPM's `CPM_<name>_SOURCE`; any other is not, and the error names it.
+- **`ExternalProject` stays blocked** by the offline build environment.
 
 ## Downloads during the configure
 

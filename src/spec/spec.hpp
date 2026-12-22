@@ -19,6 +19,11 @@ namespace mud {
 struct Submodules {
   bool all = false;               // `true`: every submodule, recursively
   std::vector<std::string> paths; // listed paths, sorted, without duplicates; empty when `all`
+  // Of `paths`, only those the commit has: a listed path it does not have is left out rather
+  // than an error. Set for a version the list was not written for (a project's declaration of
+  // another version than the index entry's). Not part of the source's identity: what is
+  // fetched follows from the commit and the list.
+  bool only_present = false;
 
   bool empty() const { return !all && paths.empty(); }
   bool operator==(const Submodules&) const = default;

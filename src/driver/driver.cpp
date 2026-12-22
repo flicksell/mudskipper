@@ -65,6 +65,9 @@ struct State {
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
   std::map<std::string, std::vector<std::string>> pkgconfig;
+  // profile -> the declared packages its last configure gave to FetchContent_Populate, by
+  // FETCHCONTENT_SOURCE_DIR_<NAME>: made by that configure, though the hook did not see it.
+  std::map<std::string, std::vector<std::string>> populated;
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
@@ -135,6 +138,7 @@ State read_state(const fs::path& path) {
   }
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
+  read_lists(json, "populated", state.populated);
   if (const auto all = json.find("paths"); all != json.end() && all->is_object()) {
     for (const auto& [folder, fingerprint] : all->items()) {
       if (fingerprint.is_string()) {
@@ -160,6 +164,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["roots"] = state.roots;
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
+  if (!state.populated.empty()) {
+    json["populated"] = state.populated;
+  }
   json["paths"] = state.paths;
   if (!state.msvc_runtime.empty()) {
     json["msvc_runtime"] = state.msvc_runtime;
@@ -669,6 +676,7 @@ std::vector<Declaration> declarations_of(const fs::path& project_root,
   for (const Request& request : pending) {
     out.push_back(Declaration{request.name, request.url, request.git, request.ref, request.hash,
                               declaration_place(project_root, request), request.patch});
+    out.back().subdir = request.subdir;
   }
   return out;
 }
@@ -862,10 +870,12 @@ std::optional<Error> missing_standard(std::string_view output, const Manifest& m
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
-// put in `pending` and the result is success: the caller builds them and comes back.
+// put in `pending`, and FetchContent_Populate calls of declared content that no source was
+// given to yet in `populate`, and the result is success: the caller builds them and comes back.
 Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
                         const Compiler& compiler, const Graph& graph, const std::string& title,
-                        const std::string& hash, State state, std::vector<Request>& pending) {
+                        const std::string& hash, State state, std::vector<Request>& pending,
+                        std::vector<Declaration>& populate) {
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
@@ -968,6 +978,29 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     configure.args.push_back("-D" + variable + "=ON");
     current_options.insert(variable);
     not_found_names.push_back(lookup.package);
+  }
+  // Declared content the project populates gets the source mud fetched and pinned for it, as
+  // CMake's own FETCHCONTENT_SOURCE_DIR_<NAME> (wrapped.md, "FetchContent declarations").
+  std::set<std::string> populated;
+  std::vector<std::string> populated_packages;
+  for (const ResolvedPackage& dep : graph.packages) {
+    const std::string variable = source_dir_variable(dep.populate);
+    if (!dep.declared || dep.populate.empty() || current_options.contains(variable)) {
+      continue;
+    }
+    configure.args.push_back("-D" + variable + "=" + dep.source_dir.generic_string());
+    current_options.insert(variable);
+    // And CPM.cmake's, which takes the folder where it populates without a declaration.
+    const std::string cpm_variable = cpm_source_variable(dep.populate);
+    if (!current_options.contains(cpm_variable)) {
+      configure.args.push_back("-D" + cpm_variable + "=" + dep.source_dir.generic_string());
+      current_options.insert(cpm_variable);
+    }
+    std::string name = dep.populate;
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    populated.insert(std::move(name));
+    populated_packages.push_back(dep.name);
   }
   if (wrapped) {
     configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
@@ -1128,38 +1161,25 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     std::vector<Download> given;
     for (;;) {
       detail(display(configure));
-      int exit_code = 0;
+      // Captured in every case, and shown as it comes with -v: a configure that succeeds may
+      // still say that a FetchContent_Populate found no source.
+      Command run_configure = configure;
+      run_configure.tee_to_stderr = verbose;
+      auto result = capture(run_configure);
+      if (!result) {
+        return std::unexpected(result.error());
+      }
+      const int exit_code = result->exit_code;
       std::optional<Captured> captured;
-      if (verbose) {
-        Command shown = configure;
-        shown.stdout_to_stderr = true;
-        auto code = run(shown);
-        if (!code) {
-          return std::unexpected(code.error());
-        }
-        exit_code = *code;
-      } else {
-        auto result = capture(configure);
-        if (!result) {
-          return std::unexpected(result.error());
-        }
-        exit_code = result->exit_code;
-        captured = std::move(*result);
-        // Kept for what mud says about lookups it answered "not found" (wrapped.md).
-        (void)write_file(configure_output_file(hook_dir), captured->out + captured->err);
+      if (!verbose) {
+        captured = *result;
       }
-      if (exit_code == 0) {
+      // Kept for what mud says about lookups it answered "not found" (wrapped.md).
+      (void)write_file(configure_output_file(hook_dir), result->out + result->err);
+      const bool unsatisfied =
+          exit_code == 0 && populate_unsatisfied(result->out + result->err);
+      if (exit_code == 0 && !unsatisfied) {
         break;
-      }
-      // The toolchain and hook checks of wrapped.md say what went wrong themselves.
-      if (wrapped) {
-        if (auto wrapped_error = read_wrapped_error(build_dir)) {
-          return std::unexpected(std::move(*wrapped_error));
-        }
-      }
-      pending = pending_declarations(hook_dir);
-      if (!pending.empty()) {
-        return {};
       }
       // Lookups mud answered "not found" that something could answer, the likely cause first
       // (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
@@ -1174,13 +1194,25 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         }
         return missing;
       };
-      if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
-        show_missing(&*diagnosed);
-        return std::unexpected(std::move(*diagnosed));
+      if (exit_code != 0) {
+        // The toolchain and hook checks of wrapped.md say what went wrong themselves.
+        if (wrapped) {
+          if (auto wrapped_error = read_wrapped_error(build_dir)) {
+            return std::unexpected(std::move(*wrapped_error));
+          }
+        }
+        pending = pending_declarations(hook_dir);
+        if (!pending.empty()) {
+          return {};
+        }
+        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir)) {
+          show_missing(&*diagnosed);
+          return std::unexpected(std::move(*diagnosed));
+        }
       }
       auto downloads = handle_downloads(
           package.manifest.name, options.project_root, build_dir, options.project_root, false,
-          captured ? captured->out + captured->err : std::string(), given,
+          result->out + result->err, given, populated,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
@@ -1198,6 +1230,19 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       }
       if (downloads->retry) {
         continue;
+      }
+      if (!downloads->populate.empty()) {
+        for (const Download& download : downloads->populate) {
+          Declaration declaration{download.populate, download.url, download.git, download.ref,
+                                  download.hash, download_place(download, options.project_root)};
+          declaration.populate = true;
+          declaration.subdir = download.subdir;
+          populate.push_back(std::move(declaration));
+        }
+        return {};
+      }
+      if (exit_code == 0) {
+        break; // nothing mud can give: configured as it is
       }
       if (captured && !wrapped) {
         if (auto standard =
@@ -1237,6 +1282,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.roots[profile_name] = root_path;
   state.prefixes[profile_name] = graph_prefixes;
   state.pkgconfig[profile_name] = graph_pkgconfig;
+  state.populated[profile_name] = populated_packages;
   return write_state(state_path, state);
 }
 
@@ -1387,14 +1433,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
   // it again before the store answers it.
-  const auto take = [&](const std::vector<Request>& pending) -> Result<void> {
+  const auto take = [&](const std::vector<Request>& pending,
+                        const std::vector<Declaration>& populate) -> Result<void> {
     std::vector<Declaration> made = declarations_of(options.project_root, pending);
+    made.insert(made.end(), populate.begin(), populate.end());
     for (std::size_t i = 0; i < made.size(); ++i) {
       const Declaration& declaration = made[i];
       const std::string id = declaration.name + '\n' + declaration.url + '\n' +
                              declaration.ref + '\n' + declaration.hash;
       if (!handled.insert(id).second) {
-        const std::string& reason = pending[i].reason;
+        const std::string reason = i < pending.size() ? pending[i].reason : std::string();
         return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
                         (declaration.where.empty() ? "" : " at " + declaration.where) +
                         " with FetchContent, and its configure did not take what mud built" +
@@ -1429,14 +1477,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       std::vector<Request> pending;
-      auto done =
-          regenerate(options, package, tools, compiler, *graph, title, hash, state, pending);
+      std::vector<Declaration> populate;
+      auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
+                             pending, populate);
       if (!done) {
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
-      if (!pending.empty()) {
-        if (auto taken = take(pending); !taken) {
+      if (!pending.empty() || !populate.empty()) {
+        if (auto taken = take(pending, populate); !taken) {
           return std::unexpected(taken.error());
         }
         continue;
@@ -1491,7 +1540,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
       // Ninja ran the configure again, and it stopped at a new declaration.
       if (auto pending = pending_declarations(hook_dir); !pending.empty()) {
-        if (auto taken = take(pending); !taken) {
+        if (auto taken = take(pending, {}); !taken) {
           return std::unexpected(taken.error());
         }
         current = false;
@@ -1566,6 +1615,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           request.answer == Request::Answer::store && !request.package.empty()) {
         made.insert(request.package);
       }
+    }
+    // FetchContent_Populate is not the hook's to see: its declarations were made when mud's
+    // configure gave them their sources.
+    for (const std::string& name : state.populated[std::string(to_string(options.profile))]) {
+      made.insert(name);
     }
     auto kept = keep_declared(options.project_root, made, sources);
     if (!kept) {

@@ -322,8 +322,11 @@ class WrappedUxTest(MudTestCase):
             port = server.server_address[1]
             dl_url = f"http://127.0.0.1:{port}/payload.tar.gz"
 
-            # Wrapped mode: FetchContent_Populate is stopped by FETCHCONTENT_FULLY_DISCONNECTED=ON
-            # and file(DOWNLOAD) is stopped by the offline proxy, with zero requests reaching the server.
+            # Wrapped mode: FetchContent_Populate is stopped by FETCHCONTENT_FULLY_DISCONNECTED=ON,
+            # and mud fetches the declared source itself, outside the configure (here a file that
+            # is no archive, so the build fails); file(DOWNLOAD) is stopped by the offline proxy.
+            # No configure's request reaches the server.
+            pop_url = f"http://127.0.0.1:{port}/populate.tar.gz"
             wrapped_pop = self.make_project(
                 "wrapped-populate",
                 {
@@ -332,7 +335,7 @@ class WrappedUxTest(MudTestCase):
                         "project(wrapped_pop LANGUAGES CXX)\n"
                         "include(FetchContent)\n"
                         "if(POLICY CMP0169)\n  cmake_policy(SET CMP0169 OLD)\nendif()\n"
-                        f"FetchContent_Declare(some_dep URL {dl_url} DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n"
+                        f"FetchContent_Declare(some_dep URL {pop_url} DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n"
                         "FetchContent_Populate(some_dep)\n"
                         'add_subdirectory("${some_dep_SOURCE_DIR}" "${some_dep_BINARY_DIR}")\n'
                     ),
@@ -411,7 +414,8 @@ class WrappedUxTest(MudTestCase):
             self.assertExit(native_dl_res, 1)
             self.assertErrorFormat(native_dl_res)
             self.assertIn("download blocked", native_dl_res.err, msg=repr(native_dl_res))
-            self.assertEqual(requests_seen, [], msg=f"unexpected HTTP requests: {requests_seen!r}")
+            configures = [path for path in requests_seen if path != "/populate.tar.gz"]
+            self.assertEqual(configures, [], msg=f"unexpected HTTP requests: {requests_seen!r}")
         finally:
             server.shutdown()
             server.server_close()

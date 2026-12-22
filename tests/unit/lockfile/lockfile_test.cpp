@@ -432,6 +432,18 @@ TEST_CASE("lockfile: an entry pinned for a FetchContent declaration is marked") 
   const std::string undeclared = "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" +
                                  std::string(sha256_a) + "\"\nurl-hash = \"md5=00\"\n";
   CHECK(has(parse_err(undeclared, 6).message, "`package.url-hash` must be"));
+
+  // What a FetchContent_Populate is pinned for: its FetchContent name, on any entry.
+  mud::LockedPackage populated{"ppqsort-packageproject-cmake", "",
+                               url_pin("https://e/pp.tgz", std::string(sha256_a))};
+  populated.populate = "PackageProject.cmake";
+  lockfile.set(populated);
+  const std::string with_populate = mud::serialize_lockfile(lockfile);
+  CHECK(has(with_populate, "populate = \"PackageProject.cmake\"\n"));
+  CHECK(parse_ok(with_populate) == lockfile);
+  const std::string empty_populate = "version = 1\n\n[[package]]\nname = \"x\"\nsource = \"url+u#sha256=" +
+                                     std::string(sha256_a) + "\"\npopulate = \"\"\n";
+  CHECK(has(parse_err(empty_populate, 6).message, "`package.populate` must be"));
 }
 
 TEST_CASE("lockfile: a lockfile at a path of its own") {

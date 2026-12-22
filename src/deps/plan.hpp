@@ -41,6 +41,9 @@ struct ManifestDep {
   // Declared from a source that is not the index entry's of the same name: built from that
   // source as the declaration builds it, without the index entry's settings.
   bool unindexed = false;
+  // Pinned for a FetchContent_Populate, by the project's configure (`declared`) or a
+  // dependency's: the FetchContent name as written. The package is only fetched.
+  std::string populate = {};
 };
 
 // What one package is built from: a manifest entry laid over an index entry, laid over the
@@ -171,6 +174,20 @@ bool declaration_pinned(const Declaration& declaration, const LockedPackage& loc
 // or hash where the text gives them. A lockfile entry of a declaration is used before the
 // project's configure makes that declaration only when one of its files writes it so.
 bool declaration_written(const Declaration& written, const LockedPackage& locked);
+
+// The GIT_TAG of a declaration without the `origin/` of a remote-qualified branch: FetchContent
+// clones the repository as the remote `origin`, and `origin/main` is its branch `main`.
+std::string declared_ref(std::string_view git_tag);
+
+// The SOURCE_SUBDIR of a declaration as the `subdir` of its package: the folder, with a trailing
+// `/` and `./` parts dropped, or empty for none and for one that names a variable no file
+// expands (`${...}`). Error: one that leads outside the source, or that check_subdir refuses.
+Result<std::string> declared_subdir(std::string_view source_subdir);
+
+// The package mud makes of a FetchContent_Populate in `dependency`'s configure: `<dependency>-`
+// and the FetchContent name in lower case, each character a package name cannot hold made `-`,
+// at most 64 characters (PPQSort's `PackageProject.cmake` is `ppqsort-packageproject-cmake`).
+std::string populated_package(std::string_view dependency, std::string_view fetchcontent_name);
 
 // A FetchContent URL_HASH, `<algorithm>=<hash>`: the algorithm as CMake names it (MD5, SHA1,
 // SHA224, SHA256, SHA384, SHA512, SHA3_224, SHA3_256, SHA3_384, SHA3_512) and the hash in lower

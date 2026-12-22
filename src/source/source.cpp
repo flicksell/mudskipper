@@ -550,6 +550,9 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
     }
   } else {
     for (const std::string& path : wanted.paths) {
+      if (!links->contains(path) && wanted.only_present) {
+        continue;
+      }
       if (!links->contains(path)) {
         std::vector<std::string> known;
         for (const auto& [known_path, link] : *links) {

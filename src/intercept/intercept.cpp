@@ -372,7 +372,8 @@ Result<Request> parse_request(const nlohmann::json& json) {
   for (const auto& [key, field] : {std::pair<const char*, std::string*>{"ref", &request.ref},
                                    {"hash", &request.hash},
                                    {"package", &request.package},
-                                   {"patch", &request.patch}}) {
+                                   {"patch", &request.patch},
+                                   {"subdir", &request.subdir}}) {
     if (const auto it = json.find(key); it != json.end()) {
       if (!it->is_string()) {
         return fail(std::string("field '") + key + "' is not a string");
@@ -864,7 +865,11 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
 }
 
 std::map<std::string, std::string> offline_environment(const fs::path& home) {
-  constexpr std::string_view dead_proxy = "http://127.0.0.1:9";
+  // A proxy whose name never resolves (RFC 6761 reserves `.invalid`): a download fails at once,
+  // with curl's "couldn't resolve proxy", which ExternalProject's download step does not retry.
+  // One where nothing listens fails with "couldn't connect", which it retries with waits of up
+  // to a minute.
+  constexpr std::string_view dead_proxy = "http://mud-offline.invalid:9";
   std::map<std::string, std::string> env;
   for (const char* name : {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}) {
     env[name] = dead_proxy;

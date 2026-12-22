@@ -1057,9 +1057,9 @@ TEST_CASE("configure passes offline environment variables and puts mud's own arg
   CHECK(cpm_idx < args.size());
 
   const std::string env_text = test::get(env_dump);
-  CHECK(contains(env_text, "HTTP_PROXY=http://127.0.0.1:9"));
-  CHECK(contains(env_text, "HTTPS_PROXY=http://127.0.0.1:9"));
-  CHECK(contains(env_text, "ALL_PROXY=http://127.0.0.1:9"));
+  CHECK(contains(env_text, "HTTP_PROXY=http://mud-offline.invalid:9"));
+  CHECK(contains(env_text, "HTTPS_PROXY=http://mud-offline.invalid:9"));
+  CHECK(contains(env_text, "ALL_PROXY=http://mud-offline.invalid:9"));
   CHECK(contains(env_text, "GIT_ALLOW_PROTOCOL=file"));
 }
 
