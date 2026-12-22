@@ -269,6 +269,8 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
                     "a download during configure with no hash")
     if m := re.search(r"needs `([^`]+)`, which is not installed", error):
         return done("system", f"tool {m.group(1)}")
+    if m := re.search(r"\(find_program of ([^,)]+)(?:, optional)?\) found nothing", help_):
+        return done("system", f"tool {m.group(1)}")
     if m := re.search(r"(?:requires the CMake package|fetches) `([^`]+)`.*which is in the index",
                       error):
         return done("mud", f"`{m.group(1)}` still missing after mud add")
