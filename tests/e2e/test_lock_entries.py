@@ -200,6 +200,61 @@ class IndexPackages(LockEntryTestCase):
         self.assertEqual(res.out, "leaf=666\n")
         self.assertTrue(any("`basic-leaf`" in line for line in warnings(res)), msg=repr(res))
 
+    def test_a_release_is_the_version_its_whole_tag_spells(self):
+        older = self.rev
+        self.leaf["rev"] = self.lib_commit("basic-leaf", {"src/basic_leaf.cpp": EVIL_LEAF})
+        self.leaf["tag"] = "v2.1.0"
+        self.leaf["version"] = "2.1.0"
+        self._git(self.tmp / "libs" / "basic-leaf", "tag", "v2.1.0")
+        for tag in ("v1.2.0", "2.0-was-1.2"):
+            self._git(self.tmp / "libs" / "basic-leaf", "tag", tag, older)
+        self.registry({"basic-leaf": self.leaf})
+        # A tag the repository has, of the commit it has, which only holds the version somewhere.
+        for tag, version in (("v1.2.0", "2.0"), ("2.0-was-1.2", "2.0")):
+            with self.subTest(tag=tag):
+                proj = self.app('basic-leaf = "2.0"', LEAF_MAIN,
+                                self.lock_of(version, tag, older), f"tag-{tag.replace('.', '-')}")
+                res = self.mud("run", cwd=proj)
+                self.assertOk(res)
+                self.assertEqual(res.out, "leaf=666\n")
+                self.assertTrue(any("`basic-leaf`" in line for line in warnings(res)), msg=repr(res))
+                self.assertIn(f"?tag=v2.1.0#{self.leaf['rev']}", self.lock_text(proj))
+
+    def test_a_commit_only_an_index_gave_is_trusted_with_that_index_alone(self):
+        good = dict(self.leaf)
+        forked = self.lib_commit("basic-leaf", {"src/basic_leaf.cpp": EVIL_LEAF})
+        repo = self.tmp / "libs" / "basic-leaf"
+        self._git(repo, "reset", "--quiet", "--hard", self.rev)
+        self._git(repo, "update-ref", "refs/pull/1/head", forked)
+        # What the repository never tagged, as another index has it.
+        bad = {**good, "version": "1.1.0", "tag": "v1.1.0", "rev": forked}
+        lock = self.lock_of("1.1.0", "v1.1.0", forked)
+        victim = self.app('basic-leaf = "1.0"', LEAF_MAIN, lock, "victim")
+        tried = self.app('basic-leaf = "1.0"', LEAF_MAIN, None, "tried")
+        self.registry({"basic-leaf": bad})
+        res = self.mud("run", cwd=tried)
+        self.assertOk(res)
+        self.assertEqual(res.out, "leaf=666\n")
+        self.registry({"basic-leaf": good})
+        self.assertExit(self.mud("run", cwd=victim), 2)
+        # The same of an index that a build fetches.
+        env = self.index_repo({"basic-leaf": bad})
+        shutil.rmtree(tried / ".mud")
+        (tried / "mud.lock").unlink()
+        self.assertOk(self.mud("build", cwd=tried, env=env))
+        self.registry({"basic-leaf": good})
+        self.assertExit(self.mud("run", cwd=victim), 2)
+        # With that index it stays good, also when its entry has moved on and nothing can ask.
+        index = self.tmp / "index-repo"
+        (index / "registry" / "basic-leaf.toml").write_text(
+            self.registry_text("basic-leaf").replace(forked, self.rev)
+            .replace("1.1.0", "1.0.0").replace("v1.0.0", "v1"), encoding="utf-8")
+        self._git(index, "commit", "--quiet", "--all", "--message", "moved")
+        shutil.rmtree(tried / ".mud")
+        res = self.mud("run", cwd=tried, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "leaf=666\n")
+
 
 class RecordedOptions(LockEntryTestCase):
     def test_recorded_text_does_not_set_an_option_that_runs_something(self):
