@@ -31,7 +31,7 @@ jobs:
     env:
       ARCHIVE_BASE: mud-${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Commit
         shell: bash
@@ -44,7 +44,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir -p out
-          docker run --rm -v "$PWD:/src" -w /src -e MUD_COMMIT alpine:3.22 sh -euxc '
+          docker run --rm -v "$PWD:/src" -w /src -e MUD_COMMIT alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euxc '
             apk add --no-cache build-base cmake samurai linux-headers
             cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_MAKE_PROGRAM="$(command -v samu)" -DMUD_COMMIT="$MUD_COMMIT" \
@@ -149,7 +149,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           ls -l out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ env.ARCHIVE_BASE }}
           path: dist/*
@@ -181,8 +181,8 @@ jobs:
           - image: 'alpine:3.22'
             prepare: apk add --no-cache build-base curl git cmake ninja-is-really-ninja > /dev/null && export MUD_CMAKE=/usr/bin/cmake MUD_NINJA=/usr/bin/ninja MUD_SMOKE_NO_DEPENDENCIES=1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mud-${{ matrix.target }}
           path: dist
@@ -206,8 +206,8 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mud-universal-apple-darwin
           path: dist
@@ -227,8 +227,8 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mud-x86_64-pc-windows-msvc
           path: dist
@@ -246,8 +246,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mud-*
           path: dist

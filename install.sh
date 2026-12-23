@@ -52,8 +52,8 @@ main() {
   trap 'exit 1' HUP INT TERM
 
   say "downloading $base/$archive"
-  curl -fsSL --retry 3 -o "$tmp/$archive" "$base/$archive" || fail "cannot download $base/$archive"
-  curl -fsSL --retry 3 -o "$tmp/$archive.sha256" "$base/$archive.sha256" ||
+  curl -fsSL --proto-redir =https --retry 3 -o "$tmp/$archive" "$base/$archive" || fail "cannot download $base/$archive"
+  curl -fsSL --proto-redir =https --retry 3 -o "$tmp/$archive.sha256" "$base/$archive.sha256" ||
     fail "cannot download $base/$archive.sha256"
   expected=$(cut -d' ' -f1 <"$tmp/$archive.sha256")
   actual=$(sha256_of "$tmp/$archive")
