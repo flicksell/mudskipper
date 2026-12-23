@@ -10,7 +10,7 @@ $ mud run
 66 bytes: {"people":[{"name":"Ada Lovelace","email":"ada@example.com","phones":["+44 20 7946 0001"]},{"name":"Alan Turing"}]}
 ```
 
-The first build takes several minutes: it builds `protobuf`, its compiler `protoc` and `abseil` from source. After that they are in the store for every project.
+The first build is long, six to eighteen minutes on GitHub's machines and slowest on Windows: it builds `protobuf`, its compiler `protoc` and `abseil` from source. After that they are in the store for every project.
 
 Look at:
 
