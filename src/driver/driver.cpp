@@ -1033,16 +1033,16 @@ std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) 
 
 // The declared packages, answered from the store, whose targets a failed configure, printing
 // `output`, changed as the project's own (a PRIVATE setting on `gtest`, install(TARGETS fmt)),
-// which imported targets cannot take; each with why. Those are built in the project's tree, as
-// FetchContent builds them (wrapped.md, "Built with the project"). `source_dir` is the
-// configure's top-level folder, against which CMake prints the files of its errors.
-std::map<std::string, std::string> changed_declared_targets(std::string_view output,
-                                                            const fs::path& project_root,
-                                                            const fs::path& source_dir,
-                                                            const fs::path& hook_dir) {
+// which imported targets cannot take, or used one of that the store's build of the library does
+// not have and its CMake makes (mimalloc's shared library, which the project switched on); each
+// with why. Those are built in the project's tree, as FetchContent builds them (wrapped.md, "Built
+// with the project"). `source_dir` is the configure's top-level folder, against which CMake
+// prints the files of its errors, and `sources` the source folders of the packages.
+std::map<std::string, std::string>
+changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& changes,
+                         const fs::path& project_root, const fs::path& source_dir,
+                         const fs::path& hook_dir, const std::map<std::string, fs::path>& sources) {
   std::map<std::string, std::string> out;
-  const std::vector<wrapped::ImportedTargetChange> changes =
-      wrapped::imported_target_changes(output);
   if (changes.empty()) {
     return out;
   }
@@ -1080,6 +1080,35 @@ std::map<std::string, std::string> changed_declared_targets(std::string_view out
       out[*owner] = change.file + ":" + std::to_string(change.line) + " changes its target " +
                     ticked(target);
     }
+    if (!change.absent) {
+      continue;
+    }
+    for (const Request& request : *requests) {
+      const auto source = sources.find(request.package);
+      if (request.kind != Request::Kind::fetch_content ||
+          request.answer != Request::Answer::store || !declared.contains(request.package) ||
+          out.contains(request.package) || source == sources.end()) {
+        continue;
+      }
+      if (std::ranges::any_of(project_cmake_files(source->second), [&](const fs::path& file) {
+            return wrapped::makes_target(read_file(file).value_or(""), target);
+          })) {
+        out[request.package] = (change.file.empty()
+                                    ? "the project links"
+                                    : change.file + ":" + std::to_string(change.line) + " uses") +
+                               " its target " + ticked(target) +
+                               ", which it has only with the project's settings";
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+std::map<std::string, fs::path> source_folders(const Graph& graph) {
+  std::map<std::string, fs::path> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    out.emplace(package.name, package.source_dir);
   }
   return out;
 }
@@ -1520,8 +1549,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         if (!plain_fetch) { // else FetchContent itself was asked, and is what failed
           unanswered.pending = pending_declarations(hook_dir);
         }
-        unanswered.in_tree = changed_declared_targets(result->out + result->err,
-                                                      options.project_root, source_dir, hook_dir);
+        unanswered.in_tree = changed_declared_targets(
+            wrapped::imported_target_changes(result->out + result->err), options.project_root,
+            source_dir, hook_dir, source_folders(graph));
         if (unanswered.any()) {
           return {};
         }
@@ -1617,6 +1647,23 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
+    }
+  }
+
+  // A target linked by its plain name that does not exist is no error to CMake, which leaves it
+  // to the linker, and what the target would have given (its include folders) is missing first.
+  if (std::ranges::any_of(graph.packages, [](const ResolvedPackage& dep) {
+        return dep.declared && !dep.in_tree && dep.populate.empty();
+      })) {
+    std::vector<wrapped::ImportedTargetChange> linked;
+    for (std::string& name :
+         wrapped::linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
+      linked.push_back({{}, 0, std::move(name), true});
+    }
+    unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
+                                                  source_folders(graph));
+    if (unanswered.any()) {
+      return {};
     }
   }
 
@@ -1803,6 +1850,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::vector<Declaration> declared;
   // Declared packages a configure showed the store cannot stand in for, each with why.
   std::map<std::string, std::string> in_tree;
+  // The source folder of each package, once this build has resolved them.
+  std::optional<std::map<std::string, fs::path>> source_dirs;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   // Every declaration taken so far in this build, not only the last configure's: what a project
@@ -1889,6 +1938,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         }
         return std::unexpected(graph.error());
       }
+      source_dirs = source_folders(*graph);
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
@@ -1976,10 +2026,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         continue;
       }
       // Ninja ran the configure again, and it changed a declared library's targets.
+      const auto changes = wrapped::imported_target_changes(built->out + built->err);
+      if (!source_dirs && std::ranges::any_of(changes, &wrapped::ImportedTargetChange::absent)) {
+        current = false; // which library makes the target, its source says
+        continue;
+      }
       if (auto changed = changed_declared_targets(
-              built->out + built->err, options.project_root,
+              changes, options.project_root,
               is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
-              hook_dir);
+              hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
         in_tree.insert(changed.begin(), changed.end());
         current = false;

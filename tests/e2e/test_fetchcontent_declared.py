@@ -834,6 +834,85 @@ class FetchContentInTree(DeclaredTestCase):
         self.assertInTree(proj, "ixbase", ran, "CMakeLists.txt:7 changes its target `ix-base`")
 
 
+    # The index says how mimalloc is built, with its shared library off; Serial Studio declares
+    # mimalloc, switches the shared library on, and links and sets options on its target. With
+    # the index's settings there is no such target.
+    def shared_by_choice(self, name, uses):
+        url, _ = self.lib_repo("ix-base")
+        rev = self.lib_commit(
+            "ix-base",
+            {
+                "CMakeLists.txt": (
+                    (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+                    + "option(IX_SHARED_TOO \"The shared library\" ON)\n"
+                    "if(IX_SHARED_TOO)\n"
+                    "  add_library(ix-shared SHARED src/ix_base.cpp)\n"
+                    "  target_include_directories(ix-shared PUBLIC\n"
+                    "    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)\n"
+                    "endif()\n"
+                ),
+            },
+        )
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0", "git": url, "tag": "v1", "rev": rev, "find": ["IxBase"],
+                    "options": {"IX_SHARED_TOO": False},
+                }
+            }
+        )
+        return self.project(
+            name,
+            [
+                'set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")',
+                "set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)",
+                f"FetchContent_Declare(ixbase GIT_REPOSITORY {url} GIT_TAG {rev})",
+                "FetchContent_MakeAvailable(ixbase)",
+                *uses,
+            ],
+            "ix-shared",
+            BASE_MAIN,
+        )
+
+    def test_a_target_only_the_projects_settings_make_is_built_in_its_tree(self):
+        proj = self.shared_by_choice(
+            "decl-absent",
+            ["target_compile_definitions(ix-shared PRIVATE IX_FROM_PROJECT)", "enable_testing()",
+             "add_test(NAME app COMMAND $<TARGET_NAME:app>)"],
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertInTree(
+            proj, "ix-base", ran,
+            "CMakeLists.txt:8 uses its target `ix-shared`, which it has only with the project's "
+            "settings",
+        )
+        # And its tests run, where the shared library must be found.
+        self.assertOk(self.mud("test", cwd=proj))
+
+    def test_a_target_that_is_only_linked_and_only_the_projects_settings_make(self):
+        # CMake hands a plain name that is no target to the linker.
+        proj = self.shared_by_choice("decl-absent-link", [])
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("the project links its target `ix-shared`", ran.err, msg=repr(ran))
+
+    def test_an_absent_target_first_used_after_a_build_is_seen_when_ninja_configures(self):
+        proj = self.shared_by_choice("decl-absent-later", [])
+        lists = proj / "CMakeLists.txt"
+        text = lists.read_text(encoding="utf-8")
+        lists.write_text(text.replace("PRIVATE ix-shared", "PRIVATE IxBase::ix-base"),
+                         encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj))
+        lists.write_text(text + "add_dependencies(app ix-shared)\n", encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("uses its target `ix-shared`", ran.err, msg=repr(ran))
+
+
 def _compiles_be_sources(name):
     return [
         f'if(NOT {name}_POPULATED OR NOT IS_DIRECTORY "${{{name}_BINARY_DIR}}")',

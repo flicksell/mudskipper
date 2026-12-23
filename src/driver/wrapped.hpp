@@ -67,13 +67,17 @@ std::vector<std::string> declared_sources(std::string_view cmake_text);
 std::vector<Declaration> written_declarations(std::string_view cmake_text);
 
 // An error of a configure that says a target was changed as only a target the project builds
-// itself can be: a PRIVATE or PUBLIC setting, or install(TARGETS), on an imported target. A
-// project does this to the targets of a library it declared with FetchContent, which the store
-// answers with imported ones (wrapped.md, "FetchContent declarations").
+// itself can be: a PRIVATE or PUBLIC setting, or install(TARGETS), on an imported target. Or
+// that there is no such target. A project does the first to the targets of a library it declared
+// with FetchContent, which the store answers with imported ones, and the second when the library
+// builds that target only with the project's settings (wrapped.md, "Built with the project").
 struct ImportedTargetChange {
-  std::string file;      // as CMake printed it: relative to the top-level source folder, or absolute
+  // As CMake printed it: relative to the top-level source folder, or absolute. Empty when it was
+  // no error to CMake (`linked_by_name`).
+  std::string file;
   std::size_t line = 0;
   std::string target;    // the target the message names; empty when only the call does
+  bool absent = false;   // no target has that name
 };
 // Every such error in a configure's output, in order.
 std::vector<ImportedTargetChange> imported_target_changes(std::string_view output);
@@ -88,6 +92,15 @@ std::string first_argument(std::string_view cmake_text, std::size_t line);
 std::optional<std::string> declared_owner(
     std::string_view target, const std::vector<Request>& requests,
     const std::map<std::string, std::vector<std::string>>& declared);
+
+// The libraries the targets of `build_ninja`, the build.ninja CMake wrote, are linked to by name
+// alone (`-lfoo`, `foo.lib`), which the linker looks for: what CMake makes of a plain name that is
+// no target. In order, each once.
+std::vector<std::string> linked_by_name(std::string_view build_ninja);
+
+// Whether `cmake_text` makes a target of that name, spelled out in it: the first argument of
+// add_library or add_executable (an alias too).
+bool makes_target(std::string_view cmake_text, std::string_view target);
 
 // True when the dotted version `a` is newer than `b`. Missing parts count as 0; anything
 // after the numbers ("-rc1") is ignored.
