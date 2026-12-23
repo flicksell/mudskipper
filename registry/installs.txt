@@ -205,3 +205,87 @@ yaml-cpp 0.9.0 pc=yaml-cpp include=yaml-cpp
 zeromq 4.3.5 pc=libzmq include=zmq.h,zmq_utils.h
 zlib 1.4 pc=zlib include=zconf.h,zlib.h
 zstd 1.6.0 pc=libzstd include=zdict.h,zstd.h,zstd_errors.h
+backward-cpp 1.6 include=backward.hpp
+bitsery 5.2.5 include=bitsery
+blake3 1.8.9 pc=libblake3 include=blake3.h
+bs-thread-pool 5.1.0 include=BS_thread_pool.hpp
+cctz 2.5 include=cctz
+concurrentqueue 1.0.5 include=concurrentqueue
+cppzmq 4.11.0 pc=cppzmq include=zmq.hpp,zmq_addon.hpp
+ctre 3.11.0 include=ctll,ctll.hpp,ctre,ctre-unicode.hpp,ctre.hpp,unicode-db,unicode-db.hpp
+date 3.0.6 pc=date include=date
+double-conversion 3.4.0 pc=double-conversion include=double-conversion
+easyloggingpp 9.97.1 include=easylogging++.h
+expected-lite 0.10.0 include=nonstd
+frozen 1.2.0 include=frozen
+glaze 9.1.0 include=glaze
+highway 1.4.0 pc=libhwy,libhwy-contrib include=hwy
+indicators 2.3 pc=indicators include=indicators
+inja 3.5.0 include=inja
+ixwebsocket 13.0.0 pc=ixwebsocket include=ixwebsocket
+jsoncons 1.10.0 include=jsoncons,jsoncons_ext
+jwt-cpp 0.7.3 include=jwt-cpp,picojson
+leveldb 1.23 include=leveldb
+lexy 2025.05.0 include=lexy,lexy_ext
+libarchive 3.8.12 pc=libarchive include=archive.h,archive_entry.h
+libbacktrace 2026.9.3 include=backtrace-supported.h,backtrace.h
+libcbor 0.15.2 pc=libcbor include=cbor,cbor.h
+libcoro 0.17.0 pc=libcoro include=coro
+libdivide 5.4.0 include=libdivide.h
+libgit2 2.0.0 pc=libgit2 include=git2,git2.h
+libmaxminddb 1.14.1 pc=libmaxminddb include=maxminddb.h,maxminddb_config.h
+libpqxx 8.0.2 pc=libpqxx include=pqxx
+librdkafka 2.16.0 pc=rdkafka++-static,rdkafka-static include=librdkafka
+libssh 0.12.2 pc=libssh include=libssh
+libssh2 1.11.1 pc=libssh2 include=libssh2.h,libssh2_publickey.h,libssh2_sftp.h
+libtommath 1.3.0 include=tommath.h
+linenoise 2.0 include=linenoise.h
+llhttp 9.5.0 pc=libllhttp include=llhttp.h
+lmdb 1.0.2 include=lmdb.h
+miniz 3.1.2 pc=miniz include=miniz
+mustache 4.1 include=mustache.hpp
+nlopt 2.11.0 pc=nlopt include=nlopt.h,nlopt.hpp
+nng 1.12.5 include=nng
+oatpp 1.3.1 include=oatpp-1.3.0
+outcome 2.2.15 include=outcome-basic.hpp,outcome-experimental.hpp,outcome.hpp
+paho-mqtt-c 1.3.17 include=MQTTAsync.h,MQTTClient.h,MQTTClientPersistence.h,MQTTExportDeclarations.h,MQTTProperties.h,MQTTReasonCodes.h,MQTTSubscribeOpts.h
+paho-mqtt-cpp 1.7.0 include=mqtt
+parallel-hashmap 2.1.0 include=parallel_hashmap
+pegtl 4.0.2 pc=pegtl include=tao
+picohttpparser 2026.10.27 include=picohttpparser.h
+plog 1.1.11 include=plog
+prometheus-cpp 1.3.0 pc=prometheus-cpp-core,prometheus-cpp-pull,prometheus-cpp-push include=prometheus
+quickjs-ng 0.18.0 include=quickjs.h
+quill 14.1.0 pc=quill include=quill
+rapidcsv 9.09 include=rapidcsv.h
+rapidyaml 0.16.0 include=c4,ryml.hpp,ryml.natvis,ryml_std.hpp
+readerwriterqueue 1.0.7 include=readerwriterqueue
+redis-plus-plus 1.3.15 pc=redis++ include=sw
+reflect-cpp 0.27.1 include=rfl,rfl.hpp
+replxx 0.0.4 include=replxx.h,replxx.hxx
+robin-hood-hashing 3.11.5 include=robin_hood.h
+scnlib 4.0.1 include=scn
+soci 4.1.4 include=soci
+sockpp 1.0.0 include=sockpp
+sol2 3.5.0 include=sol
+sqlite-orm 1.10 include=sqlite_orm
+sqlitecpp 3.4.0 include=SQLiteCpp
+stduuid 1.2.3 include=gsl,uuid.h
+tabulate 2.2 include=tabulate
+taskflow 4.1.0 pc=taskflow include=taskflow
+termcolor 2.1.0 include=termcolor
+tinycbor 7.1 pc=tinycbor include=tinycbor
+tl-optional 1.1.0 include=tl
+toml11 4.4.0 include=toml.hpp,toml11
+trompeloeil 50 include=boost,cantata,catch2,criterion,crpcut,cxxtest,doctest,gtest,trompeloeil,trompeloeil.hpp
+tsl-robin-map 1.4.1 include=tsl
+uni-algo 1.2.0 include=uni_algo
+unordered-dense 5.5.0 include=ankerl
+usockets 0.8.8 include=libusockets.h
+utfcpp 5.0.1 include=utf8cpp
+uthash 2.4.0 include=utarray.h,uthash.h,utlist.h,utringbuffer.h,utstack.h,utstring.h
+uwebsockets 20.81.0 include=App.h,AsyncSocket.h,AsyncSocketData.h,BloomFilter.h,ChunkedEncoding.h,ClientApp.h,Http3App.h,Http3Context.h,Http3ContextData.h,Http3Request.h,Http3Response.h,Http3ResponseData.h,HttpCache.h,HttpContext.h,HttpContextData.h,HttpErrors.h,HttpParser.h,HttpResponse.h,HttpResponseData.h,HttpRouter.h,LocalCluster.h,Loop.h,LoopData.h,MessageParser.h,MoveOnlyFunction.h,Multipart.h,PerMessageDeflate.h,ProxyParser.h,QueryParser.h,TopicTree.h,Utilities.h,WebSocket.h,WebSocketContext.h,WebSocketContextData.h,WebSocketData.h,WebSocketExtensions.h,WebSocketHandshake.h,WebSocketProtocol.h
+wolfssl 5.9.6 pc=wolfssl include=wolfssl
+yyjson 0.13.0 pc=yyjson include=yyjson.h
+zlib-ng 2.3.3 pc=zlib-ng include=zconf-ng.h,zlib-ng.h,zlib_name_mangling-ng.h
+zpp-bits 4.7.7 include=zpp_bits.h
