@@ -1522,6 +1522,13 @@ function(_mud_find_begin name)
     if(NOT mode STREQUAL "config" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
       _mud_library_module(own module_dirs "${name}")
     endif()
+    # A copy the project builds and has named to CMake's own module (dolphin's zlib, which its
+    # libspng looks up): the module takes it, and searches for nothing.
+    if(MUD_PROJECT AND NOT own AND NOT mode STREQUAL "config"
+        AND EXISTS "${CMAKE_ROOT}/Modules/Find${name}.cmake")
+      _mud_own_copy(own "${name}")
+      set(module_dirs "${CMAKE_ROOT}/Modules")
+    endif()
     if(own)
       set(answer "library")
       _mud_program_module(program_only "${name}" ${module_dirs})
