@@ -79,7 +79,7 @@ jobs:
           for m in os.environ["INPUT_MODE"].split(","):
               m = m.strip()
               for one in (["default", "bare"] if m == "both" else [m]):
-                  if one not in ("default", "bare", "overrides"):
+                  if one not in ("default", "bare", "overrides", "lines", "none"):
                       raise SystemExit(f"unknown mode: {one}")
                   if one not in modes:
                       modes.append(one)
@@ -244,6 +244,26 @@ jobs:
           if (-not (Get-Command meson -ErrorAction SilentlyContinue)) { python -m pip install --disable-pip-version-check --quiet meson }
           Get-Command meson | Format-Table Name, Source -AutoSize | Out-String -Width 200
 
+      - name: Make room, and see what cl makes of its options for debug information
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          fsutil volume diskfree C:
+          for %%d in ("C:\Android" "C:\Program Files (x86)\Android" "C:\hostedtoolcache\windows\CodeQL" "C:\hostedtoolcache\windows\go" "C:\hostedtoolcache\windows\PyPy" "C:\Miniconda" "C:\Julia" "C:\ghcup" "C:\Program Files\PostgreSQL" "C:\Program Files\MongoDB" "C:\Program Files\Azure Cosmos DB Emulator" "C:\Program Files\Microsoft SQL Server" "C:\SeleniumWebDrivers") do if exist %%d rmdir /s /q %%d
+          fsutil volume diskfree C:
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" x64
+          mkdir C:\probe & cd /d C:\probe
+          echo #include ^<string^> > a.cpp
+          echo int main(int n, char** v) { return (int)std::string(v[0]).size(); } >> a.cpp
+          for %%o in (Zd Z7 nologo) do (
+            echo ==== /%%o
+            cl /nologo /EHsc /MDd /Od /c /%%o a.cpp /Fo%%o.obj
+            dir %%o.obj | find "obj"
+            dumpbin /headers %%o.obj | find /c ".debug$S"
+            dumpbin /linenumbers %%o.obj | find /c "Line"
+          )
+          exit /b 0
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Build mud (Release)
@@ -312,7 +332,12 @@ jobs:
             args+=(--entry-overrides tests/corpus/windows-overrides.toml)
           fi
 
-          TMPDIR="${tmp_parent}" "${python}" tests/corpus/run.py "${args[@]}"
+          level=full
+          if [[ "${MODE}" == "lines" || "${MODE}" == "none" ]]; then level="${MODE}"; fi
+          df -h
+          TMPDIR="${tmp_parent}" "${python}" tests/corpus/debug_info.py "${level}" registry corpus-out "${tmp_parent}" -- \
+            "${python}" tests/corpus/run.py "${args[@]}"
+          df -h
 
           "${python}" - "${tmp_parent}" corpus-out <<'PY'
           import json
