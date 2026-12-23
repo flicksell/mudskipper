@@ -17,4 +17,4 @@ On Linux, Drogon needs the system's UUID library: `sudo apt install uuid-dev` on
 Look at:
 
 - `mud.toml` names one library. `mud tree` shows the ones it brought: `trantor`, `jsoncpp` and `zlib`.
-- `mud info drogon`: the index entry turns Drogon's database clients off. To have one, turn it on again in `mud.toml`, as [Dependencies](../../docs/dependencies.md) shows for `options`.
+- `mud info drogon`: the index entry turns Drogon's database clients off. [The notes on Drogon](../../docs/libraries/drogon.md) say how to have one.

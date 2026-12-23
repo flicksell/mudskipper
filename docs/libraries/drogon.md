@@ -1,3 +1,7 @@
+### Linux needs `uuid-dev`
+
+Drogon requires the system's UUID library there: `sudo apt install uuid-dev` on Debian and Ubuntu, `sudo dnf install libuuid-devel` on Fedora. A small server to start from: the [drogon-api](../../examples/drogon-api/) example.
+
 ### Features the entry turns off
 
 The index builds Drogon's web framework alone. Each of these is an option of Drogon that the entry sets to `OFF`:
