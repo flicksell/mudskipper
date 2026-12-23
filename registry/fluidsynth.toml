@@ -1,0 +1,12 @@
+name = "fluidsynth"
+version = "2.6.4"
+
+git = "https://github.com/FluidSynth/fluidsynth"
+tag = "v2.6.4"
+rev = "38a823746e55b19aa703efaecd5933e214bc2d6f"
+
+submodules = ["gcem"]
+
+[options]
+enable-framework = false
+enable-openmp = false

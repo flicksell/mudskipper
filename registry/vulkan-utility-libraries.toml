@@ -1,0 +1,9 @@
+name = "vulkan-utility-libraries"
+version = "1.4.370.0"
+
+git = "https://github.com/KhronosGroup/Vulkan-Utility-Libraries"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "b4017aa3e6fed086b9147825265bd9e5616e5148"
+
+find = ["VulkanUtilityLibraries"]
+targets = ["Vulkan::UtilityHeaders", "Vulkan::LayerSettings", "Vulkan::SafeStruct"]

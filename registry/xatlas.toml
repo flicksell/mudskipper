@@ -1,0 +1,11 @@
+name = "xatlas"
+version = "2022.7.26"
+
+git = "https://github.com/jpcy/xatlas"
+rev = "f700c7790aaa030e794b52ba7791a05c085faf0c"
+
+build = "sources"
+
+[sources]
+files = ["source/xatlas/xatlas.cpp"]
+include = ["source/xatlas"]

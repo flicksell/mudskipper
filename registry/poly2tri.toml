@@ -1,0 +1,12 @@
+name = "poly2tri"
+version = "2026.10.20"
+
+git = "https://github.com/jhasse/poly2tri"
+rev = "4732e46da88086c6b7b3935a5b4f6f87360062c3"
+
+build = "sources"
+
+[sources]
+files = ["poly2tri/**/*.cc"]
+include = ["."]
+headers = ["poly2tri/**/*.h"]

@@ -1,0 +1,17 @@
+name = "tmxlite"
+version = "1.4.5"
+
+git = "https://github.com/fallahn/tmxlite"
+tag = "v1.4.5"
+rev = "1c85ab885b1c66bbf6f41075f7c1324cec2cefd3"
+
+subdir = "tmxlite"
+
+build = "sources"
+
+[sources]
+files = ["src/*.cpp"]
+include = ["include"]
+headers = ["include/**/*.hpp", "include/**/*.inl"]
+defines = ["TMXLITE_STATIC", "USE_EXTLIBS"]
+deps = ["pugixml", "zlib", "zstd"]

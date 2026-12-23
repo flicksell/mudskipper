@@ -1,0 +1,12 @@
+name = "directxtex"
+version = "2026.12"
+
+git = "https://github.com/microsoft/DirectXTex"
+tag = "dec2026"
+rev = "ae4370c788f4cd52b347eba30912ab255cfc90ec"
+
+systems = ["windows"]
+
+[options]
+BC_USE_OPENMP = false
+BUILD_SAMPLE = false

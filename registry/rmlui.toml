@@ -1,0 +1,6 @@
+name = "rmlui"
+version = "6.3"
+
+git = "https://github.com/mikke89/RmlUi"
+tag = "6.3"
+rev = "ba95ffe8bfb6370efb2cdcca927eaad4710c5413"

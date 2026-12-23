@@ -1,0 +1,14 @@
+# The last release with tinyexr.h: 3.x is another library, in C, whose header is exr.h.
+name = "tinyexr"
+version = "1.0.13"
+
+git = "https://github.com/syoyo/tinyexr"
+tag = "v1.0.13"
+rev = "4946b5d92e13bcc8102ac2c8efd129596a90bf75"
+
+build = "sources"
+
+[sources]
+files = ["tinyexr.cc", "deps/miniz/miniz.c"]
+include = [".", "deps/miniz"]
+headers = ["tinyexr.h", "deps/miniz/miniz.h"]

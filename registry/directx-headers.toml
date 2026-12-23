@@ -1,0 +1,8 @@
+name = "directx-headers"
+version = "1.721.2"
+
+git = "https://github.com/microsoft/DirectX-Headers"
+tag = "v1.721.2"
+rev = "6064ae312901a77e8700e84a2341470d050fcbca"
+
+systems = ["windows"]

@@ -1,0 +1,7 @@
+# Needs Lua beside it: `lua` or `luajit`.
+name = "sol2"
+version = "3.5.0"
+
+git = "https://github.com/ThePhD/sol2"
+tag = "v3.5.0"
+rev = "9190880c593dfb018ccf5cc9729ab87739709862"

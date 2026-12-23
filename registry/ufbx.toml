@@ -1,0 +1,16 @@
+name = "ufbx"
+version = "0.25.0"
+
+git = "https://github.com/ufbx/ufbx"
+tag = "v0.25.0"
+rev = "29903ab594e6c569e41ec1bf683aff23a5356116"
+
+build = "sources"
+
+[sources]
+files = ["ufbx.c"]
+include = ["."]
+headers = ["ufbx.h"]
+
+[sources.linux]
+links = ["m"]

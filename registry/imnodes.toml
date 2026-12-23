@@ -1,0 +1,14 @@
+name = "imnodes"
+version = "0.5"
+
+git = "https://github.com/Nelarius/imnodes"
+tag = "v0.5"
+rev = "277fdd7a912e622a2476981fea14c68abcb6b3c8"
+
+build = "sources"
+
+[sources]
+files = ["imnodes.cpp"]
+include = ["."]
+headers = ["imnodes*.h"]
+deps = ["imgui"]

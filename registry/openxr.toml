@@ -1,0 +1,9 @@
+name = "openxr"
+version = "1.1.65"
+
+git = "https://github.com/KhronosGroup/OpenXR-SDK"
+tag = "release-1.1.65"
+rev = "24a1f2b92d212501a2b1b8d30ffd53abf55fcfa8"
+
+options = { DYNAMIC_LOADER = false }
+targets = ["OpenXR::openxr_loader"]

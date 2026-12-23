@@ -1,0 +1,8 @@
+name = "libsamplerate"
+version = "0.2.2"
+
+git = "https://github.com/libsndfile/libsamplerate"
+tag = "0.2.2"
+rev = "c96f5e3de9c4488f4e6c97f59f5245f22fda22f7"
+
+find = ["SampleRate"]

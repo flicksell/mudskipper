@@ -1,0 +1,6 @@
+name = "tinyply"
+version = "3.0"
+
+git = "https://github.com/ddiakopoulos/tinyply"
+tag = "3.0"
+rev = "c790160ac281145669179f766c2a2fcbb3bf2143"

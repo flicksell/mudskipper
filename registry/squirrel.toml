@@ -1,0 +1,9 @@
+name = "squirrel"
+version = "3.2"
+
+git = "https://github.com/albertodemichelis/squirrel"
+tag = "v3.2"
+rev = "f92bc298784ceea459b12e2de33bdff672bfeb83"
+
+options = { DISABLE_DYNAMIC = true }
+targets = ["squirrel::squirrel_static", "squirrel::sqstdlib_static"]

@@ -1,0 +1,17 @@
+# A program defines the two `operator new[]` EASTL allocates with (its README, "Building").
+name = "eastl"
+version = "3.27.1"
+
+git = "https://github.com/electronicarts/EASTL"
+tag = "3.27.01"
+rev = "e323f67e5d93fdadcd44f7998069d804697b1945"
+
+aliases = { EASTL = "eastl::eastl" }
+
+build = "sources"
+
+[sources]
+files = ["source/*.cpp"]
+include = ["include"]
+defines = ["EASTL_OPENSOURCE=1"]
+deps = ["eabase"]
