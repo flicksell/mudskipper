@@ -104,6 +104,11 @@ jobs:
         if: (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
         run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
 
+      # No permission stops root, as mud often runs in a container.
+      - name: End-to-end tests as root (Linux)
+        if: runner.os == 'Linux' && matrix.cxx == 'g++' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
+        run: sudo -E env "PATH=$PATH" python3 tests/e2e/run.py --mud build/mud --file test_deps_trust.py --jobs 0
+
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
         if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e == 'no'

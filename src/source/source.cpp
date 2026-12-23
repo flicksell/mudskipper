@@ -24,6 +24,7 @@
 #include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
+#include "util/git.hpp"
 #include "util/hash.hpp"
 #include "util/process.hpp"
 
@@ -158,24 +159,19 @@ std::string git_error_reason(std::string_view stderr_text, int exit_code) {
   return "git exited with code " + std::to_string(exit_code);
 }
 
-Command make_git_command(const fs::path& git, std::vector<std::string> args,
-                         const fs::path& cwd = {}) {
-  Command command;
-  command.program = git;
-  command.args = std::move(args);
-  command.cwd = cwd;
-  // Never block on interactive prompts, and isolate from any enclosing git repository.
-  command.env["GIT_TERMINAL_PROMPT"] = "0";
-  for (const char* var : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR"}) {
-    command.env[var] = "";
+// `git <args>`: in the repository mud made at `dir`, or in none.
+Result<Captured> run_git(std::vector<std::string> args, const fs::path& dir = {}) {
+  const auto command = dir.empty() ? git_command(std::move(args))
+                                   : git_command(std::move(args), GitRepository{dir / ".git", dir});
+  if (!command) {
+    return fail("git is not installed", git_install_help());
   }
-  return command;
+  return capture(*command);
 }
 
-Result<fs::path> find_git(std::string_view url, std::string_view verb) {
-  if (auto git = find_program("git")) {
-    return *git;
+Result<void> need_git(std::string_view url, std::string_view verb) {
+  if (git_command({})) {
+    return {};
   }
   return fail("cannot " + std::string(verb) + " " + std::string(url) + ": git is not installed",
               git_install_help());
@@ -244,20 +240,6 @@ std::vector<LsRemoteEntry> parse_ls_remote(std::string_view output) {
   return entries;
 }
 
-// Config flags passed to every git fetch/checkout so user or system config never enables EOL
-// conversion, submodule recursion, or hooks.
-void append_git_config_args(std::vector<std::string>& args) {
-#ifdef _WIN32
-  constexpr const char* null_device = "NUL";
-#else
-  constexpr const char* null_device = "/dev/null";
-#endif
-  args.insert(args.end(), {"-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c",
-                           std::string("core.attributesFile=") + null_device, "-c",
-                           "submodule.recurse=false", "-c", "advice.detachedHead=false", "-c",
-                           std::string("core.hooksPath=") + null_device});
-}
-
 // True when a git fetch error clearly indicates the remote cannot be reached or opened, so
 // retrying with a broader refspec would only repeat the same failure.
 bool is_unreachable_git_error(std::string_view stderr_text) {
@@ -271,7 +253,7 @@ bool is_unreachable_git_error(std::string_view stderr_text) {
   return false;
 }
 
-Result<void> init_git_repo(const fs::path& git, const fs::path& dir, std::string_view url) {
+Result<void> init_git_repo(const fs::path& dir, std::string_view url) {
   if (const std::error_code rm_err = remove_tree(dir); rm_err) {
     return fail("cannot fetch " + std::string(url) + ": cannot reset staging folder " +
                 dir.string() + ": " + os_message(rm_err));
@@ -282,8 +264,7 @@ Result<void> init_git_repo(const fs::path& git, const fs::path& dir, std::string
     return fail("cannot fetch " + std::string(url) + ": cannot create " + dir.string() + ": " +
                 os_message(error));
   }
-  auto initialized =
-      capture(make_git_command(git, {"-c", "init.templateDir=", "init", "-q", dir.string()}));
+  auto initialized = run_git({"init", "-q", dir.string()}, dir);
   if (!initialized) {
     return fail("cannot fetch " + std::string(url) + ": " + initialized.error().message);
   }
@@ -294,15 +275,14 @@ Result<void> init_git_repo(const fs::path& git, const fs::path& dir, std::string
   return {};
 }
 
-bool git_has_commit(const fs::path& git, const fs::path& dir, std::string_view commit) {
-  auto verified = capture(
-      make_git_command(git, {"rev-parse", "--verify", "--quiet", std::string(commit) + "^{commit}"},
-                       dir));
+bool git_has_commit(const fs::path& dir, std::string_view commit) {
+  auto verified =
+      run_git({"rev-parse", "--verify", "--quiet", std::string(commit) + "^{commit}"}, dir);
   return verified && verified->exit_code == 0 && ascii_lower(trim_line(verified->out)) == commit;
 }
 
-std::string git_object_type(const fs::path& git, const fs::path& dir, std::string_view sha) {
-  auto type = capture(make_git_command(git, {"cat-file", "-t", std::string(sha)}, dir));
+std::string git_object_type(const fs::path& dir, std::string_view sha) {
+  auto type = run_git({"cat-file", "-t", std::string(sha)}, dir);
   if (!type || type->exit_code != 0) {
     return {};
   }
@@ -313,20 +293,17 @@ std::string git_object_type(const fs::path& git, const fs::path& dir, std::strin
 // remote allows it, and checks it out with end-of-line conversion off. `ref_kind` and `ref`
 // say what the commit was pinned from; they give a second refspec to try when the remote does
 // not serve an unadvertised commit. An error when what was checked out is not `commit`.
-Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::string_view url,
+Result<void> fetch_commit(const fs::path& staging, std::string_view url,
                           std::string_view ref_kind, std::string_view ref,
                           std::string_view commit) {
   const std::string url_text(url);
-  if (auto init = init_git_repo(git, staging, url_text); !init) {
+  if (auto init = init_git_repo(staging, url_text); !init) {
     return std::unexpected(init.error());
   }
 
   const auto run_fetch = [&](std::vector<std::string> fetch_args) -> Result<Captured> {
-    std::vector<std::string> args;
-    append_git_config_args(args);
-    args.push_back("fetch");
-    args.insert(args.end(), fetch_args.begin(), fetch_args.end());
-    return capture(make_git_command(git, std::move(args), staging));
+    fetch_args.insert(fetch_args.begin(), "fetch");
+    return run_git(std::move(fetch_args), staging);
   };
 
   // Attempt 1: fetch exactly the pinned commit at depth 1, without history.
@@ -336,7 +313,7 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
     return fail("cannot fetch " + url_text + ": " + direct.error().message);
   }
   if (direct->exit_code == 0) {
-    have_commit = git_has_commit(git, staging, commit);
+    have_commit = git_has_commit(staging, commit);
   } else if (is_unreachable_git_error(direct->err)) {
     return fail("cannot fetch " + url_text + ": " +
                 git_error_reason(direct->err, direct->exit_code));
@@ -359,7 +336,7 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
         return fail("cannot fetch " + url_text + ": " + by_ref.error().message);
       }
       if (by_ref->exit_code == 0) {
-        have_commit = git_has_commit(git, staging, commit);
+        have_commit = git_has_commit(staging, commit);
       } else if (is_unreachable_git_error(by_ref->err)) {
         return fail("cannot fetch " + url_text + ": " +
                     git_error_reason(by_ref->err, by_ref->exit_code));
@@ -371,7 +348,7 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
   // pinned commit is not a current branch/tag tip. Start from a clean repo to avoid shallow
   // graft artefacts from earlier attempts.
   if (!have_commit) {
-    if (auto init = init_git_repo(git, staging, url_text); !init) {
+    if (auto init = init_git_repo(staging, url_text); !init) {
       return std::unexpected(init.error());
     }
     auto full = run_fetch({"-q", "--no-tags", "--", url_text,
@@ -383,18 +360,18 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
       return fail("cannot fetch " + url_text + ": " +
                   git_error_reason(full->err, full->exit_code));
     }
-    have_commit = git_has_commit(git, staging, commit);
+    have_commit = git_has_commit(staging, commit);
     if (!have_commit) {
       // Also cover a commit reachable only from a detached remote HEAD.
       auto head_fetch = run_fetch({"-q", "--no-tags", "--", url_text, "HEAD"});
       if (head_fetch && head_fetch->exit_code == 0) {
-        have_commit = git_has_commit(git, staging, commit);
+        have_commit = git_has_commit(staging, commit);
       }
     }
   }
 
   if (!have_commit) {
-    const std::string obj_type = git_object_type(git, staging, commit);
+    const std::string obj_type = git_object_type(staging, commit);
     if (!obj_type.empty() && obj_type != "commit") {
       return fail("cannot fetch " + url_text + ": " + std::string(commit) + " is a " + obj_type +
                   ", not a commit");
@@ -403,11 +380,8 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
   }
 
   // Check out the pinned commit with EOL conversion and submodule recursion switched off.
-  std::vector<std::string> checkout_args;
-  append_git_config_args(checkout_args);
-  checkout_args.insert(checkout_args.end(),
-                       {"checkout", "-q", "--force", "--detach", std::string(commit)});
-  auto checked_out = capture(make_git_command(git, std::move(checkout_args), staging));
+  auto checked_out =
+      run_git({"checkout", "-q", "--force", "--detach", std::string(commit)}, staging);
   if (!checked_out) {
     return fail("cannot fetch " + url_text + ": " + checked_out.error().message);
   }
@@ -417,7 +391,7 @@ Result<void> fetch_commit(const fs::path& git, const fs::path& staging, std::str
   }
 
   // Verify the checked-out commit matches the pinned SHA exactly.
-  auto head = capture(make_git_command(git, {"rev-parse", "--verify", "--quiet", "HEAD"}, staging));
+  auto head = run_git({"rev-parse", "--verify", "--quiet", "HEAD"}, staging);
   if (!head) {
     return fail("cannot fetch " + url_text + ": " + head.error().message);
   }
@@ -453,9 +427,9 @@ bool is_local_url(std::string_view url) {
 }
 
 // The gitlinks of the commit checked out at `dir`: path -> commit.
-Result<std::map<std::string, std::string>> list_gitlinks(const fs::path& git, const fs::path& dir,
+Result<std::map<std::string, std::string>> list_gitlinks(const fs::path& dir,
                                                         std::string_view url) {
-  auto listed = capture(make_git_command(git, {"ls-tree", "-r", "-z", "--full-tree", "HEAD"}, dir));
+  auto listed = run_git({"ls-tree", "-r", "-z", "--full-tree", "HEAD"}, dir);
   if (!listed) {
     return fail("cannot fetch " + std::string(url) + ": " + listed.error().message);
   }
@@ -483,15 +457,14 @@ Result<std::map<std::string, std::string>> list_gitlinks(const fs::path& git, co
 }
 
 // The URLs `.gitmodules` at `dir` gives the submodules: path -> URL as written.
-std::map<std::string, std::string> read_gitmodules(const fs::path& git, const fs::path& dir) {
+std::map<std::string, std::string> read_gitmodules(const fs::path& dir) {
   std::map<std::string, std::string> path_of; // submodule name -> path
   std::map<std::string, std::string> url_of;  // submodule name -> URL
   if (!fs::is_regular_file(dir / ".gitmodules")) {
     return {};
   }
-  auto listed = capture(make_git_command(
-      git, {"config", "-z", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.(path|url)$"},
-      dir));
+  auto listed = run_git(
+      {"config", "-z", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.(path|url)$"}, dir);
   if (!listed || listed->exit_code != 0) {
     return {};
   }
@@ -529,9 +502,9 @@ std::map<std::string, std::string> read_gitmodules(const fs::path& git, const fs
 
 // Fetches the submodules `wanted` of the commit checked out at `dir` (fetched from `url`), each
 // at its gitlink, and removes their `.git` folders. With `wanted.all`, also their submodules.
-Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::string_view url,
+Result<void> fetch_submodules(const fs::path& dir, std::string_view url,
                               std::string_view commit, const Submodules& wanted) {
-  auto links = list_gitlinks(git, dir, url);
+  auto links = list_gitlinks(dir, url);
   if (!links) {
     return std::unexpected(links.error());
   }
@@ -565,7 +538,7 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
       paths.push_back(path);
     }
   }
-  const std::map<std::string, std::string> urls = read_gitmodules(git, dir);
+  const std::map<std::string, std::string> urls = read_gitmodules(dir);
   for (const std::string& path : paths) {
     const std::string& link = links->at(path);
     const auto written = urls.find(path);
@@ -593,11 +566,11 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
       return Error{error.message + " (submodule `" + path + "` of " + std::string(url) + ")",
                    error.help, error.exit_code};
     };
-    if (auto fetched = fetch_commit(git, sub_dir, *sub_url, "rev", link, link); !fetched) {
+    if (auto fetched = fetch_commit(sub_dir, *sub_url, "rev", link, link); !fetched) {
       return std::unexpected(about_submodule(fetched.error()));
     }
     if (wanted.all) {
-      if (auto nested = fetch_submodules(git, sub_dir, *sub_url, link, wanted); !nested) {
+      if (auto nested = fetch_submodules(sub_dir, *sub_url, link, wanted); !nested) {
         return nested;
       }
     }
@@ -609,16 +582,15 @@ Result<void> fetch_submodules(const fs::path& git, const fs::path& dir, std::str
 }
 
 Result<void> fetch_git_source(const fs::path& staging, const Pin& pin, std::string_view commit) {
-  auto git = find_git(pin.url, "fetch");
-  if (!git) {
+  if (auto git = need_git(pin.url, "fetch"); !git) {
     return std::unexpected(git.error());
   }
-  if (auto fetched = fetch_commit(*git, staging, pin.url, pin.ref_kind, pin.ref, commit);
+  if (auto fetched = fetch_commit(staging, pin.url, pin.ref_kind, pin.ref, commit);
       !fetched) {
     return fetched;
   }
   if (!pin.submodules.empty()) {
-    if (auto fetched = fetch_submodules(*git, staging, pin.url, commit, pin.submodules);
+    if (auto fetched = fetch_submodules(staging, pin.url, commit, pin.submodules);
         !fetched) {
       return fetched;
     }
@@ -794,8 +766,7 @@ Result<Pin> resolve_git(const GitRequest& request) {
     return fail("cannot resolve " + request.url + ": unknown ref kind `" + request.ref_kind + "`");
   }
 
-  auto git = find_git(request.url, "resolve");
-  if (!git) {
+  if (auto git = need_git(request.url, "resolve"); !git) {
     return std::unexpected(git.error());
   }
 
@@ -808,7 +779,7 @@ Result<Pin> resolve_git(const GitRequest& request) {
     args.insert(args.end(), {"--", request.url, "HEAD"});
   }
 
-  auto listed = capture(make_git_command(*git, std::move(args)));
+  auto listed = run_git(std::move(args));
   if (!listed) {
     return fail("cannot resolve " + request.url + ": " + listed.error().message);
   }
@@ -903,11 +874,10 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
   if (url.empty()) {
     return fail("cannot resolve git source: URL is empty");
   }
-  auto git = find_git(url, "resolve");
-  if (!git) {
+  if (auto git = need_git(url, "resolve"); !git) {
     return std::unexpected(git.error());
   }
-  auto listed = capture(make_git_command(*git, {"ls-remote", "--tags", "--heads", "--", url}));
+  auto listed = run_git({"ls-remote", "--tags", "--heads", "--", url});
   if (!listed) {
     return fail("cannot resolve " + url + ": " + listed.error().message);
   }
@@ -953,8 +923,7 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
 
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
                                      const std::string& folder, const fs::path& dest) {
-  auto git = find_git(url, "fetch");
-  if (!git) {
+  if (auto git = need_git(url, "fetch"); !git) {
     return std::unexpected(git.error());
   }
   std::random_device random;
@@ -965,18 +934,12 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     remove_tree(clone);
     return fail("cannot fetch " + url + ": " + reason);
   };
-  const auto git_run = [&](std::vector<std::string> args, const fs::path& cwd) {
-    return capture(make_git_command(*git, std::move(args), cwd));
-  };
 
   // Without blobs and with only the root's files checked out, then the folder's: the download
   // is the commit's trees and that folder's files.
-  std::vector<std::string> args = {"-c",      "init.templateDir=",       "-c",
-                                   "http.lowSpeedLimit=1000",          "-c",
-                                   "http.lowSpeedTime=30",             "clone",
-                                   "--quiet", "--depth",                 "1",
-                                   "--no-tags", "--filter=blob:none",
-                                   "--config",  "core.autocrlf=false"};
+  std::vector<std::string> args = {
+      "-c",      "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "clone", "--quiet",
+      "--depth", "1",                       "--no-tags", "--filter=blob:none"};
   if (!folder.empty()) {
     args.push_back("--sparse");
   }
@@ -984,7 +947,7 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     args.insert(args.end(), {"--branch", branch});
   }
   args.insert(args.end(), {"--", url, clone.string()});
-  auto cloned = git_run(std::move(args), {});
+  auto cloned = run_git(std::move(args));
   if (!cloned) {
     return failed(cloned.error().message);
   }
@@ -992,7 +955,7 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     return failed(git_error_reason(cloned->err, cloned->exit_code));
   }
   if (!folder.empty()) {
-    auto sparse = git_run({"sparse-checkout", "set", "--", folder}, clone);
+    auto sparse = run_git({"sparse-checkout", "set", "--", folder}, clone);
     if (!sparse) {
       return failed(sparse.error().message);
     }
@@ -1000,7 +963,7 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
       return failed(git_error_reason(sparse->err, sparse->exit_code));
     }
   }
-  auto head = git_run({"rev-parse", "--verify", "--quiet", "HEAD"}, clone);
+  auto head = run_git({"rev-parse", "--verify", "--quiet", "HEAD"}, clone);
   if (!head) {
     return failed(head.error().message);
   }

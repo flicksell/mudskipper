@@ -139,6 +139,38 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertEqual(rebuilt.out, "base=202\n", msg=repr(rebuilt))
         self.assertNothingTaken(rebuilt)
 
+    def test_no_manifest_lockfile_can_be_committed_beside_the_cmake_file(self):
+        url, v1, v2 = self.base_repo()
+        self.registry({})
+        proj = self.declaring_project(
+            "decl-committed",
+            [f"FetchContent_Declare(MyBase GIT_REPOSITORY {url} GIT_TAG v1)",
+             "FetchContent_MakeAvailable(MyBase)"],
+            "IxBase::ix-base",
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        pinned = (proj / ".mud" / "mud.lock").read_text(encoding="utf-8")
+
+        # Committed where mud keeps it for itself: it moves to where a project brings one.
+        self._git(proj, "init", "--quiet")
+        self._git(proj, "add", "--force", ".mud/mud.lock")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("Moving .mud/mud.lock", res.err)
+        self.assertNotIn("Removing", res.err)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), pinned)
+        self.assertFalse((proj / ".mud" / "mud.lock").exists())
+        self._git(proj, "add", "--all")
+        self._git(proj, "commit", "--quiet", "--message", "x")
+
+        # A clone is pinned by it, also when the tag has moved.
+        self._git(self.tmp, "clone", "--quiet", proj, "clone")
+        self._git(self.tmp / "libs" / "ix-base", "tag", "--force", "v1", v2)
+        ran = self.mud("run", cwd=self.tmp / "clone")
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertFalse((self.tmp / "clone" / ".mud" / "mud.lock").exists())
+
     def test_no_manifest_unknown_library_is_built_under_the_declared_name(self):
         url, _, _ = self.base_repo()
         self.registry({})

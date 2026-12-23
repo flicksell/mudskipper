@@ -14,6 +14,7 @@
 #include "manifest/manifest.hpp"
 #include "store/store.hpp"
 #include "util/log.hpp"
+#include "util/project_dir.hpp"
 
 namespace fs = std::filesystem;
 
@@ -969,6 +970,7 @@ TEST_CASE("cli: tree reads the graph the last build recorded, and builds nothing
       list += (list.empty() ? "\"" : ", \"") + prefix.generic_string() + "\"";
     }
     // Only a release build was recorded: its record is used.
+    REQUIRE(mud::lock_project(project).has_value()); // makes .mud
     test::put(project / ".mud/state.json", "{\"prefixes\": {\"release\": [" + list + "]}}");
     const Outcome outcome = mud_in(project, {"tree"});
     CHECK(outcome.code == 0);

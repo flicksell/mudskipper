@@ -2457,6 +2457,9 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
 }
 
 std::string isolation_obstacle(const fs::path& project_root) {
+  if (!own_project_dir(project_root).value_or(false)) {
+    return {};
+  }
   const fs::path dir = project_root / names::project_dir;
   const State state = read_state(dir / "state.json");
   for (const char* profile : {"dev", "release"}) {
@@ -2473,6 +2476,9 @@ std::string isolation_obstacle(const fs::path& project_root) {
 
 std::optional<std::vector<std::filesystem::path>>
 recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile) {
+  if (!own_project_dir(project_root).value_or(false)) {
+    return std::nullopt;
+  }
   const State state = read_state(project_root / names::project_dir / "state.json");
   const auto recorded = state.prefixes.find(std::string(to_string(profile)));
   if (recorded == state.prefixes.end()) {

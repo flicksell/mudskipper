@@ -17,7 +17,11 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
   build/<profile>/.mud-hook/  what the dependency hook reads and writes (see interception.md)
   state.json                input hash, used to skip regeneration
-  lock                      the project lock (see store.md)
+  lock                      the project lock (see store.md), and the id of this .mud (below)
+  machine-pc/               copies of the machine's .pc files (see interception.md)
+  pc/<profile>/             the .pc files mud writes for dependencies that install none (see
+                            wrapped.md, "pkg-config modules of a library that installs none")
+  src/<profile>/            as root: copies of the sources built with the project (see store.md)
   mud.lock                  wrapped mode without a manifest: the lockfile, when the project's
                             CMake declares dependencies with FetchContent (see wrapped.md)
 compile_commands.json       copied from the profile that was built last; not without a mud.toml
@@ -27,12 +31,20 @@ mud.lock                    written when the project has dependencies, or declar
 
 Nothing else is written in the project, apart from the edits `mud add` and `mud remove` make to `mud.toml`.
 
-**No links.** A cloned project controls what is in its folder, `.mud/` included, so `mud` never writes or deletes through a symbolic link there:
+### The `.mud` folder
 
-- Before any command works in the project it prepares `.mud/` (`util/project_dir.hpp`, the one place that does): it creates the folder when missing, and checks, part by part from the project root with `symlink_status`, that `.mud`, `gen`, `toolchain`, `build`, every folder in `build/`, each one's `.mud-hook` and `.cmake/api/v1/query/client-mud` (wrapped mode), `lock`, `mud.lock` and `state.json` are real folders or files where they exist. A symbolic link (on Windows also a junction) is an error, exit 1, that names it and where it points; `mud` neither follows it nor removes it, and nothing has been written yet. The help says to remove the link. `mud clean` removes such links (the link, never what it points at) along with the rest of `.mud/`.
-- A file `mud` writes in the project (`compile_commands.json`, `mud.toml`, `mud.lock`, and everything in `.mud/`) is written as a new file and renamed into place. A symbolic link where it goes is replaced by the file, never written through.
-- `.mud/` is meant to be ignored by git (`mud new` and `mud init` write `.gitignore`). When the project is in a git work tree and git tracks files under `.mud/`, every command that prepares `.mud/` warns once: those files came with the repository, yet `mud` takes them for its own (a committed build folder can hold the commands a build runs).
-- `mud new` and `mud init` refuse to write a starter file through a folder of the project that is a link (`src`, `include`, `tests`).
+A cloned or unpacked project controls what is in its folder, and could bring a `.mud/` whose files decide what a build runs, or whose links lead `mud` out of the project. So: **`mud` uses a `.mud/` only when it made it, on this machine and for this folder, and what is in it is a cache, never an input.** `util/project_dir.hpp` is the one place that sees to it, before any command reads or writes there:
+
+- **How `mud` knows its own.** When it makes `.mud/` it writes a random id into `.mud/lock`, and the same id into `<home>/projects/`, in a file named after the project's path ([store.md](store.md)). A project cannot know the id, so nothing it brings passes. Another home, a copy of the project and a project that was moved do not pass either: what was built there is built again, as after any change of path.
+- **What does not pass is not used.** What `mud` makes itself (the entries above, of the right kind) is removed, links in it with it and never followed, and made again; a status line says so. That is also what happens once to a `.mud/` of a `mud` from before the id. When `.mud/` holds anything else, it may be somebody's: all of it is moved to `.mud.old/` (`.mud.old-2/` and so on when that exists), and a warning names what was found. `lock`, `.gitignore` and `mud.lock` stay where they are.
+- **What git tracks there is refused**, exit 1, naming a file, with the help `git rm -r --cached .mud`: a `git pull` writes into a `.mud/` that passes. Git is asked as [store.md](store.md), "Running git", says. A project that git does not track, or a machine without git, has no such files.
+- **`mud.lock` is the exception.** A project without `mud.toml` has its lockfile there ([wrapped.md](wrapped.md)). It is read like every lockfile, which is trusted nowhere ([lockfile.md](lockfile.md), "Behaviour"). One that git tracks is moved beside the project's `CMakeLists.txt`, where a project brings a lockfile, with a status line; it is then committed there.
+- **No links.** No entry of `.mud/` may be a symbolic link, or on Windows a junction, however it is called, but for what a build makes in its own folder: below `build/<profile>/`, `mud` looks at `.mud-hook/` and `.cmake/` only. A link is an error, exit 1, that names it and where it points; `mud` neither follows it nor removes it. `mud clean` removes such links (the link, never what it points at) along with the rest of `.mud/`.
+- **Commands that only read** (`status`, `tree`) take a `.mud/` that does not pass for a missing one, and change nothing.
+
+**Limit.** What a tool other than git writes into a `.mud/` that `mud` made is not told from `mud`'s own: an archive unpacked over a project that was built is one.
+
+A file `mud` writes in the project (`compile_commands.json`, `mud.toml`, `mud.lock`, and everything in `.mud/` but `lock`) is written as a new file and renamed into place. A symbolic link where it goes is replaced by the file, never written through. `mud new` and `mud init` refuse to write a starter file through a folder of the project that is a link (`src`, `include`, `tests`).
 
 ## Rules for the generated text
 

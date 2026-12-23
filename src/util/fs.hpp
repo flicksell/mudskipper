@@ -1,6 +1,7 @@
 // File helpers shared across modules.
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,8 +39,19 @@ bool resolves_inside(const std::filesystem::path& path, const std::filesystem::p
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 
-// Walks up from `start` to the nearest folder containing the manifest.
-std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start);
+// Walks up from `start` to the nearest folder containing the manifest. The one in `start` is used
+// whoever it belongs to. Above it, on Linux and macOS, the walk ends at a folder, or a manifest,
+// of another user than the one who runs mud or owns `start`: /tmp/mud.toml is not the project of
+// whoever builds in /tmp/x. A manifest passed over for that is put in `refused`.
+std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
+                                                       std::filesystem::path* refused = nullptr);
+namespace internal {
+// The walk for `user`, with the owner of a path as `owner` gives it (nothing: not known, passed).
+std::optional<std::filesystem::path> find_project_root(
+    const std::filesystem::path& start, unsigned long user,
+    const std::function<std::optional<unsigned long>(const std::filesystem::path&)>& owner,
+    std::filesystem::path* refused);
+} // namespace internal
 
 // Regular files under `root`, recursively, as paths relative to `root` using '/',
 // sorted by path. Hidden files and folders (leading '.') are skipped.

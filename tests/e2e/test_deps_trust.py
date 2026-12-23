@@ -383,3 +383,75 @@ class CompilerIdentityTest(MudTestCase):
         third = self.mud("build", cwd=proj)
         self.assertOk(third)
         self.assertFalse(building(third, "basic-leaf"), msg=repr(third))
+
+
+@unittest.skipUnless(AS_ROOT, "only root can write everywhere, and give a file to somebody else")
+class RootTest(MudTestCase):
+    """What only shows as root, whom no permission stops."""
+
+    def app(self, name, cmake, rest=""):
+        return self.make_project(name, {
+            "mud.toml": manifest('\n[cmake]\nroot = "CMakeLists.txt"\n' + rest),
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(app C)\n"
+                              "include(FetchContent)\n" + cmake +
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n",
+        })
+
+    def assert_shared_sources_unchanged(self, name):
+        [source] = list((self.home / "src").glob(name + "-*[0-9a-f]"))
+        self.assertFalse((source / "written.h").exists())
+
+    def test_a_source_given_to_the_project_is_its_own_copy(self):
+        self.registry({})
+        url, rev = git_repo(self, "libs/plain", {"data.h": "#define DATA 1\n"})
+        cmake = (
+            f"FetchContent_Declare(plain GIT_REPOSITORY {url} GIT_TAG {rev})\n"
+            "FetchContent_MakeAvailable(plain)\n"
+            'if(EXISTS "${plain_SOURCE_DIR}/written.h" AND NOT EXISTS "${CMAKE_BINARY_DIR}/mine")\n'
+            '  message(FATAL_ERROR "another project wrote into the source")\n'
+            "endif()\n"
+            'file(WRITE "${plain_SOURCE_DIR}/written.h" "x")\n'
+            'file(WRITE "${CMAKE_BINARY_DIR}/mine" "x")\n'
+        )
+        for name in ("one", "two"):
+            proj = self.app(name, cmake)
+            self.assertOk(self.mud("build", cwd=proj))
+            self.assert_shared_sources_unchanged("plain")
+            self.assertEqual(len(list((proj / ".mud" / "src").glob("dev/plain-*/written.h"))), 1)
+            self.assertOk(self.mud("build", "--release", cwd=proj))
+
+    def test_a_vendored_source_given_to_a_library_is_a_copy(self):
+        inner_url, inner_rev = git_repo(self, "libs/inner", {"data.h": "#define DATA 1\n"})
+        url, rev = git_repo(self, "libs/outer", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(outer C)\n"
+                              "include(FetchContent)\n"
+                              f"FetchContent_Declare(inner GIT_REPOSITORY {inner_url} GIT_TAG {inner_rev})\n"
+                              "FetchContent_MakeAvailable(inner)\n"
+                              'file(WRITE "${inner_SOURCE_DIR}/written.h" "/* */")\n'
+                              "add_library(outer STATIC outer.c)\n"
+                              'target_include_directories(outer PRIVATE "${inner_SOURCE_DIR}")\n'
+                              "install(TARGETS outer EXPORT outerTargets ARCHIVE DESTINATION lib)\n"
+                              "install(EXPORT outerTargets NAMESPACE outer:: FILE outerConfig.cmake "
+                              "DESTINATION lib/cmake/outer)\n",
+            "outer.c": '#include "written.h"\n#include "data.h"\nint outer(void) { return DATA; }\n',
+        })
+        self.registry({"outer": {"version": "1.0.0", "git": url, "rev": rev, "find": ["outer"],
+                                 "vendor": {"inner": {"git": inner_url, "rev": inner_rev}}}})
+        proj = self.app("app", "", '\n[dependencies]\nouter = "1"\n')
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assert_shared_sources_unchanged("inner")
+        self.assertEqual(list((self.home / "build").glob("outer-*")), [])
+
+    def test_a_manifest_of_another_user_above_the_folder_is_not_used(self):
+        shared = self.make_project("shared", {"mud.toml": manifest(""), "src/main.cpp": SRCMUT_MAIN})
+        (shared / "x").mkdir()
+        os.chown(shared / "mud.toml", 12345, -1)
+        res = self.mud("build", cwd=shared / "x")
+        self.assertExit(res, 2)
+        self.assertIn("belongs to another user", res.err)
+        self.assertFalse((shared / ".mud").exists())
+        # A folder of that user's own, as a container that runs as root sees a project of the host.
+        for path in (shared, shared / "x"):
+            os.chown(path, 12345, -1)
+        self.assertOk(self.mud("clean", cwd=shared / "x"))

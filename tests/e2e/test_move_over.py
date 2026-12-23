@@ -206,6 +206,49 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "66\n")
         self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
 
+    def test_a_copy_of_the_project_makes_the_modules_again(self):
+        project = self.make_project("first", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern)\n" + APP +
+                              "target_link_libraries(app PRIVATE PkgConfig::TERN)\n",
+            "main.cpp": MAIN})
+        self.assertOk(self.mud("add", "tern", cwd=project))
+        self.assertOk(self.mud("build", cwd=project))
+        self.assertTrue((project / ".mud" / "pc" / "dev" / "libtern.pc").is_file())
+        # Its .mud was made for another folder: all of it is mud's, so none is kept aside.
+        copy = self.tmp / "copy"
+        shutil.copytree(project, copy)
+        status = self.mud("status", cwd=copy)
+        self.assertOk(status)
+        ran = self.mud("run", cwd=copy)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertIn("Removing what is in .mud/", ran.err)
+        self.assertFalse((copy / ".mud.old").exists())
+        status = self.mud("status", cwd=copy)
+        self.assertIn("mud store 1.3.18", status.out)
+
+    def test_the_first_add_keeps_the_lockfile_a_project_brings(self):
+        url, _ = self.lib_repo("basic-leaf", tag="v1")
+        project = self.make_project("brings", {
+            "CMakeLists.txt": HEAD + "include(FetchContent)\n"
+                              f"FetchContent_Declare(leaf GIT_REPOSITORY {url} GIT_TAG v1)\n"
+                              "FetchContent_MakeAvailable(leaf)\n"
+                              "find_package(tern REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE tern::tern)\n",
+            "main.cpp": MAIN})
+        env = self.machine()
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        (project / ".mud" / "mud.lock").rename(project / "mud.lock")
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        text = (project / "mud.lock").read_text(encoding="utf-8")
+        self.assertIn('name = "tern"', text)
+        self.assertIn("declared = true", text)
+        self.assertFalse((project / ".mud" / "mud.lock").exists())
+
     def test_vcpkg(self):
         """vcpkg's toolchain file replaces find_package by a macro, which searches vcpkg's own
         folders into the module's variables and stops when it finds nothing there."""
