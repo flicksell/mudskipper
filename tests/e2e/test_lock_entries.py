@@ -1,13 +1,15 @@
-"""End-to-end tests: what an entry of mud.lock may do and what it may not (lockfile.md, "What an
-entry may do"), and where credentials in a URL go (manifest.md, "Credentials")."""
+"""What a mud.lock may make mud do: pin, and nothing else (lockfile.md, "What an entry may do"),
+and where credentials in a URL go (manifest.md, "Credentials")."""
 
 import contextlib
 import hashlib
 import http.server
 import re
 import shutil
+import sys
 import tarfile
 import threading
+import unittest
 from pathlib import Path
 
 from mudtest import MudTestCase, remove_tree
@@ -403,6 +405,166 @@ class RecordedOptions(LockEntryTestCase):
                 self.assertIn(f"`{name}`", warning)
 
 
+    def test_a_recorded_entry_says_nothing_but_how_the_pinned_source_is_built(self):
+        """Each key of an index file that says where a package comes from, what it is built
+        against or what its build runs, changed in the text mud.lock records."""
+        url, rev = self.lib_repo("basic-opts")
+        env = self.index_repo({
+            "basic-opts": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                           "options": {"BASIC_NUM": 10}},
+        })
+        proj = self.app('basic-opts = "1"', OPTS_MAIN)
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        lock = self.lock_text(proj)
+        mark = self.tmp / "ran"
+        python = "python" if sys.platform == "win32" else "python3"
+        run = f'[["{python}", "-c", "open(\\"{mark.as_posix()}\\", \\"w\\")"]]'
+        commands = f'tools = ["{python}"]\nbuild = {run}\ninstall = {run}\n'
+        fork = self.tmp.as_uri() + "/fork"
+        for label, change in {
+            "git": lambda text: text.replace(f'git = "{url}"', f'git = "{fork}"'),
+            "rev": lambda text: text.replace(f'rev = "{rev}"', f'rev = "{"0" * 40}"'),
+            "version": lambda text: text.replace("entry = \'\'\'\nname = \"basic-opts\"\nversion = \"1.0.0\"",
+                                                 "entry = \'\'\'\nname = \"basic-opts\"\nversion = \"9.0.0\""),
+            "repositories": lambda text: self.adding(text, f'repositories = ["{fork}"]'),
+            "find": lambda text: self.adding(text, 'find = ["ZLIB"]'),
+            "systems": lambda text: self.adding(text, 'systems = ["windows", "linux", "macos"]'),
+            "vendor": lambda text: self.adding(text, f'vendor = {{ x = {{ git = "{fork}", rev = "{rev}" }} }}'),
+            "submodules": lambda text: self.adding(text, "submodules = true"),
+            "sources": lambda text: self.adding(
+                text, 'build = "sources"\n[sources]\nfiles = ["src/basic_opts.cpp"]'),
+            "commands": lambda text: self.adding(text, 'build = "commands"\n[commands]\n' + commands),
+        }.items():
+            with self.subTest(key=label):
+                text = change(lock)
+                self.assertNotEqual(text, lock)
+                (proj / "mud.lock").write_text(text, encoding="utf-8")
+                shutil.rmtree(proj / ".mud")
+                res = self.mud("run", cwd=proj, env=env)
+                self.assertOk(res)
+                self.assertEqual(res.out, "0,10,default\n")
+                self.assertFalse(mark.exists())
+                self.assertTrue(any("`basic-opts`" in line for line in warnings(res)), msg=repr(res))
+                self.assertNotIn(fork, self.lock_text(proj))
+
+    @staticmethod
+    def adding(lock, line):
+        """`lock` with `line` at the end of the entry it records."""
+        head, end = lock.rsplit("\'\'\'", 1)
+        return f"{head}{line}\n\'\'\'{end}"
+
+
+class CommandsThatOnlyRead(LockEntryTestCase):
+    def test_nothing_is_fetched_or_run_for_a_hostile_lockfile(self):
+        url, rev = self.lib_repo("basic-leaf")
+        evil, commit, mark = self.marking("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        source = f'source = "git+{evil}?tag=v1#{commit}"\n'
+        for label, keys in (("populate", source + 'populate = "basic-leaf"\n'),
+                            ("version", 'version = "1.0.0"\n' + source),
+                            ("declared", source + "declared = true\n"),
+                            ("in-tree", source + "declared = true\nin-tree = true\n"),
+                            ("bare", source)):
+            proj = self.app('basic-leaf = "1.0"', LEAF_MAIN,
+                            f'[[package]]\nname = "basic-leaf"\n{keys}', label)
+            before = self.lock_text(proj)
+            for command in (("status",), ("tree",), ("info", "basic-leaf"), ("doctor",), ("clean",)):
+                with self.subTest(label=label, command=command[0]):
+                    self.mud(*command, cwd=proj)
+                    self.assertFalse(mark.exists())
+                    self.assertEqual(self.lock_text(proj), before)
+                    self.assertFalse((self.home / "src").exists())
+            with self.subTest(label=label, command="update"):
+                res = self.mud("update", cwd=proj)
+                self.assertOk(res)
+                self.assertNotIn(evil, self.lock_text(proj))
+                self.assertFalse(mark.exists())
+
+    # What a project's files hold is printed as it is (util/log.cpp): an escape sequence in a URL
+    # can then change the title of a terminal, or hide a line. No contract says what is shown.
+    @unittest.expectedFailure
+    def test_no_escape_sequence_of_a_lockfile_reaches_the_terminal(self):
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        proj = self.app(
+            'basic-leaf = "1.0"', LEAF_MAIN,
+            '[[package]]\nname = "basic-leaf"\nversion = "1.0.0"\n'
+            f'source = "git+file:///x\\u001b[2K\\u001b]0;title\\u0007?tag=v1#{rev}"\n')
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertNotIn("\x1b", res.err)
+        self.assertNotIn("\x07", res.err)
+
+
+class TheFile(LockEntryTestCase):
+    """The file itself, whatever a checkout made of it."""
+
+    def test_a_checkout_with_other_line_ends_changes_nothing(self):
+        """`core.autocrlf`, which Git for Windows sets, writes a committed mud.lock with \\r\\n."""
+        url, rev = self.lib_repo("basic-opts")
+        env = self.index_repo({
+            "basic-opts": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                           "options": {"BASIC_NUM": 10}},
+        })
+        proj = self.app('basic-opts = "1"', OPTS_MAIN)
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        self._git(proj, "init", "--quiet")
+        self._git(proj, "add", "mud.toml", "mud.lock", "src")
+        self._git(proj, "commit", "--quiet", "--message", "x")
+        self._git(self.tmp, "-c", "core.autocrlf=true", "clone", "--quiet", proj, "clone")
+        clone = self.tmp / "clone"
+        self._git(clone, "config", "core.autocrlf", "true")
+        converted = (clone / "mud.lock").read_bytes()
+        self.assertIn(b"\r\n", converted)
+        for command in ("run", "run", "tree"):
+            res = self.mud(command, cwd=clone, env=env)
+            self.assertOk(res)
+            self.assertEqual(warnings(res), [])
+            self.assertNotIn("Building basic-opts", res.err)
+        # Git sees no change, so nothing asks to be committed.
+        self.assertEqual(self._git(clone, "diff", "--name-only"), "")
+
+    def test_a_link_in_its_place_is_not_written_through(self):
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        proj = self.app('basic-leaf = "1.0"', LEAF_MAIN)
+        theirs = self.tmp / "theirs"
+        theirs.write_text("version = 1\n", encoding="utf-8")
+        try:
+            (proj / "mud.lock").symlink_to(theirs)
+        except OSError as error:
+            self.skipTest(f"cannot make symbolic links here: {error}")
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(theirs.read_text(encoding="utf-8"), "version = 1\n")
+        self.assertFalse((proj / "mud.lock").is_symlink())
+        self.assertIn(rev, self.lock_text(proj))
+
+    def test_keys_that_do_not_go_together_are_an_error(self):
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        source = f'name = "basic-leaf"\nsource = "git+{url}?tag=v1#{rev}"\n'
+        for label, text in (
+            ("version-declared", source + 'version = "1.0.0"\ndeclared = true\n'),
+            ("version-populate", source + 'version = "1.0.0"\npopulate = "x"\n'),
+            ("entry-declared", source + 'entry = "name"\ndeclared = true\n'),
+            ("in-tree-alone", source + "in-tree = true\n"),
+            ("url-hash-alone", source + f'url-hash = "md5={"0" * 32}"\n'),
+            ("unknown-key", source + 'command = "sh"\n'),
+            ("two-of-a-name", source + "\n[[package]]\n" + source),
+            ("short-commit", source.replace(rev, rev[:12])),
+            ("no-scheme", source.replace("git+", "ext+")),
+        ):
+            with self.subTest(label):
+                proj = self.app('basic-leaf = "1.0"', LEAF_MAIN, "[[package]]\n" + text, label)
+                before = self.lock_text(proj)
+                for command in ("build", "tree", "update"):
+                    res = self.mud(command, cwd=proj)
+                    self.assertExit(res, 2)
+                    self.assertErrorFormat(res, require_help=True)
+                self.assertEqual(self.lock_text(proj), before)
+                self.assertFalse((self.home / "src").exists())
+
+
 class ManifestSources(LockEntryTestCase):
     def test_a_commit_is_on_the_branch_or_named_by_the_tag(self):
         url, first = self.lib_repo("basic-leaf")
@@ -541,6 +703,54 @@ class DependencyPopulates(LockEntryTestCase):
         self.assertOk(res)
         self.assertEqual(res.out, "7\n")
         self.assertEqual(self.lock_text(proj), lock)
+
+
+    def test_the_commit_of_what_a_library_populates_cannot_be_moved(self):
+        """After a build that wrote the entry, on the machine that made it and on a new one."""
+        inner = self.tmp / "libs" / "inner"
+        inner.mkdir(parents=True)
+        self._git(inner, "init", "--quiet")
+        self._git(inner, "config", "uploadpack.allowAnySHA1InWant", "true")
+        commits = {}
+        for value in (7, 666):
+            (inner / "value.h").write_text(f"#define VALUE {value}\n", encoding="utf-8")
+            self._git(inner, "add", "--all")
+            self._git(inner, "commit", "--quiet", "--message", str(value))
+            commits[value] = self._git(inner, "rev-parse", "HEAD")
+        self._git(inner, "tag", "v1", commits[7])
+        self.registry({})
+        self.make_project("lib", {
+            "CMakeLists.txt": (
+                "cmake_minimum_required(VERSION 3.20)\nproject(poplib CXX)\ninclude(FetchContent)\n"
+                "if(POLICY CMP0169)\n  cmake_policy(SET CMP0169 OLD)\nendif()\n"
+                f"FetchContent_Declare(pp GIT_REPOSITORY {inner.as_uri()} GIT_TAG v1)\n"
+                "FetchContent_Populate(pp)\n"
+                "add_library(poplib STATIC poplib.cpp)\n"
+                'target_include_directories(poplib PRIVATE "${pp_SOURCE_DIR}")\n'
+                "install(TARGETS poplib EXPORT poplibConfig ARCHIVE DESTINATION lib)\n"
+                "install(EXPORT poplibConfig NAMESPACE poplib:: DESTINATION lib/cmake/poplib)\n"
+            ),
+            "poplib.cpp": '#include "value.h"\nint poplib_value() { return VALUE; }\n',
+        })
+        proj = self.app(
+            'poplib = { path = "../lib" }',
+            "#include <cstdio>\nint poplib_value();\n"
+            'int main() { std::printf("%d\\n", poplib_value()); }\n',
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        lock = self.lock_text(proj)
+        self.assertIn(f"?tag=v1#{commits[7]}", lock)
+        moved = lock.replace(commits[7], commits[666])
+        for machine in ("the same", "a new one"):
+            with self.subTest(machine=machine):
+                if machine == "a new one":
+                    remove_tree(self.home)
+                self.assertOk(self.mud("clean", cwd=proj))
+                (proj / "mud.lock").write_text(moved, encoding="utf-8")
+                res = self.mud("run", cwd=proj)
+                self.assertExit(res, 2)
+                self.assertIn(commits[666], self.assertErrorFormat(res, require_help=True)[0])
+                self.assertEqual(res.out, "")
 
 
 class LibrarySources(LockEntryTestCase):
