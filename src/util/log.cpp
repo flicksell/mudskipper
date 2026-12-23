@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
-#include <utility>
 
 #ifdef _WIN32
 #include <io.h>
@@ -13,6 +12,7 @@
 #include <unistd.h>
 #endif
 
+#include "util/credentials.hpp"
 #include "util/fs.hpp"
 
 namespace mud {
@@ -34,9 +34,10 @@ bool use_colour() {
   return terminal && !get_env("NO_COLOR");
 }
 
-// One write per line, so that lines do not interleave with a child's output.
-void write_line(std::string line) {
-  line += '\n';
+// One write per line, so that lines do not interleave with a child's output. Everything mud says
+// goes through here, so a URL in it is shown without its user name and password.
+void write_line(std::string_view text) {
+  const std::string line = without_credentials(text) + '\n';
   // Nothing useful can be done when stderr cannot be written to.
   (void)!std::fwrite(line.data(), 1, line.size(), stderr);
   std::fflush(stderr);
@@ -78,12 +79,12 @@ void status(std::string_view verb, std::string_view text) {
   constexpr std::size_t verb_width = 12;
   std::string line(verb.size() < verb_width ? verb_width - verb.size() : 0, ' ');
   line.append(coloured(verb, bold_green)).append(" ").append(text);
-  write_line(std::move(line));
+  write_line(line);
 }
 
 void detail(std::string_view text) {
   if (current_verbosity == Verbosity::verbose) {
-    write_line(std::string(text));
+    write_line(text);
   }
 }
 
