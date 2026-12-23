@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 import mudtest
-from mudtest import (AS_ROOT, MudTestCase, contents, folder_links, is_link, own_by_another,
-                     short_path)
+from mudtest import (AS_ROOT, CAN_SUDO, MudTestCase, contents, folder_links, is_link,
+                     own_by_another, short_path)
 
 
 class ProjectFolder(MudTestCase):
@@ -448,7 +448,16 @@ class FoldersAbove(MudTestCase):
             "src/main.c": "int main(void) { return 0; }\n",
         })
         (shared / "x").mkdir()
+        if CAN_SUDO and not AS_ROOT:
+            self.shared = shared
         return shared
+
+    def tearDown(self):
+        # What belongs to another user could not be deleted.
+        if hasattr(self, "shared"):
+            subprocess.run(["sudo", "-n", "chown", "-R", str(os.getuid()), str(self.shared)],
+                           check=True)
+        super().tearDown()
 
     def _assert_not_used(self, shared):
         for command in ("build", "status", "clean"):

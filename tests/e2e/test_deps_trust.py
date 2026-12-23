@@ -3,7 +3,6 @@ none changes, and its entries (store.md), the compiler in the build key (toolcha
 profile"), root, other users, and where the folder lies."""
 
 import os
-import re
 import shutil
 import subprocess
 import sys
