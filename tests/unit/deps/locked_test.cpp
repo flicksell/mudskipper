@@ -385,8 +385,9 @@ TEST_CASE("locked: a populated package is recorded with the resolution, not lear
   const auto back = mud::deps::parse_resolutions(mud::deps::resolutions_json({resolution}));
   REQUIRE(back.size() == 1);
   CHECK(back.front() == resolution);
-  // A record of an older mud has none.
-  const auto old = mud::deps::parse_resolutions("[{\"deps\": [\"lib-pp\"], \"lookups\": []}]");
+  // A record written before populated packages were recorded has none.
+  const auto old = mud::deps::parse_resolutions(
+      "[{\"deps\": [\"lib-pp\"], \"machine\": [], \"lookups\": []}]");
   REQUIRE(old.size() == 1);
   CHECK(old.front().populated.empty());
 }
