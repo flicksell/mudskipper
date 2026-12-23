@@ -1,6 +1,15 @@
 # `mud add` of one index library in projects of held-out-2.toml that `mud build` builds with the
-# machine's libraries (docs/notes/held-out-2.md): of three kinds, the project that takes the most
-# from the machine, and of the index libraries it looks up the first and the last by name.
+# machine's libraries on Linux. The rule, written before the trials were run:
+#
+# - The projects: by the count of docs/notes/held-out-2.md, those that take the most packages from
+#   the machine, most first, ties in the order of held-out-2.toml; the first ten for which
+#   `mud status` offers a `mud add` at all.
+# - The libraries: of those it offers one for, the first and the last by name (one, when it offers
+#   one). Each on its own, in the clone without the other's mud.toml.
+#
+# tests/sweep/moved.py makes the choice from `mud status`, builds, and checks what is linked
+# (docs/notes/moving-over.md). The first six trials below, of docs/notes/held-out-2.md, showed what
+# was wrong, and the list is known since: a development set, not a held-out one.
 
 [[project]]
 name = "mixxx-ffmpeg"

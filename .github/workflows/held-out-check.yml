@@ -1,25 +1,37 @@
 name: Held-out checks
 
 # Follow-up jobs of the held-out sweeps (docs/notes/held-out-projects.md, held-out-2.md). Each round
-# replaced the jobs of the one before (run 51223958655: melonDS, and mixxx with ffmpeg). This one:
-# what mixxx and Warzone 2100 link after `mud add` of a library they took from the machine, and the
-# smallest project whose pkg-config lookup keeps the machine's library after the `mud add`.
-# Nothing fails the jobs: the logs are the result.
+# replaced the jobs of the one before (runs 51223958655 and 51225061404: what mixxx and Warzone 2100
+# link after `mud add`, and a pkg-config reproduction). This one, for docs/notes/moving-over.md:
+# about twenty `mud add` trials over projects of held-out-2.toml, each checked for what it links
+# (tests/sweep/moved.py). Nothing fails the jobs: the table is the result.
 on:
+  workflow_dispatch:
   push:
-    branches: [held-out-2]
+    branches: [move-over]
     paths: [.github/workflows/held-out-check.yml]
 
 permissions:
   contents: read
+
+env:
+  # On Linux, the projects that build and take the most from the machine, by the count of
+  # held-out-2.md, most first, ties in the order of the list.
+  PROJECTS: mixxx warzone2100 flutter-pi awtk melonds xray-16 forgottenserver android-file-transfer itk lwan fheroes2 librecad
 
 jobs:
   mud:
     name: Build mud
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
     steps:
       - uses: actions/checkout@v4
+      - id: list
+        run: |
+          python3 tests/sweep/test_moved.py
+          python3 -c 'import json, os; print("projects=" + json.dumps(os.environ["PROJECTS"].split()))' >> "$GITHUB_OUTPUT"
       - run: |
           command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target mud
@@ -27,82 +39,55 @@ jobs:
         with: { name: mud-check, path: build/mud, retention-days: 3 }
 
   add:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.project }}
     needs: mud
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: warzone2100, repo: https://github.com/Warzone2100/warzone2100, ref: "4.7.0", adds: "zlib curl" }
-          - { name: mixxx, repo: https://github.com/mixxxdj/mixxx, ref: "2.6.1", adds: "zlib" }
+        project: ${{ fromJSON(needs.mud.outputs.projects) }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: mud-check }
+        with: { name: mud-check, path: mud-bin }
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
       - shell: bash
-        env: { NAME: "${{ matrix.name }}", REPO: "${{ matrix.repo }}", REF: "${{ matrix.ref }}", ADDS: "${{ matrix.adds }}" }
+        env: { PROJECT: "${{ matrix.project }}" }
+        # The container of sweep-system.yml, and nasm, which the store's ffmpeg names as missing.
         run: |
-          chmod +x mud
-          docker run --rm -i -e NAME -e REPO -e REF -e ADDS -e DEBIAN_FRONTEND=noninteractive -e MUD_INDEX=builtin -v "${PWD}:/w" ubuntu:24.04 bash -s <<'SH'
+          chmod +x mud-bin/mud
+          docker run --rm -i -e PROJECT -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
+            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+          set -euo pipefail
           apt-get update -q > /dev/null
           apt-get install -y -q --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file bison flex pkg-config \
+            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
+            bison flex pkg-config nasm \
             libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
             libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
             libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
             libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
-          export MUD_HOME=/s/h; m=/w/mud
-          git clone -q --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules "$REPO" "/s/$NAME"; cd "/s/$NAME"
-          if [ "$NAME" = mixxx ]; then
-            apt-get install -y -q sudo nasm > /dev/null && tools/debian_buildenv.sh setup > /dev/null 2>&1 < /dev/null
-          else
-            ./get-dependencies_linux.sh ubuntu build-dependencies > /dev/null 2>&1
-            mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1
-            { cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build && cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --prefix /usr/local && ldconfig; } > /dev/null
-          fi
-          show() {
-            echo "--- status"; $m status 2>&1 | head -120
-            echo "--- link lines naming: $1"
-            grep -h -E 'LINK_LIBRARIES|LINK_FLAGS' .mud/build/dev/build.ninja | tr ' ' '\n' | grep -i -E "$1" | sort | uniq -c
-            echo "--- shared libraries"
-            for f in $(find .mud/build/dev -maxdepth 2 -type f -executable ! -name '*.so*'); do echo "$f"; ldd "$f" 2>/dev/null | grep -i -E "$1"; done
-          }
-          for a in $ADDS; do
-            echo "=== mud add $a"; $m add $a; $m build > b.log 2>&1; echo "exit $?"; grep -E '^\s+(Using|Missing|Finished|Building)|^error|help:|CMake Error' b.log | tail -14
-            case $a in ffmpeg) p='avcodec|avformat|avutil|swresample|swscale';; *) p='libz[.]|curl';; esac
-            show "$p"
-          done
+          mkdir -p /s/h /s/w
+          export MUD_HOME=/s/h
+          python3 -u tests/sweep/moved.py --mud mud-bin/mud --work /s/w --out moved "$PROJECT"
+          chmod -R a+rwX moved
           SH
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "moved-${{ matrix.project }}", path: moved, retention-days: 90 }
 
-  repro:
-    name: pkg-config reproduction
-    needs: mud
+  table:
+    name: Table
+    needs: [mud, add]
+    if: ${{ !cancelled() && needs.mud.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: mud-check }
-      - shell: bash
-        run: |
-          chmod +x mud
-          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e MUD_INDEX=builtin -v "${PWD}:/w" ubuntu:24.04 bash -s <<'SH'
-          apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends build-essential ca-certificates curl git python3 xz-utils unzip pkg-config > /dev/null
-          export MUD_HOME=/s/h; m=/w/mud
-          try() {
-            echo "=== $1: pkg_check_modules($2), mud add $3"
-            rm -rf /s/p && mkdir -p /s/p && cd /s/p
-            printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(pc C)' 'find_package(PkgConfig REQUIRED)' "pkg_check_modules(DEP REQUIRED IMPORTED_TARGET $2)" 'message(WARNING "found: ${DEP_LINK_LIBRARIES}")' 'add_executable(pc main.c)' 'target_link_libraries(pc PRIVATE PkgConfig::DEP)' > CMakeLists.txt
-            echo 'int main(void) { return 0; }' > main.c
-            $m add $3 2>&1 | tail -1
-            $m build 2>&1 | grep -E 'found:|error|help:|Missing|Using|Finished'
-            $m status 2>&1
-            echo "installed .pc files: $(find /s/h/store -path "*$3-*" -name '*.pc' | tr '\n' ' ')"
-          }
-          try "not on the machine" libenet enet
-          try "not on the machine" libzstd zstd
-          apt-get install -y -q --no-install-recommends libenet-dev libzstd-dev > /dev/null
-          try "on the machine" libenet enet
-          try "on the machine" libzstd zstd
-          SH
+        with: { pattern: moved-*, path: results }
+      - run: |
+          python3 tests/sweep/moved.py --merge results --out table.md $PROJECTS
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
