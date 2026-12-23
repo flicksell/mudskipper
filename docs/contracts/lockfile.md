@@ -80,7 +80,7 @@ It does **not** record which package depends on which. That is learned from each
 
 ## What an entry may do
 
-`mud.lock` comes with a cloned project, so **it is not trusted**. An entry may **pin**: say which exact commit or archive of a source is used, when `mud.toml`, the index or a `FetchContent` declaration names that source. It may do nothing else: not bring in a source or replace one, not add or change an option, a command, a recipe, a tool or a dependency beyond what the table allows, and not name a commit that is not what the entry says it is.
+`mud.lock` comes with a cloned project, so **it is not trusted**, wherever it is read from: beside `mud.toml`, beside the `CMakeLists.txt` of a project without one, or in `.mud/`, also when `mud` made that folder ("Format", above). An entry may **pin**: say which exact commit or archive of a source is used, when `mud.toml`, the index or a `FetchContent` declaration names that source. It may do nothing else: not bring in a source or replace one, not add or change an option, a command, a recipe, a tool or a dependency beyond what the table allows, and not name a commit that is not what the entry says it is.
 
 Every key is checked before it is used, against what is trusted: `mud.toml`, the index in use, the files of the project's own CMake, the library that asks, and the repository the source names.
 
@@ -112,8 +112,9 @@ A commit in the lockfile is compared with what its ref names before anything is 
 | a branch, or the default branch | a commit of that branch: its newest, or one in its history |
 | an index entry without a tag, at another version | a commit of some branch or tag of the repository |
 
+- `git` is started as [store.md](store.md), "Running git", says: `ls-remote` in no repository, the history in one `mud` has just made.
 - Listing the refs (`git ls-remote`) answers most of it. For a commit that is not a branch's newest, the branch's history is fetched without its files. A commit a host serves by its hash alone, as GitHub does for every fork of a repository, is in no branch or tag and is refused.
-- It is asked once: a pin that held is noted under `<home>/pins/` ([store.md](store.md), "Layout"), as is one that `mud` resolved itself, and is not asked about again on that machine. So a locked project builds offline once it has been built. A pin equal to the index's own, or to a `rev`, is never asked about.
+- It is asked once: a pin that held is noted under `<home>/pins/` ([store.md](store.md), "Layout"), as is one that `mud` resolved itself, and is not asked about again on that machine. The note is in the per-user folder, never in the project or its `.mud/`, so no project can bring one; it holds for every project of the user that has the same pin, such as a clone. So a locked project builds offline once it has been built. A pin equal to the index's own, or to a `rev`, is never asked about.
 - A tag that was moved, or a branch whose history was rewritten, after the project was locked is refused on a machine that has not used the pin before: the lockfile then names a commit the repository no longer vouches for. The help says to delete the entry; `mud update <name>` pins what the ref names now.
 
 ## Index entries
