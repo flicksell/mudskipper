@@ -2,14 +2,16 @@
 """Static documentation site generator for mudskipper (mud).
 
 Uses only the Python 3.11+ standard library. Builds plain HTML and CSS from
-docs/ and registry/, generates the library catalog, client-side search index,
-llms.txt, llms-full.txt, and sibling Markdown sources, and checks internal
-links and `mud` session code blocks.
+docs/ and registry/: the documentation, a page per library and the library
+index (site/libraries.py), the search indexes, llms.txt, llms-full.txt, and
+sibling Markdown sources. Checks the library pages against what was measured,
+internal links and `mud` session code blocks.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import functools
 import html
 from html.parser import HTMLParser
@@ -22,16 +24,24 @@ import shlex
 import shutil
 import socketserver
 import sys
-import tomllib
 from typing import Any
 from urllib.parse import urlparse
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from libraries import (
+    GITHUB_REPO,
+    NOTES_DIR,
+    STATE_LABELS,
+    SYSTEM_NAMES,
+    index_page,
+    library_page,
+    load_libraries,
+    search_record,
+    summary,
+)
+from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree
+
 DOCS_DIR = REPO_ROOT / "docs"
-REGISTRY_DIR = REPO_ROOT / "registry"
-RECIPE_SIZE_NOTE = DOCS_DIR / "notes" / "recipe-size.md"
 CLI_SOURCE = REPO_ROOT / "src" / "cli" / "cli.cpp"
-GITHUB_REPO = "https://github.com/flicksell/mudskipper"
 
 # Ordered user documentation pages: (slug, nav_title, short_description, nav_group)
 USER_PAGES: list[tuple[str, str, str, str]] = [
@@ -58,7 +68,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
 class BaseUrl:
     def __init__(self, raw: str) -> None:
         cleaned = raw.strip().rstrip("/")
-        self.raw = cleaned
+        self.up: str | None = None
         if not cleaned:
             self.origin = ""
             self.prefix = ""
@@ -70,8 +80,17 @@ class BaseUrl:
             self.origin = ""
             self.prefix = "/" + cleaned.strip("/") if cleaned.strip("/") else ""
 
+    def at(self, html_path: str) -> BaseUrl:
+        """The base as the page at `html_path` sees it: its links are relative to that page, so
+        a page works under any prefix and opened as a file."""
+        page = copy.copy(self)
+        page.up = "../" * html_path.count("/")
+        return page
+
     def href(self, rel_path: str) -> str:
         rel = rel_path.lstrip("/")
+        if self.up is not None:
+            return self.up + (rel or "index.html")
         if not rel:
             return f"{self.prefix}/" if self.prefix else "/"
         return f"{self.prefix}/{rel}"
@@ -562,7 +581,7 @@ def _render_blocks(
                 for idx_c, cell in enumerate(headers):
                     align = aligns[idx_c] if idx_c < len(aligns) else "left"
                     style = f' style="text-align:{align}"' if align != "left" else ""
-                    tbl.append(f"<th{style}>{parse_inline(cell, rewriter)}</th>")
+                    tbl.append(f'<th scope="col"{style}>{parse_inline(cell, rewriter)}</th>')
                 tbl.append("</tr></thead><tbody>")
                 for row in rows:
                     tbl.append("<tr>")
@@ -738,225 +757,75 @@ def _rewrite_md_line(line: str, rewriter: LinkRewriter) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Registry + recipe-size.md parser
+# Library pages and the library index
 # ---------------------------------------------------------------------------
 
-def parse_recipe_size_status() -> dict[str, dict[str, dict[str, str]]]:
-    """Parse docs/notes/recipe-size.md section (a) table for Windows/Linux/macOS status."""
-    text = RECIPE_SIZE_NOTE.read_text(encoding="utf-8")
-    marker = "## (a) Table: with the index entry, per library"
-    idx = text.find(marker)
-    if idx == -1:
-        raise RuntimeError(f"Could not find section (a) table in {RECIPE_SIZE_NOTE}")
-    section = text[idx:]
-    results: dict[str, dict[str, dict[str, str]]] = {}
-
-    def classify(cell: str) -> dict[str, str]:
-        c = cell.strip()
-        if c.startswith("pass"):
-            return {"state": "pass", "label": "pass", "detail": c}
-        if "not on Windows" in c:
-            return {"state": "na", "label": "n/a", "detail": c}
-        return {"state": "fail", "label": "fail", "detail": c}
-
-    for line in section.splitlines():
-        if not line.startswith("|"):
-            continue
-        cols = split_table_row(line)
-        if len(cols) < 6 or not cols[0].isdigit():
-            continue
-        name = cols[1]
-        results[name] = {
-            "windows": classify(cols[3]),
-            "linux": classify(cols[4]),
-            "macos": classify(cols[5]),
-        }
-    return results
+def badge(state: str, text: str) -> str:
+    return f'<span class="badge badge-{state}">{html.escape(text)}</span>'
 
 
-def load_registry_entries() -> list[dict[str, Any]]:
-    status_map = parse_recipe_size_status()
-    entries: list[dict[str, Any]] = []
-    for path in sorted(REGISTRY_DIR.glob("*.toml")):
-        raw = path.read_text(encoding="utf-8")
-        data = tomllib.loads(raw)
-        name = data["name"]
-        source_url = data.get("git") or data.get("url") or ""
-        source_kind = "git" if "git" in data else "url"
-        build_kind = data.get("build", "cmake")
-        find_names = data.get("find", [])
-        systems = status_map.get(
-            name,
-            {
-                "macos": {"state": "na", "label": "—", "detail": "not measured"},
-                "linux": {"state": "na", "label": "—", "detail": "not measured"},
-                "windows": {"state": "na", "label": "—", "detail": "not measured"},
-            },
+def render_library_page(
+    markdown: str, folded: list[tuple[str, str]], rewriter: LinkRewriter
+) -> tuple[str, list[tuple[int, str, str]]]:
+    body, headings, _ = render_markdown(markdown, rewriter)
+    for state, label in STATE_LABELS.items():
+        body = body.replace(f"<td>{label}</td>", f"<td>{badge(state, label)}</td>")
+    for title, text in folded:
+        body += (
+            f'\n<details class="lib-folded"><summary>{parse_inline(title)}</summary>'
+            f"{render_markdown(text, rewriter)[0]}</details>"
         )
-        entries.append(
-            {
-                "name": name,
-                "version": str(data.get("version", "")),
-                "source_url": source_url,
-                "source_kind": source_kind,
-                "tag": str(data.get("tag", "")),
-                "build": build_kind,
-                "find": find_names,
-                "raw": raw.rstrip("\n"),
-                "systems": systems,
-            }
-        )
-    return entries
+    return body, headings
 
 
-def shorten_url(url: str) -> str:
-    s = re.sub(r"^https?://", "", url)
-    s = s.removesuffix(".git")
-    if len(s) > 48:
-        return s[:45] + "..."
-    return s
-
-
-def build_libraries_html(entries: list[dict[str, Any]], base: BaseUrl) -> str:
-    total = len(entries)
-    by_build = {
-        k: sum(1 for e in entries if e["build"] == k) for k in ("cmake", "sources", "commands")
-    }
-    measured = sum(1 for e in entries if e["systems"]["macos"]["label"] != "—")
-    mac_pass = sum(1 for e in entries if e["systems"]["macos"]["state"] == "pass")
-    lin_pass = sum(1 for e in entries if e["systems"]["linux"]["state"] == "pass")
-    win_pass = sum(1 for e in entries if e["systems"]["windows"]["state"] == "pass")
-    all_pass = sum(
-        1
-        for e in entries
-        if all(e["systems"][s]["state"] == "pass" for s in ("macos", "linux", "windows"))
-    )
-
+def build_index_html(libraries: list[dict[str, Any]], records: list[dict[str, Any]], base: BaseUrl) -> str:
+    builds = {k: sum(r["build"] == k for r in records) for k in ("cmake", "sources", "commands")}
+    works = {s: sum(r["systems"][s] == "pass" for r in records) for s in SYSTEMS}
+    system_options = "".join(f'<option value="{s}">Works on {SYSTEM_NAMES[s]}</option>' for s in SYSTEMS)
     parts = [
         '<h1 id="library-index">Library index</h1>',
-        (
-            f"<p>Every library in <code>registry/</code>: "
-            f"<strong>{total}</strong> entries ({by_build['cmake']} CMake, "
-            f"{by_build['sources']} <code>sources</code>, {by_build['commands']} <code>commands</code>). "
-            f"Per-entry badges below come from the {measured}-entry table in "
-            f'<a href="{html.escape(base.href("notes/recipe-size.html"))}">docs/notes/recipe-size.md</a> '
-            f"({mac_pass}/{measured} macOS, {lin_pass}/{measured} minimal Linux x86-64, "
-            f"{win_pass}/{measured} Windows MSVC, {all_pass}/{measured} all three; entries added later show &mdash;). "
-            f"A later 193-entry sweep in "
-            f'<a href="{html.escape(base.href("notes/m2-windows.html"))}">docs/notes/m2-windows.md</a> '
-            f"(with Windows <code>commands</code> recipes) passed 191/193 on Linux, 188/193 on macOS, and 171/193 on Windows.</p>"
-        ),
-        """
-<div class="lib-controls" role="search" aria-label="Filter libraries">
-  <input id="lib-filter" type="search" placeholder="Filter by name, find name, URL, or TOML..." autocomplete="off">
-  <select id="lib-build" aria-label="Filter by build kind">
-    <option value="">All build kinds</option>
-    <option value="cmake">cmake</option>
-    <option value="sources">sources</option>
-    <option value="commands">commands</option>
-  </select>
-  <select id="lib-system" aria-label="Filter by system status">
-    <option value="">All systems</option>
-    <option value="all3">Passes on all 3</option>
-    <option value="macos">Passes on macOS</option>
-    <option value="linux">Passes on Linux</option>
-    <option value="windows">Passes on Windows</option>
-  </select>
-  <span id="lib-count" class="lib-count">Showing {total} of {total}</span>
-</div>
-""".format(total=total),
-        '<div id="lib-list" class="lib-list">',
+        f"<p>The {len(records)} libraries <code>mud add</code> knows by name. Measured to work, as the index has "
+        f"them now: {', '.join(f'{works[s]} on {SYSTEM_NAMES[s]}' for s in SYSTEMS)}. Each library's page says "
+        "what was measured, when and in which run.</p>",
+        f"""
+<form class="lib-controls" role="search" onsubmit="return false">
+  <label class="lib-search" for="lib-filter">Search by name, <code>find_package</code> name, target, <code>pkg-config</code> module, header or library file
+    <input id="lib-filter" type="search" placeholder="zlib.h, ZLIB::ZLIB, libz" autocomplete="off" spellcheck="false">
+  </label>
+  <label for="lib-system">System
+    <select id="lib-system">
+      <option value="">Any</option>
+      {system_options}
+      <option value="all">Works on all three</option>
+    </select>
+  </label>
+  <label for="lib-build">Build
+    <select id="lib-build">
+      <option value="">Any</option>
+      <option value="cmake">Its own CMake build ({builds['cmake']})</option>
+      <option value="sources">Compiled by mud ({builds['sources']})</option>
+      <option value="commands">Another build system ({builds['commands']})</option>
+    </select>
+  </label>
+  <span id="lib-count" class="lib-count" role="status">{len(records)} libraries</span>
+</form>
+<ul id="lib-list" class="lib-list">""",
     ]
-
-    for e in entries:
-        name = e["name"]
-        esc_name = html.escape(name)
-        ver = html.escape(e["version"])
-        build = e["build"]
-        url = e["source_url"]
-        find_text = (
-            f' <span class="lib-find">find: {html.escape(", ".join(e["find"]))}</span>'
-            if e["find"]
-            else ""
+    for lib, record in zip(libraries, records):
+        find = f' <span class="lib-find">find_package: {html.escape(", ".join(record["find"][:4]))}{", …" if len(record["find"]) > 4 else ""}</span>' if record["find"] else ""
+        badges = " ".join(
+            badge(record["systems"][s], f"{SYSTEM_NAMES[s]}: {STATE_LABELS[record['systems'][s]].lower()}") for s in SYSTEMS
         )
-        mac = e["systems"]["macos"]
-        lin = e["systems"]["linux"]
-        win = e["systems"]["windows"]
-        search_blob = re.sub(
-            r"\s+",
-            " ",
-            " ".join([name, e["version"], build, " ".join(e["find"]), url, e["raw"]]),
-        ).strip().lower()
-
-        def badge(sys_label: str, info: dict[str, str]) -> str:
-            st = info["state"]
-            tip = html.escape(info["detail"], quote=True)
-            return f'<span class="badge badge-{st}" title="{tip}">{sys_label}: {html.escape(info["label"])}</span>'
-
         parts.append(
-            f'<article class="lib-card" id="lib-{esc_name}" '
-            f'data-build="{html.escape(build)}" '
-            f'data-macos="{mac["state"]}" data-linux="{lin["state"]}" data-windows="{win["state"]}" '
-            f'data-search="{html.escape(search_blob, quote=True)}">'
-            f'<div class="lib-head">'
-            f'<div class="lib-title">'
-            f'<strong>{esc_name}</strong> <span class="lib-ver">{ver}</span>'
-            f' <span class="badge badge-build">{html.escape(build)}</span>'
-            f"{find_text}"
-            f"</div>"
-            f'<div class="lib-systems">'
-            f"{badge('macOS', mac)} {badge('Linux', lin)} {badge('Windows', win)}"
-            f"</div>"
-            f"</div>"
-            f'<div class="lib-meta">'
-            f'<code>mud add {esc_name}</code>'
-            f' &middot; <a href="{html.escape(url, quote=True)}">{html.escape(shorten_url(url))}</a>'
-            f"</div>"
-            f'<details class="lib-toml"><summary>Entry TOML (<code>registry/{esc_name}.toml</code>)</summary>'
-            f'<pre><code class="lang-toml">{html.escape(e["raw"])}</code></pre>'
-            f"</details>"
-            f"</article>"
+            f'<li class="lib-card" data-name="{html.escape(record["name"])}"><div class="lib-head"><div class="lib-title">'
+            f'<a href="{html.escape(base.href(record["page"]))}"><strong>{html.escape(record["name"])}</strong></a> '
+            f'<span class="lib-ver">{html.escape(record["version"])}</span>{find}</div>'
+            f'<div class="lib-systems">{badges}</div></div></li>'
         )
-
-    parts.append("</div>")
+    # In the page itself: a page opened as a file may not fetch another one.
+    data = json.dumps(records, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    parts.append(f'</ul>\n<script type="application/json" id="lib-index">{data}</script>')
     return "\n".join(parts)
-
-
-def build_libraries_markdown(entries: list[dict[str, Any]]) -> str:
-    total = len(entries)
-    measured = sum(1 for e in entries if e["systems"]["macos"]["label"] != "—")
-    lines = [
-        "# Library index",
-        "",
-        (
-            f"All {total} entries in `registry/`. Per-entry status columns come from the "
-            f"{measured}-entry table in `docs/notes/recipe-size.md` (later entries show `—`); "
-            f"a later 193-entry sweep in `docs/notes/m2-windows.md` passed 191/193 on Linux, "
-            f"188/193 on macOS, and 171/193 on Windows."
-        ),
-        "",
-        "| Name | Version | Build | macOS | Linux | Windows | Source |",
-        "|---|---|---|---|---|---|---|",
-    ]
-    for e in entries:
-        mac = e["systems"]["macos"]["label"]
-        lin = e["systems"]["linux"]["label"]
-        win = e["systems"]["windows"]["label"]
-        url = e["source_url"]
-        lines.append(
-            f"| `{e['name']}` | {e['version']} | `{e['build']}` | {mac} | {lin} | {win} | [{shorten_url(url)}]({url}) |"
-        )
-    lines.append("")
-    lines.append("## Entries")
-    lines.append("")
-    for e in entries:
-        lines.append(f"### `{e['name']}` ({e['version']})")
-        lines.append("")
-        lines.append("```toml")
-        lines.append(e["raw"])
-        lines.append("```")
-        lines.append("")
-    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -1336,6 +1205,8 @@ code {
   border-radius: 4px;
 }
 
+p code, li code, td code { overflow-wrap: anywhere; }
+
 .code-block {
   background: var(--bg-code);
   border: 1px solid var(--border);
@@ -1399,36 +1270,44 @@ th {
 .lib-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
+  gap: 0.75rem;
+  align-items: flex-end;
   margin: 1rem 0 1.25rem;
 }
 
-.lib-controls input {
-  flex: 1 1 220px;
+.lib-controls label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--fg-muted);
+}
+
+.lib-search { flex: 1 1 100%; }
+
+.lib-controls input,
+.lib-controls select {
+  display: block;
+  margin-top: 0.25rem;
   padding: 0.48rem 0.65rem;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 1rem;
   color: var(--fg);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--fg-muted);
   border-radius: 5px;
 }
 
-.lib-controls select {
-  padding: 0.48rem 0.6rem;
-  font: inherit;
-  font-size: 0.88rem;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-}
+.lib-controls input { width: 100%; }
 
 .lib-count {
+  margin-left: auto;
   font-size: 0.85rem;
   color: var(--fg-muted);
   white-space: nowrap;
+}
+
+.lib-list {
+  list-style: none;
+  padding: 0;
 }
 
 .lib-card {
@@ -1471,29 +1350,14 @@ th {
 .badge-build { background: var(--bg-subtle); color: var(--fg-muted); border-color: var(--border); }
 .badge-pass { background: var(--ok-bg); color: var(--ok-fg); }
 .badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
-.badge-na { background: var(--na-bg); color: var(--na-fg); }
+.badge-na, .badge-unknown { background: var(--na-bg); color: var(--na-fg); }
 
-.lib-meta {
-  font-size: 0.84rem;
-  color: var(--fg-muted);
-  margin-top: 0.3rem;
-}
+.lib-folded { margin: 0 0 1rem; }
 
-.lib-toml {
-  margin-top: 0.45rem;
-  font-size: 0.85rem;
-}
-
-.lib-toml summary {
+.lib-folded summary {
   cursor: pointer;
   color: var(--accent);
-}
-
-.lib-toml pre {
-  margin-top: 0.45rem;
-  background: var(--bg-code);
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  margin-bottom: 0.5rem;
 }
 
 footer.site-footer {
@@ -1518,14 +1382,14 @@ footer.site-footer {
 
 SITE_JS = """\
 (function () {
-  var root = document.documentElement.dataset.basePrefix || "";
+  var root = document.documentElement.dataset.base || "";
   var searchIndex = null;
   var loading = null;
 
   function loadIndex() {
     if (searchIndex) return Promise.resolve(searchIndex);
     if (!loading) {
-      loading = fetch(root + "/search.json")
+      loading = fetch(root + "search.json")
         .then(function (r) { return r.json(); })
         .then(function (data) { searchIndex = data; return data; })
         .catch(function () { searchIndex = []; return []; });
@@ -1589,7 +1453,7 @@ SITE_JS = """\
         } else {
           box.innerHTML = top.map(function (entry) {
             var it = entry.item;
-            var href = root + "/" + it.url.replace(/^\\//, "");
+            var href = root + it.url;
             return '<a class="search-item" href="' + escapeHtml(href) + '">' +
               '<div class="search-item-title">' + escapeHtml(it.title) + '</div>' +
               (it.section && it.section !== it.title
@@ -1624,42 +1488,65 @@ SITE_JS = """\
     }
   });
 
-  // Library catalog filter
-  var libFilter = document.getElementById("lib-filter");
-  var libBuild = document.getElementById("lib-build");
-  var libSystem = document.getElementById("lib-system");
-  var libCount = document.getElementById("lib-count");
+  // The library index: filters the list by its search records, best match first
   var libList = document.getElementById("lib-list");
-  if (libFilter && libList) {
-    var cards = Array.prototype.slice.call(libList.querySelectorAll(".lib-card"));
-    function applyLibFilter() {
-      var terms = libFilter.value.trim().toLowerCase().split(/\\s+/).filter(Boolean);
-      var build = libBuild ? libBuild.value : "";
-      var sys = libSystem ? libSystem.value : "";
-      var shown = 0;
-      for (var i = 0; i < cards.length; i++) {
-        var c = cards[i];
-        var ok = true;
-        if (build && c.dataset.build !== build) ok = false;
-        if (ok && sys === "all3") {
-          ok = c.dataset.macos === "pass" && c.dataset.linux === "pass" && c.dataset.windows === "pass";
-        } else if (ok && sys) {
-          ok = c.dataset[sys] === "pass";
+  var libIndex = document.getElementById("lib-index");
+  if (libList && libIndex) {
+    var filter = document.getElementById("lib-filter");
+    var build = document.getElementById("lib-build");
+    var system = document.getElementById("lib-system");
+    var count = document.getElementById("lib-count");
+    var cards = {};
+    libList.querySelectorAll(".lib-card").forEach(function (c) { cards[c.dataset.name] = c; });
+    var libs = JSON.parse(libIndex.textContent).map(function (r) {
+      var words = [r.name].concat(r.libraries, r.find, r.targets, r.pkgconfig, r.headers);
+      return { record: r, words: words.map(function (w) { return w.toLowerCase(); }), about: r.about.toLowerCase() };
+    });
+
+    // 0 when a term is nowhere in the library's names or description.
+    function score(lib, terms) {
+      var total = 0;
+      for (var i = 0; i < terms.length; i++) {
+        var best = lib.about.indexOf(terms[i]) !== -1 ? 1 : 0;
+        for (var k = 0; k < lib.words.length; k++) {
+          var at = lib.words[k].indexOf(terms[i]);
+          if (at === -1) continue;
+          var exact = lib.words[k] === terms[i];
+          best = Math.max(best, exact ? (k === 0 ? 5 : 4) : at === 0 ? 3 : 2);
         }
-        if (ok && terms.length) {
-          var hay = c.dataset.search || "";
-          for (var k = 0; k < terms.length; k++) {
-            if (hay.indexOf(terms[k]) === -1) { ok = false; break; }
-          }
-        }
-        c.hidden = !ok;
-        if (ok) shown++;
+        if (!best) return 0;
+        total += best;
       }
-      if (libCount) libCount.textContent = "Showing " + shown + " of " + cards.length;
+      return total;
     }
-    libFilter.addEventListener("input", applyLibFilter);
-    if (libBuild) libBuild.addEventListener("change", applyLibFilter);
-    if (libSystem) libSystem.addEventListener("change", applyLibFilter);
+
+    function works(record, on) {
+      return Object.keys(record.systems).every(function (s) {
+        return (on !== "all" && on !== s) || record.systems[s] === "pass";
+      });
+    }
+
+    function applyFilter() {
+      // As pasted from code: <openssl/ssl.h> is known by its folder.
+      var terms = filter.value.toLowerCase().replace(/#include|[<>"]/g, " ").split(/\\s+/).filter(Boolean)
+        .map(function (t) { return /^[^:]+\\/.*\\.h/.test(t) ? t.split("/")[0] : t; });
+      var shown = [];
+      libs.forEach(function (lib, order) {
+        var points = terms.length ? score(lib, terms) : 1;
+        var ok = points && (!build.value || lib.record.build === build.value) &&
+          (!system.value || works(lib.record, system.value));
+        var card = cards[lib.record.name];
+        card.hidden = !ok;
+        if (ok) shown.push({ card: card, points: points, order: order });
+      });
+      shown.sort(function (a, b) { return b.points - a.points || a.order - b.order; });
+      shown.forEach(function (s) { libList.appendChild(s.card); });
+      count.textContent = shown.length + (shown.length === 1 ? " library" : " libraries");
+    }
+    filter.addEventListener("input", applyFilter);
+    build.addEventListener("change", applyFilter);
+    system.addEventListener("change", applyFilter);
+    applyFilter();
   }
 })();
 """
@@ -1709,8 +1596,10 @@ def render_page_shell(
     md_rel_path: str,
     base: BaseUrl,
     section_label: str,
+    nav_path: str = "",
 ) -> str:
-    nav_html = build_nav_html(base, current_html_path)
+    base = base.at(current_html_path)
+    nav_html = build_nav_html(base, nav_path or current_html_path)
     toc_html = build_toc_html(headings)
     # Insert TOC after first <h1>...</h1> if present
     if toc_html:
@@ -1725,7 +1614,6 @@ def render_page_shell(
     md_href = html.escape(base.href(md_rel_path))
     llms_href = html.escape(base.href("llms.txt"))
     llms_full_href = html.escape(base.href("llms-full.txt"))
-    prefix_attr = html.escape(base.prefix, quote=True)
 
     search_box = (
         '<div class="search-wrap">'
@@ -1735,7 +1623,7 @@ def render_page_shell(
     )
 
     return f"""<!DOCTYPE html>
-<html lang="en" data-base-prefix="{prefix_attr}">
+<html lang="en" data-base="{base.up}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1796,7 +1684,9 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
     user_md_rel = [f"{slug}.md" for slug, _, _, _ in USER_PAGES]
     contract_files = sorted(p.relative_to(DOCS_DIR).as_posix() for p in (DOCS_DIR / "contracts").glob("*.md"))
     note_files = sorted(p.relative_to(DOCS_DIR).as_posix() for p in (DOCS_DIR / "notes").glob("*.md"))
-    rendered_docs = set(user_md_rel) | set(contract_files) | set(note_files)
+    libraries = load_libraries()
+    library_files = [f"libraries/{lib['name']}.md" for lib in libraries]
+    rendered_docs = {*user_md_rel, *contract_files, *note_files, *library_files, "libraries.md"}
 
     # Write static assets
     (out_dir / "style.css").write_text(SITE_CSS, encoding="utf-8")
@@ -1809,10 +1699,9 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
     for slug, nav_title, _, nav_group in USER_PAGES:
         src_path = DOCS_DIR / f"{slug}.md"
         raw_md = src_path.read_text(encoding="utf-8")
-        rewriter = LinkRewriter(base, src_path.relative_to(REPO_ROOT), rendered_docs)
-
-        body_html, headings, title = render_markdown(raw_md, rewriter)
         html_rel = "index.html" if slug == "index" else f"{slug}.html"
+        rewriter = LinkRewriter(base.at(html_rel), src_path.relative_to(REPO_ROOT), rendered_docs)
+        body_html, headings, title = render_markdown(raw_md, rewriter)
         md_rel = f"{slug}.md"
 
         page_html = render_page_shell(
@@ -1832,30 +1721,55 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
         search_records.extend(extract_search_sections(raw_md, nav_title, html_rel))
         llms_full_chunks.append(f"<!-- source: {base.absolute(md_rel)} -->\n\n{rewritten_md.strip()}\n")
 
-    # 2. Generated library index page
-    entries = load_registry_entries()
-    lib_html_body = build_libraries_html(entries, base)
-    lib_page_html = render_page_shell(
-        title="Library index",
-        body_html=lib_html_body,
-        headings=[(1, "Library index", "library-index")],
-        current_html_path="libraries.html",
-        md_rel_path="libraries.md",
-        base=base,
-        section_label="Reference",
+    # 2. The library index and a page per library
+    records = [search_record(lib) for lib in libraries]
+    (out_dir / "libraries.html").write_text(
+        render_page_shell(
+            title="Library index",
+            body_html=build_index_html(libraries, records, base.at("libraries.html")),
+            headings=[],
+            current_html_path="libraries.html",
+            md_rel_path="libraries.md",
+            base=base,
+            section_label="Reference",
+        ),
+        encoding="utf-8",
     )
-    (out_dir / "libraries.html").write_text(lib_page_html, encoding="utf-8")
-    lib_md = build_libraries_markdown(entries)
+    lib_md = index_page(libraries)
     (out_dir / "libraries.md").write_text(lib_md, encoding="utf-8")
+    (out_dir / "libraries.json").write_text(json.dumps(records, ensure_ascii=False, indent=1), encoding="utf-8")
     llms_full_chunks.append(f"<!-- source: {base.absolute('libraries.md')} -->\n\n{lib_md.strip()}\n")
 
-    for e in entries:
+    (out_dir / "libraries").mkdir()
+    for lib, record, md_rel in zip(libraries, records, library_files):
+        html_rel = record["page"]
+        markdown, folded = library_page(lib)
+        rewriter = LinkRewriter(base.at(html_rel), Path("docs") / md_rel, rendered_docs)
+        body_html, headings = render_library_page(markdown, folded, rewriter)
+        (out_dir / html_rel).write_text(
+            render_page_shell(
+                title=lib["name"],
+                body_html=body_html,
+                headings=headings,
+                current_html_path=html_rel,
+                nav_path="libraries.html",
+                md_rel_path=md_rel,
+                base=base,
+                section_label="Library index",
+            ),
+            encoding="utf-8",
+        )
+        whole = "\n\n".join([markdown, *(f"## {title}\n\n{text}" for title, text in folded)])
+        whole = rewrite_markdown_links(whole, rewriter) + "\n"
+        (out_dir / md_rel).write_text(whole, encoding="utf-8")
+        llms_full_chunks.append(f"<!-- source: {base.absolute(md_rel)} -->\n\n{whole}")
+        names = [*record["libraries"], *record["find"], *record["targets"], *record["pkgconfig"][:20], *record["headers"][:20]]
         search_records.append(
             {
-                "title": f"Library: {e['name']}",
-                "section": f"{e['version']} ({e['build']})",
-                "url": f"libraries.html#lib-{e['name']}",
-                "text": " ".join([e["name"], e["version"], e["build"], " ".join(e["find"]), e["source_url"]]),
+                "title": f"Library: {lib['name']}",
+                "section": lib["version"],
+                "url": html_rel,
+                "text": " ".join([record["about"], *names]).strip(),
             }
         )
 
@@ -1868,10 +1782,9 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
     ]:
         src_path = DOCS_DIR / rel_str
         raw_md = src_path.read_text(encoding="utf-8")
-        rewriter = LinkRewriter(base, src_path.relative_to(REPO_ROOT), rendered_docs)
-
-        body_html, headings, title = render_markdown(raw_md, rewriter)
         html_rel = rel_str[:-3] + ".html"
+        rewriter = LinkRewriter(base.at(html_rel), src_path.relative_to(REPO_ROOT), rendered_docs)
+        body_html, headings, title = render_markdown(raw_md, rewriter)
         md_rel = rel_str
 
         out_html = out_dir / html_rel
@@ -1881,7 +1794,8 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
                 title=title,
                 body_html=body_html,
                 headings=headings,
-                current_html_path="for-contributors.html",
+                current_html_path=html_rel,
+                nav_path="for-contributors.html",
                 md_rel_path=md_rel,
                 base=base,
                 section_label=section_label,
@@ -1911,8 +1825,19 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
     for slug, nav_title, desc, _ in USER_PAGES:
         llms_lines.append(f"- [{nav_title}]({base.absolute(f'{slug}.md')}): {desc}")
     llms_lines.append(
-        f"- [Library index]({base.absolute('libraries.md')}): All {len(entries)} entries in the built-in index with source links, build kinds, system pass status, and TOML"
+        f"- [Library index]({base.absolute('libraries.md')}): All {len(libraries)} libraries of the index in one table: version, build kind and measured systems"
     )
+    llms_lines.extend(
+        [
+            "",
+            "## Libraries",
+            "",
+            "Each page has the lines to type, the names the library answers to, the systems it was measured on, an example program and what its recipe does.",
+            "",
+        ]
+    )
+    for lib, md_rel in zip(libraries, library_files):
+        llms_lines.append(f"- [{lib['name']}]({base.absolute(md_rel)}): {summary(lib)}")
     llms_lines.extend(["", "## Optional", ""])
     for title, md_rel in contract_entries + note_entries:
         llms_lines.append(f"- [{title}]({base.absolute(md_rel)})")
@@ -2044,10 +1969,69 @@ def _validate_mud_tokens(tokens: list[str], real_commands: set[str]) -> str | No
     return None  # bare `mud` is valid (prints usage)
 
 
+# What someone types who knows a library by another name than the index's.
+EXAMPLE_SEARCHES = {"ZLIB::ZLIB": "zlib", "zlib.h": "zlib", "libz": "zlib", "OpenSSL": "openssl", "Qt6Svg": "qtsvg"}
+
+
+def check_libraries(out_dir: Path) -> list[str]:
+    """Every library has a page and a search record, and what the pages say of a system is what
+    site/status.json has for the entry as it is now."""
+    errors: list[str] = []
+    status = load_status()["libraries"]
+    tree = load_tree(REPO_ROOT)
+    page = (out_dir / "libraries.html").read_text(encoding="utf-8")
+    embedded = re.search(r'<script type="application/json" id="lib-index">(.*?)</script>', page, re.S)
+    try:
+        records = {r["name"]: r for r in json.loads((out_dir / "libraries.json").read_text(encoding="utf-8"))}
+        if embedded is None or {r["name"]: r for r in json.loads(embedded.group(1))} != records:
+            errors.append("libraries.html: its search index is not that of libraries.json")
+    except ValueError as exc:
+        return [f"libraries.json or the index in libraries.html is not valid JSON: {exc}"]
+    if set(records) != set(tree):
+        errors.append(f"libraries.json: names differ from the index: {sorted(set(records) ^ set(tree))}")
+    for note in sorted(NOTES_DIR.glob("*.md")):
+        if note.stem not in tree:
+            errors.append(f"docs/libraries/{note.name}: the index has no library of that name")
+        if re.search(r"^##? ", note.read_text(encoding="utf-8"), re.M):
+            errors.append(f"docs/libraries/{note.name}: its headings go below the page's: use ###")
+    for query, name in EXAMPLE_SEARCHES.items():
+        record = records.get(name, {})
+        words = [name, *(w for k in ("libraries", "find", "targets", "pkgconfig", "headers") for w in record.get(k, []))]
+        if not any(query.lower() == w.lower() for w in words):
+            errors.append(f"libraries.json: a search for `{query}` does not find `{name}`")
+
+    llms = (out_dir / "llms.txt").read_text(encoding="utf-8")
+    for name, (entry, program) in tree.items():
+        measured = status.get(name, {}).get(str(entry["version"]), {})
+        works = {
+            s for s in SYSTEMS
+            if s in measured and measured[s]["result"] == "pass" and measured[s]["of"] == digest(entry, program, s)
+            and s in entry.get("systems", SYSTEMS)
+        }
+        path = out_dir / "libraries" / f"{name}.html"
+        if not path.is_file():
+            errors.append(f"libraries/{name}.html: missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        card = re.search(rf'<li class="lib-card" data-name="{re.escape(name)}">.*?</li>', page, re.S)
+        said = {
+            f"libraries/{name}.html": {s for s in SYSTEMS if re.search(rf'<td>{SYSTEM_NAMES[s]} [^<]*</td><td><span class="badge badge-pass">', text)},
+            "libraries.html": {s for s in SYSTEMS if card and f'badge-pass">{SYSTEM_NAMES[s]}:' in card.group(0)},
+            "libraries.json": {s for s, state in records.get(name, {}).get("systems", {}).items() if state == "pass"},
+        }
+        for where, claimed in said.items():
+            if claimed != works:
+                errors.append(f"{where}: says {name} works on {sorted(claimed)}, measured: {sorted(works)}")
+        if f"/libraries/{name}.md)" not in llms:
+            errors.append(f"llms.txt: does not name libraries/{name}.md")
+    print(f"Checked {len(tree)} library pages against site/status.json")
+    return errors
+
+
 def check_site(out_dir: Path, base: BaseUrl) -> list[str]:
     errors: list[str] = []
 
-    required = ["index.html", "index.md", "libraries.html", "libraries.md", "llms.txt", "llms-full.txt", "search.json", "style.css", "site.js"]
+    required = ["index.html", "index.md", "libraries.html", "libraries.md", "libraries.json", "llms.txt", "llms-full.txt", "search.json", "style.css", "site.js"]
     for req in required:
         p = out_dir / req
         if not p.is_file() or p.stat().st_size == 0:
@@ -2187,7 +2171,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Built site into {out_dir}")
 
     if args.check or args.serve:
-        errors = check_site(out_dir, base) + check_mud_sessions()
+        errors = check_site(out_dir, base) + check_libraries(out_dir) + check_mud_sessions()
         if errors:
             for err in errors:
                 print(f"error: {err}", file=sys.stderr)
