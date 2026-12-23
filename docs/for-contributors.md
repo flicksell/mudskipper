@@ -1,36 +1,38 @@
 # For contributors
 
-This page points to the internal specifications, measurement notes, test suites, and site generator for contributors working on `mud` itself.
+Internal specifications, measurement notes, test suites, and site generator for contributors working on `mud`.
 
 ## Binding contracts
 
-Every module boundary in `src/` is specified by a contract in `docs/contracts/`. Code follows the contract; when behaviour needs to change, update the contract first.
+Every module boundary in `src/` is specified by a contract in `docs/contracts/`. Code follows the contract; update the contract first when behaviour changes.
 
 - [Contracts overview and module map](contracts/README.md)
-- [Manifest (`mud.toml`)](contracts/manifest.md) — schema, layout conventions, overrides, target model
+- [Manifest (`mud.toml`)](contracts/manifest.md) — schema, layout conventions, overrides, and targets
 - [Command line](contracts/cli.md) — commands, flags, status output, exit codes, environment variables
 - [Generated CMake](contracts/generated-cmake.md) — `.mud/gen/` layout, `mud-deps.cmake`, regeneration
 - [Toolchain and build profile](contracts/toolchain.md) — compiler detection, profile key, toolchain file, search restrictions, build environment, managed tools
 - [Store](contracts/store.md) — `~/.mud` layout, sources, submodules, locks, build key, install staging, `.mud-meta.json`
 - [Lockfile (`mud.lock`)](contracts/lockfile.md) — format, source strings, upkeep rules
-- [Dependency interception](contracts/interception.md) — `mud-hook.cmake`, `find_package` and `FetchContent_MakeAvailable`, allowlists, discovery loop, leak checks, target discovery
-- [Built-in index](contracts/index.md) — `registry/` format, shared repositories, URL normalization, name map
-- [Build backends](contracts/backends.md) — `sources` and `commands` recipes for libraries without CMake
-- [Wrapped mode](contracts/wrapped.md) — driving existing `CMakeLists.txt` projects and `FetchContent` declarations
+- [Dependency interception](contracts/interception.md) — `mud-hook.cmake`, `find_package` and `FetchContent_MakeAvailable`, allowlists, trimming, discovery loop, leak checks, target discovery
+- [Built-in index](contracts/index.md) — `registry/` format, shared repositories, URL normalization, name map, `installs.txt`
+- [Build backends](contracts/backends.md) — `deps`, `sources`, and `commands` recipes
+- [Wrapped mode](contracts/wrapped.md) — open and isolated wrapped builds, adoption, `FetchContent` declarations
 - [Testing](contracts/testing.md) — unit, golden, end-to-end, and corpus testing rules
 
 See also [`PLAN.md`](../PLAN.md) for the milestone roadmap and architecture overview.
 
 ## Measurement notes
 
-Measured results on real libraries and real open-source projects live in `docs/notes/`:
+Measured results on real libraries and open-source projects live in `docs/notes/`:
 
-- [Recipe size and cross-platform index results](notes/recipe-size.md) — all 144 indexed libraries on Windows, Linux x86-64 minimal, and macOS (with index entries and bare)
+- [Like CMake](notes/like-cmake.md) — open-by-default wrapped builds compared against plain CMake
+- [Held-out projects, second draw](notes/held-out-2.md) — 40 unseen CMake projects built with plain CMake and `mud build` across Linux, Windows, and macOS, plus `mud add` trials
+- [Held-out projects](notes/held-out-projects.md) — 40 unseen projects built strictly isolated, with findings and fixes
+- [Wrapped mode measurement](notes/wrapped-projects.md) — 75 open-source CMake projects in wrapped mode
+- [Recipe size and cross-platform index results](notes/recipe-size.md) — 144-entry table, bare-build measurements with and without trimming, and entry sizes
+- [Windows port notes](notes/m2-windows.md) — MSVC detection, `vcvarsall.bat` capture, UTF-8, `commands` recipes, 193-entry sweep, and remaining Windows limits
 - [Corpus on Linux and macOS](notes/corpus-linux-macos.md) — top 50 C++ libraries across minimal Linux, loaded Linux, Linux arm64, and macOS arm64
-- [Wrapped mode measurement](notes/wrapped-projects.md) — 45 real open-source CMake projects in wrapped mode
-- [Held-out projects](notes/held-out-projects.md) — 40 projects chosen by a rule and built once, with nothing fixed afterwards
-- [Held-out projects, second draw](notes/held-out-2.md) — 40 more, each built with plain CMake and with `mud build` on the same machine
-- [Windows port notes](notes/m2-windows.md) — MSVC detection, `vcvarsall.bat` capture, UTF-8, locks, and known Windows defects
+- [Release packaging](notes/release.md) — release binary builds, installers, and verification
 - [Acceptance checks](notes/acceptance.md)
 - Milestone 1 corpus notes: [part A](notes/m1-corpus-a.md), [part B](notes/m1-corpus-b.md), [part C](notes/m1-corpus-c.md), [part D](notes/m1-corpus-d.md)
 
@@ -47,22 +49,18 @@ ctest --test-dir build --output-on-failure
 Useful test options:
 
 - Run end-to-end tests in parallel: `python3 tests/e2e/run.py --mud build/mud --jobs 0`
-- Run one e2e file: `python3 tests/e2e/run.py --mud build/mud --file test_deps.py`
+- Run one e2e file: `python3 tests/e2e/run.py --mud build/mud --file test_deps_cli.py`
 - Update golden test outputs after an intentional `gen` change: `MUD_UPDATE_GOLDEN=1 ./build/mud_unit`
 - Run the library corpus runner on selected entries (needs network): `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib`
 
-To add a library to the built-in index, see [Contributing an entry to the index](contributing-to-index.md).
+To add a library to the index, see [Contributing an entry to the index](contributing-to-index.md).
 
-## Building and previewing the documentation site
+## Building and checking the documentation site
 
-The static documentation site is generated from `docs/` and `registry/` by a single Python 3 standard-library script ([`site/build.py`](../site/build.py)):
-
-```sh
-python3 site/build.py --serve
-```
-
-To build into `_site/` and run link and `mud`-session checks without starting a server:
+The static documentation site is generated from `docs/` and `registry/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only):
 
 ```sh
 python3 site/build.py --out _site --check
 ```
+
+To preview locally in a browser, pass `--serve` instead of `--check`.
