@@ -1,4 +1,3 @@
-# On Windows a program that includes its headers defines LIBARCHIVE_STATIC.
 name = "libarchive"
 version = "3.8.12"
 

@@ -1,5 +1,3 @@
-# On Windows, which has no time zone database of this form, a program that uses date/tz.h names
-# the folder of one with date::set_install.
 name = "date"
 version = "3.0.6"
 

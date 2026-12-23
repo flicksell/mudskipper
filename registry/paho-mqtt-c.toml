@@ -1,5 +1,3 @@
-# The asynchronous client with TLS (MQTTAsync.h). A program that uses the synchronous one
-# (MQTTClient.h) sets targets = ["eclipse-paho-mqtt-c::paho-mqtt3cs-static"].
 name = "paho-mqtt-c"
 version = "1.3.17"
 
