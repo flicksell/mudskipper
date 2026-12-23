@@ -763,7 +763,8 @@ Result<int> execute(const Args& args) {
                 : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
-                       command == "run" ? "arguments for the program go after `--`"
+                       command == "run" ? "arguments for the program go after `--`; --bin names the "
+                                          "executable to run"
                                         : "run " + ticked(tool + " help " + command) +
                                               " to see what it accepts");
   }

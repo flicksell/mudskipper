@@ -239,8 +239,9 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"add", "one", "two"}), "unexpected argument `two`"));
     CHECK(contains(usage_error(project, {"help", "build", "run"}), "unexpected argument `run`"));
     CHECK(contains(usage_error(project, {"build", "--", "x"}), "unexpected argument `--`"));
-    // For `run` the help says where the program's arguments go.
+    // For `run` the help says where the program's arguments and its name go.
     CHECK(contains(usage_error(project, {"run", "extra"}), "after `--`"));
+    CHECK(contains(usage_error(project, {"run", "extra"}), "--bin names the executable"));
     CHECK(fs::exists(project / "mud.toml"));
     CHECK_FALSE(fs::exists(project / "one"));
   }
