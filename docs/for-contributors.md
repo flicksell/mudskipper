@@ -57,10 +57,21 @@ To add a library to the index, see [Contributing an entry to the index](contribu
 
 ## Building and checking the documentation site
 
-The static documentation site is generated from `docs/` and `registry/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only):
+The static documentation site is generated from `docs/` and `registry/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only). Pages link relative to each other, so a built page can also be opened as a file:
 
 ```sh
 python3 site/build.py --out _site --check
 ```
 
 To preview locally in a browser, pass `--serve` instead of `--check`.
+
+Each library of the index has a page, written by [`site/libraries.py`](../site/libraries.py) from its entry, `registry/installs.txt`, its example program in `tests/corpus/`, and two more files:
+
+- **`docs/libraries/<name>.md`**, optional: notes and warnings by hand, shown under "Notes". Keep it short, start headings at `###`, and state only what a note, a run or the entry shows. Links are relative to `docs/libraries/`, where `<other>.md` is the page of another library.
+- **`site/status.json`**: what the Library Corpus measured for each library on each system. [`site/status.py`](../site/status.py) writes it from finished runs of the workflow (it needs `gh`), and it is never edited by hand:
+
+```sh
+python3 site/status.py <run id> [<run id>...]
+```
+
+A run may hold any part of the index: the newest measurement of each library and system stays. A page shows a result only while the entry and its example program are as they were in that run, so after changing either, run the corpus on that library and add the run. `--check` fails when a page says that a library works where the file does not.
