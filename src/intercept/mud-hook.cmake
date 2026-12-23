@@ -1489,6 +1489,16 @@ function(_mud_find_begin name)
       set(k -1)
     endif()
   endif()
+  # CPM.cmake looks a package up before it declares it, because mud asks it to. The project has the
+  # library through FetchContent, whose targets every folder sees, by their short names too
+  # (NotepadNext links QSimpleUpdater beside the folder that adds it), so what it declares is
+  # answered there.
+  if(NOT open AND k GREATER -1 AND depth EQUAL 0 AND "${CPM_ARGS_NAME}" STREQUAL "${name}")
+    list(GET MUD_NAME_PKG ${k} pkg)
+    if(MUD_PKG_${pkg}_DECLARED)
+      set(k -1)
+    endif()
+  endif()
   if(k GREATER -1)
     set(answer "store")
   elseif(NOT system STREQUAL "")

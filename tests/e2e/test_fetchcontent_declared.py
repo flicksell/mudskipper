@@ -899,6 +899,45 @@ class FetchContentInTree(DeclaredTestCase):
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
         self.assertIn("the project links its target `ix-shared`", ran.err, msg=repr(ran))
 
+    def test_what_cpm_adds_in_one_folder_is_linked_in_another(self):
+        # NotepadNext: CPM.cmake looks a package up first, as mud asks it to, and what it finds is
+        # seen in its folder only; what it declares, everywhere, by its short name too.
+        url, rev = self.lib_repo("ix-base")
+        proj = self.make_project(
+            "decl-cpm",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)", "project(decl_cpm CXX)",
+                    "add_subdirectory(third)", "add_subdirectory(src)",
+                ),
+                "third/CMakeLists.txt": _cmake(
+                    "include(FetchContent)",
+                    "function(CPMAddPackage)",
+                    '  cmake_parse_arguments(CPM_ARGS "" "NAME;URL;TAG" "" ${ARGN})',
+                    "  if(CPM_USE_LOCAL_PACKAGES)",
+                    "    find_package(${CPM_ARGS_NAME} QUIET)",
+                    "    if(${CPM_ARGS_NAME}_FOUND)",
+                    "      return()",
+                    "    endif()",
+                    "  endif()",
+                    "  FetchContent_Declare(${CPM_ARGS_NAME} GIT_REPOSITORY ${CPM_ARGS_URL} "
+                    "GIT_TAG ${CPM_ARGS_TAG})",
+                    "  FetchContent_MakeAvailable(${CPM_ARGS_NAME})",
+                    "endfunction()",
+                    f"CPMAddPackage(NAME IxBase URL {url} TAG {rev})",
+                ),
+                "src/CMakeLists.txt": _cmake(
+                    "add_executable(app main.cpp)", "target_link_libraries(app PRIVATE ix-base)"
+                ),
+                "src/main.cpp": BASE_MAIN,
+            },
+        )
+        self.isolate(proj)
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertNotIn("in the project's build", ran.err)
+
     def test_a_header_installed_in_another_folder_than_the_build_has_it_in(self):
         # NotepadNext's QSimpleUpdater.
         folder = self.make_project(
