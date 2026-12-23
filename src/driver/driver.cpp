@@ -1105,6 +1105,70 @@ changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& chang
   return out;
 }
 
+// The path below `folder` of the first file there whose path ends with `name` ("qsu/qsu.h" for
+// "qsu.h"); empty when there is none.
+std::string file_ending_with(const fs::path& folder, const std::string& name) {
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(folder, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().filename() == ".git") {
+      it.disable_recursion_pending();
+      continue;
+    }
+    const std::string path = it->path().lexically_relative(folder).generic_string();
+    if (path == name || path.ends_with("/" + name)) {
+      return path;
+    }
+  }
+  return {};
+}
+
+// The declared packages, answered from the store, that install one of the headers `files` a failed
+// build did not find in another folder than their own build has it in (QSimpleUpdater's
+// include/QSimpleUpdater.h goes to include/QSimpleUpdater/); each with why. In the project's tree
+// the header is where the project looks for it (wrapped.md, "Built with the project"). Without
+// `sources`, the source folders of the packages, those that may be such.
+std::map<std::string, std::string>
+moved_header_packages(const std::vector<MissingFile>& files, const fs::path& project_root,
+                      const std::vector<std::string>& prefixes,
+                      const std::optional<std::map<std::string, fs::path>>& sources) {
+  std::map<std::string, std::string> out;
+  if (std::ranges::all_of(files, &MissingFile::library)) {
+    return out;
+  }
+  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  if (!lockfile) {
+    return out;
+  }
+  for (const std::string& prefix : prefixes) {
+    const auto meta = parse_meta(read_file(fs::path(prefix) / names::entry_meta).value_or(""));
+    if (!meta || std::ranges::none_of(lockfile->packages, [&](const LockedPackage& package) {
+          return package.name == meta->name && package.declared && !package.in_tree &&
+                 package.populate.empty();
+        })) {
+      continue;
+    }
+    for (const MissingFile& file : files) {
+      const std::string installed =
+          file.library ? std::string()
+                       : file_ending_with(fs::path(prefix) / "include", file.name);
+      if (installed.empty() || out.contains(meta->name)) {
+        continue;
+      }
+      if (sources) {
+        const auto source = sources->find(meta->name);
+        if (source == sources->end() || !file_ending_with(source->second, installed).empty() ||
+            file_ending_with(source->second, file.name).empty()) {
+          continue;
+        }
+      }
+      out[meta->name] = "it installs " + ticked(file.name) + " in another folder than its own "
+                        "build has it in";
+    }
+  }
+  return out;
+}
+
 std::map<std::string, fs::path> source_folders(const Graph& graph) {
   std::map<std::string, fs::path> out;
   for (const ResolvedPackage& package : graph.packages) {
@@ -2040,6 +2104,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         current = false;
         continue;
       }
+      const std::vector<MissingFile> files = missing_files(built->out + built->err);
+      if (const auto moved = moved_header_packages(files, options.project_root,
+                                                   state.prefixes[profile_name], source_dirs);
+          !moved.empty()) {
+        if (source_dirs) {
+          in_tree.insert(moved.begin(), moved.end());
+        }
+        current = false; // without the source folders: they are known then
+        continue;
+      }
       // Ninja ran the configure again, and it chose another runtime.
       auto followed = follow_runtime();
       if (!followed) {
@@ -2070,7 +2144,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           dependencies.insert(dep.name);
         }
       }
-      const std::vector<MissingFile> files = missing_files(built->out + built->err);
       const std::vector<MissingLookup> explained =
           explaining_lookups(missing_lookups(build_dir, dependencies), files);
       for (const MissingLookup& lookup : explained) {

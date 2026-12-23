@@ -899,6 +899,41 @@ class FetchContentInTree(DeclaredTestCase):
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
         self.assertIn("the project links its target `ix-shared`", ran.err, msg=repr(ran))
 
+    def test_a_header_installed_in_another_folder_than_the_build_has_it_in(self):
+        # NotepadNext's QSimpleUpdater.
+        folder = self.make_project(
+            "libs/qsu",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(qsu CXX)\n"
+                "add_library(qsu STATIC qsu.cpp)\ntarget_include_directories(qsu PUBLIC\n"
+                "  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)\n"
+                "install(TARGETS qsu EXPORT qsuTargets ARCHIVE DESTINATION lib)\n"
+                "install(FILES include/qsu.h DESTINATION include/qsu)\n"
+                "install(EXPORT qsuTargets FILE qsuConfig.cmake DESTINATION lib/cmake/qsu)\n",
+                "include/qsu.h": "int qsu();\n",
+                "qsu.cpp": '#include "qsu.h"\nint qsu() { return 6; }\n',
+            },
+        )
+        self._git(folder, "init", "--quiet")
+        self._git(folder, "add", "--all")
+        self._git(folder, "commit", "--quiet", "--message", "qsu")
+        rev = self._git(folder, "rev-parse", "HEAD")
+        main = '#include <cstdio>\n#include "%s"\nint main() { std::printf("qsu=%%d\\n", qsu()); }\n'
+        lines = [f"FetchContent_Declare(qsu GIT_REPOSITORY {folder.as_uri()} GIT_TAG {rev})",
+                 "FetchContent_MakeAvailable(qsu)"]
+        proj = self.project("decl-moved", lines, "qsu", main % "qsu.h")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "qsu=6\n", msg=repr(ran))
+        self.assertInTree(
+            proj, "qsu", ran, "it installs `qsu.h` in another folder than its own build has it in"
+        )
+        # A header that is nowhere is the project's to put right.
+        proj = self.project("decl-not-moved", lines, "qsu", main % "qsu/not.h")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertNotIn("in the project's build", failed.err)
+
     def test_an_absent_target_first_used_after_a_build_is_seen_when_ninja_configures(self):
         proj = self.shared_by_choice("decl-absent-later", [])
         lists = proj / "CMakeLists.txt"
