@@ -2,61 +2,65 @@ manifest: every table and key of mud.toml
 
 mud.toml sits at the project root; mud finds it by walking up from the current
 folder. An unknown key or a wrong type is an error that names the line. Paths
-use / and stay inside the project.
+use / and stay inside the project (except path deps and $env{...} toolchain).
 
 [package]                       required
 name = "game"                   required: a-z, then a-z 0-9 _ -, at most 64
 version = "0.1.0"               required: MAJOR.MINOR.PATCH, optional -pre
-cpp = 20                        11 14 17 20 23 26; default 20
+cpp = 20                        11 14 17 20 23 26; default 20 (unset if wrapped)
 c = 17                          99 11 17 23; default: the compiler's
-description, license, authors, repository    kept, not used by the build
+description, license, authors, repository    metadata only
 
 [build]                         for every target of this package
 defines = ["NAME", "NAME=VALUE"]
 warnings = "default"            "none" | "default" | "all"
 warnings-as-errors = false
-msvc-runtime = "dll"            "dll" | "static": MSVC's runtime library (/MD or
-                                /MT) for the project and its dependencies
+msvc-runtime = "dll"            "dll" | "static": MSVC /MD or /MT for project
+                                and dependencies (wrapped projects auto-detect)
 
 [lib]                           the library's settings
 type = "static"                 "static" | "shared" | "header-only"
-sources = ["src/**/*.cpp"]      globs: replaces the default sources
+sources = ["src/**/*.cpp"]      globs: replaces default sources
 include = ["include"]           public include folders
 defines = ["NAME=VALUE"]        public: seen by users of the library
 
-[[bin]]                         repeatable; switches off finding executables
+[[bin]]                         repeatable; disables finding executables
 name = "tool"
-main = "src/tool.cpp"           the file that defines main()
+main = "src/tool.cpp"           source file that defines main()
 sources = ["tools/*.cpp"]       optional: sources of this executable only
 
-[[test]]                        repeatable; the keys of [[bin]]
+[[test]]                        repeatable; same keys as [[bin]]
 
 [dependencies]                  linked into every target (mud help dependencies)
-                                (trim = false keeps a library's own tests)
-[dev-dependencies]              linked into the tests only
-[overrides]                     settles packages that dependencies pull in
-[dependencies.<name>.windows]   that entry's settings on Windows only; also
-                                .linux and .macos (mud help recipes)
+[dev-dependencies]              linked into tests only
+[overrides]                     steers packages dependencies pull in
+[dependencies.<name>.windows]   OS-only settings (.linux, .macos, .windows);
+                                options may use { unset = true }
 
 [cmake]
 options = { MYAPP_GPU = true }  cache variables for the project's configure
-script = "build.cmake"          more CMake, included after mud's targets;
-                                default: build.cmake when that file exists
-root = "CMakeLists.txt"         a CMake project of its own (existing-cmake)
-conventions = false             with root: use the folder layout below too
+script = "build.cmake"          extra CMake after mud's targets (default:
+                                build.cmake if that file exists)
+root = "CMakeLists.txt"         existing CMake project (mud help existing-cmake)
+conventions = false             with root: also apply folder layout below
+from-machine = ["OpenSSL"]      with root: CMake packages from this machine
+                                (prefix*; "*" alone leaves build unisolated)
+pkg-config-from-machine = [...] with root: pkg-config modules from this machine
+variables-from-machine = [...]  with root: find_* result vars from this machine
+environment = ["VAR"]           with root: user env vars passed to builds
+toolchain = "$env{VCPKG_ROOT}/..."  with root: chained project toolchain file
 
-Folder layout, used where [lib], [[bin]] or [[test]] does not say otherwise:
+Folder layout, used where [lib], [[bin]] or [[test]] does not override:
 
-  src/main.cpp          an executable named after the package
-  src/bin/<name>.cpp    an executable called <name>
-  other files in src/   the library: .cpp .cc .cxx .c++ (C++) and .c (C)
-  include/              the library's public headers
-  tests/<name>.cpp      a test called <name>: passes when it returns 0
+  src/main.cpp          executable named after the package
+  src/bin/<name>.cpp    executable called <name>
+  other files in src/   library: .cpp .cc .cxx .c++ (C++) and .c (C)
+  include/              library's public headers
+  tests/<name>.cpp      test called <name>: passes when it exits 0
 
-In CMake (build.cmake) the library is the target <pkg>, also <pkg>::<pkg>;
-executables are bin_<name> and tests test_<name>.
+In build.cmake, targets are <pkg> (<pkg>::<pkg>), bin_<name>, and test_<name>.
 
-An example:
+Example:
 
   [package]
   name = "game"

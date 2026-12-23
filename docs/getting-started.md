@@ -1,10 +1,10 @@
 # Getting started
 
-This page walks through building `mud` from source, creating an application and a library, adding a dependency, and setting up your editor.
+Install or build `mud`, check your machine with `mud doctor`, create an application or library, add a dependency, and set up your editor and shell completions.
 
 ## Install a release
 
-No release has been published yet: until one is, build `mud` from source (next section). Once a release exists, these scripts install the latest one:
+No release has been published yet; build `mud` from source in the next section. Once a release exists, these scripts install the latest one:
 
 ```sh
 # Linux and macOS
@@ -16,17 +16,17 @@ curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.s
 irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
 ```
 
-They download the archive for your system, check its SHA-256 checksum, and put `mud` in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), with no root or administrator rights. When that folder is not on your `PATH`, they print the line that adds it. Set `MUD_INSTALL_DIR` to install somewhere else, or `MUD_DOWNLOAD_URL` to `https://github.com/flicksell/mudskipper/releases/download/<tag>` for one release.
+Each script downloads the archive for your system, verifies its SHA-256 checksum, and installs `mud` into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows) with no root or administrator rights. When that folder is not on `PATH`, the script prints the line that adds it. Set `MUD_INSTALL_DIR` to install elsewhere, or `MUD_DOWNLOAD_URL` to `https://github.com/flicksell/mudskipper/releases/download/<tag>` for a specific release.
 
-- **Linux:** one static binary for x86-64 and one for arm64, which run on any distribution. On a musl distribution such as Alpine, point `MUD_CMAKE` and `MUD_NINJA` at the distribution's CMake and Ninja: the ones `mud` downloads need glibc.
-- **macOS:** one binary for Apple Silicon and Intel, macOS 11 or later. It is not signed with a Developer ID yet. The script downloads with `curl`, so macOS does not block it; if you download the archive with a browser instead, run `xattr -d com.apple.quarantine mud` once before the first run.
-- **Windows:** x86-64 only, no Visual C++ Redistributable needed. The binary is not code-signed yet, so SmartScreen may warn about a copy downloaded with a browser.
+- **Linux:** one static binary for x86-64 and one for arm64 that run on any distribution. On musl distributions such as Alpine, point `MUD_CMAKE` and `MUD_NINJA` at the distribution's CMake and Ninja because the managed downloads require glibc.
+- **macOS:** one universal binary for Apple Silicon and Intel, macOS 11 or later. It is not signed with a Developer ID yet. The script downloads with `curl`, so macOS does not quarantine it; if you download the archive in a browser, run `xattr -d com.apple.quarantine mud` once.
+- **Windows:** x86-64 only, with no Visual C++ Redistributable needed. It is not code-signed yet, so SmartScreen may warn on a browser download.
 
 How releases are built and tested: [`notes/release.md`](notes/release.md).
 
-## Install `mud` from source
+## Build `mud` from source
 
-To build `mud`, install a C++23 compiler (Apple Clang 16+, GCC 13+, Clang 19+ on Linux, or MSVC 19.38+), CMake 3.28 or newer, and Ninja.
+You need a C++23 compiler (Apple Clang 16+, GCC 13+, Clang 19+ on Linux, or MSVC 19.38+), CMake 3.28 or newer, and Ninja.
 
 macOS:
 
@@ -60,14 +60,23 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target mud
 ```
 
-Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile on macOS or Linux, or put `build\mud.exe` in a folder on your `PATH` on Windows. Check that `mud` works:
+Put `~/.local/bin` (or `build\mud.exe`'s folder) on your `PATH`, then verify your installation and machine setup:
 
 ```mud
 $ mud --version
-mud 0.0.1 (9645c699ca8f aarch64-apple-darwin)
+mud 0.0.1 (d56011c2f59f aarch64-apple-darwin)
+$ mud doctor
+ok    compiler  AppleClang 21.0.0, /Library/Developer/CommandLineTools/usr/bin/clang++; C++20 needs 12 or newer
+ok    xcode     /Library/Developer/CommandLineTools, macOS SDK 27.3
+ok    cmake     4.5.1, from MUD_CMAKE, .../cmake
+ok    ninja     1.13.2, from MUD_NINJA, .../ninja
+ok    git       2.54.0 (Apple Git-157), /usr/bin/git
+ok    home      ~/.mud, writable, 0 bytes (build/ 0 bytes); deleting its build/, src/ or store/ frees space, and builds make again what they need
+ok    index     built into mud, 210 libraries, as old as this mud binary: today
+ok    network   github.com answers
 ```
 
-On first use, `mud` downloads its pinned CMake (4.5.1) and Ninja (1.13.2) into `~/.mud/tools/` (`%LOCALAPPDATA%\mud\tools\` on Windows) and verifies their SHA-256 checksums. If you want to use copies already installed on your machine instead, set `MUD_CMAKE` and `MUD_NINJA`:
+On first use, `mud` downloads its pinned CMake (4.5.1) and Ninja (1.13.2) into `~/.mud/tools/` (`%LOCALAPPDATA%\mud\tools\` on Windows) and checks their SHA-256 hashes. To use copies already installed on your machine, set `MUD_CMAKE` and `MUD_NINJA`:
 
 ```sh
 export MUD_CMAKE="$(which cmake)"
@@ -84,20 +93,22 @@ $ mud new hello
 $ cd hello
 ```
 
-`mud new` creates three files:
+`mud new` creates four files:
 
 - `mud.toml` with `name = "hello"`, `version = "0.1.0"`, and `cpp = 20`.
 - `src/main.cpp` printing `Hello from hello!`.
 - `.gitignore` ignoring `.mud/` and `compile_commands.json`.
+- `AGENTS.md` describing how to build, run, test, and configure the project with `mud`. Pass `--no-agents` or set `MUD_NO_AGENTS=1` to omit it.
 
-Add `fmt` from the built-in index:
+Add `fmt` from the index:
 
 ```mud
 $ mud add fmt
+    Updating index from https://github.com/flicksell/mudskipper (main, registry)
       Adding fmt 12.2.1 to dependencies
 ```
 
-`mud add` appends `fmt = "12.2.1"` to `[dependencies]` in `mud.toml` and pins the commit in `mud.lock`. It uses no network for an index library and does not fetch or build anything yet.
+`mud add` updates the local copy of the index (or falls back to the copy compiled into `mud` if you are offline or set `MUD_INDEX=builtin`), appends `fmt = "12.2.1"` to `[dependencies]` in `mud.toml`, and pins its exact commit and index entry in `mud.lock`. Nothing is fetched or built until the next build.
 
 Edit `src/main.cpp` to use `fmt`:
 
@@ -105,54 +116,45 @@ Edit `src/main.cpp` to use `fmt`:
 #include <fmt/core.h>
 
 int main() {
-  fmt::print("Hello from {} (fmt {})\n", "hello", FMT_VERSION);
+  fmt::print("hello from fmt {}\n", FMT_VERSION);
   return 0;
 }
 ```
 
-Build and run the program:
+Build and run:
 
 ```mud
 $ mud run
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
+    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 3.62s
+    Finished dev in 4.38s
      Running .mud/build/dev/bin/hello
-Hello from hello (fmt 120201)
+hello from fmt 120201
 ```
 
-`mud` fetched `fmt` into `~/.mud/src/`, configured and built it as a static library into `~/.mud/store/`, generated `.mud/gen/CMakeLists.txt`, compiled `src/main.cpp`, and ran `.mud/build/dev/bin/hello`.
+`mud` fetched `fmt` into `~/.mud/src/`, switched off its tests and docs automatically (`Trimming`), built it statically into `~/.mud/store/`, generated `.mud/gen/CMakeLists.txt`, compiled `src/main.cpp`, and ran `.mud/build/dev/bin/hello`.
 
-Run it a second time:
-
-```mud
-$ mud run
-    Building hello v0.1.0 (dev)
-ninja: no work to do.
-    Finished dev in 0.01s
-     Running .mud/build/dev/bin/hello
-Hello from hello (fmt 120201)
-```
-
-Pass `--release` to build with optimizations in a separate `.mud/build/release/` directory:
+A second run skips dependency resolution and configure. Pass `--release` for an optimised build in `.mud/build/release/`:
 
 ```mud
 $ mud build --release
    Resolving fmt 12.2.1
+    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (release)
     Building hello v0.1.0 (release)
 [1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished release in 2.70s
+    Finished release in 3.26s
 ```
 
-Run `mud clean` to delete generated files and build output inside `.mud/` and `compile_commands.json`. Your built dependencies in `~/.mud/store/` and `mud.lock` stay untouched.
+Run `mud clean` to delete generated files and build output inside `.mud/` and root `compile_commands.json`. Built dependencies in `~/.mud/store/` and `mud.lock` stay untouched:
 
 ```mud
 $ mud clean
@@ -173,13 +175,9 @@ $ mud new calc --lib
 $ cd calc
 ```
 
-This creates:
+This creates `include/calc/calc.hpp`, `src/calc.cpp` defining `int calc::add(int, int)`, `tests/add.cpp`, `mud.toml`, `.gitignore`, and `AGENTS.md`.
 
-- `include/calc/calc.hpp` and `src/calc.cpp` defining `int calc::add(int, int)`.
-- `tests/add.cpp` testing `calc::add`.
-- `mud.toml` and `.gitignore`.
-
-Run all tests, or pass one or more exact test names:
+Run all tests, or name specific tests:
 
 ```mud
 $ mud test
@@ -189,47 +187,35 @@ $ mud test
 [2/4] Building CXX object CMakeFiles/test_add.dir/.../calc/tests/add.cpp.o
 [3/4] Linking CXX static library lib/libcalc.a
 [4/4] Linking CXX executable bin/test_add
-    Finished dev in 0.29s
+    Finished dev in 0.34s
      Testing 1 test
 Test project .../calc/.mud/build/dev
     Start 1: add
-1/1 Test #1: add ..............................   Passed    0.02 sec
+1/1 Test #1: add ..............................   Passed    0.38 sec
 
-100% tests passed, 0 tests failed out of 1
+100% tests passed out of 1
 
-Total Test time (real) =   0.02 sec
-$ mud test add
-    Building calc v0.1.0 (dev)
-ninja: no work to do.
-    Finished dev in 0.01s
-     Testing 1 test
-Test project .../calc/.mud/build/dev
-    Start 1: add
-1/1 Test #1: add ..............................   Passed    0.00 sec
-
-100% tests passed, 0 tests failed out of 1
-
-Total Test time (real) =   0.00 sec
+Total Test time (real) =   0.39 sec
 ```
 
-Each test runs with the project root as its working directory, so tests can open data files by relative path. A test passes when it exits with `0`.
+Each test runs with the project root as its working directory and passes when it exits with `0`.
 
 ## Initialize an existing folder
 
-Run `mud init` inside an existing directory to create `mud.toml`, `.gitignore`, and starter source files without touching any file that already exists. If the folder name is not a valid package name (lower-case ASCII letters, digits, `_`, `-`), pass `--name`:
+Run `mud init` inside an existing directory to create `mud.toml`, `.gitignore`, `AGENTS.md`, and starter source files without overwriting any existing file. If the folder name is not a valid package name (lower-case ASCII letters, digits, `_`, `-`), pass `--name`:
 
 ```mud
 $ mud init --name my-app
     Creating application `my-app`
 ```
 
-If the directory already has a `CMakeLists.txt`, you need no `mud init`: run `mud build`, and `mud` builds the project as CMake does on this machine. `mud init` there lists in `mud.toml` what the project takes from the machine, and isolates it from the rest. See [Adopting mud in an existing project](adopting.md).
+If the folder already has a `CMakeLists.txt`, you do not need `mud init` first: run `mud build` to build it as CMake does on this machine. See [Existing CMake projects](adopting.md).
 
 ## Project layout conventions
 
-You can run `mud` from the project root or any subdirectory inside it; `mud` walks upward to find `mud.toml`.
+You can run `mud` from the project root or any subdirectory; `mud` walks upward to find `mud.toml`.
 
-Without `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`, `mud` turns files on disk into targets automatically:
+Without explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`, `mud` turns files on disk into targets automatically:
 
 | On disk | Target created |
 |---|---|
@@ -243,14 +229,14 @@ Rules to keep in mind:
 
 - **Source extensions:** `.cpp`, `.cc`, `.cxx`, `.c++` (C++) and `.c` (C), matched in lower case. Hidden files and directories (starting with `.`) are skipped.
 - **Direct children only for binaries and tests:** `src/bin/sub/tool.cpp` is not a binary, `tests/sub/check.cpp` is not a test, and `src/sub/main.cpp` is a library source.
-- **Header-only libraries:** if `include/` has files and there are no library sources, the library is header-only (`INTERFACE`). An empty `include/` directory counts as absent because git does not store empty folders.
+- **Header-only libraries:** if `include/` has files and there are no library sources, the library is header-only (`INTERFACE`). An empty `include/` directory counts as absent.
 - **Automatic regeneration:** adding or removing a source file is picked up on the next `mud build`, `mud run`, or `mud test`.
 - **Linking:** the library links `[dependencies]` publicly (`INTERFACE` when header-only). Executables link the library and `[dependencies]`. Tests link the library, `[dependencies]`, and `[dev-dependencies]`. When the library is static, the package's own executables and tests link it whole (`WHOLE_ARCHIVE`) so self-registering objects are not dropped.
 - **Include directories:** `include/` is public on the library; `src/` is private on the library, executables, and tests; `tests/` is private on tests.
 
 ### Custom layouts
 
-To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each explicit table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them.
+To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them.
 
 ```toml
 [package]
@@ -284,11 +270,11 @@ See the [Manifest reference](manifest.md) for every key.
 | `dev` | default | `Debug` | `RelWithDebInfo` | `Debug` | `.mud/build/dev/` |
 | `release` | `--release` | `Release` | `Release` | `Release` | `.mud/build/release/` |
 
-On macOS and Linux, dependencies build with `RelWithDebInfo` in `dev` mode so debug builds run quickly while keeping debug symbols. On Windows with MSVC, Debug and Release runtimes (`/MDd` and `/MD`) cannot be linked together, so dependencies match the project's build type.
+On macOS and Linux, dependencies build with `RelWithDebInfo` in `dev` mode so debug runs stay fast while keeping debug symbols. On Windows with MSVC, Debug (`/MDd`) and Release (`/MD`) runtimes cannot be mixed, so dependencies match the project's build type.
 
 ## The `build.cmake` escape hatch
 
-When you need custom CMake logic (code generation, platform flags, sanitizers, or linking an optional target from a dependency), create a `build.cmake` file next to `mud.toml` (or point `[cmake] script` at another path). `mud` includes it at the end of the generated `CMakeLists.txt`, after all targets and `[build]` settings are defined.
+When you need custom CMake logic (code generation, platform flags, sanitizers, or linking an optional target from a dependency), create `build.cmake` next to `mud.toml` (or set `[cmake] script`). `mud` includes it at the end of the generated `CMakeLists.txt`, after all targets and `[build]` settings are defined.
 
 Fixed target names you can refer to in `build.cmake`:
 
@@ -312,9 +298,9 @@ Variables defined for `build.cmake`:
 | `MUD_TARGETS` | All targets combined |
 | `MUD_DEP_TARGETS` | Dependency targets linked into every target (defined only with dependencies) |
 | `MUD_DEV_DEP_TARGETS` | Extra dependency targets linked into tests (defined only with dependencies) |
-| `MUD_AS_DEPENDENCY` | `TRUE` when the package is built as another project's dependency; its executables and tests do not exist then |
+| `MUD_AS_DEPENDENCY` | `TRUE` when built as another project's dependency; executables and tests do not exist then |
 
-Example `build.cmake` generating a version header and turning on UndefinedBehaviorSanitizer in `dev` builds:
+Example `build.cmake` generating a version header and enabling UndefinedBehaviorSanitizer in `dev` builds:
 
 ```cmake
 configure_file(
@@ -334,17 +320,36 @@ if(MUD_PROFILE STREQUAL "dev")
 endif()
 ```
 
-Note that if your library is header-only, `MUD_LIB` is an `INTERFACE` target and is included in `MUD_TARGETS`; use `MUD_BINS` and `MUD_TESTS` when applying `PRIVATE` compile options.
+If your library is header-only, `MUD_LIB` is an `INTERFACE` target and is included in `MUD_TARGETS`; use `MUD_BINS` and `MUD_TESTS` for `PRIVATE` compile options.
 
-## Editor setup
+## Editor setup and shell completions
 
-Every build generates `.mud/build/<profile>/compile_commands.json` and copies it to `compile_commands.json` at the project root.
+Every build writes `.mud/build/<profile>/compile_commands.json` and (when `mud.toml` exists) copies it to `compile_commands.json` at the project root:
 
-- **clangd (VS Code, Neovim, Helix, Zed, Emacs):** clangd reads `compile_commands.json` from the project root automatically. Run `mud build` once after cloning or adding new source files so the file is up to date.
+- **clangd (VS Code, Neovim, Helix, Zed, Emacs):** reads `compile_commands.json` from the project root automatically. Run `mud build` after cloning or adding source files.
 - **CLion:** open `compile_commands.json` as a Compilation Database project.
+
+Enable shell completions for `bash`, `zsh`, `fish`, or `powershell`:
+
+```sh
+# bash or zsh (add to ~/.bashrc or ~/.zshrc)
+source <(mud completions zsh)
+```
+
+```fish
+# fish
+mud completions fish | source
+```
+
+```powershell
+# PowerShell (add to $PROFILE)
+mud completions powershell | Out-String | Invoke-Expression
+```
+
+For offline reference at any time, run `mud help <topic>` (`manifest`, `dependencies`, `existing-cmake`, `recipes`, `errors`, `platforms`) or `mud help --all`.
 
 ## Next steps
 
-- Learn how dependencies, `[overrides]`, and `mud.lock` work in [Dependencies](dependencies.md).
-- Build a CMake project you already have, and move its libraries one at a time: [Adopting mud in an existing project](adopting.md).
-- Browse the full [`mud.toml` reference](manifest.md) or [Command reference](commands.md).
+- Build an existing CMake project and move its libraries over: [Existing CMake projects](adopting.md).
+- Learn how dependencies, `[overrides]`, per-system tables, and `mud.lock` work: [Dependencies](dependencies.md).
+- Browse the [`mud.toml` reference](manifest.md) or [Command reference](commands.md).
