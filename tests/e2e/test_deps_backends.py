@@ -315,6 +315,27 @@ class DepsBackends(MudTestCase):
         self.assertIn("`be-commands` installs nothing", err)
         self.assertEqual(len(self.entries("be-commands")), 1)
 
+    @unittest.skipUnless(WINDOWS, "a folder of links serves elsewhere")
+    def test_commands_find_tools_and_pkg_config_by_name_on_windows(self):
+        # As Meson does: a tool by its bare name, and packages through the program PKG_CONFIG names.
+        script = 'python -c "import sys; sys.exit(0)" && "%PKG_CONFIG%" --exists be-sources'
+        recipe = commands(
+            tools=TOOLS + ["cmd"],
+            deps=["be-sources"],
+            configure=[["cmd", "/d", "/c", script], CONFIGURE + ["--with-dep={deps.be-sources}"]],
+        )
+        self.registry(
+            {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
+        )
+        proj = self.project(
+            "by-name",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "32", msg=repr(run))
+
     def test_manifest_recipe_over_a_git_source(self):
         url, rev = self.repo("be-sources")
         self.registry({})
