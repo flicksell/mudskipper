@@ -137,6 +137,20 @@ options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
 
 What these do during a build is specified in [interception.md](interception.md). Most dependencies need none of them.
 
+### Credentials
+
+A URL in `mud.toml`, in an index file or in a `mud-package.toml` (`git`, `url`, `repositories`, `vendor`) holds no user name and no password: `https://user:token@host/x.git` and `ssh://git:password@host/x.git` are errors (exit 2), also in `mud add --git` and `--url`. These files are shared, and what they name is written into `mud.lock` and the store's metadata and printed. The user name of an `ssh` URL is no secret and is allowed (`ssh://git@host/x.git`, `git@host:x.git`). `mud` refuses such a URL instead of dropping the password from it: the file with the password would be committed all the same, and the user should know.
+
+`git` takes credentials from its own settings: a credential helper, an `ssh` key, or `git config --global url."https://<token>@host/".insteadOf "https://host/"`, which also serves CI. An archive behind a password can only be given as a file on a `path` or from a host that needs none.
+
+A `FetchContent` declaration of a CMake project is not `mud`'s to refuse: its URL is used, pinned, compared and shown without the credentials, and `git` gets them from its settings as above. So a lockfile never holds any, and one written by an older `mud` that does is read as if it did not and rewritten.
+
+Whatever `mud` prints itself (status lines, warnings and errors, with the output of `git` and `curl` they quote) has them left out of every URL, `MUD_INDEX`'s too. A token in the path or the query of a URL cannot be told from the rest of it: do not put one there.
+
+### What options may do
+
+`options` of a dependency, and `[cmake] options` of the project ([wrapped.md](wrapped.md)), are CMake cache variables, and may name compilers, launchers, scripts and flags. That is the user's choice about their own build: `mud` refuses only the names it sets itself. Building a project runs its CMake code, so its `mud.toml` can do nothing by an option that it could not do anyway. Text recorded in `mud.lock` is held to less: nobody reads that file ([lockfile.md](lockfile.md), "Index entries").
+
 ### Overrides
 
 `[overrides]` steers a package that the project does not depend on itself but that its graph contains: one a dependency pulls in, whether the package's index entry, the discovery loop ([interception.md](interception.md)) or a `commands` recipe's `deps` put it there. It plays the part of Cargo's `[patch]`, Go's `replace` and npm's `overrides`; there is no patch-file mechanism.

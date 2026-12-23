@@ -1930,6 +1930,18 @@ endfunction()
 
 # --- FetchContent -----------------------------------------------------------------------------
 
+# `url` without a user name and password, as mud pins, compares and shows it (manifest.md,
+# "Credentials"); the user name of an ssh URL is no secret and stays.
+function(_mud_without_credentials out url)
+  set(authority "[^/\\\\?#]*")
+  if("${url}" MATCHES "^([A-Za-z0-9.-]*\\+)?[Ss][Ss][Hh]://")
+    string(REGEX REPLACE "^([^:]*://[^:/\\\\?#]*)${authority}@" "\\1@" url "${url}")
+  else()
+    string(REGEX REPLACE "^([A-Za-z0-9+.-]+://)${authority}@" "\\1" url "${url}")
+  endif()
+  set(${out} "${url}" PARENT_SCOPE)
+endfunction()
+
 # The key a URL is compared by (index.md, "URL normalisation").
 function(_mud_normalize_url out url)
   string(TOLOWER "${url}" u)
@@ -2394,6 +2406,7 @@ function(_mud_fetchcontent name)
     # `origin/main` is the branch `main` of the clone's remote, as CMake's documentation has it.
     string(REGEX REPLACE "^origin/" "" ref "${ref}")
   endif()
+  _mud_without_credentials(url "${url}")
   # By URL. By name only when no URL was declared, or when packages share the URL and GIT_TAG
   # has no prefix to tell them apart by: a URL that matches nothing means a different project,
   # whatever its name.

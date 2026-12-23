@@ -372,7 +372,7 @@ Each pass adds at least one package or trimmed option, or ends, and there are fi
 
 ### Recorded resolutions
 
-The dependency set a loop ends with is recorded under `<home>/resolved/`, filed by everything in the build key except what configuring finds (the dependencies, what is said of them, the trimmed set, what was taken from the machine) and by whether trimming is on. The record holds the dependency set, the trimmed set, the names of what was taken from the machine ([store.md](store.md), "Libraries of the machine") and every lookup the loop saw and how it was decided. With a valid record, step 1 finds the entry without configuring anything.
+The dependency set a loop ends with is recorded under `<home>/resolved/`, filed by everything in the build key except what configuring finds (the dependencies, what is said of them, the trimmed set, what was taken from the machine) and by whether trimming is on. The record holds the dependency set, the trimmed set, the names of what was taken from the machine ([store.md](store.md), "Libraries of the machine"), every lookup the loop saw and how it was decided, and what a populated package was declared as (its URL, `GIT_TAG` or hash), which a project whose lockfile lacks it pins it from. With a valid record, step 1 finds the entry without configuring anything.
 
 A record is reused only when, under the current name map and root names, every lookup it lists maps to the same package and every optional lookup would get the same answer. So the same library resolves to different dependency sets, and different entries, in two projects whose root manifests differ on a package it optionally uses. That is intended.
 

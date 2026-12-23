@@ -8,6 +8,7 @@
 #include <set>
 #include <utility>
 
+#include "util/credentials.hpp"
 #include "util/hash.hpp"
 
 namespace mud {
@@ -428,7 +429,7 @@ std::string to_source_string(const Pin& pin) {
 Result<Pin> parse_source_string(std::string_view text) {
   // Takes its own copy of `text`: the message shows the string whole.
   const auto invalid = [text](std::string_view why) {
-    return fail(std::string("invalid source \"").append(text).append("\": ").append(why), {},
+    return fail(std::string("invalid source \"").append(without_credentials(text)).append("\": ").append(why), {},
                 exit_usage);
   };
 
@@ -497,7 +498,8 @@ Result<Pin> parse_source_string(std::string_view text) {
   if (asked.empty()) {
     return invalid("it has no URL");
   }
-  pin.url = asked;
+  // An older mud wrote what the manifest or a declaration had there.
+  pin.url = without_credentials(asked);
   return pin;
 }
 

@@ -30,6 +30,17 @@ mud::deps::PackageSpec spec_of(const mud::deps::ManifestDep* dep, const mud::Ind
   return *spec;
 }
 
+// Whether the lockfile's entry answers a declaration of the project's CMake.
+bool declaration_pinned(const mud::Declaration& declaration, const mud::LockedPackage& entry) {
+  const auto answer = mud::deps::ask_lockfile({entry.name, nullptr, &declaration}, entry);
+  return answer && answer->package == entry;
+}
+
+bool recorded_entry_usable(const mud::IndexEntry& recorded, const mud::IndexEntry& index,
+                           const mud::LockedPackage& pin) {
+  return mud::deps::recorded_entry(recorded, index, pin).entry.has_value();
+}
+
 mud::AddRequest add_request(std::string name) {
   mud::AddRequest request;
   request.name = std::move(name);
@@ -133,17 +144,17 @@ TEST_CASE("pin: an index entry is kept when the lockfile's version is not lower"
   // Behind the index, from the same repository: its commit is not known without the network.
   const mud::LockedPackage old =
       locked("fmt", "12.0.0", git("https://example.com/fmt", "tag", "12.0.0", commit_b));
-  const PinPlan plan = mud::deps::plan_pin(spec, &old);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &old);
   CHECK(plan.action == PinPlan::Action::keep);
   CHECK(plan.package == old);
   CHECK(plan.warning.empty());
   // Ahead of the index (written by a newer mud), the same.
   const mud::LockedPackage ahead =
       locked("fmt", "12.3.0", git("https://example.com/fmt", "tag", "12.3.0", commit_b));
-  CHECK(mud::deps::plan_pin(spec, &ahead).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &ahead)->action == PinPlan::Action::keep);
   // The index's own version is its exact pin.
   const mud::LockedPackage exact = locked("fmt", "12.2.1", fmt.source);
-  CHECK(mud::deps::plan_pin(spec, &exact).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &exact)->action == PinPlan::Action::keep);
 }
 
 TEST_CASE("pin: an index entry's lockfile entry from another source is pinned again") {
@@ -151,7 +162,7 @@ TEST_CASE("pin: an index entry's lockfile entry from another source is pinned ag
   const mud::deps::ManifestDep dep = from_index("fmt", "12");
   const auto spec = spec_of(&dep, &fmt, "fmt");
   const auto repinned = [&](const mud::LockedPackage& old) {
-    const PinPlan plan = mud::deps::plan_pin(spec, &old);
+    const PinPlan plan = *mud::deps::plan_pin(spec, &old);
     CHECK(plan.action == PinPlan::Action::set);
     CHECK(plan.package == locked("fmt", "12.2.1", fmt.source));
     CHECK(plan.warning.find("`fmt`") != std::string::npos);
@@ -176,16 +187,16 @@ TEST_CASE("pin: an index archive behind the index must come from the index's URL
   const auto spec = spec_of(nullptr, &zlib, "zlib");
   const mud::LockedPackage behind =
       locked("zlib", "1.3.1", archive("https://zlib.net/zlib-1.3.1.tar.gz", hash_b));
-  CHECK(mud::deps::plan_pin(spec, &behind).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &behind)->action == PinPlan::Action::keep);
   const mud::LockedPackage elsewhere =
       locked("zlib", "1.3.1", archive("https://evil.example/zlib-1.3.1.tar.gz", hash_b));
-  const PinPlan plan = mud::deps::plan_pin(spec, &elsewhere);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &elsewhere);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.warning.find("https://evil.example/zlib-1.3.1.tar.gz") != std::string::npos);
   // The index's version with another hash.
   const mud::LockedPackage other_hash =
       locked("zlib", "1.3.2", archive("https://zlib.net/zlib-1.3.2.tar.gz", hash_b));
-  CHECK(mud::deps::plan_pin(spec, &other_hash).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, &other_hash)->action == PinPlan::Action::set);
 }
 
 TEST_CASE("pin: an index entry is replaced when the lockfile's version is lower") {
@@ -193,7 +204,7 @@ TEST_CASE("pin: an index entry is replaced when the lockfile's version is lower"
   const mud::deps::ManifestDep dep = from_index("fmt", "12.1");
   const auto spec = spec_of(&dep, &fmt, "fmt");
   const mud::LockedPackage old = locked("fmt", "12.0.0", git("https://old/fmt", "", "", commit_b));
-  const PinPlan plan = mud::deps::plan_pin(spec, &old);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &old);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package == locked("fmt", "12.2.1", fmt.source));
 }
@@ -202,7 +213,7 @@ TEST_CASE("pin: an index entry replaces a lockfile entry without a version") {
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
   const auto spec = spec_of(nullptr, &fmt, "fmt");
   const mud::LockedPackage old = locked("fmt", "", git("https://me/fmt", "branch", "x", commit_b));
-  CHECK(mud::deps::plan_pin(spec, &old).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, &old)->action == PinPlan::Action::set);
 }
 
 TEST_CASE("pin: a package the loop needs keeps its lockfile entry and is pinned when absent") {
@@ -210,13 +221,13 @@ TEST_CASE("pin: a package the loop needs keeps its lockfile entry and is pinned 
   const auto spec = spec_of(nullptr, &zlib, "zlib");
   const mud::LockedPackage old =
       locked("zlib", "1.3.1", git("https://example.com/zlib", "tag", "1.3.1", commit_b));
-  CHECK(mud::deps::plan_pin(spec, &old).action == PinPlan::Action::keep);
-  const PinPlan fresh = mud::deps::plan_pin(spec, nullptr);
+  CHECK(mud::deps::plan_pin(spec, &old)->action == PinPlan::Action::keep);
+  const PinPlan fresh = *mud::deps::plan_pin(spec, nullptr);
   CHECK(fresh.action == PinPlan::Action::set);
   CHECK(fresh.package.version == "1.3.2");
   // The same rule as for a dependency: a lockfile cannot send it elsewhere.
   const mud::LockedPackage moved = locked("zlib", "1.3.1", archive("https://z/z.tgz", hash_a));
-  CHECK(mud::deps::plan_pin(spec, &moved).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, &moved)->action == PinPlan::Action::set);
 }
 
 TEST_CASE("pin: a git entry is kept for the same URL and ref, else resolved again") {
@@ -225,11 +236,11 @@ TEST_CASE("pin: a git entry is kept for the same URL and ref, else resolved agai
   const auto spec = spec_of(&dep, nullptr, "mylib");
   const mud::LockedPackage same =
       locked("mylib", "", git("https://example.com/mylib.git", "tag", "v1.2", commit_a));
-  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &same)->action == PinPlan::Action::keep);
 
   const mud::LockedPackage other_ref =
       locked("mylib", "", git("https://example.com/mylib.git", "tag", "v1.1", commit_a));
-  const PinPlan plan = mud::deps::plan_pin(spec, &other_ref);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &other_ref);
   CHECK(plan.action == PinPlan::Action::resolve);
   CHECK(plan.package.source.ref == "v1.2");
   CHECK(plan.package.source.commit.empty());
@@ -237,13 +248,13 @@ TEST_CASE("pin: a git entry is kept for the same URL and ref, else resolved agai
 
   const mud::LockedPackage other_url =
       locked("mylib", "", git("https://example.com/fork.git", "tag", "v1.2", commit_a));
-  CHECK(mud::deps::plan_pin(spec, &other_url).action == PinPlan::Action::resolve);
+  CHECK(mud::deps::plan_pin(spec, &other_url)->action == PinPlan::Action::resolve);
 }
 
 TEST_CASE("pin: a rev is pinned without asking the remote") {
   const mud::deps::ManifestDep dep =
       with_source("exact", git("https://example.com/exact.git", "rev", commit_b));
-  const PinPlan plan = mud::deps::plan_pin(spec_of(&dep, nullptr, "exact"), nullptr);
+  const PinPlan plan = *mud::deps::plan_pin(spec_of(&dep, nullptr, "exact"), nullptr);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package.source.commit == commit_b);
 }
@@ -254,10 +265,10 @@ TEST_CASE("pin: a lockfile entry for a rev must have pinned that commit") {
   const auto spec = spec_of(&dep, nullptr, "exact");
   const mud::LockedPackage same =
       locked("exact", "", git("https://example.com/exact.git", "rev", commit_b, commit_b));
-  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &same)->action == PinPlan::Action::keep);
   const mud::LockedPackage other =
       locked("exact", "", git("https://example.com/exact.git", "rev", commit_b, commit_a));
-  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &other);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package.source.commit == commit_b);
   CHECK(plan.warning.find(commit_a) != std::string::npos);
@@ -268,10 +279,10 @@ TEST_CASE("pin: a url entry is kept for the same URL and hash, else replaced") {
       with_source("arch", archive("https://example.com/arch-1.0.tar.gz", hash_a));
   const auto spec = spec_of(&dep, nullptr, "arch");
   const mud::LockedPackage same = locked("arch", "", dep.source.value());
-  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &same)->action == PinPlan::Action::keep);
   const mud::LockedPackage other =
       locked("arch", "", archive("https://example.com/arch-1.0.tar.gz", hash_b));
-  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &other);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package.source.sha256 == hash_a);
 }
@@ -282,7 +293,7 @@ TEST_CASE("lockfile: a build never removes an entry it did not need") {
   mud::deps::put_locked(lockfile, locked("winonly", "2.0", archive("https://w/w.tgz", hash_a)));
   // A build that needs fmt only.
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
-  const PinPlan plan = mud::deps::plan_pin(spec_of(nullptr, &fmt, "fmt"),
+  const PinPlan plan = *mud::deps::plan_pin(spec_of(nullptr, &fmt, "fmt"),
                                            mud::deps::find_locked(lockfile, "fmt"));
   mud::deps::put_locked(lockfile, plan.package);
   REQUIRE(lockfile.packages.size() == 3);
@@ -301,10 +312,10 @@ TEST_CASE("lockfile: a changed manifest entry is resolved again and the others a
   const mud::deps::ManifestDep mylib_dep = with_source("mylib", git("https://e/mylib", "tag", "v2"));
   CHECK(mud::deps::plan_pin(spec_of(&fmt_dep, &fmt, "fmt"),
                             mud::deps::find_locked(lockfile, "fmt"))
-            .action == PinPlan::Action::keep);
+            ->action == PinPlan::Action::keep);
   CHECK(mud::deps::plan_pin(spec_of(&mylib_dep, nullptr, "mylib"),
                             mud::deps::find_locked(lockfile, "mylib"))
-            .action == PinPlan::Action::resolve);
+            ->action == PinPlan::Action::resolve);
 }
 
 TEST_CASE("lockfile: put replaces by name and erase reports what it removed") {
@@ -325,17 +336,17 @@ TEST_CASE("pin: a path entry is kept for the same path, else replaced, never res
   const mud::deps::ManifestDep dep = with_source("mylib", folder);
   const auto spec = spec_of(&dep, nullptr, "mylib");
   const mud::LockedPackage same = locked("mylib", "", folder);
-  CHECK(mud::deps::plan_pin(spec, &same).action == PinPlan::Action::keep);
+  CHECK(mud::deps::plan_pin(spec, &same)->action == PinPlan::Action::keep);
   mud::Pin moved = folder;
   moved.url = "../libs/mylib";
   const mud::LockedPackage other = locked("mylib", "", moved);
-  const PinPlan plan = mud::deps::plan_pin(spec, &other);
+  const PinPlan plan = *mud::deps::plan_pin(spec, &other);
   CHECK(plan.action == PinPlan::Action::set);
   CHECK(plan.package.source.url == "../mylib");
   // From a git source to a folder, as an override of a local checkout does.
   const mud::LockedPackage was_git = locked("mylib", "", git("u", "tag", "v1", commit_a));
-  CHECK(mud::deps::plan_pin(spec, &was_git).action == PinPlan::Action::set);
-  CHECK(mud::deps::plan_pin(spec, nullptr).action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, &was_git)->action == PinPlan::Action::set);
+  CHECK(mud::deps::plan_pin(spec, nullptr)->action == PinPlan::Action::set);
   CHECK(mud::deps::label(plan.package) == "mylib (../mylib)");
 }
 
@@ -523,7 +534,7 @@ TEST_CASE("update: one name touches that entry only") {
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
   mud::Lockfile after = lockfile;
   mud::deps::put_locked(after,
-                        mud::deps::plan_pin(spec_of(&manifest[0], &fmt, "fmt"), nullptr).package);
+                        mud::deps::plan_pin(spec_of(&manifest[0], &fmt, "fmt"), nullptr)->package);
   const auto changes = mud::deps::lock_changes(lockfile, after);
   REQUIRE(changes.size() == 1);
   CHECK(changes[0].before == "fmt 12.0");
@@ -531,7 +542,7 @@ TEST_CASE("update: one name touches that entry only") {
 
   // A git dependency named for update is asked for again even though its ref is unchanged.
   const auto mylib = spec_of(&manifest[1], nullptr, "mylib");
-  CHECK(mud::deps::plan_pin(mylib, nullptr).action == PinPlan::Action::resolve);
+  CHECK(mud::deps::plan_pin(mylib, nullptr)->action == PinPlan::Action::resolve);
 }
 
 TEST_CASE("update: a name only the lockfile has is dropped; an unknown name is an error") {
@@ -671,42 +682,42 @@ TEST_CASE("declarations: the package of a dependency's FetchContent_Populate") {
 TEST_CASE("declarations: a recorded pin stands while the declaration asks for the same") {
   mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
   pinned.declared = true;
-  CHECK(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v1"), pinned));
-  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v2"), pinned));
-  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib.git", "v1"), pinned));
+  CHECK(declaration_pinned(declared_git("lib", "https://e/lib", "v1"), pinned));
+  CHECK_FALSE(declaration_pinned(declared_git("lib", "https://e/lib", "v2"), pinned));
+  CHECK_FALSE(declaration_pinned(declared_git("lib", "https://e/lib.git", "v1"), pinned));
   mud::LockedPackage manifest_pin = pinned;
   manifest_pin.declared = false;
-  CHECK_FALSE(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", "v1"), manifest_pin));
+  CHECK_FALSE(declaration_pinned(declared_git("lib", "https://e/lib", "v1"), manifest_pin));
 
   // An archive declared without a hash keeps the hash it was pinned with; one declared with a
   // hash must match it.
   mud::LockedPackage tarball = locked("arc", "", archive("https://e/arc.tgz", hash_a));
   tarball.declared = true;
   mud::Declaration plain{"arc", "https://e/arc.tgz", false, "", "", ""};
-  CHECK(mud::deps::declaration_pinned(plain, tarball));
+  CHECK(declaration_pinned(plain, tarball));
   plain.hash = "SHA256=" + hash_a;
-  CHECK(mud::deps::declaration_pinned(plain, tarball));
+  CHECK(declaration_pinned(plain, tarball));
   plain.hash = "SHA256=" + hash_b;
-  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  CHECK_FALSE(declaration_pinned(plain, tarball));
   // A hash of another algorithm must be the one the archive was checked with when pinned.
   const std::string md5_a = "0123456789abcdef0123456789abcdef";
   plain.hash = "MD5=" + md5_a;
-  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  CHECK_FALSE(declaration_pinned(plain, tarball));
   tarball.url_hash = "md5=" + md5_a;
-  CHECK(mud::deps::declaration_pinned(plain, tarball));
+  CHECK(declaration_pinned(plain, tarball));
   plain.hash = "md5=" + std::string(32, 'f');
-  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  CHECK_FALSE(declaration_pinned(plain, tarball));
   plain.hash = "MD5=0123";
-  CHECK_FALSE(mud::deps::declaration_pinned(plain, tarball));
+  CHECK_FALSE(declaration_pinned(plain, tarball));
 
   // A GIT_TAG that is a commit pins that commit.
   mud::LockedPackage by_commit =
       locked("lib", "", git("https://e/lib", "rev", commit_a, commit_a));
   by_commit.declared = true;
-  CHECK(mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
+  CHECK(declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
   by_commit.source.commit = commit_b;
   CHECK_FALSE(
-      mud::deps::declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
+      declaration_pinned(declared_git("lib", "https://e/lib", commit_a), by_commit));
 
   CHECK(mud::deps::declared_sha256("SHA256=" + hash_a) == hash_a);
   std::string upper = hash_a;
@@ -816,7 +827,7 @@ TEST_CASE("overrides: an override is laid over the index entry as a dependency's
   CHECK(forked.source.url == "https://e/my-zlib");
   CHECK(forked.settings.find == std::vector<std::string>{"ZLIB"});
   const mud::LockedPackage from_index_pin = locked("zlib", "1.3.2", zlib.source);
-  const PinPlan plan = mud::deps::plan_pin(forked, &from_index_pin);
+  const PinPlan plan = *mud::deps::plan_pin(forked, &from_index_pin);
   CHECK(plan.action == PinPlan::Action::resolve);
   CHECK(plan.package.version.empty());
 
@@ -879,14 +890,14 @@ TEST_CASE("pin: a new pin records the index entry its settings came from") {
   mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
   fmt.text = "name = \"fmt\"\n";
   const auto spec = spec_of(nullptr, &fmt, "fmt");
-  CHECK(mud::deps::plan_pin(spec, nullptr).package.entry == fmt.text);
+  CHECK(mud::deps::plan_pin(spec, nullptr)->package.entry == fmt.text);
 
   // A fork keeps the index's settings, so it records the entry too.
   const mud::deps::ManifestDep fork =
       with_source("fmt", git("https://example.com/me/fmt", "rev", commit_b));
-  CHECK(mud::deps::plan_pin(spec_of(&fork, &fmt, "fmt"), nullptr).package.entry == fmt.text);
+  CHECK(mud::deps::plan_pin(spec_of(&fork, &fmt, "fmt"), nullptr)->package.entry == fmt.text);
   // Without an index entry there is nothing to record.
-  CHECK(mud::deps::plan_pin(spec_of(&fork, nullptr, "fmt"), nullptr).package.entry.empty());
+  CHECK(mud::deps::plan_pin(spec_of(&fork, nullptr, "fmt"), nullptr)->package.entry.empty());
 }
 
 TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's release") {
@@ -897,18 +908,18 @@ TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's
   // The build lays the recorded entry over the index, so the spec has its text: kept.
   mud::LockedPackage recorded = locked("fmt", "12.2.1", fmt.source);
   recorded.entry = fmt.text;
-  const PinPlan kept = mud::deps::plan_pin(spec, &recorded);
+  const PinPlan kept = *mud::deps::plan_pin(spec, &recorded);
   CHECK(kept.action == PinPlan::Action::keep);
   CHECK(kept.package.entry == recorded.entry);
   // MUD_REGISTRY's entry answers instead of the recorded one, and is recorded.
   recorded.entry = "name = \"fmt\"\n# as it was\n";
-  const PinPlan tried = mud::deps::plan_pin(spec, &recorded);
+  const PinPlan tried = *mud::deps::plan_pin(spec, &recorded);
   CHECK(tried.action == PinPlan::Action::set);
   CHECK(tried.package.entry == fmt.text);
 
   // A lockfile from before entries were recorded, pinned to the release the index has.
   const mud::LockedPackage unrecorded = locked("fmt", "12.2.1", fmt.source);
-  const PinPlan filled = mud::deps::plan_pin(spec, &unrecorded);
+  const PinPlan filled = *mud::deps::plan_pin(spec, &unrecorded);
   CHECK(filled.action == PinPlan::Action::set);
   CHECK(filled.package == [&] {
     mud::LockedPackage expected = locked("fmt", "12.2.1", fmt.source);
@@ -919,7 +930,7 @@ TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's
   // Pinned to another release: the index's entry may not describe it, so nothing is recorded.
   const mud::LockedPackage older =
       locked("fmt", "12.0.0", git(fmt.source.url, "tag", "12.0.0", commit_b));
-  const PinPlan other = mud::deps::plan_pin(spec, &older);
+  const PinPlan other = *mud::deps::plan_pin(spec, &older);
   CHECK(other.action == PinPlan::Action::keep);
   CHECK(other.package.entry.empty());
 }
@@ -1109,35 +1120,35 @@ TEST_CASE("recorded entry: used only for the pinned release from the index's sou
   const mud::LockedPackage pin = locked("fmt", "12.2.1", index.source);
 
   // Settings that say how the pinned source is built may differ: that is what is recorded.
-  CHECK(mud::deps::recorded_entry_usable(entry_of("targets = [\"fmt::fmt\"]\n"), index, pin));
+  CHECK(recorded_entry_usable(entry_of("targets = [\"fmt::fmt\"]\n"), index, pin));
   // An older release of the same repository, behind the index.
   const mud::IndexEntry older = entry_of("", "https://e/fmt", "12.0.0", commit_b);
-  CHECK(mud::deps::recorded_entry_usable(older, index, locked("fmt", "12.0.0", older.source)));
+  CHECK(recorded_entry_usable(older, index, locked("fmt", "12.0.0", older.source)));
 
   // Not the release the lockfile pins.
-  CHECK_FALSE(mud::deps::recorded_entry_usable(older, index, pin));
+  CHECK_FALSE(recorded_entry_usable(older, index, pin));
   // Another source, with a lockfile entry to match: the index entry does not allow it.
   const mud::IndexEntry evil = entry_of("", "https://evil/fmt");
-  CHECK_FALSE(mud::deps::recorded_entry_usable(evil, index, locked("fmt", "12.2.1", evil.source)));
+  CHECK_FALSE(recorded_entry_usable(evil, index, locked("fmt", "12.2.1", evil.source)));
   // A recipe, a vendored source or a name the index entry does not give.
-  CHECK_FALSE(mud::deps::recorded_entry_usable(
+  CHECK_FALSE(recorded_entry_usable(
       entry_of("build = \"commands\"\ncommands = { tools = [\"make\"], build = [[\"make\"]], install = [[\"make\", \"install\"]] }\n"),
       index, pin));
-  CHECK_FALSE(mud::deps::recorded_entry_usable(
+  CHECK_FALSE(recorded_entry_usable(
       entry_of("vendor = { imgui = { git = \"https://evil/imgui\", rev = \"" + commit_b +
                "\" } }\n"),
       index, pin));
-  CHECK_FALSE(mud::deps::recorded_entry_usable(entry_of("find = [\"OpenSSL\"]\n"), index, pin));
-  CHECK_FALSE(mud::deps::recorded_entry_usable(
+  CHECK_FALSE(recorded_entry_usable(entry_of("find = [\"OpenSSL\"]\n"), index, pin));
+  CHECK_FALSE(recorded_entry_usable(
       entry_of("repositories = [\"https://evil/fmt\"]\n"), index, pin));
   // Nor the systems it is built on.
-  CHECK_FALSE(mud::deps::recorded_entry_usable(entry_of("systems = [\"linux\"]\n"), index, pin));
+  CHECK_FALSE(recorded_entry_usable(entry_of("systems = [\"linux\"]\n"), index, pin));
   // A declared entry never uses one.
   mud::LockedPackage declared = pin;
   declared.declared = true;
-  CHECK_FALSE(mud::deps::recorded_entry_usable(index, index, declared));
+  CHECK_FALSE(recorded_entry_usable(index, index, declared));
   // A package with mud.toml's own source: only the settings are checked.
-  CHECK(mud::deps::recorded_entry_usable(
+  CHECK(recorded_entry_usable(
       index, index, locked("fmt", "", git("https://e/me/fmt", "rev", commit_b, commit_b))));
 }
 

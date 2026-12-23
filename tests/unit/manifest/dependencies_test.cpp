@@ -783,3 +783,19 @@ TEST_CASE("manifest: what a dependency's system table may not hold") {
                 "sources = { include = [\".\"], windows = { links = [\"x\"] } }\n") ==
         "mud.toml:6: `dependencies.a`: unknown key `windows.sources.windows`");
 }
+
+TEST_CASE("manifest: a source with a user name or a password is refused") {
+  const std::string sha = std::string(64, 'a');
+  for (const std::string& source :
+       {std::string("git = \"https://u:secret@e/x\""), std::string("git = \"https://secret@e/x\""),
+        std::string("git = \"ssh://git:secret@e/x\""),
+        "url = \"https://u:secret@e/x.tgz\", sha256 = \"" + sha + "\"",
+        "version = \"1\", vendor = { v = { url = \"https://u:secret@e/v.tgz\", sha256 = \"" + sha +
+            "\" } }"}) {
+    CAPTURE(source);
+    const mud::Error error = parse_error(with_dep("a = { " + source + " }"));
+    CHECK(error.message.find("holds a user name or a password") != std::string::npos);
+    CHECK(error.message.find("secret") == std::string::npos);
+    CHECK_FALSE(error.help.empty());
+  }
+}

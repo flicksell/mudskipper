@@ -280,8 +280,8 @@ hello v0.1.0 -> fmt 12.2.1
 `mud.lock` pins the exact 40-character git commit or 64-character archive SHA-256 of every direct, transitive, and declared (`FetchContent`) package. Commit `mud.lock` beside `mud.toml`. It contains no compiler versions, OS names, or machine paths, so one lockfile works on macOS, Linux, and Windows.
 
 - `version = 2` (used whenever at least one package comes from the index) embeds each indexed package's `entry` TOML so a project with a complete `mud.lock` builds the same even if the index changes later (`version = 1` is written when no package has an `entry`).
-- Once all sources are in `~/.mud/src/`, builds with a complete `mud.lock` run offline.
-- Pinned commits stay fixed until you run `mud update`.
+- Once all sources are in `~/.mud/src/`, builds with a complete `mud.lock` run offline. The first build on a machine also asks each repository whether the commit in `mud.lock` is the one its tag or branch names.
+- Pinned commits stay fixed until you run `mud update`. A tag moved to another commit, or a branch whose history was rewritten, is an error on a machine that has not built with that pin before: run `mud update <name>` when you expect the change.
 - Builds keep transitive entries unused on the current OS so another OS does not lose its pins; unused `declared = true` entries are removed after a completed configure no longer declares them.
 - When no dependencies remain, `mud` removes `mud.lock`.
 

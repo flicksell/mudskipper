@@ -72,7 +72,7 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 
 `<N>` counts packages, each once: those with a file from outside the project and outside `mud`'s store ("Where a package comes from"); not the platform's packages and tools, which an isolated build finds too.
 
-**What is reproducible.** Of an open build: what `[dependencies]` names and what `mud` builds of the project's declarations are pinned in `mud.lock` (without a manifest `.mud/mud.lock`, which is this machine's; copied to `mud.lock` and committed, it pins a clone too). The rest is what this machine has today, and another machine may build something else or nothing. Of an isolated build: everything but the platform, the compiler and what the `*-from-machine` keys list.
+**What is reproducible.** Of an open build: what `[dependencies]` names and what `mud` builds of the project's declarations are pinned in `mud.lock` (without a manifest `.mud/mud.lock`, which is this machine's; copied to `mud.lock` and committed, it pins a clone too, as far as [lockfile.md](lockfile.md), "What an entry may do", lets it). The rest is what this machine has today, and another machine may build something else or nothing. Of an isolated build: everything but the platform, the compiler and what the `*-from-machine` keys list.
 
 **Moving over.** The first `mud add <name>` in a project with no `mud.toml` writes one with `from-machine = ["*"]` and that library, so the project still builds, with one library from the store. Each further `mud add` moves one more; `mud status` lists what is left. Replacing `"*"` by the names that are left (or by nothing) isolates the build from everything else. `mud init` writes the names at once.
 

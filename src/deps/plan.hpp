@@ -76,6 +76,41 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
 
 // ---------------------------------------------------------------------------- the lockfile
 
+// Who asks for a package, and so says what its lockfile entry has to be: exactly one of `spec`
+// and `declaration`. A lockfile entry is untrusted (lockfile.md, "What an entry may do"): it is
+// never where a build learns that a package exists, only where it looks up the pin of one that
+// something else asks for.
+struct LockQuestion {
+  std::string name;
+  const PackageSpec* spec = nullptr;        // from mud.toml, a library's, or the index
+  const Declaration* declaration = nullptr; // from the CMake of the project or a dependency
+  bool of_dependency = false;               // the declaration is a dependency's populate
+};
+
+struct LockAnswer {
+  // What a build uses of the entry, made anew of the keys that were checked; empty when the
+  // package is pinned afresh.
+  std::optional<LockedPackage> package = {};
+  // The commit or hash is not only the lockfile's word: what asks gives it, or it is checked
+  // when the source is fetched. Otherwise the remote is asked first (check_pinned_commit), or
+  // the archive checked against its `url-hash`.
+  bool proven = false;
+  // Set when the entry claimed to be what mud.toml or the index asks for and is not: names the
+  // source it had.
+  std::string warning = {};
+};
+
+// The one way from an entry of a lockfile to a pin. An error (exit_usage) names an entry that no
+// mud writes for what is asked.
+Result<LockAnswer> ask_lockfile(const LockQuestion& question, const LockedPackage& locked);
+
+// The source of `package` as its repository is asked about it (source.hpp, check_pinned_commit).
+Pin asked_pin(const LockedPackage& package);
+
+// What of a pin is remembered once it is known to be right (pin_known): its source string, and
+// its `url-hash`.
+std::string pin_claim(const LockedPackage& package);
+
 // What a build does with one package's lockfile entry (lockfile.md, "Behaviour").
 struct PinPlan {
   enum class Action {
@@ -85,26 +120,26 @@ struct PinPlan {
   };
   Action action = Action::keep;
   LockedPackage package;
-  // Set when the lockfile's entry claimed to be what mud.toml or the index asks for and is
-  // not (lockfile.md, "Behaviour"): the warning, which names the source the entry had.
-  std::string warning = {};
+  std::string warning = {}; // LockAnswer::warning
+  bool proven = true;       // LockAnswer::proven; a new pin is
 };
 
 // `locked` is the lockfile's entry of that name, or null. With null the package is pinned
-// afresh, which is also what `mud update` does to a name. The entry is kept only when its
-// source is the one `spec` means: the index entry's repository or archive, or the manifest's
-// URL and ref (lockfile.md, "Behaviour"). A new pin records `spec.index_entry`; a kept one is
-// given it when it records another (or none) and the index still has the release it was pinned
-// to.
-PinPlan plan_pin(const PackageSpec& spec, const LockedPackage* locked);
+// afresh, which is also what `mud update` does to a name. Fails as ask_lockfile, which decides
+// whether the entry is kept. A new pin records `spec.index_entry`; a kept one is given it when it
+// records another (or none) and the index still has the release it was pinned to.
+Result<PinPlan> plan_pin(const PackageSpec& spec, const LockedPackage* locked);
 
-// Whether the index entry that `locked` records may stand in for `index`, the index's own entry
-// of that package (lockfile.md, "Index entries"). The recorded text comes from a lockfile and is
-// not trusted: it must be the release `locked` pins, from a source that the index entry allows
-// (as plan_pin keeps it), and it may differ from `index` only in settings that say how that
-// source is built: never in one that names a source, a command or a name it answers to.
-bool recorded_entry_usable(const IndexEntry& recorded, const IndexEntry& index,
-                           const LockedPackage& locked);
+// The index entry that `locked` records, as far as it may stand in for `index`, the index's own
+// entry of that package (lockfile.md, "Index entries"): the index's, with the recorded settings
+// that only say how the pinned source is built, at the release that is pinned. Empty when it may
+// not; `refused` then says why, unless it is that `locked` itself is not kept.
+struct RecordedEntry {
+  std::optional<IndexEntry> entry = {};
+  std::string refused = {};
+};
+RecordedEntry recorded_entry(const IndexEntry& recorded, const IndexEntry& index,
+                             const LockedPackage& locked);
 
 // Whether a build refreshes the index before it pins (index.md, "When it is refreshed"):
 // `always` when a dependency from the index names a package the index lacks or asks for a
@@ -164,11 +199,6 @@ Result<std::optional<std::string>> declared_package(const Declaration& declarati
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest);
 
-// Whether `locked`, recorded for a declaration, still pins what `declaration` asks for: the
-// same URL, and the same GIT_TAG (a GIT_TAG that is a commit must be the pinned commit), or an
-// archive whose declared hash, if any, is the pinned one.
-bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
-
 // The error of a declared package that requires `needed`, which an open build leaves to the
 // machine (DepsRequest::open): store_cannot_stand_in gives it a reason.
 std::unexpected<Error> machine_dependency_error(std::string_view name, std::string_view needed);
@@ -184,11 +214,12 @@ std::unexpected<Error> machine_dependency_error(std::string_view name, std::stri
 std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
                                                  bool patched);
 
-// Whether `written`, a FetchContent_Declare as the project's files write it (variables not
-// expanded), can be the declaration `locked` was pinned for: the same URL, and the same GIT_TAG
-// or hash where the text gives them. A lockfile entry of a declaration is used before the
-// project's configure makes that declaration only when one of its files writes it so.
-bool declaration_written(const Declaration& written, const LockedPackage& locked);
+// `written`, a FetchContent_Declare as the project's files write it, with what its variables give
+// when it is the declaration `locked` was pinned for; empty when it cannot be: another URL,
+// GIT_TAG or hash. A lockfile entry of a declaration is used before the project's configure makes
+// that declaration only when one of its files writes it so.
+std::optional<Declaration> declaration_written(const Declaration& written,
+                                               const LockedPackage& locked);
 
 // The GIT_TAG of a declaration without the `origin/` of a remote-qualified branch: FetchContent
 // clones the repository as the remote `origin`, and `origin/main` is its branch `main`.
@@ -322,6 +353,18 @@ std::vector<std::string>
 not_offered_warnings(const std::map<std::string, std::vector<RecordedLookup>>& lookups,
                      const std::set<std::string>& graph, const std::set<std::string>& roots);
 
+// A FetchContent_Populate that a package's configure made, as its declaration has it.
+struct Populated {
+  std::string name; // the FetchContent name, as written
+  std::string url;
+  bool git = true;
+  std::string ref;
+  std::string hash;
+  std::string where; // for messages
+
+  bool operator==(const Populated&) const = default;
+};
+
 // A recorded resolution: the dependency set a loop ended with and every lookup it saw.
 struct Resolution {
   std::vector<std::string> deps; // sorted
@@ -330,6 +373,9 @@ struct Resolution {
   // What it took from the machine with that set, by the names of KeyInput::machine, sorted. What
   // each is now is for whoever uses the record to find out.
   std::vector<std::string> machine = {};
+  // What its configure populates, whose packages are in `deps`: the record is where a later build
+  // learns of them, never the lockfile.
+  std::vector<Populated> populated = {};
 
   bool operator==(const Resolution&) const = default;
 };

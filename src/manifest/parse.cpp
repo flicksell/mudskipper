@@ -19,6 +19,7 @@
 #include "spec/build_toml.hpp"
 #include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
+#include "util/credentials.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -348,6 +349,17 @@ struct Section {
     auto found = string(key);
     if (found && found->empty()) {
       ctx.fail(at(key), name_of(key) + " must not be empty");
+      return std::nullopt;
+    }
+    return found;
+  }
+
+  // The URL of a source: text without a user name or a password, which would be committed and
+  // written to mud.lock (manifest.md, "Credentials").
+  std::optional<std::string> url(std::string_view key) const {
+    auto found = text(key);
+    if (found && has_credentials(*found)) {
+      ctx.fail(at(key), name_of(key) + " holds a user name or a password", credentials_help);
       return std::nullopt;
     }
     return found;
@@ -732,7 +744,7 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
       if (vspec.has("sha256")) {
         ctx.fail(vspec.at("sha256"), vspec.name_of("sha256") + " needs a `url` source");
       }
-      const auto git = vspec.text("git");
+      const auto git = vspec.url("git");
       if (!vspec.has("rev")) {
         ctx.fail(value.source(),
                  vendor->name_of(raw_name) + " has a `git` source, which requires `rev`");
@@ -747,7 +759,7 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
       if (vspec.has("rev")) {
         ctx.fail(vspec.at("rev"), vspec.name_of("rev") + " needs a `git` source");
       }
-      const auto url = vspec.text("url");
+      const auto url = vspec.url("url");
       if (!vspec.has("sha256")) {
         ctx.fail(value.source(),
                  vendor->name_of(raw_name) + " has a `url` source, which requires `sha256`");
@@ -979,7 +991,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
 
   const Keys refs = {"tag", "rev", "branch"};
   if (has_git) {
-    const auto git = spec.text("git");
+    const auto git = spec.url("git");
     if (spec.has("tag") + spec.has("rev") + spec.has("branch") > 1) {
       ctx.fail(value.source(),
                parent.name_of(dep.name) + " takes at most one of `tag`, `rev` or `branch`");
@@ -994,7 +1006,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     }
   }
   if (has_url) {
-    const auto url = spec.text("url");
+    const auto url = spec.url("url");
     if (!spec.has("sha256")) {
       ctx.fail(value.source(),
                parent.name_of(dep.name) + " has a `url` source, which requires `sha256`");

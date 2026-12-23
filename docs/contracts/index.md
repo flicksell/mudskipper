@@ -86,7 +86,7 @@ options = { PNG_HARDWARE_OPTIMIZATIONS = false }
 | `repositories` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
 | `systems` | The systems the library is built on, of `linux`, `macos` and `windows`; left out, all three. For a library that exists on some systems only (pthreads4w, which POSIX systems provide as `Threads`): "Systems", below |
 
-Exactly one of `git` and `url` is given.
+Exactly one of `git` and `url` is given. No URL may hold a user name or a password ([manifest.md](manifest.md), "Credentials").
 
 ### Settings
 
@@ -255,6 +255,8 @@ Everything that follows the fetch: the configure options, the recipe, `vendor`, 
 A `commands` recipe in the file runs commands on the user's machine during `mud build`. Building any library already runs that library's own build scripts, so this exposes nothing new; the rules are those of an index `commands` recipe ([backends.md](backends.md), "`commands`"): only the listed `tools` or the library's own scripts, no shell, the clean build environment. When the recipe that is built is the file's (neither the index nor `mud.toml` gives one), the status line before `Building` says so: ``Using the `commands` recipe of `<name>`'s own mud-package.toml``.
 
 The user can refuse such recipes: with `MUD_NO_PACKAGE_COMMANDS` set to anything but an empty string, a package whose `commands` recipe would come from its own file is an error before any command runs (exit 1): ``error: `<name>` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses``, whose help says to give the package a recipe in `mud.toml`, which then replaces the file's. The same holds for a recipe that the `mud.toml` of a library, itself a `mud` project, gives for one of its dependencies ([manifest.md](manifest.md), "A mud project as a dependency"): the error and the status line name it as `` `<library>`'s mud.toml ``. A recipe from the index or from the project's own `mud.toml` is not affected.
+
+Its options may be any that `mud.toml`'s may. They reach the build of that library, whose own `CMakeLists.txt` could do the same, and no other package's. The bounds on options recorded in `mud.lock` ([lockfile.md](lockfile.md), "Index entries") therefore do not apply to it, nor to the index itself, whose entries are reviewed before they are published.
 
 The file is read from the pinned source only: the source folder holds exactly the commit (or archive) that `mud.lock` pins, never a branch tip, so a branch that moves changes nothing until `mud update` pins it again.
 

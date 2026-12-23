@@ -22,6 +22,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   locks/                        lock files
   projects/<path hash>          the id of the .mud/ mud made in one project, and that project's path (generated-cmake.md, "The `.mud` folder")
   resolved/                     recorded resolutions (interception.md)
+  pins/<source hash32>          one file per pin of a lockfile that its repository confirmed (lockfile.md, "What the repository is asked")
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
@@ -32,7 +33,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
 - `<name>` is the `mud` package name. A version is never part of a folder name.
-- Everything under `build/` is safe to delete at any time. Deleting `src/`, `resolved/` or `downloads/` costs a fetch or a configure later and changes no result. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
+- Everything under `build/` is safe to delete at any time. Deleting `src/`, `resolved/` or `downloads/` costs a fetch or a configure later and changes no result. Deleting `pins/` makes the next build ask the repositories about its lockfile's pins again. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
 - `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
 
 ## Sources

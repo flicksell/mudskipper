@@ -1479,3 +1479,22 @@ TEST_CASE("index: the table of what entries install is the one beside the index 
   REQUIRE(rows.size() == 1);
   CHECK(rows[0].includes == std::vector<std::string>{"fmt"});
 }
+
+TEST_CASE("index: a URL with a user name or a password is refused") {
+  const std::string head = "name = \"x\"\nversion = \"1\"\n";
+  const std::string rev = "rev = \"" + std::string(40, 'a') + "\"\n";
+  const std::string good = "git = \"https://e/x\"\n" + rev;
+  for (const std::string& text :
+       {head + "git = \"https://u:secret@e/x\"\n" + rev,
+        head + "url = \"https://secret@e/x.tgz\"\nsha256 = \"" + std::string(64, 'a') + "\"\n",
+        head + good + "repositories = [\"https://u:secret@e/y\"]\n",
+        head + good + "[vendor.v]\ngit = \"https://u:secret@e/v\"\n" + rev}) {
+    CAPTURE(text);
+    const auto parsed = mud::read_index_entry(text, "x.toml");
+    REQUIRE_FALSE(parsed);
+    CHECK(parsed.error().message.find("holds a user name or a password") != std::string::npos);
+    CHECK(parsed.error().message.find("secret") == std::string::npos);
+    CHECK_FALSE(parsed.error().help.empty());
+  }
+  CHECK(mud::read_index_entry(head + good, "x.toml"));
+}

@@ -14,6 +14,7 @@
 
 #include "index/index.hpp"
 #include "source/source.hpp"
+#include "util/credentials.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -37,7 +38,7 @@ fs::path source_folder(const fs::path& home, const IndexSource& source) {
 }
 
 std::string describe(const IndexSource& source) {
-  std::string text = source.url;
+  std::string text = without_credentials(source.url);
   if (!source.branch.empty() || !source.dir.empty()) {
     text += " (" + (source.branch.empty() ? std::string("default branch") : source.branch) +
             (source.dir.empty() ? "" : ", " + source.dir) + ")";
