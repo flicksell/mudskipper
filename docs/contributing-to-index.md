@@ -100,7 +100,8 @@ python3 tests/corpus/run.py --mud build/mud --only mylib --out corpus-out
 python3 tests/corpus/installs.py corpus-out/results.json
 ```
 
-5. **Rebuild `mud` and run the test suite:**
+5. **Write a note** if a user has to know something the entry cannot say (a feature that is off, a program to install): `docs/libraries/<name>.md`, shown on the library's page of the site ([how](for-contributors.md#building-and-checking-the-documentation-site)).
+6. **Rebuild `mud` and run the test suite:**
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -108,6 +109,6 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-6. **Open a pull request.** The **Index entry check** workflow verifies the consumer, checks pins (`tag` -> `rev` or `sha256`), and builds the entry on Linux, macOS, and Windows.
+7. **Open a pull request.** The **Index entry check** workflow verifies the consumer, checks pins (`tag` -> `rev` or `sha256`), and builds the entry on Linux, macOS, and Windows.
 
 See [`docs/contracts/index.md`](contracts/index.md) and [`docs/contracts/testing.md`](contracts/testing.md) for the exact specification.
