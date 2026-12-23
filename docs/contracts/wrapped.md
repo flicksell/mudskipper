@@ -86,9 +86,9 @@ Once a library is in `[dependencies]`, each way a project can look it up is answ
 | `pkg_check_modules`, `pkg_search_module`, `cmake_pkg_config`, a call of the `pkg-config` program | The store's `.pc` folders come first in pkg-config's search path. For a library that installs no `.pc` file `mud` makes one (below) |
 | `find_library`, `find_path`, `find_file`, in the project's files or in a Find module of another name | The dependencies' folders are searched first ([interception.md](interception.md), "An open configure") |
 
-| Nothing: `#include <foo.h>` and a library linked by its name (`foo` or `-lfoo`, which is also what `${FOO_LIBRARIES}` of `pkg_check_modules` holds) | In an open build the `include` and `lib` folders of `[dependencies]` and `[dev-dependencies]` come before the compiler's and the linker's own: as `-isystem` at the front of `CFLAGS`, `CXXFLAGS`, `OBJCFLAGS` and `OBJCXXFLAGS`, and as `-L` at the front of `LDFLAGS`, with which CMake starts its flags. A header of the library that includes another (`<readline/rltypedefs.h>` in `readline.h`) then gets its own and not the machine's, whichever folder the project names |
+| Nothing: `#include <foo.h>` and a library linked by its name (`foo` or `-lfoo`, which is also what `${FOO_LIBRARIES}` of `pkg_check_modules` holds) | In an open build the `include` and `lib` folders of `[dependencies]` and `[dev-dependencies]` come before the compiler's and the linker's own: after every `project()` call `mud-targets.cmake` puts them as `-isystem` at the front of `CMAKE_<LANG>_FLAGS` for C, C++, Objective-C and Objective-C++, and as `-L` at the front of `CMAKE_EXE_LINKER_FLAGS`, `CMAKE_SHARED_LINKER_FLAGS` and `CMAKE_MODULE_LINKER_FLAGS`. Not through `CFLAGS`: CMake leaves a folder that the compiler had when CMake examined it out of the targets' own include folders, which would put the machine's first. A header of the library that includes another (`<readline/rltypedefs.h>` in `readline.h`) then gets its own and not the machine's, whichever folder the project names |
 
-What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and a bare name in a project that sets `CMAKE_<LANG>_FLAGS` or `CMAKE_EXE_LINKER_FLAGS` anew. The check below reports those.
+What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and a bare name in a project that sets those variables anew after `project()`, or in a language it enables later. The check below reports those.
 
 ### pkg-config modules of a library that installs none
 
@@ -156,6 +156,7 @@ There is no `.mud/gen/CMakeLists.txt`. `gen` stays a pure function; the rules fo
 
 Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of every `project()` call. In this order:
 
+0. In an open build with dependencies, the lines that put the dependencies' folders first in the compiler's and the linker's flags ("Where a package comes from"), which run after every `project()` call. The driver writes them before the rest: they name store paths.
 1. Header line.
 2. A guard: `return()` unless `PROJECT_IS_TOP_LEVEL`, and `return()` when the global property `MUD_WRAPPED_INCLUDED` is set; then it is set. The rest therefore runs once, after the first `project()` call of the top-level `CMakeLists.txt`.
 3. `MUD_PROJECT_DIR`, computed as in native mode.

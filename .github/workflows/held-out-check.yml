@@ -16,8 +16,9 @@ permissions:
 
 env:
   # On Linux, the projects that build and take the most from the machine, by the count of
-  # held-out-2.md, most first, ties in the order of the list.
-  PROJECTS: mixxx warzone2100 flutter-pi awtk melonds xray-16 forgottenserver android-file-transfer itk lwan fheroes2 librecad
+  # held-out-2.md, most first, ties in the order of the list: the first ten for which `mud status`
+  # offers a library of the index. Run 51232085193 found none for flutter-pi and awtk.
+  PROJECTS: mixxx warzone2100 melonds xray-16 forgottenserver android-file-transfer itk lwan fheroes2 librecad
 
 jobs:
   mud:

@@ -1,7 +1,10 @@
 // Package -> CMakeLists.txt and mud-deps.cmake. Rules: docs/contracts/generated-cmake.md.
 #include "gen/gen.hpp"
 
+#include <filesystem>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "util/names.hpp"
@@ -516,6 +519,59 @@ std::string config_text(const Package& package, const DependencyLinks& links) {
 }
 
 } // namespace
+
+std::string search_first_text(const std::vector<std::filesystem::path>& prefixes) {
+#ifdef _WIN32
+  const std::string include = "-I";
+  const std::string library = "-LIBPATH:";
+#else
+  const std::string include = "-isystem ";
+  const std::string library = "-L";
+#endif
+  const auto flags = [&](const std::string& flag, const char* name) {
+    std::string text;
+    for (const std::filesystem::path& prefix : prefixes) {
+      std::error_code ignored;
+      if (!std::filesystem::is_directory(prefix / name, ignored)) continue;
+      const std::string folder = (prefix / name).generic_string();
+      const bool plain = folder.find(' ') == std::string::npos;
+      text += (text.empty() ? "" : " ") + flag + (plain ? folder : '"' + folder + '"');
+    }
+    return text;
+  };
+  const std::string compile = flags(include, "include");
+  const std::string link = flags(library, "lib");
+  if (compile.empty() && link.empty()) return {};
+
+  std::string out;
+  out += "# The dependencies' folders before the compiler's and the linker's own. Not from the\n";
+  out += "# environment: CMake takes a folder the compiler has when it examines it for one of the\n";
+  out += "# compiler's own, and leaves it out of the targets' include folders.\n";
+  out += "function(_mud_search_first folders)\n";
+  out += "  foreach(variable IN LISTS ARGN)\n";
+  out += "    if(NOT DEFINED CACHE{${variable}}) # the language is not enabled\n";
+  out += "      continue()\n";
+  out += "    endif()\n";
+  out += "    string(FIND \"$CACHE{${variable}}\" \"${folders}\" at)\n";
+  out += "    if(at EQUAL -1)\n";
+  out += "      set_property(CACHE ${variable} PROPERTY VALUE \"${folders} $CACHE{${variable}}\")\n";
+  out += "    endif()\n";
+  out += "    string(FIND \"${${variable}}\" \"${folders}\" at)\n";
+  out += "    if(at EQUAL -1) # a variable of the project's hides the cache's\n";
+  out += "      set(${variable} \"${folders} ${${variable}}\" PARENT_SCOPE)\n";
+  out += "    endif()\n";
+  out += "  endforeach()\n";
+  out += "endfunction()\n";
+  if (!compile.empty()) {
+    out += "_mud_search_first(" + cmake_quoted(compile) +
+           "\n  CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_OBJC_FLAGS CMAKE_OBJCXX_FLAGS)\n";
+  }
+  if (!link.empty()) {
+    out += "_mud_search_first(" + cmake_quoted(link) +
+           "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
+  }
+  return out + '\n';
+}
 
 Generated generate(const Package& package, const DependencyLinks& links) {
   const Shape shape = shape_of(package);
