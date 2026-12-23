@@ -146,6 +146,27 @@ class BuildKey(MudTestCase):
         self.assertFalse(self.built)
         self.assertEqual(len(self.entries("probe")), 2)
 
+        # An update leaves the SDK where it is, or moves a link.
+        def make_sdk(folder, version):
+            header = self.tmp / folder / "include" / "vulkan" / "vulkan_core.h"
+            header.parent.mkdir(parents=True, exist_ok=True)
+            header.write_text(f"#define VK_HEADER_VERSION {version}\n", encoding="utf-8")
+
+        for version, builds in ((1, True), (2, True), (2, False), (1, False)):
+            with self.subTest(version=version, builds=builds):
+                make_sdk("sdk", version)
+                self.value(project, VULKAN_SDK=str(self.tmp / "sdk"))
+                self.assertEqual(self.built, builds)
+        if os.name == "nt":
+            return  # a link needs a right there that not every user has
+        link = self.tmp / "current"
+        for version in (3, 4):
+            make_sdk(f"sdk-{version}", version)
+            link.unlink(missing_ok=True)
+            link.symlink_to(self.tmp / f"sdk-{version}")
+            self.value(project, VULKAN_SDK=str(link))
+            self.assertTrue(self.built)
+
     def platform_library(self, content):
         """Puts `content` into PLATFORM_LIBRARY, or removes it."""
         if content is None:

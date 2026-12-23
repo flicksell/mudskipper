@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "../util/test_support.hpp"
 #include "deps/deps.hpp"
 #include "deps/plan.hpp"
 
@@ -227,4 +228,33 @@ TEST_CASE("targets: one whose package does not load says what it lacks") {
   CHECK(failed.error().message ==
         "`qt` does not export the target `Qt6::Gui`; it exports Qt6::Core. Its CMake package "
         "Qt6Gui does not load: XKB is not here");
+}
+
+TEST_CASE("machine_identity tells a Vulkan SDK by what is in it, not only by where it is") {
+  test::TempDir temp;
+  const std::filesystem::path sdk = temp.path / "sdk";
+  const auto identity = [&] { return mud::machine_identity("$VULKAN_SDK", temp.path / "home"); };
+  const test::ScopedEnv env("VULKAN_SDK", sdk.string());
+  CHECK(identity() == sdk.string()); // it is not there: its name is all there is to tell
+
+  const std::filesystem::path header = sdk / "include" / "vulkan" / "vulkan_core.h";
+  test::put(header, "#define VK_HEADER_VERSION 1\n");
+  const std::string first = identity();
+  CHECK(first != sdk.string());
+  CHECK(identity() == first);
+  test::put(header, "#define VK_HEADER_VERSION 2\n"); // of the same size
+  const std::string second = identity();
+  CHECK(second != first);
+  for (const char* loader : {"libvulkan.dylib", "libvulkan.so", "vulkan-1.lib"}) {
+    CAPTURE(loader);
+    const std::string before = identity();
+    test::put(sdk / "lib" / loader, "one");
+    const std::string with = identity();
+    CHECK(with != before);
+    test::put(sdk / "lib" / loader, "two");
+    CHECK(identity() != with);
+  }
+
+  const test::ScopedEnv unset("VULKAN_SDK", std::nullopt);
+  CHECK(identity().empty());
 }

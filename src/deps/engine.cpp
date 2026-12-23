@@ -3004,10 +3004,28 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 
 // ---------------------------------------------------------------------------- public
 
+namespace {
+
+// What the Vulkan SDK in `folder` is, which stays where it is when it is updated or when a link
+// to the one in use moves: its header, which holds its version, and its loader.
+std::string sdk_contents(const fs::path& folder) {
+  std::string out;
+  for (const char* file : {"include/vulkan/vulkan_core.h", "lib/libvulkan.dylib",
+                           "lib/libvulkan.so", "lib/vulkan-1.lib"}) {
+    if (const std::string identity = file_identity(folder / file); !identity.empty()) {
+      out += std::string("\n") + file + " " + identity;
+    }
+  }
+  return out;
+}
+
+} // namespace
+
 std::string machine_identity(const std::string& what, const fs::path& home) {
   constexpr std::string_view package = "package ";
   if (what.starts_with('$')) {
-    return get_env(what.substr(1)).value_or("");
+    const std::string value = get_env(what.substr(1)).value_or("");
+    return value.empty() ? value : value + sdk_contents(value);
   }
   if (what.starts_with(package)) {
     return system_package_identity(what.substr(package.size()), system_pc_dir(home));
