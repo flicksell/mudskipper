@@ -24,3 +24,22 @@ configure = [[
 ]]
 build = [["meson", "compile", "-j", "{jobs}"]]
 install = [["meson", "install", "--destdir={destdir}"]]
+
+# libpng installs no .pc file on Windows, where cairo asks pkg-config for it.
+[windows.commands]
+tools = ["meson", "ninja", "cmd"]
+deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
+configure = [
+  ["cmd", "/d", "/c", '(echo Name: libpng& echo Version: 1.6.59& echo Requires: zlib& echo Cflags: "-I{deps.libpng}\include"& echo Libs: "-L{deps.libpng}\lib" -lpng16)>libpng.pc'],
+  [
+    "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+    "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
+    "-Dpkg_config_path={build}", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled",
+    "-Dzlib=enabled",
+  ],
+]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [
+  ["meson", "install"],
+  ["cmd", "/d", "/c", 'echo #define CAIRO_WIN32_STATIC_BUILD>>"{prefix}\include\cairo\cairo-features.h"'],
+]

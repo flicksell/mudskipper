@@ -18,4 +18,8 @@ configure = [[
   "-Dtests=false", "-Ddocs=false",
 ]]
 build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install", "--destdir={destdir}"]]
+# With Visual C++ its headers import every function from a DLL unless this is defined.
+install = [
+  ["meson", "install", "--destdir={destdir}"],
+  ["python3", "-c", "import sys; f = open(sys.argv[1], 'r+'); t = f.read(); f.seek(0); f.write('#define EPOXY_PUBLIC extern\\n' + t)", "{destdir}{prefix}/include/epoxy/common.h"],
+]

@@ -1,8 +1,10 @@
 #include "doctest/doctest.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "../util/test_support.hpp"
 #include "inspect/inspect.hpp"
 
 using Strings = std::vector<std::string>;
@@ -60,4 +62,34 @@ TEST_CASE("parse_pkgconfig keeps Libs.private apart from Libs") {
   REQUIRE(pc);
   CHECK(pc->libs == Strings{"-lfoo"});
   CHECK(pc->libs_private == Strings{"-lm", "-pthread", "-framework", "CoreFoundation"});
+}
+
+TEST_CASE("parse_pkgconfig adds Cflags.private, which a static library's users need") {
+  const auto pc = mud::parse_pkgconfig("Cflags: -Iinc\nCflags.private: -DXML_STATIC\n");
+  REQUIRE(pc.has_value());
+  CHECK(pc->cflags == std::vector<std::string>{"-Iinc", "-DXML_STATIC"});
+}
+
+TEST_CASE("use_installed_names finds the .lib file a -l means") {
+  test::TempDir temp;
+  const std::string dir = (temp.path / "lib").generic_string();
+  const auto named = [&](const std::string& library, const std::vector<std::string>& files) {
+    std::filesystem::remove_all(temp.path / "lib");
+    for (const std::string& file : files) {
+      test::put(temp.path / "lib" / file, "");
+    }
+    mud::PkgConfigFile pc;
+    pc.libs = {"-L" + dir, "-l" + library};
+    mud::use_installed_names(pc);
+    return pc.libs.back();
+  };
+  CHECK(named("z", {"libzsd.lib"}) == "-llibzsd");
+  CHECK(named("tidy", {"tidy_staticd.lib"}) == "-ltidy_staticd");
+  CHECK(named("pcre2-8", {"pcre2-8-static.lib", "pcre2-posix-static.lib"}) == "-lpcre2-8-static");
+  CHECK(named("foo", {"libfoo.lib"}) == "-llibfoo");
+  // The name as it is, another library's, one of two, and where the files are not Visual C++'s.
+  CHECK(named("foo", {"foo.lib", "food.lib"}) == "-lfoo");
+  CHECK(named("foo", {"foobar.lib"}) == "-lfoo");
+  CHECK(named("foo", {"foos.lib", "food.lib"}) == "-lfoo");
+  CHECK(named("foo", {"libfoo.a", "libfoos.lib"}) == "-lfoo");
 }

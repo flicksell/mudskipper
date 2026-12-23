@@ -29,3 +29,16 @@ install = [
     "rm -rf \"{destdir}{prefix}/share/gdb\"; if [ \"$(uname -s)\" = Darwin ]; then pc=\"{destdir}{prefix}/lib/pkgconfig/glib-2.0.pc\"; sed -e \"s|^Requires\\.private: \\(.*\\)|Requires.private: \\1, proxy-libintl|\" -e \"s|-L{deps.proxy-libintl}/lib||g\" -e \"s|-lintl||g\" \"$pc\" > glib-2.0.pc.tmp && mv glib-2.0.pc.tmp \"$pc\"; fi",
   ],
 ]
+
+# Its libintl is looked for as `intl`, through the compiler; glib-2.0.pc then names the package.
+[windows.commands]
+tools = ["meson", "ninja", "python3", "cmd"]
+deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
+configure = [
+  ["cmd", "/d", "/c", 'copy "{deps.proxy-libintl}\lib\proxy-libintl*.lib" intl.lib && set "LIB={build};%LIB%" && set "CFLAGS=%CFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && meson setup . "{source}" --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled -Dtests=false'],
+]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [
+  ["meson", "install"],
+  ["python3", "-c", "import pathlib; p = pathlib.Path(r'{prefix}/lib/pkgconfig/glib-2.0.pc'); p.write_text(p.read_text().replace('-lintl', '').replace('Requires.private:', 'Requires.private: proxy-libintl,'))"],
+]

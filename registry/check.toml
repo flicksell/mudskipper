@@ -18,3 +18,10 @@ configure = [[
 ]]
 build = [["make", "-j{jobs}"]]
 install = [["make", "install", "DESTDIR={destdir}"]]
+
+# Its CMake build makes a DLL as well: only the static library is built and copied.
+[windows.commands]
+tools = ["cmake", "ninja", "cmd"]
+configure = [["cmake", "-G", "Ninja", "-DCMAKE_MSVC_RUNTIME_LIBRARY=", "{source}"]]
+build = [["cmake", "--build", ".", "--target", "check"]]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include" && copy src\check.lib "{prefix}\lib" && copy src\check.h "{prefix}\include" && copy check_stdint.h "{prefix}\include"']]
