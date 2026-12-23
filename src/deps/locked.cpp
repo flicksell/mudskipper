@@ -59,16 +59,147 @@ std::vector<std::string> numbers_in(std::string_view text) {
   return out;
 }
 
-// Whether `tag` holds the numbers of `version` in a row, whatever is between them; zeros at the
-// end of the version may be missing ("v3.2" for 3.2.0).
-bool tag_spells(std::string_view tag, std::string_view version) {
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+bool is_separator(char c) { return c == '.' || c == '_' || c == '-'; }
+
+// What is before and after a version in a tag, in lower case.
+struct Around {
+  std::string before;
+  std::string after;
+};
+
+// The words of `text`, without those that say only that a version or a release follows.
+std::vector<std::string> naming_words(std::string_view text) {
+  std::vector<std::string> out;
+  std::string word;
+  const auto end_word = [&] {
+    static constexpr std::string_view usual[] = {"v",       "ver",    "version", "r",
+                                                 "rel",     "release", "stable",  "final"};
+    if (!word.empty() && std::ranges::find(usual, word) == std::end(usual)) {
+      out.push_back(word);
+    }
+    word.clear();
+  };
+  for (const char c : lower(text)) {
+    if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
+      word += c;
+    } else {
+      end_word();
+    }
+  }
+  end_word();
+  return out;
+}
+
+bool has_digit(std::string_view text) { return std::ranges::any_of(text, is_digit); }
+
+// Everywhere `tag` spells `version`: all of its numbers, one separator (`.`, `_` or `-`) between
+// two, zeros at the end of either left out or added ("v3.2" for 3.2.0), and no part of a longer
+// number or version; or a date written as one number ("20200207" for 2020.2.7).
+std::vector<Around> spellings(std::string_view tag, std::string_view version) {
   std::vector<std::string> wanted = numbers_in(version);
   while (wanted.size() > 1 && wanted.back() == "0") {
     wanted.pop_back();
   }
-  const std::vector<std::string> numbers = numbers_in(tag);
-  return std::search(numbers.begin(), numbers.end(), wanted.begin(), wanted.end()) !=
-         numbers.end();
+  struct Number {
+    std::size_t begin;
+    std::size_t end;
+    std::string value;
+  };
+  std::vector<Number> numbers;
+  for (std::size_t at = 0; at < tag.size();) {
+    if (!is_digit(tag[at])) {
+      ++at;
+      continue;
+    }
+    const std::size_t begin = at;
+    while (at < tag.size() && is_digit(tag[at])) {
+      ++at;
+    }
+    numbers.push_back({begin, at, numbers_in(tag.substr(begin, at - begin)).front()});
+  }
+  const auto joined = [&](std::size_t index) { // to the number before it
+    return numbers[index].begin == numbers[index - 1].end + 1 &&
+           is_separator(tag[numbers[index - 1].end]);
+  };
+  std::string date;
+  if (wanted.size() == 3 && wanted[0].size() == 4 && wanted[1].size() <= 2 &&
+      wanted[2].size() <= 2) {
+    date = wanted[0] + std::string(2 - wanted[1].size(), '0') + wanted[1] +
+           std::string(2 - wanted[2].size(), '0') + wanted[2];
+  }
+
+  std::vector<Around> out;
+  for (std::size_t first = 0; first < numbers.size(); ++first) {
+    std::size_t last = first;
+    if (date.empty() || numbers[first].value != date) {
+      std::size_t matched = 0;
+      while (matched < wanted.size() && first + matched < numbers.size() &&
+             numbers[first + matched].value == wanted[matched] &&
+             (matched == 0 || joined(first + matched))) {
+        ++matched;
+      }
+      if (matched < wanted.size()) {
+        continue;
+      }
+      last = first + matched - 1;
+      while (last + 1 < numbers.size() && numbers[last + 1].value == "0" && joined(last + 1)) {
+        ++last;
+      }
+    }
+    const std::string_view before = tag.substr(0, numbers[first].begin);
+    const std::string_view after = tag.substr(numbers[last].end);
+    // A number that only a separator parts from it belongs to the same version, unless letters
+    // make it a name ("hdf5_2.1.0", "pcre2-10.50").
+    if (first > 0 && joined(first)) {
+      const std::size_t start = before.substr(0, before.size() - 1).find_last_of("._-/");
+      const std::string_view word = before.substr(start == std::string_view::npos ? 0 : start + 1);
+      if (before.back() == '.' || is_digit(word.front())) {
+        continue;
+      }
+    }
+    if (after.size() > 1 && (after[0] == '.' || after[0] == '_') && is_digit(after[1])) {
+      continue;
+    }
+    out.push_back({lower(before), lower(after)});
+  }
+  return out;
+}
+
+// Whether `tag`, of the repository at `url`, is that of the release `version`, when `index_tag`
+// is that of `index_version`. What is around the version must be what is around it in the
+// index's tag, or only the usual words ("v", "release-") and the repository's name: another name
+// is another library of the same repository, and another number another version. A number after
+// the version in the index's tag may be any of its length ("json-c-0.19-20260627").
+bool tag_fits(std::string_view index_tag, std::string_view index_version, std::string_view url,
+              std::string_view tag, std::string_view version) {
+  while (url.ends_with('/')) {
+    url.remove_suffix(1);
+  }
+  if (url.ends_with(".git")) {
+    url.remove_suffix(4);
+  }
+  const std::vector<std::string> repository =
+      naming_words(url.substr(url.find_last_of("/:") + 1)); // 0 when there is none
+  const auto shape = [](std::string text) {
+    std::ranges::replace_if(text, is_digit, '0');
+    return text;
+  };
+  const auto fits = [&](const Around& own, const Around& other) {
+    const std::vector<std::string> name = naming_words(other.before);
+    const bool named = has_digit(other.before)
+                           ? name == naming_words(own.before) && !other.before.ends_with('.')
+                           : name.empty() || name == naming_words(own.before) ||
+                                 name == repository;
+    return (other.before == own.before || named) &&
+           (shape(other.after) == shape(own.after) || naming_words(other.after).empty());
+  };
+  const std::vector<Around> theirs = spellings(index_tag, index_version);
+  const std::vector<Around> found = spellings(tag, version);
+  return std::ranges::any_of(theirs, [&](const Around& own) {
+    return std::ranges::any_of(found, [&](const Around& other) { return fits(own, other); });
+  });
 }
 
 bool is_commit(std::string_view text) {
@@ -93,8 +224,9 @@ bool named_ref(const Pin& pin) {
 // Whether `locked`, an entry with a version, comes from where the index's release (`index`, its
 // pin, and `index_version`) comes from. The index's own version must be its exact pin. Another
 // version (a lockfile behind the index, or written with a newer index) must come from the same
-// repository, by the same kind of ref, whose tag spells that version when the index's tag spells
-// the index's; or from the archive URL the index entry gives with its version replaced.
+// repository, by the same kind of ref, and its tag must be that version's (tag_fits); or from the
+// archive URL the index entry gives with its version replaced. Where the index's own tag or URL
+// does not spell its version, nothing says which another version is, and there is none.
 bool from_index_source(const Pin& index, std::string_view index_version, const Pin& pin,
                        std::string_view version) {
   if (pin.kind != index.kind) {
@@ -108,10 +240,11 @@ bool from_index_source(const Pin& index, std::string_view index_version, const P
   }
   if (index.kind == Pin::Kind::git) {
     return pin.url == index.url && pin.ref_kind == index.ref_kind && commit_fits_ref(pin) &&
-           (index.ref_kind != "tag" || !tag_spells(index.ref, index_version) ||
-            tag_spells(pin.ref, version));
+           (index.ref_kind != "tag" ||
+            tag_fits(index.ref, index_version, index.url, pin.ref, version));
   }
-  return pin.url == replace_all(index.url, index_version, version);
+  return index.url.find(index_version) != std::string::npos &&
+         pin.url == replace_all(index.url, index_version, version);
 }
 
 std::string refused(const LockedPackage& locked, std::string_view instead) {

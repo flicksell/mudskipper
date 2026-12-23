@@ -5,7 +5,10 @@
 #include <string_view>
 #include <vector>
 
+#include "deps/plan.hpp"
 #include "index/index.hpp"
+#include "lockfile/lockfile.hpp"
+#include "spec/spec.hpp"
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 
@@ -17,6 +20,44 @@ TEST_CASE("the built-in index loads") {
   REQUIRE_MESSAGE(index.has_value(), (index ? std::string() : index.error().message));
   CHECK(index->find("zlib") != nullptr);
   CHECK(index->find("fmt") != nullptr);
+}
+
+// Every tag of the index spells its version, by the rule a lockfile's other versions are held to
+// (lockfile.md, "Behaviour"), and no other version.
+TEST_CASE("the tags of the built-in index are their versions' and no others'") {
+  const auto index = mud::load_index();
+  REQUIRE(index.has_value());
+  int tags = 0;
+  for (const mud::IndexEntry& entry : index->entries) {
+    if (entry.source.ref_kind != "tag") {
+      continue;
+    }
+    ++tags;
+    CAPTURE(entry.name + " " + entry.version + " " + entry.source.ref);
+    const auto spec = mud::deps::combine(entry.name, nullptr, &entry);
+    REQUIRE(spec);
+    const auto fits = [&](const std::string& version) {
+      const auto answer = mud::deps::ask_lockfile(
+          {entry.name, &*spec}, mud::LockedPackage{entry.name, version, entry.source});
+      REQUIRE(answer);
+      return answer->package.has_value();
+    };
+    CHECK(fits("0" + entry.version)); // the same version, written as another
+    CHECK_FALSE(fits(entry.version + ".1"));
+    CHECK_FALSE(fits("9" + entry.version));
+    CHECK_FALSE(fits("1." + entry.version));
+    // Each part of it alone.
+    const std::string& all = entry.version;
+    for (std::size_t dot = all.find('.'); dot != std::string::npos; dot = all.find('.', dot + 1)) {
+      if (mud::compare_versions(all.substr(0, dot), all) != 0) {
+        CHECK_FALSE(fits(all.substr(0, dot)));
+      }
+      if (mud::compare_versions(all.substr(dot + 1), all) != 0) {
+        CHECK_FALSE(fits(all.substr(dot + 1)));
+      }
+    }
+  }
+  CHECK(tags > 100);
 }
 
 // OpenSSL is built with its own configure on every system: on Windows with Perl and nmake, with

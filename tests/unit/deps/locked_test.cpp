@@ -124,7 +124,96 @@ TEST_CASE("locked: another version of an index package is used once the remote c
   CHECK_FALSE(ask("13.0.0", "curl-12_0_0"));
   // An index whose tags do not spell their version says nothing of how another one is spelt.
   fmt.source.ref = "RELEASE";
-  CHECK(ask("12.0.0", "OLDER"));
+  CHECK_FALSE(ask("12.0.0", "OLDER"));
+  CHECK_FALSE(ask("12.0.0", "12.0.0"));
+}
+
+TEST_CASE("locked: a tag is a release's when it spells the whole version and nothing else") {
+  const struct {
+    std::string index_version, index_tag, url, version, tag;
+    bool good;
+  } rows[] = {
+      // A part of another version.
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v1.2.0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2", "v1.2.0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v1.2", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v1-2-0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "1_2_0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "1.2", "v1.2.5", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "1.2", "v1_2_5", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "1.2", "v1.2-5", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v12.0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v2.01", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v0.2.0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "20", "v2.0", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.3", "v2..3", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.3", "v2-x-3", false},
+      // Not the release of that number.
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v2.0.0-rc1", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v2.0-beta", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "nightly-2.0", false},
+      // Of another library of the repository.
+      {"7.0.2", "c-7.0.2", "https://e/msgpack-c", "9.0", "cpp-9.0.0", false},
+      {"9.0.0", "cpp-9.0.0", "https://e/msgpack-c", "7.0.2", "c-7.0.2", false},
+      // A number that is part of the library's name is not one of the version.
+      {"2.20", "lcms2.20", "https://e/Little-CMS", "2.19.1", "lcms2.19.1", true},
+      {"2.20", "lcms2.20", "https://e/Little-CMS", "5.0", "lcms2.5", false},
+      {"10.50", "pcre2-10.50", "https://e/pcre2", "10.44", "pcre2-10.44", true},
+      {"10.50", "pcre2-10.50", "https://e/pcre2", "11", "pcre2.11", false},
+      {"10.50", "pcre2-10.50", "https://e/pcre2", "2.10", "pcre2-10", false},
+      {"2.1.0", "hdf5_2.1.0", "https://e/hdf5", "1.14.3", "hdf5-1_14_3", true},
+      {"2.1.0", "hdf5_2.1.0", "https://e/hdf5", "5.2", "hdf5_2.0", false},
+      // How releases are spelled.
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0", "v2.0.0", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0.0", "2", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.0.3", "V2_0_3", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny.git", "2.0.3", "tiny-2.0.3", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny/", "2.0.3", "release-2.0.3-stable", true},
+      {"3.0.0", "Version-3-0-0-release", "https://e/w", "2.10", "Version-2-10-0-release", true},
+      {"3.0.0", "Version-3-0-0-release", "https://e/w", "2.10", "version_2.10", true},
+      {"2.15.0", "VER-2-15-0", "https://e/freetype", "15", "VER-2-15-0", false},
+      {"0.19", "json-c-0.19-20260627", "https://e/json-c", "0.18", "json-c-0.18-20240915", true},
+      {"0.19", "json-c-0.19-20260627", "https://e/json-c", "0.18", "json-c-0.17-20180000", false},
+      {"0.19", "json-c-0.19-20260627", "https://e/json-c", "2026", "json-c-0.19-20260627", false},
+      {"1.53.0.1", "1.53.0-1", "https://e/luv", "1.52.1.0", "1.52.1-0", true},
+      {"1.53.0.1", "1.53.0-1", "https://e/luv", "1.52.1", "1.52.1-2", false},
+      {"2026.12.8", "2026-12-08", "https://e/re2", "2026.1.4", "2026-01-04", true},
+      {"2026.12.8", "2026-12-08", "https://e/re2", "2026.12", "2026-01-12", false},
+      {"2020.2.7", "RELEASE_20200207", "https://e/soloud", "2018.11.9", "RELEASE_20181109", true},
+      {"2020.2.7", "RELEASE_20200207", "https://e/soloud", "2021.1.1", "RELEASE_20181109", false},
+      {"1.4.370.0", "vulkan-sdk-1.4.370.0", "https://e/volk", "1.4", "vulkan-sdk-1.4.0", true},
+      {"1.4.370.0", "vulkan-sdk-1.4.370.0", "https://e/volk", "370", "vulkan-sdk-1.4.370.0",
+       false},
+      {"63", "r63", "https://e/inih", "58", "r58", true},
+      {"9.1", "n9.1", "https://e/FFmpeg", "8.0.1", "n8.0.1", true},
+  };
+  for (const auto& row : rows) {
+    CAPTURE(row.tag + " as " + row.version + ", the index has " + row.index_tag);
+    mud::IndexEntry entry = index_entry("lib", row.index_version);
+    entry.source = git(row.url, "tag", row.index_tag, commit_a);
+    const auto spec = mud::deps::combine("lib", nullptr, &entry);
+    REQUIRE(spec);
+    const auto answer = ask_lockfile(
+        {"lib", &*spec}, locked("lib", row.version, git(row.url, "tag", row.tag, commit_b)));
+    REQUIRE(answer);
+    CHECK(answer->package.has_value() == row.good);
+    CHECK(answer->warning.empty() == row.good);
+  }
+}
+
+TEST_CASE("locked: an archive whose URL does not say its version is no other version's") {
+  mud::IndexEntry entry = index_entry("sq", "3.55.0");
+  entry.source = archive("https://e/sq-3550000.zip", hash_a);
+  const auto spec = mud::deps::combine("sq", nullptr, &entry);
+  REQUIRE(spec);
+  const auto ask = [&](const std::string& version, const mud::Pin& pin) {
+    const auto answer = ask_lockfile({"sq", &*spec}, locked("sq", version, pin));
+    REQUIRE(answer);
+    return answer->package.has_value();
+  };
+  CHECK(ask("3.55.0", entry.source));
+  CHECK_FALSE(ask("4.0", entry.source));
+  CHECK_FALSE(ask("4.0", archive(entry.source.url, hash_b)));
 }
 
 TEST_CASE("locked: what a repository confirmed of one kind of pin says nothing of another") {
