@@ -111,7 +111,7 @@ void progress(std::string_view text) {
   }
   const std::size_t columns = terminal_columns().value_or(80);
   const std::size_t width = columns > 1 ? columns - 1 : columns;
-  std::string shown(text);
+  std::string shown = without_credentials(text);
   if (shown.size() > width && width > 9) {
     const std::size_t head = (width - 3) / 2;
     shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));

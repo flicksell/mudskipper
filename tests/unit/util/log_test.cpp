@@ -211,11 +211,12 @@ TEST_CASE("progress is shown on a terminal only, and is gone before the next lin
           mud::status("Building", "x");
         }) == "    Building x\n");
   const auto seen = terminal_stderr_of(1, [] {
-    mud::progress("1 of 2");
+    mud::progress("1 of 2 https://me:secret@example.com/x");
     mud::status("Building", "x");
   });
   if (seen) {
     CHECK(seen->find("1 of 2") != std::string::npos);
+    CHECK(seen->find("secret") == std::string::npos);
     CHECK(seen->find("1 of 2") < seen->find("Building"));
     CHECK(seen->rfind("1 of 2") == seen->find("1 of 2"));
   }

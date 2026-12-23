@@ -912,6 +912,12 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   CHECK(err2 == "");
   CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
+  // The one file outside .mud/ alone is named once.
+  test::put(f.root / "compile_commands.json", "[]\n");
+  const auto [out4, err4] = output_of([&] { cleaned = mud::clean(f.root); });
+  CHECK(cleaned.has_value());
+  CHECK(err4 == "    Removing compile_commands.json\n");
+
   // Cleaning a project that has never been built creates nothing.
   Fixture fresh;
   const auto [out3, err3] = output_of([&] { cleaned = mud::clean(fresh.root); });

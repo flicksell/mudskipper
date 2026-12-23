@@ -2640,9 +2640,9 @@ Result<void> clean(const std::filesystem::path& project_root) {
     }
     if (!entries.empty()) {
       removed_dir = std::string(names::project_dir) + "/";
+      say_removed();
     }
     std::sort(entries.begin(), entries.end());
-    say_removed();
     for (const fs::path& entry : entries) {
       const std::error_code remove_error = remove_tree(entry);
       if (remove_error) {
