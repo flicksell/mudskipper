@@ -17,8 +17,10 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   build/<name>-<key16>.hook/    what the hook reads and writes for that build
   build/<name>-<key16>.log      everything CMake and the build printed for it
   build/<name>-<key16>.source/  a private copy of the source, for a build that writes into its source
+  build/<name>-<key16>.given/   as root: copies of the sources its configure is given
   store/<name>-<key16>/         install prefixes, one per built dependency: the entries
   locks/                        lock files
+  projects/<path hash>          the id of the .mud/ mud made in one project, and that project's path (generated-cmake.md, "The `.mud` folder")
   resolved/                     recorded resolutions (interception.md)
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
@@ -80,8 +82,8 @@ A source folder is shared by every build of that source, whatever its options, p
 - **The shared folder stays as unpacked.** What the build installs is compared with the shared folder (the installed-files check does not scan an installed file that is an unchanged copy of a source file), so that comparison is with the source as it was fetched, never with what a build made of it. The hook answers `FetchContent` with the shared folder.
 - **`commands` recipes.** A recipe that configures from its build folder (`sh {source}/configure`, run in `{build}`) never writes into its source: an autotools build out of the source tree works with a read-only source, which is what `make distcheck` checks. A recipe that builds inside its source (`cd {source} && ./configure`, `make -C {source}`), or copies its source and then writes into the copied folders (a copy keeps the read-only permission), is refused its first write and runs in a copy from then on.
 - **`sources` builds** compile the listed files where they are and write their `CMakeLists.txt` elsewhere; they are never copied.
-- **Root always builds in a copy.** A missing write permission does not stop root on Linux or macOS, so a refused write never happens there: when `mud` runs as root (as in many containers), every build other than a `sources` build starts in a copy, with no status line.
-- **Limits.** On Windows the read-only attribute protects the files of a source but not its folders: a build can still add a file to a source folder there. A build that gives itself write permission back (`chmod`) is not stopped: read-only sources guard against builds that write into their source by accident, not against a hostile build, which runs as the user and could change anything the user can. Vendored sources (`vendor`) are read-only too and are not copied: a vendored library that writes into its source fails with the refused write.
+- **Root always builds in a copy.** A missing write permission does not stop root on Linux or macOS, so a refused write never happens there: when `mud` runs as root (as in many containers), every build other than a `sources` build starts in a copy, with no status line. The sources a configure is given to use itself are copied too: for the project (a declared library built with it, or content it populates) into `.mud/src/<profile>/<name>-<source id>/`, once, which `mud clean` removes; for a library (`vendor`, and content it populates) into `build/<name>-<key16>.given/`, removed with its build folder.
+- **Limits.** On Windows the read-only attribute protects the files of a source but not its folders: a build can still add a file to a source folder there. A build that gives itself write permission back (`chmod`) is not stopped: read-only sources guard against builds that write into their source by accident, not against a hostile build, which runs as the user and could change anything the user can. Vendored sources (`vendor`) are read-only too, and are copied for root only: for another user a vendored library that writes into its source fails with the refused write. As root, `<name>_SOURCE_DIR` of a library that `mud` answers from the store names the shared folder, which a project's CMake could then write into.
 
 ### Submodules
 
