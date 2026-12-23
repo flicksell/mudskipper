@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #endif
 #ifndef _WIN32
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -211,15 +212,53 @@ Result<std::filesystem::path> home_dir() {
   return normal;
 }
 
-std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start) {
+namespace {
+
+// The owner of `path`, a link not followed. Nothing on Windows, where only administrators may
+// write in the folders above a user's own.
+std::optional<unsigned long> owner_of([[maybe_unused]] const std::filesystem::path& path) {
+#ifndef _WIN32
+  struct stat info {};
+  if (::lstat(path.c_str(), &info) == 0) {
+    return info.st_uid;
+  }
+#endif
+  return std::nullopt;
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> internal::find_project_root(
+    const std::filesystem::path& start, unsigned long user,
+    const std::function<std::optional<unsigned long>(const std::filesystem::path&)>& owner,
+    std::filesystem::path* refused) {
   std::error_code error;
   std::filesystem::path folder = std::filesystem::absolute(start, error).lexically_normal();
   if (!folder.has_filename() && folder.has_relative_path()) {
     folder = folder.parent_path(); // "/a/b/" -> "/a/b"
   }
-  for (;;) {
-    if (std::filesystem::is_regular_file(folder / names::manifest, error)) {
+  // The user who runs mud and the owner of the folder it was started in differ in a container
+  // that runs as root on a folder of the host, and under sudo.
+  std::optional<unsigned long> started_in;
+  const auto trusted = [&](const std::filesystem::path& path) {
+    const auto id = owner(path);
+    return !id || *id == user || id == started_in;
+  };
+  for (bool above = false;;) {
+    const std::filesystem::path manifest = folder / names::manifest;
+    const bool found = std::filesystem::is_regular_file(manifest, error);
+    if (above && (!trusted(folder) || (found && !trusted(manifest)))) {
+      if (found && refused != nullptr) {
+        *refused = manifest;
+      }
+      return std::nullopt;
+    }
+    if (found) {
       return folder;
+    }
+    if (!above) {
+      started_in = owner(folder);
+      above = started_in.has_value(); // the first folder that exists is where the walk starts
     }
     std::filesystem::path parent = folder.parent_path();
     if (parent == folder) {
@@ -227,6 +266,16 @@ std::optional<std::filesystem::path> find_project_root(const std::filesystem::pa
     }
     folder = std::move(parent);
   }
+}
+
+std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
+                                                       std::filesystem::path* refused) {
+#ifdef _WIN32
+  const unsigned long user = 0;
+#else
+  const unsigned long user = ::geteuid();
+#endif
+  return internal::find_project_root(start, user, owner_of, refused);
 }
 
 std::vector<std::string> list_files(const std::filesystem::path& root) {

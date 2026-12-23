@@ -13,7 +13,7 @@ Everything not stated here is as in native mode ([generated-cmake.md](generated-
 
 ## Choosing the mode
 
-`mud` looks for `mud.toml` from the starting folder (the current folder, or `-C`) upwards, as before. Then the first row that applies:
+`mud` looks for `mud.toml` from the starting folder (the current folder, or `-C`) upwards ([cli.md](cli.md), "The project's folder"). Then the first row that applies:
 
 | Found | Mode | Project root |
 |---|---|---|
