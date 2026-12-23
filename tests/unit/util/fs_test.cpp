@@ -3,6 +3,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -332,6 +334,45 @@ TEST_CASE("find_project_root walks up to the nearest folder with a manifest") {
   // Nothing between this folder and the file system root has a manifest.
   CHECK(mud::find_project_root(temp.path / "elsewhere") == std::nullopt);
   CHECK(mud::find_project_root(temp.path) == std::nullopt);
+}
+
+TEST_CASE("find_project_root passes over a manifest of another user above the start") {
+  test::TempDir temp;
+  const fs::path shared = temp.path / "shared"; // as /tmp: another user's, or root's
+  const fs::path mine = shared / "x" / "y";
+  fs::create_directories(mine);
+  test::put(shared / "mud.toml", "");
+  std::map<fs::path, unsigned long> owners;
+  const auto owner = [&](const fs::path& path) -> std::optional<unsigned long> {
+    if (!fs::exists(path)) {
+      return std::nullopt;
+    }
+    const auto it = owners.find(path);
+    return it == owners.end() ? 1000 : it->second;
+  };
+  const auto find = [&](const fs::path& start, unsigned long user, fs::path* refused = nullptr) {
+    return mud::internal::find_project_root(start, user, owner, refused);
+  };
+  CHECK(find(mine, 1000) == shared);
+
+  // The folder is root's and the manifest somebody's.
+  owners = {{shared, 0}, {shared / "mud.toml", 1001}};
+  fs::path refused;
+  CHECK(find(mine, 1000, &refused) == std::nullopt);
+  CHECK(refused == shared / "mud.toml");
+  CHECK(find(mine / "not" / "made", 1000) == std::nullopt);
+  // In the folder itself the user chose it.
+  CHECK(find(shared, 1000) == shared);
+  // The user's own manifest in a folder of root's, and a stranger's in the user's own folder.
+  owners = {{shared, 0}, {shared / "mud.toml", 1000}};
+  CHECK(find(mine, 1000) == std::nullopt);
+  owners = {{shared / "mud.toml", 1001}};
+  CHECK(find(mine, 1000) == std::nullopt);
+  // Root in a container, on a project of a user of the host.
+  owners.clear();
+  CHECK(find(mine, 0) == shared);
+  owners = {{shared / "mud.toml", 1001}};
+  CHECK(find(mine, 0) == std::nullopt);
 }
 
 TEST_CASE("list_files lists regular files recursively, sorted, without hidden ones") {

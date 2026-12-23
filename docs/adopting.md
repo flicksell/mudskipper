@@ -14,7 +14,7 @@ The specification is in [contracts/wrapped.md](contracts/wrapped.md), [contracts
 
 | State | From `mud`'s store (pinned in `mud.lock`) | From this machine |
 |---|---|---|
-| No `mud.toml` | `FetchContent` declarations `mud` builds (pinned in `.mud/mud.lock`, not committed) | Everything else |
+| No `mud.toml` | `FetchContent` declarations `mud` builds (pinned in `.mud/mud.lock`; to share the pins, copy it to `mud.lock` beside `CMakeLists.txt` and commit that) | Everything else |
 | `from-machine = ["*"]` (`mud add`) | `[dependencies]` and `FetchContent` declarations | Everything else |
 | `from-machine = ["ZLIB", ...]` (`mud init`) | `[dependencies]` and `FetchContent` declarations | The listed packages, compiler, and platform |
 | No `from-machine` (`mud init --isolated`, `mud new`) | Every library | The compiler and platform only |

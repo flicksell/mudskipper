@@ -17,6 +17,23 @@ error: no mud.toml found in `/path/to/dir` or any folder above it
 
 Run `mud init` or `mud new <name>`, or run `mud` from the folder holding the top-level `CMakeLists.txt` (without `mud.toml`, `mud` does not walk upward).
 
+On Linux and macOS a `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder. The error names one passed over: `mud -C <its folder> build` uses it all the same.
+
+### `git tracks files in .mud/ of this project`
+
+`mud` uses only a `.mud/` it made itself, on this machine. Files of it that were committed come from the repository, so `mud` stops. Take them out, and commit that:
+
+```sh
+git rm -r --cached .mud
+echo .mud/ >> .gitignore
+```
+
+A committed `.mud/mud.lock` (a project without `mud.toml`) is no error: `mud` moves it to `mud.lock`, where you commit it.
+
+### `Removing what is in .mud/` and `.mud.old/`
+
+`.mud/` came with the project, was copied or moved with it, or was made by an older `mud` or with another `MUD_HOME`. `mud` makes it again, which costs one build. When something in it is not `mud`'s, all of it is moved to `.mud.old/` instead: take from there what you need and delete the rest.
+
 ### Multiple executables on `mud run`
 
 ```text

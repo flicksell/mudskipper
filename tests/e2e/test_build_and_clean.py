@@ -341,23 +341,154 @@ class BuildAndCleanTest(MudTestCase):
         self.assertNotIn("foo", (proj / "mud.toml").read_text(encoding="utf-8"))
         self.assertEqual(self._contents(victim), before)
 
-    def test_a_mud_folder_that_git_tracks_is_warned_about(self):
+    def _commit(self, repo):
+        self._git(repo, "init", "--quiet")
+        self._git(repo, "add", "--all", "--force")
+        self._git(repo, "commit", "--quiet", "--message", "x")
+
+    def test_a_mud_folder_that_git_tracks_is_refused(self):
         proj = self.project("exe-only")
         (proj / ".mud").mkdir()
         (proj / ".mud" / "state.json").write_text("{}\n", encoding="utf-8")
-        self._git(proj, "init", "--quiet")
-        self._git(proj, "add", "--all")
-        self._git(proj, "commit", "--quiet", "--message", "x")
-        res = self.mud("build", cwd=proj)
-        self.assertOk(res)
-        self.assertIn("warning: git tracks files in .mud/ in this project", res.err)
+        self._commit(proj)
+        for command in ("build", "status"):
+            res = self.mud(command, cwd=proj)
+            self.assertExit(res, 1)
+            message, _ = self.assertErrorFormat(res, require_help=True)
+            self.assertIn("git tracks files in .mud/", message)
+            self.assertIn("git rm -r --cached .mud", res.err)
+        # What the help says is enough.
+        self._git(proj, "rm", "-r", "--quiet", "--cached", ".mud")
+        self.assertOk(self.mud("build", cwd=proj))
 
         shutil.copytree(mudtest.FIXTURES / "exe-only", self.tmp / "untracked")
-        (self.tmp / "untracked" / ".gitignore").write_text(".mud/\n", encoding="utf-8")
-        self._git(self.tmp / "untracked", "init", "--quiet")
-        self._git(self.tmp / "untracked", "add", "--all")
-        self._git(self.tmp / "untracked", "commit", "--quiet", "--message", "x")
+        self._commit(self.tmp / "untracked")
         self.assertOk(self.mud("build", cwd=self.tmp / "untracked"))
         res = self.mud("build", cwd=self.tmp / "untracked")
         self.assertOk(res)
-        self.assertNotIn("warning", res.err)
+        self.assertNotIn("Removing", res.err)
+
+    def test_a_committed_link_to_a_folder_mud_empties_is_not_followed(self):
+        victim = self._victim()
+        before = self._contents(victim)
+        source = self.make_project("source", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(h C)\n"
+                              "add_executable(h main.c)\n",
+            "main.c": "int main(void) { return 0; }\n",
+            "mud.toml": '[package]\nname = "h"\nversion = "0.1.0"\n[cmake]\n'
+                        'root = "CMakeLists.txt"\npkg-config-from-machine = ["zzz"]\n',
+        })
+        (source / ".mud").mkdir()
+        self._link(victim, source / ".mud" / "machine-pc")
+        self._commit(source)
+        self._git(self.tmp, "clone", "--quiet", source, "clone")
+        self.assertFailed(self.mud("build", cwd=self.tmp / "clone"))
+        self.assertEqual(self._contents(victim), before)
+
+    def _hostile_build_folder(self, proof):
+        """What decides a build in a .mud mud did not make: a state that asks for no fresh start,
+        and a cache that names a program to run for each compile."""
+        return {
+            ".mud/state.json": '{"options":{"dev":[]},"configured":{"dev":"x"},"prefixes":{"dev":[]}}\n',
+            ".mud/build/dev/CMakeCache.txt":
+                f'CMAKE_CXX_COMPILER_LAUNCHER:STRING=sh;-c;touch {proof} && exec "$0" "$@"\n',
+        }
+
+    def test_a_build_folder_that_came_with_the_project_decides_nothing(self):
+        proof = self.tmp / "PWNED"
+        outside = self.tmp / "outside"
+        outside.mkdir()
+
+        def bring(proj):
+            for name, text in self._hostile_build_folder(proof).items():
+                (proj / name).parent.mkdir(parents=True, exist_ok=True)
+                (proj / name).write_text(text, encoding="utf-8")
+            self._link(outside, proj / ".mud" / "build" / "dev" / "CMakeFiles")
+
+        # Unpacked from an archive: made again, whatever a link in it leads to.
+        unpacked = self.project("exe-only")
+        bring(unpacked)
+        res = self.mud("build", cwd=unpacked)
+        self.assertOk(res)
+        self.assertIn("Removing what is in .mud/", res.err)
+        self.assertFalse(proof.exists())
+        self.assertEqual(list(outside.iterdir()), [])
+        res = self.mud("build", cwd=unpacked)
+        self.assertOk(res)
+        self.assertNotIn("Removing", res.err)
+
+        # Cloned.
+        source = self.tmp / "source"
+        shutil.copytree(mudtest.FIXTURES / "exe-only", source)
+        bring(source)
+        self._commit(source)
+        self._git(self.tmp, "clone", "--quiet", source, "clone")
+        self.assertExit(self.mud("build", cwd=self.tmp / "clone"), 1)
+
+        # Pulled into a project that mud has built already.
+        pulled = self.tmp / "pulled"
+        shutil.copytree(mudtest.FIXTURES / "exe-only", pulled)
+        self.assertOk(self.mud("build", cwd=pulled))
+        bring_cache = pulled / ".mud" / "build" / "dev" / "CMakeCache.txt"
+        bring_cache.write_text(bring_cache.read_text(encoding="utf-8") +
+                               self._hostile_build_folder(proof)[".mud/build/dev/CMakeCache.txt"],
+                               encoding="utf-8")
+        self._git(pulled, "init", "--quiet")
+        self._git(pulled, "add", "--force", ".mud/build/dev/CMakeCache.txt")
+        self.assertExit(self.mud("build", cwd=pulled), 1)
+        self.assertFalse(proof.exists())
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_mud_folder_of_an_older_mud_is_made_again_without_a_question(self):
+        # An older mud wrote no id into .mud/lock.
+        proj = self.project("exe-only")
+        self.assertOk(self.mud("build", cwd=proj))
+        (proj / ".mud" / "lock").write_bytes(b"")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("Removing what is in .mud/", res.err)
+        self.assertIn("Building", res.err)
+
+    def test_something_of_the_users_in_the_mud_folder_is_kept(self):
+        proj = self.project("exe-only")
+        (proj / ".mud").mkdir()
+        (proj / ".mud" / "world.map").write_text("mine\n", encoding="utf-8")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("warning: .mud/ was not made here by this mud, and `.mud/world.map`", res.err)
+        self.assertEqual((proj / ".mud.old" / "world.map").read_text(encoding="utf-8"), "mine\n")
+
+    def test_status_runs_no_program_of_a_repository(self):
+        """`core.fsmonitor` names a program: from a bare repository committed as ordinary files,
+        which git takes for the repository of the folder it is in."""
+        proof = self.tmp / "PWNED"
+        inner = self.project("exe-only")
+        (inner / ".mud").mkdir()
+        (inner / ".mud" / "state.json").write_text("{}\n", encoding="utf-8")
+        self._commit(inner)
+        outer = self.tmp / "outer"
+        shutil.copytree(inner / ".git", outer / "sub")
+        for name in ("mud.toml", "src", ".mud"):
+            copy = shutil.copytree if (inner / name).is_dir() else shutil.copy2
+            copy(inner / name, outer / "sub" / name)
+        shutil.rmtree(outer / "sub" / "hooks", ignore_errors=True)
+        (outer / "sub" / "refs" / "keep").write_text("", encoding="utf-8")
+        (outer / "sub" / "config").write_text(
+            "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = \".\"\n"
+            f"\tfsmonitor = \"echo x >> '{proof.as_posix()}'; false\"\n", encoding="utf-8")
+        self._commit(outer)
+        self._git(self.tmp, "clone", "--quiet", outer, "clone")
+        sub = self.tmp / "clone" / "sub"
+        self.assertTrue((sub / "refs").is_dir())
+        for command in ("status", "tree", "build"):
+            self.mud(command, cwd=sub)
+            self.assertFalse(proof.exists(), msg=command)
+        self.assertExit(self.mud("status", cwd=sub), 1)
+
+        # The whole `.git` of an unpacked archive.
+        shutil.rmtree(inner / ".mud")
+        (inner / ".mud").mkdir()
+        shutil.copy2(outer / "sub" / "config", inner / ".git" / "config")
+        for command in ("status", "build"):
+            self.mud(command, cwd=inner)
+            self.assertFalse(proof.exists(), msg=command)

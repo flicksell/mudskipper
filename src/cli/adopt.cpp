@@ -281,12 +281,9 @@ Result<int> status(const fs::path& project_root) {
   Manifest manifest;
   std::error_code error;
   bool open = false;
-  // Reads only, and so creates no `.mud`; one that is there must not be a link.
-  if (fs::exists(fs::symlink_status(project_root / names::project_dir, error))) {
-    if (auto prepared = prepare_project_dir(project_root); !prepared) {
-      return std::unexpected(prepared.error());
-    }
-  }
+  // Reads only, and so creates no `.mud`, and reads nothing in one that is not mud's own.
+  const auto own = own_project_dir(project_root);
+  if (!own) return std::unexpected(own.error());
   if (fs::is_regular_file(project_root / names::manifest, error)) {
     auto package = load_package(project_root);
     if (!package) return std::unexpected(package.error());
@@ -295,12 +292,9 @@ Result<int> status(const fs::path& project_root) {
   } else {
     open = true;
   }
-  Lockfile lockfile;
-  if (fs::is_regular_file(lockfile_path(project_root), error)) {
-    auto loaded = load_lockfile_at(lockfile_path(project_root));
-    if (!loaded) return std::unexpected(loaded.error());
-    lockfile = std::move(*loaded);
-  }
+  const auto loaded = load_project_lockfile(project_root);
+  if (!loaded) return std::unexpected(loaded.error());
+  const Lockfile& lockfile = *loaded;
   const auto version_of = [&](const std::string& name) {
     const auto locked = std::ranges::find(lockfile.packages, name, &LockedPackage::name);
     return locked == lockfile.packages.end() || locked->version.empty() ? std::string()
@@ -308,7 +302,7 @@ Result<int> status(const fs::path& project_root) {
   };
   const fs::path root = real_path(project_root);
   const std::optional<NameMap> map = index_names();
-  const std::optional<Lookups> last = last_configure(project_root);
+  const std::optional<Lookups> last = *own ? last_configure(project_root) : std::nullopt;
 
   std::vector<Row> rows;
   std::set<std::string> seen;

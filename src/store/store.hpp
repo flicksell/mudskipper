@@ -243,7 +243,8 @@ Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);
 // Removes the entry folder of a build that failed after adopt_stage.
 Result<void> discard_entry(const Layout& layout, std::string_view name, std::string_view key);
 
-// Removes staging folders left by processes that no longer run. Needs no lock.
+// Removes staging folders that no process works in: those whose lock (of the entry, or of the
+// source) is free.
 void sweep_stale(const Layout& layout);
 
 } // namespace mud

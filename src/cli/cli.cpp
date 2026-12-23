@@ -899,7 +899,8 @@ Result<int> execute(const Args& args) {
                        "for example: " + tool + " remove fmt");
   }
 
-  auto root = find_project_root(cwd);
+  fs::path refused;
+  auto root = find_project_root(cwd, &refused);
   bool wrapped_no_manifest = false;
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
   // "Choosing the mode"). `remove` and `update` still need a manifest.
@@ -916,6 +917,14 @@ Result<int> execute(const Args& args) {
       root = start;
       wrapped_no_manifest = true;
     }
+  }
+  if (!root && !refused.empty()) {
+    return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) + ", and " +
+                           ticked(refused.string()) + " is not used: it, or its folder, belongs "
+                           "to another user",
+                       "run " + tool + " in " + ticked(refused.parent_path().string()) +
+                           " to use it, or run " + ticked(tool + " init") +
+                           " to make this folder a project");
   }
   if (!root) {
     const std::string help =

@@ -573,54 +573,53 @@ TEST_CHILD(store_obtain_second) {
   return 0;
 }
 
-TEST_CHILD(store_sleeper) {
-  test::child_send('r');
-  Sleep(60000);
-  return 0;
-}
-
 #endif
 
-TEST_CASE("sweep_stale removes staging folders of processes that are gone") {
+TEST_CASE("sweep_stale removes the staging folders whose lock is free") {
   test::TempDir temp;
   const Layout layout{temp.path};
   const std::string key(64, '5');
 
+  // A process that is gone, whatever its id says here.
 #ifdef _WIN32
-  std::string dead;
   {
     test::Child crashed("store_stage_and_crash", {temp.path.string(), key});
     REQUIRE(crashed.started());
-    dead = std::to_string(crashed.pid());
     CHECK_FALSE(crashed.wait());
   }
-  test::Child sleeper("store_sleeper", {});
-  REQUIRE(sleeper.receive() == 'r');
-  const std::string running = std::to_string(sleeper.pid()); // another running process
 #else
   const pid_t crashed = spawn([&] {
     stage_and_crash(layout, key);
     _exit(9);
   });
   CHECK_FALSE(reap(crashed));
-  const std::string dead = std::to_string(crashed);
-  const std::string running = std::to_string(getppid()); // another running process
 #endif
-  REQUIRE(fs::exists(layout.store() / ("zlib-" + mud::short_key(key) + ".tmp-" + dead)));
-
-  install(layout, "zlib", key, "lib/libz.a"); // this process: running
-  const std::string running_other = "zlib-" + mud::short_key(key) + ".tmp-" + running;
-  fs::create_directories(layout.store() / running_other);
+  // Work of processes whose ids mean nothing here, as those of another container: locked.
+  const std::string used(64, '6');
+  const std::string used_stage = "zlib-" + mud::short_key(used) + ".tmp-1";
+  const std::string free_stage = "zlib-" + mud::short_key(key) + ".tmp-" +
+                                 std::to_string(test::process_id());
+  fs::create_directories(layout.store() / used_stage);
+  fs::create_directories(layout.store() / free_stage);
+  fs::create_directories(layout.src() / "zlib-00ff.tmp-1");
   fs::create_directories(layout.store() / "zlib-0123456789abcdef.tmp-notapid");
   test::put(layout.entry_dir("zlib", key) / "lib/libz.a", "");
+  auto entry_lock = mud::lock_entry(layout, "zlib", used);
+  auto source_lock = mud::lock_file(layout.locks() / "src-zlib-00ff.lock");
+  REQUIRE(entry_lock.has_value());
+  REQUIRE(source_lock.has_value());
 
   mud::sweep_stale(layout);
   std::vector<std::string> kept = {layout.entry_dir("zlib", key).filename().string(),
-                                   "zlib-0123456789abcdef.tmp-notapid",
-                                   mud::stage_dir(layout, "zlib", key).filename().string(),
-                                   running_other};
+                                   "zlib-0123456789abcdef.tmp-notapid", used_stage};
   std::sort(kept.begin(), kept.end());
   CHECK(test::names_in(layout.store()) == kept);
+  CHECK(test::names_in(layout.src()) == std::vector<std::string>{"zlib-00ff.tmp-1"});
+
+  entry_lock->release();
+  source_lock->release();
+  mud::sweep_stale(layout);
+  CHECK_FALSE(fs::exists(layout.store() / used_stage));
   CHECK(test::names_in(layout.src()).empty());
 
   mud::sweep_stale(Layout{temp.path / "missing"}); // nothing to sweep: no effect
