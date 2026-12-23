@@ -305,6 +305,43 @@ Result<std::string> file_hash(const fs::path& cmake, const fs::path& file,
   return lower(hash);
 }
 
+namespace {
+
+// Downloads what `hash` names to `cached`, which is replaced only by content that has it.
+Result<void> fetch_download(const Download& download, const deps::UrlHash& hash,
+                            const fs::path& cached, const fs::path& cmake) {
+  std::error_code error;
+  status("Downloading", download.url);
+  fs::path fetched = cached;
+  fetched += ".part" + std::to_string(std::random_device{}());
+  if (auto got = mud::download(download.url, fetched); !got) {
+    return std::unexpected(got.error());
+  }
+  auto actual = file_hash(cmake, fetched, hash.algorithm);
+  if (!actual || *actual != hash.hex) {
+    fs::remove(fetched, error);
+    if (!actual) {
+      return std::unexpected(actual.error());
+    }
+    return fail("what it gives does not have the " + hash.algorithm + " the project "
+                    "expects: expected " + hash.hex + ", found " + *actual,
+                "check the URL and the hash the project gives for it");
+  }
+  rename_path(fetched, cached, error);
+  if (error) {
+    const std::string why = os_message(error);
+    fs::remove(fetched, error);
+    // Another process may have put the same file there, and Windows keeps it while it is read.
+    const auto theirs = file_hash(cmake, cached, hash.algorithm);
+    if (!theirs || *theirs != hash.hex) {
+      return fail("cannot write " + cached.string() + ": " + why);
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 Result<void> provide_download(const Download& download, const fs::path& home,
                               const fs::path& cmake) {
   const auto hash = deps::parse_url_hash(download.hash);
@@ -315,35 +352,31 @@ Result<void> provide_download(const Download& download, const fs::path& home,
   const fs::path folder = home / "downloads";
   const fs::path cached = folder / (lower(hash->algorithm) + "-" + hash->hex);
   std::error_code error;
-  if (!fs::is_regular_file(cached, error)) {
-    status("Downloading", download.url);
-    fs::path fetched = cached;
-    fetched += ".part" + std::to_string(std::random_device{}());
-    if (auto got = mud::download(download.url, fetched); !got) {
-      return std::unexpected(got.error());
-    }
-    auto actual = file_hash(cmake, fetched, hash->algorithm);
-    if (!actual || *actual != hash->hex) {
-      fs::remove(fetched, error);
-      if (!actual) {
-        return std::unexpected(actual.error());
-      }
-      return fail("what it gives does not have the " + hash->algorithm + " the project "
-                      "expects: expected " + hash->hex + ", found " + *actual,
-                  "check the URL and the hash the project gives for it");
-    }
-    rename_path(fetched, cached, error);
-    if (error && !fs::is_regular_file(cached)) {
-      return fail("cannot write " + cached.string() + ": " + os_message(error));
-    }
-    fs::remove(fetched, error);
-  }
   fs::create_directories(download.destination.parent_path(), error);
-  // CMake left an empty file where the stopped download was to go.
-  fs::copy_file(cached, download.destination, fs::copy_options::overwrite_existing, error);
-  if (error) {
-    return fail("cannot copy " + cached.string() + " to " + download.destination.string() + ": " +
-                os_message(error));
+  // What an earlier build kept may have been cut short or changed since: what is given is checked
+  // each time, and fetched again when it is not what the hash says.
+  for (const bool kept : {true, false}) {
+    if (kept && !fs::is_regular_file(cached, error)) {
+      continue;
+    }
+    if (!kept) {
+      if (auto fetched = fetch_download(download, *hash, cached, cmake); !fetched) {
+        return fetched;
+      }
+    }
+    // CMake left an empty file where the stopped download was to go.
+    fs::copy_file(cached, download.destination, fs::copy_options::overwrite_existing, error);
+    if (error) {
+      return fail("cannot copy " + cached.string() + " to " + download.destination.string() +
+                  ": " + os_message(error));
+    }
+    if (!kept) {
+      break; // checked as it was fetched
+    }
+    const auto actual = file_hash(cmake, download.destination, hash->algorithm);
+    if (actual && *actual == hash->hex) {
+      break;
+    }
   }
   return {};
 }

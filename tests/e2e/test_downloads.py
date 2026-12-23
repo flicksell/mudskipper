@@ -141,6 +141,16 @@ class Downloads(MudTestCase):
         self.assertNotIn("Downloading", again.err, msg=repr(again))
         self.assertEqual(self.asked, ["/helper.cmake"])
 
+        # What is kept is checked each time it is given, and fetched again when it is not what the
+        # hash says.
+        self.cached().write_bytes(HELPER.replace(b"7", b"8"))
+        self.assertOk(self.mud("clean", cwd=proj))
+        repaired = self.mud("run", cwd=proj)
+        self.assertOk(repaired)
+        self.assertEqual(repaired.out, "helper=7\n", msg=repr(repaired))
+        self.assertEqual(self.asked, ["/helper.cmake"] * 2)
+        self.assertEqual(self.cached().read_bytes(), HELPER)
+
     def test_a_download_whose_content_is_not_the_hash_is_an_error(self):
         proj = self.project("wrapped/download-hashed")
         wrong = "0" * 64
