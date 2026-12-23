@@ -1,0 +1,15 @@
+name = "libbacktrace"
+version = "2026.9.3"
+
+git = "https://github.com/ianlancetaylor/libbacktrace"
+rev = "0b9b49cf4a2c9229fc052d6716e1528b2f23e91a"
+
+systems = ["linux", "macos"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [["sh", "{source}/configure", "--prefix={prefix}", "--disable-shared", "--with-pic"]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install"]]

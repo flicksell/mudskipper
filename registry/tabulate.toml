@@ -1,0 +1,6 @@
+name = "tabulate"
+version = "2.2"
+
+git = "https://github.com/p-ranav/tabulate"
+tag = "v2.2"
+rev = "1b73f395371b11ebdffadf7f5733da5b14a69c50"

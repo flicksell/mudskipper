@@ -1,0 +1,6 @@
+name = "indicators"
+version = "2.3"
+
+git = "https://github.com/p-ranav/indicators"
+tag = "v2.3"
+rev = "26d39ad8fb438f5f50fb16427f554045d8431030"

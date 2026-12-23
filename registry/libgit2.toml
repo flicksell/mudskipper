@@ -1,0 +1,9 @@
+name = "libgit2"
+version = "2.0.0"
+
+git = "https://github.com/libgit2/libgit2"
+tag = "v2.0.0"
+rev = "b12839275d3de04acc82014fd689c507afd8d416"
+
+[windows]
+options = { STATIC_CRT = false }

@@ -1,0 +1,6 @@
+name = "libtommath"
+version = "1.3.0"
+
+git = "https://github.com/libtom/libtommath"
+tag = "v1.3.0"
+rev = "95d80fd8229d05dd6cb4ec88bc8d4f5377ff00ef"

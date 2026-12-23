@@ -1563,3 +1563,867 @@ use = """
 extern const QStaticPlugin qt_static_plugin_QTgaPlugin();
 return qt_static_plugin_QTgaPlugin().metaData().isEmpty() ? 1 : 0;
 """
+
+[consumers.libssh2]
+target = "libssh2::libssh2_static"
+includes = ["<libssh2.h>"]
+use = """
+if (libssh2_init(0) != 0) return 1;
+LIBSSH2_SESSION *session = libssh2_session_init();
+if (session == nullptr) return 1;
+libssh2_session_free(session);
+libssh2_exit();
+return 0;
+"""
+
+[consumers.libssh]
+target = "ssh"
+includes = ["<libssh/libssh.h>"]
+use = """
+ssh_session session = ssh_new();
+if (session == nullptr) return 1;
+int ok = ssh_options_set(session, SSH_OPTIONS_HOST, "localhost");
+ssh_free(session);
+return ok == SSH_OK ? 0 : 1;
+"""
+
+[consumers.libgit2]
+target = "libgit2::libgit2package"
+includes = ["<git2.h>"]
+use = """
+if (git_libgit2_init() < 1) return 1;
+git_oid id;
+int ok = git_oid_fromstr(&id, "0123456789abcdef0123456789abcdef01234567");
+git_libgit2_shutdown();
+return ok;
+"""
+
+[consumers.libarchive]
+target = "libarchive::libarchive"
+includes = ["<archive.h>"]
+use = """
+struct archive *a = archive_read_new();
+if (a == nullptr) return 1;
+int ok = archive_read_support_filter_gzip(a) == ARCHIVE_OK &&
+         archive_read_support_filter_zstd(a) == ARCHIVE_OK &&
+         archive_read_support_filter_xz(a) == ARCHIVE_OK &&
+         archive_read_support_format_all(a) == ARCHIVE_OK;
+archive_read_free(a);
+return ok ? 0 : 1;
+"""
+
+[consumers.leveldb]
+target = "leveldb::leveldb"
+includes = ["<leveldb/db.h>", "<leveldb/write_batch.h>"]
+use = """
+leveldb::WriteBatch batch;
+batch.Put("key", "value");
+return batch.ApproximateSize() > 0 && leveldb::Status::OK().ok() ? 0 : 1;
+"""
+
+[consumers.lmdb]
+target = "lmdb::lmdb"
+includes = ["<lmdb.h>"]
+use = """
+MDB_env *env = nullptr;
+if (mdb_env_create(&env) != 0) return 1;
+int ok = mdb_env_set_maxdbs(env, 4);
+mdb_env_close(env);
+return ok;
+"""
+
+[consumers.mongo-c-driver]
+target = "mongoc::static"
+includes = ["<mongoc/mongoc.h>"]
+use = """
+mongoc_init();
+mongoc_uri_t *uri = mongoc_uri_new("mongodb://localhost:27017/test");
+int ok = uri != nullptr && mongoc_uri_get_hosts(uri)->port == 27017;
+mongoc_uri_destroy(uri);
+mongoc_cleanup();
+return ok ? 0 : 1;
+"""
+
+[consumers.mongo-cxx-driver]
+target = "mongo::mongocxx_static"
+includes = ["<bsoncxx/builder/basic/document.hpp>", "<bsoncxx/builder/basic/kvp.hpp>", "<mongocxx/instance.hpp>", "<mongocxx/uri.hpp>"]
+use = """
+mongocxx::instance instance{};
+mongocxx::uri uri{"mongodb://localhost:27017/test"};
+auto doc = bsoncxx::builder::basic::make_document(bsoncxx::builder::basic::kvp("a", 1));
+return uri.database() == "test" && doc.view()["a"].get_int32().value == 1 ? 0 : 1;
+"""
+
+[consumers.librdkafka]
+target = "RdKafka::rdkafka++"
+includes = ["<string>", "<librdkafka/rdkafkacpp.h>"]
+use = """
+std::string error;
+RdKafka::Conf *conf = RdKafka::Conf::create(RdKafka::Conf::CONF_GLOBAL);
+bool ok = conf->set("security.protocol", "ssl", error) == RdKafka::Conf::CONF_OK;
+delete conf;
+return ok && RdKafka::version() > 0 ? 0 : 1;
+"""
+
+[consumers.paho-mqtt-c]
+target = "eclipse-paho-mqtt-c::paho-mqtt3as-static"
+includes = ["<MQTTAsync.h>"]
+use = """
+MQTTAsync client = nullptr;
+int ok = MQTTAsync_create(&client, "ssl://localhost:8883", "id", MQTTCLIENT_PERSISTENCE_NONE, nullptr);
+MQTTAsync_destroy(&client);
+return ok == MQTTASYNC_SUCCESS ? 0 : 1;
+"""
+
+[consumers.paho-mqtt-cpp]
+target = "PahoMqttCpp::paho-mqttpp3-static"
+includes = ["<mqtt/async_client.h>"]
+use = """
+mqtt::async_client client("ssl://localhost:8883", "id");
+auto message = mqtt::make_message("topic", "payload");
+return !client.is_connected() && message->get_payload_str() == "payload" ? 0 : 1;
+"""
+
+[consumers.cppzmq]
+target = "cppzmq-static"
+includes = ["<zmq.hpp>"]
+use = """
+zmq::context_t context;
+zmq::socket_t a(context, zmq::socket_type::pair), b(context, zmq::socket_type::pair);
+a.bind("inproc://test");
+b.connect("inproc://test");
+b.send(zmq::str_buffer("hello"), zmq::send_flags::none);
+zmq::message_t message;
+return a.recv(message) && message.to_string() == "hello" ? 0 : 1;
+"""
+
+[consumers.nng]
+target = "nng::nng"
+includes = ["<nng/nng.h>", "<nng/protocol/pair0/pair.h>"]
+use = """
+nng_socket a, b;
+if (nng_pair0_open(&a) != 0 || nng_pair0_open(&b) != 0) return 1;
+if (nng_listen(a, "inproc://test", nullptr, 0) != 0 || nng_dial(b, "inproc://test", nullptr, 0) != 0) return 1;
+nng_close(b);
+nng_close(a);
+return 0;
+"""
+
+[consumers.usockets]
+target = "usockets::usockets"
+includes = ["<libusockets.h>"]
+use = """
+auto none = [](struct us_loop_t *) {};
+struct us_loop_t *loop = us_create_loop(nullptr, none, none, none, 0);
+if (loop == nullptr) return 1;
+us_loop_free(loop);
+return 0;
+"""
+
+[consumers.uwebsockets]
+target = "uwebsockets::uwebsockets"
+includes = ["<App.h>"]
+use = """
+bool routed = false;
+uWS::App app;
+app.get("/*", [&](auto *response, auto *) { routed = true; response->end("hello"); });
+return !routed && !app.constructorFailed() ? 0 : 1;
+"""
+
+[consumers.libwebsockets]
+target = "websockets"
+includes = ["<libwebsockets.h>"]
+use = """
+lws_set_log_level(0, nullptr);
+struct lws_context_creation_info info;
+lws_context_info_defaults(&info, nullptr);
+info.port = CONTEXT_PORT_NO_LISTEN;
+struct lws_context *context = lws_create_context(&info);
+if (context == nullptr) return 1;
+lws_context_destroy(context);
+return 0;
+"""
+
+[consumers.oatpp]
+target = "oatpp::oatpp"
+includes = ["<oatpp/core/Types.hpp>", "<oatpp/core/base/Environment.hpp>", "<oatpp/parser/json/mapping/ObjectMapper.hpp>"]
+use = """
+oatpp::base::Environment::init();
+bool ok;
+{
+  auto mapper = oatpp::parser::json::mapping::ObjectMapper::createShared();
+  oatpp::Vector<oatpp::Int32> list({1, 2, 3});
+  ok = mapper->writeToString(list) == "[1,2,3]";
+}
+oatpp::base::Environment::destroy();
+return ok ? 0 : 1;
+"""
+
+[consumers.pistache]
+target = "pistache_static"
+includes = ["<pistache/http.h>", "<pistache/net.h>"]
+use = """
+Pistache::Address address(Pistache::Ipv4::loopback(), Pistache::Port(9080));
+return address.port() == 9080 && Pistache::Http::Code::Ok == static_cast<Pistache::Http::Code>(200) ? 0 : 1;
+"""
+
+[consumers.restinio]
+target = "restinio::restinio"
+includes = ["<restinio/core.hpp>"]
+use = """
+auto params = restinio::parse_query("a=1&b=2");
+auto router = std::make_unique<restinio::router::express_router_t<>>();
+router->http_get("/", [](auto request, auto) { return request->create_response().set_body("hello").done(); });
+return params["b"] == "2" ? 0 : 1;
+"""
+
+[consumers.ixwebsocket]
+target = "ixwebsocket::ixwebsocket"
+includes = ["<ixwebsocket/IXNetSystem.h>", "<ixwebsocket/IXWebSocket.h>"]
+use = """
+ix::initNetSystem();
+ix::WebSocket socket;
+socket.setUrl("wss://localhost:8443");
+bool ok = socket.getReadyState() == ix::ReadyState::Closed;
+ix::uninitNetSystem();
+return ok ? 0 : 1;
+"""
+
+[consumers.jwt-cpp]
+target = "jwt-cpp::jwt-cpp"
+includes = ["<jwt-cpp/jwt.h>"]
+use = """
+auto token = jwt::create().set_issuer("mud").sign(jwt::algorithm::hs256{"secret"});
+jwt::verify().allow_algorithm(jwt::algorithm::hs256{"secret"}).with_issuer("mud").verify(jwt::decode(token));
+return 0;
+"""
+
+[consumers.libmaxminddb]
+target = "maxminddb::maxminddb"
+includes = ["<maxminddb.h>"]
+use = """
+MMDB_s db;
+return MMDB_open("no-such-file.mmdb", MMDB_MODE_MMAP, &db) == MMDB_FILE_OPEN_ERROR ? 0 : 1;
+"""
+
+[consumers.date]
+target = "date::date-tz"
+includes = ["<sstream>", "<date/date.h>", "<date/tz.h>"]
+use = """
+using namespace date::literals;
+std::ostringstream out;
+out << date::sys_days{2026_y / date::December / 24};
+date::zoned_seconds utc{};
+return out.str() == "2026-12-24" && utc.get_time_zone() != nullptr ? 0 : 1;
+"""
+
+[consumers.cctz]
+target = "cctz::cctz"
+includes = ["<cctz/civil_time.h>", "<cctz/time_zone.h>"]
+use = """
+auto when = cctz::convert(cctz::civil_second(2026, 12, 24), cctz::utc_time_zone());
+return cctz::format("%Y-%m-%d", when, cctz::utc_time_zone()) == "2026-12-24" ? 0 : 1;
+"""
+
+[consumers.tl-optional]
+target = "tl::optional"
+includes = ["<tl/optional.hpp>"]
+use = """
+tl::optional<int> value = 20;
+return value.map([](int n) { return n * 2; }).value_or(0) == 40 ? 0 : 1;
+"""
+
+[consumers.expected-lite]
+target = "nonstd::expected-lite"
+includes = ["<string>", "<nonstd/expected.hpp>"]
+use = """
+nonstd::expected<int, std::string> bad = nonstd::make_unexpected("no");
+return !bad && bad.error() == "no" ? 0 : 1;
+"""
+
+[consumers.outcome]
+target = "outcome::outcome"
+includes = ["<system_error>", "<outcome.hpp>"]
+use = """
+namespace outcome = OUTCOME_V2_NAMESPACE;
+outcome::result<int> bad = std::make_error_code(std::errc::invalid_argument);
+return !bad && bad.error() == std::errc::invalid_argument ? 0 : 1;
+"""
+
+[consumers.frozen]
+target = "frozen::frozen"
+includes = ["<frozen/string.h>", "<frozen/unordered_map.h>"]
+use = """
+using namespace frozen::string_literals;
+constexpr frozen::unordered_map<frozen::string, int, 2> ages = {{"a"_s, 1}, {"b"_s, 2}};
+return ages.at("b") == 2 ? 0 : 1;
+"""
+
+[consumers.robin-hood-hashing]
+target = "robin-hood-hashing::robin-hood-hashing"
+includes = ["<string>", "<robin_hood.h>"]
+use = """
+robin_hood::unordered_map<std::string, int> map;
+map["a"] = 1;
+return map.at("a") == 1 ? 0 : 1;
+"""
+
+[consumers.parallel-hashmap]
+target = "phmap"
+includes = ["<string>", "<parallel_hashmap/phmap.h>"]
+use = """
+phmap::parallel_flat_hash_map<std::string, int> map;
+map["a"] = 1;
+return map.at("a") == 1 ? 0 : 1;
+"""
+
+[consumers.unordered-dense]
+target = "unordered_dense::unordered_dense"
+includes = ["<string>", "<ankerl/unordered_dense.h>"]
+use = """
+ankerl::unordered_dense::map<std::string, int> map;
+map["a"] = 1;
+return map.at("a") == 1 ? 0 : 1;
+"""
+
+[consumers.tsl-robin-map]
+target = "tsl::robin_map"
+includes = ["<string>", "<tsl/robin_map.h>"]
+use = """
+tsl::robin_map<std::string, int> map;
+map["a"] = 1;
+return map.at("a") == 1 ? 0 : 1;
+"""
+
+[consumers.concurrentqueue]
+target = "concurrentqueue::concurrentqueue"
+includes = ["<concurrentqueue/moodycamel/concurrentqueue.h>"]
+use = """
+moodycamel::ConcurrentQueue<int> queue;
+int item = 0;
+return queue.enqueue(7) && queue.try_dequeue(item) && item == 7 ? 0 : 1;
+"""
+
+[consumers.readerwriterqueue]
+target = "readerwriterqueue::readerwriterqueue"
+includes = ["<readerwriterqueue/readerwriterqueue.h>"]
+use = """
+moodycamel::ReaderWriterQueue<int> queue(8);
+int item = 0;
+return queue.enqueue(7) && queue.try_dequeue(item) && item == 7 ? 0 : 1;
+"""
+
+[consumers.taskflow]
+target = "Taskflow::Taskflow"
+includes = ["<atomic>", "<taskflow/taskflow.hpp>"]
+use = """
+tf::Executor executor(2);
+tf::Taskflow flow;
+std::atomic<int> sum{0};
+auto [a, b] = flow.emplace([&] { sum += 1; }, [&] { sum += 2; });
+a.precede(b);
+executor.run(flow).wait();
+return sum == 3 ? 0 : 1;
+"""
+
+[consumers.libcoro]
+target = "libcoro"
+includes = ["<coro/coro.hpp>"]
+use = """
+auto answer = []() -> coro::task<int> { co_return 42; };
+return coro::sync_wait(answer()) == 42 ? 0 : 1;
+"""
+
+[consumers.glaze]
+target = "glaze::glaze"
+includes = ["<string>", "<vector>", "<glaze/glaze.hpp>"]
+use = """
+std::vector<int> list;
+if (glz::read_json(list, "[1,2,3]")) return 1;
+return glz::write_json(list).value_or("") == "[1,2,3]" ? 0 : 1;
+"""
+
+[consumers.reflect-cpp]
+target = "reflectcpp::reflectcpp"
+includes = ["<vector>", "<rfl.hpp>", "<rfl/json.hpp>"]
+use = """
+auto list = rfl::json::read<std::vector<int>>("[1,2,3]");
+return list && rfl::json::write(*list) == "[1,2,3]" ? 0 : 1;
+"""
+
+[consumers.bitsery]
+target = "Bitsery::bitsery"
+includes = ["<cstdint>", "<vector>", "<bitsery/bitsery.h>", "<bitsery/adapter/buffer.h>"]
+use = """
+std::vector<uint8_t> buffer;
+bitsery::Serializer<bitsery::OutputBufferAdapter<std::vector<uint8_t>>> out{buffer};
+out.value4b(uint32_t{7});
+out.adapter().flush();
+return out.adapter().writtenBytesCount() == 4 ? 0 : 1;
+"""
+
+[consumers.zpp-bits]
+target = "zpp-bits::zpp-bits"
+includes = ["<string>", "<zpp_bits.h>"]
+use = """
+auto [data, in, out] = zpp::bits::data_in_out();
+out(std::string("hello"), 7).or_throw();
+std::string text;
+int number = 0;
+in(text, number).or_throw();
+return text == "hello" && number == 7 ? 0 : 1;
+"""
+
+[consumers.inja]
+target = "pantor::inja"
+includes = ["<inja/inja.hpp>"]
+use = """
+nlohmann::json data = {{"name", "world"}};
+return inja::render("Hello {{ name }}!", data) == "Hello world!" ? 0 : 1;
+"""
+
+[consumers.mustache]
+target = "mustache::mustache"
+includes = ["<mustache.hpp>"]
+use = """
+kainjow::mustache::mustache page("Hello {{name}}!");
+return page.render({"name", "world"}) == "Hello world!" ? 0 : 1;
+"""
+
+[consumers.pegtl]
+target = "taocpp::pegtl"
+includes = ["<tao/pegtl.hpp>"]
+use = """
+using number = tao::pegtl::seq<tao::pegtl::plus<tao::pegtl::digit>, tao::pegtl::eof>;
+tao::pegtl::string_input<> in("123", "test");
+return tao::pegtl::parse<number>(in) ? 0 : 1;
+"""
+
+[consumers.lexy]
+target = "foonathan::lexy"
+includes = ["<lexy/action/match.hpp>", "<lexy/dsl.hpp>", "<lexy/input/string_input.hpp>"]
+use = """
+struct number { static constexpr auto rule = lexy::dsl::digits<> + lexy::dsl::eof; };
+return lexy::match<number>(lexy::zstring_input("123")) ? 0 : 1;
+"""
+
+[consumers.ctre]
+target = "ctre::ctre"
+includes = ["<string_view>", "<ctre.hpp>"]
+use = """
+auto found = ctre::match<"([a-z]+)=([0-9]+)">(std::string_view("port=80"));
+return found && found.get<2>().to_number() == 80 ? 0 : 1;
+"""
+
+[consumers.scnlib]
+target = "scn::scn"
+includes = ["<scn/scan.h>"]
+use = """
+auto result = scn::scan<int, double>("42 1.5", "{} {}");
+return result && std::get<0>(result->values()) == 42 ? 0 : 1;
+"""
+
+[consumers.utfcpp]
+target = "utf8cpp::utf8cpp"
+includes = ["<string>", "<utf8.h>"]
+use = """
+std::string text;
+utf8::append(char32_t(0x20AC), text);
+return text.size() == 3 && utf8::is_valid(text) ? 0 : 1;
+"""
+
+[consumers.uni-algo]
+target = "uni-algo::uni-algo"
+includes = ["<string>", "<uni_algo/case.h>"]
+use = 'return una::cases::to_uppercase_utf8("abc") == "ABC" ? 0 : 1;'
+
+[consumers.highway]
+target = "hwy::hwy"
+includes = ["<hwy/aligned_allocator.h>", "<hwy/highway.h>"]
+use = """
+auto data = hwy::AllocateAligned<float>(16);
+return data != nullptr && hwy::IsAligned(data.get()) && hwy::SupportedTargets() != 0 ? 0 : 1;
+"""
+
+[consumers.libdivide]
+target = "libdivide::libdivide"
+includes = ["<cstdint>", "<libdivide.h>"]
+use = """
+libdivide::divider<int64_t> by(7);
+return int64_t(700) / by == 100 ? 0 : 1;
+"""
+
+[consumers.ceres-solver]
+target = "Ceres::ceres"
+includes = ["<ceres/ceres.h>"]
+use = """
+double x = 5.0;
+ceres::Problem problem;
+problem.AddParameterBlock(&x, 1);
+return problem.NumParameters() == 1 ? 0 : 1;
+"""
+
+[consumers.nlopt]
+target = "NLopt::nlopt"
+includes = ["<cmath>", "<vector>", "<nlopt.hpp>"]
+use = """
+nlopt::opt opt(nlopt::LN_COBYLA, 1);
+opt.set_min_objective([](unsigned, const double *x, double *, void *) { return (x[0] - 2) * (x[0] - 2); }, nullptr);
+opt.set_xtol_rel(1e-6);
+std::vector<double> x{0.0};
+double least = 1;
+opt.optimize(x, least);
+return std::abs(x[0] - 2) < 1e-3 ? 0 : 1;
+"""
+
+[consumers.libcbor]
+target = "libcbor::libcbor"
+includes = ["<cbor.h>"]
+use = """
+cbor_item_t *item = cbor_build_uint8(42);
+int ok = cbor_get_uint8(item) == 42;
+cbor_decref(&item);
+return ok ? 0 : 1;
+"""
+
+[consumers.tinycbor]
+target = "tinycbor::tinycbor"
+includes = ["<cstdint>", "<cbor.h>"]
+use = """
+uint8_t buffer[16];
+CborEncoder encoder;
+cbor_encoder_init(&encoder, buffer, sizeof(buffer), 0);
+if (cbor_encode_int(&encoder, 42) != CborNoError) return 1;
+return cbor_encoder_get_buffer_size(&encoder, buffer) == 2 ? 0 : 1;
+"""
+
+[consumers.jsoncons]
+target = "jsoncons"
+includes = ["<jsoncons/json.hpp>", "<jsoncons_ext/jsonpath/jsonpath.hpp>"]
+use = """
+auto doc = jsoncons::json::parse(R"({"a":[1,2,3]})");
+return jsoncons::jsonpath::json_query(doc, "$.a[1]")[0].as<int>() == 2 ? 0 : 1;
+"""
+
+[consumers.yyjson]
+target = "yyjson::yyjson"
+includes = ["<yyjson.h>"]
+use = """
+yyjson_doc *doc = yyjson_read("{\\"a\\":42}", 8, 0);
+int ok = yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(doc), "a")) == 42;
+yyjson_doc_free(doc);
+return ok ? 0 : 1;
+"""
+
+[consumers.quill]
+target = "quill::quill"
+includes = ["<quill/Backend.h>", "<quill/Frontend.h>", "<quill/LogMacros.h>", "<quill/Logger.h>", "<quill/sinks/ConsoleSink.h>"]
+use = """
+quill::Backend::start();
+auto sink = quill::Frontend::create_or_get_sink<quill::ConsoleSink>("console");
+quill::Logger *logger = quill::Frontend::create_or_get_logger("root", std::move(sink));
+LOG_INFO(logger, "hello {}", 42);
+logger->flush_log();
+return 0;
+"""
+
+[consumers.plog]
+target = "plog::plog"
+includes = ["<plog/Log.h>", "<plog/Initializers/ConsoleInitializer.h>"]
+use = """
+plog::init<plog::TxtFormatter>(plog::info, plog::streamStdOut);
+PLOG_INFO << "hello";
+return plog::get() != nullptr ? 0 : 1;
+"""
+
+[consumers.backward-cpp]
+target = "Backward::Backward"
+includes = ["<backward.hpp>"]
+use = """
+backward::StackTrace trace;
+trace.load_here(8);
+return trace.size() > 0 ? 0 : 1;
+"""
+
+[consumers.libbacktrace]
+target = "libbacktrace::libbacktrace"
+includes = ["<cstdint>", "<backtrace.h>"]
+use = """
+backtrace_state *state = backtrace_create_state(nullptr, 0, nullptr, nullptr);
+int frames = 0;
+backtrace_simple(state, 0, [](void *data, uintptr_t) { ++*static_cast<int *>(data); return 0; }, nullptr, &frames);
+return frames > 0 ? 0 : 1;
+"""
+
+[consumers.stduuid]
+target = "stduuid"
+includes = ["<uuid.h>"]
+use = """
+auto id = uuids::uuid::from_string("47183823-2574-4bfd-b411-99ed177d3e43");
+return id && uuids::to_string(*id) == "47183823-2574-4bfd-b411-99ed177d3e43" ? 0 : 1;
+"""
+
+[consumers.indicators]
+target = "indicators::indicators"
+includes = ["<indicators/progress_bar.hpp>"]
+use = """
+indicators::ProgressBar bar{indicators::option::BarWidth{10}, indicators::option::MaxProgress{2}};
+bar.tick();
+bar.tick();
+return bar.is_completed() ? 0 : 1;
+"""
+
+[consumers.tabulate]
+target = "tabulate::tabulate"
+includes = ["<tabulate/table.hpp>"]
+use = """
+tabulate::Table table;
+table.add_row({"name", "size"});
+return table.str().find("name") != std::string::npos ? 0 : 1;
+"""
+
+[consumers.termcolor]
+target = "termcolor::termcolor"
+includes = ["<iostream>", "<termcolor/termcolor.hpp>"]
+use = """
+std::cout << termcolor::green << "hello" << termcolor::reset << std::endl;
+return std::cout ? 0 : 1;
+"""
+
+[consumers.replxx]
+target = "replxx::replxx"
+includes = ["<string>", "<replxx.hxx>"]
+use = """
+replxx::Replxx input;
+input.history_add("hello");
+return input.history_size() == 1 ? 0 : 1;
+"""
+
+[consumers.llhttp]
+target = "llhttp::llhttp_static"
+includes = ["<llhttp.h>"]
+use = """
+llhttp_settings_t settings;
+llhttp_settings_init(&settings);
+llhttp_t parser;
+llhttp_init(&parser, HTTP_REQUEST, &settings);
+const char text[] = "GET / HTTP/1.1\\r\\n\\r\\n";
+return llhttp_execute(&parser, text, sizeof(text) - 1) == HPE_OK ? 0 : 1;
+"""
+
+[consumers.wolfssl]
+target = "wolfssl::wolfssl"
+includes = ["<wolfssl/options.h>", "<wolfssl/ssl.h>"]
+use = """
+if (wolfSSL_Init() != WOLFSSL_SUCCESS) return 1;
+WOLFSSL_CTX *context = wolfSSL_CTX_new(wolfTLS_client_method());
+if (context == nullptr) return 1;
+wolfSSL_CTX_free(context);
+wolfSSL_Cleanup();
+return 0;
+"""
+
+[consumers.libtommath]
+target = "libtommath"
+includes = ["<tommath.h>"]
+use = """
+mp_int a, b;
+if (mp_init_multi(&a, &b, nullptr) != MP_OKAY) return 1;
+mp_set(&a, 6);
+int ok = mp_sqr(&a, &b) == MP_OKAY && mp_get_i32(&b) == 36;
+mp_clear_multi(&a, &b, nullptr);
+return ok ? 0 : 1;
+"""
+
+[consumers.sqlitecpp]
+target = "SQLiteCpp"
+includes = ["<SQLiteCpp/SQLiteCpp.h>"]
+use = """
+SQLite::Database db(":memory:", SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE);
+db.exec("CREATE TABLE t (id INTEGER)");
+db.exec("INSERT INTO t VALUES (7)");
+return db.execAndGet("SELECT id FROM t").getInt() == 7 ? 0 : 1;
+"""
+
+[consumers.libpqxx]
+target = "libpqxx::pqxx"
+includes = ["<pqxx/pqxx>"]
+use = 'return pqxx::to_string(42) == "42" && pqxx::from_string<int>("42") == 42 ? 0 : 1;'
+
+[consumers.redis-plus-plus]
+target = "redis++::redis++_static"
+includes = ["<sw/redis++/redis++.h>"]
+use = """
+sw::redis::ConnectionOptions options("tcp://127.0.0.1:6379/1");
+sw::redis::Redis redis(options);
+return options.port == 6379 && options.db == 1 ? 0 : 1;
+"""
+
+[consumers.rapidcsv]
+target = "rapidcsv::rapidcsv"
+includes = ["<sstream>", "<rapidcsv.h>"]
+use = """
+std::istringstream text("a,b\\n1,2\\n");
+rapidcsv::Document doc(text);
+return doc.GetCell<int>("b", 0) == 2 ? 0 : 1;
+"""
+
+[consumers.toml11]
+target = "toml11::toml11"
+includes = ["<toml.hpp>"]
+use = """
+const auto data = toml::parse_str("answer = 42");
+return toml::find<int>(data, "answer") == 42 ? 0 : 1;
+"""
+
+[consumers.prometheus-cpp]
+target = "prometheus-cpp::pull"
+includes = ["<memory>", "<prometheus/counter.h>", "<prometheus/exposer.h>", "<prometheus/registry.h>", "<prometheus/text_serializer.h>"]
+use = """
+auto registry = std::make_shared<prometheus::Registry>();
+prometheus::BuildCounter().Name("hits").Register(*registry).Add({}).Increment();
+auto text = prometheus::TextSerializer().Serialize(registry->Collect());
+return text.find("hits 1") != std::string::npos ? 0 : 1;
+"""
+
+[consumers.double-conversion]
+target = "double-conversion::double-conversion"
+includes = ["<double-conversion/double-conversion.h>"]
+use = """
+char buffer[32];
+double_conversion::StringBuilder builder(buffer, sizeof(buffer));
+double_conversion::DoubleToStringConverter::EcmaScriptConverter().ToShortest(0.1, &builder);
+return std::string(builder.Finalize()) == "0.1" ? 0 : 1;
+"""
+
+[consumers.sol2]
+target = "sol2::sol2"
+includes = ["<sol/sol.hpp>"]
+use = """
+sol::state lua;
+lua.open_libraries(sol::lib::base);
+int answer = lua.script("return 6 * 7");
+return answer == 42 ? 0 : 1;
+"""
+
+[consumers.uthash]
+target = "uthash::uthash"
+includes = ["<utstring.h>", "<cstring>"]
+use = """
+UT_string text;
+utstring_init(&text);
+utstring_printf(&text, "%s", "hello");
+int ok = std::strcmp(utstring_body(&text), "hello") == 0;
+utstring_done(&text);
+return ok ? 0 : 1;
+"""
+
+[consumers.miniz]
+target = "miniz::miniz"
+includes = ["<miniz.h>"]
+use = """
+unsigned char packed[64], text[64];
+mz_ulong packed_size = sizeof(packed), size = sizeof(text);
+if (mz_compress(packed, &packed_size, reinterpret_cast<const unsigned char *>("hello"), 5) != MZ_OK) return 1;
+return mz_uncompress(text, &size, packed, packed_size) == MZ_OK && size == 5 ? 0 : 1;
+"""
+
+[consumers.blake3]
+target = "BLAKE3::blake3"
+includes = ["<cstdint>", "<blake3.h>"]
+use = """
+blake3_hasher hasher;
+blake3_hasher_init(&hasher);
+blake3_hasher_update(&hasher, "", 0);
+uint8_t out[BLAKE3_OUT_LEN];
+blake3_hasher_finalize(&hasher, out, sizeof(out));
+return out[0] == 0xaf ? 0 : 1;
+"""
+
+[consumers.zlib-ng]
+target = "zlib-ng::zlib"
+includes = ["<cstdint>", "<zlib-ng.h>"]
+use = """
+const uint8_t text[] = "hello hello";
+return zng_crc32(0, text, sizeof(text)) != 0 && zlibng_version()[0] == '2' ? 0 : 1;
+"""
+
+[consumers.sockpp]
+target = "Sockpp::sockpp-static"
+includes = ["<sockpp/tcp_connector.h>"]
+use = """
+sockpp::initialize();
+sockpp::inet_address address("127.0.0.1", 12345);
+return address.port() == 12345 ? 0 : 1;
+"""
+
+[consumers.soci]
+target = "SOCI::SQLite3"
+includes = ["<soci/soci.h>", "<soci/sqlite3/soci-sqlite3.h>"]
+use = """
+soci::session sql(soci::sqlite3, ":memory:");
+int answer = 0;
+sql << "select 42", soci::into(answer);
+return answer == 42 ? 0 : 1;
+"""
+
+[consumers.rapidyaml]
+target = "ryml::ryml"
+includes = ["<ryml_std.hpp>", "<ryml.hpp>"]
+use = """
+ryml::Tree tree = ryml::parse_in_arena("{answer: 42}");
+return tree["answer"].val() == "42" ? 0 : 1;
+"""
+
+[consumers.quickjs-ng]
+target = "qjs"
+includes = ["<quickjs.h>"]
+use = """
+JSRuntime *runtime = JS_NewRuntime();
+JSContext *context = JS_NewContext(runtime);
+JSValue value = JS_Eval(context, "6 * 7", 5, "test", JS_EVAL_TYPE_GLOBAL);
+int answer = 0;
+JS_ToInt32(context, &answer, value);
+JS_FreeValue(context, value);
+JS_FreeContext(context);
+JS_FreeRuntime(runtime);
+return answer == 42 ? 0 : 1;
+"""
+
+[consumers.bs-thread-pool]
+target = "bs-thread-pool::bs-thread-pool"
+includes = ["<BS_thread_pool.hpp>"]
+use = """
+BS::thread_pool pool(2);
+return pool.submit_task([] { return 42; }).get() == 42 ? 0 : 1;
+"""
+
+[consumers.linenoise]
+target = "linenoise::linenoise"
+includes = ["<linenoise.h>"]
+use = 'return linenoiseHistorySetMaxLen(10) == 1 && linenoiseHistoryAdd("hello") == 1 ? 0 : 1;'
+
+[consumers.picohttpparser]
+target = "picohttpparser::picohttpparser"
+includes = ["<picohttpparser.h>"]
+use = """
+const char text[] = "GET / HTTP/1.1\\r\\n\\r\\n";
+const char *method, *path;
+size_t method_size, path_size, count = 4;
+int minor;
+struct phr_header headers[4];
+int used = phr_parse_request(text, sizeof(text) - 1, &method, &method_size, &path, &path_size, &minor, headers, &count, 0);
+return used == int(sizeof(text) - 1) && path_size == 1 ? 0 : 1;
+"""
+
+[consumers.sqlite-orm]
+target = "sqlite_orm::sqlite_orm"
+includes = ["<string>", "<sqlite_orm/sqlite_orm.h>"]
+use = """
+struct User { int id; std::string name; };
+using namespace sqlite_orm;
+auto storage = make_storage("", make_table("users", make_column("id", &User::id, primary_key()), make_column("name", &User::name)));
+storage.sync_schema();
+storage.replace(User{1, "a"});
+return storage.count<User>() == 1 ? 0 : 1;
+"""

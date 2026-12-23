@@ -1,0 +1,15 @@
+name = "linenoise"
+version = "2.0"
+
+git = "https://github.com/antirez/linenoise"
+tag = "2.0"
+rev = "dc83cc373ac2058030eb3cf5e404959a26fef112"
+
+systems = ["linux", "macos"]
+
+build = "sources"
+
+[sources]
+files = ["linenoise.c"]
+include = ["."]
+headers = ["linenoise.h"]

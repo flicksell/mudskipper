@@ -1,0 +1,6 @@
+name = "trompeloeil"
+version = "50"
+
+git = "https://github.com/rollbear/trompeloeil"
+tag = "v50"
+rev = "a0f2ba8947f39692d7ed5bba8df0cafaccb798bd"

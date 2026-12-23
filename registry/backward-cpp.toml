@@ -1,0 +1,8 @@
+name = "backward-cpp"
+version = "1.6"
+
+git = "https://github.com/bombela/backward-cpp"
+tag = "v1.6"
+rev = "3bb9240cb15459768adb3e7d963a20e1523a6294"
+
+find = ["Backward"]

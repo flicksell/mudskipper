@@ -1,0 +1,13 @@
+name = "librdkafka"
+version = "2.16.0"
+
+git = "https://github.com/confluentinc/librdkafka"
+tag = "v2.16.0"
+rev = "c6c9973cf1b25394c58e0cade13a36f386856f77"
+
+repositories = ["https://github.com/edenhill/librdkafka"]
+
+find = ["RdKafka"]
+targets = ["RdKafka::rdkafka++"]
+options = { RDKAFKA_BUILD_STATIC = true }
+deps = ["openssl", "zlib"]

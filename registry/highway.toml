@@ -1,0 +1,8 @@
+name = "highway"
+version = "1.4.0"
+
+git = "https://github.com/google/highway"
+tag = "1.4.0"
+rev = "2607d3b5b0113992fe84d3848859eae13b3b52c1"
+
+find = ["hwy"]

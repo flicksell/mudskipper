@@ -1,0 +1,10 @@
+name = "mongo-cxx-driver"
+version = "4.6.2"
+
+git = "https://github.com/mongodb/mongo-cxx-driver"
+tag = "r4.6.2"
+rev = "3d60a6596073e3d65346ec86eb89c122c3c56ce8"
+
+find = ["mongocxx", "bsoncxx"]
+targets = ["mongo::mongocxx_static"]
+options = { BUILD_VERSION = "4.6.2" }

@@ -1,0 +1,8 @@
+name = "libwebsockets"
+version = "5.1.0"
+
+git = "https://github.com/warmcat/libwebsockets"
+tag = "v5.1.0"
+rev = "5f39aa483715b813f4d85a692fcb361b5d8d0c1b"
+
+options = { LWS_WITH_SHARED = false, LWS_WITHOUT_TESTAPPS = true }

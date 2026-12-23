@@ -1,0 +1,8 @@
+name = "llhttp"
+version = "9.5.0"
+
+git = "https://github.com/nodejs/llhttp"
+tag = "release/v9.5.0"
+rev = "ef74aca5c673d6f682214a63ec9f5d23aff977f4"
+
+options = { LLHTTP_BUILD_SHARED_LIBS = false, LLHTTP_BUILD_STATIC_LIBS = true }
