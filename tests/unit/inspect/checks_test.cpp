@@ -709,6 +709,58 @@ TEST_CASE("paths under the pinned interpreter's folders are that tool's") {
   CHECK(mud::check_cache(cache, roots).leaks.size() == 2);
 }
 
+TEST_CASE("an SDK the build was let look in is the platform's, whole") {
+  test::TempDir temp;
+  const fs::path sdk = temp.path / "VulkanSDK/1.4/macOS";
+  const fs::path loader = sdk / "lib/libvulkan.so";
+  test::put(loader, "");
+  test::put(sdk / "include/vulkan/vulkan.h", "");
+  test::put(temp.path / "VulkanSDK/1.3/include/vulkan/vulkan.h", "");
+#ifndef _WIN32
+  make_executable(sdk / "bin/glslc", "#!/bin/sh\n");
+#endif
+  Roots roots;
+  roots.allowed = {temp.path / "store"};
+  roots.platform = {temp.path / "platform"};
+  roots.platform_contents.emplace(); // as on Linux: no library there is the platform's
+  std::string cache = "Vulkan_LIBRARY:FILEPATH=" + loader.generic_string() +
+                      "\nVulkan_INCLUDE_DIR:PATH=" + (sdk / "include").generic_string() + "\n";
+#ifndef _WIN32
+  cache += "Vulkan_GLSLC_EXECUTABLE:FILEPATH=" + (sdk / "bin/glslc").generic_string() + "\n";
+#endif
+  CHECK(mud::check_cache(cache, roots).leaks.size() == 2); // not the program
+
+  roots.sdks = {sdk};
+  const CacheFindings findings = mud::check_cache(cache, roots);
+  CHECK(findings.leaks.empty());
+  CHECK(findings.system_paths ==
+        std::vector<PathNote>{PathNote{"Vulkan_LIBRARY", loader.generic_string()},
+                              PathNote{"Vulkan_INCLUDE_DIR", (sdk / "include").generic_string()}});
+#ifndef _WIN32
+  CHECK(findings.tools_used.size() == 1);
+#endif
+  CHECK(mud::allowed_path(loader, roots));
+  // Another SDK beside it is not.
+  const std::string deps = "a.o: #deps 2, deps mtime 1 (VALID)\n    " +
+                           (sdk / "include/vulkan/vulkan.h").generic_string() + "\n    " +
+                           (temp.path / "VulkanSDK/1.3/include/vulkan/vulkan.h").generic_string() +
+                           "\n";
+  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", roots);
+  REQUIRE(leaks.size() == 1);
+  CHECK(leaks[0].path.generic_string().find("1.3") != std::string::npos);
+
+  // What the .cmake files of the entry name.
+  test::put(temp.path / "store/draw/lib/cmake/draw/drawConfig.cmake",
+            "set(LINKS \"" + loader.generic_string() + "\")\n");
+  const auto installed = mud::check_installed_files(temp.path / "store/draw", roots);
+  REQUIRE(installed.has_value());
+  CHECK(installed->leaks.empty());
+
+  // VULKAN_SDK that names a folder of the machine at large takes in nothing.
+  roots.sdks = {temp.path};
+  CHECK(mud::check_cache(cache, roots).leaks.size() == 2);
+}
+
 // Windows: the interpreter is a shell script, and mud passes no Python to CMake there.
 TEST_CASE("interpreter_dirs reads the folders the interpreter reports" * test::unix_only) {
   test::TempDir temp;

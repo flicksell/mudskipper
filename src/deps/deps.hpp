@@ -97,6 +97,9 @@ struct ResolvedPackage {
   // Pinned for a FetchContent_Populate: the FetchContent name, as written, whose
   // FETCHCONTENT_SOURCE_DIR_<NAME> gets `source_dir`. Empty otherwise.
   std::string populate = {};
+  // It, or something it was built against, looked Vulkan up on the machine, so that what is under
+  // VULKAN_SDK may be in what it installs and compiles its users with.
+  bool vulkan_sdk = false;
 };
 
 struct Graph {

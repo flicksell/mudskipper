@@ -97,6 +97,9 @@ struct HookState {
   std::vector<std::filesystem::path> platform_roots;
   std::vector<std::string> platform_libraries;
   std::vector<std::string> platform_headers;
+  // The folders of an SDK of the machine that a known package may name (Roots::sdks): a target of
+  // the store's with a path under one does not reach outside the store.
+  std::vector<std::filesystem::path> sdks;
   // The project's own configure: CMake package names that its top-level CMakeLists.txt looks up,
   // optionally, before project(), where nothing of mud's is loaded. mud passes
   // CMAKE_DISABLE_FIND_PACKAGE_<Name> so that they are not found there; the hook switches it

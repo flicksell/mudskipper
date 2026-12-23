@@ -1168,11 +1168,13 @@ function(_mud_platform_library out path)
   endif()
 endfunction()
 
-# Why the store answer of the lookup `name` reaches outside the folders in `roots`, or empty:
+# Why the store answer of the lookup `name` reaches outside the folders in `roots` and an SDK of the
+# machine that a store entry may name (MUD_SDKS), or empty:
 # one of the imported targets in ARGN has a library, include folder or linked library file
 # outside them, or, when `module` is true and a Find module answered, <Name>_LIBRARIES or
 # <Name>_INCLUDE_DIRS (as the caller sees them) names a path outside them.
 function(_mud_outside out roots name module)
+  list(APPEND roots ${MUD_SDKS})
   set(real_roots "")
   foreach(root IN LISTS roots)
     if(EXISTS "${root}")
