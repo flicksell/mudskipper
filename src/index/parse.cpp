@@ -18,6 +18,7 @@
 
 #include "spec/build_toml.hpp"
 #include "tomlplusplus/toml.hpp"
+#include "util/credentials.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -286,6 +287,16 @@ struct Section {
     return found;
   }
 
+  // The URL of a source: text without a user name or a password.
+  std::optional<std::string> url(std::string_view key) const {
+    auto found = text(key);
+    if (found && has_credentials(*found)) {
+      ctx.fail(at(key), name_of(key) + " holds a user name or a password", credentials_help);
+      return std::nullopt;
+    }
+    return found;
+  }
+
   // `submodules`: `true`, or an array of submodule paths (sorted, without duplicates).
   Submodules submodules(std::string_view key) const {
     Submodules out;
@@ -422,7 +433,7 @@ struct Section {
 
     if (has_git) {
       pin.kind = Pin::Kind::git;
-      if (auto git = text("git")) {
+      if (auto git = url("git")) {
         pin.url = std::move(*git);
       }
       if (has("sha256")) {
@@ -445,8 +456,8 @@ struct Section {
       }
     } else {
       pin.kind = Pin::Kind::url;
-      if (auto url = text("url")) {
-        pin.url = std::move(*url);
+      if (auto archive = url("url")) {
+        pin.url = std::move(*archive);
       }
       if (has("rev")) {
         ctx.fail(at("rev"), name_of("rev") + " requires a `git` source");
@@ -846,6 +857,8 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
         top.strings("repositories", [&](const Region& where, std::string& item) {
           if (item.empty()) {
             ctx.fail(where, "`repositories` must not contain an empty URL");
+          } else if (has_credentials(item)) {
+            ctx.fail(where, "`repositories` holds a user name or a password", credentials_help);
           }
         });
 

@@ -194,6 +194,69 @@ void check_single_line_error(const mud::Error& err, std::string_view url) {
 
 } // namespace
 
+TEST_CASE("check_pinned_commit: the commit is what its ref names, by the repository's word") {
+  test::TempDir temp;
+  const fs::path repo = init_repo(temp.path / "repo", "trunk");
+  const std::string c1 = commit_file(repo, "version.txt", "1\n", "first");
+  const std::string c2 = commit_file(repo, "version.txt", "2\n", "second");
+  run_git(repo, {"tag", "v1", c1});
+  run_git(repo, {"tag", "-a", "v2", "-m", "release 2", c2});
+  const std::string tag_object = run_git(repo, {"rev-parse", "v2"});
+  run_git(repo, {"checkout", "-q", "-b", "side", c1});
+  const std::string side = commit_file(repo, "side.txt", "1\n", "side");
+  // What a host keeps of a fork's: served by its hash, on no branch and no tag.
+  run_git(repo, {"checkout", "-q", "--detach", c2});
+  const std::string fork = commit_file(repo, "fork.txt", "1\n", "fork");
+  run_git(repo, {"update-ref", "refs/pull/1/head", fork});
+  run_git(repo, {"checkout", "-q", "trunk"});
+  run_git(repo, {"config", "uploadpack.allowAnySHA1InWant", "true"});
+  run_git(repo, {"config", "uploadpack.allowFilter", "true"});
+  const std::string none(40, 'e');
+
+  const struct {
+    std::string kind;
+    std::string ref;
+    std::string commit;
+    bool good;
+  } rows[] = {
+      {"tag", "v1", c1, true},          {"tag", "v1", c2, false},
+      {"tag", "v2", c2, true},          {"tag", "v2", tag_object, false},
+      {"tag", "v3", c1, false},         {"tag", "side", side, false},
+      {"branch", "trunk", c2, true},    {"branch", "trunk", c1, true},
+      {"branch", "trunk", side, false}, {"branch", "trunk", fork, false},
+      {"branch", "v1", c1, false},      {"branch", "gone", c1, false},
+      {"", "", c2, true},               {"", "", c1, true},
+      {"", "", side, false},            {"", "", none, false},
+      {"rev", c1, c1, true},            {"rev", side, side, true},
+      {"rev", fork, fork, false},       {"rev", none, none, false},
+  };
+  for (const auto& row : rows) {
+    CAPTURE(row.kind + " " + row.ref + " " + row.commit);
+    mud::Pin pin;
+    pin.kind = mud::Pin::Kind::git;
+    pin.url = file_url(repo);
+    pin.ref_kind = row.kind;
+    pin.ref = row.ref;
+    pin.commit = row.commit;
+    const auto checked = mud::check_pinned_commit(pin);
+    CHECK(checked.has_value() == row.good);
+    if (!checked) {
+      CHECK(checked.error().exit_code == mud::exit_usage);
+      CHECK(checked.error().message.find(row.commit) != std::string::npos);
+    }
+  }
+  // A repository that cannot be asked confirms nothing.
+  mud::Pin away;
+  away.kind = mud::Pin::Kind::git;
+  away.url = file_url(temp.path / "away");
+  away.ref_kind = "tag";
+  away.ref = "v1";
+  away.commit = c1;
+  const auto unasked = mud::check_pinned_commit(away);
+  REQUIRE_FALSE(unasked);
+  CHECK(unasked.error().exit_code == mud::exit_failure);
+}
+
 TEST_CASE("resolve_git resolves tag, annotated tag, branch, default branch, and rev") {
   test::TempDir temp;
   const fs::path repo = init_repo(temp.path / "repo", "trunk");

@@ -25,6 +25,7 @@
 #include "lockfile/lockfile.hpp"
 #include "nlohmann/json.hpp"
 #include "source/source.hpp"
+#include "util/credentials.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -1986,7 +1987,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     for (const fs::path& file : project_cmake_files(options.project_root)) {
       if (auto text = read_file(file)) {
         for (std::string& source : wrapped::declared_sources(*text)) {
-          sources.insert(std::move(source));
+          sources.insert(without_credentials(source));
         }
       }
     }

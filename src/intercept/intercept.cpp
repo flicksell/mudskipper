@@ -20,6 +20,7 @@
 
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
+#include "util/credentials.hpp"
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -418,7 +419,8 @@ Result<Request> parse_request(const nlohmann::json& json) {
   if (const auto depth = json.find("depth"); depth != json.end() && depth->is_number_integer()) {
     request.depth = depth->get<int>();
   }
-  request.url = *url;
+  // Mapped, recorded and shown without a user name or a password the CMake code put in it.
+  request.url = without_credentials(*url);
   request.from = *from;
   request.answer = *answer;
   request.found = *found;

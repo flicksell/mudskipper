@@ -212,11 +212,11 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
 
   if (const toml::node* hash_node = table.get("url-hash")) {
     const auto* hash_value = hash_node->as_string();
-    if (!hash_value || !package.declared || package.source.kind != Pin::Kind::url ||
+    if (!hash_value || !(package.declared || table.contains("populate")) || package.source.kind != Pin::Kind::url ||
         hash_value->get().find('=') == std::string::npos) {
       return parse_fail(file_name, hash_node->source(),
                         "`package.url-hash` must be a string `<algorithm>=<hash>`, on a declared "
-                        "entry with a `url+` source",
+                        "or populated entry with a `url+` source",
                         help);
     }
     package.url_hash = hash_value->get();
@@ -239,6 +239,19 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                         help);
     }
     package.populate = populate_value->get();
+  }
+
+  // What a FetchContent declaration asks for has no release and takes no settings of the index.
+  if (package.declared || !package.populate.empty()) {
+    for (const std::string_view key : {"version", "entry"}) {
+      if (const toml::node* node = table.get(key)) {
+        return parse_fail(file_name, node->source(),
+                          "`package." + std::string(key) + "` cannot be on an entry with " +
+                              (package.declared ? "`declared`" : "`populate`") + ", as " +
+                              ticked(package.name) + " has it",
+                          help);
+      }
+    }
   }
 
   if (const toml::node* entry_node = table.get("entry")) {

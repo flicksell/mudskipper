@@ -12,6 +12,7 @@
 
 #include "deps/plan.hpp"
 #include "nlohmann/json.hpp"
+#include "util/credentials.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -105,7 +106,7 @@ Download declared_source(const std::vector<std::string>& given) {
     const std::string& key = args[i];
     const std::string& value = args[i + 1];
     if ((key == "GIT_REPOSITORY" || key == "URL") && source.url.empty()) {
-      source.url = value;
+      source.url = without_credentials(value);
       source.git = key == "GIT_REPOSITORY";
     } else if (key == "GIT_TAG") {
       source.ref = deps::declared_ref(value);

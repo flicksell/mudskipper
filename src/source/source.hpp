@@ -37,6 +37,20 @@ Result<Pin> resolve_git(const GitRequest& request);
 // branch, the help lists up to ten tags.
 Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
 
+// Asks the remote of a git pin whether its commit is what it says it was pinned from
+// (lockfile.md, "What the repository is asked"): the commit that its tag names now; a commit of its
+// branch, or of the default branch, now or earlier; for a `rev`, a commit of any branch or tag. A
+// host may serve commits of a fork under the URL of the repository it was forked from, so a
+// commit that can be fetched is not yet one of the repository. Errors: it is not; the remote
+// cannot be asked.
+Result<void> check_pinned_commit(const Pin& pin);
+
+// The pins that are known to be what they claim to be, by what a lockfile says of them, one file
+// each under <home>/pins: those mud resolved itself, those the index gave, and those that were
+// checked. Losing one costs a check.
+bool pin_known(const Layout& layout, const std::string& claim);
+void remember_pin(const Layout& layout, const std::string& claim);
+
 // The URL of a submodule whose `.gitmodules` URL is `url`, in a repository fetched from
 // `parent`. A relative URL (`./x`, `../x`) is resolved against `parent` as git does: each `../`
 // drops one path part of it. Any other URL is returned as it is. Fails when `../` goes above

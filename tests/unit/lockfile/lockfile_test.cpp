@@ -467,6 +467,32 @@ TEST_CASE("lockfile: a declared entry built in the project's tree is marked") {
             "`package.in-tree` must be a boolean"));
 }
 
+TEST_CASE("lockfile: keys that do not go together are refused") {
+  const std::string head = "version = 2\n\n[[package]]\nname = \"x\"\n";
+  const std::string source = "source = \"url+u#sha256=" + std::string(sha256_a) + "\"\n";
+  const std::string entry = "entry = \"name = 'x'\"\n";
+  for (const std::string kind : {"declared = true\n", "populate = \"X\"\n"}) {
+    CAPTURE(kind);
+    for (const std::string& text :
+         {head + "version = \"1\"\n" + source + kind, head + source + entry + kind}) {
+      const auto parsed = mud::parse_lockfile(text, "mud.lock");
+      REQUIRE_FALSE(parsed);
+      CHECK(parsed.error().exit_code == mud::exit_usage);
+      CHECK(has(parsed.error().message, "`x`"));
+    }
+    // The hash a declaration gives, on what the project or a library declares.
+    parse_ok(head + source + kind + "url-hash = \"md5=0123456789abcdef0123456789abcdef\"\n");
+  }
+}
+
+TEST_CASE("lockfile: a source is read without credentials") {
+  const mud::Lockfile read =
+      parse_ok("version = 1\n\n[[package]]\nname = \"x\"\nsource = \"git+https://user:secret@e/x#" +
+               std::string(commit_a) + "\"\n");
+  CHECK(read.find("x")->source.url == "https://e/x");
+  CHECK_FALSE(has(mud::serialize_lockfile(read), "secret"));
+}
+
 TEST_CASE("lockfile: a lockfile at a path of its own") {
   test::TempDir temp;
   const std::filesystem::path path = temp.path / ".mud" / "mud.lock";

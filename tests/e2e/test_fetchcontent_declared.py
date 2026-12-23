@@ -171,6 +171,15 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
         self.assertFalse((self.tmp / "clone" / ".mud" / "mud.lock").exists())
 
+        # On a machine that never used the pin, the repository no longer says it is the tag's.
+        env = self.env()
+        env["MUD_HOME"] = str(self.tmp / "other-home")
+        res = self.mud("build", cwd=self.tmp / "clone", env=env)
+        self.assertExit(res, 2)
+        self.assertIn(v1, self.assertErrorFormat(res, require_help=True)[0])
+        self._git(self.tmp / "libs" / "ix-base", "tag", "--force", "v1", v1)
+        self.assertOk(self.mud("build", cwd=self.tmp / "clone", env=env))
+
     def test_no_manifest_unknown_library_is_built_under_the_declared_name(self):
         url, _, _ = self.base_repo()
         self.registry({})

@@ -116,6 +116,14 @@ A package can appear in only one of `[dependencies]`, `[dev-dependencies]`, and 
 
 Upgrade `mud` if the lockfile version is newer than your binary. If corrupted or hand-edited, delete `mud.lock` and run `mud build` or `mud update`.
 
+### `mud.lock` pins a package to a commit "which cannot be used"
+
+`mud` asked the repository, and the commit is not the one the tag names, or is not on the branch. Either the tag or branch was changed after the project was locked, or `mud.lock` was edited to point somewhere else. Look at who changed the entry before you go on; then run `mud update <name>` to pin what the repository has now.
+
+### A URL "holds a user name or a password"
+
+Take it out of `mud.toml`: the URL ends up in `mud.lock` and in messages. For a private repository, set up a git credential helper or an SSH key, or, on CI, `git config --global url."https://<token>@host/".insteadOf "https://host/"`.
+
 ---
 
 ## Index, `add`/`remove`/`update`, and fetch errors

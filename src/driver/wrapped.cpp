@@ -12,6 +12,7 @@
 #include "deps/plan.hpp"
 #include "nlohmann/json.hpp"
 #include "spec/spec.hpp"
+#include "util/credentials.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
 
@@ -476,7 +477,7 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
       const std::string& key = command->args[i];
       const std::string& value = command->args[i + 1];
       if (key == "GIT_REPOSITORY" || key == "URL") {
-        declaration.url = value;
+        declaration.url = without_credentials(value);
         declaration.git = key == "GIT_REPOSITORY";
       } else if (key == "GIT_TAG") {
         declaration.ref = deps::declared_ref(value);
