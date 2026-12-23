@@ -540,6 +540,17 @@ Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
   if (present(path)) {
     return fail("the entry " + entry.string() + " already exists");
   }
+  // CMake installs a file with its time cut to the second, so one of an entry that was built again
+  // could look older than a program linked just before with what was there, and Ninja would leave
+  // that program alone. A time that cannot be set is no error.
+  const auto now = fs::file_time_type::clock::now();
+  for (fs::recursive_directory_iterator it(entry, error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code ignored;
+    if (it->symlink_status(ignored).type() == fs::file_type::regular) {
+      fs::last_write_time(it->path(), now, ignored);
+    }
+  }
   return write_file(path, meta_json(meta));
 }
 

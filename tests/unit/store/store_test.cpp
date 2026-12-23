@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
@@ -282,6 +283,21 @@ TEST_CASE("an entry appears only when committed, then is read back") {
   REQUIRE(mud::discard_entry(layout, "libpng", key).has_value());
   CHECK(fs::exists(entry / "lib/libpng.a"));
   CHECK(mud::read_entry(layout, "libpng", key)->has_value());
+}
+
+TEST_CASE("the files of an entry are no older than what was linked before it was built") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const EntryMeta meta = libpng_meta(std::string(64, 'a'));
+  const fs::path program = temp.path / "program";
+  test::put(program, "linked with the entry that was there");
+  install(layout, meta.name, meta.key, "lib/libpng.a");
+  REQUIRE(mud::adopt_stage(layout, meta.name, meta.key).has_value());
+  const fs::path library = layout.entry_dir(meta.name, meta.key) / "lib" / "libpng.a";
+  // As CMake installs it: with its time cut to the second.
+  fs::last_write_time(library, fs::last_write_time(program) - std::chrono::milliseconds(900));
+  REQUIRE(mud::commit_entry(layout, meta).has_value());
+  CHECK(fs::last_write_time(library) >= fs::last_write_time(program));
 }
 
 TEST_CASE("an entry that is not there, and errors reading one") {
