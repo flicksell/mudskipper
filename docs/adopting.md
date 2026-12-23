@@ -78,9 +78,9 @@ $ mud add fmt
     Removing fmt from [cmake] from-machine: fmt answers it now
 ```
 
-Commit `mud.toml` and `mud.lock`. Repeat `mud add` for the next library whenever you want.
+Commit `mud.toml` and `mud.lock`, never `.mud/`: `mud` stops at a `.mud/` that git tracks. Repeat `mud add` for the next library whenever you want.
 
-It does not matter how the project looks a library up: `find_package`, `pkg_check_modules`, and `find_library` all get the store's copy first. When a project names the machine's file in a way nothing can redirect, the build says so, and `mud status` shows it:
+It does not matter how the project looks a library up: `find_package`, `pkg_check_modules`, `find_library`, `find_path`, and a plain `#include` with a library linked by name all get the store's copy first. `mud status` then shows it as `mud store 1.4, isolated`. When a project names the machine's file in a way nothing can redirect, the build says so, and `mud status` shows it:
 
 ```text
 warning: `zlib` is in mud.toml, but the project still takes it from this machine through its own find of `MY_ZLIB`
@@ -285,7 +285,7 @@ When you write `mud.toml` yourself (or edit what `mud init` wrote):
 
 - `from-machine`: CMake package names as `find_package` spells them (case-sensitive). Trailing `*` matches a prefix (`Qt6*` covers all Qt 6 modules). `"*"` alone means an open build (not isolated, full environment and network). Listing an exact package already in `[dependencies]` is an error; a pattern covering a dependency is fine (the store answers first).
 - `pkg-config-from-machine`: `pkg-config` module names left to the machine (supports `*`).
-- `variables-from-machine`: result variable names of direct `find_library`, `find_path`, `find_file`, or `find_program` calls outside `find_package`. Because those produce bare paths, `mud add` cannot replace them until the CMake uses `find_package`.
+- `variables-from-machine`: result variable names of direct `find_library`, `find_path`, `find_file`, or `find_program` calls outside `find_package`. After `mud add <name>` such a call finds the store's copy first; take its variables out of this list then, because `mud status` and the `Finished` line count every name in it as taken from the machine.
 - `environment`: user environment variables passed through to isolated builds (for example `environment = ["XML_CATALOG_FILES"]` for `xsltproc` catalogs). Variables that affect what CMake or the compiler finds are rejected.
 - `options`: CMake cache variables (`-DKEY=VALUE`) for the project's configure.
 - `root`: relative path to the top-level `CMakeLists.txt` (including subfolders such as `"build/CMakeLists.txt"`).
@@ -294,7 +294,7 @@ When you write `mud.toml` yourself (or edit what `mud init` wrote):
 Limits of an isolated build with a list (none of these apply in an open build):
 
 - A listed package is searched normally, so its prefix is visible to that lookup; everything else stays isolated.
-- Build tools (`bison`, `flex`, `perl`, `git`) on Linux and macOS see `/usr/bin` and `/bin` unless listed in `from-machine` or `variables-from-machine`. `pkg-config` itself is always `mud`'s; list modules in `pkg-config-from-machine`.
+- Build tools (`bison`, `flex`, `perl`, `git`) on Linux and macOS see `/usr/bin` and `/bin` unless listed in `from-machine` or `variables-from-machine`. `pkg-config` reads only the store's `.pc` files (and the platform's on Linux); list the modules that stay on the machine in `pkg-config-from-machine`.
 - A `FetchContent` store dependency builds offline and never sees the project's `from-machine` list.
 - `mud init` observes only the machine it runs on; missing packages on another machine are reported when built there.
 

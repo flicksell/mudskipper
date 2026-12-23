@@ -18,12 +18,13 @@ Every machine has one per-user folder: `~/.mud` on macOS and Linux, `%LOCALAPPDA
   build/<name>-<key16>.log           CMake and compiler log for that build
   build/<name>-<key16>.source/       writable source copy when a configure writes into its source
   resolved/                          cached dependency-graph and trim resolutions
+  pins/                              which pins of a mud.lock their repositories have confirmed
   toolchain/compilers.json           cached compiler file hashes
   toolchain/msvc-<key>.json          cached Visual Studio vcvarsall.bat environment (Windows)
   toolchain/<text-hash16>.cmake      shared toolchain files for dependency builds
   hook/mud-hook-<id>.cmake           embedded CMake dependency provider hook
   locks/                             exclusive file locks for concurrent builds
-  pkgconfig/                         empty/system .pc folders (and macOS pkg-config shim)
+  pkgconfig/                         empty/system .pc folders and mud's own pkg-config
 ```
 
 Deleting `build/`, `src/`, or `store/` frees disk space; later builds fetch and rebuild what they need.
@@ -65,7 +66,7 @@ In a `mud.toml` project (native or isolated wrapped mode), four layers prevent h
    - Listed `from-machine` packages lift restrictions for that lookup only.
    - Everything else is answered "not found" via `CMAKE_FIND_PACKAGE_REDIRECTS_DIR` stubs. On Linux, a `find_library`/`find_path`/`find_file` hook also limits bare `/usr` lookups during isolated configures.
 
-For `pkg-config`, `PKG_CONFIG_LIBDIR` points only at the closure's `.pc` folders (plus allowlisted system `.pc` symlinks on Linux). On macOS, `mud` provides a built-in `pkg-config` shim so Homebrew `.pc` files are never seen.
+For `pkg-config`, `PKG_CONFIG_LIBDIR` points only at the closure's `.pc` folders (plus allowlisted system `.pc` symlinks on Linux). The program is `mud`'s own on macOS, so Homebrew's `.pc` files are never seen, and for a project on Linux or Windows where the machine has none.
 
 ### Trimming, discovery loop, and target discovery
 
@@ -77,7 +78,7 @@ When a CMake dependency configures for the first time:
 
 ## The leak checks
 
-Before writing `.mud-meta.json`, `mud` verifies every path against **allowed roots** (store, src, build, hook, toolchain, CMake, Ninja, compiler directory) and **platform roots** (macOS SDK; Linux `/usr`/`/lib*` excluding `/usr/local`; Windows SDK, `SystemRoot`, and MSVC `INCLUDE`/`LIB`/`LIBPATH`):
+Before writing `.mud-meta.json`, `mud` verifies every path against **allowed roots** (store, src, build, hook, toolchain, CMake, Ninja, compiler directory) and **platform roots** (macOS SDK; Linux `/usr`/`/lib*` excluding `/usr/local`; Windows SDK, `SystemRoot`, and MSVC `INCLUDE`/`LIB`/`LIBPATH`). For a dependency that looks Vulkan up, the SDK that `VULKAN_SDK` names counts as platform too:
 
 1. **Cache check** (after configure): inspects every `FILEPATH` and `PATH` in `CMakeCache.txt`.
 2. **Header check** (after compile): reads `ninja -t deps` to confirm every opened header came from an allowed or platform root.
