@@ -479,6 +479,77 @@ TEST_CASE("ensure_source fetches git commits, non-tip commits, strips .git, skip
   }
 }
 
+TEST_CASE("a git source holds the committed bytes whatever git and its attributes are set to") {
+  test::TempDir temp;
+  const std::vector<std::pair<std::string, std::string>> files = {
+      {"a.c", "int a = 1;\n"},      {"run.bat", "echo 1\n"},     {"mixed.txt", "1\r\n2\n"},
+      {"id.h", "// $Id$\n"},        {"wide.rc", "1\n"},          {"version.txt", "$Format:%H$\n"},
+      {"deep/b.c", "int b = 1;\n"}, {"deep/run.bat", "echo 1\n"}};
+  const std::string attributes = "*.c filter=swap\n*.bat text eol=crlf\nmixed.txt text\n"
+                                 "*.h ident\n*.rc text working-tree-encoding=UTF-16LE\n"
+                                 "version.txt export-subst\n";
+  // The attributes come last, so that what is committed is what is written here.
+  const auto fill = [&](const fs::path& repo) {
+    for (const auto& [name, content] : files) {
+      commit_file(repo, name, content, name);
+    }
+    commit_file(repo, "deep/.gitattributes", "* text=auto eol=crlf filter=swap ident\n", "deep");
+    return commit_file(repo, ".gitattributes", attributes, "attributes");
+  };
+  const fs::path sub = init_repo(temp.path / "sub");
+  fill(sub);
+  const fs::path repo = init_repo(temp.path / "repo");
+  fill(repo);
+  run_git(repo, {"submodule", "add", "-q", file_url(sub), "sub"});
+  run_git(repo, {"commit", "-q", "-m", "submodule"});
+  const std::string commit = run_git(repo, {"rev-parse", "HEAD"});
+
+  test::put(temp.path / "settings",
+            "[filter \"swap\"]\n\tsmudge = sed s/1/7/\n\tclean = cat\n\trequired = true\n"
+            "[core]\n\tautocrlf = true\n\teol = crlf\n\tattributesFile = " +
+                (temp.path / "attributes").generic_string() + "\n");
+  test::put(temp.path / "attributes", "* filter=swap ident\n");
+  const test::ScopedEnv settings("GIT_CONFIG_GLOBAL", (temp.path / "settings").string());
+
+  const auto check = [&](const fs::path& dir) {
+    for (const auto& [name, content] : files) {
+      CAPTURE((dir / name).string());
+      CHECK(test::get(dir / name) == content);
+    }
+    CHECK(test::get(dir / ".gitattributes") == attributes);
+  };
+  auto pin = mud::resolve_git({file_url(repo), "rev", commit});
+  REQUIRE(pin.has_value());
+  pin->submodules.all = true;
+  const auto source = mud::ensure_source(mud::Layout{temp.path / "home"}, "lib", *pin);
+  REQUIRE_MESSAGE(source.has_value(), error_of(source));
+  check(source->dir);
+  check(source->dir / "sub");
+
+  // The index too, whole or a folder of a repository.
+  const auto whole = mud::fetch_git_folder(file_url(repo), "", "", temp.path / "whole");
+  REQUIRE_MESSAGE(whole.has_value(), error_of(whole));
+  CHECK(*whole == commit);
+  check(temp.path / "whole");
+  const auto folder = mud::fetch_git_folder(file_url(repo), "main", "deep", temp.path / "deep");
+  REQUIRE_MESSAGE(folder.has_value(), error_of(folder));
+  CHECK(test::get(temp.path / "deep" / "b.c") == "int b = 1;\n");
+  CHECK(test::get(temp.path / "deep" / "run.bat") == "echo 1\n");
+}
+
+TEST_CASE("lfs_pointer names a file that Git LFS holds elsewhere") {
+  test::TempDir temp;
+  const std::string pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" +
+                              std::string(64, 'a') + "\nsize 12345\n";
+  test::put(temp.path / "data" / "b.bin", pointer);
+  test::put(temp.path / "data" / "a.bin", "the file itself\n");
+  CHECK(mud::lfs_pointer(temp.path).empty()); // only text, without the attribute
+  test::put(temp.path / "data" / ".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+  CHECK(mud::lfs_pointer(temp.path) == "data/b.bin");
+  fs::remove(temp.path / "data" / "b.bin");
+  CHECK(mud::lfs_pointer(temp.path).empty());
+}
+
 TEST_CASE("ensure_source rejects missing or non-commit git SHAs and unreachable git URLs") {
   test::TempDir temp;
   const mud::Layout layout{temp.path / "home"};

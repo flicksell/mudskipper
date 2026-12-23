@@ -253,6 +253,15 @@ bool is_unreachable_git_error(std::string_view stderr_text) {
   return false;
 }
 
+// Makes the repository at `dir` check out the bytes that are committed. Git reads this file above
+// every .gitattributes of the source and of the user, so no line ending, `$Id$` or encoding is
+// changed and no filter runs, not Git LFS either: each depends on the user's settings or on what
+// is installed, and a source folder is shared by every project and never fetched again.
+Result<void> keep_committed_bytes(const fs::path& dir) {
+  return write_file(dir / ".git" / "info" / "attributes",
+                    "* -text -eol -ident -filter -working-tree-encoding\n");
+}
+
 Result<void> init_git_repo(const fs::path& dir, std::string_view url) {
   if (const std::error_code rm_err = remove_tree(dir); rm_err) {
     return fail("cannot fetch " + std::string(url) + ": cannot reset staging folder " +
@@ -272,6 +281,9 @@ Result<void> init_git_repo(const fs::path& dir, std::string_view url) {
     return fail("cannot fetch " + std::string(url) + ": " +
                 git_error_reason(initialized->err, initialized->exit_code));
   }
+  if (auto kept = keep_committed_bytes(dir); !kept) {
+    return fail("cannot fetch " + std::string(url) + ": " + kept.error().message);
+  }
   return {};
 }
 
@@ -290,7 +302,7 @@ std::string git_object_type(const fs::path& dir, std::string_view sha) {
 }
 
 // Fetches `commit` from `url` into a fresh repository at `staging`, without history where the
-// remote allows it, and checks it out with end-of-line conversion off. `ref_kind` and `ref`
+// remote allows it, and checks out the committed bytes. `ref_kind` and `ref`
 // say what the commit was pinned from; they give a second refspec to try when the remote does
 // not serve an unadvertised commit. An error when what was checked out is not `commit`.
 Result<void> fetch_commit(const fs::path& staging, std::string_view url,
@@ -379,7 +391,6 @@ Result<void> fetch_commit(const fs::path& staging, std::string_view url,
     return fail("cannot fetch " + url_text + ": commit " + std::string(commit) + " not found");
   }
 
-  // Check out the pinned commit with EOL conversion and submodule recursion switched off.
   auto checked_out =
       run_git({"checkout", "-q", "--force", "--detach", std::string(commit)}, staging);
   if (!checked_out) {
@@ -1072,7 +1083,7 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   // is the commit's trees and that folder's files.
   std::vector<std::string> args = {
       "-c",      "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "clone", "--quiet",
-      "--depth", "1",                       "--no-tags", "--filter=blob:none"};
+      "--depth", "1",                       "--no-tags", "--filter=blob:none", "--no-checkout"};
   if (!folder.empty()) {
     args.push_back("--sparse");
   }
@@ -1087,6 +1098,9 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   if (cloned->exit_code != 0) {
     return failed(git_error_reason(cloned->err, cloned->exit_code));
   }
+  if (auto kept = keep_committed_bytes(clone); !kept) {
+    return failed(kept.error().message);
+  }
   if (!folder.empty()) {
     auto sparse = run_git({"sparse-checkout", "set", "--", folder}, clone);
     if (!sparse) {
@@ -1095,6 +1109,13 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     if (sparse->exit_code != 0) {
       return failed(git_error_reason(sparse->err, sparse->exit_code));
     }
+  }
+  auto checked_out = run_git({"checkout", "--quiet", "--force"}, clone);
+  if (!checked_out) {
+    return failed(checked_out.error().message);
+  }
+  if (checked_out->exit_code != 0) {
+    return failed(git_error_reason(checked_out->err, checked_out->exit_code));
   }
   auto head = run_git({"rev-parse", "--verify", "--quiet", "HEAD"}, clone);
   if (!head) {
@@ -1207,6 +1228,37 @@ Result<std::string> path_fingerprint(const fs::path& dir) {
     all += '\n';
   }
   return sha256_hex(all);
+}
+
+std::string lfs_pointer(const fs::path& dir) {
+  constexpr std::string_view pointer = "version https://git-lfs.github.com/spec/";
+  constexpr std::uintmax_t largest = 1024; // a pointer is no longer, by its specification
+  bool used = false;
+  std::vector<fs::path> small;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(dir, error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code ignored;
+    if (!fs::is_regular_file(it->symlink_status(ignored))) {
+      continue;
+    }
+    if (it->path().filename() == ".gitattributes") {
+      used = used ||
+             read_file(it->path()).value_or("").find("filter=lfs") != std::string::npos;
+    } else if (it->file_size(ignored) <= largest) {
+      small.push_back(it->path());
+    }
+  }
+  if (!used) {
+    return {};
+  }
+  std::sort(small.begin(), small.end());
+  for (const fs::path& file : small) {
+    if (read_file(file).value_or("").starts_with(pointer)) {
+      return generic_relative(file, dir);
+    }
+  }
+  return {};
 }
 
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,

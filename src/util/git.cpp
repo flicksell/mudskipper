@@ -34,9 +34,16 @@ std::optional<Command> git_command(std::vector<std::string> args,
         std::string("core.pager=cat"), std::string("diff.external="),
         std::string("init.templateDir="), std::string("safe.bareRepository=explicit"),
         std::string("submodule.recurse=false"), std::string("advice.detachedHead=false"),
-        // The files as they are committed, whatever the user or the system sets.
+        // The files as they are committed, whatever the user or the system sets. What a source's
+        // own .gitattributes asks for is switched off where it is checked out (source.cpp).
         std::string("core.autocrlf=false"), std::string("core.eol=lf"),
-        "core.attributesFile=" + null}) {
+        "core.attributesFile=" + null, std::string("core.longpaths=true"),
+#ifdef _WIN32
+        // Whether a link can be made depends on the user's rights there: always the file git
+        // writes in its place.
+        std::string("core.symlinks=false"),
+#endif
+        }) {
     command.args.insert(command.args.end(), {"-c", setting});
   }
   if (repository && repository->foreign) {

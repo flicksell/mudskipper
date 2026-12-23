@@ -554,7 +554,13 @@ std::string check_submodule_path(std::string_view path) {
   }
 }
 
-std::string source_id(const Pin& pin) { return sha256_hex(source_identity(pin)).substr(0, 16); }
+std::string source_id(const Pin& pin) {
+  // Changed when the files a commit is checked out as change: 2 since they are the committed bytes.
+  constexpr std::string_view git_files = "2\n";
+  const std::string identity = source_identity(pin);
+  return sha256_hex(pin.kind == Pin::Kind::git ? std::string(git_files) + identity : identity)
+      .substr(0, 16);
+}
 
 Settings merge_settings(const Settings& base, const Settings& over) {
   Settings merged = base;

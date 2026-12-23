@@ -142,6 +142,12 @@ std::string failure_help(const fs::path& log, const fs::path& source_dir, const 
                 : "; its source has submodules that were not fetched: add those it needs to "
                   "`submodules`";
   }
+  if (const std::string file = lfs_pointer(source_dir);
+      !file.empty() && pin.kind != Pin::Kind::path) {
+    help += "; its source keeps files in Git LFS, such as `" + file + "`, which mud does not "
+            "fetch: if the build needs them, use a release archive that holds them, or a `path` to "
+            "a clone";
+  }
   return help;
 }
 
@@ -886,6 +892,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, source.error()));
   }
   build.source_dir = source->dir;
+  // The index's packages are known to build without them.
+  if (const std::string file = source->fetched && locked->version.empty()
+                                   ? lfs_pointer(source->dir)
+                                   : std::string();
+      !file.empty()) {
+    warning(ticked(name) + " keeps files in Git LFS, such as `" + file +
+            "`, which mud does not fetch: its build gets the short text files that stand for them");
+  }
 
   // The library's own file, under the index's and mud.toml's settings. It cannot set `subdir`
   // or `submodules`, so what was fetched, and where the file is, stay as they are.

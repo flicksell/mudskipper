@@ -80,6 +80,10 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
                                      const std::string& folder,
                                      const std::filesystem::path& dest);
 
+// A file of the source at `dir` that is only the pointer Git LFS commits in place of the file
+// itself, which mud does not fetch (store.md, "Sources"), relative to `dir`; empty without one.
+std::string lfs_pointer(const std::filesystem::path& dir);
+
 struct Source {
   std::filesystem::path dir; // layout.source_dir(name, pin)
   bool fetched = false;      // false when the folder was already there
@@ -90,8 +94,8 @@ struct Source {
 // folder there that is not read-only is deleted and fetched again (store.md, "Sources"). Two processes that want
 // the same source fetch it once: the second waits (`on_wait` as in lock_file) and reuses it.
 //
-// git: the tree of exactly `pin.commit`, without a `.git` folder, with end-of-line conversion
-// off, and with the submodules `pin.submodules` names, each checked out at the commit the
+// git: the tree of exactly `pin.commit`, byte for byte as committed whatever git's settings and
+// the source's attributes say, without a `.git` folder, and with the submodules `pin.submodules` names, each checked out at the commit the
 // parent's tree records for it (with `all`, recursively). An error when what was fetched is
 // not that commit, or a listed path is not a submodule of it (the help lists those that are).
 // url: the archive is downloaded, an error when its SHA-256 is not `pin.sha256`, then
