@@ -88,6 +88,8 @@ struct State {
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
+  // What the graph took from this machine -> what that was then (Graph::machine).
+  std::map<std::string, std::string> machine;
   // profile -> the MSVC runtime the project's last configure used ("MT", ...), which its
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
@@ -160,10 +162,13 @@ State read_state(const fs::path& path) {
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
-  if (const auto all = json.find("paths"); all != json.end() && all->is_object()) {
-    for (const auto& [folder, fingerprint] : all->items()) {
-      if (fingerprint.is_string()) {
-        state.paths[folder] = fingerprint.get<std::string>();
+  for (const auto& [key, map] : {std::pair{"paths", &state.paths},
+                                 std::pair{"machine", &state.machine}}) {
+    if (const auto all = json.find(key); all != json.end() && all->is_object()) {
+      for (const auto& [name, identity] : all->items()) {
+        if (identity.is_string()) {
+          (*map)[name] = identity.get<std::string>();
+        }
       }
     }
   }
@@ -205,6 +210,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
     json["built"] = state.built;
   }
   json["paths"] = state.paths;
+  if (!state.machine.empty()) {
+    json["machine"] = state.machine;
+  }
   if (!state.msvc_runtime.empty()) {
     json["msvc_runtime"] = state.msvc_runtime;
   }
@@ -1598,6 +1606,14 @@ bool paths_unchanged(const State& state) {
   });
 }
 
+// Whether all that the last build's dependencies took from this machine is still what it was
+// (store.md, "Libraries of the machine").
+bool machine_unchanged(const State& state, const fs::path& home) {
+  return std::all_of(state.machine.begin(), state.machine.end(), [&](const auto& recorded) {
+    return machine_identity(recorded.first, home) == recorded.second;
+  });
+}
+
 // Whether every store entry the last build of `profile` used is still there. An entry exists
 // only while its metadata file does (store.md).
 bool prefixes_exist(const State& state, const std::string& profile) {
@@ -1630,6 +1646,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
+                       machine_unchanged(state, home_dir().value_or(fs::path())) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,
@@ -1803,6 +1820,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
+      state.machine = graph->machine;
       std::vector<Request> pending;
       Unanswered unanswered;
       auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,

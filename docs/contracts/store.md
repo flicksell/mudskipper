@@ -209,9 +209,9 @@ A dependency may take a library of the platform ([interception.md](interception.
 - on Linux, each package of the allowlist it looked up, found or not, as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
 - `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value.
 
-What is not there has no member in the key: the build is that of a machine that never had it. The names are kept in the recorded resolution, and what each of them is now is worked out **at every use**. So when one is changed or gone, the key is another one, and the library is built again without it or with the new one; when the old one comes back, so does the old entry. Like `trimmed`, they are known only once the package is configured, so a package that takes something from the machine is configured once more under its final key before it is built the first time.
+What is not there has no member in the key: the build is that of a machine that never had it. The names are kept in the recorded resolution, and what each of them is now is worked out **at every use**. So when one is changed or gone, the key is another one, and the library is built again without it or with the new one; when the old one comes back, so does the old entry. A project with nothing else to do compares them too, with what `.mud/state.json` recorded ([generated-cmake.md](generated-cmake.md), "Regeneration"). Like `trimmed`, they are known only once the package is configured, so a package that takes something from the machine is configured once more under its final key before it is built the first time.
 
-A CMake build that a library's build starts by itself (`ExternalProject`) is configured only then. What it takes from the platform goes into the metadata (`nested_machine`), and is checked when the entry is used: a change is an error, whose help says to delete the entry.
+A CMake build that a library's build starts by itself (`ExternalProject`) is configured only then. What it takes from the platform goes into the metadata (`nested_machine`), and is checked when the entry is used and by a project that is up to date otherwise: a change is an error, whose help says to delete the entry.
 
 ### Known gaps
 

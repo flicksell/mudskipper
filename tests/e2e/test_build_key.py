@@ -136,7 +136,8 @@ class BuildKey(MudTestCase):
         without = {"VULKAN_SDK": ""}
         self.value(project, **without)
         self.assertTrue(self.built)
-        self.value(self.fresh(project), VULKAN_SDK=str(self.tmp / "sdk"))
+        # Of a project that is up to date otherwise.
+        self.value(project, VULKAN_SDK=str(self.tmp / "sdk"))
         self.assertTrue(self.built)
         self.assertEqual(len(self.entries("probe")), 2)
         self.value(self.fresh(project), **without)
@@ -171,15 +172,16 @@ class BuildKey(MudTestCase):
         project = self.app("platform", 'probe = "1.0"', "probe")
         for content, entries, builds in (
             ("1\n", 1, True),
-            ("1\n", 1, False),
             ("2\n", 2, True),
             (None, 3, True),
             ("1\n", 3, False),
         ):
             with self.subTest(content=content, entries=entries):
                 self.platform_library(content)
-                self.assertEqual(self.value(self.fresh(project)), (content or "0").strip())
+                self.assertEqual(self.value(project), (content or "0").strip())
                 self.assertEqual(self.built, builds)
+                self.assertEqual(self.value(self.fresh(project)), (content or "0").strip())
+                self.assertFalse(self.built)
                 self.assertEqual(len(self.entries("probe")), entries)
 
     @unittest.skipUnless(CAN_CHANGE_THE_PLATFORM, "puts a file into /usr/lib: Linux in the CI only")
@@ -210,7 +212,7 @@ class BuildKey(MudTestCase):
         self.assertFalse(self.built)
 
         self.platform_library("2\n")
-        failed = self.mud("build", cwd=self.fresh(project))
+        failed = self.mud("build", cwd=project)
         self.assertExit(failed, 1)
         message, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn(f"`nested` was built with {PLATFORM_LIBRARY} of this machine", message)

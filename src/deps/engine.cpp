@@ -1899,23 +1899,13 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
   return taken;
 }
 
-// What `what`, a name of KeyInput::machine, is on this machine now; empty when it is not there.
 // Asked once in a run, so that a build and its record agree.
 std::string Engine::machine_identity(const std::string& what) {
   const auto known = machine_.find(what);
   if (known != machine_.end()) {
     return known->second;
   }
-  constexpr std::string_view package = "package ";
-  std::string identity;
-  if (what.starts_with('$')) {
-    identity = get_env(what.substr(1)).value_or("");
-  } else if (what.starts_with(package)) {
-    identity = system_package_identity(what.substr(package.size()), system_pc_dir(layout_.home));
-  } else {
-    identity = file_identity(what);
-  }
-  return machine_.emplace(what, std::move(identity)).first->second;
+  return machine_.emplace(what, mud::machine_identity(what, layout_.home)).first->second;
 }
 
 Roots Engine::leak_roots(const Build& build) const {
@@ -2743,7 +2733,10 @@ Result<Graph> Engine::run() {
   }
   for (const std::string& name : deps::build_order(edges, all)) {
     graph.packages.push_back(built_.at(name));
+    const std::map<std::string, std::string>& nested = graph.packages.back().meta.nested_machine;
+    graph.machine.insert(nested.begin(), nested.end());
   }
+  graph.machine.insert(machine_.begin(), machine_.end());
   for (const ManifestDep& dep : entries_) {
     if (dep.is_override && !built_.contains(dep.name)) {
       graph.warnings.push_back(unused_override(dep.name));
@@ -2796,6 +2789,17 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 } // namespace
 
 // ---------------------------------------------------------------------------- public
+
+std::string machine_identity(const std::string& what, const fs::path& home) {
+  constexpr std::string_view package = "package ";
+  if (what.starts_with('$')) {
+    return get_env(what.substr(1)).value_or("");
+  }
+  if (what.starts_with(package)) {
+    return system_package_identity(what.substr(package.size()), system_pc_dir(home));
+  }
+  return file_identity(what);
+}
 
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools) {
