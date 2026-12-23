@@ -100,6 +100,9 @@ struct State {
   // profile -> the MSVC runtime the project's last configure used ("MT", ...), which its
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
+  // profile -> the environment of Visual Studio it was configured in (Compiler::environment_id).
+  // Windows only.
+  std::map<std::string, std::string> msvc_environment;
   // The profiles whose declared libraries are left to FetchContent, because mud's copies did not
   // fit; and those that have been built to the end. Open builds only.
   std::set<std::string> plain_fetch;
@@ -174,7 +177,8 @@ State read_state(const fs::path& path) {
   read_lists(json, "populated", state.populated);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
-                                 std::pair{"seen", &state.seen}}) {
+                                 std::pair{"seen", &state.seen},
+                                 std::pair{"msvc_environment", &state.msvc_environment}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
       for (const auto& [name, identity] : all->items()) {
         if (identity.is_string()) {
@@ -226,6 +230,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.seen.empty()) {
     json["seen"] = state.seen;
+  }
+  if (!state.msvc_environment.empty()) {
+    json["msvc_environment"] = state.msvc_environment;
   }
   if (!state.msvc_runtime.empty()) {
     json["msvc_runtime"] = state.msvc_runtime;
@@ -1655,15 +1662,24 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   return write_state(state_path, state);
 }
 
-// The compiler for a CMake run: detected when `needed`, and always on Windows, where
-// `cmake --build` needs it too because the compiler runs only in the environment it was
-// found with. Otherwise an empty Compiler, which CMake does not use.
-Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
-#ifndef _WIN32
+// The compiler for a CMake run: detected when `needed`. A build folder that is configured has its
+// compiler, and on Windows needs only the environment that one runs in: the one `state` says
+// `profile` was configured in, or, when mud has no copy of it, that of the compiler found now.
+Result<Compiler> compiler_for(bool needed, const State& state, const std::string& profile) {
   if (!needed) {
+#ifdef _WIN32
+    // The build runs in the environment it was configured in.
+    if (const auto id = state.msvc_environment.find(profile); id != state.msvc_environment.end()) {
+      if (auto known = compiler_in_environment(id->second)) {
+        return std::move(*known);
+      }
+    }
+#else
     return Compiler{};
-  }
 #endif
+  }
+  (void)state;
+  (void)profile;
   return detect_compiler();
 }
 
@@ -1747,7 +1763,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       return std::unexpected(checked.error());
     }
   }
-  auto detected = compiler_for(!current);
+  auto detected = compiler_for(!current, state, profile_name);
   if (!detected) {
     return std::unexpected(detected.error());
   }
@@ -1767,6 +1783,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const auto follow_runtime = [&]() -> Result<bool> {
     if (compiler.stdlib != "msvc" || runtime_followed) {
       return false;
+    }
+    if (!have_compiler) {
+      auto found = compiler_for(true, state, profile_name);
+      if (!found) {
+        return std::unexpected(found.error());
+      }
+      compiler = std::move(*found);
+      have_compiler = true;
     }
     const auto text = read_file(build_dir / "compile_commands.json");
     if (!text) {
@@ -1870,7 +1894,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   for (;;) {
     if (!current) {
       if (!have_compiler) {
-        auto found = compiler_for(true);
+        auto found = compiler_for(true, state, profile_name);
         if (!found) {
           return std::unexpected(found.error());
         }
@@ -1902,6 +1926,10 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
+      state.msvc_environment.erase(profile_name);
+      if (!compiler.environment_id.empty()) {
+        state.msvc_environment[profile_name] = compiler.environment_id;
+      }
       std::vector<Request> pending;
       Unanswered unanswered;
       auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
@@ -2294,7 +2322,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
-  auto compiler = compiler_for(false);
+  auto compiler = compiler_for(false, state, std::string(to_string(options.profile)));
   if (!compiler) {
     return std::unexpected(compiler.error());
   }
