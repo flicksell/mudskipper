@@ -550,6 +550,56 @@ Result<void> discard_entry(const Layout& layout, std::string_view name, std::str
   return remove_folder(layout.entry_dir(name, key));
 }
 
+Result<std::vector<std::string>> remove_path_entries(const Layout& layout,
+                                                     const std::set<std::string>& prefixes,
+                                                     const std::function<void()>& on_wait) {
+  std::map<std::string, EntryMeta> entries; // folder name -> its metadata
+  for (const std::string& prefix : prefixes) {
+    const std::string folder = fs::path(prefix).filename().string();
+    const fs::path entry = layout.store() / folder;
+    if (entry.generic_string() != fs::path(prefix).generic_string() || !not_own(entry).empty()) {
+      continue;
+    }
+    if (auto text = read_file(entry / meta_file_name)) {
+      auto meta = parse_meta(*text);
+      if (meta && folder_name(meta->name, meta->key) == folder) {
+        entries.emplace(folder, std::move(*meta));
+      }
+    }
+  }
+  std::set<std::string> removed; // keys
+  std::set<std::string> packages;
+  for (bool more = true; more;) {
+    more = false;
+    for (const auto& [folder, meta] : entries) {
+      const bool affected =
+          meta.source.starts_with("path+") ||
+          std::ranges::any_of(meta.deps, [&](const auto& dep) { return removed.contains(dep.second); });
+      if (!affected || removed.contains(meta.key)) {
+        continue;
+      }
+      auto lock = lock_entry(layout, meta.name, meta.key, on_wait);
+      if (!lock) {
+        return std::unexpected(lock.error());
+      }
+      // First what makes it an entry, so that one half removed is none.
+      std::error_code error;
+      fs::remove(layout.store() / folder / meta_file_name, error);
+      if (error) {
+        return fail("cannot remove " + (layout.store() / folder).string() + ": " +
+                    os_message(error));
+      }
+      if (auto gone = remove_folder(layout.store() / folder); !gone) {
+        return std::unexpected(gone.error());
+      }
+      removed.insert(meta.key);
+      packages.insert(meta.name);
+      more = true;
+    }
+  }
+  return std::vector<std::string>(packages.begin(), packages.end());
+}
+
 void sweep_stale(const Layout& layout) {
   // Entries are staged under store/, sources under src/, each with the lock of what it is for
   // held. A process id in the name would say nothing: another container that shares this home

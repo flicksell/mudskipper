@@ -1046,6 +1046,23 @@ TEST_CASE("path_fingerprint: names, sizes and times of the files, without hidden
   CHECK(missing.error().message.find("is not a folder") != std::string::npos);
 }
 
+TEST_CASE("in_path_fingerprint: which files of a folder its fingerprint covers") {
+  test::TempDir tmp;
+  const fs::path dir = tmp.path / "lib";
+  test::put(dir / "build" / "CMakeCache.txt", "cache");
+  test::put(dir / "sub" / "out" / "CMakeCache.txt", "cache");
+  test::put(dir / "CMakeCache.txt", "cache"); // of the folder itself, which is read all the same
+  for (const char* covered : {"CMakeLists.txt", "sub/a.cpp", "sub/deep/a.cpp", "build.cmake"}) {
+    CAPTURE(covered);
+    CHECK(mud::in_path_fingerprint(dir, covered));
+  }
+  for (const char* left_out : {".hidden", ".cmake/a.cmake", "sub/.a/b", "build/gen.h",
+                               "build/deep/gen.h", "sub/out/gen.h"}) {
+    CAPTURE(left_out);
+    CHECK_FALSE(mud::in_path_fingerprint(dir, left_out));
+  }
+}
+
 TEST_CASE("ensure_source fetches again a source folder that is not read-only") {
   test::TempDir temp;
   const mud::Layout layout{temp.path / "home"};

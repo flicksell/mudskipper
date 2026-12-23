@@ -48,6 +48,161 @@ def touch_later(path):
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
 
 
+def cmake_library(name, body=""):
+    """A CMake library whose function `<name>` returns VALUE."""
+    return {
+        "CMakeLists.txt": f"cmake_minimum_required(VERSION 3.20)\nproject({name} C)\n"
+        f"add_library({name} STATIC {name}.c)\n{body}"
+        f"install(TARGETS {name} EXPORT {name}Targets ARCHIVE DESTINATION lib)\n"
+        f"install(EXPORT {name}Targets NAMESPACE {name}:: FILE {name}Config.cmake "
+        f"DESTINATION lib/cmake/{name})\n",
+        f"{name}.c": f"int {name}(void) {{ return VALUE; }}\n",
+    }
+
+
+class FilesBesideTheFolder(MudTestCase):
+    """What the build of a path dependency reads outside its folder, or in what the fingerprint
+    of the folder leaves out (store.md, "Path sources")."""
+
+    def app(self, function, name="app", dependency=None):
+        folder = dependency or function
+        return self.make_project(
+            name,
+            {
+                "mud.toml": manifest(f'{folder} = {{ path = "../{folder}" }}', name),
+                "src/main.c": f"#include <stdio.h>\nint {function}(void);\n"
+                f'int main(void) {{ printf("%d\\n", {function}()); return 0; }}\n',
+            },
+        )
+
+    def value(self, proj):
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.built = "Building " in run.err.replace(f"Building {proj.name}", "")
+        return run.out.strip()
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        touch_later(path)
+
+    def test_a_cmake_file_outside_the_folder(self):
+        self.make_project(
+            "lib",
+            cmake_library(
+                "lib",
+                "include(../common.cmake)\ntarget_compile_definitions(lib PRIVATE VALUE=${VALUE})\n",
+            ),
+        )
+        common = self.tmp / "common.cmake"
+        self.write(common, "set(VALUE 1)\n")
+        proj = self.app("lib")
+        self.assertEqual(self.value(proj), "1")
+        # Of a project that is up to date otherwise, and of one that has built nothing yet.
+        self.write(common, "set(VALUE 2)\n")
+        self.assertEqual(self.value(proj), "2")
+        self.assertTrue(self.built)
+        self.write(common, "set(VALUE 3)\n")
+        self.assertEqual(self.value(self.app("lib", "other")), "3")
+        self.assertEqual(self.value(proj), "3")
+        # By its content: what was built before is used again, and a save alone builds nothing.
+        self.write(common, "set(VALUE 1)\n")
+        entries = len(self.entries("lib"))
+        self.assertEqual(self.value(proj), "1")
+        self.assertEqual(len(self.entries("lib")), entries)
+        touch_later(common)
+        self.assertEqual(self.value(proj), "1")
+        self.assertEqual(len(self.entries("lib")), entries)
+
+    def test_a_file_in_a_hidden_folder_and_one_a_command_reads(self):
+        lib = self.make_project(
+            "lib",
+            {
+                **cmake_library(
+                    "lib",
+                    "include(.cmake/value.cmake)\n"
+                    'add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/more.h"\n'
+                    '  COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/../shared/more.in"\n'
+                    '    "${CMAKE_CURRENT_BINARY_DIR}/more.h"\n'
+                    '  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../shared/more.in")\n'
+                    'target_sources(lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/more.h")\n'
+                    'target_include_directories(lib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")\n'
+                    "target_compile_definitions(lib PRIVATE VALUE=${VALUE}+MORE)\n",
+                ),
+                "lib.c": '#include "more.h"\nint lib(void) { return VALUE; }\n',
+            },
+        )
+        self.write(lib / ".cmake" / "value.cmake", "set(VALUE 10)\n")
+        self.write(self.tmp / "shared" / "more.in", "#define MORE 1\n")
+        proj = self.app("lib")
+        self.assertEqual(self.value(proj), "11")
+        self.write(lib / ".cmake" / "value.cmake", "set(VALUE 20)\n")
+        self.assertEqual(self.value(proj), "21")
+        self.write(self.tmp / "shared" / "more.in", "#define MORE 2\n")
+        self.assertEqual(self.value(proj), "22")
+
+    def test_a_file_outside_that_only_a_nested_build_reads(self):
+        # Configured while the library is built, so what it reads is not known before.
+        self.make_project(
+            "lib",
+            {
+                **cmake_library(
+                    "lib",
+                    "include(ExternalProject)\n"
+                    'ExternalProject_Add(inner SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/inner"\n'
+                    '  CMAKE_ARGS "-DOUT=${CMAKE_BINARY_DIR}/value.h" INSTALL_COMMAND "")\n'
+                    "add_dependencies(lib inner)\n"
+                    'target_include_directories(lib PRIVATE "${CMAKE_BINARY_DIR}")\n',
+                ),
+                "lib.c": '#include "value.h"\nint lib(void) { return VALUE; }\n',
+                "inner/CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(inner C)\n"
+                "include(../../common.cmake)\n"
+                'file(WRITE "${OUT}" "#define VALUE ${VALUE}\\n")\n',
+            },
+        )
+        common = self.tmp / "common.cmake"
+        self.write(common, "set(VALUE 1)\n")
+        proj = self.app("lib")
+        self.assertEqual(self.value(proj), "1")
+        self.write(common, "set(VALUE 2)\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("common.cmake", message)
+        self.assertOk(self.mud("clean", cwd=proj))
+        self.assertEqual(self.value(proj), "2")
+
+    def test_clean_removes_the_builds_of_path_dependencies(self):
+        # What mud cannot see: a file CMake does not say it read.
+        self.make_project(
+            "lib",
+            cmake_library(
+                "lib",
+                "file(READ ../value.txt VALUE)\ntarget_compile_definitions(lib PRIVATE VALUE=${VALUE})\n",
+            ),
+        )
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        self.write(self.tmp / "value.txt", "1")
+        proj = self.app("lib")
+        self.write(proj / "mud.toml", manifest('lib = { path = "../lib" }\nbasic-leaf = "1.0.0"'))
+        other = self.app("lib", "other")
+        self.assertEqual(self.value(proj), "1")
+        self.assertEqual(self.value(other), "1")
+        self.write(self.tmp / "value.txt", "2")
+        cleaned = self.mud("clean", cwd=proj)
+        self.assertOk(cleaned)
+        self.assertIn("Removing the store's build of `lib`", cleaned.err)
+        self.assertNotIn("basic-leaf", cleaned.err)
+        self.assertEqual(self.entries("lib"), [])
+        self.assertEqual(len(self.entries("basic-leaf")), 1)
+        self.assertEqual(self.value(proj), "2")
+        # A project that shared the build goes on with the new one.
+        self.assertEqual(self.value(other), "2")
+        # Nothing to remove, and no project built: still no error.
+        self.assertOk(self.mud("clean", cwd=proj))
+        self.assertOk(self.mud("clean", cwd=proj))
+
 class PathDependency(MudTestCase):
     def setUp(self):
         super().setUp()

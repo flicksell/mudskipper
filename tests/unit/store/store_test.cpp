@@ -673,3 +673,45 @@ TEST_CASE("two processes that need one entry build it once") {
   REQUIRE(entry.has_value());
   CHECK(entry->has_value());
 }
+
+TEST_CASE("remove_path_entries removes what was built from a folder, and what was built with it") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const auto commit = [&](const char* name, char digit, const std::string& source,
+                          std::vector<std::pair<std::string, std::string>> deps) {
+    EntryMeta meta;
+    meta.name = name;
+    meta.key = std::string(64, digit);
+    meta.source = source;
+    for (auto& [dep, key] : deps) {
+      meta.deps.emplace(dep, key);
+    }
+    install(layout, name, meta.key, "lib/x.a");
+    REQUIRE(mud::adopt_stage(layout, name, meta.key).has_value());
+    REQUIRE(mud::commit_entry(layout, meta).has_value());
+    return layout.entry_dir(name, meta.key);
+  };
+  const std::string git = "git+https://example.com/x#" + std::string(40, '0');
+  const fs::path leaf = commit("leaf", 'a', git, {});
+  const fs::path mine = commit("mine", 'b', "path+" + std::string(64, '1'), {{"leaf", std::string(64, 'a')}});
+  const fs::path above = commit("above", 'c', git, {{"mine", std::string(64, 'b')}});
+  const fs::path top = commit("top", 'd', git, {{"above", std::string(64, 'c')}});
+  const fs::path other = commit("other", 'e', "path+" + std::string(64, '2'), {});
+  // Not of the store: a folder elsewhere, whatever it holds.
+  const fs::path foreign = temp.path / "elsewhere" / mine.filename();
+  test::put(foreign / ".mud-meta.json", test::get(mine / ".mud-meta.json"));
+
+  const auto prefix = [](const fs::path& path) { return path.generic_string(); };
+  const auto removed = mud::remove_path_entries(
+      layout, {prefix(leaf), prefix(mine), prefix(above), prefix(top), prefix(foreign),
+               prefix(layout.store() / ".." / "store" / other.filename()),
+               prefix(layout.store() / "gone-0123456789abcdef"), "", "/"});
+  REQUIRE(removed.has_value());
+  CHECK(*removed == std::vector<std::string>{"above", "mine", "top"});
+  CHECK(fs::exists(leaf));
+  CHECK_FALSE(fs::exists(mine));
+  CHECK_FALSE(fs::exists(above));
+  CHECK_FALSE(fs::exists(top));
+  CHECK(fs::exists(other)); // another project's
+  CHECK(fs::exists(foreign));
+}

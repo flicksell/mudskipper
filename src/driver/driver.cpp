@@ -2451,6 +2451,26 @@ Result<void> clean(const std::filesystem::path& project_root) {
     }
     lock = std::move(*locked);
 
+    // Cleaning is what makes everything of the project anew, and a library that is a folder on
+    // this machine is part of what the user works on (store.md, "Path sources").
+    const fs::path state_path = mud_dir / "state.json";
+    const auto home = home_dir();
+    if (home && fs::is_regular_file(fs::symlink_status(state_path, status_error))) {
+      std::set<std::string> prefixes;
+      for (const auto& [profile, used] : read_state(state_path).prefixes) {
+        prefixes.insert(used.begin(), used.end());
+      }
+      const auto removed = remove_path_entries(Layout{*home}, prefixes, [] {
+        status("Waiting", "for another mud process that builds a dependency");
+      });
+      if (!removed) {
+        return std::unexpected(removed.error());
+      }
+      for (const std::string& name : *removed) {
+        status("Removing", "the store's build of `" + name + "`");
+      }
+    }
+
     std::vector<fs::path> entries;
     std::error_code iter_error;
     for (fs::directory_iterator it(mud_dir, iter_error), end; !iter_error && it != end;

@@ -1272,6 +1272,69 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
   return findings;
 }
 
+std::vector<fs::path> build_inputs(std::string_view build_ninja, const fs::path& build_dir) {
+  const fs::path base = build_dir.lexically_normal();
+  std::set<std::string> written;
+  while (!build_ninja.empty()) {
+    // One statement, which `$` before a line's end continues.
+    std::size_t end = build_ninja.find('\n');
+    while (end != std::string_view::npos &&
+           strip_cr(build_ninja.substr(0, end)).ends_with('$')) {
+      end = build_ninja.find('\n', end + 1);
+    }
+    const std::string_view statement = build_ninja.substr(0, end);
+    build_ninja.remove_prefix(end == std::string_view::npos ? build_ninja.size() : end + 1);
+    if (!statement.starts_with("build ")) {
+      continue;
+    }
+    // Its words after the colon: the rule, then the inputs, some after `|` or `||`.
+    bool inputs = false;
+    bool rule = true;
+    bool variable = false; // a path CMake writes with one is of the build folder
+    std::string word;
+    const auto end_word = [&] {
+      if (inputs && !word.empty() && !word.starts_with('|')) {
+        if (!rule && !variable) {
+          written.insert(word);
+        }
+        rule = false;
+      }
+      word.clear();
+      variable = false;
+    };
+    for (std::size_t i = 6; i < statement.size(); ++i) {
+      const char c = statement[i];
+      if (c == '$' && i + 1 < statement.size()) {
+        const char escaped = statement[++i];
+        if (escaped == ' ' || escaped == ':' || escaped == '$') {
+          word += escaped;
+        } else if (escaped != '\n' && escaped != '\r') {
+          variable = true;
+        }
+      } else if (c == ' ' || c == '\r') {
+        end_word();
+      } else if (c == ':' && !inputs) {
+        word.clear();
+        variable = false;
+        inputs = true;
+      } else {
+        word += c;
+      }
+    }
+    end_word();
+  }
+  std::vector<fs::path> files;
+  std::set<fs::path> seen;
+  for (const std::string& word : written) {
+    fs::path file = (base / word).lexically_normal(); // `word` itself when it is absolute
+    const fs::path below = file.lexically_relative(base);
+    if ((below.empty() || *below.begin() == "..") && seen.insert(file).second) {
+      files.push_back(std::move(file));
+    }
+  }
+  return files;
+}
+
 std::vector<Leak> check_headers(std::string_view ninja_deps_text,
                                 const std::filesystem::path& build_dir, const Roots& roots) {
   std::vector<Leak> leaks;

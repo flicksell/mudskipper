@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -243,6 +244,14 @@ Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);
 
 // Removes the entry folder of a build that failed after adopt_stage.
 Result<void> discard_entry(const Layout& layout, std::string_view name, std::string_view key);
+
+// Removes, of the entries `prefixes`, those built from a folder on this machine (a `path` source),
+// and those built against one that is removed. Returns the packages, sorted. Only folders of
+// `layout.store()` that hold an entry are looked at, whatever else is named. Waits for a process
+// that builds one (`on_wait` as in lock_file).
+Result<std::vector<std::string>> remove_path_entries(const Layout& layout,
+                                                     const std::set<std::string>& prefixes,
+                                                     const std::function<void()>& on_wait = {});
 
 // Removes staging folders that no process works in: those whose lock (of the entry, or of the
 // source) is free.

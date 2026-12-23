@@ -598,6 +598,7 @@ private:
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
                                   const Roots& roots, CacheFindings findings,
                                   std::map<std::string, std::string> nested_machine = {});
+  std::vector<std::string> files_beside(const Build& build, const fs::path& dir) const;
   std::set<std::string> taken_from_machine(const Build& build,
                                            const std::vector<Request>& requests) const;
   std::string machine_identity(const std::string& what);
@@ -1926,6 +1927,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     if (fs::is_regular_file(nested / "build.ninja", missing)) {
       ninja_builds.push_back(nested);
     }
+    for (const std::string& file : files_beside(build, nested)) {
+      nested_machine[file] = file_identity(file);
+    }
   }
   for (const fs::path& dir : ninja_builds) {
     Command headers;
@@ -1983,6 +1987,39 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   return inspect_entry(build, *env, roots, std::move(findings), std::move(nested_machine));
 }
 
+// The files a build of a path source in `dir` starts from that the folder's fingerprint does not
+// cover: those outside the folder, and in what it leaves out (store.md, "Path sources").
+std::vector<std::string> Engine::files_beside(const Build& build, const fs::path& dir) const {
+  std::vector<std::string> out;
+  if (build.pin.kind != Pin::Kind::path) {
+    return out;
+  }
+  std::error_code error;
+  const fs::path folder = fs::weakly_canonical(build.source_dir, error);
+  const fs::path copy = private_source_dir(build);
+  const auto below = [](const fs::path& path, const fs::path& root) {
+    fs::path relative = path.lexically_relative(root);
+    return relative.empty() || *relative.begin() == ".." ? fs::path() : relative;
+  };
+  const Roots roots = leak_roots(build);
+  for (fs::path& file :
+       build_inputs(read_file(dir / "build.ninja").value_or(""), dir)) {
+    if (const fs::path copied = below(file, copy); !copied.empty()) {
+      file = build.source_dir / copied;
+    }
+    const fs::path real = fs::weakly_canonical(file, error);
+    if (!fs::is_regular_file(real, error)) {
+      continue;
+    }
+    const fs::path inside = below(real, folder);
+    if (inside.empty() ? allowed_path(real, roots) : in_path_fingerprint(folder, inside)) {
+      continue;
+    }
+    out.push_back(file.generic_string());
+  }
+  return out;
+}
+
 // What the pass just configured took from the machine, and what of the machine would have
 // changed it: names of KeyInput::machine. Its programs are not among them (store.md, "What the
 // key leaves out").
@@ -2008,6 +2045,9 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
         }
       }
     }
+  }
+  for (std::string& file : files_beside(build, layout_.build_dir(build.name, build.key))) {
+    taken.insert(std::move(file));
   }
   if (platform_) { // elsewhere the platform is an SDK, which the profile names
     const std::string cache =

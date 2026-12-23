@@ -1172,6 +1172,29 @@ Result<Pin> pin_archive(const std::string& url,
   return pin;
 }
 
+namespace {
+
+// What a path source's fingerprint leaves out: hidden files and folders, and CMake build folders.
+bool is_hidden(std::string_view name) { return name.starts_with("."); }
+
+bool is_build_folder(const fs::path& folder) {
+  std::error_code error;
+  return fs::is_regular_file(folder / "CMakeCache.txt", error);
+}
+
+} // namespace
+
+bool in_path_fingerprint(const fs::path& dir, const fs::path& relative) {
+  fs::path folder = dir;
+  for (auto part = relative.begin(); part != relative.end(); ++part) {
+    if (is_hidden(part->string()) || (part != relative.begin() && is_build_folder(folder))) {
+      return false;
+    }
+    folder /= *part;
+  }
+  return true;
+}
+
 Result<std::string> path_fingerprint(const fs::path& dir) {
   std::error_code error;
   if (!fs::is_directory(dir, error)) {
@@ -1184,15 +1207,15 @@ Result<std::string> path_fingerprint(const fs::path& dir) {
     const fs::path relative = std::move(pending.back());
     pending.pop_back();
     const fs::path folder = dir / relative;
-    if (!relative.empty() && fs::is_regular_file(folder / "CMakeCache.txt", error)) {
-      continue; // a CMake build folder
+    if (!relative.empty() && is_build_folder(folder)) {
+      continue;
     }
     for (fs::directory_iterator it(folder, error), end; it != end; it.increment(error)) {
       if (error) {
         break;
       }
       const std::string name = it->path().filename().string();
-      if (name.starts_with(".")) {
+      if (is_hidden(name)) {
         continue;
       }
       const fs::path child = relative / it->path().filename();

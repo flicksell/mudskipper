@@ -771,3 +771,42 @@ TEST_CASE("check_cache leaves a device such as /dev/urandom alone") {
   CHECK(findings.tools_used.empty());
 }
 #endif
+
+TEST_CASE("build_inputs reads what the statements of a build.ninja start from") {
+  const std::string build_ninja =
+      "# build /comment: x /not/this\n"
+      "cmake_ninja_workdir = /p/build/\n"
+      "rule CXX\n"
+      "  command = c++ /not/this -c $in\n"
+      "build all: phony lib.a\n"
+      "build lib.o: CXX /p/lib.cpp | ../shared/dep.txt || cmake_object_order\n"
+      "  FLAGS = -I/not/this\n"
+      "build lib.a | ${cmake_ninja_workdir}lib.a: AR lib.o\n"
+      "build a$ b.h | ${cmake_ninja_workdir}a$ b.h: CUSTOM /with$ space/a$:b$$.in "
+      "|| ${cmake_ninja_workdir}made\n"
+      "build build.ninja: RERUN_CMAKE | CMakeCache.txt $\n"
+      "  /p/CMakeLists.txt $\r\n"
+      "    /outside/common.cmake /p/build/CMakeFiles/x.cmake\r\n"
+      "  pool = console\n"
+      "build /p/CMakeLists.txt /outside/common.cmake: phony \n"
+      "build only-an-output";
+  std::vector<std::string> files;
+  for (const fs::path& file : mud::build_inputs(build_ninja, "/p/build")) {
+    files.push_back(file.generic_string());
+  }
+  CHECK(files == std::vector<std::string>{"/p/shared/dep.txt", "/outside/common.cmake",
+                                          "/p/CMakeLists.txt", "/p/lib.cpp",
+                                          "/with space/a:b$.in"});
+  CHECK(mud::build_inputs("", "/p/build").empty());
+}
+
+#ifdef _WIN32
+TEST_CASE("build_inputs reads drive letters and backslashes") {
+  const auto files = mud::build_inputs("build x.obj: CXX C$:\\p\\x.cpp | C$:/q/y.h D$:\\z.txt\n",
+                                       "C:/p/build");
+  REQUIRE(files.size() == 3);
+  CHECK(files[0].generic_string() == "C:/q/y.h");
+  CHECK(files[1].generic_string() == "C:/p/x.cpp");
+  CHECK(files[2].generic_string() == "D:/z.txt");
+}
+#endif

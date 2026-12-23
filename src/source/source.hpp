@@ -71,6 +71,9 @@ Result<Pin> pin_archive(const std::string& url,
 // that holds a CMakeCache.txt) are left out. Errors: `dir` is not a folder or cannot be read.
 Result<std::string> path_fingerprint(const std::filesystem::path& dir);
 
+// Whether the fingerprint of `dir` covers its file `relative`, which passes through no link.
+bool in_path_fingerprint(const std::filesystem::path& dir, const std::filesystem::path& relative);
+
 // Puts `folder` of the newest commit of `branch` of the repository at `url` into `dest`, which
 // must not exist yet, without a `.git` folder; the whole tree when `folder` is empty, the
 // remote's default branch when `branch` is. A shallow clone that downloads the files of that

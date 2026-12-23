@@ -244,6 +244,13 @@ std::vector<std::filesystem::path> interpreter_dirs(const std::filesystem::path&
 // and is the platform's, by the rules of the leak checks. Links are resolved.
 bool allowed_path(const std::filesystem::path& path, const Roots& roots);
 
+// The files that the builds written in `build_ninja`, the text of the build.ninja CMake generated
+// in `build_dir`, start from: what a configure read (CMake lists it to know when to run again),
+// sources, and what custom commands depend on. Absolute, in order, each once, without those under
+// `build_dir`, which the build makes. Headers are not among them: a compiler finds those.
+std::vector<std::filesystem::path> build_inputs(std::string_view build_ninja,
+                                                const std::filesystem::path& build_dir);
+
 struct Leak {
   std::string where;          // the cache entry, the object file or the installed file
   std::filesystem::path path; // what was picked up from the machine
