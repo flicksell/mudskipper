@@ -940,6 +940,21 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
 
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
 
+std::string system_package_identity(std::string_view name, const fs::path& pc_dir) {
+  for (const SystemPackage& package : system_packages()) {
+    if (lower(package.name) != lower(name)) {
+      continue;
+    }
+    std::string all;
+    for (const auto& [pc, file] :
+         pc_closure(pc_files_in({pc_dir}), {package.pc.begin(), package.pc.end()})) {
+      all += pc + "\n" + sha256_hex(read_file(file).value_or("")) + "\n";
+    }
+    return all.empty() ? std::string() : "sha256:" + sha256_hex(all).substr(0, 16);
+  }
+  return {};
+}
+
 fs::path machine_pkg_config_program(const std::map<std::string, std::string>& environment) {
   const auto path = environment.find("PATH");
   if (path == environment.end()) {

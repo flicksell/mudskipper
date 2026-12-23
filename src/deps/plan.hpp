@@ -327,6 +327,9 @@ struct Resolution {
   std::vector<std::string> deps; // sorted
   std::vector<RecordedLookup> lookups;
   std::map<std::string, std::string> trimmed = {}; // what trimming switched with that set
+  // What it took from the machine with that set, by the names of KeyInput::machine, sorted. What
+  // each is now is for whoever uses the record to find out.
+  std::vector<std::string> machine = {};
 
   bool operator==(const Resolution&) const = default;
 };
@@ -381,6 +384,10 @@ std::vector<std::string> components_of(const ExportedPackage& exported,
 // The CMake package names an entry answers to: its exported packages, then its own name and
 // `find` names that none of those spells.
 std::vector<KnownName> known_names(const ResolvedPackage& package);
+
+// What a build that sees `package` is told about it, or does with it, that its build key does not
+// say, as canonical JSON: KeyInput::given.
+std::string given_json(const ResolvedPackage& package);
 
 // What the hook is told about one package. `closure` holds everything it was built against,
 // dependencies first.

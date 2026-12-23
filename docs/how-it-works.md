@@ -25,12 +25,13 @@ Every machine has one per-user folder: `~/.mud` on macOS and Linux, `%LOCALAPPDA
 Every installed dependency lives at `store/<name>-<key16>/`, where `<key16>` is the first 16 hex characters of the SHA-256 of everything that affects the compiled output:
 
 - `mud_abi` (bumped whenever `mud` changes how dependencies are built).
-- The package name, source identity (commit SHA + fetched submodules, or archive SHA-256), and `subdir`.
-- Every CMake option passed on the command line (defaults plus the package's `options`), plus `find`, `module-only`, `components`, `find-variables`, `vendor`, and any `sources`/`commands` recipe.
+- The package name and source identity (commit SHA + fetched submodules, or archive SHA-256).
+- Every CMake option passed on the command line (defaults plus the package's `options`), and its other settings: `subdir`, `find`, `module-only`, `components`, `aliases`, `find-variables`, `deps`, `vendor`, and any `sources`/`commands` recipe, with the tools a `commands` recipe runs and the files `mud` writes for a `sources` one.
 - The **profile key**: OS, architecture, C and C++ compiler identities and versions, C++ standard library, C++ standard, build type, MSVC runtime or macOS deployment target and SDK version, and CMake version.
-- The full build keys of every transitive dependency the library was built against (`deps`).
+- The full build keys of every dependency the library was built against (`deps`), and which of their targets are linked.
+- What its configure took from the machine: on Linux the platform libraries it found under `/usr`, by the hash of each file, and `VULKAN_SDK` when it looks for Vulkan. After an update of the distribution replaced one, the libraries built with it are built again.
 
-`targets` and `aliases` are **not** in the key because they only change how consumers link an existing entry.
+A package's own `targets` are **not** in its key, because they only change how an existing entry is linked.
 
 Two projects on the same machine that need the same build share one store entry. Changing a compiler, an option, a C++ standard, or an `[overrides]` entry produces a new key without touching the old entry.
 

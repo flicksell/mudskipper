@@ -106,20 +106,13 @@ There is no cache check and no header check: no CMake cache and no Ninja log exi
 
 ## Build key
 
-For `cmake` the key is unchanged. For the other two the key object of [store.md](store.md) gets one more member, `build`:
+[store.md](store.md), "Build key", has the whole object. Of a recipe it holds:
 
-```json
-"build": { "backend": "sources", "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...], "platform": { "linux": {...} },
-           "libraries": { "INIReader": { "files": [...], "include": [...], "headers": [...], "defines": [...], "links": [...] } } }
-"build": { "backend": "commands", "configure": [[...]], "build": [[...]], "install": [[...]],
-           "tools": { "perl": "/usr/bin/perl sha256:<first 16 of the file's SHA-256>" } }
-```
-
-- `libraries` is there only when the recipe has the table, so that the key of every other entry is what it was before the table existed.
-- The recipe as written, as it is on the system it is built on: placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`. A `sources` recipe's part for that system is already added to `files`, `defines` and `links`, so `platform` is always empty, and changing another system's part does not change the key.
-- A tool is identified by its resolved path and the hash of its file. A different `perl` is a different entry.
-- `deps` of `commands` and of `sources` are the key's `deps`, as for any entry; the list itself is not in `build`, so a `sources` recipe without `deps` keeps the key it had.
-- `options` stay in the key for `sources`, which passes them to its configure.
+- The recipe as written, every key of it, as it is on the system it is built on (`settings.sources`, `settings.commands`): placeholders are not expanded, so the key holds no path of this machine. What they expand to is covered by the profile, the source, and `deps`. A recipe's part for that system is already added to its lists, so changing another system's part does not change the key.
+- For `sources`, the text of the `CMakeLists.txt` `mud` writes (`generated`). It names the targets of each package in `deps` that are linked, which that package's own key does not say, and the entry's version.
+- For `commands`, each tool by its resolved path and the hash of its file (`tools`). A different `perl` is a different entry.
+- The packages in `deps`, by their build keys, as for any entry.
+- `options`, for `sources`, which passes them to its configure.
 
 `tools_used` in the metadata lists the tools of `commands`, each `{ "entry": "<name>", "path": "<resolved path>" }`.
 

@@ -36,7 +36,7 @@ KeyInput libpng_input() {
   input.name = "libpng";
   input.source = "git+https://github.com/pnggroup/libpng#<commit>";
   input.options = {{"BUILD_SHARED_LIBS", "OFF"}, {"BUILD_TESTING", "OFF"}, {"PNG_SHARED", "OFF"}};
-  input.find = {"PNG"};
+  input.settings.find = {"PNG"};
   input.profile = "<profile key>";
   input.deps = {{"zlib", "<zlib's build key>"}};
   return input;
@@ -139,95 +139,6 @@ TEST_CASE("layout paths") {
   CHECK(layout.toolchain_file(key) == fs::path("/h/toolchain/0123456789abcdef.cmake"));
   CHECK(mud::stage_dir(layout, "zlib", key) ==
         fs::path("/h/store/zlib-0123456789abcdef.tmp-" + std::to_string(test::process_id())));
-}
-
-// ---------------------------------------------------------------------------- build key
-
-TEST_CASE("the build key of the contract's example") {
-  const KeyInput input = libpng_input();
-  CHECK(mud::build_key_json(input) ==
-        R"({"deps":{"zlib":"<zlib's build key>"},"find":["PNG"],"find_variables":{},)"
-        R"("module_only":[],"mud_abi":1,"name":"libpng","options":{"BUILD_SHARED_LIBS":"OFF",)"
-        R"("BUILD_TESTING":"OFF","PNG_SHARED":"OFF"},"profile":"<profile key>",)"
-        R"("source":"git+https://github.com/pnggroup/libpng#<commit>","subdir":"","vendor":{}})");
-  CHECK(mud::build_key(input) == mud::sha256_hex(mud::build_key_json(input)));
-  CHECK(mud::build_key(input).size() == 64);
-}
-
-TEST_CASE("the build key is stable and ignores the order of find and module_only") {
-  KeyInput a = libpng_input();
-  a.find = {"PNG", "libpng"};
-  a.module_only = {"PNG", "ZLIB"};
-  KeyInput b = a;
-  b.find = {"libpng", "PNG"};
-  b.module_only = {"ZLIB", "PNG"};
-  CHECK(mud::build_key(a) == mud::build_key(b));
-  CHECK(mud::build_key(a) == mud::build_key(a));
-  CHECK(mud::resolution_id(a) == mud::resolution_id(b));
-}
-
-TEST_CASE("every input changes the build key; only deps leave the resolution id alone") {
-  const KeyInput base = libpng_input();
-  const std::string key = mud::build_key(base);
-  const std::string id = mud::resolution_id(base);
-  CHECK(id != key);
-
-  const std::map<std::string, std::function<void(KeyInput&)>> changes = {
-      {"name", [](KeyInput& in) { in.name = "png"; }},
-      {"source", [](KeyInput& in) { in.source += "1"; }},
-      {"subdir", [](KeyInput& in) { in.subdir = "cmake"; }},
-      {"option value", [](KeyInput& in) { in.options["PNG_SHARED"] = "ON"; }},
-      {"option added", [](KeyInput& in) { in.options["PNG_TESTS"] = "OFF"; }},
-      {"find", [](KeyInput& in) { in.find.push_back("libpng"); }},
-      {"module_only", [](KeyInput& in) { in.module_only.push_back("PNG"); }},
-      {"find_variables", [](KeyInput& in) { in.find_variables["ZLIB_ROOT"] = "/x"; }},
-      {"vendor", [](KeyInput& in) { in.vendor["fmt"] = "git+u#c"; }},
-      {"components", [](KeyInput& in) { in.components = {"Window"}; }},
-      {"profile", [](KeyInput& in) { in.profile = "other"; }},
-  };
-  for (const auto& [what, change] : changes) {
-    CAPTURE(what);
-    KeyInput changed = base;
-    change(changed);
-    CHECK(mud::build_key(changed) != key);
-    CHECK(mud::resolution_id(changed) != id);
-  }
-
-  KeyInput deps = base;
-  deps.deps["zlib"] = "another key";
-  CHECK(mud::build_key(deps) != key);
-  CHECK(mud::resolution_id(deps) == id);
-  deps.deps.clear();
-  CHECK(mud::resolution_id(deps) == id);
-}
-
-TEST_CASE("trimming: what it switched is in the key, found like deps; whether it is on is in "
-          "the resolution id") {
-  const KeyInput off = libpng_input(); // `trim = false`: the key of before
-  KeyInput nothing = off;
-  nothing.trimmed.emplace(); // on, and nothing to switch: the same build
-  CHECK(mud::build_key(nothing) == mud::build_key(off));
-  CHECK(mud::resolution_id(nothing) != mud::resolution_id(off));
-
-  KeyInput tests = nothing;
-  tests.trimmed = std::map<std::string, std::string>{{"PNG_TESTS", "OFF"}};
-  CHECK(mud::build_key(tests) != mud::build_key(nothing));
-  CHECK(mud::build_key_json(tests).find(R"("trimmed":{"PNG_TESTS":"OFF"})") != std::string::npos);
-  CHECK(mud::resolution_id(tests) == mud::resolution_id(nothing));
-
-  // Stable: the same options in another order give the same key.
-  KeyInput both = nothing;
-  both.trimmed = std::map<std::string, std::string>{{"PNG_TOOLS", "OFF"}, {"PNG_TESTS", "OFF"}};
-  KeyInput again = nothing;
-  again.trimmed = std::map<std::string, std::string>{{"PNG_TESTS", "OFF"}};
-  (*again.trimmed)["PNG_TOOLS"] = "OFF";
-  CHECK(mud::build_key(both) == mud::build_key(again));
-  CHECK(mud::build_key(both) != mud::build_key(tests));
-
-  // The same option passed by the user is an option, not a trimmed one: another key.
-  KeyInput user = off;
-  user.options["PNG_TESTS"] = "OFF";
-  CHECK(mud::build_key(user) != mud::build_key(tests));
 }
 
 // ---------------------------------------------------------------------------- metadata

@@ -63,28 +63,38 @@ struct Layout {
 
 // ---------------------------------------------------------------------------- build key
 
-// Bumped whenever a change to mud alters how dependencies are built. Part of every key.
-inline constexpr int mud_abi = 1;
+// Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
+// of every key, so every dependency is built anew once.
+inline constexpr int mud_abi = 2;
 
-// Everything that can change what one build of one dependency produces.
+// Everything that can change what one build of one dependency produces (store.md, "Build key",
+// lists it all, and what is left out). The engine builds from these values and from nothing else;
+// key.cpp puts every field into the key.
 struct KeyInput {
   std::string name;
-  std::string source;                                // source_identity(pin)
-  std::string subdir;
-  std::map<std::string, std::string> options;        // every option passed: defaults and settings
-  std::vector<std::string> find;                     // any order; sorted for the key
-  std::vector<std::string> module_only;              // the same
-  std::vector<std::string> components;               // the same
-  std::map<std::string, std::string> find_variables;
-  std::map<std::string, std::string> vendor;         // FetchContent name -> source_identity
-  std::string profile;                               // the full profile key
-  std::map<std::string, std::string> deps;           // package -> its full build key
+  std::string source; // source_identity(pin)
+  // As they apply to this package on this system. Those the key leaves out are named in key.cpp.
+  Settings settings;
+  std::map<std::string, std::string> options; // every option passed: defaults and settings
+  std::map<std::string, std::string> vendor;  // FetchContent name -> source_identity
+  // `commands`: each tool -> where it was found and the hash of its file.
+  std::map<std::string, std::string> tools;
+  // The files of a build that mud writes (`sources`, a mud project) -> the SHA-256 of their text,
+  // which names what the build links of its dependencies.
+  std::map<std::string, std::string> generated;
+  std::string profile;                     // the full profile key
+  std::map<std::string, std::string> deps; // package -> its full build key
+  // What a build is told about each package it sees that the package's own build key does not
+  // say: package -> JSON (deps::given_json).
+  std::map<std::string, std::string> given;
   // What trimming switched (interception.md, "Trimming"); nothing when it is off for the
   // package. On the command line with `options`, but found by configuring, like `deps`.
   std::optional<std::map<std::string, std::string>> trimmed;
-  // The recipe of a `sources` or `commands` build as canonical JSON (backends.md, "Build
-  // key"); empty for a CMake build, whose key then has no `build` member.
-  std::string recipe;
+  // What the configure took, or would take, from the machine, each with its identity: a file or
+  // folder of the platform by its path (file_identity), a package of the platform as
+  // `package <name>`, a variable of the user's environment as `$<name>`. Found by configuring. An
+  // empty identity is one that is not there, and does not change the key.
+  std::map<std::string, std::string> machine;
 };
 
 // The key object as canonical JSON (sorted keys, no whitespace), and its SHA-256 in
@@ -92,9 +102,14 @@ struct KeyInput {
 std::string build_key_json(const KeyInput& input);
 std::string build_key(const KeyInput& input);
 
-// The same hash with `deps` left out: names what is known about a dependency before its own
-// dependencies are. The engine files a recorded resolution under it.
+// The same hash without what is found by configuring (`deps`, `given`, `trimmed`, `machine`; only
+// whether trimming is on): names what is known about a dependency before its own dependencies
+// are. The engine files a recorded resolution under it.
 std::string resolution_id(const KeyInput& input);
+
+// What a file on the machine is: `sha256:<first 16>` of its content (that of what a link leads
+// to), `folder`, or empty when it is not there. Its program, if it is one, is never run.
+std::string file_identity(const std::filesystem::path& path);
 
 // ---------------------------------------------------------------------------- metadata
 
@@ -172,6 +187,9 @@ struct EntryMeta {
   std::vector<std::string> vendored;        // FetchContent names it built from pinned sources
   std::vector<PathNote> tools_used;         // programs its configure located on the machine
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
+  // Those a CMake build that its build started (ExternalProject) took, with their file_identity:
+  // known only once it is built, so checked when the entry is used instead of being in its key.
+  std::map<std::string, std::string> nested_machine = {};
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
   std::vector<UnresolvedRequire> unresolved_requires; // modules its .pc files name that nothing provides
   std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
@@ -188,7 +206,7 @@ Result<EntryMeta> parse_meta(std::string_view json_text);
 // Takes no lock: a metadata file is written once, atomically, and never changed. An error when
 // the entry folder or its metadata file is a symbolic link or, on Linux and macOS, belongs to
 // another user, or when the metadata does not parse or names another package, key or (when
-// `source` is given) source.
+// `source` is given) source, or when a file in its `nested_machine` is not what it was.
 Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_view name,
                                             std::string_view key, std::string_view source = {});
 

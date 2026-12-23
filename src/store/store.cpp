@@ -136,10 +136,6 @@ std::vector<fs::path> files_under(const fs::path& root) {
 
 using Json = nlohmann::ordered_json;
 
-std::string dump(const nlohmann::json& json) {
-  return json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-}
-
 // Reads a JSON object's fields, remembering the first problem.
 class Reader {
 public:
@@ -226,59 +222,7 @@ Json path_notes_json(const std::vector<PathNote>& notes) {
   return list;
 }
 
-nlohmann::json key_object(const KeyInput& input) {
-  const auto sorted = [](std::vector<std::string> names) {
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
-  };
-  // nlohmann::json keeps object keys sorted; an empty map is written as {}, an empty list as [].
-  nlohmann::json object{
-      {"mud_abi", mud_abi},
-      {"name", input.name},
-      {"source", input.source},
-      {"subdir", input.subdir},
-      {"options", input.options},
-      {"find", sorted(input.find)},
-      {"module_only", sorted(input.module_only)},
-      {"find_variables", input.find_variables},
-      {"vendor", input.vendor},
-      {"profile", input.profile},
-      {"deps", input.deps},
-  };
-  if (!input.recipe.empty()) {
-    object["build"] = nlohmann::json::parse(input.recipe, nullptr, false);
-  }
-  // Only when set, so that the key of every entry without it stays what it was.
-  if (!input.components.empty()) {
-    object["components"] = sorted(input.components);
-  }
-  // The same: a build that trimming changed nothing in is the build it was before.
-  if (input.trimmed && !input.trimmed->empty()) {
-    object["trimmed"] = *input.trimmed;
-  }
-  return object;
-}
-
 } // namespace
-
-// ---------------------------------------------------------------------------- build key
-
-std::string build_key_json(const KeyInput& input) { return dump(key_object(input)); }
-
-std::string build_key(const KeyInput& input) { return sha256_hex(build_key_json(input)); }
-
-std::string resolution_id(const KeyInput& input) {
-  nlohmann::json object = key_object(input);
-  object.erase("deps");
-  // What was trimmed is found with the dependencies and recorded with them; whether trimming is
-  // on is known before, and a record written without it is never used with it.
-  object.erase("trimmed");
-  if (input.trimmed) {
-    object["trim"] = true;
-  }
-  return sha256_hex(dump(object));
-}
 
 // ---------------------------------------------------------------------------- metadata
 
@@ -332,6 +276,9 @@ std::string meta_json(const EntryMeta& meta) {
       {"system_paths", path_notes_json(meta.system_paths)},
       {"pkgconfig_dirs", meta.pkgconfig_dirs},
   };
+  if (!meta.nested_machine.empty()) {
+    json["nested_machine"] = meta.nested_machine;
+  }
   if (!meta.own_lookups.empty()) {
     json["own_lookups"] = meta.own_lookups;
   }
@@ -397,6 +344,9 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   };
   meta.tools_used = read.objects<PathNote>(json, "tools_used", path_note);
   meta.system_paths = read.objects<PathNote>(json, "system_paths", path_note);
+  if (json.contains("nested_machine")) {
+    meta.nested_machine = read.string_map(json, "nested_machine");
+  }
   meta.pkgconfig_dirs = read.strings(json, "pkgconfig_dirs");
   meta.unresolved_requires = read.objects<UnresolvedRequire>(
       json, "unresolved_requires",
@@ -448,6 +398,13 @@ Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_vi
     return fail("the entry " + layout.entry_dir(name, key).string() + " was built from " +
                     meta->source + ", not " + std::string(source),
                 "delete that folder to build it again");
+  }
+  for (const auto& [file, identity] : meta->nested_machine) {
+    if (file_identity(file) != identity) {
+      return fail("`" + std::string(name) + "` was built with " + file +
+                      " of this machine, which has changed since",
+                  "delete " + layout.entry_dir(name, key).string() + " to build it again");
+    }
   }
   return std::optional<EntryMeta>(std::move(*meta));
 }

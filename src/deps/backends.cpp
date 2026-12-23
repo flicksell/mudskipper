@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "nlohmann/json.hpp"
 #include "util/fs.hpp"
 
 namespace mud::deps {
@@ -146,10 +145,6 @@ std::string escaped(std::string_view text) {
 }
 
 std::string cmake_quoted(std::string_view text) { return "\"" + escaped(text) + "\""; }
-
-nlohmann::json part_json(const SourcesPart& part) {
-  return {{"files", part.files}, {"defines", part.defines}, {"links", part.links}};
-}
 
 // The files, include folders, headers, definitions and links of one library of a `sources`
 // recipe, into `layout`. `name` is the entry's, for the errors.
@@ -672,42 +667,6 @@ std::string dependency_tool_help(std::string_view tool, Os os, std::string_view 
   }
   return "switch off what needs it with `options`: a dependency's build sees only the programs of "
          "/usr/bin and /bin, which has none of Homebrew's";
-}
-
-std::string recipe_json(const Settings& settings,
-                        const std::map<std::string, std::string>& tool_ids) {
-  nlohmann::json object;
-  if (settings.build == "sources" && settings.sources) {
-    const SourcesRecipe& recipe = *settings.sources;
-    nlohmann::json platform = nlohmann::json::object();
-    for (const auto& [os, part] : recipe.platform) {
-      platform[os] = part_json(part);
-    }
-    object = part_json(recipe.all);
-    object["backend"] = "sources";
-    object["include"] = recipe.include;
-    object["headers"] = recipe.headers;
-    object["platform"] = platform;
-    if (!recipe.libraries.empty()) {
-      nlohmann::json libraries = nlohmann::json::object();
-      for (const auto& [name, library] : recipe.libraries) {
-        libraries[name] = part_json(library.all);
-        libraries[name]["include"] = library.include;
-        libraries[name]["headers"] = library.headers;
-      }
-      object["libraries"] = libraries;
-    }
-  } else if (settings.build == "commands" && settings.commands) {
-    const CommandsRecipe& recipe = *settings.commands;
-    object = {{"backend", "commands"},
-              {"configure", recipe.configure},
-              {"build", recipe.build},
-              {"install", recipe.install},
-              {"tools", tool_ids}};
-  } else {
-    return {};
-  }
-  return object.dump();
 }
 
 } // namespace mud::deps

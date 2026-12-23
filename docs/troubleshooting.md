@@ -173,7 +173,7 @@ The library's own file sets a key it may not: a source key, `repositories`, `sub
 
 ### `` `<name>` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses ``
 
-You set `MUD_NO_PACKAGE_COMMANDS`, and the library's own file would run commands to build it. Give the dependency a recipe of your own in `mud.toml` (`build` with `sources` or `commands`), which replaces the file's, or unset the variable.
+You set `MUD_NO_PACKAGE_COMMANDS`, and the library's own file (or, when the message says ``of `<library>`'s mud.toml``, a library that depends on it) would run commands to build it. Give the dependency a recipe of your own in `mud.toml` (`build` with `sources` or `commands`), which replaces the file's, or unset the variable.
 
 ### `` `<name>` needs `sh` (or `make`), which is not installed ``, on Windows
 

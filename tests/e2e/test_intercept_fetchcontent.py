@@ -368,7 +368,7 @@ class InterceptFetchContent(MudTestCase):
         self.assertEqual(len(fc_metas), 1)
         self.assertEqual(fc_metas[0]["deps"], {"ix-base": base_metas[0]["key"]})
 
-    def test_fetchcontent_aliases_setting_required_and_not_in_build_key(self):
+    def test_fetchcontent_aliases_setting_required_and_in_build_key(self):
         base_url, base_rev = self.lib_repo("ix-base")
         fc_url, fc_rev = self.lib_repo("ix-fc-consumer")
         self.registry(
@@ -403,7 +403,8 @@ class InterceptFetchContent(MudTestCase):
         self.assertExit(failed, 1)
         self.assertErrorFormat(failed)
 
-        # Adding aliases on ix-base makes ixbase_legacy resolve without rebuilding ix-base.
+        # Adding aliases on ix-base makes ixbase_legacy resolve, in an entry of its own: what an
+        # entry says of its targets is found with them.
         self.registry(
             {
                 "ix-base": {
@@ -417,8 +418,7 @@ class InterceptFetchContent(MudTestCase):
         )
         build = self.mud("build", cwd=proj)
         self.assertOk(build)
-        self.assertNotIn("Building ix-base", build.err, msg=repr(build))
-        self.assertEqual(len(_entry_metas(self.entries("ix-base"))), 1)
+        self.assertEqual(len(_entry_metas(self.entries("ix-base"))), 2)
 
         run = self.mud("run", cwd=proj)
         self.assertOk(run)

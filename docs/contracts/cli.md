@@ -283,7 +283,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - `Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (<why>)`: once, when an open build leaves them to it.
 - `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
 - `Using <label> in the project's build (<why>)`: once, when a declared package is first built in the project's own build because the store's copy cannot stand in for it (`it installs a shared library`, ``CMakeLists.txt:12 changes its target `gtest` ``; [wrapped.md](wrapped.md), "Built with the project").
-- ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file").
+- ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file"). ``Using the `commands` recipe of `<library>`'s mud.toml for `<name>` `` when it comes from the `[dependencies]` of a library that is a `mud` project.
 - `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Trimming <label>: <option>=<value>, ...`: after `Resolving`, when trimming switched options of that package ([interception.md](interception.md), "Trimming"). `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
@@ -386,7 +386,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
 | `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
 | `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper#main:registry` ([index.md](index.md)). |
-| `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from a library's own `mud-package.toml` ([index.md](index.md), "The library's own file"). |
+| `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from neither the index nor the project's `mud.toml`: from a library's own `mud-package.toml`, or from the `mud.toml` of a library that is a `mud` project, for one of its dependencies ([index.md](index.md), "The library's own file"). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
