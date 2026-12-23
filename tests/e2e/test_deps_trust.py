@@ -440,8 +440,8 @@ class InAContainer(MudTestCase):
         self.assertOk(self.contained("clean", cwd=proj))
 
         # The repository is another user's, which git by itself refuses to read.
-        (proj / ".mud" / "state.json").touch()
         subprocess.run(["sudo", "-n", "chown", "-R", str(os.getuid()), str(proj)], check=True)
+        (proj / ".mud" / "state.json").touch()
         self._git(proj, "init", "--quiet")
         self._git(proj, "add", "--force", ".mud/state.json")
         res = self.contained("build", cwd=proj)

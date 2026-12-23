@@ -198,7 +198,16 @@ class HostileSources(MudTestCase):
                     archive = self.tar([*top, ("top/up", LINK, "..")], library=False)
                 else:
                     archive = self.tar(entries)
-                self.assertRefused(self.unpack(archive))
+                res = self.unpack(archive)
+                if WINDOWS and label == "a link to a link" and res.code == 0:
+                    # Windows takes `..` off the text of a link before it follows any other, so
+                    # there this one leads to the source folder itself.
+                    self.assertBuilt(res)
+                    leads = Path(os.path.realpath(self.source() / "out", strict=True))
+                    self.assertTrue(leads.samefile(self.source()), msg=str(leads))
+                    mudtest.remove_tree(self.home / "src")
+                    continue
+                self.assertRefused(res)
 
     @unittest.skipUnless(WINDOWS, "elsewhere these are ordinary names")
     def test_a_link_to_a_name_windows_reads_in_another_way(self):
@@ -325,7 +334,7 @@ class HostileSources(MudTestCase):
 
     def test_a_submodule_is_not_fetched_through_a_link(self):
         """Not through one of the same name, nor of the same name in another case."""
-        inner = self.make_project(Path("libs") / "inner", {"escaped.h": "#define X 1\n"})
+        inner = self.make_project(Path("libs") / "inner", {"inner.h": "#define X 1\n"})
         self._git(inner, "init", "--quiet")
         self._git(inner, "config", "uploadpack.allowAnySHA1InWant", "true")
         self._git(inner, "add", "--all")
@@ -343,7 +352,7 @@ class HostileSources(MudTestCase):
         self.assertEqual(contents(self.victim), self.before)
         if not (self.tmp / "VICTIM").exists():
             self.assertBuilt(res)
-            self.assertTrue((self.source() / "third" / "x" / "escaped.h").is_file())
+            self.assertTrue((self.source() / "third" / "x" / "inner.h").is_file())
         elif res.code != 0:
             self.assertErrorFormat(res)
 

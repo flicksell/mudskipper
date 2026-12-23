@@ -484,14 +484,49 @@ class FoldersAbove(MudTestCase):
         own_by_another(shared, shared / "x", shared / "mud.toml")
         self.assertOk(self.mud("clean", cwd=shared / "x"))
 
-    # mud reads no owners on Windows (cli.md, "The project's folder"). It could: a file's owner is
-    # what GetNamedSecurityInfoW gives, as the first assertion shows by another way.
+    # mud reads no owners on Windows (cli.md, "The project's folder"). It could:
+    # GetNamedSecurityInfoW gives the owner of a file, as PowerShell's Get-Acl does here. An
+    # expected failure hides every error, so what only prepares the test skips it instead.
     @unittest.skipUnless(sys.platform == "win32", "the two tests above are the other systems'")
     @unittest.expectedFailure
     def test_a_manifest_of_another_user_above_the_folder_is_not_used_on_windows(self):
         shared = self._shared()
-        own_by_another(shared / "mud.toml")
+        try:
+            own_by_another(shared / "mud.toml")
+        except subprocess.CalledProcessError as error:
+            self.skipTest(f"cannot give the file away: {error.stderr}")
+        owner = self._powershell(f"(Get-Acl '{shared / 'mud.toml'}').Owner")
+        if not owner.endswith("\\Guest"):
+            self.skipTest(f"the file belongs to {owner}")
         self._assert_not_used(shared)
+
+    # The reason cli.md gives for reading no owners. In a folder made directly on the system's
+    # drive, Windows by itself lets every user who has signed in add and change files.
+    @unittest.skipUnless(sys.platform == "win32", "about the permissions Windows gives")
+    @unittest.expectedFailure
+    def test_only_administrators_write_in_a_new_folder_on_the_drive(self):
+        folder = Path(f"{os.environ['SystemDrive']}\\{self.tmp.name}")
+        try:
+            folder.mkdir()
+        except OSError as error:
+            self.skipTest(f"cannot make a folder there: {error}")
+        self.addCleanup(folder.rmdir)
+        # S-1-5-11: everyone who has signed in. 2: may add files.
+        writers = self._powershell(
+            f"(Get-Acl '{folder}').GetAccessRules($true, $true, "
+            "[Security.Principal.SecurityIdentifier]) | Where-Object { "
+            "$_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band 2) } | "
+            "ForEach-Object { $_.IdentityReference.Value }").split()
+        if not writers:
+            self.skipTest("the permissions could not be read")
+        self.assertNotIn("S-1-5-11", writers)
+
+    def _powershell(self, command):
+        ran = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                             capture_output=True, text=True)
+        if ran.returncode != 0:
+            self.skipTest(f"PowerShell failed: {ran.stderr}")
+        return ran.stdout.strip()
 
 
 if __name__ == "__main__":

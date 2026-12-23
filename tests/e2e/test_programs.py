@@ -102,10 +102,20 @@ class Programs(ProgramsTestCase):
             "main.c": "int main(void) { return 0; }\n",
         })
         self.stand_ins(wrapped)
-        self.mark.unlink(missing_ok=True)
-        res = self.mud("build", cwd=wrapped)
-        self.assertNotRun(res)
-        self.assertOk(res)
+        # Not with a CC that is a bare name (`gcc`), as the CI sets it: such a project gets the
+        # user's variables as they are (wrapped.md), and CMake itself takes a file of that name in
+        # the folder it runs from. mud never adds one: what it sets on Windows is a whole path.
+        whole = {name: shutil.which(os.environ[name]) for name in ("CC", "CXX")
+                 if os.environ.get(name) and shutil.which(os.environ[name])}
+        for compiler in ({"CC": None, "CXX": None}, whole):
+            with self.subTest(compiler=compiler):
+                shutil.rmtree(wrapped / ".mud", ignore_errors=True)
+                self.mark.unlink(missing_ok=True)
+                env = {name: value for name, value in {**self.env(), **compiler}.items()
+                       if value is not None}
+                res = self.mud("build", cwd=wrapped, env=env)
+                self.assertNotRun(res)
+                self.assertOk(res)
 
     @unittest.skipUnless(WINDOWS, "elsewhere a script is a program like any other")
     def test_a_script_with_the_name_of_a_program_is_not_the_program(self):
