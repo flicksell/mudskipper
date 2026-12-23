@@ -62,6 +62,7 @@ Dependencies are built once statically into `~/.mud/store/` (`%LOCALAPPDATA%\mud
 ## Guides
 
 - [Getting started](getting-started.md) — install or build `mud`, create applications and libraries, layout conventions, `build.cmake`, editor setup, `AGENTS.md`, shell completions, and `mud doctor`.
+- [Examples](examples.md) — small complete projects to read and run: tools, servers, windows, tests, code generation, existing CMake.
 - [Existing CMake projects](adopting.md) — build without `mud.toml`, move libraries one at a time with `mud add`, isolate with `mud init` or `mud init --isolated`, keep vcpkg or Conan while migrating, `FetchContent` handling, downloads, `Missing` lines, and wrapped errors.
 - [Dependencies](dependencies.md) — search and inspect the index, `mud index update`, add by index, git, archive, or `path`, per-system tables, automatic trimming, `[dev-dependencies]`, `[overrides]`, `mud.lock`, and `mud update`.
 - [Adding a library not in the index](adding-libraries.md) — CMake `options`, `targets`, and `deps`, `sources` and `commands` recipes (including Windows), and `mud-package.toml`.

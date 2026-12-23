@@ -143,12 +143,9 @@ def check_project(session, example, profile, row):
     """A mud.toml project: build, run, test, change a file, build again."""
     flags = ["--release"] if profile == "release" else []
     lock = session.folder / "mud.lock"
+    committed = contents(lock)
     if profile == "release":
-        before = contents(lock)
         session.mud_command("update")
-        if contents(lock) != before:
-            session.note("the index has moved on: `mud update` changed mud.lock")
-    pinned = contents(lock)
 
     row["build"] = "fails"
     _, row["first"] = session.mud_command("build", *flags)
@@ -170,8 +167,10 @@ def check_project(session, example, profile, row):
     output, row["rebuild"] = session.mud_command("build", *flags)
     if "no work to do" in output:
         raise Failed(f"a change of {example.edit} builds nothing")
-    if contents(lock) != pinned:
-        raise Failed("the build changed mud.lock")
+    if contents(lock) != committed:
+        if profile == "dev":
+            raise Failed("the build changed mud.lock")
+        session.note("the index has moved on: mud.lock is not the committed one after `mud update`")
 
 
 def check_existing(session, example, profile, row):

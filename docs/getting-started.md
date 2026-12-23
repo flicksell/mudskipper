@@ -350,6 +350,7 @@ For offline reference at any time, run `mud help <topic>` (`manifest`, `dependen
 
 ## Next steps
 
+- Read and run small complete projects: [Examples](examples.md).
 - Build an existing CMake project and move its libraries over: [Existing CMake projects](adopting.md).
 - Learn how dependencies, `[overrides]`, per-system tables, and `mud.lock` work: [Dependencies](dependencies.md).
 - Browse the [`mud.toml` reference](manifest.md) or [Command reference](commands.md).
