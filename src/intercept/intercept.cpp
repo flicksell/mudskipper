@@ -7,16 +7,13 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#ifdef __APPLE__
-#include <unistd.h>
-#endif
 
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
@@ -33,6 +30,11 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
+#ifdef _WIN32
+constexpr const char* program_suffix = ".exe";
+#else
+constexpr const char* program_suffix = "";
+#endif
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.jsonl"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
@@ -220,6 +222,16 @@ Result<std::string> state_text(const HookState& state) {
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
   out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
   out.set("MUD_OPEN", state.open ? "TRUE" : "FALSE");
+  // Where an open configure's find_library and kin look first.
+  std::vector<std::string> store_prefixes;
+  for (const KnownPackage& package : state.known) {
+    if (state.open && !package.prefix.empty()) {
+      store_prefixes.push_back(path_text(package.prefix));
+    }
+  }
+  if (auto ok = out.set_list("MUD_STORE_PREFIXES", store_prefixes, "install prefix"); !ok) {
+    return std::unexpected(ok.error());
+  }
   out.set("MUD_PROGRAM_FOLDERS", state.program_folders);
   out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
   for (const std::string& name : state.machine_environment_names) {
@@ -440,43 +452,6 @@ Result<Request> parse_request(const nlohmann::json& json) {
   }
   return captured->out;
 }
-
-#ifdef __APPLE__
-// `<home>/pkgconfig/bin/pkg-config`, made a link to the running mud program, which acts as
-// pkg-config under that name. Replaced in one step when it leads elsewhere, so that a configure
-// running at the same time never finds it missing.
-Result<fs::path> pkg_config_link(const fs::path& home) {
-  auto program = current_executable();
-  if (!program) {
-    return std::unexpected(program.error());
-  }
-  const fs::path folder = home / "pkgconfig" / "bin";
-  const fs::path link = folder / pkg_config_program_name;
-  std::error_code error;
-  if (fs::is_symlink(link, error) && fs::read_symlink(link, error) == *program && !error) {
-    return link;
-  }
-  fs::create_directories(folder, error);
-  if (error) {
-    return fail("cannot create " + folder.string() + ": " + error.message());
-  }
-  const fs::path temporary =
-      folder / (std::string(pkg_config_program_name) + "." + std::to_string(getpid()) + ".tmp");
-  fs::remove(temporary, error);
-  fs::create_symlink(*program, temporary, error);
-  if (!error) {
-    fs::rename(temporary, link, error);
-  }
-  if (error) {
-    std::error_code ignored;
-    fs::remove(temporary, ignored);
-    return fail("cannot link " + link.string() + " to " + program->string() + ": " +
-                error.message());
-  }
-  return link;
-}
-
-#endif
 } // namespace
 
 std::vector<std::string> system_allowlist(Os os) {
@@ -900,6 +875,67 @@ std::vector<std::string> hook_arguments(const fs::path& hook_file, const fs::pat
   return args;
 }
 
+Result<fs::path> own_pkg_config(const fs::path& home) {
+  auto program = current_executable();
+  if (!program) {
+    return std::unexpected(program.error());
+  }
+  const fs::path folder = home / "pkgconfig" / "bin";
+  const fs::path link = folder / (std::string(pkg_config_program_name) + program_suffix);
+  std::error_code error;
+#ifdef _WIN32
+  // A symbolic link needs a right there that most users do not have: the same file under a second
+  // name, or a copy when the home is on another drive.
+  const auto current = [&](const fs::path& file) {
+    std::error_code ignored;
+    return fs::equivalent(file, *program, ignored) ||
+           (fs::is_regular_file(file, ignored) &&
+            fs::file_size(file, ignored) == fs::file_size(*program, ignored) &&
+            fs::last_write_time(file, ignored) == fs::last_write_time(*program, ignored));
+  };
+#else
+  const auto current = [&](const fs::path& file) {
+    std::error_code ignored;
+    return fs::is_symlink(file, ignored) && fs::read_symlink(file, ignored) == *program;
+  };
+#endif
+  if (current(link)) {
+    return link;
+  }
+  fs::create_directories(folder, error);
+  if (error) {
+    return fail("cannot create " + folder.string() + ": " + os_message(error));
+  }
+  // Replaced in one step, so that a configure running at the same time never finds it missing.
+  const fs::path temporary = folder / (std::string(pkg_config_program_name) + "." +
+                                       std::to_string(std::random_device{}()) + ".tmp");
+#ifdef _WIN32
+  fs::create_hard_link(*program, temporary, error);
+  if (error) {
+    error.clear();
+    fs::copy_file(*program, temporary, error);
+  }
+#else
+  fs::create_symlink(*program, temporary, error);
+#endif
+  if (!error) {
+    fs::rename(temporary, link, error);
+  }
+  if (error) {
+    std::error_code ignored;
+    fs::remove(temporary, ignored);
+#ifdef _WIN32
+    // Another configure is running the one of the mud before this, which does the same.
+    if (fs::is_regular_file(link, ignored)) {
+      return link;
+    }
+#endif
+    return fail("cannot make " + link.string() + " from " + program->string() + ": " +
+                os_message(error));
+  }
+  return link;
+}
+
 Result<std::map<std::string, std::string>>
 hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_dirs) {
 #ifdef _WIN32
@@ -931,7 +967,7 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   }
   std::map<std::string, std::string> env{{"PKG_CONFIG_LIBDIR", joined(dirs, separator)}};
 #ifdef __APPLE__
-  auto program = pkg_config_link(home);
+  auto program = own_pkg_config(home);
   if (!program) {
     return std::unexpected(program.error());
   }
@@ -958,7 +994,16 @@ std::string system_package_identity(std::string_view name, const fs::path& pc_di
 }
 
 fs::path machine_pkg_config_program(const std::map<std::string, std::string>& environment) {
-  const auto path = environment.find("PATH");
+  // Windows names variables without regard to case, and has this one as "Path".
+  const auto path = std::ranges::find_if(environment, [](const auto& variable) {
+#ifdef _WIN32
+    return std::ranges::equal(variable.first, std::string_view("PATH"), [](char a, char b) {
+      return std::toupper(static_cast<unsigned char>(a)) == b;
+    });
+#else
+    return variable.first == "PATH";
+#endif
+  });
   if (path == environment.end()) {
     return {};
   }

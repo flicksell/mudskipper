@@ -16,6 +16,7 @@
 
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
+#include "driver/uses.hpp"
 #include "index/index.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
@@ -306,9 +307,29 @@ Result<int> status(const fs::path& project_root) {
 
   std::vector<Row> rows;
   std::set<std::string> seen;
+  // Where each package really comes from (wrapped.md, "Where a package comes from").
+  std::vector<StoreLibrary> store;
+  std::vector<UsedPackage> used;
+  if (last) {
+    store = store_libraries(project_root, last->build_dir);
+    used = used_packages(root, *last, store, PackageNamer{});
+  }
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {
-      add_row(rows, seen, {dep.name, "mud store" + version_of(dep.name) + ", isolated", ""});
+      const std::string version = "mud store" + version_of(dep.name);
+      std::string source = version + ", isolated";
+      if (const auto result = taken(dep.name, store, used)) {
+        if (!result->machine.empty()) {
+          const auto row = std::ranges::find(used, dep.name, &UsedPackage::package);
+          source = (result->store ? version + ", and " : std::string()) + machine_places(*row) +
+                   ", not isolated: through " + way_text(result->machine.front());
+        } else if (!result->store) {
+          source = version + ": nothing in the project's build uses it";
+        } else if (result->headers_only) {
+          source += ": its headers, the build links no library of it";
+        }
+      }
+      add_row(rows, seen, {dep.name, source, ""});
     }
   }
   for (const LockedPackage& locked : lockfile.packages) {
@@ -321,11 +342,15 @@ Result<int> status(const fs::path& project_root) {
                ""});
     }
   }
+  const auto declared = [&](const std::string& package) {
+    return !package.empty() &&
+           (std::ranges::find(manifest.dependencies, package, &Dependency::name) !=
+                manifest.dependencies.end() ||
+            std::ranges::find(manifest.dev_dependencies, package, &Dependency::name) !=
+                manifest.dev_dependencies.end());
+  };
   std::set<std::string> matched;
-  // An open build: what a list in place of "*" would name.
-  MachineUse use;
   if (last && open) {
-    use = machine_use(root, *last);
     for (const Request& request : last->requests) {
       if (request.kind == Request::Kind::fetch_content &&
           request.answer == Request::Answer::not_found && own_lookup(request)) {
@@ -353,8 +378,8 @@ Result<int> status(const fs::path& project_root) {
                  ""});
         continue;
       }
-      if (open && !request.found) {
-        continue; // among the missing ones, when something would answer it
+      if (open) {
+        continue; // below, one row for each package; or among the missing ones
       }
       std::string source = "this machine, not isolated";
       if (!request.found) {
@@ -365,7 +390,11 @@ Result<int> status(const fs::path& project_root) {
       add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
     }
     for (const MissingLookup& missing : last->missing) {
-      add_row(rows, seen, missing_row(missing));
+      Row row = missing_row(missing);
+      if (!missing.package.empty() && declared(missing.package)) {
+        row.next = ticked(missing.package) + " is in mud.toml, and gives nothing by that name";
+      }
+      add_row(rows, seen, std::move(row));
     }
     for (const wrapped::Subproject& subproject : last->subprojects) {
       if (built_subproject(subproject)) continue;
@@ -377,17 +406,17 @@ Result<int> status(const fs::path& project_root) {
     }
   }
   if (last && open) {
-    for (const FoundModule& module : last->modules) {
-      add_row(rows, seen,
-              {module.name,
-               "pkg-config" + (module.prefix.empty() ? "" : ": " + module.prefix) +
-                   ", not isolated",
-               move_hint(map, module.name)});
-    }
-    for (const auto& [variable, value] : last->variables) {
-      add_row(rows, seen,
-              {variable, "this machine: " + fs::path(value).generic_string() + ", not isolated",
-               "a program, library or header the project finds itself"});
+    for (const UsedPackage& package : used) {
+      if (package.machine.empty() || declared(package.package)) continue;
+      std::string next;
+      if (!package.package.empty()) {
+        next = tool + " add " + package.package;
+      } else if (package.machine.front().kind == Way::Kind::variable) {
+        next = "a program, library or header the project finds itself";
+      } else {
+        next = move_hint(map, package.name);
+      }
+      add_row(rows, seen, {package.name, machine_places(package) + ", not isolated", next});
     }
     for (const auto& [url, place] : last->downloads) {
       add_row(rows, seen,

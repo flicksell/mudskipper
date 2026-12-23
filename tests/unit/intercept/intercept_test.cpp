@@ -160,6 +160,48 @@ TEST_CASE("hook_environment joins the .pc folders, or names an empty one") {
 #endif
 }
 
+TEST_CASE("mud's own pkg-config runs, and is made once") {
+  test::TempDir temp;
+  const auto own = mud::own_pkg_config(temp.path);
+  REQUIRE(own.has_value());
+  CHECK(own->stem() == "pkg-config");
+  CHECK(test::names_in(own->parent_path()).size() == 1);
+  mud::Command version;
+  version.program = *own;
+  version.args = {"--version"};
+  const auto ran = mud::capture(version);
+  REQUIRE(ran.has_value());
+  CHECK(ran->exit_code == 0);
+  CHECK(ran->out.starts_with("0.29.2"));
+  CHECK(mud::own_pkg_config(temp.path) == *own);
+
+  // One that another mud left is replaced.
+  fs::remove(*own);
+  test::put(*own, "old");
+  REQUIRE(mud::own_pkg_config(temp.path).has_value());
+  CHECK(test::get(*own).size() > 3);
+  CHECK(test::names_in(own->parent_path()).size() == 1);
+}
+
+TEST_CASE("the machine's pkg-config is the first on PATH") {
+  test::TempDir temp;
+#ifdef _WIN32
+  const fs::path program = temp.path / "b" / "pkg-config.exe";
+  const std::string separator = ";";
+  const std::string name = "Path"; // as Windows spells it
+#else
+  const fs::path program = temp.path / "b" / "pkg-config";
+  const std::string separator = ":";
+  const std::string name = "PATH";
+#endif
+  test::put(program, "");
+  const std::string path =
+      (temp.path / "a").string() + separator + (temp.path / "b").string();
+  CHECK(mud::machine_pkg_config_program({{name, path}}) == program);
+  CHECK(mud::machine_pkg_config_program({{name, (temp.path / "a").string()}}).empty());
+  CHECK(mud::machine_pkg_config_program({}).empty());
+}
+
 TEST_CASE("dependency_default_options are the contract's, with Python only when chosen") {
   const std::map<std::string, std::string> base = {
       {"BUILD_SHARED_LIBS", "OFF"},

@@ -126,7 +126,7 @@ TEST_CASE("a link anywhere mud works in .mud is refused, and none is followed") 
   // `ours`: also in a .mud that mud made.
   for (const bool ours : {false, true}) {
     for (const char* path :
-         {"gen", "toolchain", "build", "machine-pc", "observe", "src", "a-name-of-later",
+         {"gen", "toolchain", "build", "machine-pc", "pc", "observe", "src", "a-name-of-later",
           "gen/sub", "build/dev", "build/release", "build/other", "build/dev/.mud-hook",
           "build/dev/.mud-hook/sub", "build/dev/.cmake", "build/dev/.cmake/api/v1/query"}) {
       CAPTURE(ours);

@@ -1,5 +1,6 @@
 // Package -> text of the generated CMake files. Rules: docs/contracts/generated-cmake.md.
 #pragma once
+#include <filesystem>
 #include <map>
 #include <string>
 #include <string_view>
@@ -26,6 +27,12 @@ struct DependencyLinks {
   std::vector<std::string> targets;
   std::vector<std::string> dev_targets;
 };
+
+// For an open build, before the text of the file below: the `include` and `lib` folders of the
+// store entries `prefixes` before the compiler's and the linker's own, so that a header or a
+// library the project names without a folder is a dependency's and not the machine's. Folders that
+// do not exist are left out; empty when none is left.
+std::string search_first_text(const std::vector<std::filesystem::path>& prefixes);
 
 // Wrapped mode (docs/contracts/wrapped.md): the file included after the project's first
 // project() call, in .mud/gen, and the file in the build directory where it reports a replaced

@@ -105,6 +105,30 @@ class DepsSplit(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "142")
 
+    def test_a_part_that_nothing_links_is_used_by_its_component(self):
+        self.index("split-base", "split-part")
+        cmake = (
+            "find_package(Split REQUIRED COMPONENTS core {part})\n"
+            "add_executable(app main.cpp)\ntarget_link_libraries(app PRIVATE Split::core)\n"
+        )
+        proj = self.wrapped(
+            'split-base = "1.0.0"\nsplit-part = "1.0.0"\n', cmake.format(part="part")
+        )
+        main = MAIN.format(header="split_base.hpp", call="split_core_value")
+        (proj / "main.cpp").write_text(main)
+        build = self.mud("build", cwd=proj)
+        self.assertOk(build)
+        self.assertNotIn("nothing in the project's build uses it", build.err)
+        self.assertNotIn("nothing in the project's build", self.mud("status", cwd=proj).out)
+
+        text = (proj / "CMakeLists.txt").read_text()
+        (proj / "CMakeLists.txt").write_text(text.replace("core part", "core"))
+        build = self.mud("build", cwd=proj)
+        self.assertOk(build)
+        self.assertIn(
+            "`split-part` is in mud.toml, but nothing in the project's build uses it", build.err
+        )
+
     def test_a_package_of_cmake_modules_alone(self):
         self.index("modules-only")
         proj = self.make_project(

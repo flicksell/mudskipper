@@ -18,6 +18,8 @@
 
 #include "deps/deps.hpp"
 #include "deps/downloads.hpp"
+#include "driver/modules.hpp"
+#include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -443,10 +445,13 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
         path += dir + separator;
       }
       open["PKG_CONFIG_PATH"] = path + open["PKG_CONFIG_PATH"];
-      // macOS has no pkg-config of its own: mud's reads those folders.
-      if (const auto own = hook_env->find("PKG_CONFIG");
-          own != hook_env->end() && machine_pkg_config_program(open).empty()) {
-        open["PKG_CONFIG"] = own->second;
+      // A machine without a pkg-config: mud's reads those folders.
+      if (open["PKG_CONFIG"].empty() && machine_pkg_config_program(open).empty()) {
+        auto own = own_pkg_config(*home);
+        if (!own) {
+          return std::unexpected(own.error());
+        }
+        open["PKG_CONFIG"] = own->string();
       }
     }
     return open;
@@ -458,6 +463,19 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   }
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
+  }
+  // The same where the build environment reaches no pkg-config (on Windows it reaches those of
+  // the user's program folders).
+  if (!pkgconfig_dirs.empty() && !env.contains("PKG_CONFIG")) {
+    const auto folders = env.find(std::string(names::env_program_path));
+    if (machine_pkg_config_program(env).empty() &&
+        (folders == env.end() || machine_pkg_config_program({{"PATH", folders->second}}).empty())) {
+      auto own = own_pkg_config(*home);
+      if (!own) {
+        return std::unexpected(own.error());
+      }
+      env["PKG_CONFIG"] = own->string();
+    }
   }
   // A project that keeps its own toolchain file keeps the package manager behind it, which
   // fetches what it provides during the configure (vcpkg's manifest mode): no offline variables
@@ -1104,7 +1122,18 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
                  "\n# " + chained.generic_string() + "\n"
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
-  const Generated generated = generate(package, dependency_links(graph));
+  Generated generated = generate(package, dependency_links(graph));
+  if (open && wrapped) {
+    std::vector<fs::path> prefixes;
+    for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dep : *deps) {
+        const ResolvedPackage* resolved = graph.find(dep.name);
+        if (resolved != nullptr && !resolved->in_tree) prefixes.push_back(resolved->prefix);
+      }
+    }
+    std::string& included = generated.files[std::string(wrapped_file)];
+    included = search_first_text(prefixes) + included;
+  }
 
   auto home = home_dir();
   if (!home) {
@@ -1130,6 +1159,40 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   auto env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
   if (!env) {
     return std::unexpected(env.error());
+  }
+  if (wrapped && !graph.packages.empty() &&
+      std::ranges::any_of(project_cmake_files(options.project_root), [](const fs::path& file) {
+        return asks_pkg_config(read_file(file).value_or(""));
+      })) {
+    const fs::path modules = dir / "pc" / profile_name;
+    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}};
+    request.arguments = {"-DCMAKE_BUILD_TYPE=" + profile.build_type};
+    request.inputs = compiler.cxx.generic_string() + '\n' + tools.cmake_version;
+    if (!open) {
+      const fs::path file = dir / "toolchain" / (profile_name + "-modules.cmake");
+      const std::string text = toolchain_file(profile, false, {}, wrapped_error_file);
+      if (auto written = write_file_if_changed(file, text); !written) {
+        return std::unexpected(written.error());
+      }
+      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.string());
+      // The environment names the project's, which is not written yet: newer CMakes (4.5) take
+      // that one for the compiler check inside this configure.
+      for (const auto& [name, value] : nested_cmake_environment(file, tools.ninja)) {
+        request.environment[name] = value;
+      }
+      request.inputs += '\n' + text;
+    }
+    auto made = write_modules(graph, request);
+    if (!made) {
+      return std::unexpected(made.error());
+    }
+    if (*made) {
+      graph_pkgconfig.push_back(modules.string());
+      env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
+      if (!env) {
+        return std::unexpected(env.error());
+      }
+    }
   }
 
   Command configure;
@@ -1236,6 +1299,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   for (const std::string& name : package.manifest.pkg_config_from_machine) {
     configure_input += "machine module " + name + '\n';
+  }
+  for (const std::string& folder : graph_pkgconfig) {
+    configure_input += "modules " + folder + ' ' +
+                       read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';
   }
   if (plain_fetch) {
     configure_input += "plain FetchContent\n";
@@ -1545,7 +1612,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       // not why it stopped.
       const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
                                               missing.front().required);
-      const std::string help = cause ? missing_help(missing.front()) : std::string();
+      std::string help = cause ? missing_help(missing.front()) : std::string();
+      if (help.empty() && open && !graph.packages.empty()) {
+        help = mixed_copies_help(result->out + result->err, PackageNamer{});
+      }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
   }
@@ -2024,13 +2094,42 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
   // project's own CMake, which kind of build it was.
   std::string kind = is_wrapped(package) ? ", isolated" : "";
-  if (open) {
+  const bool has_dependencies =
+      !package.manifest.dependencies.empty() || !package.manifest.dev_dependencies.empty();
+  std::size_t from_machine = 0;
+  std::size_t downloaded = 0;
+  if (open || (is_wrapped(package) && has_dependencies)) {
+    // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
+    // package comes from").
     const Lookups lookups = configured_lookups(build_dir);
-    const MachineUse use = machine_use(options.project_root, lookups);
-    const std::string used = machine_use_text(use, lookups.downloads.size());
-    const bool one = use.packages.size() + use.modules.size() + use.variables.size() +
-                         lookups.downloads.size() ==
-                     1;
+    const std::vector<StoreLibrary> store =
+        has_dependencies ? store_libraries(options.project_root, build_dir)
+                         : std::vector<StoreLibrary>{};
+    const std::vector<UsedPackage> used =
+        used_packages(options.project_root, lookups, store, PackageNamer{});
+    from_machine = static_cast<std::size_t>(std::ranges::count_if(
+        used, [](const UsedPackage& one) { return !one.machine.empty(); }));
+    downloaded = lookups.downloads.size();
+    for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dep : *deps) {
+        const auto result = taken(dep.name, store, used);
+        if (!result) {
+          continue;
+        }
+        // What only the tests use may wait for a build of them.
+        if (!result->store && result->machine.empty() &&
+            deps == &package.manifest.dev_dependencies) {
+          continue;
+        }
+        if (const std::string text = taken_text(dep.name, *result); !text.empty()) {
+          warning(text);
+        }
+      }
+    }
+  }
+  if (open) {
+    const std::string used = machine_use_text(from_machine, downloaded);
+    const bool one = from_machine + downloaded == 1;
     const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
     const bool manifest = has_manifest(options.project_root);
@@ -2208,16 +2307,15 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!code) {
     return std::unexpected(code.error());
   }
+  // An open build keeps the project's own toolchain file.
+  auto wrapped_error = is_open(built.package.manifest) ? std::nullopt
+                                                       : read_wrapped_error(built.build_dir);
   if (*code != 0) {
-    if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
-      return std::unexpected(std::move(*wrapped_error));
-    }
+    if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
     (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
   }
-  if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
-    return std::unexpected(std::move(*wrapped_error));
-  }
+  if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
   if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
     return std::unexpected(copied.error());
   }

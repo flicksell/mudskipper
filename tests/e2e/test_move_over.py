@@ -1,0 +1,413 @@
+"""End-to-end tests of moving a library from the machine to mud: after `mud add`, every way a
+project can look the library up reaches the store's copy, and mud says where each package really
+comes from. docs/contracts/wrapped.md, "Where a package comes from"."""
+
+import os
+import shutil
+import sys
+import unittest
+
+from mudtest import MudTestCase
+
+HEAD = "cmake_minimum_required(VERSION 3.20)\nproject(app LANGUAGES C CXX)\n"
+MAIN = '#include <tern.h>\n#include <cstdio>\nint main() { std::printf("%d\\n", tern_origin()); }\n'
+APP = "add_executable(app main.cpp)\n"
+
+FIND_MODULE = """\
+find_library({name}_LIBRARY NAMES tern_of_the_machine tern)
+find_path({name}_INCLUDE_DIR tern.h)
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args({find} DEFAULT_MSG {name}_LIBRARY {name}_INCLUDE_DIR)
+set({name}_LIBRARIES "${{{name}_LIBRARY}}")
+set({name}_INCLUDE_DIRS "${{{name}_INCLUDE_DIR}}")
+"""
+
+PC = """\
+prefix={prefix}
+Name: {name}
+Description: the machine's
+Version: {version}
+Cflags: -I${{prefix}}/include
+Libs: -L${{prefix}}/lib -l{library}
+"""
+
+
+def said(completed, verb):
+    return [line.strip() for line in completed.err.splitlines() if line.strip().startswith(verb)]
+
+
+def has_pkg_config():
+    # mud brings one on macOS; the others have the system's.
+    return sys.platform == "darwin" or shutil.which("pkg-config") is not None
+
+
+class MoveOver(MudTestCase):
+    def setUp(self):
+        super().setUp()
+        url, rev = self.lib_repo("mv-tern", tag="v1", branch="main")
+        self.registry({"tern": {"version": "1.3.18", "git": url, "tag": "v1", "rev": rev}})
+
+    def machine(self):
+        """The environment of a machine with its own tern, which says 7: as an installed library,
+        header, CMake package and pkg-config modules."""
+        decoy = self.make_project("decoy", {
+            "CMakeLists.txt": HEAD.replace("app", "decoy") +
+                              "add_library(tern STATIC tern.c)\n"
+                              "add_library(tern_of_the_machine STATIC tern.c)\n",
+            "tern.c": "int tern_origin(void) { return 7; }\n"})
+        self.assertOk(self.mud("build", cwd=decoy))
+        prefix = self.make_project("machine", {
+            "include/tern.h": "#define TERN_OF_THE_MACHINE\n" + (
+                self.tmp / "libs" / "mv-tern" / "tern.h").read_text(encoding="utf-8"),
+            "lib/cmake/tern/tern-config.cmake":
+                "add_library(tern::tern UNKNOWN IMPORTED)\n"
+                "file(GLOB location ${CMAKE_CURRENT_LIST_DIR}/../../*tern.*)\n"
+                "set_target_properties(tern::tern PROPERTIES IMPORTED_LOCATION ${location}\n"
+                "  INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../../../include)\n"
+                "set(tern_FOUND TRUE)\n",
+        })
+        for file in (decoy / ".mud" / "build" / "dev").iterdir():
+            if file.suffix in (".a", ".lib"):
+                shutil.copy(file, prefix / "lib" / file.name)
+        for name in ("tern", "libtern"):
+            path = prefix / "lib" / "pkgconfig" / f"{name}.pc"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(PC.format(prefix=prefix.as_posix(), name=name, version="1.3.17",
+                                      library="tern"), encoding="utf-8")
+        self.prefix = prefix
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        env["PKG_CONFIG_PATH"] = str(prefix / "lib" / "pkgconfig")
+        return env
+
+    def rows(self, project, env):
+        status = self.mud("status", cwd=project, env=env)
+        self.assertOk(status)
+        rows = {line.split()[0]: line for line in status.out.splitlines()[1:]}
+        rows.pop("PkgConfig", None)  # the tool, which is the platform's
+        return rows
+
+    def moves(self, env, name, cmake, files=None, listed=True):
+        """The project builds with the machine's tern, and after `mud add tern` with the store's,
+        and mud says so. Without `listed` mud does not know of the machine's tern before."""
+        with self.subTest(name):
+            project = self.make_project(
+                name, {"CMakeLists.txt": HEAD + cmake, "main.cpp": MAIN, **(files or {})})
+            before = self.mud("run", cwd=project, env=env)
+            self.assertOk(before)
+            self.assertEqual(before.out, "7\n", msg=repr(before))
+            if listed:
+                self.assertIn("Using 1 package from this machine", before.err, msg=repr(before))
+                rows = self.rows(project, env)
+                self.assertEqual(len(rows), 1, msg=rows)
+                self.assertIn("not isolated", next(iter(rows.values())))
+                self.assertIn("mud add tern", next(iter(rows.values())))
+
+            self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+            after = self.mud("run", cwd=project, env=env)
+            self.assertOk(after)
+            self.assertEqual(after.out, "66\n", msg=repr(after))
+            self.assertEqual(said(after, "warning"), [], msg=repr(after))
+            self.assertIn("Using nothing from this machine but its platform", after.err,
+                          msg=repr(after))
+            rows = self.rows(project, env)
+            self.assertEqual(set(rows), {"tern"}, msg=rows)
+            self.assertIn("mud store 1.3.18, isolated", rows["tern"])
+
+    def test_find_package(self):
+        env = self.machine()
+        self.moves(env, "config", "find_package(tern CONFIG REQUIRED)\n" + APP +
+                   "target_link_libraries(app PRIVATE tern::tern)\n")
+        self.moves(env, "own-module",
+                   "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                   "find_package(Tern MODULE REQUIRED)\n" + APP +
+                   "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                   "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+                   {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
+
+    def test_find_commands(self):
+        env = self.machine()
+        # CMake logs what these commands find since 4.1.
+        listed = self.cmake_version() >= (4, 1)
+        build = (APP + "target_link_libraries(app PRIVATE ${TERN_LIBRARY})\n"
+                 "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIR})\n")
+        self.moves(env, "names", "find_library(TERN_LIBRARY NAMES tern_of_the_machine tern)\n"
+                   "find_path(TERN_INCLUDE_DIR NAMES tern.h)\n" + build, listed=listed)
+        self.moves(env, "short", "find_library(TERN_LIBRARY tern /nowhere DOC \"a; [b\")\n"
+                   "find_file(TERN_HEADER tern.h REQUIRED)\n"
+                   "get_filename_component(TERN_INCLUDE_DIR ${TERN_HEADER} DIRECTORY)\n" + build,
+                   listed=listed)
+        self.moves(env, "own-prefix", f"set(CMAKE_PREFIX_PATH {self.prefix.as_posix()})\n"
+                   "find_library(TERN_LIBRARY NAMES tern)\nfind_path(TERN_INCLUDE_DIR tern.h)\n" +
+                   build, listed=listed)
+
+    @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
+    def test_no_lookup(self):
+        """A header and a library in the compiler's own folders, as in /usr/include and /usr/lib."""
+        env = self.machine()
+        env["C_INCLUDE_PATH"] = env["CPLUS_INCLUDE_PATH"] = str(self.prefix / "include")
+        env["LIBRARY_PATH"] = str(self.prefix / "lib")
+        self.moves(env, "none", APP + "target_link_libraries(app PRIVATE tern)\n", {
+            "main.cpp": "#include <tern.h>\n#include <cstdio>\n"
+                        "#ifdef TERN_OF_THE_MACHINE\nconst int made = 7;\n#else\n"
+                        "const int made = 66;\n#endif\n"
+                        "int main() { std::printf(\"%d\\n\", tern_origin() == made ? made : -1); }\n"},
+                   listed=False)
+        # The header alone.
+        project = self.make_project("header", {
+            "CMakeLists.txt": HEAD + APP,
+            "main.cpp": "#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\n"
+                        "#error \"the machine's\"\n#endif\n"
+                        "int main() {}\n"})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        built = self.mud("build", cwd=project, env=env)
+        self.assertOk(built)
+        self.assertEqual(said(built, "warning"), [], msg=repr(built))
+        self.assertIn("isolated: its headers, the build links no library of it",
+                      self.rows(project, env)["tern"])
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
+    def test_pkg_config(self):
+        env = self.machine()
+        link = APP + "target_link_libraries(app PRIVATE PkgConfig::TERN)\n"
+        self.moves(env, "check", "find_package(PkgConfig REQUIRED)\n"
+                   "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern>=1.3)\n" + link)
+        # A library named without a folder, which the linker looks for itself.
+        self.moves(env, "bare", "find_package(PkgConfig REQUIRED)\n"
+                   "pkg_check_modules(TERN REQUIRED libtern)\n" + APP +
+                   f"target_link_libraries(app PRIVATE -L{self.prefix.as_posix()}/lib"
+                   " ${TERN_LIBRARIES})\n"
+                   "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n")
+        self.moves(env, "search", "find_package(PkgConfig REQUIRED)\n"
+                   "pkg_search_module(TERN REQUIRED IMPORTED_TARGET no-such-tern tern)\n" + link)
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
+    def test_pkg_config_without_a_copy_on_the_machine(self):
+        project = self.make_project("bare", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern)\n" + APP +
+                              "target_link_libraries(app PRIVATE PkgConfig::TERN)\n",
+            "main.cpp": MAIN})
+        failed = self.mud("build", cwd=project)
+        self.assertNotEqual(failed.code, 0)
+        self.assertIn("mud add tern", failed.err)
+        self.assertOk(self.mud("add", "tern", cwd=project))
+        ran = self.mud("run", cwd=project)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        # The isolated build has the module too.
+        manifest = project / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            'from-machine = ["*"]\n', ""), encoding="utf-8")
+        ran = self.mud("run", cwd=project)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
+
+    def test_a_copy_of_the_project_makes_the_modules_again(self):
+        project = self.make_project("first", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern)\n" + APP +
+                              "target_link_libraries(app PRIVATE PkgConfig::TERN)\n",
+            "main.cpp": MAIN})
+        self.assertOk(self.mud("add", "tern", cwd=project))
+        self.assertOk(self.mud("build", cwd=project))
+        self.assertTrue((project / ".mud" / "pc" / "dev" / "libtern.pc").is_file())
+        # Its .mud was made for another folder: all of it is mud's, so none is kept aside.
+        copy = self.tmp / "copy"
+        shutil.copytree(project, copy)
+        status = self.mud("status", cwd=copy)
+        self.assertOk(status)
+        ran = self.mud("run", cwd=copy)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertIn("Removing what is in .mud/", ran.err)
+        self.assertFalse((copy / ".mud.old").exists())
+        status = self.mud("status", cwd=copy)
+        self.assertIn("mud store 1.3.18", status.out)
+        manifest = copy / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            'from-machine = ["*"]\n', ""), encoding="utf-8")
+        ran = self.mud("run", cwd=copy)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
+
+    @unittest.skipIf(os.name == "nt", "a machine of the tests has none that CMake takes there")
+    def test_a_machine_without_pkg_config(self):
+        # The modules are all mud's, so that mud's own pkg-config is enough.
+        project = self.make_project("none", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern)\n" + APP +
+                              "target_link_libraries(app PRIVATE PkgConfig::TERN)\n",
+            "main.cpp": MAIN})
+        programs = self.tmp / "programs"
+        programs.mkdir()
+        for folder in ("/usr/bin", "/bin"):
+            for program in os.listdir(folder):
+                if "pkg-config" not in program and "pkgconf" not in program:
+                    if not os.path.lexists(programs / program):
+                        os.symlink(os.path.join(folder, program), programs / program)
+        env = self.env()
+        env["PATH"] = str(programs)
+        # mud adds the folders of its CMake and Ninja to PATH.
+        for variable, names in (("MUD_CMAKE", ("cmake", "ctest")), ("MUD_NINJA", ("ninja",))):
+            if variable in env:
+                for program in names:
+                    (programs / program).unlink(missing_ok=True)
+                    os.symlink(os.path.join(os.path.dirname(env[variable]), program),
+                               programs / program)
+                env[variable] = str(programs / names[0])
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertIn("PKG_CONFIG_EXECUTABLE:FILEPATH=" + str(self.home),
+                      (project / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text())
+
+    def test_the_first_add_keeps_the_lockfile_a_project_brings(self):
+        url, _ = self.lib_repo("basic-leaf", tag="v1")
+        project = self.make_project("brings", {
+            "CMakeLists.txt": HEAD + "include(FetchContent)\n"
+                              f"FetchContent_Declare(leaf GIT_REPOSITORY {url} GIT_TAG v1)\n"
+                              "FetchContent_MakeAvailable(leaf)\n"
+                              "find_package(tern REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE tern::tern)\n",
+            "main.cpp": MAIN})
+        env = self.machine()
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        (project / ".mud" / "mud.lock").rename(project / "mud.lock")
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        text = (project / "mud.lock").read_text(encoding="utf-8")
+        self.assertIn('name = "tern"', text)
+        self.assertIn("declared = true", text)
+        self.assertFalse((project / ".mud" / "mud.lock").exists())
+
+    def test_vcpkg(self):
+        """vcpkg's toolchain file replaces find_package by a macro, which searches vcpkg's own
+        folders into the module's variables and stops when it finds nothing there."""
+        env = self.machine()
+        tools = self.make_project("tools", {
+            "vcpkg.cmake":
+                "include_guard(GLOBAL)\n"
+                "macro(find_package name)\n"
+                "  if(\"${name}\" STREQUAL \"Tern\")\n"
+                "    set(ARGS ${name} ${ARGN})\n"
+                "    include(${WRAPPERS}/vcpkg-cmake-wrapper.cmake)\n"
+                "  else()\n    _find_package(${name} ${ARGN})\n  endif()\nendmacro()\n",
+            "vcpkg-cmake-wrapper.cmake":
+                f"find_path(TERN_INCLUDE_DIR tern.h PATHS {self.prefix.as_posix()}/include"
+                " NO_DEFAULT_PATH)\n"
+                f"find_library(TERN_LIBRARY tern PATHS {self.prefix.as_posix()}/lib"
+                " NO_DEFAULT_PATH)\n"
+                "if(NOT TERN_INCLUDE_DIR OR NOT TERN_LIBRARY)\n"
+                "  message(FATAL_ERROR \"broken installation\")\nendif()\n"
+                "_find_package(${ARGS})\n"})
+        toolchain = tools / "vcpkg.cmake"
+        text = toolchain.read_text(encoding="utf-8")
+        toolchain.write_text(f"set(WRAPPERS {tools.as_posix()})\n{text}", encoding="utf-8")
+        env["CMAKE_TOOLCHAIN_FILE"] = str(toolchain)
+        self.moves(env, "vcpkg",
+                   "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                   "find_package(Tern MODULE REQUIRED)\n" + APP +
+                   "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                   "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+                   {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
+
+    def test_a_copy_the_project_brings_along_stays(self):
+        """The project points a Find module at a library it builds itself, for another one that it
+        brings along too: that is neither the machine's nor for the store to replace."""
+        project = self.make_project("brings", {
+            "CMakeLists.txt": HEAD + "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "file(COPY tern.h DESTINATION ${CMAKE_BINARY_DIR}/made)\n"
+                              "add_library(own_tern STATIC tern.c)\n"
+                              "set(TERN_LIBRARY own_tern)\n"
+                              "set(TERN_INCLUDE_DIR ${CMAKE_BINARY_DIR}/made)\n"
+                              "find_package(Tern MODULE REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                              "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+            "FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern"),
+            "tern.h": (self.tmp / "libs" / "mv-tern" / "tern.h").read_text(encoding="utf-8"),
+            "tern.c": "int tern_origin(void) { return 5; }\n",
+            "main.cpp": MAIN})
+        env = self.env()
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "5\n")
+        self.assertIn("Using nothing from this machine but its platform", ran.err, msg=repr(ran))
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "5\n")
+        self.assertIn("warning: `tern` is in mud.toml, but nothing in the project's build uses it",
+                      ran.err)
+
+    def test_a_lookup_that_still_reaches_the_machine_is_reported(self):
+        env = self.machine()
+        folder = self.prefix.as_posix()
+        project = self.make_project("pinned", {
+            "CMakeLists.txt": HEAD +
+                              f"find_library(TERN_LIBRARY tern PATHS {folder}/lib NO_DEFAULT_PATH)\n"
+                              f"include_directories({folder}/include)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${TERN_LIBRARY})\n",
+            "main.cpp": MAIN})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "7\n", msg=repr(ran))
+        way = "its own find of `TERN_LIBRARY`" if self.cmake_version() >= (4, 1) else \
+            "the linked library"
+        self.assertIn("warning: `tern` is in mud.toml, but the project still takes it from this "
+                      f"machine through {way}", ran.err, msg=repr(ran))
+        self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
+        row = self.rows(project, env)["tern"]
+        self.assertIn("not isolated", row)
+        self.assertIn(way, row)
+        self.assertNotIn("mud store", row)
+
+        # The same with the path written out: only the link tells.
+        library = next(p for p in (self.prefix / "lib").iterdir()
+                       if p.name in ("libtern.a", "tern.lib")).as_posix()
+        project = self.make_project("written", {
+            "CMakeLists.txt": HEAD + f"include_directories({folder}/include)\n" + APP +
+                              f"target_link_libraries(app PRIVATE {library})\n",
+            "main.cpp": MAIN})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertIn("still takes it from this machine through the linked library", ran.err,
+                      msg=repr(ran))
+
+    def test_a_dependency_nothing_uses_is_reported(self):
+        project = self.make_project("unused", {
+            "CMakeLists.txt": HEAD + APP, "main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("add", "tern", cwd=project))
+        ran = self.mud("build", cwd=project)
+        self.assertOk(ran)
+        self.assertIn("warning: `tern` is in mud.toml, but nothing in the project's build uses it",
+                      ran.err, msg=repr(ran))
+        self.assertIn("nothing in the project's build uses it", self.rows(project, None)["tern"])
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
+    def test_a_package_looked_up_in_several_ways_is_one_row(self):
+        env = self.machine()
+        project = self.make_project("twice", {
+            "CMakeLists.txt": HEAD + "find_package(tern CONFIG REQUIRED)\n"
+                              "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(LIBTERN REQUIRED libtern)\n"
+                              "find_library(TERN_LIBRARY tern)\n"
+                              "find_path(TERN_INCLUDE_DIR tern.h)\n" + APP +
+                              "target_link_libraries(app PRIVATE tern::tern)\n",
+            "main.cpp": MAIN})
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
+        rows = self.rows(project, env)
+        self.assertEqual(set(rows), {"tern"}, msg=rows)
+        self.assertIn("this machine: ", rows["tern"])

@@ -86,6 +86,49 @@ TEST_CASE("a Find module is pointed at the store by <Name>_ROOT") {
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"Beta::Beta"});
 }
 
+TEST_CASE("a file outside the store in a Find module's variables does not stop the answer") {
+  // vcpkg's find_package looks some libraries up in its own folders before the lookup itself.
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "beta";
+  const fs::path decoy = temp.path / "decoy" / "include";
+  test::put(prefix / "include" / "beta.h", "");
+  test::put(decoy / "beta.h", "");
+  mud::HookState state;
+  state.known.push_back(known("beta", prefix, "Beta"));
+  for (const std::string set : {"-DBeta_INCLUDE_DIR:PATH=", "-DPRESET="}) { // cached, and plain
+    const itest::Run run = configure(temp.path / set.substr(2, 4), "store_module", state,
+                                     {set + decoy.generic_string()});
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "Beta_INCLUDE_DIR=" + (prefix / "include").generic_string()));
+    REQUIRE(run.requests.size() == 1);
+    CHECK(run.requests[0].answer == Answer::store);
+  }
+}
+
+TEST_CASE("an open configure leaves a lookup that the project points at its own copy alone") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "beta";
+  test::put(prefix / "include" / "beta.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.machine = {"*"};
+  state.known.push_back(known("beta", prefix, "Beta"));
+  const auto answer = [&](const std::string& folder, const std::string& preset) {
+    const itest::Run run =
+        configure(temp.path / folder, "store_module", state, {"-DPRESET=" + preset});
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    REQUIRE(run.requests.size() == 1);
+    return run.requests[0].answer;
+  };
+  const std::string build = (temp.path / "own" / "build").generic_string();
+  CHECK(answer("own", build + "/zlib;" + build + "/other") == Answer::machine);
+  CHECK(answer("vcpkg", (temp.path / "vcpkg" / "build").generic_string() +
+                            "/vcpkg_installed/x/include") == Answer::store);
+  CHECK(answer("none", "") == Answer::store);
+}
+
 TEST_CASE("an entry's dependencies are loaded first, and nested lookups own their targets") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
@@ -1545,6 +1588,53 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(has("Listed"));
   CHECK(has("Inner"));
   CHECK_FALSE(has("Absent"));
+}
+
+TEST_CASE("an open configure's own finds look in the dependencies' folders first") {
+  test::TempDir temp;
+  const fs::path machine = temp.path / "machine";
+#ifdef _WIN32
+  const std::string before;
+  const std::string after = ".lib";
+#else
+  const std::string before = "lib";
+  const std::string after = ".a";
+#endif
+  const std::string only = before + "machine_only" + after;
+  const std::string shared = before + "shared_name" + after;
+  test::put(machine / "lib" / only, "");
+  test::put(machine / "lib" / shared, "");
+  test::put(machine / "include" / "sub" / "shared.h", "");
+  test::put(machine / "include" / "shared.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const fs::path store = state.known[0].prefix;
+  test::put(store / "lib" / shared, "");
+  test::put(store / "include" / "shared.h", "");
+  const std::vector<std::string> args = {"-DMACHINE=" + machine.generic_string(),
+                                         "-DSTORE=" + store.generic_string()};
+  itest::Run run = configure(temp.path, "open_finds", state, args);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SEVERAL=store:/lib/" + shared));
+  CHECK(printed(run, "SHORT=store:/lib/" + shared));
+  CHECK(printed(run, "FOLDER=store:/include"));
+  CHECK(printed(run, "HEADER=store:/include/shared.h"));
+  CHECK(printed(run, "PLAIN=store:/lib/" + shared));
+  CHECK(printed(run, "OWN=machine:/lib/" + shared));
+  CHECK(printed(run, "ELSEWHERE=machine:/lib/" + only));
+  CHECK(printed(run, "NOWHERE=NOWHERE-NOTFOUND"));
+  CHECK(printed(run, "doc=one; [two"));
+
+  // Without a dependency no command is replaced.
+  test::TempDir plain;
+  state.known.clear();
+  run = configure(plain.path, "open_finds", state, args);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SEVERAL=machine:/lib/" + only));
+  CHECK(printed(run, "FOLDER=machine:/include/sub"));
 }
 
 TEST_CASE("an open configure that stops keeps its log, and is not called complete") {

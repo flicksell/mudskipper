@@ -156,8 +156,11 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log) {
   const auto finish = [&] {
     if (is_find && !find.variable.empty() && !frames.empty()) {
       // The command stands in a file CMake names relative to the source folder: the project's.
-      // One on the way of a find_package is that lookup's business.
-      const std::string& own = frames.front();
+      // One on the way of a find_package is that lookup's business. The hook's own frames come
+      // first where it looks in the dependencies' folders before the rest.
+      const std::string own = *std::ranges::find_if(frames, [&](const std::string& frame) {
+        return frame.find("mud-hook") == std::string::npos || &frame == &frames.back();
+      });
       const bool nested = std::ranges::any_of(
           frames, [](const std::string& f) { return f.ends_with(" (find_package)"); });
       if (!nested && !fs::path(own).has_root_directory() && !own.starts_with("..")) {
@@ -367,27 +370,6 @@ Result<void> record_open_finds(const fs::path& build_dir, const fs::path& projec
   return write_finds(build_dir / names::project_hook_dir, machine, missing);
 }
 
-MachineUse machine_use(const fs::path& project_root, const Lookups& lookups) {
-  const fs::path root = real_path(project_root);
-  MachineUse use;
-  std::set<std::string> seen;
-  const auto add = [&](std::vector<std::string>& to, const std::string& name) {
-    if (seen.insert(lowered(name)).second) to.push_back(name);
-  };
-  for (const Request& request : lookups.requests) {
-    if (request.kind == Request::Kind::find_package && own_lookup(request) &&
-        request.answer == Request::Answer::machine && request.found &&
-        !tool_from_platform(request) &&
-        (request.where.empty() || place_of(root, request.where).machine)) {
-      add(use.packages, request.name);
-    }
-  }
-  seen.clear();
-  for (const FoundModule& module : lookups.modules) add(use.modules, module.name);
-  for (const auto& [variable, value] : lookups.variables) use.variables.push_back(variable);
-  return use;
-}
-
 std::vector<fs::path> download_sources(const std::vector<fs::path>& cmake_files) {
   std::vector<fs::path> out;
   for (const fs::path& file : cmake_files) {
@@ -419,19 +401,6 @@ std::vector<std::pair<std::string, std::string>> recorded_downloads(const fs::pa
     out.emplace_back(line.substr(0, tab), line.substr(tab + 1));
   }
   return out;
-}
-
-std::string machine_use_text(const MachineUse& use, std::size_t downloads) {
-  const std::size_t count = use.packages.size() + use.modules.size() + use.variables.size();
-  std::string text;
-  if (count > 0) {
-    text = std::to_string(count) + (count == 1 ? " package" : " packages") + " from this machine";
-  }
-  if (downloads > 0) {
-    text += (text.empty() ? "" : " and ") + std::to_string(downloads) +
-            (downloads == 1 ? " file" : " files") + " its configure downloads, with no hash";
-  }
-  return text;
 }
 
 } // namespace mud

@@ -1,6 +1,16 @@
 # `mud add` of one index library in projects of held-out-2.toml that `mud build` builds with the
-# machine's libraries (docs/notes/held-out-2.md): of three kinds, the project that takes the most
-# from the machine, and of the index libraries it looks up the first and the last by name.
+# machine's libraries on Linux. The rule, written before the trials were run:
+#
+# - The projects: by the count of docs/notes/held-out-2.md, those that take the most packages from
+#   the machine, most first, ties in the order of held-out-2.toml; the first ten for which
+#   `mud status` offers a `mud add` at all.
+# - The libraries: of those it offers one for, the first and the last by name (one, when it offers
+#   one). Each on its own, in the clone without the other's mud.toml.
+#
+# tests/sweep/moved.py makes the choice from `mud status`, builds, and checks what is linked
+# (docs/notes/moving-over.md). The first six trials below, of docs/notes/held-out-2.md, showed what
+# was wrong, and the list is known since: a development set, not a held-out one. Four of the six are
+# trials of this rule too. geant4 is an eleventh project.
 
 [[project]]
 name = "mixxx-ffmpeg"
@@ -81,3 +91,197 @@ setup = { linux = [
   'apt-get install -y -q --no-install-recommends cmake extra-cmake-modules libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev libarchive-dev libenet-dev libzstd-dev libfaad-dev qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-svg-dev > /dev/null',
 ] }
 from = "emulator"
+
+[[project]]
+name = "mixxx-benchmark"
+repo = "https://github.com/mixxxdj/mixxx"
+tag = "2.6.1"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["benchmark"]
+setup = { linux = [
+  'apt-get install -y -q sudo > /dev/null && tools/debian_buildenv.sh setup > /dev/null',
+] }
+from = "gui"
+
+[[project]]
+name = "warzone2100-bzip2"
+repo = "https://github.com/Warzone2100/warzone2100"
+tag = "4.7.0"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["bzip2"]
+setup = { linux = [
+  './get-dependencies_linux.sh ubuntu build-dependencies > /dev/null',
+  'mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1 && cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build > /dev/null && cmake --build /tmp/sdl/build > /dev/null && cmake --install /tmp/sdl/build --prefix /usr/local > /dev/null && ldconfig',
+] }
+from = "game"
+
+[[project]]
+name = "xray-16-libjpeg-turbo"
+repo = "https://github.com/OpenXRay/xray-16"
+rev = "2a8e51405682f9aae63c184a8174b6862ef8ef5d"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["libjpeg-turbo"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake make libopenal-dev libogg-dev libtheora-dev libvorbis-dev libsdl2-dev liblzo2-dev libjpeg-dev gcc g++ dpkg-dev libmimalloc-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "xray-16-sdl2"
+repo = "https://github.com/OpenXRay/xray-16"
+rev = "2a8e51405682f9aae63c184a8174b6862ef8ef5d"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["sdl2"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake make libopenal-dev libogg-dev libtheora-dev libvorbis-dev libsdl2-dev liblzo2-dev libjpeg-dev gcc g++ dpkg-dev libmimalloc-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "forgottenserver-boost"
+repo = "https://github.com/otland/forgottenserver"
+tag = "v1.6"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["boost"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends zip unzip curl tar pkg-config > /dev/null && git clone -q https://github.com/microsoft/vcpkg.git /opt/vcpkg && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=/opt/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "server"
+
+[[project]]
+name = "forgottenserver-zlib"
+repo = "https://github.com/otland/forgottenserver"
+tag = "v1.6"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["zlib"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends zip unzip curl tar pkg-config > /dev/null && git clone -q https://github.com/microsoft/vcpkg.git /opt/vcpkg && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=/opt/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "server"
+
+[[project]]
+name = "android-file-transfer-readline"
+repo = "https://github.com/whoozle/android-file-transfer-linux"
+tag = "v4.6"
+systems = ["linux"]
+size = "medium"
+tests = false
+add = ["readline"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qtbase5-dev libfuse-dev libreadline-dev qttools5-dev > /dev/null',
+] }
+from = "cli"
+
+[[project]]
+name = "lwan-sqlite3"
+repo = "https://github.com/lpereira/lwan"
+tag = "v0.7"
+systems = ["linux"]
+size = "small"
+add = ["sqlite3"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake zlib1g-dev pkg-config liblua5.1-0-dev libsqlite3-dev libmariadb-dev libmbedtls-dev > /dev/null',
+] }
+from = "library"
+
+[[project]]
+name = "lwan-zlib"
+repo = "https://github.com/lpereira/lwan"
+tag = "v0.7"
+systems = ["linux"]
+size = "small"
+add = ["zlib"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git cmake zlib1g-dev pkg-config liblua5.1-0-dev libsqlite3-dev libmariadb-dev libmbedtls-dev > /dev/null',
+] }
+from = "library"
+
+[[project]]
+name = "fheroes2-sdl2"
+repo = "https://github.com/ihhub/fheroes2"
+tag = "1.1.18"
+systems = ["linux"]
+size = "medium"
+add = ["sdl2"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gettext libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "fheroes2-zlib"
+repo = "https://github.com/ihhub/fheroes2"
+tag = "1.1.18"
+systems = ["linux"]
+size = "medium"
+add = ["zlib"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gettext libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "librecad-boost"
+repo = "https://github.com/LibreCAD/LibreCAD"
+tag = "v2.2.1.6"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["boost"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends g++ gcc make cmake git-core qtchooser libmuparser-dev librsvg2-bin libboost-dev libfreetype6-dev libicu-dev pkg-config libgl-dev libxcb-cursor0 libssl-dev libssl3 imagemagick libfuse2 rsync qtbase5-dev libqt5svg5-dev qttools5-dev qttools5-dev-tools > /dev/null',
+] }
+from = "gui"
+
+[[project]]
+name = "librecad-freetype"
+repo = "https://github.com/LibreCAD/LibreCAD"
+tag = "v2.2.1.6"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["freetype"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends g++ gcc make cmake git-core qtchooser libmuparser-dev librsvg2-bin libboost-dev libfreetype6-dev libicu-dev pkg-config libgl-dev libxcb-cursor0 libssl-dev libssl3 imagemagick libfuse2 rsync qtbase5-dev libqt5svg5-dev qttools5-dev qttools5-dev-tools > /dev/null',
+] }
+from = "gui"
+
+[[project]]
+name = "sapphire-fontconfig"
+repo = "https://github.com/SapphireServer/Sapphire"
+rev = "620aed104d06943b229c1dd2d18e60fd5088d76d"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["fontconfig"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake git libmariadb-dev zlib1g-dev mariadb-client xorg-dev > /dev/null',
+] }
+from = "server"
+
+[[project]]
+name = "geant4-expat"
+repo = "https://github.com/Geant4/geant4"
+tag = "v11.5.0"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["expat"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libexpat1-dev > /dev/null',
+] }
+from = "scientific"

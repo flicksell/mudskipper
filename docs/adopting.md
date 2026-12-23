@@ -80,9 +80,13 @@ $ mud add fmt
 
 Commit `mud.toml` and `mud.lock`. Repeat `mud add` for the next library whenever you want.
 
-**4. Close the door.** Replace `"*"` with only the machine package names you still need (`from-machine = ["OpenSSL"]`), or remove `from-machine` when none remain. From then on, any package not in `[dependencies]`, `from-machine`, or the platform is an error that says how to add it.
+It does not matter how the project looks a library up: `find_package`, `pkg_check_modules`, and `find_library` all get the store's copy first. When a project names the machine's file in a way nothing can redirect, the build says so, and `mud status` shows it:
 
-> Note on `pkg_check_modules` in an open build: if a project looks up a library via `pkg_check_modules` and the store entry installs no `.pc` file (for example `enet` in [notes/held-out-2.md](notes/held-out-2.md)), an open build still falls through to the machine's `.pc` file while `mud status` lists the package as in the store. Check linked libraries or switch off `from-machine = ["*"]` once moved.
+```text
+warning: `zlib` is in mud.toml, but the project still takes it from this machine through its own find of `MY_ZLIB`
+```
+
+**4. Close the door.** Replace `"*"` with only the machine package names you still need (`from-machine = ["OpenSSL"]`), or remove `from-machine` when none remain. From then on, any package not in `[dependencies]`, `from-machine`, or the platform is an error that says how to add it.
 
 ## Isolating right away: `mud init` and `mud init --isolated`
 

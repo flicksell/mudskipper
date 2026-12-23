@@ -20,6 +20,7 @@
 #include "deps/deps.hpp"
 #include "deps/plan.hpp"
 #include "driver/driver.hpp"
+#include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -189,8 +190,10 @@ void add_missing(std::vector<MissingLookup>& missing, MissingLookup lookup) {
 }
 
 // The pkg-config modules FindPkgConfig and cmake_pkg_config() reported not found in CMake's
-// output. A QUIET pkg_check_modules prints nothing, and is not seen.
-void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view output) {
+// output. A QUIET pkg_check_modules prints nothing, and is not seen. pkg_search_module does not
+// print which of its modules it found: `cached`, those CMake's cache has, tells.
+void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view output,
+                       const std::vector<FoundModule>& cached) {
   const std::vector<std::string_view> lines = lines_of(output);
   for (std::size_t i = 0; i < lines.size(); ++i) {
     std::string_view line = lines[i];
@@ -209,7 +212,12 @@ void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view out
           found.insert(std::string(rest.substr(0, rest.find(','))));
         }
       }
-      if (one_of && !found.empty()) break;
+      if (one_of) {
+        for (const FoundModule& module : cached) found.insert(module.name);
+        if (std::ranges::any_of(modules, [&](const std::string& m) { return found.contains(m); })) {
+          break;
+        }
+      }
       for (const std::string& module : modules) {
         if (!found.contains(module) && !module.empty()) {
           add_missing(missing, {MissingLookup::Kind::pkg_config, module, {module}, false, {}, false});
@@ -298,91 +306,11 @@ void include_misses(std::vector<MissingLookup>& missing, const fs::path& build_d
   finish();
 }
 
-// The names an index package could be known by for a file or module name: `pcre2.h` gives
-// pcre2; `libsixel` libsixel and sixel; `gtk+-3.0` gtk+-3.0, gtk+ and gtk.
-std::vector<std::string> candidates(std::string_view name) {
-  std::string base(name.substr(name.find_last_of('/') == std::string_view::npos
-                                   ? 0
-                                   : name.find_last_of('/') + 1));
-  for (const std::string_view extension : {".hpp", ".hxx", ".hh", ".h", ".pc"}) {
-    if (base.ends_with(extension)) base.resize(base.size() - extension.size());
-  }
-  std::vector<std::string> out;
-  const auto add = [&](std::string candidate) {
-    candidate = lowered(candidate);
-    if (!candidate.empty() && std::ranges::find(out, candidate) == out.end()) {
-      out.push_back(std::move(candidate));
-    }
-  };
-  add(base);
-  std::string stem = base;
-  if (const std::size_t dash = stem.find_last_of('-');
-      dash != std::string::npos && dash + 1 < stem.size() &&
-      std::isdigit(static_cast<unsigned char>(stem[dash + 1]))) {
-    stem.resize(dash);
-    add(stem);
-  }
-  while (stem.ends_with('+')) stem.pop_back();
-  add(stem);
-  if (lowered(stem).starts_with("lib") && stem.size() > 3) {
-    add(stem.substr(3));
-  } else {
-    add("lib" + stem);
-  }
-  return out;
-}
-
-// The index, its name map and the table of what its entries install, for naming packages.
-struct Namer {
-  std::optional<Index> index;
-  std::optional<NameMap> map;
-  std::vector<Installs> installs;
-
-  Namer() {
-    if (auto loaded = load_index()) {
-      index = std::move(*loaded);
-      if (auto made = make_name_map(*index, {})) map = std::move(*made);
-      installs = load_installs();
-    }
-  }
-
-  // The one index package of `packages`, else nothing.
-  std::optional<std::string> only(const std::vector<std::string>& packages) const {
-    if (packages.size() != 1 || !index->find(packages.front())) return std::nullopt;
-    return packages.front();
-  }
-
-  // The package a pkg-config module, header, file or library name means: by the table of what
-  // entries install (a module, or a header's first folder or file), else by candidates() of the
-  // name and, for a header in a folder, of that folder (`openssl/ssl.h` gives openssl).
-  std::optional<std::string> package_for(std::string_view name, MissingLookup::Kind kind) const {
-    if (!index || !map) return std::nullopt;
-    if (kind == MissingLookup::Kind::pkg_config) {
-      if (auto package = only(packages_installing_module(installs, name))) return package;
-    } else if (kind == MissingLookup::Kind::include_file || kind == MissingLookup::Kind::path ||
-               kind == MissingLookup::Kind::file) {
-      if (auto package = only(packages_installing_header(installs, name))) return package;
-    }
-    std::vector<std::string> names = candidates(name);
-    if (const std::size_t slash = name.find_first_of("/\\");
-        slash != std::string_view::npos && kind != MissingLookup::Kind::pkg_config) {
-      for (std::string& candidate : candidates(name.substr(0, slash))) {
-        names.push_back(std::move(candidate));
-      }
-    }
-    for (const std::string& candidate : names) {
-      if (index->find(candidate)) return candidate;
-      if (auto package = map->package_for_find(candidate)) return package;
-    }
-    return std::nullopt;
-  }
-};
-
 // Sets `package` of each lookup the index answers, and drops those neither the index nor a
 // [cmake] line can, and those of a package the build has already.
 void name_packages(std::vector<MissingLookup>& missing, const std::set<std::string>& dependencies,
                    std::string_view output) {
-  const Namer namer;
+  const PackageNamer namer;
   const std::optional<Index>& index = namer.index;
   const std::optional<NameMap>& map = namer.map;
   const std::size_t error_at = output.find("CMake Error");
@@ -491,7 +419,7 @@ std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& req
   for (std::size_t i = 0; i < log.size(); ++i) {
     if (log[i]->answer != Request::Answer::store_rejected || log[i]->depth != 0) continue;
     if (!map) {
-      map = Namer().map;
+      map = PackageNamer().map;
       if (!map) break;
     }
     for (const deps::MissingPart& part : deps::missing_parts(log, i, *map)) {
@@ -520,7 +448,7 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
   }
   const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
   const bool open = read_found_packages(hook_dir).open;
-  pkg_config_misses(missing, output);
+  pkg_config_misses(missing, output, found_modules(build_dir));
   include_misses(missing, build_dir);
   name_packages(missing, dependencies, output);
   for (MissingLookup& lookup : missing) lookup.open = open;
@@ -695,7 +623,7 @@ std::vector<MissingFile> missing_files(std::string_view output) {
 
 std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
                                               const std::vector<MissingFile>& files) {
-  const Namer namer;
+  const PackageNamer namer;
   std::vector<MissingLookup> out;
   for (const MissingFile& file : files) {
     const std::string name = lowered(file.name);
@@ -724,6 +652,7 @@ std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& 
 
 Lookups configured_lookups(const fs::path& build_dir) {
   Lookups lookups;
+  lookups.build_dir = build_dir;
   lookups.requests = configured_requests(build_dir);
   lookups.downloads = recorded_downloads(build_dir / names::project_hook_dir);
   lookups.modules = found_modules(build_dir);

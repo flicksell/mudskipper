@@ -492,6 +492,14 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   REQUIRE(rej_err);
   CHECK(rej_err->message == "`app` requires `PNG` version 1.7 with components apng, which the "
                             "built `libpng` does not satisfy");
+  rejected.version.clear();
+  rejected.components.clear();
+  rejected.reason = "the store's copy of libpng does not provide PNG: PNG_LIBRARY names "
+                    "/opt/lib/libpng.a, which is outside the store";
+  const auto mixed = diagnose_configure_failure("app", {rejected}, map, mud::Os::linux_os);
+  REQUIRE(mixed);
+  CHECK(mixed->message == "`app` requires `PNG`, which was mixed with a copy from elsewhere");
+  CHECK(mixed->help == rejected.reason);
 
   // One that lacks components other packages provide names those packages, and says why.
   mud::NameMap parts;

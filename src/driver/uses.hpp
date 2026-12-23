@@ -1,0 +1,121 @@
+// Where the libraries of a configured build really come from: mud's store or this machine, decided
+// by the path of what was found or linked, not by how it was looked up. Rules:
+// docs/contracts/wrapped.md, "Where a package comes from".
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "driver/driver.hpp"
+#include "index/index.hpp"
+#include "store/store.hpp"
+
+namespace mud {
+
+// The index, its name map and the table of what its entries install, for naming packages.
+struct PackageNamer {
+  std::optional<Index> index;
+  std::optional<NameMap> map;
+  std::vector<Installs> installs;
+
+  PackageNamer();
+
+  // The package a pkg-config module, header, file or library name means: by the table of what
+  // entries install (a module, or a header's first folder or file), else by candidates() of the
+  // name and, for a header in a folder, of that folder (`openssl/ssl.h` gives openssl).
+  std::optional<std::string> package_for(std::string_view name, MissingLookup::Kind kind) const;
+};
+
+// The names an index package could be known by for a file or module name: `pcre2.h` gives
+// pcre2; `libsixel` libsixel and sixel; `gtk+-3.0` gtk+-3.0, gtk+ and gtk.
+std::vector<std::string> candidates(std::string_view name);
+
+// The name a linker takes for a library file: libz.so.1, libz.a, libz.1.dylib and z.lib give `z`.
+// Nothing for a file that is no library.
+std::optional<std::string> library_stem(const std::filesystem::path& file);
+
+// What one statement of a `build.ninja` passes to the compiler or the linker, as written there.
+struct BuildStatement {
+  std::string_view output;
+  std::string_view defines;
+  std::string_view includes;
+  std::string_view link_flags;
+  std::string_view link_path;
+  std::string_view link_libraries;
+};
+void each_statement(std::string_view ninja, const std::function<void(const BuildStatement&)>& use);
+// The words of one of those values, without Ninja's and the shell's quoting.
+std::vector<std::string> build_words(std::string_view value);
+// The folders among the words of `includes`.
+std::vector<std::string> include_folders(std::string_view includes);
+// The library files among the words of a link: each absolute path as it is, and each `-l<name>`
+// as the file of that name in the first `-L` folder that has one, else as it is.
+std::vector<std::string> linked_libraries(std::string_view link_flags, std::string_view link_path,
+                                          std::string_view link_libraries);
+
+// A store entry a build was configured with.
+struct StoreLibrary {
+  std::filesystem::path prefix;
+  EntryMeta meta;
+  std::set<std::string> stems; // library_stem of each library it installs
+};
+// Those the last build into `build_dir` used, as `.mud/state.json` records them. Reads only.
+std::vector<StoreLibrary> store_libraries(const std::filesystem::path& project_root,
+                                          const std::filesystem::path& build_dir);
+
+// One way a build reaches a package's files.
+struct Way {
+  enum class Kind { find_package, pkg_config, variable, link, include };
+  Kind kind = Kind::find_package;
+  std::string name;  // the CMake package, module or variable; for a link, the file
+  std::string place; // Place::source of what was found; empty when that is not known
+};
+// "pkg-config module `libenet`".
+std::string way_text(const Way& way);
+
+// One package of a build, however many ways the project looks it up.
+struct UsedPackage {
+  std::string name;    // as the project first names it
+  std::string package; // the store entry's or the index's name for it, or empty
+  std::vector<Way> store;
+  std::vector<Way> machine;
+};
+// Every package the project's own CMake found in the store or outside the project. Not the
+// platform's. For the libraries of `store` also what the build compiles and links with.
+std::vector<UsedPackage> used_packages(const std::filesystem::path& project_root,
+                                       const Lookups& lookups,
+                                       const std::vector<StoreLibrary>& store,
+                                       const PackageNamer& namer);
+
+// Where the machine's ways of a package are: "this machine: /usr", or with two places
+// "this machine: /opt/x and pkg-config: /usr".
+std::string machine_places(const UsedPackage& used);
+
+// How a dependency, whose entry is in `store`, fared in the last build; nothing when that build
+// did not have it.
+struct Taken {
+  bool store = false;        // the project takes the store's copy somewhere
+  bool headers_only = false; // ...but links none of the libraries the entry has
+  std::vector<Way> machine;  // and where it takes this machine's
+};
+std::optional<Taken> taken(const std::string& dependency, const std::vector<StoreLibrary>& store,
+                           const std::vector<UsedPackage>& used);
+// What to tell the user when that is not the store's copy alone, else empty.
+std::string taken_text(const std::string& dependency, const Taken& taken);
+
+// The help for a configure that stops because a package of this machine was made for this machine's
+// copy of a library that is now the store's ("The INTERFACE_SDL2_SHARED property of
+// "SDL2_mixer::SDL2_mixer" does not agree"), else empty.
+std::string mixed_copies_help(std::string_view output, const PackageNamer& namer);
+
+// "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
+// nothing.
+std::string machine_use_text(std::size_t packages, std::size_t downloads);
+
+} // namespace mud

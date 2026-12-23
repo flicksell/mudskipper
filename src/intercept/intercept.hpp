@@ -126,7 +126,8 @@ struct HookState {
   bool observe = false;
   // The project's configure only (interception.md, "An open configure"): a find_package that no
   // known package answers is logged as `machine` and left to CMake's own search, as if there
-  // were no hook, and no command is replaced. Whether CMake found it is in read_found_packages.
+  // were no hook. Whether CMake found it is in read_found_packages. No command is replaced, but
+  // for find_library, find_path and find_file when `known` has a prefix: they look there first.
   bool open = false;
 };
 
@@ -297,13 +298,16 @@ std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
 // The file name under which the mud program acts as pkg-config.
 inline constexpr std::string_view pkg_config_program_name = "pkg-config";
 
+// mud's own pkg-config, `<home>/pkgconfig/bin/pkg-config`, made here when missing or another
+// mud's: a link to the running mud program, which acts as pkg-config under that name.
+Result<std::filesystem::path> own_pkg_config(const std::filesystem::path& home);
+
 // PKG_CONFIG_LIBDIR for a configure that sees `pkgconfig_dirs` (absolute folders of the
 // visible entries that hold .pc files). On Linux they are followed by `<home>/pkgconfig/system`,
 // refreshed here: links to the machine's .pc files of the system allowlist and of what those
 // require. With no folder at all it names an empty folder under `home`, created here, so that
 // pkg-config finds nothing on the machine. On macOS, where no pkg-config is reachable, also
-// PKG_CONFIG, which CMake's FindPkgConfig takes as the program: `<home>/pkgconfig/bin/pkg-config`,
-// a link to the running mud program, made here.
+// PKG_CONFIG, which CMake's FindPkgConfig takes as the program: own_pkg_config.
 Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
                  const std::vector<std::filesystem::path>& pkgconfig_dirs);

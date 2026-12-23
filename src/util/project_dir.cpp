@@ -35,6 +35,7 @@ const std::map<std::string, PathKind, std::less<>> made_by_mud = {
     {"toolchain", PathKind::folder},
     {"build", PathKind::folder},
     {"machine-pc", PathKind::folder},
+    {"pc", PathKind::folder},
     {"observe", PathKind::folder},
     {"observe-plain", PathKind::folder},
     {"src", PathKind::folder},

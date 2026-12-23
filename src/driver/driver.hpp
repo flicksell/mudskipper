@@ -151,6 +151,7 @@ std::string missing_text(const MissingLookup& missing);
 
 // What one configure of the project's CMake looked up and built.
 struct Lookups {
+  std::filesystem::path build_dir;              // what was configured
   std::vector<Request> requests;                // the hook's log, in order
   std::vector<FoundModule> modules;             // sorted by name
   // The observing configure's variables that find_library and kin found only on the machine,
@@ -207,18 +208,6 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log);
 Result<void> record_open_finds(const std::filesystem::path& build_dir,
                                const std::filesystem::path& project_root,
                                const HookState& platform, const Compiler& compiler);
-
-// What an open build takes from the machine, each name once: the packages the project's own CMake
-// found, pkg-config modules, and result variables of its own finds. Not the platform's.
-struct MachineUse {
-  std::vector<std::string> packages;
-  std::vector<std::string> modules;
-  std::vector<std::string> variables;
-};
-MachineUse machine_use(const std::filesystem::path& project_root, const Lookups& lookups);
-// "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
-// nothing.
-std::string machine_use_text(const MachineUse& use, std::size_t downloads);
 
 // The files among `cmake_files` whose commands a configure is traced for: those with the word
 // DOWNLOAD.
