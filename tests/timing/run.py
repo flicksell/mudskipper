@@ -92,6 +92,11 @@ def main():
         cmake = next(p for p in (root / "home" / "tools").glob("cmake-*/**/bin/cmake" + EXE))
         out["no-op, ninja alone (median)"] = repeated([ninja, "-C", three / ".mud/build/dev"], root, env)[1]
         out["cmake --version (median)"] = repeated([cmake, "--version"], root, env)[1]
+        if os.name == "nt":
+            vswhere = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+            out["vswhere (median)"] = repeated([vswhere, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-format", "json", "-utf8", "-nologo"], root, env)[1]
+            (root / "probe.cpp").write_text("_MSC_FULL_VER\n")
+            out["cl /EP (median)"] = repeated(["cl", "/nologo", "/EP", "/TP", root / "probe.cpp"], root, env)[1]
         run([mud, "build", "-v"], three, env, True)
 
         print("-- a CMake project, open")
