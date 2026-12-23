@@ -1,10 +1,11 @@
 """What the site says about each library of the index: a page, a row of the index, a search record.
 
 Everything here is read from the repository: the entry (registry/<name>.toml), what it installs
-(registry/installs.txt), its example program (tests/corpus/), what the Library Corpus measured
-(site/status.json, written by site/status.py) and an optional hand-written note
-(docs/libraries/<name>.md). A page is Markdown, written as if it were docs/libraries/<name>.md, so
-that links in a note and in the generated text are relative to one place; site/build.py renders it.
+(registry/installs.txt), its example program (tests/corpus/), the upstream spelling of its CMake
+names (corpus/libraries.toml), what the Library Corpus measured (site/status.json, written by
+site/status.py) and an optional hand-written note (docs/libraries/<name>.md). A page is Markdown,
+written as if it were docs/libraries/<name>.md, so that links in a note and in the generated text
+are relative to one place; site/build.py renders it.
 """
 
 from __future__ import annotations
@@ -120,8 +121,8 @@ def support(entry: dict[str, Any], program: Any, status: dict[str, Any], system:
 def load_libraries() -> list[dict[str, Any]]:
     status = load_status()
     installs = read_installs()
-    corpus = tomllib.loads((REPO_ROOT / "corpus" / "libraries.toml").read_text(encoding="utf-8"))
-    corpus_targets = {lib["name"]: lib["main_targets"] for lib in corpus["library"]}
+    ranked = tomllib.loads((REPO_ROOT / "corpus" / "libraries.toml").read_text(encoding="utf-8"))
+    corpus = {lib["name"]: lib for lib in ranked["library"]}
     consumers = tomllib.loads(
         (REPO_ROOT / "tests" / "corpus" / "consumers.toml").read_text(encoding="utf-8")
     )["consumers"]
@@ -132,9 +133,10 @@ def load_libraries() -> list[dict[str, Any]]:
         raw = (REPO_ROOT / "registry" / f"{name}.toml").read_text(encoding="utf-8").rstrip("\n")
         note = NOTES_DIR / f"{name}.md"
         measured = status["libraries"].get(name, {}).get(str(entry["version"]), {})
+        systems = {s: support(entry, program, status, s) for s in SYSTEMS}
         consumer = consumers.get(name, {})
         # mud builds everything static, so an upstream's shared targets are not there.
-        upstream = [t for t in corpus_targets.get(name, []) if "shared" not in t.lower()]
+        upstream = [t for t in corpus.get(name, {}).get("main_targets", []) if "shared" not in t.lower()]
         own = f"{name}::{name}" if entry.get("build") == "sources" else ""
         named = [t for t in entry.get("aliases", {}) if "::" in t]
         candidates = [consumer.get("target"), *entry.get("targets", []), *named, own, *upstream]
@@ -152,26 +154,27 @@ def load_libraries() -> list[dict[str, Any]]:
                 "headers": installs.get(name, {}).get("include", []),
                 "target": target,
                 "upstream_targets": upstream,
-                "find_name": find_name(entry, target),
+                "find_name": find_name(entry, target, corpus.get(name, {}).get("find_package_names", [])),
                 "program": program,
                 "program_deps": {n: str(tree[n][0]["version"]) for n in [name, *consumer.get("deps", [])]},
-                "systems": {s: support(entry, program, status, s) for s in SYSTEMS},
-                "deps": {s: m.get("deps", []) for s, m in measured.items() if m["result"] == "pass"},
+                "systems": systems,
+                "deps": {s: measured[s].get("deps", []) for s in SYSTEMS if systems[s]["state"] == "pass"},
                 "note": note.read_text(encoding="utf-8").strip() if note.is_file() else "",
             }
         )
     return libraries
 
 
-def find_name(entry: dict[str, Any], target: str) -> str:
-    """The name to write in `find_package` to get `target`, spelled as CMake projects do."""
+def find_name(entry: dict[str, Any], target: str, upstream: list[str]) -> str:
+    """The name to write in `find_package` to get `target`, in the spelling the library's package
+    has: file names differ by case on Linux, and an entry need not say its own name again."""
     names = entry.get("find", [])
+    known = {n.lower() for n in [*names, entry["name"]]}
     space, _, component = target.partition("::")
     if space + component in names:  # Qt6::Core comes with Qt6Core
         return space + component
-    if names:
-        return names[0]
-    return space if space.lower() == entry["name"].lower() else entry["name"]
+    spelled = [*names, *(n for n in [*upstream, space] if n.lower() in known), entry["name"]]
+    return next((n for n in spelled if n.lower() == space.lower()), spelled[0])
 
 
 # ---------------------------------------------------------------------------
@@ -335,7 +338,7 @@ def example(lib: dict[str, Any]) -> str:
 
 def build_sentence(settings: dict[str, Any]) -> str:
     kind = settings.get("build", "cmake")
-    where = f" in {code(settings['subdir'])}" if settings.get("subdir") else ""
+    where = f" in the folder {code(settings['subdir'])}" if settings.get("subdir") else ""
     if kind == "cmake":
         return f"`mud` runs the library's own CMake build{where}."
     if kind == "sources":
@@ -346,7 +349,7 @@ def build_sentence(settings: dict[str, Any]) -> str:
         text = f"`mud` compiles the library itself{where}, from {which}."
         extra = list(settings["sources"].get("libraries", {}))
         return text + (f" The same source also gives {codes(extra)}." if extra else "")
-    return f"`mud` runs the library's own build, which is not CMake, with the commands in the entry{where}."
+    return f"`mud` runs the library's own build{where}, which is not CMake, with the commands in the entry."
 
 
 def setting_lines(settings: dict[str, Any], comments: dict[str, str], prefix: str) -> list[str]:

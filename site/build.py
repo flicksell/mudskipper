@@ -813,7 +813,6 @@ def build_index_html(libraries: list[dict[str, Any]], records: list[dict[str, An
     ]
     for lib, record in zip(libraries, records):
         find = f' <span class="lib-find">find_package: {html.escape(", ".join(record["find"][:4]))}{", …" if len(record["find"]) > 4 else ""}</span>' if record["find"] else ""
-        about = f'<div class="lib-about">{parse_inline(record["about"])}</div>' if record["about"] else ""
         badges = " ".join(
             badge(record["systems"][s], f"{SYSTEM_NAMES[s]}: {STATE_LABELS[record['systems'][s]].lower()}") for s in SYSTEMS
         )
@@ -821,7 +820,7 @@ def build_index_html(libraries: list[dict[str, Any]], records: list[dict[str, An
             f'<li class="lib-card" data-name="{html.escape(record["name"])}"><div class="lib-head"><div class="lib-title">'
             f'<a href="{html.escape(base.href(record["page"]))}"><strong>{html.escape(record["name"])}</strong></a> '
             f'<span class="lib-ver">{html.escape(record["version"])}</span>{find}</div>'
-            f'<div class="lib-systems">{badges}</div></div>{about}</li>'
+            f'<div class="lib-systems">{badges}</div></div></li>'
         )
     # In the page itself: a page opened as a file may not fetch another one.
     data = json.dumps(records, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -1352,12 +1351,6 @@ th {
 .badge-pass { background: var(--ok-bg); color: var(--ok-fg); }
 .badge-fail { background: var(--fail-bg); color: var(--fail-fg); }
 .badge-na, .badge-unknown { background: var(--na-bg); color: var(--na-fg); }
-
-.lib-about {
-  font-size: 0.84rem;
-  color: var(--fg-muted);
-  margin-top: 0.3rem;
-}
 
 .lib-folded { margin: 0 0 1rem; }
 
