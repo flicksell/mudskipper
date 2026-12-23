@@ -47,6 +47,9 @@ struct KnownPackage {
   // CMake package names of everything the entry was built against, transitively,
   // dependencies first. The hook loads these before it answers for the entry.
   std::vector<std::string> built_against;
+  // CMake package names that Find modules of its own found when it was built. A Find module it
+  // installed that looks one up again, while the entry is loaded, searches as it did then.
+  std::vector<std::string> own_lookups = {};
   std::vector<KnownUrl> urls;
   // The targets a project that depends on it links (interception.md, "Default targets"). The
   // hook gives them in the result variables of a find_package answered from the entry.
@@ -210,8 +213,20 @@ struct Request {
                         // directory that asked (the provider cannot see an included file)
   std::string reason;   // why the hook refused or rejected it, when it says; else empty
   std::string where;    // `machine` and found: its config folder, or a file or folder it gave
+  std::string message = {}; // not found: the first line of the package's own <Name>_NOT_FOUND_MESSAGE
   int depth = 0;        // how many lookups it is nested in
 };
+
+// Gives the lookups of a log that ended the configure their messages from `errors`, what CMake
+// printed: a REQUIRED lookup whose config file says "not found" stops CMake inside the lookup,
+// before the hook can record why, and CMake prints the package's reason with its error.
+void add_reasons(std::vector<Request>& requests, std::string_view errors);
+
+// Why the find_package `requests[at]` of a request log found nothing, in the packages' own
+// words: its message, or that of the first lookup nested in it that has one, and then those of
+// the nested lookups that message names, down to the one at the bottom, joined by "; ". Empty
+// when none says anything.
+std::string not_found_chain(const std::vector<const Request*>& requests, std::size_t at);
 
 // Writes the embedded hook to `<home>/hook/mud-hook-<id>.cmake`, where <id> is the first 16
 // characters of the SHA-256 of its bytes, unless it is already there. Returns the path.

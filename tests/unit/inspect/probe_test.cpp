@@ -15,6 +15,7 @@
 #include "intercept/intercept.hpp"
 #include "store/store.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/fs.hpp"
 #include "util/process.hpp"
 
 namespace fs = std::filesystem;
@@ -828,6 +829,15 @@ TEST_CASE("probe records a package that links another package of the prefix with
                            define_imported("Guarded::guarded", "INTERFACE") +
                            "set_property(TARGET Guarded::guarded PROPERTY "
                            "INTERFACE_LINK_LIBRARIES Core::core)\n");
+  // As Qt's: the names are data for a loop, and skipped once found.
+  write_config_package(prefix, "Listed", "1.0.0",
+                       "include(CMakeFindDependencyMacro)\nset(_deps \"Core\\;1.0.0\")\n"
+                       "foreach(_dep IN LISTS _deps)\n  list(GET _dep 0 _name)\n"
+                       "  if(NOT ${_name}_FOUND)\n    find_dependency(${_name})\n  endif()\n"
+                       "endforeach()\n" +
+                           define_imported("Listed::listed", "INTERFACE") +
+                           "set_property(TARGET Listed::listed PROPERTY "
+                           "INTERFACE_LINK_LIBRARIES Core::core)\n");
 
   mud::KnownPackage entry;
   entry.name = "suite";
@@ -841,13 +851,68 @@ TEST_CASE("probe records a package that links another package of the prefix with
   for (const mud::ExportedPackage& pkg : result->packages) {
     finds.push_back(pkg.find);
   }
-  CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Loads"});
+  CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Listed", "Loads"});
   REQUIRE(result->broken.size() == 1);
   CHECK(result->broken[0].find == "Extra");
   CHECK(contains(result->broken[0].error, "Core::core"));
   CHECK(contains(result->broken[0].error, "does not load"));
   CHECK(result->broken[0].targets ==
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
+}
+
+TEST_CASE("probe settles packages in doubt together, and loads what the entry was built against once") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path base = temp.path / "store" / "base";
+  const fs::path base_dir = write_config_package(
+      base, "Base", "1.0.0",
+      "file(APPEND \"${CMAKE_CURRENT_LIST_DIR}/loads.txt\" \"x\")\n" +
+          define_imported("Base::base", "INTERFACE"));
+
+  const fs::path prefix = temp.path / "store" / "suite";
+  write_config_package(prefix, "Core", "1.0.0", define_imported("Core::core", "INTERFACE"));
+  for (const std::string name : {"Part1", "Part2", "Part3", "Part4", "Part5", "Part6"}) {
+    write_config_package(prefix, name, "1.0.0",
+                         "file(APPEND \"${CMAKE_CURRENT_LIST_DIR}/reads.txt\" \"x\")\n"
+                         "if(NOT TARGET Base::base)\n  message(FATAL_ERROR \"no Base\")\nendif()\n"
+                         "set(_name Core)\nif(NOT ${_name}_FOUND)\n"
+                         "  find_package(${_name} QUIET)\nendif()\n" +
+                             define_imported(name + "::part", "INTERFACE") + "set_property(TARGET " +
+                             name + "::part PROPERTY INTERFACE_LINK_LIBRARIES Core::core)\n");
+  }
+  write_config_package(prefix, "Rest", "1.0.0",
+                       define_imported("Rest::rest", "INTERFACE") +
+                           "set_property(TARGET Rest::rest PROPERTY INTERFACE_LINK_LIBRARIES "
+                           "Core::core)\n");
+
+  mud::KnownPackage dependency;
+  dependency.name = "base";
+  dependency.prefix = base;
+  dependency.names = {mud::KnownName{"Base", base_dir, false}};
+  mud::HookState visible;
+  visible.known = {dependency};
+  mud::KnownPackage entry;
+  entry.name = "suite";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"Core", {}, false}};
+  entry.built_against = {"Base"};
+
+  const auto result = mud::discover_targets(
+      make_request(env, temp.path / "work", std::move(entry), std::move(visible)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->broken.size() == 1);
+  CHECK(result->broken[0].find == "Rest");
+  CHECK(result->packages.size() == 7);
+  // Once in the configure that looks up every package, once in the one that asks each what it
+  // looks up, once in the one for the package still in doubt.
+  const auto loads = mud::read_file(base_dir / "loads.txt");
+  REQUIRE(loads.has_value());
+  CHECK(*loads == "xxx");
+  // Once in the first, twice in the second, not in the third.
+  const auto reads = mud::read_file(prefix / "lib/cmake/Part1/reads.txt");
+  REQUIRE(reads.has_value());
+  CHECK(*reads == "xxx");
 }
 
 TEST_CASE("probe counts what a package's config files loaded in an earlier lookup as loaded by it") {

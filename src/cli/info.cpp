@@ -89,6 +89,9 @@ void settings_lines(std::string& out, const Settings& settings) {
   } else if (!settings.submodules.paths.empty()) {
     line(out, "submodules", joined(settings.submodules.paths));
   }
+  if (!settings.deps.empty()) {
+    line(out, "deps", joined(settings.deps));
+  }
   if (settings.sources) {
     line(out, "files", settings.sources->all.files.empty() ? "none: headers only"
                                                             : joined(settings.sources->all.files));

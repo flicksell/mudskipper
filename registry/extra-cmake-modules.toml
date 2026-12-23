@@ -1,0 +1,10 @@
+name = "extra-cmake-modules"
+version = "6.33.0"
+
+git = "https://github.com/KDE/extra-cmake-modules"
+tag = "v6.33.0"
+rev = "5e732414679bf7c0ce0fc2b6be62b8791d5895db"
+
+repositories = ["https://invent.kde.org/frameworks/extra-cmake-modules"]
+
+find = ["ECM"]

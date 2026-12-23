@@ -170,6 +170,40 @@ TEST_CASE("uses: ways to one package are one row") {
                                             (world.root / "other").generic_string());
 }
 
+TEST_CASE("uses: a part of a split library is used by naming its component") {
+  World world;
+  mud::StoreLibrary part;
+  part.prefix = world.root / "store" / "tern-tools-1";
+  part.meta.name = "tern-tools";
+  part.meta.packages = {{"TernTools", false, "lib/cmake/TernTools", {}}};
+  mud::StoreLibrary other = part;
+  other.prefix = world.root / "store" / "gull-1";
+  other.meta.name = "gull";
+  other.meta.packages = {{"Gull", false, "lib/cmake/Gull", {}}};
+  world.store.push_back(part);
+  world.store.push_back(other);
+  const fs::path config = world.entry / "lib" / "cmake" / "Tern" / "TernConfig.cmake";
+  const auto nested = [&](const std::string& name) {
+    mud::Request request = lookup(name, mud::Request::Answer::store, {});
+    request.depth = 1;
+    request.from = config.generic_string();
+    return request;
+  };
+  const auto text = [&](const std::string& name) {
+    return mud::taken_text(name, *mud::taken(name, world.store, world.used()));
+  };
+  world.lookups.requests = {lookup("Tern", mud::Request::Answer::store, {}), nested("TernTools"),
+                            nested("Gull")};
+  CHECK(text("tern-tools").empty());
+  // A dependency of the library itself is no use of the project's.
+  CHECK(text("gull") == "`gull` is in mud.toml, but nothing in the project's build uses it");
+  // Nor is what mud's own lookup of every dependency loads.
+  world.lookups.requests[0].from =
+      (world.project / ".mud" / "gen" / "mud-deps.cmake").generic_string();
+  test::put(world.lookups.requests[0].from, "");
+  CHECK_FALSE(text("tern-tools").empty());
+}
+
 TEST_CASE("uses: a machine's package made for the machine's copy of a dependency") {
   const mud::PackageNamer namer;
   const std::string help = mud::mixed_copies_help(

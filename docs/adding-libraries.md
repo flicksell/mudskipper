@@ -288,6 +288,51 @@ deps = ["imgui"]
 
 ---
 
+## A CMake library that misses a dependency without saying so (`deps`)
+
+`mud` learns what a CMake library needs from its `find_package` calls. Some libraries look for a file instead, or quietly leave a part out when a program is not there. Name the package in `deps`:
+
+```toml
+[dependencies.armadillo]
+url = "https://example.com/armadillo-15.8.1.tar.xz"
+sha256 = "<64 hexadecimal characters>"
+options = { STATIC_LIB = true, OPENBLAS_PROVIDES_LAPACK = true }
+deps = ["openblas"]
+```
+
+`openblas` is built first, and the library's own `find_library(... openblas)` finds it. Most libraries do not need this: try without it.
+
+---
+
+## A library released in parts
+
+Some libraries install as one and are released as several: Qt's `Qt6::Svg` is in qtsvg, not in qtbase. Each release is a dependency of its own, and `find` says which CMake packages it installs:
+
+```toml
+[dependencies]
+qt = "6"
+
+[dependencies.qtsvg]
+git = "https://github.com/qt/qtsvg"
+tag = "v6.12.1"
+find = ["Qt6Svg", "Qt6SvgWidgets"]
+targets = ["Qt6::Svg"]
+```
+
+That is all: `find_package(Qt6 COMPONENTS Core Svg)` then finds both. When a part is missing, `mud` names the package to add, if the index has it:
+
+```mud
+     Missing `Qt6Svg` (find_package): mud add qtsvg
+```
+
+---
+
+## A package of CMake modules
+
+A package that installs only CMake files, such as KDE's extra-cmake-modules, needs nothing special: its `find` name is enough, and there is no target to choose.
+
+---
+
 ## Libraries with their own build script (`commands`)
 
 When a library has an autotools `./configure`, a `Makefile`, or a Perl configure script (such as OpenSSL or libsodium) and cannot be compiled with a simple `sources` list, use `build = "commands"`.

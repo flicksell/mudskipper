@@ -38,18 +38,18 @@ TEST_CASE("install_hook writes the embedded hook under its content's id") {
 TEST_CASE("write_hook_state removes the previous log; read_requests reads what is there") {
   test::TempDir temp;
   const fs::path dir = temp.path / "a" / "hook";
-  test::put(dir / "requests.json", "[]");
+  test::put(dir / "requests.jsonl", "");
   REQUIRE(mud::write_hook_state(dir, mud::HookState{}).has_value());
-  CHECK_FALSE(fs::exists(dir / "requests.json"));
+  CHECK_FALSE(fs::exists(dir / "requests.jsonl"));
 
   const auto none = mud::read_requests(dir);
   REQUIRE(none.has_value());
   CHECK(none->empty());
 
-  test::put(dir / "requests.json",
-            R"([{"kind":"FetchContent","name":"fmt","required":true,"quiet":false,"mode":"",)"
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"FetchContent","name":"fmt","required":true,"quiet":false,"mode":"",)"
             R"("version":"","url":"https://github.com/fmtlib/fmt","from":"/p/CMakeLists.txt",)"
-            R"("answer":"store","found":true,"targets":["fmt::fmt"]}])");
+            R"("answer":"store","found":true,"targets":["fmt::fmt"]})");
   const auto one = mud::read_requests(dir);
   REQUIRE(one.has_value());
   REQUIRE(one->size() == 1);
@@ -59,16 +59,16 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
 
   // A lookup the library's own Find module answered: its own answer when it was found, a refusal
   // when it was not. A reason is read when there is one.
-  test::put(dir / "requests.json",
-            R"([{"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"find_package","name":"CMath","required":true,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
-            R"("found":true,"targets":[],"reason":""},)"
-            R"({"kind":"find_package","name":"Own","required":false,"quiet":false,)"
+            R"("found":true,"targets":[],"reason":""})" "\n"
+            R"({"index":1,"kind":"find_package","name":"Own","required":false,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"library",)"
-            R"("found":false,"targets":[]},)"
-            R"({"kind":"find_package","name":"PNG","required":true,"quiet":false,)"
+            R"("found":false,"targets":[]})" "\n"
+            R"({"index":2,"kind":"find_package","name":"PNG","required":true,"quiet":false,)"
             R"("mode":"default","version":"","url":"","from":"","answer":"store-rejected",)"
-            R"("found":false,"targets":[],"reason":"PNG::PNG uses /usr/lib/libpng.a"}])");
+            R"("found":false,"targets":[],"reason":"PNG::PNG uses /usr/lib/libpng.a"})");
   const auto three = mud::read_requests(dir);
   REQUIRE(three.has_value());
   REQUIRE(three->size() == 3);
@@ -77,11 +77,23 @@ TEST_CASE("write_hook_state removes the previous log; read_requests reads what i
   CHECK((*three)[2].answer == mud::Request::Answer::store_rejected);
   CHECK((*three)[2].reason == "PNG::PNG uses /usr/lib/libpng.a");
 
-  test::put(dir / "requests.json", "[{\"kind\":\"find_package\"");
+  // Written when it starts and again when it ends: the last line counts.
+  const std::string start = R"({"index":0,"kind":"find_package","name":"Z","required":false,)"
+                            R"("quiet":false,"mode":"","version":"","url":"","from":"",)";
+  test::put(dir / "requests.jsonl",
+            start + R"("answer":"store-rejected","found":false,"targets":[]})" + "\r\n" + start +
+                R"("answer":"store","found":true,"targets":["Z::z"]})" + "\r\n");
+  const auto twice = mud::read_requests(dir);
+  REQUIRE(twice.has_value());
+  REQUIRE(twice->size() == 1);
+  CHECK((*twice)[0].answer == mud::Request::Answer::store);
+  CHECK((*twice)[0].targets == std::vector<std::string>{"Z::z"});
+
+  test::put(dir / "requests.jsonl", "{\"index\":0,\"kind\":\"find_package\"");
   CHECK_FALSE(mud::read_requests(dir).has_value());
-  test::put(dir / "requests.json",
-            R"([{"kind":"find_package","name":"x","required":true,"quiet":false,"mode":"",)"
-            R"("version":"","url":"","from":"","answer":"maybe","found":true,"targets":[]}])");
+  test::put(dir / "requests.jsonl",
+            R"({"index":0,"kind":"find_package","name":"x","required":true,"quiet":false,"mode":"",)"
+            R"("version":"","url":"","from":"","answer":"maybe","found":true,"targets":[]})");
   CHECK_FALSE(mud::read_requests(dir).has_value());
 }
 
@@ -382,6 +394,54 @@ TEST_CASE("machine pkg-config: the listed modules and what they require, relocat
   const auto continued = mud::machine_pkg_config(folder, {"poppler-x"}, environment);
   REQUIRE(continued.has_value());
   CHECK(continued->modules == std::vector<std::string>{"core-x", "glib-x", "poppler-x"});
+}
+
+TEST_CASE("a lookup that ended the configure gets its reason from CMake's error") {
+  std::vector<mud::Request> log(2);
+  log[0].name = "Qt6";
+  log[0].required = true;
+  log[1].name = "Qt6Svg";
+  log[1].depth = 1;
+  // As CMake prints it: wrapped, with the package's own text below.
+  mud::add_reasons(log,
+                   "CMake Error at CMakeLists.txt:3 (find_package):\n"
+                   "  Found package configuration file:\n\n"
+                   "    /store/qt/lib/cmake/Qt6/Qt6Config.cmake\n\n"
+                   "  but it set Qt6_FOUND to FALSE so package \"Qt6\" is considered to be NOT\n"
+                   "  FOUND.  Reason given by package:\n\n"
+                   "  Failed to find Qt component \"Svg\", which is a part that has a\n"
+                   "  long explanation.\n\n"
+                   "  Expected Config file at \"/x\" does NOT exist\n\n\n\n");
+  CHECK(log[0].message ==
+        "Failed to find Qt component \"Svg\", which is a part that has a long explanation");
+  CHECK(log[1].message.empty());
+  mud::add_reasons(log, "CMake Error: anything else\n");
+}
+
+TEST_CASE("the reason of a failed lookup follows the packages it names") {
+  std::vector<mud::Request> log(5);
+  const auto set = [&](std::size_t i, int depth, std::string name, std::string message) {
+    log[i].depth = depth;
+    log[i].name = std::move(name);
+    log[i].message = std::move(message);
+  };
+  set(0, 0, "Qt6", "");
+  set(1, 1, "Qt6Gui", "Qt6Gui could not be found because dependency XKB could not be found");
+  set(2, 2, "Qt6GuiPrivate", "not this one");
+  set(3, 2, "XKB", "XKB needs libxkbcommon");
+  set(4, 0, "Other", "of another lookup");
+  std::vector<const mud::Request*> requests;
+  for (const mud::Request& request : log) {
+    requests.push_back(&request);
+  }
+  CHECK(mud::not_found_chain(requests, 0) ==
+        "Qt6Gui could not be found because dependency XKB could not be found; XKB needs "
+        "libxkbcommon");
+  CHECK(mud::not_found_chain(requests, 4) == "of another lookup");
+  log[1].message.clear();
+  log[2].message.clear();
+  log[3].message.clear();
+  CHECK(mud::not_found_chain(requests, 0).empty());
 }
 
 TEST_CASE("platform_file judges a library and a header by their names") {

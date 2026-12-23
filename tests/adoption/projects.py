@@ -148,11 +148,13 @@ def summary(project, result, detail):
 
 def show_lookups(source):
     """The hook's log of the failed configure, one line per lookup."""
-    log = source / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json"
+    log = source / ".mud" / "build" / "dev" / ".mud-hook" / "requests.jsonl"
     if not log.exists():
         return
     import json
-    for request in json.loads(log.read_text(encoding="utf-8")):
+    # A line when a lookup starts and one when it ends.
+    records = map(json.loads, log.read_text(encoding="utf-8").splitlines())
+    for request in {record["index"]: record for record in records}.values():
         print(f"lookup {request.get('name')} depth={request.get('depth')} "
               f"answer={request.get('answer')} found={request.get('found')} "
               f"from={request.get('from')} where={request.get('where', '')}")

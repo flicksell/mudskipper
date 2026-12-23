@@ -332,6 +332,9 @@ std::string meta_json(const EntryMeta& meta) {
       {"system_paths", path_notes_json(meta.system_paths)},
       {"pkgconfig_dirs", meta.pkgconfig_dirs},
   };
+  if (!meta.own_lookups.empty()) {
+    json["own_lookups"] = meta.own_lookups;
+  }
   if (!meta.unresolved_requires.empty()) {
     Json unresolved = Json::array();
     for (const UnresolvedRequire& require : meta.unresolved_requires) {
@@ -385,6 +388,9 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   });
   meta.default_targets = read.strings(json, "default_targets");
   meta.optional_not_found = read.strings(json, "optional_not_found");
+  if (json.contains("own_lookups")) {
+    meta.own_lookups = read.strings(json, "own_lookups");
+  }
   meta.vendored = read.strings(json, "vendored");
   const auto path_note = [&](const Json& item) {
     return PathNote{read.string(item, "entry"), read.string(item, "path")};

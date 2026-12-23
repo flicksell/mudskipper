@@ -14,17 +14,7 @@ find = [
   "Qt6CoreTools", "Qt6GuiTools", "Qt6WidgetsTools",
 ]
 targets = ["Qt6::Core"]
-# Allow Qt6Config.cmake to find split-prefix Qt modules in separate store entries.
-find-variables = { QT_DISABLE_NO_DEFAULT_PATH_IN_QT_PACKAGES = true }
 # On Apple platforms Qt builds its modules as frameworks, static ones included, which a
 # dependency may not install. Its SQL drivers look for database clients on the machine
 # (PostgreSQL on the Windows runner).
 options = { FEATURE_framework = false, FEATURE_sql = false }
-
-[linux]
-# Qt's FindXKB.cmake is not on mud's system allowlist, so Qt6Gui fails under confinement.
-options = { FEATURE_xkbcommon = false }
-
-[macos]
-# Qt's FindGSSAPI.cmake is not on mud's system allowlist; bundled codecs avoid extra pulls.
-options = { FEATURE_gssapi = false, INPUT_libpng = "qt", INPUT_libjpeg = "qt", INPUT_harfbuzz = "qt", INPUT_freetype = "qt", INPUT_pcre = "qt" }

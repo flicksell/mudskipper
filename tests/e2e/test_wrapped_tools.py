@@ -15,8 +15,10 @@ def _cmake(*lines):
 
 
 def _requests(proj):
-    path = proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json"
-    return {request["name"]: request for request in json.loads(path.read_text(encoding="utf-8"))}
+    path = proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.jsonl"
+    # The last line of a lookup is how it ended.
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {request["name"]: request for request in map(json.loads, lines)}
 
 
 class WrappedTools(MudTestCase):

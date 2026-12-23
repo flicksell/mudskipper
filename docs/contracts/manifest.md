@@ -114,6 +114,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | `aliases` | table: string values | Further target names, given whenever its package is answered, by `find_package` or `FetchContent`: alias → exported target. A `find_package` answer defines only those with `::`; a link of one without `::` reaches its target unless the project has a target of that name ([interception.md](interception.md), "From the store", step 8) |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
+| `deps` | array of strings | Packages the library's CMake build needs and does not look up by a name `mud` knows ([backends.md](backends.md), "`deps`") |
 | `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |
 | `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |
 | `submodules` | `true` or array of strings | The git submodules fetched with its source: the submodules at these paths, or `true` for all of them, recursively. Default: none. Needs a `git` source, its own or the index's. Replaces the index's whole. See [store.md](store.md), "Submodules" |

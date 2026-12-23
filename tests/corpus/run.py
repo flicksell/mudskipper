@@ -13,9 +13,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -62,8 +64,15 @@ SETTING_KINDS = {
 KNOWN_SECONDS = {
     "grpc": 2200, "qt": 1400, "arrow": 900, "folly": 900, "opencv": 750, "protobuf": 670,
     "boost": 240, "abseil": 240, "harfbuzz": 150, "curl": 120, "openssl": 100,
+    # Each builds qt first.
+    "qtdeclarative": 6500, "qtmultimedia": 1800, "qt5compat": 1500, "qtimageformats": 1500,
+    "qtshadertools": 1500, "qtsvg": 1500, "qttools": 1500, "qtwebsockets": 1500, "armadillo": 260,
 }
 DEFAULT_SECONDS = 60
+
+# A consumer runs for a moment once it is built: one that waits (on Windows an assertion of a
+# debug runtime opens a dialog) must not use up the time its library has to build.
+RUN_SECONDS = 600
 
 # Left out of --bare: each takes from several minutes to an hour, and with its dependencies'.
 BARE_SLOW = frozenset({"grpc", "qt", "arrow", "folly", "opencv", "protobuf", "boost"})
@@ -415,6 +424,11 @@ def resolve_consumer_source(
     consumers_data: dict[str, dict[str, Any]],
     consumers_dir: Path,
 ) -> tuple[str, str] | None:
+    """The file of `name`'s consumer program in its project, and its text. A consumer that is a
+    folder is a CMake project of its own: create_scratch_project copies all of it."""
+    cmake_file = consumers_dir / name / "CMakeLists.txt"
+    if cmake_file.is_file():
+        return ("CMakeLists.txt", cmake_file.read_text(encoding="utf-8"))
     cpp_file = consumers_dir / f"{name}.cpp"
     if cpp_file.is_file():
         return ("src/main.cpp", cpp_file.read_text(encoding="utf-8"))
@@ -433,16 +447,16 @@ def save_failure(
     logs_dir: Path, name: str, stage: str, stdout: str, stderr: str, project: Path
 ) -> None:
     """Keeps what explains a failed stage: its whole output, and the lookups the project's
-    configure made (`requests.json` of the dependency hook), as `<name>.<stage>.txt` and
-    `<name>.<profile>.requests.json`."""
+    configure made (`requests.jsonl` of the dependency hook), as `<name>.<stage>.txt` and
+    `<name>.<profile>.requests.jsonl`."""
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / f"{name}.{stage}.txt").write_text(
             strip_ansi(stdout) + "\n" + strip_ansi(stderr), encoding="utf-8"
         )
-        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.json")):
+        for requests in sorted(project.glob(".mud/build/*/.mud-hook/requests.jsonl")):
             profile = requests.parent.parent.name
-            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.json")
+            shutil.copy2(requests, logs_dir / f"{name}.{profile}.requests.jsonl")
     except OSError as exc:
         sys.stderr.write(f"warning: cannot keep the output of {name}: {exc}\n")
 
@@ -465,7 +479,11 @@ def create_scratch_project(
     project_dir: Path,
     source_relpath: str,
     source_content: str,
+    folder: Path,
 ) -> None:
+    if folder.is_dir():
+        shutil.copytree(folder, project_dir, dirs_exist_ok=True)
+        return
     project_dir.mkdir(parents=True, exist_ok=True)
     src_path = project_dir / source_relpath
     src_path.parent.mkdir(parents=True, exist_ok=True)
@@ -517,6 +535,20 @@ def set_dependency(project_dir: Path, name: str, value: dict[str, Any]) -> None:
     manifest.write_text(head + sep + deps, encoding="utf-8")
 
 
+def kill_tree(proc: subprocess.Popen[str]) -> None:
+    if IS_WINDOWS:
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def run_step(
     cmd: list[str],
     cwd: Path,
@@ -524,24 +556,36 @@ def run_step(
     timeout: int,
 ) -> tuple[int, str, str, float, bool]:
     start = time.monotonic()
+    # In a group of its own, so that a time out ends what the command started too: a child left
+    # over keeps the output open, and reading it to its end would wait for that child.
+    group: dict[str, Any] = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WINDOWS else {"start_new_session": True}
+    )
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        **group,
+    )
+    timed_out = False
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd),
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout if timeout > 0 else None,
-        )
-        elapsed = time.monotonic() - start
-        return (proc.returncode, proc.stdout, proc.stderr, elapsed, False)
-    except subprocess.TimeoutExpired as exc:
-        elapsed = time.monotonic() - start
-        stdout = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode("utf-8", "replace")
-        stderr = exc.stderr if isinstance(exc.stderr, str) else (exc.stderr or b"").decode("utf-8", "replace")
+        stdout, stderr = proc.communicate(timeout=timeout if timeout > 0 else None)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill_tree(proc)
+        stdout, stderr = proc.communicate()
+    except BaseException:
+        kill_tree(proc)
+        raise
+    elapsed = time.monotonic() - start
+    if timed_out:
         stderr = (stderr + f"\nerror: timed out after {timeout}s\n").lstrip("\n")
         return (124, stdout, stderr, elapsed, True)
+    return (proc.returncode, stdout, stderr, elapsed, False)
 
 
 def extract_error_lines(stderr: str, stdout: str, max_lines: int = 10) -> tuple[str, list[str]]:
@@ -1457,6 +1501,33 @@ def skip_reason(
     return None
 
 
+class DiskWatch:
+    """The most disk a library's build took at once, in GiB, on the volume of `folder`: what its
+    sources, build folders and entries added to what was in use before."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.before = self.least = shutil.disk_usage(folder).free
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self._watch, daemon=True)
+        self.thread.start()
+
+    def _watch(self) -> None:
+        while not self.done.wait(2):
+            self.least = min(self.least, shutil.disk_usage(self.folder).free)
+
+    def stop(self) -> dict[str, float]:
+        self.done.set()
+        self.thread.join()
+        free = shutil.disk_usage(self.folder).free
+        gib = 1 << 30
+        return {
+            "peak_gib": round((self.before - min(self.least, free)) / gib, 1),
+            "kept_gib": round((self.before - free) / gib, 1),
+            "free_gib": round(free / gib, 1),
+        }
+
+
 def run_stages(
     stages: list[tuple[str, list[str]]],
     proj_dir: Path,
@@ -1476,10 +1547,11 @@ def run_stages(
         "err": "",
     }
     for stage_name, cmd in stages:
+        limit = min(timeout, RUN_SECONDS) if stage_name == "run" and timeout > 0 else timeout
         stage_elapsed = 0.0
         attempt = 0
         while True:
-            rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, env, timeout)
+            rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, env, limit)
             stage_elapsed += elapsed
             if (
                 rc != 0
@@ -1763,9 +1835,16 @@ def main(argv: list[str] | None = None) -> int:
             source_relpath, source_content = consumer
             timeout = library_timeout(args.timeout, consumers_data.get(name))
             proj_dir = projects_dir / name
-            create_scratch_project(proj_dir, source_relpath, source_content)
+            create_scratch_project(
+                proj_dir, source_relpath, source_content, consumers_dir / name
+            )
 
-            init_cmd = [mud_bin, "init", "--name", safe_package_name(name)]
+            # A consumer that is a CMake project comes with its mud.toml.
+            init_cmds = (
+                []
+                if (proj_dir / "mud.toml").exists()
+                else [[mud_bin, "init", "--name", safe_package_name(name)]]
+            )
             add_cmd, dep_mode = build_add_command(
                 mud_bin, lib, bare=args.bare, index_packages=index_packages
             )
@@ -1783,7 +1862,7 @@ def main(argv: list[str] | None = None) -> int:
 
             base_record["mode"] = dep_mode
             base_record["commands"] = [
-                shlex.join(init_cmd),
+                *[shlex.join(cmd) for cmd in init_cmds],
                 *[shlex.join(cmd) for cmd in extra_add_cmds],
                 shlex.join(add_cmd),
                 shlex.join(build_cmd),
@@ -1804,7 +1883,8 @@ def main(argv: list[str] | None = None) -> int:
             before_hooks = snapshot_hook_dirs(build_dir)
 
             total_start = time.monotonic()
-            first = run_stages([("init", init_cmd)], proj_dir, mud_env, timeout, label)
+            disk = DiskWatch(tmp_root)
+            first = run_stages([("init", cmd) for cmd in init_cmds], proj_dir, mud_env, timeout, label)
             if first["failed_stage"] is None:
                 if source_relpath == "src/main.c":
                     starter_cpp = proj_dir / "src" / "main.cpp"
@@ -1832,6 +1912,11 @@ def main(argv: list[str] | None = None) -> int:
                     save_failure(logs_dir, name, failed_stage, first["out"], first["err"], proj_dir)
 
             total_seconds = round(time.monotonic() - total_start, 3)
+            disk_use = disk.stop()
+            sys.stderr.write(
+                f"{label}: disk {disk_use['peak_gib']} GiB at most, {disk_use['kept_gib']} GiB kept, "
+                f"{disk_use['free_gib']} GiB free\n"
+            )
             lock_packages = parse_lockfile_packages(proj_dir / "mud.lock")
             (
                 pulled_packages,
@@ -1876,6 +1961,7 @@ def main(argv: list[str] | None = None) -> int:
                     "refused_lookups": refused_lookups,
                     "writes_into_source": extract_copied_sources("\n".join(first["stderr"])),
                     "seconds": total_seconds,
+                    "disk": disk_use,
                     "stage_seconds": first["seconds"],
                     "pulled_packages": pulled_packages,
                     "tools_used": tools_used,

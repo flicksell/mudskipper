@@ -4,7 +4,7 @@
 # Rules: docs/contracts/interception.md.
 #
 # Reads  ${MUD_HOOK_DIR}/state.cmake    what this configure may be answered from (intercept.cpp)
-# Writes ${MUD_HOOK_DIR}/requests.json  every lookup, rewritten after each one
+# Writes ${MUD_HOOK_DIR}/requests.jsonl every lookup: a line when it starts and one when it ends
 
 if(CMAKE_VERSION VERSION_LESS 3.28)
   message(FATAL_ERROR "mud: CMake 3.28 or newer is required; this is ${CMAKE_VERSION}")
@@ -18,12 +18,12 @@ if(NOT DEFINED MUD_HOOK_DIR)
   message(FATAL_ERROR "mud: the hook was included without MUD_HOOK_DIR")
 endif()
 include("${MUD_HOOK_DIR}/state.cmake")
-set_property(GLOBAL PROPERTY _MUD_LOG "${MUD_HOOK_DIR}/requests.json")
+set_property(GLOBAL PROPERTY _MUD_LOG "${MUD_HOOK_DIR}/requests.jsonl")
 set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT 0)
 set_property(GLOBAL PROPERTY _MUD_DEPTH 0)
 set_property(GLOBAL PROPERTY _MUD_CONFINED 0)
 set_property(GLOBAL PROPERTY _MUD_MACHINE_DEPTH 0)
-file(WRITE "${MUD_HOOK_DIR}/requests.json" "[]\n")
+file(WRITE "${MUD_HOOK_DIR}/requests.jsonl" "")
 
 # --- Names -------------------------------------------------------------------------------------
 
@@ -83,7 +83,8 @@ list(LENGTH MUD_PACKAGES _mud_count)
 math(EXPR _mud_count "${_mud_count} - 1")
 if(_mud_count GREATER_EQUAL 0)
   foreach(_mud_p RANGE ${_mud_count})
-    foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES MUD_PKG_${_mud_p}_BUILT_AGAINST)
+    foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES MUD_PKG_${_mud_p}_BUILT_AGAINST
+        MUD_PKG_${_mud_p}_OWN_LOOKUPS)
       _mud_check_name("${_mud_name}" "CMake package name")
     endforeach()
     foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
@@ -399,7 +400,10 @@ endfunction()
 # Whether the library being configured ships a Find module for `name`: one on CMAKE_MODULE_PATH
 # inside its source tree, or inside the prefix of a store entry whose package is being loaded
 # (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed). A folder
-# counts as given and with links resolved, the file's own links included.
+# counts as given and with links resolved, the file's own links included. Entries that are parts of
+# one library install into one tree elsewhere: a folder of the module path inside an entry stands
+# for the same folder of every entry being loaded that was built against it (qt's lib/cmake/Qt6 is
+# on it, and qt5compat installs FindWrapIconv.cmake there).
 # `dirs_out` receives the folders of CMAKE_MODULE_PATH that supply the answer, less any whose
 # Find<name>.cmake leads out of its tree: the module path of the lookup, so that no folder
 # outside listed before them supplies the file.
@@ -409,6 +413,26 @@ function(_mud_library_module out dirs_out name)
   foreach(p IN LISTS entries)
     list(APPEND trees "${MUD_PKG_${p}_PREFIX}")
   endforeach()
+  _mud_module_path(module_path)
+  set(shared "")
+  foreach(p IN LISTS entries)
+    foreach(root IN LISTS MUD_PKG_${p}_ROOTS)
+      if(root STREQUAL MUD_PKG_${p}_PREFIX OR NOT IS_DIRECTORY "${root}")
+        continue()
+      endif()
+      file(REAL_PATH "${root}" real_root)
+      foreach(dir IN LISTS module_path)
+        file(REAL_PATH "${dir}" real)
+        cmake_path(IS_PREFIX real_root "${real}" NORMALIZE inside)
+        if(inside)
+          cmake_path(RELATIVE_PATH real BASE_DIRECTORY "${real_root}" OUTPUT_VARIABLE relative)
+          list(APPEND shared "${MUD_PKG_${p}_PREFIX}/${relative}")
+        endif()
+      endforeach()
+    endforeach()
+  endforeach()
+  list(APPEND module_path ${shared})
+  list(REMOVE_DUPLICATES module_path)
   # The source tree first: a store entry's module answers only when the tree has none.
   set(found FALSE)
   set(dirs "")
@@ -418,7 +442,6 @@ function(_mud_library_module out dirs_out name)
     endif()
     file(REAL_PATH "${tree}" real_tree)
     set(dirs "")
-    _mud_module_path(module_path)
     foreach(dir IN LISTS module_path)
       get_filename_component(dir "${dir}" ABSOLUTE)
       if(NOT IS_DIRECTORY "${dir}")
@@ -673,35 +696,30 @@ function(_mud_json_bool out value)
   endif()
 endfunction()
 
-function(_mud_write_log)
+# Adds record `i` to the log as it stands. A record is written when its lookup starts, since that
+# may stop the configure, and again when it ends: the last line of an index counts. Lines are
+# only ever added, because a large package makes thousands of lookups (Qt with its plugins).
+function(_mud_log_record i)
   get_property(log GLOBAL PROPERTY _MUD_LOG)
-  get_property(count GLOBAL PROPERTY _MUD_REQUEST_COUNT)
-  set(text "[")
-  set(separator "\n")
-  if(count GREATER 0)
-    math(EXPR last "${count} - 1")
-    foreach(i RANGE ${last})
-      get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
-      get_property(answer GLOBAL PROPERTY _MUD_REQUEST_${i}_ANSWER)
-      get_property(found GLOBAL PROPERTY _MUD_REQUEST_${i}_FOUND)
-      get_property(targets GLOBAL PROPERTY _MUD_REQUEST_${i}_TARGETS)
-      get_property(reason GLOBAL PROPERTY _MUD_REQUEST_${i}_REASON)
-      get_property(where GLOBAL PROPERTY _MUD_REQUEST_${i}_WHERE)
-      _mud_json(answer "${answer}")
-      _mud_json(reason "${reason}")
-      _mud_json(where "${where}")
-      _mud_json_bool(found "${found}")
-      set(items "")
-      foreach(target IN LISTS targets)
-        _mud_json(target "${target}")
-        list(APPEND items "${target}")
-      endforeach()
-      list(JOIN items "," items)
-      string(APPEND text "${separator}{${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where}}")
-      set(separator ",\n")
-    endforeach()
-  endif()
-  file(WRITE "${log}" "${text}\n]\n")
+  get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
+  get_property(answer GLOBAL PROPERTY _MUD_REQUEST_${i}_ANSWER)
+  get_property(found GLOBAL PROPERTY _MUD_REQUEST_${i}_FOUND)
+  get_property(targets GLOBAL PROPERTY _MUD_REQUEST_${i}_TARGETS)
+  get_property(reason GLOBAL PROPERTY _MUD_REQUEST_${i}_REASON)
+  get_property(where GLOBAL PROPERTY _MUD_REQUEST_${i}_WHERE)
+  get_property(message GLOBAL PROPERTY _MUD_REQUEST_${i}_MESSAGE)
+  _mud_json(message "${message}")
+  _mud_json(answer "${answer}")
+  _mud_json(reason "${reason}")
+  _mud_json(where "${where}")
+  _mud_json_bool(found "${found}")
+  set(items "")
+  foreach(target IN LISTS targets)
+    _mud_json(target "${target}")
+    list(APPEND items "${target}")
+  endforeach()
+  list(JOIN items "," items)
+  file(APPEND "${log}" "{\"index\":${i},${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}\n")
   _mud_write_found("")
 endfunction()
 
@@ -724,6 +742,7 @@ endfunction()
 # the imported targets the lookup creates in this directory. Any further arguments are the
 # components the lookup requires, encoded.
 function(_mud_begin kind name answer required quiet mode version url ref from)
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT ${count})
@@ -740,7 +759,6 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
     string(APPEND components "${separator}${component}")
     set(separator ",")
   endforeach()
-  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD
     "\"depth\":${depth},\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"ref\":${ref},\"from\":${from}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
@@ -766,7 +784,7 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_SAVED_${depth} FALSE)
   math(EXPR depth "${depth} + 1")
   set_property(GLOBAL PROPERTY _MUD_DEPTH ${depth})
-  _mud_write_log()
+  _mud_log_record(${index})
 endfunction()
 
 # The imported targets frame `depth` has created so far: `created_out` with those of the lookups
@@ -805,7 +823,7 @@ function(_mud_finish out answer found)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_FOUND "${found}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_TARGETS "${own}")
-  _mud_write_log()
+  _mud_log_record(${index})
   set(${out} "${own}" PARENT_SCOPE)
 endfunction()
 
@@ -943,7 +961,8 @@ endmacro()
 # and `args_out` its arguments, `module_out` whether a Find module may answer it and `own_out`
 # whether that is one on the library's module path. Those are the original ones, in Module mode for a Module-only
 # name, and kept to the store: HINTS and PATHS are dropped, and a search for config files skips
-# every place outside CMAKE_PREFIX_PATH and <Name>_ROOT.
+# every place outside CMAKE_PREFIX_PATH and <Name>_ROOT, and CMAKE_PREFIX_PATH too when the entry
+# has a config file for the name.
 #
 # Names compare without regard to case, file names on most file systems with it. A search for a
 # Find module uses the entry's spelling unless one with the caller's exists; a search for config
@@ -982,6 +1001,11 @@ function(_mud_store_lookup lookup_out args_out module_out own_out name k)
     endif()
     list(APPEND args NO_CMAKE_ENVIRONMENT_PATH NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_PACKAGE_REGISTRY
       NO_CMAKE_SYSTEM_PATH NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+    if(NOT "${MUD_NAME_${k}_DIR}" STREQUAL "")
+      # <Name>_DIR gives the file and <Name>_ROOT the entry, so nothing is left to re-root. CMake
+      # would re-root its ignored paths all the same, a tenth of a second a lookup on macOS.
+      list(APPEND args NO_CMAKE_PATH NO_CMAKE_FIND_ROOT_PATH)
+    endif()
   endif()
   set(module TRUE)
   set(own FALSE)
@@ -1645,9 +1669,21 @@ function(_mud_find_begin name)
     endif()
     # Nested in a lookup answered from the store, the machine is searched as the library asked
     # for an allowlisted package or its own config file; its own Find module, and a store
-    # entry's config file, stay confined.
+    # entry's config file, stay confined. But a Find module that found the package when the entry
+    # being loaded was built searches as it did then: what the entry took from the platform
+    # (Qt's XKB, from /usr) is there to be found again.
     get_property(confined GLOBAL PROPERTY _MUD_CONFINED)
-    if(confined GREATER 0 AND NOT (answer STREQUAL "library" AND (own OR own_entry GREATER -1)))
+    set(stays FALSE)
+    if(answer STREQUAL "library" AND (own OR own_entry GREATER -1))
+      set(stays TRUE)
+      _mud_loading_entries(entries)
+      foreach(p IN LISTS entries)
+        if(own AND lower IN_LIST MUD_PKG_${p}_OWN_LOOKUPS)
+          set(stays FALSE)
+        endif()
+      endforeach()
+    endif()
+    if(confined GREATER 0 AND NOT stays)
       _mud_roots_save(_MUD_FRAME_SAVED_${depth})
       _mud_roots_load(_MUD_LIBRARY_ROOTS)
     endif()
@@ -1687,6 +1723,18 @@ function(_mud_find_end name)
   if(${name}_FOUND OR ${upper}_FOUND)
     set(found TRUE)
   endif()
+  # What its config file or Find module says of why: the first line.
+  set(message "")
+  if(NOT found)
+    foreach(n IN ITEMS "${lookup}" "${name}")
+      if(message STREQUAL "" AND NOT "${${n}_NOT_FOUND_MESSAGE}" STREQUAL "")
+        string(STRIP "${${n}_NOT_FOUND_MESSAGE}" message)
+        string(REGEX REPLACE "[ \t\r]*\n.*$" "" message "${message}")
+        string(REGEX REPLACE "[.]$" "" message "${message}")
+      endif()
+    endforeach()
+    set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_MESSAGE "${message}")
+  endif()
   set(reason "")
   if(answer STREQUAL "store-rejected")
     get_property(k GLOBAL PROPERTY _MUD_FRAME_${depth}_KNOWN)
@@ -1719,6 +1767,9 @@ function(_mud_find_end name)
       _mud_decode_list(args ${args})
       string(JOIN " " call "${name}" ${args})
       set(reason "${copy} does not satisfy find_package(${call})")
+      if(NOT message STREQUAL "")
+        string(APPEND reason ": ${message}")
+      endif()
     endif()
     if(NOT found)
       get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
@@ -2731,28 +2782,56 @@ endif()
 set_property(GLOBAL PROPERTY _MUD_OWN_VARIABLES
   "^(_mud_|ARGC$|ARGN$|ARGV[0-9]*$|CMAKE_CURRENT_FUNCTION)")
 
+# Lists in `names` every variable of the provider's scope, and in `records` the same with their
+# values, one item each: the name, the character 2, the value. A large package's lookups set
+# thousands of variables (Qt's), and every lookup is recorded twice, so the values are read by
+# one string(CONFIGURE), not by a command each. It reads `@NAME@` for the characters below; a
+# variable whose name has another is added on its own.
+macro(_mud_record names records)
+  get_cmake_property(${names} VARIABLES)
+  get_property(_mud_own GLOBAL PROPERTY _MUD_OWN_VARIABLES)
+  list(FILTER ${names} EXCLUDE REGEX "${_mud_own}")
+  string(ASCII 1 _mud_end)
+  string(ASCII 2 _mud_is)
+  set(_mud_plain "${${names}}")
+  set(_mud_odd "")
+  if(_mud_plain MATCHES "[^A-Za-z0-9/_.+;-]")
+    set(_mud_odd "${${names}}")
+    list(FILTER _mud_plain EXCLUDE REGEX "[^A-Za-z0-9/_.+-]")
+    list(FILTER _mud_odd INCLUDE REGEX "[^A-Za-z0-9/_.+-]")
+  endif()
+  list(TRANSFORM _mud_plain REPLACE "^(.+)$" "\\1${_mud_is}@\\1@${_mud_end}")
+  list(JOIN _mud_plain "" _mud_plain)
+  string(CONFIGURE "${_mud_plain}" ${records} @ONLY)
+  foreach(_mud_v IN LISTS _mud_odd)
+    string(APPEND ${records} "${_mud_v}${_mud_is}${${_mud_v}}${_mud_end}")
+  endforeach()
+  # The characters that would split or join the items of a list become others: the values are
+  # compared, never read back.
+  set(_mud_i 3)
+  foreach(_mud_c IN ITEMS "\\" "[" "]" ";")
+    string(ASCII ${_mud_i} _mud_s)
+    string(REPLACE "${_mud_c}" "${_mud_s}" ${records} "${${records}}")
+    math(EXPR _mud_i "${_mud_i} + 1")
+  endforeach()
+  string(REPLACE "${_mud_end}" ";" ${records} "${${records}}")
+endmacro()
+
 # Records every variable of the provider's scope and its value, before the lookup.
 macro(_mud_snapshot)
-  get_cmake_property(_mud_before VARIABLES)
-  get_property(_mud_own GLOBAL PROPERTY _MUD_OWN_VARIABLES)
-  list(FILTER _mud_before EXCLUDE REGEX "${_mud_own}")
-  foreach(_mud_v IN LISTS _mud_before)
-    set("_mud_was_${_mud_v}" "${${_mud_v}}")
-  endforeach()
+  _mud_record(_mud_before _mud_was)
 endmacro()
 
 # Gives the caller what the lookup left in the provider's scope: every variable it set or
 # changed, and none it unset. A variable whose value is now its cache entry's is unset in the
 # caller rather than set, so that the caller reads the cache entry, as it would have.
 macro(_mud_propagate)
-  get_cmake_property(_mud_after VARIABLES)
-  list(FILTER _mud_after EXCLUDE REGEX "${_mud_own}")
-  foreach(_mud_v IN LISTS _mud_after)
-    if(DEFINED "_mud_was_${_mud_v}" AND "${${_mud_v}}" STREQUAL "${_mud_was_${_mud_v}}")
-      continue()
-    endif()
+  _mud_record(_mud_after _mud_now)
+  list(REMOVE_ITEM _mud_now "" ${_mud_was})
+  list(TRANSFORM _mud_now REPLACE "${_mud_is}.*$" "")
+  foreach(_mud_v IN LISTS _mud_now)
     if(DEFINED "CACHE{${_mud_v}}" AND "${${_mud_v}}" STREQUAL "$CACHE{${_mud_v}}")
-      if(DEFINED "_mud_was_${_mud_v}")
+      if("${_mud_v}" IN_LIST _mud_before)
         unset("${_mud_v}" PARENT_SCOPE)
       endif()
     else()
@@ -2772,6 +2851,18 @@ endmacro()
 # function's scope is copied back to the caller (_mud_propagate). Functions, macros and targets
 # a Find module or config file defines are not scoped and need nothing.
 function(_mud_provide_dependency _mud_method _mud_name)
+  # Set by target discovery's second configure (probe.cpp), once everything is loaded: a lookup of
+  # one of these names is only noted, to tell what a package looks up itself.
+  get_property(_mud_noted GLOBAL PROPERTY _MUD_NOTED_NAMES)
+  if(_mud_noted AND _mud_method STREQUAL "FIND_PACKAGE")
+    string(TOLOWER "${_mud_name}" _mud_lower)
+    if(_mud_lower IN_LIST _mud_noted)
+      get_property(_mud_file GLOBAL PROPERTY _MUD_NOTED_FILE)
+      file(APPEND "${_mud_file}" "\t${_mud_lower}\n")
+      set("${_mud_name}_FOUND" TRUE PARENT_SCOPE)
+      return()
+    endif()
+  endif()
   set(_mud_given "")
   if(ARGC GREATER 2)
     math(EXPR _mud_last "${ARGC} - 1")

@@ -307,6 +307,14 @@ std::string check_build_settings(const Settings& settings) {
   if (settings.commands && build != "commands") {
     return "`commands` needs `build = \"commands\"`";
   }
+  if (!settings.deps.empty() && (build == "sources" || build == "commands")) {
+    return "`deps` is for a CMake build; a recipe lists them as `" + build + ".deps`";
+  }
+  for (const std::string& dep : settings.deps) {
+    if (!is_package_name(dep)) {
+      return "`deps`: " + ticked(dep) + " is not a package name";
+    }
+  }
   if (build == "sources") {
     if (!settings.sources) {
       return "`build = \"sources\"` needs a `sources` table";
@@ -595,6 +603,12 @@ Settings merge_settings(const Settings& base, const Settings& over) {
     if (over.build != "commands") {
       merged.commands.reset();
     }
+    if (over.build != "cmake") {
+      merged.deps.clear();
+    }
+  }
+  if (!over.deps.empty()) {
+    merged.deps = over.deps;
   }
   if (over.sources) {
     merged.sources = over.sources;

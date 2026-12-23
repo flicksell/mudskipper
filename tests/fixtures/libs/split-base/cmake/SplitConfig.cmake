@@ -1,0 +1,12 @@
+get_filename_component(_split_dir "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
+list(APPEND CMAKE_MODULE_PATH "${_split_dir}")
+set(Split_FOUND TRUE)
+foreach(_split_component IN LISTS Split_FIND_COMPONENTS)
+  find_package(Split${_split_component} QUIET PATHS "${_split_dir}/.." NO_DEFAULT_PATH)
+  if(NOT Split${_split_component}_FOUND AND Split_FIND_REQUIRED_${_split_component})
+    set(Split_FOUND FALSE)
+    set(Split_NOT_FOUND_MESSAGE
+      "Failed to find the component ${_split_component}.\nIt is expected in ${_split_dir}/..")
+    break()
+  endif()
+endforeach()

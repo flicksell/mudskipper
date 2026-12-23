@@ -1,0 +1,8 @@
+include(CMakeFindDependencyMacro)
+get_filename_component(_split_dir "${CMAKE_CURRENT_LIST_DIR}/../Split" REALPATH)
+list(APPEND CMAKE_MODULE_PATH "${_split_dir}")
+include("${_split_dir}/SplitDependencies.cmake")
+find_dependency(SplitPlatform)
+set(_split_gui_deps Splitcore)
+split_find_dependencies(_split_gui_deps)
+include("${CMAKE_CURRENT_LIST_DIR}/SplitguiTargets.cmake")

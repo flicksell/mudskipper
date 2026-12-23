@@ -242,6 +242,23 @@ class StoreInstallTest(MudTestCase):
 class StoreRecoveryTest(MudTestCase):
     """store.md & testing.md: deleted entries, incomplete entries and failed builds."""
 
+    def test_a_library_with_too_long_object_paths_is_built_with_short_ones(self):
+        """CMake warns that an object file's path is longer than the compiler takes."""
+        url, rev = self.lib_repo("long-paths")
+        proj = self.make_project(
+            "app",
+            {
+                "mud.toml": manifest(
+                    rest=f'\n[dependencies]\nlong-paths = {{ git = "{url}", rev = "{rev}" }}\n'
+                ),
+                "src/main.cpp": '#include <cstdio>\n#include "long_paths.hpp"\n'
+                'int main() { std::printf("%d\\n", long_paths_value()); }\n',
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out.strip(), "2", msg=repr(res))
+
     def test_deleted_store_entry_and_deleted_src_are_rebuilt(self):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
         proj = self.make_project(

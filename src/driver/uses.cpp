@@ -349,9 +349,12 @@ public:
   std::vector<UsedPackage> packages;
 
   void add(const Request& request) {
-    if (!own_lookup(request) || tool_from_platform(request)) return;
     // The lookup of every dependency that mud adds to the project's configure says nothing.
-    if (under(root / names::project_dir / "gen", real_path(request.from))) return;
+    if (request.depth == 0) {
+      outer = under(root / names::project_dir / "gen", real_path(request.from)) ? nullptr : &request;
+      if (!outer) return;
+    }
+    if ((!own_lookup(request) && !part_of_outer(request)) || tool_from_platform(request)) return;
     const StoreLibrary* known = library_named(request.package, request.name);
     if (request.answer == Request::Answer::store) {
       if (known) row(known->meta.name, request.name).store.push_back({Way::Kind::find_package, request.name, {}});
@@ -467,6 +470,17 @@ private:
   const std::vector<StoreLibrary>& store;
   const PackageNamer& namer;
   std::map<std::string, std::size_t> rows;
+  const Request* outer = nullptr; // the project's lookup that the nested ones after it are part of
+
+  // A part of a library split over several packages, which the project asks for as a component:
+  // Qt6LinguistTools, of qttools, in its lookup of Qt6.
+  bool part_of_outer(const Request& request) const {
+    return outer && own_lookup(*outer) && request.depth == 1 &&
+           request.kind == Request::Kind::find_package &&
+           outer->kind == Request::Kind::find_package &&
+           outer->answer == Request::Answer::store && request.answer == Request::Answer::store &&
+           lowered(request.name).starts_with(lowered(outer->name));
+  }
 
   const StoreLibrary* library_at(const fs::path& path) const {
     const fs::path real = real_path(path);

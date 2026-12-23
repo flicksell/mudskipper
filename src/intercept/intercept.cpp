@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -32,7 +33,7 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view hook_resource = "src/intercept/mud-hook.cmake";
 constexpr std::string_view state_file = "state.cmake"; // read by the hook
-constexpr std::string_view log_file = "requests.json"; // written by the hook
+constexpr std::string_view log_file = "requests.jsonl"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
 constexpr std::string_view missing_file = "missing.txt";                     // the same
 constexpr std::string_view found_file = "found.txt";                         // the same
@@ -159,6 +160,13 @@ Result<std::string> state_text(const HookState& state) {
     if (auto ok = out.set_list(prefix + "BUILT_AGAINST", package.built_against,
                                "CMake package name");
         !ok) {
+      return std::unexpected(ok.error());
+    }
+    std::vector<std::string> own_lookups;
+    for (const std::string& own : package.own_lookups) {
+      own_lookups.push_back(lower(own));
+    }
+    if (auto ok = out.set_list(prefix + "OWN_LOOKUPS", own_lookups, "CMake package name"); !ok) {
       return std::unexpected(ok.error());
     }
     // The only folders a lookup answered from this entry may search: its prefix and those of
@@ -408,6 +416,10 @@ Result<Request> parse_request(const nlohmann::json& json) {
       return fail("field 'git' is not a boolean");
     }
     request.git = it->get<bool>();
+  }
+  // Absent from a log written by an older hook.
+  if (const auto message = json.find("message"); message != json.end() && message->is_string()) {
+    request.message = message->get<std::string>();
   }
   // Absent from a log written by an older hook.
   if (const auto where = json.find("where"); where != json.end() && where->is_string()) {
@@ -764,6 +776,83 @@ bool has_requests(const fs::path& hook_dir) {
   return fs::is_regular_file(hook_dir / log_file, error);
 }
 
+void add_reasons(std::vector<Request>& requests, std::string_view errors) {
+  // CMake wraps what it prints: its paragraphs, each on one line.
+  std::vector<std::string> paragraphs(1);
+  std::istringstream lines{std::string(errors)};
+  for (std::string line; std::getline(lines, line);) {
+    std::istringstream words(line);
+    bool blank = true;
+    for (std::string word; words >> word; blank = false) {
+      paragraphs.back() += (paragraphs.back().empty() ? "" : " ") + word;
+    }
+    if (blank && !paragraphs.back().empty()) {
+      paragraphs.emplace_back();
+    }
+  }
+  for (std::size_t i = 0; i + 1 < paragraphs.size(); ++i) {
+    const std::string& text = paragraphs[i];
+    constexpr std::string_view before = "to FALSE so package \"";
+    constexpr std::string_view after = "\" is considered to be NOT FOUND. Reason given by package:";
+    const std::size_t start = text.find(before);
+    if (start == std::string::npos || !text.ends_with(after)) {
+      continue;
+    }
+    const std::size_t begin = start + before.size();
+    const std::string name = text.substr(begin, text.size() - after.size() - begin);
+    std::string reason = paragraphs[i + 1];
+    if (reason.ends_with('.')) {
+      reason.pop_back();
+    }
+    for (std::size_t r = requests.size(); r-- > 0;) {
+      Request& request = requests[r];
+      if (request.name == name && request.required && !request.found && request.message.empty()) {
+        request.message = std::move(reason);
+        break;
+      }
+    }
+  }
+}
+
+std::string not_found_chain(const std::vector<const Request*>& requests, std::size_t at) {
+  std::size_t end = at + 1;
+  while (end < requests.size() && requests[end]->depth > requests[at]->depth) {
+    ++end;
+  }
+  std::size_t current = at;
+  while (current < end && requests[current]->message.empty()) {
+    ++current;
+  }
+  if (current == end) {
+    return {};
+  }
+  std::string chain = requests[current]->message;
+  while (true) {
+    const std::string& text = requests[current]->message;
+    std::size_t next = at + 1;
+    for (; next < end; ++next) {
+      const Request& inner = *requests[next];
+      if (inner.message.empty() || inner.name == requests[current]->name) {
+        continue;
+      }
+      // Its name in the message, as a word of its own: Qt6Gui is not in "Qt6GuiPrivate".
+      const std::size_t found = text.find(inner.name);
+      const auto word = [&](std::size_t i) {
+        return i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_');
+      };
+      if (found != std::string::npos && (found == 0 || !word(found - 1)) &&
+          !word(found + inner.name.size()) && chain.find(inner.message) == std::string::npos) {
+        break;
+      }
+    }
+    if (next == end) {
+      return chain;
+    }
+    current = next;
+    chain += "; " + requests[current]->message;
+  }
+}
+
 Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {
   const fs::path path = hook_dir / log_file;
   std::error_code error;
@@ -774,18 +863,31 @@ Result<std::vector<Request>> read_requests(const fs::path& hook_dir) {
   if (!text) {
     return std::unexpected(text.error());
   }
-  const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
-  if (json.is_discarded() || !json.is_array()) {
-    return fail("the dependency hook's request log " + path.string() + " does not parse");
-  }
+  // A line for each change of a record: the last one of an index is how the lookup ended.
   std::vector<Request> requests;
-  for (const nlohmann::json& record : json) {
+  std::istringstream lines(*text);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.empty() || line == "\r") {
+      continue;
+    }
+    const nlohmann::json record = nlohmann::json::parse(line, nullptr, false);
+    const std::size_t index = record.is_object() && record.contains("index") &&
+                                      record["index"].is_number_unsigned()
+                                  ? record["index"].get<std::size_t>()
+                                  : requests.size() + 1;
+    if (index > requests.size()) {
+      return fail("the dependency hook's request log " + path.string() + " does not parse");
+    }
     auto request = parse_request(record);
     if (!request) {
       return fail("the dependency hook's request log " + path.string() +
                   " does not parse: " + request.error().message);
     }
-    requests.push_back(std::move(*request));
+    if (index == requests.size()) {
+      requests.push_back(std::move(*request));
+    } else {
+      requests[index] = std::move(*request);
+    }
   }
   return requests;
 }

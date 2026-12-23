@@ -116,9 +116,15 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
 }
 
 // The help of a failed configure, build or install of the package whose source is in
-// `source_dir`: the log, and how to fetch submodules when the source has some that were not.
+// `source_dir`: the log, and that the disk was full, or how to fetch submodules when the source
+// has some that were not.
 std::string failure_help(const fs::path& log, const fs::path& source_dir, const Pin& pin) {
   std::string help = "see " + log.string();
+  const std::string text = read_file(log).value_or("");
+  if (text.find("No space left on device") != std::string::npos ||
+      text.find("not enough space on the disk") != std::string::npos) {
+    return "the disk is full: free some space and build again; " + help;
+  }
   std::error_code error;
   const Submodules& fetched = pin.submodules;
   // An archive holds what it holds: `submodules` is for a git source only.
@@ -486,6 +492,7 @@ private:
     Profile profile; // the dependency profile it is built with
     std::set<std::string> deps;
     std::vector<std::string> optional_not_found;
+    std::vector<std::string> own_lookups;
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
@@ -1074,6 +1081,16 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       linked.push_back(dependency.name);
     }
   }
+  // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
+  for (const std::string& dep : settings.deps) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    if (auto ensured = ensure(dep); !ensured) {
+      return std::unexpected(ensured.error());
+    }
+    build.deps.insert(dep);
+  }
   for (const std::string& dep : linked) {
     if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
       return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
@@ -1180,7 +1197,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
 
   // Step 1: a valid recorded resolution. One that names a package being resolved is not used:
   // the loop meets that lookup again and applies the cycle rule to it.
-  const std::string record_id = name + "-" + short_key(resolution_id(input));
+  // The entry's `deps` are part of the question: a record made with others does not answer it.
+  std::string question = resolution_id(input);
+  if (!settings.deps.empty()) {
+    question = sha256_hex(question + "\n" + nlohmann::json(settings.deps).dump());
+  }
+  const std::string record_id = name + "-" + short_key(question);
   const fs::path record_path = layout_.resolved() / (record_id + ".json");
   const std::vector<deps::Resolution> records =
       deps::parse_resolutions(read_file(record_path).value_or(""));
@@ -1227,6 +1249,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   std::vector<std::string> optional_not_found;
   bool cut = false;
   bool announced = false;
+  bool short_names = false; // of the object files and their folders
   while (true) {
     build.key = key_for(build.deps);
     const fs::path build_dir = layout_.build_dir(name, build.key);
@@ -1301,6 +1324,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
     }
     configure.args.push_back("--no-warn-unused-cli");
+    if (short_names) {
+      configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
+    }
     if (project && project->package) {
       configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
     }
@@ -1338,6 +1364,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!requests) {
       return std::unexpected(requests.error());
     }
+    add_reasons(*requests, configured->err);
 
     deps::PassInput pass;
     pass.self = name;
@@ -1358,6 +1385,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     pass.stack.assign(stack_.begin(), stack_.end() - 1);
     pass.configure_failed = configured->exit_code != 0;
     pass.configure_errors = configured->err;
+    pass.names = names_;
     auto decision = deps::decide_pass(pass);
     if (!decision) {
       return std::unexpected(decision.error());
@@ -1371,6 +1399,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       const std::string program = tool_program(*decision->missing_tool, current_os());
       return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
                   deps::dependency_tool_help(program, current_os(), os_release()));
+    }
+    // A configure that failed for no lookup it had to have, and that writes into its source, runs
+    // again in a copy of it before anything is guessed from the failure. This pass's lookups
+    // are seen again.
+    const bool unexplained =
+        decision->configure_error ||
+        std::any_of(decision->added.begin(), decision->added.end(),
+                    [](const deps::Addition& addition) { return addition.promoted; });
+    if (unexplained && wants_private_source(build)) {
+      copy_wanted_ = false; // made now, so a later failure is not a reason for another
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      denied = true;
+      continue;
     }
     for (const std::string& message : decision->warnings) {
       warning(message);
@@ -1421,17 +1464,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     const bool unsatisfied = configured->exit_code == 0 &&
                              populate_unsatisfied(configured->out + configured->err);
     if (decision->configure_error || unsatisfied) {
-      if (decision->configure_error && wants_private_source(build)) {
-        // Configured again in a copy of the source; this pass's lookups are seen again. The
-        // copy is made now, so a later failure of this build is not a reason for another.
-        copy_wanted_ = false;
-        seen.resize(seen.size() - decision->record.size());
-        remove_scratch(build);
-        lock->release();
-        build.private_source = true;
-        denied = true;
-        continue;
-      }
       // A download the configure made itself, stopped by the offline environment: given to it
       // when it has a hash, else the error.
       const std::size_t before = given.size();
@@ -1520,6 +1552,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                                        {build.deps.begin(), build.deps.end()}, seen, trimmed});
     }
     build.optional_not_found = optional_not_found;
+    build.own_lookups = std::move(decision->own_lookups);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
@@ -1528,6 +1561,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       remove_scratch(build);
       lock->release();
       return finish(build, std::move(**existing));
+    }
+    // An object file's path is too long for the compiler (260 characters on Windows), and
+    // CMake says so: configured again with names it makes short. Not always, since those say
+    // nothing of the file a build's output is about.
+    if (!short_names && (configured->out + configured->err)
+                                .find("cannot be safely placed under this directory") !=
+                            std::string::npos) {
+      remove_scratch(build);
+      lock->release();
+      short_names = true;
+      continue;
     }
     auto meta = build_entry(build);
     if (!meta && std::exchange(copy_wanted_, false)) {
@@ -2026,14 +2070,17 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   self.prefix = prefix;
   self.source_dir = build.source_dir;
   self.urls = urls_of(name);
+  self.meta.own_lookups = build.own_lookups;
   probe.entry = deps::known_package(self, closure);
   probe.visible = hook_state_for(closure);
   probe.components = build.spec.settings.components;
   auto discovery = discover_targets(probe);
   // An entry whose packages define no target gets one written by mud, which the probe then
-  // reads like any other.
+  // reads like any other. One that installs a package and nothing of a library is a package of
+  // CMake modules, and is complete as it is.
   std::optional<GeneratedPackage> generated;
   if (discovery && discovery->broken.empty() &&
+      (discovery->packages.empty() || !discovery->not_found.empty() || installs_library(prefix)) &&
       std::all_of(discovery->packages.begin(), discovery->packages.end(),
                   [](const ExportedPackage& package) { return package.targets.empty(); })) {
     std::vector<BuiltAgainst> dependencies;
@@ -2068,6 +2115,10 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (auto leaks = check_links(discovery->links, roots, library_prefixes); !leaks.empty()) {
     return discard(leak_error(leaks));
   }
+  // A package that is not found for want of its own dependency is recorded with the broken
+  // ones: whoever needs a target of it is told why it is not there.
+  discovery->broken.insert(discovery->broken.end(), discovery->not_found.begin(),
+                           discovery->not_found.end());
   // Targets of packages that load but have an unusable target still take part in the default
   // rule, so that it never quietly picks another; using one is an error that says why.
   std::vector<ExportedPackage> candidates = discovery->packages;
@@ -2082,19 +2133,21 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
                            "mud links a dependency through the CMake package it installs",
                            exit_failure});
     }
-    const BrokenConfig& broken = discovery->broken.front();
+    const BrokenConfig broken = deps::named_config(discovery->broken, name,
+                                                   build.spec.settings.find);
+    const std::string why = deps::config_error(broken);
     if (discovery->python_development) {
       return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
                                " looks up Python's development files, which mud does not "
                                "provide: it builds no Python and takes none from the machine (" +
-                               broken.error.substr(0, broken.error.find('\n')) + ")",
+                               why + ")",
                            "build a Python module with Python's own build tools (pip with "
                            "scikit-build-core or setuptools), which give CMake the Python the "
                            "module is for",
                            exit_failure});
     }
     return discard(Error{ticked(name) + " installs no usable CMake package: " + broken.find +
-                             ": " + broken.error.substr(0, broken.error.find('\n')),
+                             ": " + why,
                          "set the library's own option that leaves the broken part out, in "
                          "`options`; a package that loads only with components needs them "
                          "named in `components`",
@@ -2118,6 +2171,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.broken_configs = discovery->broken;
   meta.default_targets = default_targets(name, build.spec.settings.find, candidates).targets;
   meta.optional_not_found = build.optional_not_found;
+  meta.own_lookups = build.own_lookups;
   meta.vendored = build.vendored;
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;

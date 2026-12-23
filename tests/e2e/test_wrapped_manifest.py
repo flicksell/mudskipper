@@ -48,7 +48,7 @@ class WrappedManifest(MudTestCase):
         self.assertEqual(res.out, "alpha_value() = 11\n", msg=repr(res))
         self.assertTrue((proj / "mud.lock").is_file())
         self.assertEqual(len(self.entries("alpha")), 1)
-        requests = (proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json").read_text(encoding="utf-8")
+        requests = (proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.jsonl").read_text(encoding="utf-8")
         self.assertIn('"store"', requests)
 
     def test_targets_in_both_places_link_each_other(self):

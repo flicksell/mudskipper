@@ -18,6 +18,7 @@
 
 #include "deps/backends.hpp"
 #include "deps/deps.hpp"
+#include "deps/plan.hpp"
 #include "driver/driver.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
@@ -408,12 +409,36 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
   return missing;
 }
 
+std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests) {
+  std::vector<MissingLookup> missing;
+  std::vector<const Request*> log;
+  for (const Request& request : requests) {
+    log.push_back(&request);
+  }
+  std::optional<NameMap> map;
+  for (std::size_t i = 0; i < log.size(); ++i) {
+    if (log[i]->answer != Request::Answer::store_rejected || log[i]->depth != 0) continue;
+    if (!map) {
+      map = PackageNamer().map;
+      if (!map) break;
+    }
+    for (const deps::MissingPart& part : deps::missing_parts(log, i, *map)) {
+      add_missing(missing, {MissingLookup::Kind::find_package, part.name, {}, log[i]->required,
+                            part.package, false});
+    }
+  }
+  return missing;
+}
+
 std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
                                            const std::set<std::string>& dependencies) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
-  missing = project_lookups_not_found(configured_requests(build_dir),
-                                      cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
+  const std::vector<Request> requests = configured_requests(build_dir);
+  missing = project_lookups_not_found(requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
+  for (MissingLookup& part : split_parts_not_found(requests)) {
+    add_missing(missing, std::move(part));
+  }
   for (const MissingFind& find : read_missing_finds(hook_dir)) {
     MissingLookup lookup{MissingLookup::Kind::library, find.variable, find.names, false, {}, false};
     if (find.kind == "path") lookup.kind = MissingLookup::Kind::path;

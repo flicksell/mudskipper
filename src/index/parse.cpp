@@ -563,7 +563,7 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
       }
     }
     in.check_keys({"module-only", "components", "options", "targets", "subdir", "aliases",
-                   "find-variables", "vendor", "build", "sources", "commands", "submodules",
+                   "find-variables", "vendor", "build", "deps", "sources", "commands", "submodules",
                    "trim"});
   }
   settings.find = in.strings("find", [&](const Region& where, std::string& item) {
@@ -791,13 +791,13 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
       }
     }
     top.check_keys({"name", "version", "find", "module-only", "components", "options",
-                    "targets", "aliases", "find-variables", "vendor", "build", "sources",
+                    "targets", "aliases", "find-variables", "vendor", "build", "deps", "sources",
                     "commands", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   } else {
     top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
                     "systems", "find", "module-only", "components", "options", "targets",
-                    "subdir", "aliases", "find-variables", "vendor", "build", "sources",
+                    "subdir", "aliases", "find-variables", "vendor", "build", "deps", "sources",
                     "commands", "submodules", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   }

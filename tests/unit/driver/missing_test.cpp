@@ -124,3 +124,19 @@ TEST_CASE("missing: the lookups a failed build could be explained by, in the ord
   CHECK(mud::explaining_lookups(missing, {{false, "thrift/config.h"}}).empty());
   CHECK(mud::explaining_lookups(missing, {}).empty());
 }
+
+TEST_CASE("missing: a part of a library that another package provides, by its component") {
+  std::vector<Request> requests = {
+      lookup("Qt6", 0, "/src/app/CMakeLists.txt", Request::Answer::store_rejected, true),
+      lookup("Qt6Core", 1, "/home/u/.mud/store/qt-01/lib/cmake/Qt6/Qt6Config.cmake",
+             Request::Answer::store, true, true),
+      lookup("Qt6Svg", 1, "/home/u/.mud/store/qt-01/lib/cmake/Qt6/Qt6Config.cmake",
+             Request::Answer::not_found, false),
+  };
+  requests[0].components = {"Core", "Svg"};
+  const std::vector<MissingLookup> missing = mud::split_parts_not_found(requests);
+  REQUIRE(names_of(missing) == std::vector<std::string>{"Qt6Svg"});
+  CHECK(missing[0].package == "qtsvg");
+  requests[0].found = true;
+  CHECK(mud::split_parts_not_found(requests).empty());
+}

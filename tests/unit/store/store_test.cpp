@@ -259,6 +259,15 @@ TEST_CASE("metadata round trip of unresolved .pc requirements, written only wher
   CHECK(*parsed == meta);
 }
 
+TEST_CASE("metadata round trip of a library's own lookups, written only where there are any") {
+  EntryMeta meta = libpng_meta(std::string(64, 'a'));
+  CHECK(mud::meta_json(meta).find("own_lookups") == std::string::npos);
+  meta.own_lookups = {"GSSAPI", "XKB"};
+  const auto parsed = mud::parse_meta(mud::meta_json(meta));
+  REQUIRE(parsed);
+  CHECK(parsed->own_lookups == meta.own_lookups);
+}
+
 TEST_CASE("metadata round trip of targets with components") {
   EntryMeta meta = libpng_meta(std::string(64, 'd'));
   meta.packages = {{"SFML", false, "lib/cmake/SFML",

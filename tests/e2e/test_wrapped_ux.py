@@ -264,9 +264,8 @@ class WrappedUxTest(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "fc=101\n", msg=repr(ran))
 
-        requests = json.loads(
-            (proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.json").read_text(encoding="utf-8")
-        )
+        log = proj / ".mud" / "build" / "dev" / ".mud-hook" / "requests.jsonl"
+        requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         fc_records = [r for r in requests if r["kind"] == "FetchContent" and r["name"] == "my_base"]
         self.assertTrue(fc_records, msg=repr(requests))
         self.assertEqual(fc_records[-1]["answer"], "store", msg=repr(fc_records))

@@ -168,7 +168,15 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
 
 Reproduced on Linux after `mud add qt`. flameshot stops here on Linux and macOS; NotepadNext, QtScrcpy and Dolphin ask for Widgets too, but are counted under the modules the index lacks, which they also need.
 
-*Cause and index workaround (since this run):* The fault is in `mud`. On Linux, `Qt6GuiDependencies.cmake` looks up `XKB` via Qt's bundled `FindXKB.cmake`, but `src/intercept/intercept.cpp` puts `"xkbcommon"` (not `"XKB"`) on `MUD_SYSTEM_ALLOWLIST`; `mud-hook.cmake` therefore treats `XKB` as a confined library Find module (`CMAKE_FIND_ROOT_PATH = <qt>`, `ONLY`), so `FindXKB.cmake` cannot see `/usr` and fails, causing `Qt6Gui` and `Qt6Widgets` to set `FOUND = FALSE` and `mud-hook.cmake` to emit the misleading `"not a dependency of this build"` stub. On macOS, `Qt6NetworkDependencies.cmake` similarly looks up `GSSAPI` (not on macOS's `MUD_SYSTEM_ALLOWLIST`), and `qt`'s configure writes into source before `wants_private_source` runs, promoting optional lookups (`PNG`, `JPEG`, `harfbuzz`, `PCRE2`). Separately, `src/inspect/probe.cpp`'s `names_dependency()` misses Qt's data-driven `*Dependencies.cmake` lists, falsely marking `Qt6Widgets` (and `Qt6ShaderTools` and `Qt6Multimedia`) broken for direct target linking. `registry/qt.toml` works around the confinement failures with `FEATURE_xkbcommon = false` on Linux and `FEATURE_gssapi = false` plus bundled codecs on macOS.
+*Fixed in `mud` since this run.* Three faults of `mud` met here, and none of them was Qt's. The workarounds that the `qt` entries carried meanwhile are gone.
+
+- What a library's own Find module found on the platform when the library was built was not found again when the library was loaded: `Qt6GuiDependencies.cmake` looks `XKB` up with Qt's `FindXKB.cmake`, which was confined to the store, so Qt6Gui and Qt6Widgets were not found (on macOS, `GSSAPI` for Qt6Network). Such names are now recorded with the entry and searched for as they were then.
+- On macOS, Qt's configure writes into its source, and the lookups that had been refused by then were promoted before the build was started again in a copy of the source. The copy now comes first.
+- Target discovery read the text of config files to tell whether a package loads what its targets link, and Qt's name their dependencies in lists. CMake is asked instead.
+
+A component that the store's copy lacks is now named with the package's own reason, and with the `mud add` of the package that provides it. The table above keeps the results of the run.
+
+Seen again on 23 December 2026 (sweep run 51205403181, eight projects that use Qt, extra-cmake-modules or Armadillo): none stops at Qt Widgets, Qt Multimedia, Qt5Compat, extra-cmake-modules or Armadillo any more. QtScrcpy builds on Windows; on Linux it needs a header Qt installs only when the XCB development packages are there, which the runner lacks. The others stop later: flameshot and NotepadNext at N5, zeal and PrismLauncher at Qt modules the index does not have (WebEngine and WebChannel, NetworkAuth), Dolphin at nasm (at `PowerShell` on Windows), mlpack at ensmallen, and Serial Studio at mimalloc's `.pc` file on Linux and at a full disk on Windows.
 
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 

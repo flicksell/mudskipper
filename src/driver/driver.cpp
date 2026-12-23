@@ -642,9 +642,10 @@ std::set<std::string> dependency_names(const Graph& graph) {
 
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
 // lookup caused it. With `plain_fetch`, FetchContent fetched what the project declares itself,
-// and CMake's own output says how that failed.
+// and CMake's own output says how that failed. `errors` is what CMake printed.
 std::optional<Error> diagnose_wrapped_configure(const Package& package, const Graph& graph,
-                                                const fs::path& hook_dir, bool plain_fetch) {
+                                                const fs::path& hook_dir, bool plain_fetch,
+                                                std::string_view errors) {
   std::vector<Request> requests = configured_requests(hook_dir.parent_path());
   if (plain_fetch) {
     std::erase_if(requests, [](const Request& request) {
@@ -654,6 +655,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
   if (requests.empty()) {
     return std::nullopt;
   }
+  add_reasons(requests, errors);
   auto index = load_index();
   if (!index) {
     return std::nullopt;
@@ -1502,7 +1504,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
           unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
-        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, plain_fetch)) {
+        if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, plain_fetch,
+                                                       result->err)) {
           show_missing(&*diagnosed);
           return std::unexpected(std::move(*diagnosed));
         }

@@ -76,6 +76,9 @@ struct Discovery {
   // per target, holding it and its aliases. A package whose every target is unusable is not in
   // `packages`.
   std::vector<BrokenConfig> broken;
+  // Config files that load and say they are not found, with why (`<Name>_NOT_FOUND_MESSAGE`):
+  // one of their own dependencies is missing. No targets.
+  std::vector<BrokenConfig> not_found = {};
   // Config files whose package name is not a valid one.
   std::vector<SkippedFile> skipped = {};
   // Library targets of `packages` that have no include folder, with those their config gives in
@@ -169,6 +172,11 @@ struct BuiltAgainst {
   std::filesystem::path prefix;
   EntryMeta meta;
 };
+
+// Whether the entry at `prefix` holds anything of a library: a header under `include/`, a static
+// library or a `.pc` file. One that holds a CMake package and none of these is a package of CMake
+// modules (extra-cmake-modules), not a library whose install went wrong.
+bool installs_library(const std::filesystem::path& prefix);
 
 // Writes a CMake package into the entry at `prefix`, under `lib/cmake/mud-generated/`, for an
 // entry whose own packages (`found`) define no target. Its targets are `<name>::<pc name>`, one

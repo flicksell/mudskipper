@@ -778,7 +778,7 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
       }
     }
     spec.check_keys({"options", "targets", "cpp", "subdir", "module-only", "components",
-                     "aliases", "find-variables", "vendor", "build", "sources", "commands",
+                     "aliases", "find-variables", "vendor", "build", "deps", "sources", "commands",
                      "submodules", "trim"},
                     {"features", "default-features"});
   }
@@ -953,7 +953,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
-                   "build", "sources", "commands", "submodules", "trim", "path", "linux",
+                   "build", "deps", "sources", "commands", "submodules", "trim", "path", "linux",
                    "macos", "windows"},
                   {"features", "default-features"});
 

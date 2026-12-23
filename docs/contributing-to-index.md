@@ -58,6 +58,7 @@ Every setting key has the same meaning as in [`mud.toml`](manifest.md) (except `
 - `find-variables`: CMake variables set before looking the package up.
 - `vendor`: pinned sources for un-installable `FetchContent` helpers (`<request> = { git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }`).
 - `submodules`: `true` or an array of submodule paths (git sources only).
+- `deps`: packages the library's CMake build needs and finds by file name, or leaves a part out without (`deps = ["openblas"]` for armadillo).
 - `build`, `sources`, `commands`: build recipe for a library without a CMake build (see [Adding a library not in the index](adding-libraries.md)). Both recipes take `deps`, the packages the library is built against (`deps = ["imgui"]` for implot).
 
 An entry needs no line for what a rule already gives: the `<Name>_INCLUDE_DIRS`, `<Name>_LIBRARIES` and similar variables of CMake's old Find modules are set from the linked targets when `mud` answers `find_package(<Name>)`, so `targets` or `find-variables` are not needed for them.
@@ -88,7 +89,7 @@ You do not need to rebuild `mud` while iterating on an entry. Point `MUD_REGISTR
 export MUD_REGISTRY="$PWD/registry"
 ```
 
-1. **Add a small consumer program** so the corpus runner can build and link your library. Add either a short table in `tests/corpus/consumers.toml` or a `.cpp`/`.c` file in `tests/corpus/consumers/<name>.cpp` that includes a header from the library, calls one function, and exits `0`.
+1. **Add a small consumer program** so the corpus runner can build and link your library. Add either a short table in `tests/corpus/consumers.toml` or a `.cpp`/`.c` file in `tests/corpus/consumers/<name>.cpp` that includes a header from the library, calls one function, and exits `0`. For a package that is only useful to a CMake project (extra-cmake-modules), add a folder `tests/corpus/consumers/<name>/` with a small one: its `CMakeLists.txt`, its sources and a `mud.toml`.
 2. **Run the corpus runner on your library:**
 
 ```sh
