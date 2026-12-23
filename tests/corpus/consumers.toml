@@ -1535,8 +1535,12 @@ return opts.subprotocols().isEmpty() ? 0 : 1;
 [consumers.qtdeclarative]
 timeout = 14400
 target = "Qt6::Qml"
-includes = ["<QJSEngine>"]
+includes = ["<QCoreApplication>", "<QJSEngine>"]
 use = """
+int argc = 1;
+char name[] = "app";
+char* argv[] = {name, nullptr};
+QCoreApplication app(argc, argv);
 QJSEngine engine;
 return engine.evaluate("1 + 2").toInt() == 3 ? 0 : 1;
 """
