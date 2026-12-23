@@ -41,6 +41,9 @@ std::string pc_word(std::string_view word) {
   return out;
 }
 
+// A folder as CMake writes one: its FindPkgConfig reads a backslash as the start of an escape.
+std::string slashed(const std::string& folder) { return fs::path(folder).generic_string(); }
+
 // The name `-l` takes for a library file, as written: libFoo.a and Foo.lib give Foo. Nothing for
 // one whose name a linker does not look for (libz.so.1).
 std::optional<std::string> link_name(const fs::path& file) {
@@ -204,7 +207,7 @@ std::string module_text(const std::string& package, const std::string& version,
   std::string cflags;
   std::set<std::string> seen;
   for (const std::string& folder : include_folders(use.includes)) {
-    if (seen.insert(folder).second) cflags += " " + pc_word("-I" + folder);
+    if (seen.insert(folder).second) cflags += " " + pc_word("-I" + slashed(folder));
   }
   for (const std::string& define : build_words(use.defines)) cflags += " " + pc_word(define);
 
@@ -214,14 +217,14 @@ std::string module_text(const std::string& package, const std::string& version,
   std::string libraries;
   seen.clear();
   const auto add_folder = [&](const std::string& folder) {
-    if (seen.insert(folder).second) folders += " " + pc_word("-L" + folder);
+    if (seen.insert(folder).second) folders += " " + pc_word("-L" + slashed(folder));
   };
   const std::string root = prefix.parent_path().generic_string() + "/";
   for (const std::string& value : {use.link_path, use.link_libraries}) {
     for (const std::string& word : build_words(value)) {
       // MSVC's linker, which CMake gives folders this way.
       if (word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
-        add_folder(fs::path(word.substr(9)).generic_string());
+        add_folder(word.substr(9));
         continue;
       }
       if (word.starts_with("-L")) {
