@@ -1502,7 +1502,7 @@ QSvgRenderer r;
 return !r.isValid() ? 0 : 1;
 """
 
-# consumers/qttools: a Qt Widgets application with translations and an SVG.
+# consumers/qttools: a Qt Widgets application with a database, translations and an SVG.
 [consumers.qttools]
 timeout = 7200
 target = "Qt6::Tools"
