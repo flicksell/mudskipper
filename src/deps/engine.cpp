@@ -2435,7 +2435,8 @@ Result<LockedPackage> Engine::pin_declaration(const Declaration& declaration,
 }
 
 Result<void> Engine::check_pin(const LockedPackage& locked) const {
-  const bool named = locked.source.kind == Pin::Kind::git && locked.source.ref_kind != "rev";
+  const Pin asked = deps::asked_pin(locked);
+  const bool named = asked.kind == Pin::Kind::git && asked.ref_kind != "rev";
   const std::string claim = deps::pin_claim(locked);
   if (!unproven_.contains(locked.name)) {
     if (named || !locked.url_hash.empty()) {
@@ -2456,13 +2457,7 @@ Result<void> Engine::check_pin(const LockedPackage& locked) const {
                 error.exit_code);
   };
   if (locked.source.kind == Pin::Kind::git) {
-    Pin pin = locked.source;
-    // An index entry without a tag names a commit and nothing it was pinned from.
-    if (!locked.version.empty() && pin.ref_kind.empty()) {
-      pin.ref_kind = "rev";
-      pin.ref = pin.commit;
-    }
-    if (auto checked = check_pinned_commit(pin); !checked) {
+    if (auto checked = check_pinned_commit(asked); !checked) {
       return refuse(checked.error());
     }
   } else if (!locked.url_hash.empty()) {

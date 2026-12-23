@@ -393,8 +393,18 @@ std::optional<Declaration> declaration_written(const Declaration& written,
   return literal;
 }
 
+Pin asked_pin(const LockedPackage& package) {
+  Pin pin = package.source;
+  // A release of the index without a tag names a commit and nothing it was pinned from.
+  if (pin.kind == Pin::Kind::git && !package.version.empty() && pin.ref_kind.empty()) {
+    pin.ref_kind = "rev";
+    pin.ref = pin.commit;
+  }
+  return pin;
+}
+
 std::string pin_claim(const LockedPackage& package) {
-  return to_source_string(package.source) +
+  return to_source_string(asked_pin(package)) +
          (package.url_hash.empty() ? "" : "\n" + package.url_hash);
 }
 

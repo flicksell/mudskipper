@@ -127,6 +127,16 @@ TEST_CASE("locked: another version of an index package is used once the remote c
   CHECK(ask("12.0.0", "OLDER"));
 }
 
+TEST_CASE("locked: what a repository confirmed of one kind of pin says nothing of another") {
+  // On some branch, for a release of an index entry without a tag; on the default branch, for a
+  // source of mud.toml's: the same source string.
+  const mud::LockedPackage release = locked("x", "1.0", git("https://e/x", "", "", commit_a));
+  const mud::LockedPackage newest = locked("x", "", git("https://e/x", "", "", commit_a));
+  CHECK(mud::deps::asked_pin(release).ref_kind == "rev");
+  CHECK(mud::deps::asked_pin(newest).ref_kind.empty());
+  CHECK(mud::deps::pin_claim(release) != mud::deps::pin_claim(newest));
+}
+
 TEST_CASE("locked: a mud.toml source is pinned by its entry and not replaced") {
   const struct {
     mud::Pin wanted;

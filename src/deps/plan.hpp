@@ -104,6 +104,9 @@ struct LockAnswer {
 // mud writes for what is asked.
 Result<LockAnswer> ask_lockfile(const LockQuestion& question, const LockedPackage& locked);
 
+// The source of `package` as its repository is asked about it (source.hpp, check_pinned_commit).
+Pin asked_pin(const LockedPackage& package);
+
 // What of a pin is remembered once it is known to be right (pin_known): its source string, and
 // its `url-hash`.
 std::string pin_claim(const LockedPackage& package);
