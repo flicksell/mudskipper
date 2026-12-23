@@ -122,6 +122,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 | `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
 | `<home>/locks/index-<key16>.lock` | While the index is fetched from one source ([index.md](index.md)) |
+| `<home>/locks/tool-<name>-<version>.lock` | While `mud`'s own CMake or Ninja is downloaded |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
@@ -192,7 +193,7 @@ Why it is done this way:
 - **`DESTDIR`, not `--prefix`.** Files written by install scripts record the prefix the script sees. Catch2 writes its `.pc` files that way; installed with `--prefix <temporary>` they named a folder that no longer existed. `DESTDIR` also keeps an install rule with an absolute destination from writing to the machine.
 - **No `DESTDIR` on Windows.** CMake's own install rules drop the prefix's drive before adding `DESTDIR` (`<stage>/Users/...`), but an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` itself, as Catch2's and Qt's SBOM do, gets a path with two drives (`C:/stageC:/prefix`) and fails. Installing into the final path needs no staging folder, because the metadata file, not the folder, marks a complete entry (below), and nothing can record a staging path. What Windows loses is the guard against an absolute destination: such a file is written where the rule says, and step 8 finds it in the manifest and fails the build afterwards (files written by an install script are not in the manifest). Linux and macOS keep `DESTDIR`: there the join is a valid path, and absolute destinations (`/etc`, `/usr/lib/udev`) are common in libraries written for them.
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
-- A staging folder whose process is gone is left over from a crash and is deleted when next seen.
+- A staging folder is made and used with the lock held of what it is for (the entry, or the source under `src/`). One whose lock is free is left over from a crash and is deleted when next seen. The process id in its name decides nothing: containers that share a home have ids of their own.
 
 ### Using an existing entry
 

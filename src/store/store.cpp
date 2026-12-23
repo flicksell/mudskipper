@@ -17,7 +17,6 @@
 #include <process.h>
 #include <windows.h>
 #else
-#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -76,35 +75,17 @@ int process_id() {
 #endif
 }
 
-// True unless the process is known to be gone: a folder is never removed on a doubt.
-bool process_running(long pid) {
-#ifdef _WIN32
-  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
-  if (process == nullptr) {
-    return GetLastError() != ERROR_INVALID_PARAMETER;
-  }
-  DWORD code = 0;
-  const bool running = GetExitCodeProcess(process, &code) == 0 || code == STILL_ACTIVE;
-  CloseHandle(process);
-  return running;
-#else
-  return kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
-#endif
-}
-
-// The process id in a staging folder's name, `<anything>.tmp-<pid>`.
-std::optional<long> stage_pid(const std::string& name) {
+// What a staging folder, `<anything>.tmp-<pid>`, is for: `<anything>`. Nothing for another name.
+std::optional<std::string> staged(const std::string& name) {
   const std::size_t at = name.rfind(stage_marker);
   if (at == std::string::npos) {
     return std::nullopt;
   }
   const std::string digits = name.substr(at + stage_marker.size());
-  if (digits.empty() || digits.size() > 9 ||
-      !std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+  if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) {
     return std::nullopt;
   }
-  const long pid = std::stol(digits);
-  return pid > 0 ? std::optional<long>(pid) : std::nullopt;
+  return name.substr(0, at);
 }
 
 fs::path normalize_absolute(const fs::path& path) {
@@ -464,7 +445,7 @@ Result<void> reset_entry(const Layout& layout, std::string_view name, std::strin
   for (fs::directory_iterator it(layout.store(), error), end; !error && it != end;
        it.increment(error)) {
     const std::string file = it->path().filename().string();
-    if (file.starts_with(prefix) && stage_pid(file)) {
+    if (file.starts_with(prefix) && staged(file)) {
       if (auto removed = remove_folder(it->path()); !removed) {
         return removed;
       }
@@ -613,19 +594,25 @@ Result<void> discard_entry(const Layout& layout, std::string_view name, std::str
 }
 
 void sweep_stale(const Layout& layout) {
-  // Entries are staged under store/, sources under src/; both name the process in the folder.
-  for (const fs::path& parent : {layout.store(), layout.src()}) {
+  // Entries are staged under store/, sources under src/, each with the lock of what it is for
+  // held. A process id in the name would say nothing: another container that shares this home
+  // has ids of its own.
+  for (const auto& [parent, prefix] : {std::pair{layout.store(), std::string()},
+                                       std::pair{layout.src(), std::string("src-")}}) {
     std::error_code error;
-    std::vector<fs::path> stale;
+    std::vector<fs::path> stages;
     for (fs::directory_iterator it(parent, error), end; !error && it != end;
          it.increment(error)) {
-      const std::optional<long> pid = stage_pid(it->path().filename().string());
-      if (pid && *pid != process_id() && !process_running(*pid)) {
-        stale.push_back(it->path());
+      if (staged(it->path().filename().string())) {
+        stages.push_back(it->path());
       }
     }
-    for (const fs::path& path : stale) {
-      (void)remove_folder(path);
+    for (const fs::path& stage : stages) {
+      const auto lock = try_lock_file(
+          layout.locks() / (prefix + *staged(stage.filename().string()) + ".lock"));
+      if (lock && lock->has_value()) {
+        (void)remove_folder(stage);
+      }
     }
   }
 }
