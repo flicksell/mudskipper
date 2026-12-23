@@ -1,0 +1,7 @@
+[package]
+name = "drawing"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+shapes = { path = "../shapes" }

@@ -1,0 +1,7 @@
+[package]
+name = "protobuf-messages"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+protobuf = "37.0"

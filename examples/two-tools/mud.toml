@@ -1,0 +1,14 @@
+[package]
+name = "two-tools"
+version = "0.1.0"
+cpp = 20
+
+# src/ and include/ are the library, by convention. Both programs link it.
+
+[[bin]]
+name = "encode"
+main = "tools/encode.cpp"
+
+[[bin]]
+name = "decode"
+main = "tools/decode.cpp"

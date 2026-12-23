@@ -1,0 +1,7 @@
+[package]
+name = "drogon-api"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+drogon = "1.9.14"
