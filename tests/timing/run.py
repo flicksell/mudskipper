@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Times what a user waits for, with one or more mud binaries on the same machine."""
+"""Times what a user waits for, with one or more mud binaries on one machine."""
 import json, os, re, shutil, statistics, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
