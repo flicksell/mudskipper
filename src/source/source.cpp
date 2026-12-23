@@ -1034,8 +1034,12 @@ Result<void> check_pinned_commit(const Pin& pin) {
 }
 
 namespace {
+// Part of the name of every note, and changed when what a note means does: 2 since a pin that only
+// an index gave is noted with that index.
+constexpr std::string_view pin_notes = "2\n";
+
 fs::path pin_file(const Layout& layout, const std::string& claim) {
-  return layout.pins() / sha256_hex(claim).substr(0, 32);
+  return layout.pins() / sha256_hex(std::string(pin_notes) + claim).substr(0, 32);
 }
 } // namespace
 

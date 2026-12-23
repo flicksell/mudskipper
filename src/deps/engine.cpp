@@ -2595,13 +2595,20 @@ Result<void> Engine::check_pin(const LockedPackage& locked) const {
   const Pin asked = deps::asked_pin(locked);
   const bool named = asked.kind == Pin::Kind::git && asked.ref_kind != "rev";
   const std::string claim = deps::pin_claim(locked);
+  // The index's word is good while that index is in use, and no longer.
+  const std::string index = locked.version.empty() ? std::string() : trusted_index();
+  const std::string index_claim = "index " + index + "\n" + claim;
   if (!unproven_.contains(locked.name)) {
-    if (named || !locked.url_hash.empty()) {
+    if (!locked.version.empty()) {
+      if (named && !index.empty()) {
+        remember_pin(layout_, index_claim);
+      }
+    } else if (named || !locked.url_hash.empty()) {
       remember_pin(layout_, claim);
     }
     return {};
   }
-  if (pin_known(layout_, claim)) {
+  if (pin_known(layout_, claim) || (!index.empty() && pin_known(layout_, index_claim))) {
     return {};
   }
   const auto refuse = [&](const Error& error) {

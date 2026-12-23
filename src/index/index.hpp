@@ -129,6 +129,11 @@ Result<IndexSource> parse_index_source(std::string_view text);
 // or MUD_REGISTRY is set, so that nothing is fetched.
 Result<std::optional<IndexSource>> index_source();
 
+// What the index in use is called where its word is noted for later builds: what MUD_INDEX names,
+// or the default source, of which the index inside mud is a copy. Empty with MUD_REGISTRY, whose
+// folder is for trying entries out, so nothing it says outlives the build.
+std::string trusted_index();
+
 // The folder of the copy fetched from `source` that is in use; nullopt when none was fetched.
 std::optional<std::filesystem::path> fetched_index_dir(const IndexSource& source);
 

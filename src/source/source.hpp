@@ -46,8 +46,8 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref);
 Result<void> check_pinned_commit(const Pin& pin);
 
 // The pins that are known to be what they claim to be, by what a lockfile says of them, one file
-// each under <home>/pins: those mud resolved itself, those the index gave, and those that were
-// checked. Losing one costs a check.
+// each under <home>/pins: those mud resolved itself and those that were checked, and those an
+// index gave, whose claim names that index. Losing one costs a check.
 bool pin_known(const Layout& layout, const std::string& claim);
 void remember_pin(const Layout& layout, const std::string& claim);
 

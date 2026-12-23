@@ -190,6 +190,15 @@ Result<std::optional<IndexSource>> index_source() {
   return std::optional<IndexSource>(std::move(*source));
 }
 
+std::string trusted_index() {
+  if (const auto registry = get_env(names::env_registry); registry && !registry->empty()) {
+    return {};
+  }
+  const std::string value = get_env(names::env_index).value_or("");
+  return value.empty() || value == names::builtin_index ? std::string(names::default_index)
+                                                        : value;
+}
+
 std::optional<fs::path> fetched_index_dir(const IndexSource& source) {
   auto home = home_dir();
   if (!home) {
