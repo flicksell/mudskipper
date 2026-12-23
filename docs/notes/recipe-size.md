@@ -299,7 +299,7 @@ A typical CMake entry is 3 lines beyond its identity and source, and most of tho
 
 ## (d) Settings needed on one platform only
 
-The index has no way to give a CMake entry a setting for one platform: only a `sources` recipe has per-platform tables. Where an entry needed a setting on one system only, these are the exact lines. `tests/corpus/windows-overrides.toml` holds the Windows ones; with it, all five libraries work on Windows (run 50512844069): trantor, drogon, curl, cpr and enet.
+When this was measured the index had no way to give a CMake entry a setting for one platform: only a `sources` recipe had per-platform tables. It has since: an entry's `[linux]`, `[macos]` and `[windows]` tables hold settings for that system alone ([index.md](../contracts/index.md), "Settings by system"), and the entries of `trantor`, `curl` and `enet` now have one for what follows. Where an entry needed a setting on one system only, these are the exact lines. `tests/corpus/windows-overrides.toml` held the Windows ones; with it, all five libraries worked on Windows (run 50512844069): trantor, drogon, curl, cpr and enet.
 
 **trantor** (and drogon, which needs it). Linux, where trantor builds with `-Werror` under GCC, needs this under `[options]`:
 
@@ -316,7 +316,7 @@ CURL_USE_OPENSSL = false
 CURL_USE_SCHANNEL = true
 ```
 
-**enet**. On Windows its static library needs `ws2_32` and `winmm`, and enet installs no CMake package that would say so. There is no `links` setting for a CMake entry, so the only way to say it is to replace the CMake build with a recipe:
+**enet**. On Windows its static library needs `ws2_32` and `winmm`, and enet installs no CMake package that would say so. There is no `links` setting for a CMake entry, so the only way to say it is to replace the CMake build with a recipe, which its `[windows]` table does now:
 
 ```toml
 build = "sources"
@@ -329,7 +329,7 @@ include = ["include"]
 links = ["ws2_32", "winmm"]
 ```
 
-That recipe also builds on macOS (checked locally), so it could replace the CMake build everywhere. It was left as it is, because which kind of build an entry uses is a choice for the index.
+That recipe also builds on macOS (checked locally), so it could replace the CMake build everywhere. The other systems keep the CMake build.
 
 Several other settings were written for one platform but are harmless on the others, so the entries now hold them for all three:
 
