@@ -70,11 +70,47 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 | Isolated, with entries in `from-machine` or its kin | ``Using <N> package(s) from this machine, not isolated: see mud status``, then `Finished <profile> in <time>, isolated but for <N>` |
 | Isolated | `Finished <profile> in <time>, isolated` |
 
-`<N>` counts the packages the project's own CMake found outside the project, its pkg-config modules, and the results of its own `find_*` calls; not the platform's packages and tools, which an isolated build finds too.
+`<N>` counts packages, each once: those with a file from outside the project and outside `mud`'s store ("Where a package comes from"); not the platform's packages and tools, which an isolated build finds too.
 
 **What is reproducible.** Of an open build: what `[dependencies]` names and what `mud` builds of the project's declarations are pinned in `mud.lock` (`.mud/mud.lock` without a manifest, which is not committed). The rest is what this machine has today, and another machine may build something else or nothing. Of an isolated build: everything but the platform, the compiler and what the `*-from-machine` keys list.
 
 **Moving over.** The first `mud add <name>` in a project with no `mud.toml` writes one with `from-machine = ["*"]` and that library, so the project still builds, with one library from the store. Each further `mud add` moves one more; `mud status` lists what is left. Replacing `"*"` by the names that are left (or by nothing) isolates the build from everything else. `mud init` writes the names at once.
+
+### Every lookup of a dependency reaches the store
+
+Once a library is in `[dependencies]`, each way a project can look it up is answered with the store's copy before the machine's:
+
+| Lookup | How |
+|---|---|
+| `find_package`, config or module mode, and a project's own Find module of that name | The hook answers it ([interception.md](interception.md)) |
+| `pkg_check_modules`, `pkg_search_module`, `cmake_pkg_config`, a call of the `pkg-config` program | The store's `.pc` folders come first in pkg-config's search path. For a library that installs no `.pc` file `mud` makes one (below) |
+| `find_library`, `find_path`, `find_file`, in the project's files or in a Find module of another name | The dependencies' folders are searched first ([interception.md](interception.md), "An open configure") |
+
+What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and `-lfoo` with no folder. The check below reports those.
+
+### pkg-config modules of a library that installs none
+
+When a CMake file of the project mentions pkg-config, `mud` writes a `.pc` file for each store library of the build that installs none, into `.mud/pc/<profile>/`, which follows the store's own `.pc` folders in the search path of open and isolated builds alike.
+
+- **Its names.** Those the table of what entries install has for the library ([index.md](index.md)); and its name with and without `lib`, each plain and followed by `<major>`, `-<major>`, `<major>.<minor>`, `-<major>.<minor>` and `<major><minor>`: `enet` gives `enet` and `libenet`, Lua 5.4 `lua`, `lua5.4`, `lua-5.4`, `lua54` and so on. A name that a store library's own `.pc` file has is left to that.
+- **Its contents.** What CMake compiles and links a program with that links the library's targets: a small project that does so is configured once with the build's compiler, and its `build.ninja` read. `Cflags` holds the include folders and definitions; `Libs` the folders and names of the library and of everything it needs, in link order. `Version` is the entry's, or 0 when it has none.
+- It is made again only when a store entry, the compiler or CMake changes. For a library whose targets CMake cannot configure there is no file, and a warning says so.
+
+### Where a package comes from
+
+The count of the `Using` line, `mud status` and the check of the dependencies all follow one rule: **the path of what was found or linked decides, not the command that found it.** A file inside a store entry of the build is the store's. One inside the project is the project's. Everything else is the machine's: `/usr`, Homebrew, vcpkg's and Conan's folders.
+
+- **One package, one row.** Lookups are one package when they are answered by the same store entry, when the index gives them the same package (`find_package(OpenSSL)`, module `openssl`, `OPENSSL_SSL_LIBRARY`), or else when their names are the same but for case and the endings of result variables (`FOO_LIBRARY`, `FOO_INCLUDE_DIR`). Files from two places are named in the one row.
+- **Did the project take it?** After every build with `[dependencies]`, `mud` looks for each in what the last configure found and in what `build.ninja` compiles and links with. The lookup of all dependencies that `mud` adds to the configure itself does not count.
+
+| Found | Said |
+|---|---|
+| Only files of the store entry | Nothing: it worked. `mud status`: `mud store <version>, isolated` |
+| None of the store entry, and the machine's | ``warning: `enet` is in mud.toml, but the project still takes it from this machine through pkg-config module `libenet` `` |
+| Both | The same with `also` for `still` |
+| Neither | ``warning: `enet` is in mud.toml, but nothing in the project's build uses it``. Not for `[dev-dependencies]` |
+
+The machine's copy is recognised by what found it (a package, module or variable of that name) and by the link: a library file outside the store and the project, or a `-l<name>`, with the name of a library in the entry. The build goes on: it is a working build, with the machine's copy.
 
 ## Manifest
 

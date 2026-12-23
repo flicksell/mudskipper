@@ -13,6 +13,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
+  pc/<profile>/             pkg-config modules for libraries that install none (wrapped.md)
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
   build/<profile>/.mud-hook/  what the dependency hook reads and writes (see interception.md)
   state.json                input hash, used to skip regeneration

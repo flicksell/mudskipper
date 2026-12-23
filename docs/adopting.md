@@ -16,20 +16,19 @@ $ mud build
     Building feedreader (dev)
 [1/2] Building CXX object CMakeFiles/feedreader.dir/main.cpp.o
 [2/2] Linking CXX executable feedreader
-       Using 3 packages from this machine: mud status lists them, mud init records them
+       Using 2 packages from this machine: mud status lists them, mud init records them
     Finished dev in 3.58s, not isolated
 ```
 
 `not isolated` is exact: this build is as reproducible as plain CMake's, no more. Nothing is written outside `.mud/`.
 
-**2. `mud status`** says what those are, and how each moves to `mud` (OpenSSL counts twice: CMake's own module for it also asks pkg-config):
+**2. `mud status`** says what those are, and how each moves to `mud`:
 
 ```
 $ mud status
 Package  From                                                              To move it to mud
 ZLIB     this machine: .../SDKs/MacOSX27.3.sdk/usr, not isolated           mud add zlib
 OpenSSL  this machine: /opt/homebrew/Cellar/openssl@4/4.1.0, not isolated  mud add openssl
-openssl  pkg-config: /opt/homebrew/Cellar/openssl@4/4.1.0, not isolated    mud add openssl
 ```
 
 **3. `mud add zlib`** moves one library. It writes a `mud.toml` that names it and leaves the rest to the machine, so the project still builds:
@@ -46,7 +45,7 @@ $ mud build
     Building feedreader v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/feedreader.dir/main.cpp.o
 [2/2] Linking CXX executable feedreader
-       Using 2 packages from this machine: mud status lists them
+       Using 1 package from this machine: mud status lists it
     Finished dev in 4.64s, not isolated
 ```
 
@@ -62,6 +61,12 @@ zlib = "1.4"
 ```
 
 zlib is now built from source at a pinned version into `mud`'s store, with your compiler, and the project's `find_package(ZLIB)` gets it. The project's CMake files are unchanged. `mud.toml` and `mud.lock` are to be committed.
+
+It does not matter how the project looks the library up: `find_package`, `pkg_check_modules` and `find_library` all get the store's copy first. When a project names the machine's file in a way nothing can redirect, the build says so, and `mud status` shows it:
+
+```
+warning: `zlib` is in mud.toml, but the project still takes it from this machine through its own find of `MY_ZLIB`
+```
 
 **4. Again, for the next library,** whenever you like. `mud status` lists what is left.
 
