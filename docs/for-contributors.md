@@ -29,6 +29,7 @@ Measured results on real libraries and real open-source projects live in `docs/n
 - [Corpus on Linux and macOS](notes/corpus-linux-macos.md) — top 50 C++ libraries across minimal Linux, loaded Linux, Linux arm64, and macOS arm64
 - [Wrapped mode measurement](notes/wrapped-projects.md) — 45 real open-source CMake projects in wrapped mode
 - [Held-out projects](notes/held-out-projects.md) — 40 projects chosen by a rule and built once, with nothing fixed afterwards
+- [Held-out projects, second draw](notes/held-out-2.md) — 40 more, each built with plain CMake and with `mud build` on the same machine
 - [Windows port notes](notes/m2-windows.md) — MSVC detection, `vcvarsall.bat` capture, UTF-8, locks, and known Windows defects
 - [Acceptance checks](notes/acceptance.md)
 - Milestone 1 corpus notes: [part A](notes/m1-corpus-a.md), [part B](notes/m1-corpus-b.md), [part C](notes/m1-corpus-c.md), [part D](notes/m1-corpus-d.md)
