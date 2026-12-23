@@ -60,6 +60,10 @@ configuring/building/installing `<lib>` failed
 `<lib>` would be built with the `commands` recipe of its own mud-package.toml
   MUD_NO_PACKAGE_COMMANDS refused it. Write your own recipe or unset the var.
 
+`<lib>` ... it unpacks to over 250 times its size
+  An archive may be made to fill a disk. If you trust it, build once with
+  MUD_UNPACK_LIMITS=off.
+
 package `game` has several executables
   Pass --bin <name> (listed in help).
 

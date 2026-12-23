@@ -110,7 +110,7 @@ Builds, then runs CTest in `.mud/build/<profile>/` with `--output-on-failure`.
 
 ### `mud clean`
 
-Empties `.mud/` (keeping `.mud/`, `.mud/.gitignore`, `.mud/lock`, and `.mud/mud.lock`) and deletes root `compile_commands.json`. Requires a `mud.toml` or a `CMakeLists.txt` in the starting folder. Deletes nothing in `~/.mud/` (`%LOCALAPPDATA%\mud`).
+Empties `.mud/` (keeping `.mud/`, `.mud/.gitignore`, `.mud/lock`, and `.mud/mud.lock`) and deletes root `compile_commands.json`. Requires a `mud.toml` or a `CMakeLists.txt` in the starting folder. In `~/.mud/` (`%LOCALAPPDATA%\mud`) it deletes only the builds of this project's `path` dependencies, and of what was built against them; every other built dependency stays.
 
 ### `mud add <name> [source] [--dev]`
 

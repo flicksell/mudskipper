@@ -9,7 +9,8 @@ machine.
   mud run               build, then run an executable (--bin <target>)
   mud test              build, then run tests registered with add_test()
   mud status            list where each package comes from and how to move it
-  mud clean             empty .mud/ (keeps .mud/mud.lock)
+  mud clean             empty .mud/ (keeps .mud/mud.lock) and drop the builds
+                        of path dependencies
 
 That build is as reproducible as plain CMake. Move one library at a time:
 

@@ -34,6 +34,10 @@ A committed `.mud/mud.lock` (a project without `mud.toml`) is no error: `mud` mo
 
 `.mud/` came with the project, was copied or moved with it, or was made by an older `mud` or with another `MUD_HOME`. `mud` makes it again, which costs one build. When something in it is not `mud`'s, all of it is moved to `.mud.old/` instead: take from there what you need and delete the rest.
 
+### After unpacking an archive over a project
+
+When you unpack a downloaded archive over a project you have built, run `mud clean` before you build. `mud` notices a `.mud/` that git brought or that was made elsewhere, but not files that an archive wrote into your own: it would use them.
+
 ### Multiple executables on `mud run`
 
 ```text
@@ -151,6 +155,10 @@ Use `mud search <text>` to look up names. If the library is not in the index, ad
 - Missing git tag or branch lists up to ten existing refs on the remote; check prefixes like `v1.2.0` vs `1.2.0`.
 - Archive checksum mismatch: verify the URL and update `sha256` in `mud.toml`, then run `mud update <name>`.
 - Missing submodule path: check the list of paths from `.gitmodules` printed in `help`.
+
+### `it unpacks to over 250 times its size`
+
+An archive that would unpack to more than 250 times its size (beyond 64 MB), 20 GB or 2,000,000 entries is refused, because it may be made to fill your disk. If you trust it, build once with `MUD_UNPACK_LIMITS=off`.
 
 ---
 
@@ -290,6 +298,7 @@ Set the project option that uses an installed library instead of downloading (un
 Warnings print to stderr (hidden by `-q`) and do not fail the build:
 
 - **Unused override:** ``warning: `zlib` is in [overrides], but nothing in the dependency graph uses it``. Remove it or check the package name.
+- **Git LFS:** ``warning: `mylib` keeps files in Git LFS, such as `data/model.bin`, which mud does not fetch: its build gets the short text files that stand for them``. Nothing to do when the build does not need those files; otherwise use an archive that contains them (`url`).
 - **Optional lookup before `project()`:** answered "not found" with a warning; move after `project()` to resolve from the store.
 - **Promoted optional lookup:** a dependency looked up an optional package, failed without it, and `mud` promoted it to required; add it explicitly or disable the feature in `options`.
 - **Transitive-only package not offered to an optional lookup:** add the package to root `[dependencies]` if you want the other dependency to enable support for it.

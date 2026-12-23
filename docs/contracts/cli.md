@@ -91,7 +91,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. It deletes nothing in the per-user folder: built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
 
 ### Dependencies in `build`, `run` and `test`
 
@@ -396,6 +396,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
 | `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper#main:registry` ([index.md](index.md)). |
 | `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from neither the index nor the project's `mud.toml`: from a library's own `mud-package.toml`, or from the `mud.toml` of a library that is a `mud` project, for one of its dependencies ([index.md](index.md), "The library's own file"). |
+| `MUD_UNPACK_LIMITS` | `off`: unpack an archive however much it holds. Any other value is ignored ([store.md](store.md), "Unpacking"). |
 | `CC`, `CXX` | Choose the compiler. |
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |

@@ -39,7 +39,7 @@ A cloned or unpacked project controls what is in its folder, and could bring a `
 - **No links.** No entry of `.mud/` may be a symbolic link, or on Windows a junction, however it is called, but for what a build makes in its own folder: below `build/<profile>/`, `mud` looks at `.mud-hook/` and `.cmake/` only. A link is an error, exit 1, that names it and where it points; `mud` neither follows it nor removes it. `mud clean` removes such links (the link, never what it points at) along with the rest of `.mud/`.
 - **Commands that only read** (`status`, `tree`) take a `.mud/` that does not pass for a missing one, and change nothing.
 
-**Limit.** What a tool other than git writes into a `.mud/` that `mud` made is not told from `mud`'s own: an archive unpacked over a project that was built is one.
+**Limit.** What a tool other than git writes into a `.mud/` that `mud` made is not told from `mud`'s own: an archive unpacked over a project that was built is one. `mud` cannot tell without reading every file at each build, and what it would find is no more than the project's own CMake and sources, which a build runs, can do. After unpacking an archive you did not make over a built project, run `mud clean` before anything else; the user documentation says so (troubleshooting.md).
 
 A file `mud` writes in the project (`compile_commands.json`, `mud.toml`, `mud.lock`, and everything in `.mud/` but `lock`) is written as a new file and renamed into place. A symbolic link where it goes is replaced by the file, never written through. `mud new` and `mud init` refuse to write a starter file through a folder of the project that is a link (`src`, `include`, `tests`).
 

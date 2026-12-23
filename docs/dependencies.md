@@ -113,6 +113,8 @@ If the library's repository contains a `mud-package.toml`, its settings apply au
 
 **Git submodules:** by default, submodules are not fetched. List needed paths in `submodules = ["third_party/grpc-proto"]` or set `submodules = true` for all submodules recursively. Submodules are checked out at the commits recorded in the parent commit's tree, so the lockfile pins them too.
 
+**Files as committed:** your git settings do not change what is built: no line-end conversion, no filters. Files kept in Git LFS are not fetched; the build gets the short pointer files, and `mud` warns. If the library needs them, use an archive that contains them (`url`).
+
 **Forking an indexed library:** use the library's index name with your fork's URL so it inherits the index entry's settings (`find`, `module-only`, `options`) and answers `find_package` for other dependencies:
 
 ```toml
@@ -136,7 +138,7 @@ $ mud add tinyarch --url https://example.com/tinymath-1.0.0.tar.gz --dev
 tinyarch = { url = "https://example.com/tinymath-1.0.0.tar.gz", sha256 = "151887acfcbae61244974fac86401cd55b850f6abd822649156aa2001d8089b7" }
 ```
 
-Every fetch checks the SHA-256 hash. A single top-level directory inside an archive is stripped automatically.
+Every fetch checks the SHA-256 hash. An archive that would unpack to more than 20 GB, 2,000,000 entries or 250 times its own size is refused; set `MUD_UNPACK_LIMITS=off` for one you trust. A single top-level directory inside an archive is stripped automatically.
 
 ## From a folder (`path`)
 
@@ -155,7 +157,7 @@ greet = { path = "../greet" }
 - The path is relative to the `mud.toml` that names it, using `/`. `mud add --path` converts from your current directory.
 - The folder can be a `mud` library or a CMake library with install rules (or use a `sources` / `commands` recipe).
 - `mud` builds it in place into a store entry without copying it or writing into its folder.
-- Editing a file inside the folder triggers a rebuild on the next `mud build` (detected by file names, sizes, and modification times, skipping hidden files and folders containing `CMakeCache.txt`).
+- Editing a file inside the folder triggers a rebuild on the next `mud build` (detected by file names, sizes, and modification times, skipping hidden files and folders containing `CMakeCache.txt`). So does editing a file outside the folder that its CMake includes, compiles or lists as a dependency. One that `mud` cannot see, such as a header found through `../` or a file read with `file(READ)`, needs `mud clean`, which also removes the store's builds of `path` dependencies.
 - `path` works in `[overrides]` as well, but cannot be placed inside `[linux]`, `[macos]`, or `[windows]` subtables.
 - `mud.lock` records `source = "path+../greet"`, which is machine-local; `mud add` warns when the folder lies outside your project's git repository.
 - A dependency fetched via `git` or `url` cannot depend on a `path`; another `path` dependency can.

@@ -22,7 +22,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   locks/                        lock files
   projects/<path hash>          the id of the .mud/ mud made in one project, and that project's path (generated-cmake.md, "The `.mud` folder")
   resolved/                     recorded resolutions (interception.md)
-  pins/<source hash32>          one file per pin of a lockfile that its repository confirmed (lockfile.md, "What the repository is asked")
+  pins/<source hash32>          one file per pin of a lockfile that its repository confirmed, or that an index gave (lockfile.md, "What the repository is asked")
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
@@ -34,7 +34,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 - `<source id>`, `<key16>` and `<profile key16>` are the first 16 hexadecimal characters of a SHA-256. Folder names stay short because Windows limits paths to 260 characters.
 - `<name>` is the `mud` package name. A version is never part of a folder name.
 - Everything under `build/` is safe to delete at any time. Deleting `src/`, `resolved/` or `downloads/` costs a fetch or a configure later and changes no result. Deleting `pins/` makes the next build ask the repositories about its lockfile's pins again. The sources are read-only, so on macOS and Linux `rm -rf` cannot delete them until `chmod -R u+w <home>/src` gives write permission back. Deleting an entry under `store/` makes the next build that needs it build it again.
-- `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1.
+- `mud` never deletes an entry by itself. Collecting unused entries is not in milestone 1. Only `mud clean` deletes some: those built from a `path` source of the project ("Path sources" below).
 
 ## Sources
 
@@ -50,12 +50,12 @@ Pinning turns what a manifest or an index entry asks for into exact content:
 - A `rev` is the commit and must be the full 40 characters.
 - This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)), or when a `FetchContent` declaration of the project names another ref ([wrapped.md](wrapped.md)).
 
-The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it.
+The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it. For a `git` source the hash starts with a line that says how it is checked out, now `2` (step 2 below): when `mud` changes that, every git source gets a new folder and is fetched once more, and the old one is not used again.
 
 Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
-2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
+2. **git:** fetch exactly that commit, without history where the remote allows it, and check out the bytes that were committed ("The committed bytes" below). The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
    **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. `mud` unpacks it in its own process, the same on every system, into a new empty folder beside the target (`<dest>.unpack-<random>`), which is moved into place only when all is well and else removed ("Unpacking" below). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
 
    An entry name is read as Windows reads a path, on every platform, so that what could lead out of the folder is refused everywhere (`:` and Windows device names, which are ordinary names on Linux and macOS, are refused on Windows only): `/` and `\` both separate parts, and a part ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\x`, `\\server\share`), a zero byte, a `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, the same with a superscript 1 to 3, `CONIN$`, `CONOUT$`; with or without an extension, in any case).
@@ -68,6 +68,15 @@ Fetching a pinned source into `src/<name>-<source id>/`:
    - A device, a named pipe, a sparse file or an entry of any other kind is an error. The `._<name>` files in which macOS' `tar` keeps extended attributes are left out.
    - Files get their executable bits and their time, and never write permission for others.
    - The finished tree is then read again: it may hold files, folders and symbolic links that stay inside it when followed, and nothing else (on Windows, no other reparse point).
+
+   **How much it may unpack to.** The hash of an archive is checked before it is unpacked, but a `url` in a cloned project brings its own hash, and a small archive can fill a disk. So what is unpacked is counted before it is written, every copy a hard link becomes too, and unpacking stops, with nothing left behind, at
+
+   - 20 GB in all;
+   - 2,000,000 entries;
+   - 250 times the size of the archive, once more than 64 MB is unpacked;
+   - a name or a link target of more than 4096 bytes.
+
+   These are far above any library's: source code packs to between a third and a tenth of its size. `MUD_UNPACK_LIMITS=off` takes the first three away for an archive that is trusted; the error's help says so. The archives of the CMake and Ninja that `mud` downloads are under the same limits. How large a download may be is not limited.
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 4. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
 
@@ -77,6 +86,8 @@ Rules that follow:
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
 - **Submodules are fetched only when asked for** (below). When a configure, build or install of a package fails, its source has a `.gitmodules` file and not every submodule was fetched, the error's help says to list the ones it needs in `submodules`.
+- **The committed bytes.** What a commit's hash vouches for is what is in `src/`, whatever the machine and the user's git settings are. Before anything is checked out, `mud` writes `* -text -eol -ident -filter -working-tree-encoding` into the repository's own `info/attributes`, which wins over every `.gitattributes` of the source and of the user. So there is no end-of-line conversion (`autocrlf`, `eol=crlf`), no `$Id$` is filled in, no text is re-encoded, and no filter runs, whichever the user has set up. On Windows a symbolic link is a text file with its target, as in a git without the right to make links, for every user there. A library whose `.gitattributes` asks for `eol=crlf` gets `\n` in those files, also on Windows; compilers and CMake read both.
+- **Git LFS is not fetched.** It is a filter, and what it brings is not in the commit. A file kept in LFS is the short pointer text that was committed, on every machine, whether `git-lfs` is installed or not. For a source that is not an index package's, `mud` warns when it fetches one with such a file; when a configure, build or install of any package fails and its source has one, the error's help names it. A library that needs those files to build has to be taken from an archive that holds them (`url`).
 - Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
 - `file://` URLs work for both kinds. The tests use them.
 - Windows: `git` is not part of the system there. `mud` runs the `git` on `PATH` (Git for Windows), as elsewhere; when there is none, the help is `winget install Git.Git`.
@@ -86,7 +97,7 @@ Rules that follow:
 `git` obeys the configuration of the repository it works in, and that can name programs for it to run (`core.fsmonitor`, `core.sshCommand`, a credential helper, hooks). A project or a source can bring a repository: a whole `.git` in an archive, or a bare one committed as ordinary files, which `git` takes for the repository of the folder it is in. So every `git` that `mud` starts is made by one function (`util/git.hpp`; a unit test finds any other), which
 
 - names the repository (`GIT_DIR`, `GIT_WORK_TREE`), or that there is none (`clone`, `ls-remote`), so that `git` never looks for one from the current folder up. What `mud` fetches into is a repository it has just made, with no template;
-- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no global attributes file, no submodule recursion, `safe.bareRepository=explicit`, and files as they are committed (no end-of-line conversion);
+- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no global attributes file, no submodule recursion, `safe.bareRepository=explicit`, long paths, and files as they are committed ("The committed bytes" above);
 - allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
 - never waits for a password.
 
@@ -132,7 +143,9 @@ A `path` dependency ([manifest.md](manifest.md)) is a folder on this machine. It
 - **The fingerprint** is the SHA-256 of one line per file under the folder, sorted: its path relative to the folder, its size and its modification time (a symbolic link: its target, not followed). Folders and files whose name starts with `.` (`.git`, `.mud`, editor files) are skipped, and so is every subfolder holding a `CMakeCache.txt` (a build folder of the library's own). Contents are not read and `.gitignore` is not consulted: a build folder that is neither hidden nor holds a CMake cache, or a file the library's build writes into its own tree, makes it rebuild every time.
 - **When it is computed.** At each build that resolves the graph, and at each `mud build` before the fast path: the project's `.mud/state.json` holds the fingerprint of each path source, and a change is a regeneration ([generated-cmake.md](generated-cmake.md), "Regeneration"). Metadata only, so the cost is one walk of the folder: on a 10,000-file folder, a build with nothing to do took 0.25 s against 0.06 s without it (an Apple laptop, warm file cache). Hashing contents would read every file at every build.
 - **Where it builds.** The build folder is `build/<name>-<key16>/` as for any source; only the sources are the folder itself. The folder receives nothing: a native `mud` project's generated files go to `build/<name>-<key16>.src/`.
-- **What it does not notice.** A file rewritten with the same size and its old modification time, and a file outside the folder that the library reaches through `../`.
+- **Files beside the folder.** A build may read files the fingerprint does not cover: one it reaches through `../` (a `common.cmake` two libraries share), or one in a hidden folder. After a configure, `mud` reads from the `build.ninja` CMake wrote every file the build starts from: what the configure read (`include`, `configure_file`, a `find_package`'s files, `CMAKE_CONFIGURE_DEPENDS`), the sources, and what custom commands depend on. Each that lies outside the folder, or in what the fingerprint skips, and is not the store's, the toolchain's or the platform's, is a member of `machine` in the key, by the hash of its content ("Libraries of the machine" below), and so is compared at every use, also by a project with nothing else to do. A change to one builds the library again; changing it back uses the earlier build. A file that only a CMake build started by the library's build reads (`ExternalProject`) goes into `nested_machine`, where a change is an error that says what to delete; `mud clean` does it.
+- **What it does not notice.** A file rewritten with the same size and its old modification time (in the folder). Of the files beside the folder: a header a compiler finds there without CMake naming it, a file read with `file(READ)`, `file(STRINGS)` or a script a configure runs (unless it is in `CMAKE_CONFIGURE_DEPENDS`), a `file(GLOB)` there that finds a new file, one that was not there before, and everything a `commands` recipe or a configure with `CMAKE_SUPPRESS_REGENERATION` reads.
+- **`mud clean`** is the answer to those. It deletes the entries that this project's builds used and that were built from a `path` source, and those built against one, in every profile, and prints ``Removing the store's build of `<name>` `` for each package. The next build builds them again. Entries of index, `git` and `url` packages stay: what they were built from cannot have changed. Another project that shares such an entry builds it again too, or uses the new one.
 - The leak check ([interception.md](interception.md), "Leak checks") treats the folder as the package's source folder.
 - **A link.** A `path` that is a symbolic link (or passes through one) is the folder it leads to: the absolute folder in the source identity is the resolved one, so a link and the folder's own name share one entry, and the repository check of [lockfile.md](lockfile.md) is made on the resolved folder. `mud` writes nothing into the folder, so following the link cannot write anywhere it should not. Links inside the folder are fingerprinted by their target and not followed: an edit behind a linked subfolder is not noticed.
 
@@ -158,7 +171,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 ```json
 {
-  "mud_abi": 2,
+  "mud_abi": 3,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
   "settings": { "build": "cmake", "subdir": "", "find": ["PNG"], "module_only": [], "components": [],
@@ -179,7 +192,7 @@ An entry is used again when its key is the same, so whatever a build depends on 
 
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
-**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`.
+**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds.
 
 ### What the key holds
 
@@ -222,7 +235,8 @@ A dependency may take a library of the platform ([interception.md](interception.
 
 - on Linux, every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
 - on Linux, each package of the allowlist it looked up, found or not, as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
-- `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value.
+- `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value, and what is in the folder it names, since an SDK is updated in place, or by moving a link such as `current`. That is told by the content of its header `include/vulkan/vulkan_core.h`, which holds its version, and of its loader (`lib/libvulkan.dylib`, `lib/libvulkan.so`, `lib/vulkan-1.lib`), each as above; one that is not there adds nothing;
+- of a `path` source, each file its build starts from that the folder's fingerprint does not cover ("Path sources" above), by its content.
 
 What is not there has no member in the key: the build is that of a machine that never had it. The names are kept in the recorded resolution, and what each of them is now is worked out **at every use**. So when one is changed or gone, the key is another one, and the library is built again without it or with the new one; when the old one comes back, so does the old entry. A project with nothing else to do compares them too, with what `.mud/state.json` recorded ([generated-cmake.md](generated-cmake.md), "Regeneration"). Like `trimmed`, they are known only once the package is configured, so a package that takes something from the machine is configured once more under its final key before it is built the first time.
 
@@ -232,6 +246,7 @@ A CMake build that a library's build starts by itself (`ExternalProject`) is con
 
 - **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
 - **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) without looking it up.
+- **The rest of a Vulkan SDK.** An SDK whose header and loader are the same but whose other libraries (`shaderc`, SPIRV-Tools) were replaced alone is taken for the same.
 - **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for a file searched for by a bare `find_library`.
 - An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to close these first.
 

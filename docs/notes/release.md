@@ -10,7 +10,7 @@ Status: the release path is built and tested with `workflow_dispatch`; **no rele
 
 | Archive | Built on | Runs on |
 |---|---|---|
-| `mud-x86_64-unknown-linux-musl.tar.gz` | `alpine:3.22` (GCC 14, musl) in `ubuntu-24.04` | any x86-64 Linux |
+| `mud-x86_64-unknown-linux-musl.tar.gz` | `alpine:3.22`, by its digest (GCC 14, musl) in `ubuntu-24.04` | any x86-64 Linux |
 | `mud-aarch64-unknown-linux-musl.tar.gz` | `alpine:3.22` in `ubuntu-24.04-arm` | any arm64 Linux |
 | `mud-universal-apple-darwin.tar.gz` | `macos-15`, Apple Clang, `arm64;x86_64` | macOS 11 or later, Apple Silicon and Intel |
 | `mud-x86_64-pc-windows-msvc.zip` | `windows-latest`, MSVC, `/MT` | 64-bit Windows 10 and 11 (x86-64) |
@@ -55,12 +55,40 @@ Every archive is tested from the archive alone, on a machine that has none of th
 
 Not tested: macOS 11 to 14 (no standard runners), Windows 10, Linux distributions older than Ubuntu 20.04.
 
+## What a release is built from
+
+- **Every action** a workflow uses is named by its commit, with its version in a comment; a tag such as `v4` can be moved to other code. A test (`tests/e2e/test_workflows.py`) fails for one that is not. To move to a new version: `git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'`, read what changed, and write the commit (of an annotated tag, the line that ends in `^{}`) and the version.
+- **The Alpine image** the Linux binaries are built in is named by its digest, the same one for both architectures. To take a newer one: `docker buildx imagetools inspect alpine:3.22` prints it.
+- **The libraries** compiled in are in the repository, unchanged from releases named in `third_party/README.md` with their hashes.
+
+Not pinned: the packages `apk add` installs in that image (GCC, musl, CMake, samurai come from Alpine 3.22's repository as it is that day, signed by Alpine), Ninja from Homebrew or Chocolatey when the runner has none, and GitHub's runner images with their Xcode and Visual Studio. So the same commit built twice gives binaries that do the same and need not be the same bytes. The images the smoke tests run in are not pinned on purpose: they stand for what users have, and nothing from them goes into an archive.
+
+## What a release proves
+
+Today, that the download is whole. The `.sha256` comes from the same place as the archive, so whoever could replace one could replace both; `install.sh` and `install.ps1` check it and prove no more. What people trust is GitHub's HTTPS and everyone who can write to this repository.
+
+**Attestations** are the next step, and need no key: GitHub signs, with a short-lived certificate of the run (Sigstore), a statement that this archive, by its SHA-256, came from this workflow of this repository at this commit, and records it in a public log. To add them:
+
+1. In `release.yml`, a job of its own after the smoke tests, for a tag only, which downloads the four archives and runs `actions/attest-build-provenance` (by its commit) with `subject-path: dist/mud-*`. It needs `permissions: { contents: read, id-token: write, attestations: write }`; no other job gets those.
+2. Tell users how to check an archive, with GitHub's `gh` 2.49 or later:
+
+   ```sh
+   gh attestation verify mud-x86_64-unknown-linux-musl.tar.gz --repo flicksell/mudskipper \
+     --signer-workflow flicksell/mudskipper/.github/workflows/release.yml
+   ```
+
+3. The install scripts could run that where `gh` is installed. They cannot rely on it: most machines have no `gh`, and a script that only warns proves nothing.
+
+It proves where an archive was built, not that the commit is good, and it would not stop someone who can push a tag here. Against that: a protected tag rule for `v*`, and an environment with a required reviewer on the release job, both settings of the repository.
+
+**Signing with a key of our own** (minisign, or GPG) adds a check that does not depend on GitHub, if the key is kept off it: a person signs the four `.sha256` files on their own machine before publishing the draft, and the public key is in the README and in the install scripts. It needs someone to keep the key and a plan for losing it. The systems' own signatures (Apple, Windows) are below, under "Not done"; they decide what the system says when the program starts.
+
 ## Install scripts
 
 - [`install.sh`](https://github.com/flicksell/mudskipper/blob/main/install.sh) (Linux, macOS): `curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh`
 - [`install.ps1`](https://github.com/flicksell/mudskipper/blob/main/install.ps1) (Windows): `irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex`
 
-Both choose the archive for the system, download it and its `.sha256` from the latest release, refuse it when the checksum differs, install into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), and print the line that puts that folder on `PATH` when it is not there; they change no profile and need no root or administrator. `MUD_INSTALL_DIR` names another folder; `MUD_DOWNLOAD_URL` another place for the archives (one release: `https://github.com/flicksell/mudskipper/releases/download/v0.1.0`; the tests: a `file://` folder or a local web server). Settings are environment variables because `irm | iex` cannot pass arguments.
+Both choose the archive for the system, download it and its `.sha256` from the latest release, refuse it when the checksum differs, follow a redirect to HTTPS only (`install.sh`), install into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), and print the line that puts that folder on `PATH` when it is not there; they change no profile and need no root or administrator. `MUD_INSTALL_DIR` names another folder; `MUD_DOWNLOAD_URL` another place for the archives (one release: `https://github.com/flicksell/mudskipper/releases/download/v0.1.0`; the tests: a `file://` folder or a local web server). Settings are environment variables because `irm | iex` cannot pass arguments.
 
 Everything is in one function called on the last line, so a download that stops early runs nothing. The smoke tests check that, at seven cut points, and check that a wrong checksum installs nothing. `install.ps1` is tested in Windows PowerShell 5.1 and PowerShell 7.
 
@@ -83,4 +111,4 @@ A failed run leaves no release: fix, delete the tag (`git push origin :refs/tags
 - **winget.** A manifest pull request to `microsoft/winget-pkgs` per release: installer type `zip` with a nested `portable` `mud.exe`, the archive URL and SHA-256 (`wingetcreate` or `komac` can make it from Actions). A license is required; signing avoids SmartScreen trouble in its validation.
 - **apt (and rpm).** `.deb` and `.rpm` packages of the static binary (with `nfpm` or `cargo-deb`-like tooling) attached to the release are easy; an apt repository additionally needs a GPG signing key kept as a secret and hosting for the `Release` and `Packages` files.
 - **Other targets.** No Windows arm64 build (`install.ps1` refuses ARM64 Windows), no Linux riscv64 or 32-bit builds.
-- **Provenance.** No SBOM and no build attestation (`actions/attest-build-provenance` would add one per archive).
+- **Provenance.** No archive says who built it, from what: "What a release proves" above. No SBOM either; what is compiled in is listed in [`third_party/README.md`](https://github.com/flicksell/mudskipper/blob/main/third_party/README.md).

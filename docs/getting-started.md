@@ -154,7 +154,7 @@ $ mud build --release
     Finished release in 3.26s
 ```
 
-Run `mud clean` to delete generated files and build output inside `.mud/` and root `compile_commands.json`. Built dependencies in `~/.mud/store/` and `mud.lock` stay untouched:
+Run `mud clean` to delete generated files and build output inside `.mud/` and root `compile_commands.json`. `mud.lock` and the built dependencies in `~/.mud/store/` stay, but for those that are a folder on your machine (`path`), which the next build builds again:
 
 ```mud
 $ mud clean

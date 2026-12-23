@@ -37,7 +37,7 @@ Every installed dependency lives at `store/<name>-<key16>/`, where `<key16>` is 
 - Every CMake option passed on the command line (defaults, `options`, and automatically `trimmed` options), plus `find`, `module-only`, `components`, `aliases`, `find-variables`, `deps`, `vendor`, and any `sources`/`commands` recipe (including tool hashes for `commands`, and the build files `mud` writes for `sources`).
 - The **profile key**: OS, architecture, C and C++ compiler identities, versions, front ends (`gnu`/`msvc`), hashes of each compiler's predefined macros and binary file, C++ standard library, C++ standard, build type, MSVC runtime and Windows SDK (Windows) or macOS deployment target and SDK version (macOS), and CMake version.
 - Full build keys of every dependency (`deps`), and which of their targets are linked.
-- What the library's configure took from the machine: on Linux each platform library it found under `/usr`, by the hash of the file, and the value of `VULKAN_SDK` when it looks for Vulkan. When an update of the distribution replaces such a library, what was built with it is built again.
+- What the library's configure took from the machine: on Linux each platform library it found under `/usr`, by the hash of the file, and, when it looks for Vulkan, the value of `VULKAN_SDK` with the hashes of that SDK's header and loader. When an update of the distribution or of the SDK replaces such a library, what was built with it is built again. For a `path` dependency, also the files outside its folder that its CMake build starts from.
 
 A library's own `targets` are excluded from its key because they change only how consumers link an existing entry.
 
