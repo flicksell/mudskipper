@@ -2970,11 +2970,60 @@ if(_mud_machine_variables)
   endmacro()
 endif()
 
+# In an open configure that has dependencies, a find_library, find_path or find_file call looks for
+# its names in the dependencies' folders alone first, and as written after that (interception.md,
+# "An open configure"): CMake itself looks for the first name everywhere before the second, and a
+# project that sets CMAKE_PREFIX_PATH loses mud's. `out` is the code of that first call, empty for
+# one that names the only folders it wants, or is CMake's own.
+get_property(_mud_store GLOBAL PROPERTY _MUD_STATE_MUD_STORE_PREFIXES)
+if(_mud_store)
+  function(_mud_store_call out kind var)
+    set(${out} "" PARENT_SCOPE)
+    if(ARGC LESS 4 OR "NO_DEFAULT_PATH" IN_LIST ARGN OR var MATCHES "^_?CMAKE_")
+      return()
+    endif()
+    set(items ${ARGN})
+    list(GET items 0 first)
+    _mud_encode(kept "${var}")
+    set(keep FALSE)
+    if(NOT first STREQUAL "NAMES")
+      # The short form: one name, then folders.
+      list(POP_FRONT items)
+      list(APPEND kept NAMES "${first}")
+    endif()
+    foreach(item IN LISTS items)
+      if(item MATCHES "^(NAMES|PATH_SUFFIXES|DOC|VALIDATOR)$")
+        set(keep TRUE)
+        list(APPEND kept "${item}")
+      elseif(item MATCHES "^(NAMES_PER_DIR|NO_CACHE)$")
+        set(keep FALSE)
+        list(APPEND kept "${item}")
+      elseif(item MATCHES "^(HINTS|PATHS|REQUIRED|OPTIONAL|REGISTRY_VIEW|NO_[A-Z_]+|CMAKE_FIND_ROOT_PATH_BOTH|ONLY_CMAKE_FIND_ROOT_PATH)$")
+        set(keep FALSE)
+      elseif(keep)
+        list(APPEND kept "${item}")
+      endif()
+    endforeach()
+    set(folder include)
+    if(kind STREQUAL "library")
+      set(folder lib)
+    endif()
+    list(APPEND kept PATHS)
+    get_property(prefixes GLOBAL PROPERTY _MUD_STATE_MUD_STORE_PREFIXES)
+    foreach(prefix IN LISTS prefixes)
+      _mud_encode(prefix "${prefix}/${folder}")
+      list(APPEND kept "${prefix}")
+    endforeach()
+    _mud_call_code(code _find_${kind} ${kept} NO_DEFAULT_PATH)
+    set(${out} "${code}" PARENT_SCOPE)
+  endfunction()
+endif()
+
 # In the project's own configure, a call of the project's left not found is recorded, with the
 # names it looked for, so that mud can say which library would answer it (wrapped.md, "Lookups
 # answered not found"): `missing.txt` in the hook folder, one "<kind>\t<variable>\t<names>" line
 # each.
-# Not in an open configure, which replaces no command: CMake's configure log has them there.
+# Not in an open configure: CMake's configure log has them there.
 get_property(_mud_record GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
 if(_mud_open)
   set(_mud_record FALSE)
@@ -3015,7 +3064,7 @@ if(_mud_record)
   endmacro()
 endif()
 
-if(_mud_platform OR _mud_machine_variables OR _mud_record)
+if(_mud_platform OR _mud_machine_variables OR _mud_record OR _mud_store)
   # The commands themselves. Each passes its arguments on exactly as written, none of them ever
   # read as code: each is a bracket argument whose closing bracket it does not contain. They are
   # read only as encoded items: a list of them as written splits wrongly after an unbalanced ']'.
@@ -3035,6 +3084,11 @@ if(_mud_platform OR _mud_machine_variables OR _mud_record)
     if(_mud_record)
       string(APPEND _mud_again "\n_mud_find_record(${_mud_kind})")
     endif()
+    set(_mud_first "")
+    if(_mud_store)
+      set(_mud_first "_mud_store_call(_mud_code ${_mud_kind} \"\${_mud_var}\" \${_mud_rest})
+        cmake_language(EVAL CODE \"\${_mud_code}\")")
+    endif()
     cmake_language(EVAL CODE "
       function(find_${_mud_kind} _mud_var)
         _mud_encode(_mud_given \"\${_mud_var}\")
@@ -3046,6 +3100,7 @@ if(_mud_platform OR _mud_machine_variables OR _mud_record)
             list(APPEND _mud_rest \"\${_mud_arg}\")
           endforeach()
         endif()
+        ${_mud_first}
         _mud_call_code(_mud_code _find_${_mud_kind} \${_mud_given} \${_mud_rest})
         cmake_language(EVAL CODE \"\${_mud_code}\")
         ${_mud_judge}
@@ -3059,9 +3114,11 @@ if(_mud_platform OR _mud_machine_variables OR _mud_record)
   unset(_mud_kinds)
   unset(_mud_judge)
   unset(_mud_again)
+  unset(_mud_first)
 endif()
 unset(_mud_platform)
 unset(_mud_machine_variables)
 unset(_mud_record)
+unset(_mud_store)
 
 cmake_policy(POP)

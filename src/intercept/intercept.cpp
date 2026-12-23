@@ -211,6 +211,16 @@ Result<std::string> state_text(const HookState& state) {
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
   out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
   out.set("MUD_OPEN", state.open ? "TRUE" : "FALSE");
+  // Where an open configure's find_library and kin look first.
+  std::vector<std::string> store_prefixes;
+  for (const KnownPackage& package : state.known) {
+    if (state.open && !package.prefix.empty()) {
+      store_prefixes.push_back(path_text(package.prefix));
+    }
+  }
+  if (auto ok = out.set_list("MUD_STORE_PREFIXES", store_prefixes, "install prefix"); !ok) {
+    return std::unexpected(ok.error());
+  }
   out.set("MUD_PROGRAM_FOLDERS", state.program_folders);
   out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
   for (const std::string& name : state.machine_environment_names) {

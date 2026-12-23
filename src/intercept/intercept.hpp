@@ -123,7 +123,8 @@ struct HookState {
   bool observe = false;
   // The project's configure only (interception.md, "An open configure"): a find_package that no
   // known package answers is logged as `machine` and left to CMake's own search, as if there
-  // were no hook, and no command is replaced. Whether CMake found it is in read_found_packages.
+  // were no hook. Whether CMake found it is in read_found_packages. No command is replaced, but
+  // for find_library, find_path and find_file when `known` has a prefix: they look there first.
   bool open = false;
 };
 

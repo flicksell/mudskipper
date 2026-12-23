@@ -8,6 +8,7 @@
 
 #include "../util/test_support.hpp"
 #include "driver/driver.hpp"
+#include "driver/uses.hpp"
 #include "intercept/intercept.hpp"
 
 namespace fs = std::filesystem;
@@ -75,14 +76,10 @@ TEST_CASE("open: where a find's result comes from") {
 }
 
 TEST_CASE("open: the words for what comes from the machine") {
-  mud::MachineUse use;
-  CHECK(mud::machine_use_text(use, 0).empty());
-  CHECK(mud::machine_use_text(use, 1) == "1 file its configure downloads, with no hash");
-  use.packages = {"fmt"};
-  CHECK(mud::machine_use_text(use, 0) == "1 package from this machine");
-  use.modules = {"gtk4"};
-  use.variables = {"FOO_LIBRARY"};
-  CHECK(mud::machine_use_text(use, 2) ==
+  CHECK(mud::machine_use_text(0, 0).empty());
+  CHECK(mud::machine_use_text(0, 1) == "1 file its configure downloads, with no hash");
+  CHECK(mud::machine_use_text(1, 0) == "1 package from this machine");
+  CHECK(mud::machine_use_text(3, 2) ==
         "3 packages from this machine and 2 files its configure downloads, with no hash");
 }
 

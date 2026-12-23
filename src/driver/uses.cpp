@@ -1,0 +1,612 @@
+// Where the libraries of a configured build really come from. Rules: docs/contracts/wrapped.md,
+// "Where a package comes from".
+#include "driver/uses.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <map>
+#include <system_error>
+#include <utility>
+
+#include "driver/driver.hpp"
+#include "intercept/intercept.hpp"
+#include "util/fs.hpp"
+#include "util/names.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string lowered(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+fs::path real_path(const fs::path& path) {
+  std::error_code error;
+  fs::path result = fs::weakly_canonical(path, error);
+  return (error ? path : result).lexically_normal();
+}
+
+bool under(const fs::path& root, const fs::path& path) {
+  const std::string text = path.lexically_relative(root).generic_string();
+  return !text.empty() && !text.starts_with("..");
+}
+
+} // namespace
+
+std::vector<std::string> candidates(std::string_view name) {
+  std::string base(name.substr(name.find_last_of('/') == std::string_view::npos
+                                   ? 0
+                                   : name.find_last_of('/') + 1));
+  for (const std::string_view extension : {".hpp", ".hxx", ".hh", ".h", ".pc"}) {
+    if (base.ends_with(extension)) base.resize(base.size() - extension.size());
+  }
+  std::vector<std::string> out;
+  const auto add = [&](std::string candidate) {
+    candidate = lowered(candidate);
+    if (!candidate.empty() && std::ranges::find(out, candidate) == out.end()) {
+      out.push_back(std::move(candidate));
+    }
+  };
+  add(base);
+  std::string stem = base;
+  if (const std::size_t dash = stem.find_last_of('-');
+      dash != std::string::npos && dash + 1 < stem.size() &&
+      std::isdigit(static_cast<unsigned char>(stem[dash + 1]))) {
+    stem.resize(dash);
+    add(stem);
+  }
+  while (stem.ends_with('+')) stem.pop_back();
+  add(stem);
+  if (lowered(stem).starts_with("lib") && stem.size() > 3) {
+    add(stem.substr(3));
+  } else {
+    add("lib" + stem);
+  }
+  return out;
+}
+
+namespace {
+
+// The one index package of `packages`, else nothing.
+std::optional<std::string> only(const Index& index, const std::vector<std::string>& packages) {
+  if (packages.size() != 1 || !index.find(packages.front())) return std::nullopt;
+  return packages.front();
+}
+
+} // namespace
+
+PackageNamer::PackageNamer() {
+  if (auto loaded = load_index()) {
+    index = std::move(*loaded);
+    if (auto made = make_name_map(*index, {})) map = std::move(*made);
+    installs = load_installs();
+  }
+}
+
+std::optional<std::string> PackageNamer::package_for(std::string_view name,
+                                                     MissingLookup::Kind kind) const {
+  if (!index || !map) return std::nullopt;
+  if (kind == MissingLookup::Kind::pkg_config) {
+    if (auto package = only(*index, packages_installing_module(installs, name))) return package;
+  } else if (kind == MissingLookup::Kind::include_file || kind == MissingLookup::Kind::path ||
+             kind == MissingLookup::Kind::file) {
+    if (auto package = only(*index, packages_installing_header(installs, name))) return package;
+  }
+  std::vector<std::string> names = candidates(name);
+  if (const std::size_t slash = name.find_first_of("/\\");
+      slash != std::string_view::npos && kind != MissingLookup::Kind::pkg_config) {
+    for (std::string& candidate : candidates(name.substr(0, slash))) {
+      names.push_back(std::move(candidate));
+    }
+  }
+  for (const std::string& candidate : names) {
+    if (index->find(candidate)) return candidate;
+    if (auto package = map->package_for_find(candidate)) return package;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> library_stem(const fs::path& file) {
+  std::string name = file.filename().string();
+  if (const std::size_t so = name.find(".so"); so != std::string::npos && so > 0 &&
+                                               (so + 3 == name.size() || name[so + 3] == '.')) {
+    name.resize(so);
+  } else {
+    bool library = false;
+    for (const std::string_view extension : {".a", ".lib", ".dylib", ".tbd"}) {
+      if (name.ends_with(extension) && name.size() > extension.size()) {
+        name.resize(name.size() - extension.size());
+        library = true;
+        break;
+      }
+    }
+    if (!library) return std::nullopt;
+    // libz.1.dylib, libz.dll.a
+    if (name.ends_with(".dll")) name.resize(name.size() - 4);
+    for (std::size_t dot = name.rfind('.');
+         dot != std::string::npos && dot + 1 < name.size() &&
+         std::ranges::all_of(name.substr(dot + 1),
+                             [](unsigned char c) { return std::isdigit(c) != 0; });
+         dot = name.rfind('.')) {
+      name.resize(dot);
+    }
+  }
+  if (name.starts_with("lib") && name.size() > 3) name.erase(0, 3);
+  return lowered(name);
+}
+
+// --- build.ninja -------------------------------------------------------------------------------
+
+void each_statement(std::string_view ninja, const std::function<void(const BuildStatement&)>& use) {
+  BuildStatement statement;
+  const auto finish = [&] {
+    if (!statement.includes.empty() || !statement.defines.empty() ||
+        !statement.link_libraries.empty()) {
+      use(statement);
+    }
+    statement = {};
+  };
+  while (!ninja.empty()) {
+    const std::size_t end = ninja.find('\n');
+    std::string_view line = ninja.substr(0, end);
+    ninja.remove_prefix(end == std::string_view::npos ? ninja.size() : end + 1);
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    if (line.starts_with("build ")) {
+      finish();
+      line.remove_prefix(6);
+      // "build a.o: RULE inputs": a ':' of the path itself is written "$:".
+      std::size_t colon = line.find(':');
+      while (colon != std::string_view::npos && colon > 0 && line[colon - 1] == '$') {
+        colon = line.find(':', colon + 1);
+      }
+      statement.output = line.substr(0, colon);
+      continue;
+    }
+    if (!line.starts_with("  ")) continue;
+    const std::size_t equals = line.find(" = ");
+    if (equals == std::string_view::npos) continue;
+    const std::string_view key = line.substr(2, equals - 2);
+    const std::string_view value = line.substr(equals + 3);
+    if (key == "DEFINES") {
+      statement.defines = value;
+    } else if (key == "INCLUDES") {
+      statement.includes = value;
+    } else if (key == "LINK_PATH") {
+      statement.link_path = value;
+    } else if (key == "LINK_LIBRARIES") {
+      statement.link_libraries = value;
+    }
+  }
+  finish();
+}
+
+std::vector<std::string> build_words(std::string_view value) {
+  std::vector<std::string> words;
+  std::string word;
+  bool any = false;
+  char quote = 0;
+  for (std::size_t i = 0; i < value.size(); ++i) {
+    char c = value[i];
+    if (c == '$' && i + 1 < value.size()) {
+      c = value[++i]; // Ninja's: "$ ", "$:" and "$$"
+      if (c != ' ' || quote != 0) {
+        word += c;
+        any = true;
+        continue;
+      }
+    }
+    if (quote != 0) {
+      if (c == quote) {
+        quote = 0;
+        continue;
+      }
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+      any = true;
+      continue;
+    } else if (c == ' ') {
+      if (any) words.push_back(std::move(word));
+      word.clear();
+      any = false;
+      continue;
+    }
+#ifndef _WIN32
+    if (c == '\\' && quote != '\'' && i + 1 < value.size()) c = value[++i];
+#endif
+    word += c;
+    any = true;
+  }
+  if (any) words.push_back(std::move(word));
+  return words;
+}
+
+std::vector<std::string> include_folders(std::string_view includes) {
+  std::vector<std::string> folders;
+  bool next = false;
+  for (std::string& word : build_words(includes)) {
+    if (next) {
+      folders.push_back(std::move(word));
+      next = false;
+      continue;
+    }
+    for (const std::string_view flag : {"-isystem", "-external:I", "/external:I", "-imsvc", "-I",
+                                        "/I"}) {
+      if (!word.starts_with(flag)) continue;
+      if (word.size() == flag.size()) {
+        next = true;
+      } else {
+        folders.push_back(word.substr(flag.size()));
+      }
+      break;
+    }
+  }
+  return folders;
+}
+
+std::vector<std::string> linked_libraries(std::string_view link_path,
+                                          std::string_view link_libraries) {
+  std::vector<std::string> folders;
+  std::vector<std::string> named;
+  for (const std::string_view value : {link_path, link_libraries}) {
+    for (std::string& word : build_words(value)) {
+      if (word.starts_with("-L") || word.starts_with("-LIBPATH:")) {
+        folders.push_back(word.substr(word.starts_with("-LIBPATH:") ? 9 : 2));
+      } else if (word.starts_with("-l") && word.size() > 2) {
+        named.push_back(std::move(word));
+      } else if (fs::path(word).is_absolute() && library_stem(word)) {
+        named.push_back(std::move(word));
+      }
+    }
+  }
+  std::error_code error;
+  for (std::string& name : named) {
+    if (!name.starts_with("-l")) continue;
+    const std::string stem = name.substr(2);
+    for (const std::string& folder : folders) {
+      bool found = false;
+      for (const std::string& file : {"lib" + stem + ".so", "lib" + stem + ".dylib",
+                                      "lib" + stem + ".tbd", "lib" + stem + ".a", stem + ".lib"}) {
+        if (!fs::exists(fs::path(folder) / file, error)) continue;
+        name = (fs::path(folder) / file).generic_string();
+        found = true;
+        break;
+      }
+      if (found) break;
+    }
+  }
+  return named;
+}
+
+// --- The store's libraries ---------------------------------------------------------------------
+
+std::vector<StoreLibrary> store_libraries(const fs::path& project_root, const fs::path& build_dir) {
+  std::vector<StoreLibrary> out;
+  const auto prefixes = recorded_prefixes(
+      project_root,
+      build_dir.filename() == "release" ? ProfileName::release : ProfileName::dev);
+  if (!prefixes) return out;
+  for (const fs::path& prefix : *prefixes) {
+    const auto text = read_file(prefix / names::entry_meta);
+    if (!text) continue;
+    auto meta = parse_meta(*text);
+    if (!meta) continue;
+    StoreLibrary library{real_path(prefix), std::move(*meta), {}};
+    for (const char* folder : {"lib", "lib64"}) {
+      std::error_code error;
+      for (fs::directory_iterator it(prefix / folder, error), end; !error && it != end;
+           it.increment(error)) {
+        if (auto stem = library_stem(it->path())) library.stems.insert(std::move(*stem));
+      }
+    }
+    out.push_back(std::move(library));
+  }
+  return out;
+}
+
+// --- What a build uses -------------------------------------------------------------------------
+
+namespace {
+
+// `foo` of FOO_LIBRARY, FOO_INCLUDE_DIR and the like, the result variables Find modules use; the
+// whole name in lower case otherwise.
+std::string variable_base(const std::string& variable) {
+  const std::string name = lowered(variable);
+  for (const std::string_view suffix :
+       {"_library_release", "_library_debug", "_libraries", "_library", "_libs", "_lib",
+        "_include_directories", "_include_directory", "_include_dirs", "_include_dir",
+        "_include_path", "_includes", "_include", "_incdir", "_inc", "_headers", "_header",
+        "_root_dir", "_root", "_dir", "_path"}) {
+    if (name.ends_with(suffix) && name.size() > suffix.size()) {
+      return name.substr(0, name.size() - suffix.size());
+    }
+  }
+  return name;
+}
+
+// Libraries of the C library and the compiler: a store library of the same name is another.
+bool of_the_system(const std::string& stem) {
+  static constexpr std::array<std::string_view, 8> names = {"c",    "m",       "dl",     "rt",
+                                                            "util", "pthread", "stdc++", "gcc_s"};
+  return std::ranges::find(names, stem) != names.end();
+}
+
+class Uses {
+public:
+  Uses(const fs::path& project_root, const std::vector<StoreLibrary>& libraries,
+       const PackageNamer& package_namer)
+      : root(real_path(project_root)), store(libraries), namer(package_namer) {}
+
+  std::vector<UsedPackage> packages;
+
+  void add(const Request& request) {
+    if (!own_lookup(request) || tool_from_platform(request)) return;
+    const StoreLibrary* known = library_named(request.package, request.name);
+    if (request.answer == Request::Answer::store) {
+      if (known) row(known->meta.name, request.name).store.push_back({Way::Kind::find_package, request.name, {}});
+      return;
+    }
+    if (request.kind != Request::Kind::find_package ||
+        request.answer != Request::Answer::machine || !request.found) {
+      return;
+    }
+    std::string package;
+    if (known) {
+      package = known->meta.name;
+    } else if (namer.index && namer.map) {
+      if (auto mapped = namer.map->package_for_find(request.name)) {
+        package = *mapped;
+      } else if (namer.index->find(lowered(request.name))) {
+        package = lowered(request.name);
+      }
+    }
+    found({Way::Kind::find_package, request.name, {}}, request.where, package,
+          lowered(request.name));
+  }
+
+  void add(const FoundModule& module) {
+    std::string package;
+    if (const StoreLibrary* known = library_named({}, module.name)) {
+      package = known->meta.name;
+    } else if (auto named = namer.package_for(module.name, MissingLookup::Kind::pkg_config)) {
+      package = *named;
+    }
+    found({Way::Kind::pkg_config, module.name, {}}, module.prefix, package, lowered(module.name));
+  }
+
+  void add(const std::string& variable, const std::string& value) {
+    const std::string base = variable_base(variable);
+    const auto stem = library_stem(value);
+    std::string package;
+    if (const StoreLibrary* known = stem ? library_with(*stem) : nullptr) {
+      package = known->meta.name;
+    } else if (const StoreLibrary* named = library_named({}, base)) {
+      package = named->meta.name;
+    } else if (base != lowered(variable) || stem) {
+      auto mapped = namer.package_for(base, MissingLookup::Kind::library);
+      if (!mapped && stem) mapped = namer.package_for(*stem, MissingLookup::Kind::library);
+      if (mapped) package = *mapped;
+    }
+    found({Way::Kind::variable, variable, {}}, value, package, base);
+  }
+
+  // What the build compiles and links with, for the libraries of the store only.
+  void add_build(std::string_view ninja) {
+    std::set<std::string_view> compiled;
+    std::set<std::pair<std::string_view, std::string_view>> links;
+    each_statement(ninja, [&](const BuildStatement& statement) {
+      if (!statement.includes.empty()) compiled.insert(statement.includes);
+      if (!statement.link_libraries.empty()) {
+        links.emplace(statement.link_path, statement.link_libraries);
+      }
+    });
+    std::set<std::string> files;
+    for (const std::string_view includes : compiled) {
+      for (std::string& folder : include_folders(includes)) files.insert(std::move(folder));
+    }
+    for (const std::string& folder : files) {
+      if (!fs::path(folder).is_absolute()) continue;
+      if (const StoreLibrary* library = library_at(folder)) {
+        row(library->meta.name, library->meta.name).store.push_back({Way::Kind::include, folder, {}});
+      }
+    }
+    files.clear();
+    for (const auto& [path, libraries] : links) {
+      for (std::string& file : linked_libraries(path, libraries)) files.insert(std::move(file));
+    }
+    for (const std::string& file : files) {
+      const bool unresolved = file.starts_with("-l");
+      if (const StoreLibrary* library = unresolved ? nullptr : library_at(file)) {
+        row(library->meta.name, library->meta.name).store.push_back({Way::Kind::link, file, {}});
+        continue;
+      }
+      const auto stem = unresolved ? std::optional(lowered(file.substr(2))) : library_stem(file);
+      const StoreLibrary* library = stem && !of_the_system(*stem) ? library_with(*stem) : nullptr;
+      if (!library) continue;
+      Way way{Way::Kind::link, file, {}};
+      if (!unresolved) {
+        const Place place = place_of(root, file);
+        // One the project or another build made is not the machine's.
+        if (!place.machine || place.source.starts_with("a build folder")) continue;
+        way.place = place.source;
+      }
+      row(library->meta.name, library->meta.name).machine.push_back(std::move(way));
+    }
+  }
+
+private:
+  fs::path root;
+  const std::vector<StoreLibrary>& store;
+  const PackageNamer& namer;
+  std::map<std::string, std::size_t> rows;
+
+  const StoreLibrary* library_at(const fs::path& path) const {
+    const fs::path real = real_path(path);
+    const auto it = std::ranges::find_if(
+        store, [&](const StoreLibrary& library) { return under(library.prefix, real); });
+    return it == store.end() ? nullptr : &*it;
+  }
+
+  const StoreLibrary* library_with(const std::string& stem) const {
+    const auto it = std::ranges::find_if(
+        store, [&](const StoreLibrary& library) { return library.stems.contains(stem); });
+    return it == store.end() ? nullptr : &*it;
+  }
+
+  // The entry of `package` when that is given, else the one `name` means: its own name, a CMake
+  // package it installs, or what the index calls it.
+  const StoreLibrary* library_named(const std::string& package, const std::string& name) const {
+    if (store.empty()) return nullptr;
+    std::vector<std::string> names = {package};
+    if (package.empty()) {
+      names = candidates(name);
+      if (namer.map) {
+        if (const auto mapped = namer.map->package_for_find(name)) names.push_back(*mapped);
+      }
+    }
+    for (const StoreLibrary& library : store) {
+      if (std::ranges::find(names, library.meta.name) != names.end() ||
+          (package.empty() &&
+           std::ranges::any_of(library.meta.packages, [&](const ExportedPackage& exported) {
+             return lowered(exported.find) == lowered(name);
+           }))) {
+        return &library;
+      }
+    }
+    return nullptr;
+  }
+
+  UsedPackage& row(const std::string& package, const std::string& name, std::string key = {}) {
+    if (!package.empty()) key = package;
+    const auto [it, added] = rows.emplace(std::move(key), packages.size());
+    if (added) packages.push_back({name, package, {}, {}});
+    return packages[it->second];
+  }
+
+  void found(Way way, const std::string& where, const std::string& package,
+             const std::string& key) {
+    if (!where.empty()) {
+      if (const StoreLibrary* library = library_at(where)) {
+        row(library->meta.name, way.name).store.push_back(std::move(way));
+        return;
+      }
+      const Place place = place_of(root, where);
+      if (!place.machine) return;
+      way.place = way.kind == Way::Kind::variable && place.source.starts_with("this machine")
+                      ? "this machine: " + fs::path(where).generic_string()
+                      : place.source;
+    }
+    row(package, way.name, key).machine.push_back(std::move(way));
+  }
+};
+
+// The folder a place names, less the file a variable's names: what makes two places the same.
+std::string place_key(const Way& way) {
+  if (way.kind != Way::Kind::variable || !way.place.starts_with("this machine: ")) return way.place;
+  return place_of(fs::path(), way.place.substr(14)).source;
+}
+
+} // namespace
+
+std::vector<UsedPackage> used_packages(const fs::path& project_root, const Lookups& lookups,
+                                       const std::vector<StoreLibrary>& store,
+                                       const PackageNamer& namer) {
+  Uses uses(project_root, store, namer);
+  for (const Request& request : lookups.requests) uses.add(request);
+  for (const FoundModule& module : lookups.modules) uses.add(module);
+  for (const auto& [variable, value] : lookups.variables) uses.add(variable, value);
+  if (!store.empty()) {
+    const std::string ninja = read_file(lookups.build_dir / "build.ninja").value_or("");
+    uses.add_build(ninja);
+  }
+  return std::move(uses.packages);
+}
+
+std::string machine_places(const UsedPackage& used) {
+  std::string text;
+  std::set<std::string> seen;
+  for (const Way& way : used.machine) {
+    if (way.place.empty() || !seen.insert(place_key(way)).second) continue;
+    std::string place = way.place;
+    if (way.kind == Way::Kind::pkg_config && place.starts_with("this machine: ")) {
+      place = "pkg-config: " + place.substr(14);
+    }
+    text += (text.empty() ? "" : " and ") + place;
+  }
+  if (!text.empty()) return text;
+  return !used.machine.empty() && used.machine.front().kind == Way::Kind::pkg_config
+             ? "pkg-config"
+             : "this machine";
+}
+
+std::string way_text(const Way& way) {
+  switch (way.kind) {
+  case Way::Kind::find_package:
+    return "find_package of " + ticked(way.name);
+  case Way::Kind::pkg_config:
+    return "pkg-config module " + ticked(way.name);
+  case Way::Kind::variable:
+    return "its own find of " + ticked(way.name);
+  case Way::Kind::link:
+    return "the linked library " + ticked(way.name);
+  case Way::Kind::include:
+    return "the include folder " + ticked(way.name);
+  }
+  return {};
+}
+
+std::optional<Taken> taken(const std::string& dependency, const std::vector<StoreLibrary>& store,
+                           const std::vector<UsedPackage>& used) {
+  if (std::ranges::none_of(store, [&](const StoreLibrary& library) {
+        return library.meta.name == dependency;
+      })) {
+    return std::nullopt;
+  }
+  Taken out;
+  const auto row = std::ranges::find(used, dependency, &UsedPackage::package);
+  if (row == used.end()) return out;
+  out.store = !row->store.empty();
+  out.machine = row->machine;
+  return out;
+}
+
+std::string taken_text(const std::string& dependency, const Taken& taken) {
+  if (taken.machine.empty()) {
+    return taken.store ? std::string()
+                       : ticked(dependency) +
+                             " is in mud.toml, but nothing in the project's build uses it";
+  }
+  // How the project looks it up says more than the file that comes of it.
+  std::vector<std::string> ways;
+  for (const bool links : {false, true}) {
+    if (links && !ways.empty()) break;
+    for (const Way& way : taken.machine) {
+      if ((way.kind == Way::Kind::link) == links) ways.push_back(way_text(way));
+    }
+  }
+  std::string text = ticked(dependency) + " is in mud.toml, but the project " +
+                     (taken.store ? "also" : "still") + " takes it from this machine through ";
+  for (std::size_t i = 0; i < ways.size(); ++i) text += (i == 0 ? "" : ", ") + ways[i];
+  return text;
+}
+
+std::string machine_use_text(std::size_t packages, std::size_t downloads) {
+  std::string text;
+  if (packages > 0) {
+    text = std::to_string(packages) + (packages == 1 ? " package" : " packages") +
+           " from this machine";
+  }
+  if (downloads > 0) {
+    text += (text.empty() ? "" : " and ") + std::to_string(downloads) +
+            (downloads == 1 ? " file" : " files") + " its configure downloads, with no hash";
+  }
+  return text;
+}
+
+} // namespace mud

@@ -18,6 +18,8 @@
 
 #include "deps/deps.hpp"
 #include "deps/downloads.hpp"
+#include "driver/modules.hpp"
+#include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -1120,6 +1122,35 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   if (!env) {
     return std::unexpected(env.error());
   }
+  if (wrapped && !graph.packages.empty() &&
+      std::ranges::any_of(project_cmake_files(options.project_root), [](const fs::path& file) {
+        return asks_pkg_config(read_file(file).value_or(""));
+      })) {
+    const fs::path modules = dir / "pc" / profile_name;
+    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}};
+    request.arguments = {"-DCMAKE_BUILD_TYPE=" + profile.build_type};
+    request.inputs = compiler.cxx.generic_string() + '\n' + tools.cmake_version;
+    if (!open) {
+      const fs::path file = dir / "toolchain" / (profile_name + "-modules.cmake");
+      const std::string text = toolchain_file(profile, false, {}, wrapped_error_file);
+      if (auto written = write_file_if_changed(file, text); !written) {
+        return std::unexpected(written.error());
+      }
+      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.string());
+      request.inputs += '\n' + text;
+    }
+    auto made = write_modules(graph, request);
+    if (!made) {
+      return std::unexpected(made.error());
+    }
+    if (*made) {
+      graph_pkgconfig.push_back(modules.string());
+      env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
+      if (!env) {
+        return std::unexpected(env.error());
+      }
+    }
+  }
 
   Command configure;
   configure.program = tools.cmake;
@@ -1225,6 +1256,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   }
   for (const std::string& name : package.manifest.pkg_config_from_machine) {
     configure_input += "machine module " + name + '\n';
+  }
+  for (const std::string& folder : graph_pkgconfig) {
+    configure_input += "modules " + folder + ' ' +
+                       read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';
   }
   if (plain_fetch) {
     configure_input += "plain FetchContent\n";
@@ -2002,13 +2037,42 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
   // project's own CMake, which kind of build it was.
   std::string kind = is_wrapped(package) ? ", isolated" : "";
-  if (open) {
+  const bool has_dependencies =
+      !package.manifest.dependencies.empty() || !package.manifest.dev_dependencies.empty();
+  std::size_t from_machine = 0;
+  std::size_t downloaded = 0;
+  if (open || (is_wrapped(package) && has_dependencies)) {
+    // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
+    // package comes from").
     const Lookups lookups = configured_lookups(build_dir);
-    const MachineUse use = machine_use(options.project_root, lookups);
-    const std::string used = machine_use_text(use, lookups.downloads.size());
-    const bool one = use.packages.size() + use.modules.size() + use.variables.size() +
-                         lookups.downloads.size() ==
-                     1;
+    const std::vector<StoreLibrary> store =
+        has_dependencies ? store_libraries(options.project_root, build_dir)
+                         : std::vector<StoreLibrary>{};
+    const std::vector<UsedPackage> used =
+        used_packages(options.project_root, lookups, store, PackageNamer{});
+    from_machine = static_cast<std::size_t>(std::ranges::count_if(
+        used, [](const UsedPackage& one) { return !one.machine.empty(); }));
+    downloaded = lookups.downloads.size();
+    for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dep : *deps) {
+        const auto result = taken(dep.name, store, used);
+        if (!result) {
+          continue;
+        }
+        // What only the tests use may wait for a build of them.
+        if (!result->store && result->machine.empty() &&
+            deps == &package.manifest.dev_dependencies) {
+          continue;
+        }
+        if (const std::string text = taken_text(dep.name, *result); !text.empty()) {
+          warning(text);
+        }
+      }
+    }
+  }
+  if (open) {
+    const std::string used = machine_use_text(from_machine, downloaded);
+    const bool one = from_machine + downloaded == 1;
     const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
     const bool manifest = has_manifest(options.project_root);
