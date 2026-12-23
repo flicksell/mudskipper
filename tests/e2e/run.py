@@ -7,6 +7,7 @@
 import argparse
 import concurrent.futures
 import os
+import re
 import subprocess
 import sys
 import time
@@ -116,9 +117,11 @@ def run_parallel(binary, pieces, jobs, options):
             rc, output, elapsed = future.result()
             completed += 1
             status = "PASS" if rc == 0 else "FAIL"
+            skipped = re.search(r"skipped=(\d+)", output.rsplit("\n\n", 1)[-1])
+            note = f", {skipped[1]} skipped" if skipped else ""
             print(
                 f"[{completed:>{len(str(total_pieces))}}/{total_pieces}] "
-                f"{status} {label} ({count} tests, {elapsed:.1f}s)",
+                f"{status} {label} ({count} tests{note}, {elapsed:.1f}s)",
                 file=sys.stderr,
                 flush=True,
             )
