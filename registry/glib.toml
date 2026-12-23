@@ -30,15 +30,13 @@ install = [
   ],
 ]
 
-# Its libintl is looked for as `intl`, through the compiler; glib-2.0.pc then names the package.
+# Its libintl comes in through the flags, as on macOS, and glib-2.0.pc names the package.
 [windows.commands]
 tools = ["meson", "ninja", "python3", "cmd"]
 deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
-configure = [
-  ["cmd", "/d", "/c", 'copy "{deps.proxy-libintl}\lib\proxy-libintl*.lib" intl.lib && set "LIB={build};%LIB%" && set "CFLAGS=%CFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && meson setup . "{source}" --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled -Dtests=false'],
-]
+configure = [["cmd", "/d", "/c", 'set "CFLAGS=%CFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && set "LDFLAGS=%LDFLAGS% {deps.proxy-libintl}\lib\proxy-libintl.lib" && meson setup . "{source}" --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled -Dtests=false || (type meson-logs\meson-log.txt & exit 1)']]
 build = [["meson", "compile", "-j", "{jobs}"]]
 install = [
   ["meson", "install"],
-  ["python3", "-c", "import pathlib; p = pathlib.Path(r'{prefix}/lib/pkgconfig/glib-2.0.pc'); p.write_text(p.read_text().replace('-lintl', '').replace('Requires.private:', 'Requires.private: proxy-libintl,'))"],
+  ["python3", "-c", "import pathlib; p = pathlib.Path(r'{prefix}/lib/pkgconfig/glib-2.0.pc'); p.write_text(p.read_text().replace('Requires.private:', 'Requires.private: proxy-libintl,'))"],
 ]

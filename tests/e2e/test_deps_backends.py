@@ -318,11 +318,14 @@ class DepsBackends(MudTestCase):
     @unittest.skipUnless(WINDOWS, "a folder of links serves elsewhere")
     def test_commands_find_tools_and_pkg_config_by_name_on_windows(self):
         # As Meson does: a tool by its bare name, and packages through the program PKG_CONFIG names.
-        script = 'python -c "import sys; sys.exit(0)" && "%PKG_CONFIG%" --exists be-sources'
         recipe = commands(
             tools=TOOLS + ["cmd"],
             deps=["be-sources"],
-            configure=[["cmd", "/d", "/c", script], CONFIGURE + ["--with-dep={deps.be-sources}"]],
+            configure=[
+                ["cmd", "/d", "/c", "python --version"],
+                ["cmd", "/d", "/c", 'call "%PKG_CONFIG%" --exists be-sources'],
+                CONFIGURE + ["--with-dep={deps.be-sources}"],
+            ],
         )
         self.registry(
             {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
