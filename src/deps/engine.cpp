@@ -2819,10 +2819,23 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
 
 fs::path lockfile_path(const fs::path& project_root) {
   std::error_code ignored;
-  if (fs::is_regular_file(project_root / names::manifest, ignored)) {
+  if (fs::is_regular_file(project_root / names::manifest, ignored) ||
+      fs::is_regular_file(project_root / names::lockfile, ignored)) {
     return project_root / names::lockfile;
   }
   return project_root / names::project_dir / names::lockfile;
+}
+
+Result<Lockfile> load_project_lockfile(const fs::path& project_root) {
+  const fs::path path = lockfile_path(project_root);
+  if (path != project_root / names::lockfile) {
+    if (auto checked = check_no_links(project_root, path.lexically_relative(project_root),
+                                      PathKind::file);
+        !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
+  return load_lockfile_at(path);
 }
 
 Result<bool> keep_declared(const fs::path& project_root, const std::set<std::string>& declared,

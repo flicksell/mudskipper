@@ -80,7 +80,7 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
       graph.overridden.insert(dep.name);
     }
   }
-  auto lockfile = load_lockfile_at(lockfile_path(root));
+  auto lockfile = load_project_lockfile(root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
   }

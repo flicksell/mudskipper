@@ -71,6 +71,17 @@ Rules that follow:
 - `file://` URLs work for both kinds. The tests use them.
 - Windows: `git` is not part of the system there. `mud` runs the `git` on `PATH` (Git for Windows), as elsewhere; when there is none, the help is `winget install Git.Git`.
 
+### Running git
+
+`git` obeys the configuration of the repository it works in, and that can name programs for it to run (`core.fsmonitor`, `core.sshCommand`, a credential helper, hooks). A project or a source can bring a repository: a whole `.git` in an archive, or a bare one committed as ordinary files, which `git` takes for the repository of the folder it is in. So every `git` that `mud` starts is made by one function (`util/git.hpp`; a unit test finds any other), which
+
+- names the repository (`GIT_DIR`, `GIT_WORK_TREE`), or that there is none (`clone`, `ls-remote`), so that `git` never looks for one from the current folder up. What `mud` fetches into is a repository it has just made, with no template;
+- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no global attributes file, no submodule recursion, `safe.bareRepository=explicit`, and files as they are committed (no end-of-line conversion);
+- allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
+- never waits for a password.
+
+The user's own configuration, such as a credential helper or `core.sshCommand` in `~/.gitconfig`, applies as usual.
+
 ### Builds that write into their source
 
 A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 4 above), and the reason for each rule here:

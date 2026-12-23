@@ -14,7 +14,7 @@ You can go on from there in stages, and stop at any stage:
 
 | State | From `mud`'s store, pinned in `mud.lock` | From this machine |
 |---|---|---|
-| No `mud.toml` | What the project declares with `FetchContent` and `mud` builds; the pins stay in `.mud/mud.lock`, which you do not commit | Everything else |
+| No `mud.toml` | What the project declares with `FetchContent` and `mud` builds; the pins stay in `.mud/mud.lock`; to share them, copy it to `mud.lock` beside `CMakeLists.txt` and commit that | Everything else |
 | `from-machine = ["*"]` (what `mud add` writes) | `[dependencies]`, and those declarations | Everything else |
 | `from-machine = ["OpenSSL", ...]` (what `mud init` writes) | `[dependencies]`, and those declarations | The packages listed, the compiler and the platform |
 | No `from-machine` (`mud init --isolated`, `mud new`) | Every library | The compiler and the platform |

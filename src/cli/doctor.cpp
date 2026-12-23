@@ -18,6 +18,7 @@
 #include "source/source.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/fs.hpp"
+#include "util/git.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
 
@@ -37,11 +38,8 @@ struct Check {
 
 std::string tool() { return std::string(names::tool); }
 
-// The first line of what `<program> --version` prints, or empty.
-std::string version_line(const fs::path& program) {
-  Command command;
-  command.program = program;
-  command.args = {"--version"};
+// The first line of what a `<program> --version` prints, or empty.
+std::string version_line(const Command& command) {
   auto printed = capture(command);
   if (!printed || printed->exit_code != 0) {
     return {};
@@ -53,6 +51,13 @@ std::string version_line(const fs::path& program) {
     }
   }
   return line;
+}
+
+std::string version_line(const fs::path& program) {
+  Command command;
+  command.program = program;
+  command.args = {"--version"};
+  return version_line(command);
 }
 
 // The oldest version of each compiler that supports C++20, mud's default standard.
@@ -157,13 +162,14 @@ Check tool_check(const ToolChoice& choice) {
 }
 
 Check git_check() {
-  const std::optional<fs::path> git = find_program("git");
-  if (!git) {
+  const std::optional<Command> command = git_command({"--version"});
+  if (!command) {
     return {Status::warn, "git", "not found: needed for libraries with a git source",
             git_install_help()};
   }
-  const std::string version = version_line(*git);
-  return {Status::ok, "git", (version.empty() ? "" : version + ", ") + git->string(), ""};
+  const std::string version = version_line(*command);
+  return {Status::ok, "git",
+          (version.empty() ? "" : version + ", ") + command->program.string(), ""};
 }
 
 #if defined(_WIN32)

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "intercept/intercept.hpp"
+#include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
 #include "spec/spec.hpp"
 #include "store/store.hpp"
@@ -66,9 +67,12 @@ struct DepsRequest {
   bool open = false;
 };
 
-// The project's lockfile: mud.lock beside mud.toml, or `.mud/mud.lock` in a project without
-// mud.toml, so that mud writes none of the project's own files.
+// The project's lockfile: mud.lock beside mud.toml. A project without mud.toml has the mud.lock
+// it brings beside its CMakeLists.txt, else `.mud/mud.lock`, so that mud adds no file to it.
 std::filesystem::path lockfile_path(const std::filesystem::path& project_root);
+// What it holds, for the commands that read .mud without the project lock: a link to it in .mud
+// is not followed.
+Result<Lockfile> load_project_lockfile(const std::filesystem::path& project_root);
 
 // One package of the graph: fetched, built and in the store.
 struct ResolvedPackage {
