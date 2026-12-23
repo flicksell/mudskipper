@@ -4,3 +4,5 @@ version = "2025.05.0"
 git = "https://github.com/foonathan/lexy"
 tag = "v2025.05.0"
 rev = "982f36fe0f663153463657a166e4f173099dea6f"
+
+targets = ["foonathan::lexy"]

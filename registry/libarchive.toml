@@ -1,3 +1,4 @@
+# On Windows a program that includes its headers defines LIBARCHIVE_STATIC.
 name = "libarchive"
 version = "3.8.12"
 
@@ -5,5 +6,4 @@ git = "https://github.com/libarchive/libarchive"
 tag = "v3.8.12"
 rev = "68acf70c1fb6e490e45bbd0c29590945c29a069d"
 
-find = ["LibArchive"]
 deps = ["bzip2", "lz4", "xz", "zlib", "zstd"]

@@ -6,3 +6,9 @@ tag = "v1.6"
 rev = "3bb9240cb15459768adb3e7d963a20e1523a6294"
 
 find = ["Backward"]
+
+build = "sources"
+
+[sources]
+include = ["."]
+headers = ["backward.hpp"]

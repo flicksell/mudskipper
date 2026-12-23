@@ -1,9 +1,0 @@
-name = "ceres-solver"
-version = "2.2.0"
-
-git = "https://github.com/ceres-solver/ceres-solver"
-tag = "2.2.0"
-rev = "85331393dc0dff09f6fb9903ab0c4bfa3e134b01"
-
-find = ["Ceres"]
-options = { MINIGLOG = true, GFLAGS = false, SUITESPARSE = false, LAPACK = false, USE_CUDA = false }

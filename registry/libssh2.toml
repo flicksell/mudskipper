@@ -6,3 +6,6 @@ tag = "libssh2-1.11.1"
 rev = "a312b43325e3383c865a87bb1d26cb52e3292641"
 
 options = { CRYPTO_BACKEND = "OpenSSL" }
+
+[windows]
+options = { CRYPTO_BACKEND = "WinCNG" }

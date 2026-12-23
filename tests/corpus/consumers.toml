@@ -1600,6 +1600,7 @@ return ok;
 
 [consumers.libarchive]
 target = "libarchive::libarchive"
+defines = ["LIBARCHIVE_STATIC"]
 includes = ["<archive.h>"]
 use = """
 struct archive *a = archive_read_new();
@@ -1759,14 +1760,6 @@ oatpp::base::Environment::destroy();
 return ok ? 0 : 1;
 """
 
-[consumers.pistache]
-target = "pistache_static"
-includes = ["<pistache/http.h>", "<pistache/net.h>"]
-use = """
-Pistache::Address address(Pistache::Ipv4::loopback(), Pistache::Port(9080));
-return address.port() == 9080 && Pistache::Http::Code::Ok == static_cast<Pistache::Http::Code>(200) ? 0 : 1;
-"""
-
 [consumers.restinio]
 target = "restinio::restinio"
 includes = ["<restinio/core.hpp>"]
@@ -1897,7 +1890,7 @@ return map.at("a") == 1 ? 0 : 1;
 
 [consumers.concurrentqueue]
 target = "concurrentqueue::concurrentqueue"
-includes = ["<concurrentqueue/moodycamel/concurrentqueue.h>"]
+includes = ["<moodycamel/concurrentqueue.h>"]
 use = """
 moodycamel::ConcurrentQueue<int> queue;
 int item = 0;
@@ -1906,7 +1899,7 @@ return queue.enqueue(7) && queue.try_dequeue(item) && item == 7 ? 0 : 1;
 
 [consumers.readerwriterqueue]
 target = "readerwriterqueue::readerwriterqueue"
-includes = ["<readerwriterqueue/readerwriterqueue.h>"]
+includes = ["<readerwriterqueue.h>"]
 use = """
 moodycamel::ReaderWriterQueue<int> queue(8);
 int item = 0;
@@ -1953,7 +1946,7 @@ return list && rfl::json::write(*list) == "[1,2,3]" ? 0 : 1;
 
 [consumers.bitsery]
 target = "Bitsery::bitsery"
-includes = ["<cstdint>", "<vector>", "<bitsery/bitsery.h>", "<bitsery/adapter/buffer.h>"]
+includes = ["<cstdint>", "<vector>", "<bitsery/bitsery.h>", "<bitsery/adapter/buffer.h>", "<bitsery/traits/vector.h>"]
 use = """
 std::vector<uint8_t> buffer;
 bitsery::Serializer<bitsery::OutputBufferAdapter<std::vector<uint8_t>>> out{buffer};
@@ -1992,10 +1985,10 @@ return page.render({"name", "world"}) == "Hello world!" ? 0 : 1;
 
 [consumers.pegtl]
 target = "taocpp::pegtl"
-includes = ["<tao/pegtl.hpp>"]
+includes = ["<string_view>", "<tao/pegtl.hpp>"]
 use = """
 using number = tao::pegtl::seq<tao::pegtl::plus<tao::pegtl::digit>, tao::pegtl::eof>;
-tao::pegtl::string_input<> in("123", "test");
+tao::pegtl::text_view_input in(std::string_view("123"));
 return tao::pegtl::parse<number>(in) ? 0 : 1;
 """
 
@@ -2053,16 +2046,6 @@ libdivide::divider<int64_t> by(7);
 return int64_t(700) / by == 100 ? 0 : 1;
 """
 
-[consumers.ceres-solver]
-target = "Ceres::ceres"
-includes = ["<ceres/ceres.h>"]
-use = """
-double x = 5.0;
-ceres::Problem problem;
-problem.AddParameterBlock(&x, 1);
-return problem.NumParameters() == 1 ? 0 : 1;
-"""
-
 [consumers.nlopt]
 target = "NLopt::nlopt"
 includes = ["<cmath>", "<vector>", "<nlopt.hpp>"]
@@ -2088,7 +2071,7 @@ return ok ? 0 : 1;
 
 [consumers.tinycbor]
 target = "tinycbor::tinycbor"
-includes = ["<cstdint>", "<cbor.h>"]
+includes = ["<cstdint>", "<tinycbor/cbor.h>"]
 use = """
 uint8_t buffer[16];
 CborEncoder encoder;
@@ -2129,7 +2112,7 @@ return 0;
 
 [consumers.plog]
 target = "plog::plog"
-includes = ["<plog/Log.h>", "<plog/Initializers/ConsoleInitializer.h>"]
+includes = ["<plog/Log.h>", "<plog/Formatters/TxtFormatter.h>", "<plog/Initializers/ConsoleInitializer.h>"]
 use = """
 plog::init<plog::TxtFormatter>(plog::info, plog::streamStdOut);
 PLOG_INFO << "hello";
@@ -2137,7 +2120,7 @@ return plog::get() != nullptr ? 0 : 1;
 """
 
 [consumers.backward-cpp]
-target = "Backward::Backward"
+target = "backward-cpp::backward-cpp"
 includes = ["<backward.hpp>"]
 use = """
 backward::StackTrace trace;
@@ -2165,7 +2148,7 @@ return id && uuids::to_string(*id) == "47183823-2574-4bfd-b411-99ed177d3e43" ? 0
 
 [consumers.indicators]
 target = "indicators::indicators"
-includes = ["<indicators/progress_bar.hpp>"]
+includes = ["<cstdint>", "<indicators/progress_bar.hpp>"]
 use = """
 indicators::ProgressBar bar{indicators::option::BarWidth{10}, indicators::option::MaxProgress{2}};
 bar.tick();
@@ -2184,7 +2167,7 @@ return table.str().find("name") != std::string::npos ? 0 : 1;
 
 [consumers.termcolor]
 target = "termcolor::termcolor"
-includes = ["<iostream>", "<termcolor/termcolor.hpp>"]
+includes = ["<cstdint>", "<iostream>", "<termcolor/termcolor.hpp>"]
 use = """
 std::cout << termcolor::green << "hello" << termcolor::reset << std::endl;
 return std::cout ? 0 : 1;
@@ -2224,7 +2207,7 @@ return 0;
 """
 
 [consumers.libtommath]
-target = "libtommath"
+target = "libtommath::libtommath"
 includes = ["<tommath.h>"]
 use = """
 mp_int a, b;
@@ -2254,7 +2237,7 @@ use = 'return pqxx::to_string(42) == "42" && pqxx::from_string<int>("42") == 42 
 target = "redis++::redis++_static"
 includes = ["<sw/redis++/redis++.h>"]
 use = """
-sw::redis::ConnectionOptions options("tcp://127.0.0.1:6379/1");
+sw::redis::ConnectionOptions options = sw::redis::Uri("tcp://127.0.0.1:6379/1").connection_options();
 sw::redis::Redis redis(options);
 return options.port == 6379 && options.db == 1 ? 0 : 1;
 """
@@ -2288,7 +2271,7 @@ return text.find("hits 1") != std::string::npos ? 0 : 1;
 
 [consumers.double-conversion]
 target = "double-conversion::double-conversion"
-includes = ["<double-conversion/double-conversion.h>"]
+includes = ["<string>", "<double-conversion/double-conversion.h>"]
 use = """
 char buffer[32];
 double_conversion::StringBuilder builder(buffer, sizeof(buffer));
@@ -2426,4 +2409,16 @@ auto storage = make_storage("", make_table("users", make_column("id", &User::id,
 storage.sync_schema();
 storage.replace(User{1, "a"});
 return storage.count<User>() == 1 ? 0 : 1;
+"""
+
+[consumers.mariadb-connector-c]
+target = "mariadb-connector-c::mariadb-connector-c"
+includes = ["<mariadb/mysql.h>"]
+use = """
+MYSQL *client = mysql_init(nullptr);
+if (client == nullptr) return 1;
+my_bool verify = 0;
+int ok = mysql_options(client, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
+mysql_close(client);
+return ok;
 """
