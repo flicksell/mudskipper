@@ -33,6 +33,8 @@
 #include "model/package.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
+#include "util/build_output.hpp"
+#include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -105,7 +107,7 @@ void print_output(const Captured& captured) {
 
 // One step of a dependency build. Its output goes to the log, and with -v to stderr as well.
 // The caller prints `out` when the step's failure is the error.
-Result<Captured> run_logged(const Command& command, const fs::path& log) {
+Result<Captured> run_logged(const Command& command, const fs::path& log, bool builds = false) {
   detail(display(command));
   std::error_code ignored;
   fs::create_directories(log.parent_path(), ignored);
@@ -113,7 +115,13 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
   const bool verbose = verbosity() == Verbosity::verbose;
   Command step = command;
   step.tee_to_stderr = verbose; // shown as it arrives
+  BuildOutput steps({.terminal = true, .steps_only = true, .root = {}, .started = {}});
+  if (builds && shows_progress()) {
+    step.on_output = [&](std::string_view text) { steps.write(text); };
+  }
   auto captured = capture(step);
+  steps.finish();
+  end_if_interrupted();
   if (!captured) {
     return std::unexpected(captured.error());
   }
@@ -463,7 +471,11 @@ private:
     if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
       own = &it->second.dep;
     }
-    return deps::combine(name, own, index_entry(name), file);
+    auto spec = deps::combine(name, own, index_entry(name), file);
+    if (!spec) {
+      return std::unexpected(deps::with_guess(std::move(spec.error()), name, own, index_));
+    }
+    return spec;
   }
   // Which library's file the `commands` recipe in `settings`, those `name` is built with, comes
   // from, as messages say it. Empty when it is the index's or the project's own, or there is none.
@@ -1333,6 +1345,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   bool cut = false;
   bool announced = false;
   bool short_names = false; // of the object files and their folders
+  // Without a record, what the library's CMakeLists.txt says of its options saves a pass: a
+  // configure with its tests on, which takes the longest. That pass's cache confirms it.
+  bool guessed = false;
+  if (trim && trimmed.empty() && seen.empty()) {
+    trimmed = deps::trim_guess(build.work_dir, options);
+    guessed = !trimmed.empty();
+  }
   while (true) {
     build.key = key_for(build.deps);
     const fs::path build_dir = layout_.build_dir(name, build.key);
@@ -1447,6 +1466,16 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     machine.merge(taken_from_machine(build, *requests));
     // Trimming comes before the lookups: what the tests or tools looked up is not needed.
+    if (std::exchange(guessed, false)) {
+      const std::map<std::string, std::string> declared =
+          deps::trim_declared(read_file(build_dir / "CMakeCache.txt").value_or(""), trimmed);
+      if (declared != trimmed) {
+        trimmed = declared;
+        remove_scratch(build);
+        lock->release();
+        continue;
+      }
+    }
     if (trim) {
       if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
         const std::map<std::string, std::string> more = deps::trim_options(*cache, passed);
@@ -1647,7 +1676,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
 
     // Step 6: nothing more changes the key.
-    if (!trimmed.empty()) {
+    if (!trimmed.empty() && verbosity() == Verbosity::verbose) {
       std::string list;
       for (const auto& [option, value] : trimmed) {
         list += (list.empty() ? "" : ", ") + option + "=" + value;
@@ -1889,7 +1918,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   if (request_.jobs) {
     compile.args.insert(compile.args.end(), {"-j", std::to_string(*request_.jobs)});
   }
-  auto compiled = run_logged(compile, log);
+  auto compiled = run_logged(compile, log, true);
   if (!compiled) {
     return std::unexpected(compiled.error());
   }
@@ -2310,6 +2339,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   probe.environment = env;
   probe.hook_file = hook_file_;
   probe.work_dir = layout_.build() / (name + "-" + short_key(build.key) + ".probe");
+  probe.checked_build = layout_.build_dir(name, build.key);
   ResolvedPackage self;
   self.name = name;
   self.settings = build.spec.settings;
@@ -2666,14 +2696,17 @@ Result<void> Engine::check_pin(const LockedPackage& locked) const {
     return {};
   }
   const auto refuse = [&](const Error& error) {
+    const std::string unreachable = network_help(error.message);
     return fail(std::string(names::lockfile) + " pins " + ticked(locked.name) + " to " +
                     to_source_string(locked.source) + ", which cannot be used: " + error.message,
-                error.help.empty()
-                    ? "delete the entry of " + ticked(locked.name) + " from " +
-                          std::string(names::lockfile) + ": the next build pins it again"
-                    : error.help,
+                !error.help.empty() ? error.help
+                : !unreachable.empty()
+                    ? unreachable
+                    : "delete the entry of " + ticked(locked.name) + " from " +
+                          std::string(names::lockfile) + ": the next build pins it again",
                 error.exit_code);
   };
+  progress("Checking the pin of " + locked.name + " with " + locked.source.url);
   if (locked.source.kind == Pin::Kind::git) {
     if (auto checked = check_pinned_commit(asked); !checked) {
       return refuse(checked.error());
@@ -2690,6 +2723,7 @@ Result<void> Engine::check_pin(const LockedPackage& locked) const {
       return refuse(Error{"its SHA-256 is " + archive->first.sha256, {}, exit_usage});
     }
   }
+  progress({});
   remember_pin(layout_, claim);
   return {};
 }
@@ -3021,7 +3055,7 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
                                  const Index& index) {
   auto spec = deps::combine(name, dep, index.find(name));
   if (!spec) {
-    return std::unexpected(spec.error());
+    return std::unexpected(deps::with_guess(std::move(spec.error()), name, dep, index));
   }
   auto planned = deps::plan_pin(*spec, nullptr);
   if (!planned) {
@@ -3107,7 +3141,7 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
     Graph graph;
     for (const ManifestDep& dep : entries) {
       if (auto spec = deps::combine(dep.name, &dep, index->find(dep.name)); !spec) {
-        return std::unexpected(spec.error());
+        return std::unexpected(deps::with_guess(std::move(spec.error()), dep.name, &dep, *index));
       }
       graph.warnings.push_back(unused_override(dep.name));
     }

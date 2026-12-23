@@ -188,3 +188,35 @@ TEST_CASE("colour is used only on a terminal without NO_COLOR") {
           "    Building game\r\nwarning: it is a guess\r\nerror: it failed\r\n  help: fix it\r\n");
   }
 }
+
+TEST_CASE("held warnings are said when they are let go, or before an error") {
+  CHECK(stderr_of([] {
+          {
+            const mud::HeldWarnings held;
+            mud::warning("one");
+            mud::status("Building", "x");
+          }
+          mud::warning("two");
+        }) == "    Building x\nwarning: one\nwarning: two\n");
+  CHECK(stderr_of([] {
+          const mud::HeldWarnings held;
+          mud::warning("one");
+          mud::print_error(mud::Error{"no", {}, 1});
+        }) == "warning: one\nerror: no\n");
+}
+
+TEST_CASE("progress is shown on a terminal only, and is gone before the next line") {
+  CHECK(stderr_of([] {
+          mud::progress("1 of 2");
+          mud::status("Building", "x");
+        }) == "    Building x\n");
+  const auto seen = terminal_stderr_of(1, [] {
+    mud::progress("1 of 2");
+    mud::status("Building", "x");
+  });
+  if (seen) {
+    CHECK(seen->find("1 of 2") != std::string::npos);
+    CHECK(seen->find("1 of 2") < seen->find("Building"));
+    CHECK(seen->rfind("1 of 2") == seen->find("1 of 2"));
+  }
+}

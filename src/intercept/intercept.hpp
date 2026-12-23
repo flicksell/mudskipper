@@ -285,6 +285,8 @@ std::filesystem::path configure_output_file(const std::filesystem::path& hook_di
 // Whether a configure wrote a request log into `hook_dir` since write_hook_state removed the
 // last one.
 bool has_requests(const std::filesystem::path& hook_dir);
+// The log itself, which each configure writes anew.
+std::filesystem::path request_log(const std::filesystem::path& hook_dir);
 
 // The arguments that put the hook into a configure:
 //   -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook_file>

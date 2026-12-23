@@ -19,6 +19,7 @@
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -189,27 +190,10 @@ std::optional<PackageGuess> guess_package(const Index& index, std::string_view n
       }
     }
   }
-  // Levenshtein distance, one row at a time.
-  const auto distance = [](std::string_view a, std::string_view b) {
-    std::vector<std::size_t> row(b.size() + 1);
-    for (std::size_t j = 0; j <= b.size(); ++j) {
-      row[j] = j;
-    }
-    for (std::size_t i = 1; i <= a.size(); ++i) {
-      std::size_t diagonal = row[0];
-      row[0] = i;
-      for (std::size_t j = 1; j <= b.size(); ++j) {
-        const std::size_t above = row[j];
-        row[j] = std::min({row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
-        diagonal = above;
-      }
-    }
-    return row[b.size()];
-  };
   const IndexEntry* closest = nullptr;
   std::size_t best = 3;
   for (const IndexEntry& entry : index.entries) {
-    if (const std::size_t found = distance(name, entry.name); found < best) {
+    if (const std::size_t found = edit_distance(name, entry.name); found < best) {
       best = found;
       closest = &entry;
     }

@@ -738,6 +738,8 @@ bool platform_file(const fs::path& file, const HookState& platform) {
 
 fs::path configure_output_file(const fs::path& hook_dir) { return hook_dir / output_file; }
 
+fs::path request_log(const fs::path& hook_dir) { return hook_dir / log_file; }
+
 bool has_requests(const fs::path& hook_dir) {
   std::error_code error;
   return fs::is_regular_file(hook_dir / log_file, error);

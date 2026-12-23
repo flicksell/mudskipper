@@ -12,10 +12,12 @@
 #include <utility>
 
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #ifdef _WIN32
 
 #include <algorithm>
+#include <atomic>
 #include <cwchar>
 #include <cwctype>
 #include <mutex>
@@ -292,6 +294,24 @@ Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) 
   return Handle(process.hProcess);
 }
 
+std::atomic<bool> interrupted_flag = false;
+
+BOOL WINAPI on_console_event(DWORD event) {
+  if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
+    return FALSE;
+  }
+  interrupted_flag = true;
+  return TRUE; // the child gets it as well, and ends first
+}
+
+// While one exists an interrupt is only remembered.
+struct InterruptGuard {
+  InterruptGuard() { SetConsoleCtrlHandler(on_console_event, TRUE); }
+  ~InterruptGuard() { SetConsoleCtrlHandler(on_console_event, FALSE); }
+  InterruptGuard(const InterruptGuard&) = delete;
+  InterruptGuard& operator=(const InterruptGuard&) = delete;
+};
+
 Result<int> wait_for(const Handle& process, const Command& command) {
   DWORD code = 0;
   if (WaitForSingleObject(process.get(), INFINITE) != WAIT_OBJECT_0 ||
@@ -351,10 +371,18 @@ bool open_pipe(Handle& read_end, Handle& write_end) {
 
 } // namespace
 
+void end_if_interrupted() {
+  if (interrupted_flag) {
+    say_held_warnings();
+    ExitProcess(0xC000013A); // STATUS_CONTROL_C_EXIT
+  }
+}
+
 Result<int> run(const Command& command) {
   // What this process has buffered comes before what the child writes.
   std::fflush(stdout);
   std::fflush(stderr);
+  const InterruptGuard guard;
   const Handle in = standard_handle(STD_INPUT_HANDLE);
   const Handle out =
       standard_handle(command.stdout_to_stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
@@ -374,7 +402,8 @@ Result<Captured> capture(const Command& command) {
   if (!open_pipe(out_read, out_write) || !open_pipe(err_read, err_write)) {
     return fail(failure(command, "pipe: " + win32::error_text(GetLastError())));
   }
-  const Handle in = null_device();
+  const InterruptGuard guard;
+  const Handle in = command.share_stdin ? standard_handle(STD_INPUT_HANDLE) : null_device();
   auto process = spawn(command, in.get(), out_write.get(), err_write.get());
   // Only the child holds the write ends now, so the reads end when it does.
   out_write.close();
@@ -403,6 +432,9 @@ Result<Captured> capture(const Command& command) {
     return std::unexpected(exit_code.error());
   }
   captured.exit_code = *exit_code;
+  if (!command.on_output) {
+    end_if_interrupted();
+  }
   return captured;
 }
 
@@ -448,13 +480,17 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
 #else
 
 #include <cerrno>
+#include <csignal>
+#include <cstdlib>
 
 #include <fcntl.h>
 #include <poll.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
+#include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 extern char** environ;
@@ -576,6 +612,83 @@ bool write_all(int fd, const char* data, std::size_t size) {
   return true;
 }
 
+volatile std::sig_atomic_t interrupted_flag = 0;
+volatile std::sig_atomic_t running_child = 0;
+
+void on_interrupt(int, siginfo_t* info, void*) {
+  interrupted_flag = 1;
+  // A terminal sends the signal to the child as well; another process sent it here alone.
+  if (info != nullptr && info->si_pid > 0 && running_child > 0) {
+    const int code = errno;
+    kill(static_cast<pid_t>(running_child), SIGINT);
+    errno = code;
+  }
+}
+
+// While one exists an interrupt is only remembered. A SIGINT that is ignored (a job in the
+// background of a script) stays so.
+class InterruptGuard {
+public:
+  InterruptGuard() {
+    struct sigaction current {};
+    if (sigaction(SIGINT, nullptr, &current) != 0 || current.sa_handler != SIG_DFL) {
+      return;
+    }
+    struct sigaction action {};
+    action.sa_sigaction = on_interrupt;
+    action.sa_flags = SA_SIGINFO;
+    sigemptyset(&action.sa_mask);
+    set_ = sigaction(SIGINT, &action, &before_) == 0;
+  }
+  ~InterruptGuard() {
+    running_child = 0;
+    if (set_) {
+      sigaction(SIGINT, &before_, nullptr);
+    }
+  }
+  InterruptGuard(const InterruptGuard&) = delete;
+  InterruptGuard& operator=(const InterruptGuard&) = delete;
+
+private:
+  struct sigaction before_ {};
+  bool set_ = false;
+};
+
+// A terminal that passes every byte on as it is: its two ends, close-on-exec and numbered above 2.
+bool open_terminal(int (&ends)[2]) {
+  const int raw = posix_openpt(O_RDWR | O_NOCTTY);
+  if (raw < 0) {
+    return false;
+  }
+  ends[0] = fcntl(raw, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  close(raw);
+  if (ends[0] < 0) {
+    return false;
+  }
+  const char* name = grantpt(ends[0]) == 0 && unlockpt(ends[0]) == 0 ? ptsname(ends[0]) : nullptr;
+  const int other = name == nullptr ? -1 : open(name, O_RDWR | O_NOCTTY);
+  ends[1] = other < 0 ? -1 : fcntl(other, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  if (other >= 0) {
+    close(other);
+  }
+  termios settings{};
+  winsize size{};
+  size.ws_row = 50;
+  size.ws_col = 4000;
+  bool good = ends[1] >= 0 && tcgetattr(ends[1], &settings) == 0;
+  if (good) {
+    cfmakeraw(&settings);
+    good = tcsetattr(ends[1], TCSANOW, &settings) == 0 && ioctl(ends[1], TIOCSWINSZ, &size) == 0;
+  }
+  if (!good) {
+    close(ends[0]);
+    if (ends[1] >= 0) {
+      close(ends[1]);
+    }
+  }
+  return good;
+}
+
 // Starts the child. With `out_fd` and `err_fd` set, they become its stdout and stderr and its
 // stdin reads end-of-file; otherwise it shares the parent's three streams.
 Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
@@ -628,6 +741,9 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
   }
 
   const pid_t pid = fork();
+  if (pid > 0) {
+    running_child = pid;
+  }
   if (pid < 0) {
     const std::string reason = error_text(errno);
     close(report[0]);
@@ -638,7 +754,8 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
     // In the child: only async-signal-safe calls, and no allocation, until the program starts.
     bool ready = true;
     if (out_fd >= 0) {
-      const int null_fd = open("/dev/null", O_RDONLY);
+      const bool shared = command.share_stdin && fcntl(STDIN_FILENO, F_GETFD) >= 0;
+      const int null_fd = shared ? STDIN_FILENO : open("/dev/null", O_RDONLY);
       ready = null_fd >= 0 && move_fd(null_fd, STDIN_FILENO) &&
               move_fd(out_fd, STDOUT_FILENO) && move_fd(err_fd, STDERR_FILENO);
       // Opened as 1 or 2 when the parent has those closed; then already replaced above.
@@ -694,7 +811,18 @@ Result<int> wait_for(pid_t pid, const Command& command) {
 
 } // namespace
 
+void end_if_interrupted() {
+  if (interrupted_flag == 0) {
+    return;
+  }
+  say_held_warnings();
+  std::fflush(stdout);
+  signal(SIGINT, SIG_DFL);
+  raise(SIGINT);
+}
+
 Result<int> run(const Command& command) {
+  const InterruptGuard guard;
   auto pid = spawn(command);
   if (!pid) {
     return std::unexpected(pid.error());
@@ -703,24 +831,30 @@ Result<int> run(const Command& command) {
 }
 
 Result<Captured> capture(const Command& command) {
+  const InterruptGuard guard;
   int out_pipe[2];
-  int err_pipe[2];
-  if (!open_pipe(out_pipe)) {
+  int err_pipe[2] = {-1, -1};
+  const bool terminal = command.terminal && open_terminal(out_pipe);
+  if (!terminal && !open_pipe(out_pipe)) {
     return fail("cannot run " + command.program.string() + ": pipe: " + error_text(errno));
   }
-  if (!open_pipe(err_pipe)) {
+  if (!terminal && !open_pipe(err_pipe)) {
     const std::string reason = error_text(errno);
     close(out_pipe[0]);
     close(out_pipe[1]);
     return fail("cannot run " + command.program.string() + ": pipe: " + reason);
   }
   // Close-on-exec: only the copies made onto the child's stdout and stderr survive into it.
-  auto pid = spawn(command, out_pipe[1], err_pipe[1]);
+  auto pid = spawn(command, out_pipe[1], terminal ? out_pipe[1] : err_pipe[1]);
   close(out_pipe[1]);
-  close(err_pipe[1]);
+  if (!terminal) {
+    close(err_pipe[1]);
+  }
   if (!pid) {
     close(out_pipe[0]);
-    close(err_pipe[0]);
+    if (!terminal) {
+      close(err_pipe[0]);
+    }
     return std::unexpected(pid.error());
   }
 
@@ -733,7 +867,7 @@ Result<Captured> capture(const Command& command) {
   bool tee = command.tee_to_stderr;
   pollfd streams[2] = {{out_pipe[0], POLLIN, 0}, {err_pipe[0], POLLIN, 0}};
   std::string* const sinks[2] = {&captured.out, &captured.err};
-  int open_streams = 2;
+  int open_streams = terminal ? 1 : 2;
   char buffer[65536];
   while (open_streams > 0) {
     if (poll(streams, 2, -1) < 0) {
@@ -772,6 +906,9 @@ Result<Captured> capture(const Command& command) {
     return std::unexpected(exit_code.error());
   }
   captured.exit_code = *exit_code;
+  if (!command.on_output) {
+    end_if_interrupted();
+  }
   return captured;
 }
 

@@ -6,14 +6,17 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "deps/deps.hpp"
@@ -27,6 +30,7 @@
 #include "lockfile/lockfile.hpp"
 #include "nlohmann/json.hpp"
 #include "source/source.hpp"
+#include "util/build_output.hpp"
 #include "util/credentials.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
@@ -100,6 +104,9 @@ struct State {
   // fit; and those that have been built to the end. Open builds only.
   std::set<std::string> plain_fetch;
   std::set<std::string> built;
+  // profile -> the configure (configure_id) that was last looked at to its end: what it took from
+  // this machine and which declarations it made stay as they were until the next one.
+  std::map<std::string, std::string> seen;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -166,7 +173,8 @@ State read_state(const fs::path& path) {
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
-                                 std::pair{"machine", &state.machine}}) {
+                                 std::pair{"machine", &state.machine},
+                                 std::pair{"seen", &state.seen}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
       for (const auto& [name, identity] : all->items()) {
         if (identity.is_string()) {
@@ -216,6 +224,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   if (!state.machine.empty()) {
     json["machine"] = state.machine;
   }
+  if (!state.seen.empty()) {
+    json["seen"] = state.seen;
+  }
   if (!state.msvc_runtime.empty()) {
     json["msvc_runtime"] = state.msvc_runtime;
   }
@@ -244,6 +255,21 @@ bool same_path(std::string a, std::string b) {
   }
 #endif
   return a == b;
+}
+
+// Tells the last configure of `build_dir`, mud's or one Ninja ran, from any other: by the time and
+// the size of what each of them writes anew.
+std::string configure_id(const fs::path& build_dir, const fs::path& hook_dir) {
+  std::string id;
+  for (const fs::path& file : {build_dir / "build.ninja", request_log(hook_dir)}) {
+    std::error_code error;
+    const auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                          fs::last_write_time(file, error).time_since_epoch())
+                          .count();
+    const auto size = error ? 0 : fs::file_size(file, error);
+    id += error ? "- " : std::to_string(time) + "/" + std::to_string(size) + " ";
+  }
+  return id;
 }
 
 // True when CMakeCache.txt in `build_dir` was created for a different source or build folder,
@@ -827,6 +853,27 @@ std::string declined_declaration_help(const Declaration& declaration) {
          "declaration";
 }
 
+// The help for a build of a native package that failed: which library of the index has a header or
+// a library it did not find, when that is none of its `dependencies`. Else empty.
+std::string missing_dependency_help(std::string_view output,
+                                    const std::set<std::string>& dependencies) {
+  const std::vector<MissingFile> files = missing_files(output);
+  if (files.empty()) {
+    return {};
+  }
+  const PackageNamer namer;
+  for (const MissingFile& file : files) {
+    const auto package = namer.package_for(file.name, file.library
+                                                          ? MissingLookup::Kind::library
+                                                          : MissingLookup::Kind::include_file);
+    if (package && !dependencies.contains(*package)) {
+      return ticked(file.name) + " is of " + ticked(*package) + ": " + std::string(names::tool) +
+             " add " + *package;
+    }
+  }
+  return {};
+}
+
 // Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
 // and its stderr to stderr.
 Result<int> run_hidden(const Command& command, std::FILE* out) {
@@ -843,115 +890,77 @@ Result<int> run_hidden(const Command& command, std::FILE* out) {
   return captured->exit_code;
 }
 
-// Runs CMake or Ninja. Everything they print belongs on stderr (cli.md, "Output"); with
-// `show` off it is printed only when the command fails.
-Result<int> run_tool(Command command, bool show) {
+// Runs Ninja in `build_dir`, as `cmake --build` would, on `target` or on all there is to build, and
+// shows what the user is to see of it. `title` is announced once there is something to do. What it
+// printed is returned, for what a failure says it could not find.
+Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
+                           std::map<std::string, std::string> environment,
+                           const BuildOptions& options, const std::string& target,
+                           const std::string& title) {
+  Command command;
+  command.program = tools.ninja;
+  command.cwd = build_dir; // with -C Ninja would say that it goes there
+  command.base_env = std::move(environment);
+  if (options.jobs) {
+    command.args = {"-j", std::to_string(*options.jobs)};
+  } else if (const auto level = command.base_env->find("CMAKE_BUILD_PARALLEL_LEVEL");
+             level != command.base_env->end() && !level->second.empty() &&
+             level->second.find_first_not_of("0123456789") == std::string::npos) {
+    command.args = {"-j", level->second}; // an open build has the user's variables
+  }
+  const bool verbose = verbosity() == Verbosity::verbose;
+  if (verbose) {
+    command.args.push_back("-v");
+  }
+  if (!target.empty()) {
+    command.args.push_back(target);
+  }
+  command.env["NINJA_STATUS"] = "[%f/%t] "; // the form BuildOutput reads
   detail(display(command));
-  if (!show) {
-    return run_hidden(command, stderr);
-  }
-  command.stdout_to_stderr = true;
-  return run(command);
-}
-
-// Ninja's output on a terminal, which mud keeps and so is no longer Ninja's: Ninja then prints a
-// line per step ("[3/10] Building C object a.o"), and each is written over the one before, as
-// Ninja does on a terminal itself, shortened in the middle to the terminal's width.
-class BuildPrinter {
-public:
-  explicit BuildPrinter(std::optional<std::size_t> columns) : columns_(columns) {}
-
-  void write(std::string_view text) {
-    if (!columns_) {
-      std::fwrite(text.data(), 1, text.size(), stderr);
-      std::fflush(stderr);
-      return;
-    }
-    partial_ += text;
-    for (std::size_t end = partial_.find('\n'); end != std::string::npos;
-         end = partial_.find('\n')) {
-      line(std::string_view(partial_).substr(0, end));
-      partial_.erase(0, end + 1);
-    }
-  }
-
-  void finish() {
-    if (!partial_.empty()) {
-      line(partial_);
-      partial_.clear();
-    }
-    if (status_width_ > 0) {
-      std::fputc('\n', stderr);
-      std::fflush(stderr);
-      status_width_ = 0;
-    }
-  }
-
-private:
-  static bool is_status(std::string_view line) {
-    if (!line.starts_with('[')) return false;
-    const std::size_t slash = line.find('/');
-    const std::size_t close = line.find("] ");
-    const auto digits = [](std::string_view text) {
-      return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
-    };
-    return slash != std::string_view::npos && close != std::string_view::npos && slash < close &&
-           digits(line.substr(1, slash - 1)) && digits(line.substr(slash + 1, close - slash - 1));
-  }
-
-  void line(std::string_view text) {
-    if (text.ends_with('\r')) text.remove_suffix(1);
-    std::string out;
-    if (is_status(text)) {
-      const std::size_t width = *columns_ > 1 ? *columns_ - 1 : *columns_;
-      std::string shown(text);
-      if (shown.size() > width && width > 9) {
-        const std::size_t head = (width - 3) / 2;
-        shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
-      }
-      // Blanks over what is left of a longer line, then the line again: no escape sequence.
-      out = "\r" + shown;
-      if (shown.size() < status_width_) {
-        out.append(status_width_ - shown.size(), ' ');
-        out += "\r" + shown;
-      }
-      status_width_ = shown.size();
-    } else {
-      if (status_width_ > 0) out = "\n";
-      status_width_ = 0;
-      out.append(text);
-      out += '\n';
-    }
-    std::fwrite(out.data(), 1, out.size(), stderr);
-    std::fflush(stderr);
-  }
-
-  std::optional<std::size_t> columns_;
-  std::string partial_;
-  std::size_t status_width_ = 0; // of the status line on the screen; 0 when there is none
-};
-
-// Runs the build of the project as run_tool would, keeping its output (stdout and stderr) for
-// what a failure says it could not find.
-Result<Captured> run_build(Command command, bool show) {
-  detail(display(command));
-  if (!show) {
+  if (verbosity() == Verbosity::quiet) {
     auto captured = capture(command);
-    if (captured && captured->exit_code != 0) {
+    if (!captured) {
+      return std::unexpected(captured.error());
+    }
+    if (captured->exit_code != 0) {
       std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
       std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
       std::fflush(stderr);
     }
     return captured;
   }
-  const std::optional<std::size_t> columns = terminal_columns();
-  if (columns && colour_allowed()) {
+  const bool terminal = terminal_columns().has_value();
+  if (terminal && colour_allowed()) {
     command.env["CLICOLOR_FORCE"] = "1"; // Ninja keeps the colours it would show on a terminal
   }
-  BuildPrinter printer(columns);
-  command.on_output = [&](std::string_view text) { printer.write(text); };
+  const std::string term = get_env("TERM").value_or("");
+  if (terminal && !term.empty() && term != "dumb") {
+    command.terminal = true;
+    command.env["TERM"] = term;
+  }
+  command.share_stdin = true;
+  BuildOutput output({terminal, verbose, false, options.project_root.generic_string(),
+                      [&] { status("Building", title); }});
+  command.on_output = [&](std::string_view text) { output.write(text); };
+  // A first step that takes long is announced before Ninja says anything of it.
+  std::mutex mutex;
+  std::condition_variable ended;
+  bool done = false;
+  std::thread announcer([&] {
+    std::unique_lock lock(mutex);
+    if (!ended.wait_for(lock, std::chrono::milliseconds(300), [&] { return done; })) {
+      output.start();
+    }
+  });
   auto captured = capture(command);
-  printer.finish();
+  {
+    const std::lock_guard lock(mutex);
+    done = true;
+  }
+  ended.notify_one();
+  announcer.join();
+  output.finish();
+  end_if_interrupted();
   return captured;
 }
 
@@ -1700,8 +1709,9 @@ bool prefixes_exist(const State& state, const std::string& profile) {
 }
 
 Result<BuildResult> build_package(const BuildOptions& options, Package package,
-                                  const Tools& tools) {
-  const auto started = std::chrono::steady_clock::now();
+                                  const Tools& tools,
+                                  std::chrono::steady_clock::time_point started) {
+  const HeldWarnings held; // a long build would scroll them away
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
@@ -1939,27 +1949,17 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (is_wrapped(package) && !open) {
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
-    status("Building", title);
     auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
                                  dir / "toolchain" / (profile_name + ".cmake"), tools,
                                  package.manifest);
     if (!env) {
       return std::unexpected(env.error());
     }
-    Command build;
-    build.program = tools.cmake;
-    build.base_env = std::move(*env);
-    build.args = {"--build", build_dir.string()};
-    if (options.jobs) {
-      build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
+    auto ran = run_ninja(tools, build_dir, std::move(*env), options, {}, title);
+    if (!ran) {
+      return std::unexpected(ran.error());
     }
-    if (verbosity() == Verbosity::verbose) {
-      build.args.push_back("--verbose");
-    }
-    auto built = run_build(build, verbosity() != Verbosity::quiet);
-    if (!built) {
-      return std::unexpected(built.error());
-    }
+    const Captured* const built = &*ran;
     if (built->exit_code != 0) {
       if (is_wrapped(package) && !open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
@@ -2026,6 +2026,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           !old_tool.empty()) {
         help += (help.empty() ? "" : "; ") + old_tool;
       }
+      if (help.empty() && !is_wrapped(package)) {
+        help = missing_dependency_help(built->out + built->err, dependencies);
+      }
       return fail("building " + ticked(package.manifest.name) + " failed", help);
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
@@ -2051,7 +2054,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   // still names its source (a find_package the store answered can stand in for the
   // FetchContent call behind it). No log means no configure since the hook was last told
   // anything.
-  if (has_requests(hook_dir)) {
+  const std::string configure = configure_id(build_dir, hook_dir);
+  const bool unseen = !current || state.seen[profile_name] != configure;
+  if (unseen && has_requests(hook_dir)) {
     std::set<std::string> made;
     std::set<std::string> sources;
     for (const fs::path& file : project_cmake_files(options.project_root)) {
@@ -2098,7 +2103,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       !package.manifest.dependencies.empty() || !package.manifest.dev_dependencies.empty();
   std::size_t from_machine = 0;
   std::size_t downloaded = 0;
-  if (open || (is_wrapped(package) && has_dependencies)) {
+  if (unseen && (open || (is_wrapped(package) && has_dependencies))) {
     // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
     // package comes from").
     const Lookups lookups = configured_lookups(build_dir);
@@ -2133,7 +2138,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
     const bool manifest = has_manifest(options.project_root);
-    if (!used.empty()) {
+    if (!unseen) {
+      // Said when it was configured.
+    } else if (!used.empty()) {
       status("Using", used + ": " + tool + " status lists " + which +
                           (manifest ? "" : ", " + tool + " init records " + which));
     } else {
@@ -2146,11 +2153,20 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
                                   package.manifest.pkg_config_from_machine.size() +
                                   package.manifest.variables_from_machine.size();
       machine > 0) {
-    status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
-                        " from this machine, not isolated: see " + std::string(names::tool) +
-                        " status");
+    if (unseen) {
+      status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
+                          " from this machine, not isolated: see " + std::string(names::tool) +
+                          " status");
+    }
     kind = ", isolated but for " + std::to_string(machine);
   }
+  if (unseen) {
+    state.seen[profile_name] = configure;
+    if (auto written = write_state(dir / "state.json", state); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  say_held_warnings();
   status("Finished", profile_name + " in " + seconds + kind);
   return BuildResult{std::move(package), build_dir};
 }
@@ -2293,24 +2309,15 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   }
   std::error_code ignored;
   fs::remove(built.build_dir / wrapped_error_file, ignored);
-  Command build;
-  build.program = tools.cmake;
-  build.base_env = std::move(*env);
-  build.args = {"--build", built.build_dir.string(), "--target", target};
-  if (options.jobs) {
-    build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
-  }
-  if (verbosity() == Verbosity::verbose) {
-    build.args.push_back("--verbose");
-  }
-  auto code = run_tool(build, verbosity() != Verbosity::quiet);
-  if (!code) {
-    return std::unexpected(code.error());
+  auto ran = run_ninja(tools, built.build_dir, std::move(*env), options, target,
+                       title_of(built.package, std::string(to_string(options.profile))));
+  if (!ran) {
+    return std::unexpected(ran.error());
   }
   // An open build keeps the project's own toolchain file.
   auto wrapped_error = is_open(built.package.manifest) ? std::nullopt
                                                        : read_wrapped_error(built.build_dir);
-  if (*code != 0) {
+  if (ran->exit_code != 0) {
     if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
     (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
@@ -2333,11 +2340,12 @@ Result<BuildResult> build(const BuildOptions& options) {
   if (!package) {
     return std::unexpected(package.error());
   }
+  const auto started = std::chrono::steady_clock::now();
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  return build_package(options, std::move(*package), *tools);
+  return build_package(options, std::move(*package), *tools, started);
 }
 
 Result<int> run(const BuildOptions& options, const std::string& bin,
@@ -2351,11 +2359,12 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
     return std::unexpected(package.error());
   }
   if (is_wrapped(*package)) {
+    const auto started = std::chrono::steady_clock::now();
     auto tools = ensure_tools();
     if (!tools) {
       return std::unexpected(tools.error());
     }
-    auto built = build_package(options, std::move(*package), *tools);
+    auto built = build_package(options, std::move(*package), *tools, started);
     if (!built) {
       return std::unexpected(built.error());
     }
@@ -2396,11 +2405,12 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
                 "its executables: " + names_of(executables), exit_usage);
   }
 
+  const auto started = std::chrono::steady_clock::now();
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_package(options, std::move(*package), *tools);
+  auto built = build_package(options, std::move(*package), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }
@@ -2436,11 +2446,12 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     }
   }
 
+  const auto started = std::chrono::steady_clock::now();
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_package(options, std::move(*package), *tools);
+  auto built = build_package(options, std::move(*package), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }
@@ -2528,6 +2539,16 @@ Result<void> clean(const std::filesystem::path& project_root) {
   // Links in .mud are removed, never followed, and never kept: cleaning is how a project gets
   // rid of those lock_project refuses.
   const fs::path mud_dir = project_root / names::project_dir;
+  const fs::path cc_path = project_root / compile_commands;
+  std::error_code cc_error;
+  const bool has_cc = fs::exists(fs::symlink_status(cc_path, cc_error));
+  std::string removed_dir;
+  const auto say_removed = [&] {
+    if (!removed_dir.empty() || has_cc) {
+      status("Removing", removed_dir + (removed_dir.empty() || !has_cc ? "" : " and ") +
+                             std::string(has_cc ? compile_commands : ""));
+    }
+  };
   FileLock lock;
   std::error_code status_error;
   const fs::file_status mud_status = fs::symlink_status(mud_dir, status_error);
@@ -2586,26 +2607,30 @@ Result<void> clean(const std::filesystem::path& project_root) {
     if (iter_error) {
       return fail("cannot read " + mud_dir.string() + ": " + os_message(iter_error));
     }
+    if (!entries.empty()) {
+      removed_dir = std::string(names::project_dir) + "/";
+    }
     std::sort(entries.begin(), entries.end());
+    say_removed();
     for (const fs::path& entry : entries) {
-      status("Removing", std::string(names::project_dir) + "/" + entry.filename().string());
       const std::error_code remove_error = remove_tree(entry);
       if (remove_error) {
         return fail("cannot remove " + entry.string() + ": " + os_message(remove_error));
       }
     }
   } else if (fs::exists(mud_status)) {
-    status("Removing", names::project_dir);
+    removed_dir = names::project_dir;
+    say_removed();
     const std::error_code remove_error = remove_tree(mud_dir);
     if (remove_error) {
       return fail("cannot remove " + mud_dir.string() + ": " + os_message(remove_error));
     }
   }
 
-  const fs::path cc_path = project_root / compile_commands;
-  std::error_code cc_error;
-  if (fs::exists(fs::symlink_status(cc_path, cc_error))) {
-    status("Removing", compile_commands);
+  if (has_cc) {
+    if (removed_dir.empty()) {
+      say_removed();
+    }
     fs::remove_all(cc_path, cc_error);
     if (cc_error) {
       return fail("cannot remove " + cc_path.string() + ": " + os_message(cc_error));

@@ -2,7 +2,10 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <io.h>
@@ -19,6 +22,13 @@ namespace mud {
 namespace {
 
 Verbosity current_verbosity = Verbosity::normal;
+
+// Held while stderr is written to: progress() is also called from other threads.
+std::recursive_mutex writing;
+std::size_t progress_width = 0; // of the progress line on the screen; 0 when there is none
+
+int holding = 0;
+std::vector<std::string> held;
 
 constexpr std::string_view bold_green = "\x1b[1;32m";
 constexpr std::string_view bold_red = "\x1b[1;31m";
@@ -37,6 +47,8 @@ bool use_colour() {
 // One write per line, so that lines do not interleave with a child's output. Everything mud says
 // goes through here, so a URL in it is shown without its user name and password.
 void write_line(std::string_view text) {
+  const std::lock_guard lock(writing);
+  progress({});
   const std::string line = without_credentials(text) + '\n';
   // Nothing useful can be done when stderr cannot be written to.
   (void)!std::fwrite(line.data(), 1, line.size(), stderr);
@@ -88,14 +100,60 @@ void detail(std::string_view text) {
   }
 }
 
+bool shows_progress() {
+  return current_verbosity == Verbosity::normal && terminal_columns().has_value();
+}
+
+void progress(std::string_view text) {
+  const std::lock_guard lock(writing);
+  if (text.empty() ? progress_width == 0 : !shows_progress()) {
+    return;
+  }
+  const std::size_t columns = terminal_columns().value_or(80);
+  const std::size_t width = columns > 1 ? columns - 1 : columns;
+  std::string shown(text);
+  if (shown.size() > width && width > 9) {
+    const std::size_t head = (width - 3) / 2;
+    shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
+  }
+  // Blanks over what is left of a longer line, then the line again: no escape sequence.
+  std::string out = "\r" + shown;
+  if (shown.size() < progress_width) {
+    out.append(progress_width - shown.size(), ' ');
+    out += "\r" + shown;
+  }
+  progress_width = shown.size();
+  (void)!std::fwrite(out.data(), 1, out.size(), stderr);
+  std::fflush(stderr);
+}
+
+HeldWarnings::HeldWarnings() { ++holding; }
+
+HeldWarnings::~HeldWarnings() {
+  if (--holding == 0) {
+    say_held_warnings();
+  }
+}
+
+void say_held_warnings() {
+  for (const std::string& message : std::exchange(held, {})) {
+    write_line(coloured("warning", bold_yellow).append(": ").append(message));
+  }
+}
+
 void warning(std::string_view message) {
   if (current_verbosity == Verbosity::quiet) {
+    return;
+  }
+  if (holding > 0 && current_verbosity != Verbosity::verbose) {
+    held.emplace_back(message);
     return;
   }
   write_line(coloured("warning", bold_yellow).append(": ").append(message));
 }
 
 void print_error(const Error& error) {
+  say_held_warnings();
   write_line(coloured("error", bold_red) + ": " + error.message);
   if (!error.help.empty()) {
     write_line("  help: " + error.help);

@@ -20,10 +20,12 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/result.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -56,6 +58,15 @@ std::string_view label_detail(std::string_view name, std::string_view label) {
 
 std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
   return fail(std::move(message), std::move(help), exit_usage);
+}
+
+// "did you mean `build`? If not, " when one of `known` is close to `name`; else empty. Of a short
+// name less may differ, as `x` is no typo of `-v`.
+template <class Names> std::string did_you_mean(std::string_view name, const Names& known) {
+  const std::string_view near = closest(name, known);
+  return near.empty() || 2 * edit_distance(name, near) > name.size()
+             ? std::string()
+             : "did you mean " + ticked(near) + "? If not, ";
 }
 
 // --- Arguments ----------------------------------------------------------------------------
@@ -147,7 +158,8 @@ Result<Args> parse(int argc, char** argv) {
         args.command = arg;
       } else {
         return usage_error("unknown command " + ticked(arg),
-                           "run " + ticked(tool + " help") + " to see the commands");
+                           did_you_mean(arg, commands) + "run " + ticked(tool + " help") +
+                               " to see the commands");
       }
       continue;
     }
@@ -168,8 +180,15 @@ Result<Args> parse(int argc, char** argv) {
     const auto flag = std::find_if(flags().begin(), flags().end(),
                                    [&](const Flag& known) { return known.name == name; });
     if (flag == flags().end()) {
+      std::vector<std::string_view> known;
+      for (const Flag& one : flags()) {
+        if (one.name.starts_with("--") && name.starts_with("--")) {
+          known.push_back(one.name);
+        }
+      }
       return usage_error("unknown flag " + ticked(name),
-                         "run " + ticked(tool + " help") + " to see what is accepted");
+                         did_you_mean(name, known) + "run " + ticked(tool + " help") +
+                             " to see what is accepted");
     }
     if (!flag->commands.empty()) {
       if (args.command.empty()) {
@@ -428,20 +447,20 @@ std::string usage(std::string_view command) {
          "      --version       Print the version\n\n"
          "Environment:\n"
          "  " + std::string(names::env_home) +
-         "              Location of the per-user folder\n"
+         "                 Location of the per-user folder\n"
          "  " + std::string(names::env_cmake) + ", " + std::string(names::env_ninja) +
-         "  Use these executables instead of the managed ones\n"
+         "     Use these executables instead of the managed ones\n"
          "  " + std::string(names::env_registry) +
-         "          Folder of index files to use instead of the index\n"
+         "             Folder of index files to use instead of the index\n"
          "  " + std::string(names::env_index) +
-         "             Where the index is fetched from, or `" + std::string(names::builtin_index) +
+         "                Where the index is fetched from, or `" + std::string(names::builtin_index) +
          "`\n"
          "  " + std::string(names::env_no_package_commands) +
-         " Refuse `commands` recipes that come from libraries' own files\n"
-         "  CC, CXX               Choose the compiler\n"
-         "  NO_COLOR              Disable colour\n"
+         "  Refuse `commands` recipes that come from libraries' own files\n"
+         "  CC, CXX                  Choose the compiler\n"
+         "  NO_COLOR                 Disable colour\n"
          "  " + std::string(names::env_no_agents) +
-         "         Do not write AGENTS.md in new projects\n\n"
+         "            Do not write AGENTS.md in new projects\n\n"
          "Help topics (" + tool + " help <topic>, or " + tool + " help --all for every one):\n" +
          cli::help_topic_list();
 }
@@ -755,8 +774,13 @@ Result<int> execute(const Args& args) {
     if (const std::optional<std::string_view> page = cli::help_page(topic)) {
       return print(std::string(*page));
     }
+    std::vector<std::string_view> known(std::begin(commands), std::end(commands));
+    for (const cli::HelpTopic& page : cli::help_topics()) {
+      known.push_back(page.name);
+    }
     return usage_error("unknown command or help topic " + ticked(topic),
-                       "run " + ticked(tool + " help") + " to see the commands and topics");
+                       did_you_mean(topic, known) + "run " + ticked(tool + " help") +
+                           " to see the commands and topics");
   }
   if (command == "index") {
     if (args.positional.empty() || args.positional.front() != "update") {
@@ -1086,7 +1110,11 @@ int run_cli(int argc, char** argv) {
   auto args = parse(argc, argv);
   const Result<int> code = args ? execute(*args) : std::unexpected(args.error());
   if (!code) {
-    print_error(code.error());
+    Error error = code.error();
+    if (error.help.empty()) {
+      error.help = network_help(error.message);
+    }
+    print_error(error);
     return code.error().exit_code;
   }
   return *code;
