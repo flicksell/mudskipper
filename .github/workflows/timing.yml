@@ -1,0 +1,54 @@
+name: Timing
+on:
+  push:
+    branches: [first-run]
+    paths: ["tests/timing/**"]
+permissions:
+  contents: read
+concurrency:
+  group: timing-${{ github.sha }}
+jobs:
+  time:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Ninja
+        shell: bash
+        run: command -v ninja || { if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y ninja-build; elif [ "$RUNNER_OS" = macOS ]; then brew install ninja; else choco install ninja --no-progress -y; fi; }
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          }
+      # The binaries named in tests/timing/refs, each built from its commit (HEAD is this one).
+      - name: Build
+        shell: bash
+        env:
+          CC: ${{ runner.os == 'Windows' && 'cl' || runner.os == 'Linux' && 'gcc' || 'clang' }}
+          CXX: ${{ runner.os == 'Windows' && 'cl' || runner.os == 'Linux' && 'g++' || 'clang++' }}
+        run: |
+          while read -r name ref; do
+            git worktree add -q --detach "../t-$name" "$ref"
+            cmake -S "../t-$name" -B "../b-$name" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
+            cmake --build "../b-$name" --target mud
+          done < tests/timing/refs
+      - name: Time
+        shell: bash
+        run: |
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          args=(); while read -r name ref; do
+            f="../b-$name/mud"; [ -e "$f.exe" ] && f="$f.exe"; args+=("$name=$f"); done < tests/timing/refs
+          "$python" tests/timing/run.py "${args[@]}"
