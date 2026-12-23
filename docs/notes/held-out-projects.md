@@ -170,6 +170,8 @@ Reproduced on Linux after `mud add qt`. flameshot stops here on Linux and macOS;
 
 A component that the store's copy lacks is now named with the package's own reason, and with the `mud add` of the package that provides it. The table above keeps the results of the run.
 
+Seen again on 23 December 2026 (sweep run 51205403181, eight projects that use Qt, extra-cmake-modules or Armadillo): none stops at Qt Widgets, Qt Multimedia, Qt5Compat, extra-cmake-modules or Armadillo any more. QtScrcpy builds on Windows; on Linux it needs a header Qt installs only when the XCB development packages are there, which the runner lacks. The others stop later: flameshot and NotepadNext at N5, zeal and PrismLauncher at Qt modules the index does not have (WebEngine and WebChannel, NetworkAuth), Dolphin at nasm (at `PowerShell` on Windows), mlpack at ensmallen, and Serial Studio at mimalloc's `.pc` file on Linux and at a full disk on Windows.
+
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 
 The store's targets are imported, and a project that sets private properties on the targets it declared stops: rhubarb's `target_compile_options(gmock PRIVATE ...)` on googletest, shadPS4's spdlog doing the same to `fmt`.
