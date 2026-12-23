@@ -1410,7 +1410,13 @@ function(_mud_find_begin name)
   # mud's own lookups: those the hook makes, and those of the mud-deps.cmake mud writes, which
   # loads a project's dependencies before its own CMake runs.
   get_filename_component(from_name "${from}" NAME)
+  get_filename_component(parent_name "${CMAKE_PARENT_LIST_FILE}" NAME)
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   if(from_name STREQUAL "mud-deps.cmake")
+    set(by_mud TRUE)
+  elseif(parent_name STREQUAL "mud-deps.cmake" AND NOT depth GREATER 0)
+    # Through a file that vcpkg's find_package includes for the name.
+    set(from "${CMAKE_PARENT_LIST_FILE}")
     set(by_mud TRUE)
   endif()
   set(required FALSE)
@@ -2803,7 +2809,13 @@ function(_mud_provide_dependency _mud_method _mud_name)
     _mud_continued("${_mud_name}")
     return()
   endif()
-  _mud_call_code(_mud_code find_package "${_mud_lookup}" ${_mud_args} BYPASS_PROVIDER)
+  # CMake's own command, which the provider was called from: a toolchain file may have put a macro
+  # in its place (vcpkg's, whose wrappers search vcpkg's folders first), and that has run already.
+  set(_mud_command find_package)
+  if(COMMAND _find_package)
+    set(_mud_command _find_package)
+  endif()
+  _mud_call_code(_mud_code ${_mud_command} "${_mud_lookup}" ${_mud_args} BYPASS_PROVIDER)
   string(TOLOWER "${_mud_lookup}" _mud_lower)
   set_property(GLOBAL APPEND PROPERTY _MUD_SEARCHING "${_mud_lower}")
   if(_mud_lookup STREQUAL "PythonInterp")

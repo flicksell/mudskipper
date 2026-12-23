@@ -1148,6 +1148,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return std::unexpected(written.error());
       }
       request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.string());
+      // The environment names the project's, which is not written yet: newer CMakes (4.5) take
+      // that one for the compiler check inside this configure.
+      for (const auto& [name, value] : nested_cmake_environment(file, tools.ninja)) {
+        request.environment[name] = value;
+      }
       request.inputs += '\n' + text;
     }
     auto made = write_modules(graph, request);
@@ -2264,16 +2269,15 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!code) {
     return std::unexpected(code.error());
   }
+  // An open build keeps the project's own toolchain file.
+  auto wrapped_error = is_open(built.package.manifest) ? std::nullopt
+                                                       : read_wrapped_error(built.build_dir);
   if (*code != 0) {
-    if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
-      return std::unexpected(std::move(*wrapped_error));
-    }
+    if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
     (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
   }
-  if (auto wrapped_error = read_wrapped_error(built.build_dir)) {
-    return std::unexpected(std::move(*wrapped_error));
-  }
+  if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
   if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
     return std::unexpected(copied.error());
   }

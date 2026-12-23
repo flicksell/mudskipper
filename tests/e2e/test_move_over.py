@@ -206,6 +206,37 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "66\n")
         self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
 
+    def test_vcpkg(self):
+        """vcpkg's toolchain file replaces find_package by a macro, which searches vcpkg's own
+        folders into the module's variables and stops when it finds nothing there."""
+        env = self.machine()
+        tools = self.make_project("tools", {
+            "vcpkg.cmake":
+                "include_guard(GLOBAL)\n"
+                "macro(find_package name)\n"
+                "  if(\"${name}\" STREQUAL \"Tern\")\n"
+                "    set(ARGS ${name} ${ARGN})\n"
+                "    include(${WRAPPERS}/vcpkg-cmake-wrapper.cmake)\n"
+                "  else()\n    _find_package(${name} ${ARGN})\n  endif()\nendmacro()\n",
+            "vcpkg-cmake-wrapper.cmake":
+                f"find_path(TERN_INCLUDE_DIR tern.h PATHS {self.prefix.as_posix()}/include"
+                " NO_DEFAULT_PATH)\n"
+                f"find_library(TERN_LIBRARY tern PATHS {self.prefix.as_posix()}/lib"
+                " NO_DEFAULT_PATH)\n"
+                "if(NOT TERN_INCLUDE_DIR OR NOT TERN_LIBRARY)\n"
+                "  message(FATAL_ERROR \"broken installation\")\nendif()\n"
+                "_find_package(${ARGS})\n"})
+        toolchain = tools / "vcpkg.cmake"
+        text = toolchain.read_text(encoding="utf-8")
+        toolchain.write_text(f"set(WRAPPERS {tools.as_posix()})\n{text}", encoding="utf-8")
+        env["CMAKE_TOOLCHAIN_FILE"] = str(toolchain)
+        self.moves(env, "vcpkg",
+                   "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                   "find_package(Tern MODULE REQUIRED)\n" + APP +
+                   "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                   "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+                   {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
+
     def test_a_copy_the_project_brings_along_stays(self):
         """The project points a Find module at a library it builds itself, for another one that it
         brings along too: that is neither the machine's nor for the store to replace."""
