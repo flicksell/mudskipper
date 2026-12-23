@@ -81,12 +81,4 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
 // have, the help is to switch off what needs it.
 std::string dependency_tool_help(std::string_view tool, Os os, std::string_view os_release);
 
-// ---------------------------------------------------------------------------- the key
-
-// The `build` member of the build key, as canonical JSON: the recipe as written, and for
-// `commands` each tool's identity (`tool_ids`: name -> "<path> sha256:<16>"). Empty for a
-// CMake build.
-std::string recipe_json(const Settings& settings,
-                        const std::map<std::string, std::string>& tool_ids);
-
 } // namespace mud::deps

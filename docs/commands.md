@@ -220,7 +220,7 @@ Colour is emitted only when stderr is a terminal and `NO_COLOR` is unset.
 | `MUD_NINJA` | Path to a `ninja` executable instead of the managed download. |
 | `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the index; nothing is fetched. |
 | `MUD_INDEX` | Index source: `<git repository>[#<branch>:<folder>]`. Default `https://github.com/flicksell/mudskipper#main:registry`. `builtin` uses only the copy inside `mud`. |
-| `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse `commands` recipes from a library's own `mud-package.toml`. |
+| `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse `commands` recipes that come from a library: from its own `mud-package.toml`, or from its `mud.toml` for one of its dependencies. |
 | `CC`, `CXX` | C and C++ compiler executables. |
 | `MUD_NO_AGENTS` | When non-empty, `mud new` and `mud init` do not write `AGENTS.md`. |
 | `NO_COLOR` | Disable ANSI colour on stderr (when set to anything, even empty). |

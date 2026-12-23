@@ -312,6 +312,12 @@ hook_environment(const std::filesystem::path& home,
 // The system .pc folder under `home` that hook_environment keeps on Linux.
 std::filesystem::path system_pc_dir(const std::filesystem::path& home);
 
+// Which copy of the allowlisted package `name` (as a find_package spells it, in any case) this
+// machine has, as `sha256:<first 16>` over the .pc files of it in `pc_dir`, a system .pc folder,
+// and of what those require. Empty when there is none, or no such package. It changes when the
+// package is installed, removed or replaced by another version.
+std::string system_package_identity(std::string_view name, const std::filesystem::path& pc_dir);
+
 // The pkg-config modules `[cmake] pkg-config-from-machine` leaves to the machine
 // (interception.md, "Left to the machine"), made visible to the project's configure.
 struct MachinePkgConfig {

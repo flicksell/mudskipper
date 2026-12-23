@@ -40,7 +40,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 | Source | Pinned by | Fetched with |
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
-| `url` | The SHA-256 of the archive | `curl`, then `tar` (on Windows `cmake -E tar`) or the built-in zip reader |
+| `url` | The SHA-256 of the archive | `curl`, then unpacked by `mud` itself |
 | `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
@@ -55,9 +55,18 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
 2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
-   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry name is checked before anything is unpacked (below; zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
+   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. `mud` unpacks it in its own process, the same on every system, into a new empty folder beside the target (`<dest>.unpack-<random>`), which is moved into place only when all is well and else removed ("Unpacking" below). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
 
    An entry name is read as Windows reads a path, on every platform, so that what could lead out of the folder is refused everywhere (`:` and Windows device names, which are ordinary names on Linux and macOS, are refused on Windows only): `/` and `\` both separate parts, and a part ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\x`, `\\server\share`), a zero byte, a `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, the same with a superscript 1 to 3, `CONIN$`, `CONOUT$`; with or without an extension, in any case).
+
+   **Unpacking.** No other program is run, because what `tar` or `cmake -E tar` does with an entry (a hard link to a file outside, content for a link) differs between systems and is done before anything can check it. What keeps every write inside the new folder is the order of the work, not a list of tricks to look for:
+
+   - Folders and files are written first, into a folder that holds no link of any kind, under names checked as above. So no name leads elsewhere.
+   - A hard link becomes a file of its own: a copy of an earlier entry of the same archive. One to anything else is an error. No hard link is ever made, so nothing outside can change with a file that was unpacked.
+   - Symbolic links are made last, after everything else is written, and nothing is written after them. One that is absolute, or that leads outside, is an error, and so is one with a name that another entry uses as a folder. On Windows, one the user has no right to make is left out. Zip archives with symbolic links are refused.
+   - A device, a named pipe, a sparse file or an entry of any other kind is an error. The `._<name>` files in which macOS' `tar` keeps extended attributes are left out.
+   - Files get their executable bits and their time, and never write permission for others.
+   - The finished tree is then read again: it may hold files, folders and symbolic links that stay inside it when followed, and nothing else (on Windows, no other reparse point).
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 4. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
 
@@ -148,37 +157,82 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 ```json
 {
-  "mud_abi": 1,
+  "mud_abi": 2,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
-  "subdir": "",
+  "settings": { "build": "cmake", "subdir": "", "find": ["PNG"], "module_only": [], "components": [],
+                "aliases": {}, "find_variables": {}, "deps": [] },
   "options": { "BUILD_SHARED_LIBS": "OFF", "BUILD_TESTING": "OFF", "PNG_SHARED": "OFF" },
-  "find": ["PNG"],
-  "module_only": [],
-  "find_variables": {},
   "vendor": {},
+  "tools": {},
+  "generated": {},
   "profile": "<profile key>",
   "deps": { "zlib": "<zlib's build key>" },
-  "trimmed": { "PNG_TESTS": "OFF" }
+  "given": { "zlib": { "targets": ["ZLIB::ZLIB"], "urls": ["github.com/madler/zlib"], "in_tree": false, "populate": "" } },
+  "trimmed": { "PNG_TESTS": "OFF" },
+  "machine": { "/usr/lib/x86_64-linux-gnu/libm.so": "sha256:<first 16>" }
 }
 ```
 
-- `mud_abi` is bumped whenever a change to `mud` alters how dependencies are built. That invalidates every entry.
-- The settings in the key are those that apply on the system the build runs on: the entry's table for that system laid over its top level ([index.md](index.md), "Settings by system"). A change to another system's table changes no key here, so it builds nothing new.
-- `source` is the source identity, which includes the fetched submodules ("Submodules" above). `vendor` maps each vendored `FetchContent` name to the source identity of its pin.
-- `options` holds **every** option on the configure command line: the defaults of [interception.md](interception.md) and the package's own, as the text passed.
-- `find` and `module_only` are sorted. They are in the key because target discovery depends on them.
-- `components`, sorted, for the same reason; the member is there only when the package's `components` setting is set, so that every other key is what it was before the setting existed.
-- `profile` is the profile key of [toolchain.md](toolchain.md), computed with the dependency build type and the C++ standard this package is built with, and on Windows the MSVC runtime library the project links ([toolchain.md](toolchain.md), "MSVC runtime library"): a dependency built for `/MT` is another entry than one built for `/MD`. With the default runtime the key is what it was before the runtime could be chosen; on Linux and macOS the profile has no runtime.
-- `deps` holds the package's dependency set: every package the discovery loop made visible to this build, required or optional, each by its full build key.
-- `trimmed` holds the options trimming switched ([interception.md](interception.md), "Trimming"), as passed. Like `deps` it is found by configuring, and like `options` it is on the command line. The member is there only when the set is not empty, so a package with nothing to trim, or with `trim = false`, keeps the key it had before trimming existed.
-- The package's `targets` and `aliases` are **not** in the key. They change how an entry is used, not what is in it.
-- The settings are the combined ones, whichever layer wrote them: the library's own `mud-package.toml`, the index, `mud.toml` ([index.md](index.md), "The library's own file"). The same settings give the same key wherever they were written.
-- A native `mud` project ([manifest.md](manifest.md), "A mud project as a dependency") has the member `build` too: `{ "backend": "mud", "files": { "<file>": "<SHA-256 of its text>" } }`, one per file `mud` writes for it ([generated-cmake.md](generated-cmake.md), "A package built as a dependency"). Those files depend on what its dependencies export, which the key's `deps` do not fully say. Its `deps` start with the packages of its `[dependencies]`.
+An entry is used again when its key is the same, so whatever a build depends on is in the key, or is checked when the entry is used, or is named below with the reason why it is neither. Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
 
-Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
+**How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
-**Known gaps.** The key does not cover the tools a build ran (`perl`, `awk`; they are recorded in the metadata), or, on Linux, the C library and the development packages under `/usr`. An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to add those first.
+**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`.
+
+### What the key holds
+
+The settings are the combined ones, whichever layer wrote them: the library's own `mud-package.toml`, the index, `mud.toml` ([index.md](index.md), "The library's own file"). The same settings give the same key wherever they were written. They are those that apply on the system the build runs on, the entry's table for that system laid over its top level ([index.md](index.md), "Settings by system"), so a change to another system's table changes no key here.
+
+| What a build depends on | In the key as | |
+|---|---|---|
+| The source | `source` | The source identity: commit or archive hash, the submodules fetched with it, a `path` source's fingerprint |
+| `subdir` | `settings` | |
+| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
+| `find`, `module-only`, `components`, `aliases`, `find-variables` | `settings` | Target discovery, which fills the entry's metadata, reads them; the first three sorted |
+| `build` | `settings` | `cmake` when not set |
+| `deps` of a CMake build | `settings`, sorted | And each package in `deps` |
+| `sources`: `files`, `defines`, `links`, `include`, `headers`, `libraries`, `deps`; its part for this system | `settings.sources` | As written, not expanded: what a glob matches follows from the source. The part for this system is already in the lists, so `platform` is empty |
+| `commands`: `tools`, `deps`, `configure`, `build`, `install` | `settings.commands` | As written: what the placeholders stand for follows from the profile, the source and `deps` |
+| The `tools` of `commands` | `tools` | Each with the path it was found at and the first 16 characters of its file's SHA-256. `mud` runs no program to ask its version |
+| `vendor` | `vendor` | Each `FetchContent` name with the source identity of its pin |
+| The files `mud` writes: `CMakeLists.txt` of `sources`, the build of a native `mud` project ([generated-cmake.md](generated-cmake.md), "A package built as a dependency") | `generated` | The SHA-256 of each file's text, without the path of the source folder. They name what is linked of each dependency and the version the package says it is, so both are covered |
+| Compiler, standard library, C++ standard, build type, sanitizers, MSVC runtime library, macOS deployment target, SDK and CMake versions | `profile` | The profile key of [toolchain.md](toolchain.md), with the dependency build type, the C++ standard this package is built with (`cpp`), and on Windows the runtime library the project links |
+| The packages it sees | `deps` | Its dependency set, required or optional, each by its full build key, which holds its own |
+| What it is told about them that their keys do not say | `given` | For every package of the closure: the targets a user of it links (its `targets`, else its default targets), the URLs that mean it, and whether it is handed over as a source |
+| What trimming switched | `trimmed` | ([interception.md](interception.md), "Trimming"), as passed. Found by configuring |
+| What its configure took from the machine | `machine` | "Libraries of the machine" below. Found by configuring |
+
+What is left out, and why that is safe:
+
+| What | Why |
+|---|---|
+| `targets` of the package itself | Says how the entry is used, not what is in it. A package built against it has it in `given`; the project reads it at each build |
+| `trim` | `trimmed` says what it did. On with nothing to switch, it is the same build as off |
+| Which project asked, and what its own configure is told (`FetchContent` declarations) | The hook tells a dependency's configure none of it |
+| A package's names and URLs in the index that no lookup used | They decide the dependency set. A recorded resolution is used only while every lookup means the same ([interception.md](interception.md), "Recorded resolutions") |
+| Environment variables | A build gets a fixed set ([toolchain.md](toolchain.md), "Build environment"): the search paths are `mud`'s own, and `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_*` are the user's, which are the user's in every build of this store. `CC`, `CFLAGS` and the others that `commands` gets come from the profile. The one a dependency's configure searches with, `VULKAN_SDK`, is in `machine` |
+| Paths of the compiler, `ar`, `ranlib`, CMake, Ninja and of `<home>` | They say where, not what. The compilers' files are hashed in the profile. An `ar` or a Ninja of another version writes the same objects |
+| Programs a CMake build ran (`perl`, `bison`, a Python) | See "Known gaps" |
+
+### Libraries of the machine
+
+A dependency may take a library of the platform ([interception.md](interception.md), "Allowlists"): OpenGL, X11, ALSA, the C library's own `libm`, Vulkan's loader. On macOS and Windows these are the SDK's, and the SDK's version is in the profile. On Linux they are files under `/usr` that the distribution's packages replace, and Vulkan is searched with the user's `VULKAN_SDK` everywhere. So, after each configure, `mud` notes:
+
+- on Linux, every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
+- on Linux, each package of the allowlist it looked up, found or not, as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
+- `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value.
+
+What is not there has no member in the key: the build is that of a machine that never had it. The names are kept in the recorded resolution, and what each of them is now is worked out **at every use**. So when one is changed or gone, the key is another one, and the library is built again without it or with the new one; when the old one comes back, so does the old entry. A project with nothing else to do compares them too, with what `.mud/state.json` recorded ([generated-cmake.md](generated-cmake.md), "Regeneration"). Like `trimmed`, they are known only once the package is configured, so a package that takes something from the machine is configured once more under its final key before it is built the first time.
+
+A CMake build that a library's build starts by itself (`ExternalProject`) is configured only then. What it takes from the platform goes into the metadata (`nested_machine`), and is checked when the entry is used and by a project that is up to date otherwise: a change is an error, whose help says to delete the entry.
+
+### Known gaps
+
+- **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
+- **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) without looking it up.
+- **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for a file searched for by a bare `find_library`.
+- An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to close these first.
 
 ## Building an entry
 
@@ -186,7 +240,7 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
 
 1. Take the entry's lock. Remove whatever an earlier attempt left for this key, but never a complete entry.
 2. Fetch the package's `vendor` sources. Write the hook's input, and configure in the empty folder `build/<name>-<key16>/` with the install prefix set to the final path `store/<name>-<key16>/`. For a `sources` recipe and for a native `mud` project, the folder configured is `build/<name>-<key16>.src/`, which holds the files `mud` writes; a `mud` project's configure also gets `-DMUD_PROJECT_DIR=<its source folder>`.
-3. If trimming switches an option or the discovery loop adds a dependency: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it. When CMake warned that an object file's path is longer than the compiler takes (`CMAKE_OBJECT_PATH_MAX`, 250 characters on Windows, which a library with long folder and target names reaches), configure once more from step 1 with `-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT`, which names object files and their folders by a hash. The key does not change: the names are in no installed file but the member names of a static library.
+3. If trimming switches an option, the discovery loop adds a dependency, or the configure took something from the machine that the key does not hold yet: release the lock, delete the build folder, and start again with the new key. Otherwise the dependency set is final; if the entry exists, release the lock and use it. When CMake warned that an object file's path is longer than the compiler takes (`CMAKE_OBJECT_PATH_MAX`, 250 characters on Windows, which a library with long folder and target names reaches), configure once more from step 1 with `-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT`, which names object files and their folders by a hash. The key does not change: the names are in no installed file but the member names of a static library.
 4. Cache check.
 5. Build (`cmake --build`).
 6. Header check.
@@ -214,7 +268,8 @@ An entry is used, rather than built, only when all of these hold; otherwise it i
 
 - the entry folder and its `.mud-meta.json` are not symbolic links, and on Linux and macOS both belong to the user running `mud`;
 - the metadata parses, and names the package and the full key asked for (the folder name holds only 16 characters of it);
-- the metadata's `source` is the source identity of the pin being built.
+- the metadata's `source` is the source identity of the pin being built;
+- each file in the metadata's `nested_machine` is what it was.
 
 These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
 
@@ -273,6 +328,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 - `own_lookups`: present only when not empty. The names that the library's configure looked up and its own Find modules or config files answered, which its installed packages may look up again ([interception.md](interception.md), "What it was built against is found again"): qt's holds `XKB` on Linux.
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `unresolved_requires`: present only when not empty. Each module a `.pc` file of the entry requires that nothing in the build provides, with that file relative to the prefix ([interception.md](interception.md), "Leak checks"): gRPC's holds `{ "file": "lib/pkgconfig/grpc++.pc", "module": "openssl" }`.
+- `nested_machine`: present only when not empty. The files of the platform that a build started by the library's build took, each with its identity when it was built ("Libraries of the machine" above).
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
 - `source` names the source folder: `src/<name>-<source id>/`, or for a `path` source the folder itself. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
 - All paths inside the prefix are relative, with `/`. The entry itself cannot be moved: its own files hold its absolute path.

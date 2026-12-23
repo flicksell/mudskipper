@@ -5,6 +5,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Runs for pull requests from forks: a read-only token that no checkout keeps, no secrets, and
+# nothing from the pull request put into a script's text (tests/e2e/test_workflows.py checks it).
+permissions:
+  contents: read
+
 # A newer push to the same branch replaces a run that is still going.
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,6 +27,8 @@ jobs:
       matrix: ${{ steps.pick.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: pick
         run: |
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
@@ -47,6 +54,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Ensure Ninja is installed (macOS)
         if: runner.os == 'macOS'
@@ -101,8 +110,18 @@ jobs:
           exit $code
 
       - name: End-to-end tests
-        if: (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
-        run: ${{ matrix.python || 'python3' }} tests/e2e/run.py --mud ${{ matrix.mud || 'build/mud' }} --jobs 0 ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
+        if: runner.os != 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
+        env:
+          SHARD: ${{ matrix.shard || '1/1' }}
+        run: python3 tests/e2e/run.py --mud build/mud --jobs 0 --shard "$SHARD"
+
+      # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
+      - name: End-to-end tests (Windows)
+        if: runner.os == 'Windows' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
+        shell: pwsh
+        env:
+          SHARD: ${{ matrix.shard || '1/1' }}
+        run: python tests/e2e/run.py --mud build/mud.exe --jobs 0 --shard "$env:SHARD"
 
       # No permission stops root, as mud often runs in a container.
       - name: End-to-end tests as root (Linux)

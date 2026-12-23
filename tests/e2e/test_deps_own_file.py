@@ -148,6 +148,39 @@ class DepsOwnFile(MudTestCase):
         self.assertIn("MUD_NO_PACKAGE_COMMANDS", help_line)
         self.assertNotIn("Building be-commands", failed.err)
 
+    def test_commands_recipe_a_library_gives_in_its_mud_toml_can_be_refused(self):
+        # A library that is a mud project says how one of its own dependencies is built.
+        url, rev = self.lib_repo("basic-leaf")
+        ran = self.tmp / "ran"
+        code = f"open({str(ran)!r}, 'w').close()".replace("\\", "/")
+        self.make_project(
+            "gives-recipe",
+            {
+                "mud.toml": (
+                    '[package]\nname = "gives-recipe"\nversion = "0.1.0"\n\n[lib]\n\n'
+                    f'[dependencies.leaf]\ngit = "{url}"\nrev = "{rev}"\nbuild = "commands"\n\n'
+                    '[dependencies.leaf.commands]\ntools = ["python3"]\n'
+                    f'build = [["python3", "-c", "{code}"]]\ninstall = [["python3", "-c", "{code}"]]\n'
+                ).replace("python3", "python" if sys.platform == "win32" else "python3"),
+                "include/gives_recipe.h": "int gives_recipe();\n",
+                "src/gives_recipe.cpp": "int gives_recipe() { return 1; }\n",
+            },
+        )
+        proj = self.project(
+            "takes-recipe", 'gives-recipe = { path = "../gives-recipe" }', "int main() { return 0; }\n"
+        )
+        failed = self.mud("build", cwd=proj, env=dict(self.env(), MUD_NO_PACKAGE_COMMANDS="1"))
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`leaf` would be built with the `commands` recipe of `gives-recipe`'s mud.toml", err)
+        self.assertIn("MUD_NO_PACKAGE_COMMANDS", help_line)
+        self.assertFalse(ran.exists())
+
+        # Without it the recipe runs, and mud says whose it is. It installs nothing.
+        allowed = self.mud("build", cwd=proj)
+        self.assertIn("Using the `commands` recipe of `gives-recipe`'s mud.toml for `leaf`", allowed.err)
+        self.assertTrue(ran.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

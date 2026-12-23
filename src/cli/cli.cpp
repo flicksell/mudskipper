@@ -437,7 +437,7 @@ std::string usage(std::string_view command) {
          "             Where the index is fetched from, or `" + std::string(names::builtin_index) +
          "`\n"
          "  " + std::string(names::env_no_package_commands) +
-         " Refuse `commands` recipes from libraries' own mud-package.toml\n"
+         " Refuse `commands` recipes that come from libraries' own files\n"
          "  CC, CXX               Choose the compiler\n"
          "  NO_COLOR              Disable colour\n"
          "  " + std::string(names::env_no_agents) +

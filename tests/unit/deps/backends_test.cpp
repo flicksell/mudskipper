@@ -261,15 +261,6 @@ TEST_CASE("backends: more libraries of one sources entry, as inih ships") {
   settings.sources->libraries["INIReader"].include = {"../up"};
   CHECK(mud::check_build_settings(settings).find("`sources.libraries.INIReader.include`") !=
         std::string::npos);
-
-  // The table is part of the build key; an entry without it keeps the key it had.
-  Settings plain;
-  plain.build = "sources";
-  plain.sources = sources();
-  CHECK(mud::deps::recipe_json(plain, {}).find("libraries") == std::string::npos);
-  plain.sources->libraries["Extra"].all.files = {"src/one.c"};
-  CHECK(mud::deps::recipe_json(plain, {}).find("\"libraries\":{\"Extra\":{") !=
-        std::string::npos);
 }
 
 TEST_CASE("backends: placeholders") {
@@ -420,22 +411,6 @@ TEST_CASE("backends: profile flags for cl") {
 
   profile.cpp = 11;
   CHECK(mud::deps::profile_flags(profile).cxxflags.ends_with("/std:c++14"));
-}
-
-TEST_CASE("backends: the recipe in the build key") {
-  CHECK(mud::deps::recipe_json(Settings{}, {}).empty());
-  const std::string json = mud::deps::recipe_json(with_commands(commands()),
-                                                  {{"perl", "/usr/bin/perl sha256:0123"}});
-  CHECK(json.find("\"backend\":\"commands\"") != std::string::npos);
-  CHECK(json.find("{source}/Configure") != std::string::npos); // as written, not expanded
-  CHECK(json.find("\"tools\":{\"perl\":\"/usr/bin/perl sha256:0123\"}") != std::string::npos);
-  CHECK(json != mud::deps::recipe_json(with_commands(commands()),
-                                       {{"perl", "/opt/perl sha256:4567"}}));
-
-  Settings src;
-  src.build = "sources";
-  src.sources = sources();
-  CHECK(mud::deps::recipe_json(src, {}).find("\"platform\":{\"linux\"") != std::string::npos);
 }
 
 TEST_CASE("backends: index and manifest read the same tables") {
@@ -602,14 +577,9 @@ std::string key_on(const std::string& toml, std::string_view system) {
   mud::KeyInput input;
   input.name = entry->name;
   input.source = mud::source_identity(entry->source);
-  input.subdir = settings.subdir;
+  input.settings = settings;
   input.options = settings.options;
-  input.find = settings.find;
-  input.module_only = settings.module_only;
-  input.components = settings.components;
-  input.find_variables = settings.find_variables;
   input.profile = "profile";
-  input.recipe = mud::deps::recipe_json(settings, {});
   return mud::build_key(input);
 }
 

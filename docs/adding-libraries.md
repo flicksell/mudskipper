@@ -262,6 +262,6 @@ links = ["m"]
 - Narrower safety rules: `find-variables` cannot steer CMake lookups (`CMAKE_*`, `PKG_CONFIG*`, `*_DIR`, `*_ROOT`, `*_FOUND`, `*_LIBRARY`, `*_INCLUDE*`), and `vendor` sources must be remote URLs (never local paths or `file://`).
 - Layer order: `mud-package.toml` is lowest; an index entry overrides it; the user's `mud.toml` or `[overrides]` wins over both.
 - Read from the pinned commit in `mud.lock`, so updates happen only when a user runs `mud update`.
-- When `mud-package.toml` supplies a `commands` recipe, `mud` announces ``Using the `commands` recipe of `<name>`'s own mud-package.toml``. Users who set `MUD_NO_PACKAGE_COMMANDS=1` refuse `commands` recipes from `mud-package.toml` (they can still write their own recipe in `mud.toml`).
+- When `mud-package.toml` supplies a `commands` recipe, `mud` announces ``Using the `commands` recipe of `<name>`'s own mud-package.toml``. Users who set `MUD_NO_PACKAGE_COMMANDS=1` refuse `commands` recipes from `mud-package.toml`, and those your `mud.toml` gives for your library's dependencies (they can still write their own recipe in `mud.toml`).
 
 Test a `mud-package.toml` locally with `mud add yourlib --path /path/to/yourlib` or `--git file:///path/to/yourlib --branch main`, then `mud build`.

@@ -549,7 +549,8 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
     }
     out.push_back({{"deps", resolution.deps},
                    {"lookups", std::move(lookups)},
-                   {"trimmed", resolution.trimmed}});
+                   {"trimmed", resolution.trimmed},
+                   {"machine", resolution.machine}});
   }
   return out.dump(1) + "\n";
 }
@@ -567,6 +568,7 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
       if (item.contains("trimmed")) {
         resolution.trimmed = item.at("trimmed").get<std::map<std::string, std::string>>();
       }
+      resolution.machine = item.at("machine").get<std::vector<std::string>>();
       for (const nlohmann::json& entry : item.at("lookups")) {
         RecordedLookup lookup;
         const std::string kind = entry.at("kind").get<std::string>();

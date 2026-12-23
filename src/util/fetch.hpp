@@ -17,19 +17,16 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
 enum class ArchiveKind { unknown, zip, tar };
 ArchiveKind archive_kind(const std::filesystem::path& archive);
 
-// Unpacks `archive` into `dest_dir` (created if missing). The kind is read from its content
-// (archive_kind), never from its name:
-//   tar, plain or compressed with gzip, bzip2, xz or zstd -> the system `tar`; on Windows
-//           `cmake -E tar` when
-//           `cmake` is given, because Windows' own tar reads entry names in the system's code
-//           page (it is not given only where CMake itself is being installed)
-//   zip -> in-process, because GNU tar on Linux cannot read zip. Unix permission bits stored
-//           in the zip (notably the executable bit) are restored on macOS and Linux.
-// Entries that archive_entry_problem refuses and symbolic links that lead outside `dest_dir`
-// are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
+// Unpacks `archive` into `dest_dir` (created if missing), in this process: tar, plain or
+// compressed with gzip, bzip2, xz or zstd (util/untar.hpp), and zip. The kind is read from its
+// content (archive_kind), never from its name. Unix permission bits stored in the archive
+// (notably the executable bit) are restored on macOS and Linux.
+//
+// Everything is unpacked into a new folder beside `dest_dir` and checked there (check_unpacked)
+// before it is moved into place. Entries that archive_entry_problem refuses and links that lead
+// outside are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
 // unpacked behind.
-Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
-                     const std::filesystem::path& cmake = {});
+Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir);
 
 // Why an archive entry is refused, said after its name ("would be written outside the
 // destination"), or empty. The name is read as Windows reads a path, on every platform, so that
@@ -51,11 +48,12 @@ std::string archive_entry_problem(std::string_view entry_name,
 #endif
 );
 
-// Fails on the first symbolic link under `root` whose target is absolute or, followed through
-// any other links, leads outside `root`. Links are not followed while walking. extract() checks
-// the folder it unpacks into; a caller that then makes a folder inside it the root checks that
-// folder too, as links are judged against where they finally are. `archive` names the archive
-// in the error.
-Result<void> check_links(const std::filesystem::path& archive, const std::filesystem::path& root);
+// Fails on the first entry under `root` that is neither a file, a folder nor a symbolic link, and
+// on the first link whose target is absolute or, followed through any other links, leads outside
+// `root`. Links are not followed while walking. extract() checks the folder it unpacks into; a
+// caller that then makes a folder inside it the root checks that folder too, as links are judged
+// against where they finally are. `archive` names the archive in the error.
+Result<void> check_unpacked(const std::filesystem::path& archive,
+                            const std::filesystem::path& root);
 
 } // namespace mud

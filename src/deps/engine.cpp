@@ -31,7 +31,6 @@
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
 #include "model/package.hpp"
-#include "nlohmann/json.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/filelock.hpp"
@@ -57,6 +56,13 @@ Error about(std::string_view name, Error error) {
     error.message = ticked(name) + ": " + error.message;
   }
   return error;
+}
+
+std::string lower(std::string text) {
+  for (char& c : text) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return text;
 }
 
 Os current_os() {
@@ -452,6 +458,23 @@ private:
     }
     return deps::combine(name, own, index_entry(name));
   }
+  // Which library's file the `commands` recipe in `settings`, those `name` is built with, comes
+  // from, as messages say it. Empty when it is the index's or the project's own, or there is none.
+  std::string library_recipe(const std::string& name, const Settings& settings) const {
+    const ManifestDep* own = entry(name);
+    if (!settings.commands || (own != nullptr && own->settings.commands)) {
+      return {};
+    }
+    const auto library = library_entries_.find(name);
+    if (own == nullptr && library != library_entries_.end() &&
+        library->second.dep.settings.commands == settings.commands) {
+      return ticked(library->second.from) + "'s " + std::string(names::manifest);
+    }
+    const IndexEntry* indexed = index_entry(name);
+    return indexed != nullptr && indexed->settings.commands
+               ? std::string()
+               : "its own " + std::string(names::package_file);
+  }
   // The index entry `name` is built over: none for a declaration from another source.
   const IndexEntry* index_entry(std::string_view name) const {
     const ManifestDep* own = entry(name);
@@ -496,7 +519,7 @@ private:
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
-    bool recipe_from_own = false; // the `commands` recipe is the library's own file's
+    std::string recipe_from; // the library's file the `commands` recipe is from, for messages
     // Built in a private copy of its source, because the build writes into its source, which
     // is read-only (store.md, "Sources"). `work_dir` is then in the copy; `source_dir` stays
     // the shared folder.
@@ -560,7 +583,11 @@ private:
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
-                                  const Roots& roots, CacheFindings findings);
+                                  const Roots& roots, CacheFindings findings,
+                                  std::map<std::string, std::string> nested_machine = {});
+  std::set<std::string> taken_from_machine(const Build& build,
+                                           const std::vector<Request>& requests) const;
+  std::string machine_identity(const std::string& what);
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
 
@@ -614,6 +641,7 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  std::map<std::string, std::string> machine_; // machine_identity's answers
   // Set when a step of the build at hand failed because it writes into its read-only source,
   // and cleared by whoever starts the build again in a copy.
   bool copy_wanted_ = false;
@@ -839,7 +867,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
     status("Waiting", "for " + build.label + ", which another mud process is fetching");
-  }, tools_.cmake);
+  });
   if (!source) {
     return std::unexpected(about(name, source.error()));
   }
@@ -861,23 +889,19 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       combined.exit_code = exit_failure;
       return std::unexpected(std::move(combined));
     }
-    const IndexEntry* indexed = index_entry(name);
-    const ManifestDep* written = entry(name);
-    build.recipe_from_own = (*own)->commands &&
-                            !(indexed != nullptr && indexed->settings.commands) &&
-                            !(written != nullptr && written->settings.commands);
-    // The user can refuse commands that the library's repository chose, before any runs.
-    const auto refuse = get_env(names::env_no_package_commands);
-    if (build.recipe_from_own && refuse && !refuse->empty()) {
-      return fail(ticked(name) + " would be built with the `commands` recipe of its own " +
-                      std::string(names::package_file) + ", which " +
-                      std::string(names::env_no_package_commands) + " refuses",
-                  "give it a recipe of your own in mud.toml (`build` with `commands` or "
-                  "`sources`), or unset " +
-                      std::string(names::env_no_package_commands));
-    }
   }
   build.spec = *spec;
+  // The user can refuse commands that a library's repository chose, before any runs.
+  build.recipe_from = library_recipe(name, build.spec.settings);
+  if (const auto refuse = get_env(names::env_no_package_commands);
+      !build.recipe_from.empty() && refuse && !refuse->empty()) {
+    return fail(ticked(name) + " would be built with the `commands` recipe of " +
+                    build.recipe_from + ", which " + std::string(names::env_no_package_commands) +
+                    " refuses",
+                "give it a recipe of your own in mud.toml (`build` with `commands` or "
+                "`sources`), or unset " +
+                    std::string(names::env_no_package_commands));
+  }
   const Settings& settings = build.spec.settings;
   std::map<std::string, std::string> vendor_ids;
   std::vector<std::pair<std::string, fs::path>> vendor_dirs;
@@ -888,7 +912,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     auto vendor_source = ensure_source(layout_, vendored, vendor_pin, [&] {
       status("Waiting", "for " + vendored + " (for " + name + "), which another mud process is "
                         "fetching");
-    }, tools_.cmake);
+    });
     if (!vendor_source) {
       return std::unexpected(about(name, vendor_source.error()));
     }
@@ -951,7 +975,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       auto whole = ensure_source(layout_, name, build.pin, [&] {
         status("Waiting", "for " + build.label + ", which another mud process is fetching");
-      }, tools_.cmake);
+      });
       if (!whole) {
         return std::unexpected(about(name, whole.error()));
       }
@@ -1042,27 +1066,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   KeyInput input;
   input.name = name;
   input.source = source_identity(build.pin);
-  input.subdir = settings.subdir;
-  input.options = options;
-  input.find = settings.find;
-  input.module_only = settings.module_only;
-  input.components = settings.components;
-  input.find_variables = settings.find_variables;
+  input.settings = settings;
   input.vendor = vendor_ids;
   input.profile = profile_id;
-  if (backend == "commands") {
-    input.options.clear(); // nothing is configured with them
-    std::map<std::string, std::string> tool_ids;
-    for (const auto& [tool, path] : build.tools) {
-      auto hash = sha256_file(path);
-      if (!hash) {
-        return std::unexpected(about(name, hash.error()));
-      }
-      tool_ids[tool] = path.generic_string() + " sha256:" + hash->substr(0, 16);
-    }
-    input.recipe = deps::recipe_json(settings, tool_ids);
-  } else {
-    input.recipe = deps::recipe_json(settings, {});
+  if (backend != "commands") { // which configures nothing with them
+    input.options = options;
+  }
+  for (const auto& [tool, path] : build.tools) {
+    input.tools[tool] = path.generic_string() + " " + file_identity(path);
   }
   // Trimming (interception.md): a `sources` build and a mud project's generated build have none
   // of the library's options, and a `commands` build no configure.
@@ -1072,6 +1083,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (trim) {
     input.trimmed.emplace();
   }
+  // What the configure took from the machine, by the names of KeyInput::machine: found by
+  // configuring, as `trimmed` is, and only ever added to while the package is resolved.
+  std::set<std::string> machine;
   const auto key_for = [&](const std::set<std::string>& deps) {
     if (trim) {
       input.trimmed = trimmed;
@@ -1079,6 +1093,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     input.deps.clear();
     for (const std::string& dep : deps) {
       input.deps[dep] = built_.at(dep).key;
+    }
+    input.given.clear();
+    for (const ResolvedPackage* package : closure_of(deps)) {
+      input.given[package->name] = deps::given_json(*package);
+    }
+    input.machine.clear();
+    for (const std::string& what : machine) {
+      input.machine[what] = machine_identity(what);
     }
     return build_key(input);
   };
@@ -1140,6 +1162,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     sources_layout->finds = plan.finds;
     sources_layout->dep_targets = plan.targets;
     generated["CMakeLists.txt"] = deps::sources_cmakelists(*sources_layout);
+    // For the key without the folder of the source, which its identity names.
+    sources_layout->root.clear();
+    input.generated["CMakeLists.txt"] = sha256_hex(deps::sources_cmakelists(*sources_layout));
   } else if (project && project->package) {
     DependencyLinks links;
     for (const LinkPlan::Find& find : plan.finds) {
@@ -1149,12 +1174,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     Package package = *project->package;
     package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
     generated = generate_installable(package, links).files;
-    // What mud writes is part of what is built.
-    nlohmann::json files = nlohmann::json::object();
     for (const auto& [file, text] : generated) {
-      files[file] = sha256_hex(text);
+      input.generated[file] = sha256_hex(text);
     }
-    input.recipe = nlohmann::json{{"backend", "mud"}, {"files", files}}.dump();
   }
 
   // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
@@ -1216,12 +1238,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
 
   // Step 1: a valid recorded resolution. One that names a package being resolved is not used:
   // the loop meets that lookup again and applies the cycle rule to it.
-  // The entry's `deps` are part of the question: a record made with others does not answer it.
-  std::string question = resolution_id(input);
-  if (!settings.deps.empty()) {
-    question = sha256_hex(question + "\n" + nlohmann::json(settings.deps).dump());
-  }
-  const std::string record_id = name + "-" + short_key(question);
+  const std::string record_id = name + "-" + short_key(resolution_id(input));
   const fs::path record_path = layout_.resolved() / (record_id + ".json");
   const std::vector<deps::Resolution> records =
       deps::parse_resolutions(read_file(record_path).value_or(""));
@@ -1251,6 +1268,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.deps.insert(dep);
     }
     trimmed = record.trimmed;
+    machine.insert(record.machine.begin(), record.machine.end());
     build.key = key_for(build.deps);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
@@ -1377,6 +1395,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!configured) {
       return std::unexpected(configured.error());
     }
+    auto requests = read_requests(hook_dir);
+    if (!requests) {
+      return std::unexpected(requests.error());
+    }
+    machine.merge(taken_from_machine(build, *requests));
     // Trimming comes before the lookups: what the tests or tools looked up is not needed.
     if (trim) {
       if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
@@ -1388,10 +1411,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           continue;
         }
       }
-    }
-    auto requests = read_requests(hook_dir);
-    if (!requests) {
-      return std::unexpected(requests.error());
     }
     add_reasons(*requests, configured->err);
 
@@ -1567,7 +1586,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       // Nothing mud can give it: configured as it is.
     }
 
-    // Step 6: the dependency set is final.
+    // The dependency set is final, and what this pass took from the machine is known only now:
+    // built in a pass whose key says so.
+    const std::string configured_for = build.key;
+    if (key_for(build.deps) != configured_for) {
+      seen.resize(seen.size() - decision->record.size());
+      remove_scratch(build);
+      lock->release();
+      continue;
+    }
+
+    // Step 6: nothing more changes the key.
     if (!trimmed.empty()) {
       std::string list;
       for (const auto& [option, value] : trimmed) {
@@ -1577,8 +1606,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     keep_lookups(name, seen, build.deps);
     if (!cut) {
-      record_resolution(record_id, deps::Resolution{
-                                       {build.deps.begin(), build.deps.end()}, seen, trimmed});
+      record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()},
+                                                    seen,
+                                                    trimmed,
+                                                    {machine.begin(), machine.end()}});
     }
     build.optional_not_found = optional_not_found;
     build.own_lookups = std::move(decision->own_lookups);
@@ -1822,6 +1853,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   // 6. Header check. A CMake build the build started by itself (ExternalProject) was configured
   // after step 4, so its cache is checked here, and its headers with this build's.
   std::vector<fs::path> ninja_builds = {build_dir};
+  std::map<std::string, std::string> nested_machine;
   for (const fs::path& nested : nested_builds(build_dir)) {
     auto nested_cache = read_file(nested / "CMakeCache.txt");
     if (!nested_cache) {
@@ -1835,6 +1867,11 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
                                found.tools_used.end());
     findings.system_paths.insert(findings.system_paths.end(), found.system_paths.begin(),
                                  found.system_paths.end());
+    if (platform_) { // elsewhere the platform is an SDK, which the profile names
+      for (const PathNote& note : found.system_paths) {
+        nested_machine[note.path] = file_identity(note.path);
+      }
+    }
     std::error_code missing;
     if (fs::is_regular_file(nested / "build.ninja", missing)) {
       ninja_builds.push_back(nested);
@@ -1893,7 +1930,52 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
 #endif
 
-  return inspect_entry(build, *env, roots, std::move(findings));
+  return inspect_entry(build, *env, roots, std::move(findings), std::move(nested_machine));
+}
+
+// What the pass just configured took from the machine, and what of the machine would have
+// changed it: names of KeyInput::machine. Its programs are not among them (store.md, "What the
+// key leaves out").
+std::set<std::string> Engine::taken_from_machine(const Build& build,
+                                                 const std::vector<Request>& requests) const {
+  std::set<std::string> taken;
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package ||
+        request.answer != Request::Answer::system) {
+      continue;
+    }
+    // By the allowlist's spelling, so that one package has one name here.
+    for (const std::string& allowed : system_allowlist(current_os())) {
+      if (lower(allowed) != lower(request.name)) {
+        continue;
+      }
+      if (platform_) {
+        taken.insert("package " + allowed);
+      }
+      for (const std::string& machine : system_machine_allowlist()) {
+        if (allowed == machine) { // searched with the user's environment: only Vulkan is
+          taken.insert("$VULKAN_SDK");
+        }
+      }
+    }
+  }
+  if (platform_) { // elsewhere the platform is an SDK, which the profile names
+    const std::string cache =
+        read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or("");
+    for (const PathNote& note : check_cache(cache, leak_roots(build)).system_paths) {
+      taken.insert(note.path);
+    }
+  }
+  return taken;
+}
+
+// Asked once in a run, so that a build and its record agree.
+std::string Engine::machine_identity(const std::string& what) {
+  const auto known = machine_.find(what);
+  if (known != machine_.end()) {
+    return known->second;
+  }
+  return machine_.emplace(what, mud::machine_identity(what, layout_.home)).first->second;
 }
 
 Roots Engine::leak_roots(const Build& build) const {
@@ -1940,9 +2022,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const std::string see_log = failure_help(log, build.source_dir, build.pin);
   // Its commands run on this machine: say where they come from (index.md, "The library's own
   // file").
-  if (build.recipe_from_own) {
-    status("Using", "the `commands` recipe of " + ticked(name) + "'s own " +
-                        std::string(names::package_file));
+  if (!build.recipe_from.empty()) {
+    const bool own = build.recipe_from.starts_with("its own ");
+    status("Using", "the `commands` recipe of " +
+                        (own ? ticked(name) + "'s" + build.recipe_from.substr(3)
+                             : build.recipe_from + " for " + ticked(name)));
   }
   status("Building", build.label);
 
@@ -2084,7 +2168,8 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
 // store.md, "Building an entry", steps 9 to 11, once the entry is in its final place.
 Result<EntryMeta> Engine::inspect_entry(const Build& build,
                                         const std::map<std::string, std::string>& env,
-                                        const Roots& roots, CacheFindings findings) {
+                                        const Roots& roots, CacheFindings findings,
+                                        std::map<std::string, std::string> nested_machine) {
   const std::string& name = build.name;
   const fs::path prefix = layout_.entry_dir(name, build.key);
   const auto closure = closure_of(build.deps);
@@ -2246,6 +2331,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.vendored = build.vendored;
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;
+  meta.nested_machine = std::move(nested_machine);
   meta.pkgconfig_dirs = *pc_dirs;
   meta.unresolved_requires = std::move(installed->unresolved);
   meta.generated = std::move(generated);
@@ -2718,7 +2804,10 @@ Result<Graph> Engine::run() {
   }
   for (const std::string& name : deps::build_order(edges, all)) {
     graph.packages.push_back(built_.at(name));
+    const std::map<std::string, std::string>& nested = graph.packages.back().meta.nested_machine;
+    graph.machine.insert(nested.begin(), nested.end());
   }
+  graph.machine.insert(machine_.begin(), machine_.end());
   for (const ManifestDep& dep : entries_) {
     if (dep.is_override && !built_.contains(dep.name)) {
       graph.warnings.push_back(unused_override(dep.name));
@@ -2771,6 +2860,17 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
 } // namespace
 
 // ---------------------------------------------------------------------------- public
+
+std::string machine_identity(const std::string& what, const fs::path& home) {
+  constexpr std::string_view package = "package ";
+  if (what.starts_with('$')) {
+    return get_env(what.substr(1)).value_or("");
+  }
+  if (what.starts_with(package)) {
+    return system_package_identity(what.substr(package.size()), system_pc_dir(home));
+  }
+  return file_identity(what);
+}
 
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools) {

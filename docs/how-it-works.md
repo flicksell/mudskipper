@@ -34,11 +34,12 @@ Every installed dependency lives at `store/<name>-<key16>/`, where `<key16>` is 
 
 - `mud_abi` (bumped whenever `mud` changes how dependencies are built).
 - Package name, source identity (commit SHA + submodules, archive SHA-256, or local `path` fingerprint), and `subdir`.
-- Every CMake option passed on the command line (defaults, `options`, and automatically `trimmed` options), plus `find`, `module-only`, `components`, `find-variables`, `vendor`, and any `sources`/`commands` recipe (including tool hashes for `commands`).
+- Every CMake option passed on the command line (defaults, `options`, and automatically `trimmed` options), plus `find`, `module-only`, `components`, `aliases`, `find-variables`, `deps`, `vendor`, and any `sources`/`commands` recipe (including tool hashes for `commands`, and the build files `mud` writes for `sources`).
 - The **profile key**: OS, architecture, C and C++ compiler identities, versions, front ends (`gnu`/`msvc`), hashes of each compiler's predefined macros and binary file, C++ standard library, C++ standard, build type, MSVC runtime and Windows SDK (Windows) or macOS deployment target and SDK version (macOS), and CMake version.
-- Full build keys of every transitive dependency (`deps`).
+- Full build keys of every dependency (`deps`), and which of their targets are linked.
+- What the library's configure took from the machine: on Linux each platform library it found under `/usr`, by the hash of the file, and the value of `VULKAN_SDK` when it looks for Vulkan. When an update of the distribution replaces such a library, what was built with it is built again.
 
-`targets` and `aliases` are excluded from the key because they change only how consumers link an existing entry.
+A library's own `targets` are excluded from its key because they change only how consumers link an existing entry.
 
 ### Atomic staging, read-only sources, and locks
 
@@ -87,5 +88,5 @@ Before writing `.mud-meta.json`, `mud` verifies every path against **allowed roo
 
 - **Linux `/usr`:** distribution `-dev` packages share `/usr` with base libraries, so bare `find_library` or `check_include_file` calls in a dependency can still see `/usr` packages.
 - **`commands` recipes:** have no `CMakeCache.txt` or Ninja depfile, so only installed-files and shared-library checks run on them.
-- **Store portability:** base tools (`perl`, `awk`) and the Linux C library (`glibc` vs `musl`) are not in the build key, so store entries are local to the machine that built them.
+- **Store portability:** base tools (`perl`, `awk`) and what a library links from the Linux C library without looking it up are not in the build key, so store entries are local to the machine that built them.
 - **Not a kernel sandbox:** offline proxy and git variables block standard download paths, not a script opening raw sockets.

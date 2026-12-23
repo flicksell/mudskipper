@@ -182,7 +182,7 @@ error: `pkgcmd` would be built with the `commands` recipe of its own mud-package
   help: give it a recipe of your own in mud.toml (`build` with `commands` or `sources`), or unset MUD_NO_PACKAGE_COMMANDS
 ```
 
-Either supply your own `sources` or `commands` recipe in `mud.toml` or unset `MUD_NO_PACKAGE_COMMANDS`.
+Either supply your own `sources` or `commands` recipe in `mud.toml` or unset `MUD_NO_PACKAGE_COMMANDS`. The message says ``of `<library>`'s mud.toml`` when the recipe is one that a library, itself a `mud` project, gives for a dependency of its own.
 
 ### Library restricted to other operating systems
 

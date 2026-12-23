@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "nlohmann/json.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -304,6 +305,37 @@ std::vector<KnownName> known_names(const ResolvedPackage& package) {
     names.push_back(std::move(name));
   }
   return names;
+}
+
+std::string given_json(const ResolvedPackage& package) {
+  // By all of its fields, as key.cpp does: one added to it is put in or left out with a reason.
+  const auto& [name, label, pin, settings, key, prefix, source_dir, urls, meta, deps, link_targets,
+               declared, url_hash, in_tree, populate] = package;
+  std::vector<std::string> meant; // the FetchContent requests it answers
+  for (const KnownUrl& url : urls) {
+    const auto& [url_key, ref_prefix] = url;
+    meant.push_back(ref_prefix.empty() ? url_key : url_key + " " + ref_prefix);
+  }
+  std::sort(meant.begin(), meant.end());
+  (void)name;  // the member this text goes under
+  (void)label; // for messages
+  // Its key says these: what was built, with which settings (its names, aliases and find
+  // variables), and so where it is and what it holds.
+  (void)pin;
+  (void)settings;
+  (void)key;
+  (void)prefix;
+  (void)source_dir;
+  (void)meta;
+  (void)deps;
+  // Told to the project's own configure only.
+  (void)declared;
+  (void)url_hash;
+  return nlohmann::json{{"targets", link_targets},
+                        {"urls", meant},
+                        {"in_tree", in_tree},
+                        {"populate", populate}}
+      .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 KnownPackage known_package(const ResolvedPackage& package,

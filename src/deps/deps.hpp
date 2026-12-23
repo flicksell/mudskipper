@@ -108,9 +108,15 @@ struct Graph {
   // Warnings about mud.toml that hold only once the project's configure has settled: an
   // [overrides] entry looks unused until a FetchContent declaration that needs it is seen.
   std::vector<std::string> warnings;
+  // What the packages took from this machine or looked for on it, and what each of those is:
+  // machine_identity's answers.
+  std::map<std::string, std::string> machine;
 
   const ResolvedPackage* find(std::string_view name) const; // null when absent
 };
+
+// What `what`, a name of KeyInput::machine, is on this machine now; empty when it is not there.
+std::string machine_identity(const std::string& what, const std::filesystem::path& home);
 
 // Makes every dependency of the manifest, and everything those turn out to need, exist in
 // the store for the dependency profile that goes with `request.profile`, and writes the

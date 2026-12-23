@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build site, check internal links and mud sessions
         run: python3 site/build.py --out _site --base-url "$SITE_BASE_URL" --check
