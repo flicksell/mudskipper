@@ -1,66 +1,64 @@
 errors: common errors and what to do
 
-An error is a line "error: <what went wrong>", often followed by "help: <what
-to do>". Exit code 2: the command or mud.toml is wrong. 1: the work failed.
-Add -v to see the commands mud runs and everything the tools print.
+Errors print "error: <message>" and often "help: <what to do>" on stderr.
+Exit 2: command, manifest, or layout error. Exit 1: tool or build failure.
+Pass -v to see commands mud runs and full compiler output.
 
 no mud.toml found in `<folder>` or any folder above it
-  Run mud inside a project, or start one: mud new <name>, mud init. A CMake
-  project builds without mud.toml from the folder of its CMakeLists.txt.
+  Run inside a project, run mud new/init, or run beside a CMakeLists.txt.
 
 no C++ compiler found
-  Install one; the help gives the command (macOS: xcode-select --install;
-  Debian, Ubuntu: sudo apt install build-essential). CXX and CC choose one.
-  mud doctor checks the compiler, CMake, git and the rest of the machine.
+  Install a compiler (help gives the command) or set CC and CXX. Run mud doctor.
 
-<path>/mud.toml:6: unknown key `warnigs` in [build]
-  A misspelt or misplaced key; the help suggests the spelling. Every key is
-  in mud help manifest.
+<path>/mud.toml:6: unknown table [dependecies] (or unknown key)
+  Follow the "did you mean" suggestion; see mud help manifest.
 
 `png` is not in the index
-  The help names the package meant (libpng) or a close name; mud search png
-  looks. A library the index lacks needs its source: mud add <name> --git
-  <url>.
+  The help names the index package (libpng) or a close spelling; use mud search.
+  For libraries outside the index, pass --git, --url, or --path.
 
 the URL given for `myfmt` belongs to the index package `fmt`
-  One library cannot be in the build under two names: use the index name,
-  with your git URL to build a fork.
+  Use the index name (with your --git URL for a fork) so one lib builds once.
 
-`<lib>` requires the CMake package `Foo`, which is neither a dependency nor
-in the index
-  A library looks for something mud cannot place. Add it to [dependencies]
-  with its source and find = ["Foo"], or switch the feature off in the
-  library's options.
+`<proj>` requires `<Pkg>`, which is in the index (or not on this machine)
+  Run the suggested mud add <name>, or add <Pkg> to [cmake] from-machine.
+
+Missing `<Pkg>` (find_package, optional): mud add <name>
+  An optional lookup answered "not found" likely caused the configure or build
+  failure. Run mud add <name>, list it in from-machine, or disable the feature.
+
+configuring `<proj>` failed, and mud stopped a download it made: <url>
+  Isolated configures run offline and only allow hashed file(DOWNLOAD) calls.
+  Disable the download in [cmake] options and mud add the library instead.
+
+`<proj>` requires `<Pkg>`, and the index builds `<pkg>` on windows only
+  Guard the lookup by OS in CMake or disable the feature on other systems.
 
 `<lib>` needs `<tool>`, which is not installed
-  A program the build runs: install it with the command in the help (apt,
-  brew, winget or choco). On macOS and Linux builds see only /usr/bin and
-  /bin; the help names the [cmake] line that lets a copy elsewhere in.
+  Install the tool with the command in help. On macOS/Linux isolated builds see
+  only /usr/bin and /bin; list the lookup under [cmake] for Homebrew tools.
 
-configuring `<lib>` failed (also: building, installing)
-  The output of the failed step is printed, and the help names the log under
-  ~/.mud/build/. Often an option fixes it; a git source may need submodules.
+configuring/building/installing `<lib>` failed
+  Output is printed above and saved in ~/.mud/build/<lib>-<key>.log. Check for
+  missing submodules, unwanted features (options), or Makefile DESTDIR issues.
 
 `<lib>` installs a shared library: <file>
-  Dependencies are static. Set the library's own shared-build option to false
-  in options (BUILD_SHARED_LIBS is already OFF).
+  Dependencies are static. Turn off the library's own shared flag in options.
 
 `<lib>` has no default target to link; it exports a::x, a::y
-  Choose: <lib> = { ..., targets = ["a::x"] } in mud.toml.
+  Set targets = ["a::x"] in mud.toml (or in the library's mud-package.toml).
 
 `<lib>` picked up <path> from the machine
-  It used a library outside the store (Homebrew, /usr/local, the system).
-  Add that library as a dependency, or switch the feature off with options.
+  Leak check caught a host library. Add it as a dependency or disable it.
 
 `<lib>` has no CMakeLists.txt
-  Set subdir to the folder that holds it, or describe the library with a
-  recipe (mud help recipes).
+  Set subdir, or add a sources/commands recipe in mud.toml or mud-package.toml.
 
-`<lib>`: tag `v9` not found in <url>
-  The help lists tags that exist. Fix the tag, then run mud build again.
+`<lib>` would be built with the `commands` recipe of its own mud-package.toml
+  MUD_NO_PACKAGE_COMMANDS refused it. Write your own recipe or unset the var.
 
 package `game` has several executables
-  mud run --bin <name>; the help lists the names.
+  Pass --bin <name> (listed in help).
 
 Waiting for another mud process to finish with this project
-  Not an error: two mud commands in one project take turns.
+  Not an error: concurrent mud commands in one project take turns.
