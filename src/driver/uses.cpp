@@ -178,6 +178,8 @@ void each_statement(std::string_view ninja, const std::function<void(const Build
       statement.defines = value;
     } else if (key == "INCLUDES") {
       statement.includes = value;
+    } else if (key == "LINK_FLAGS") {
+      statement.link_flags = value;
     } else if (key == "LINK_PATH") {
       statement.link_path = value;
     } else if (key == "LINK_LIBRARIES") {
@@ -250,11 +252,11 @@ std::vector<std::string> include_folders(std::string_view includes) {
   return folders;
 }
 
-std::vector<std::string> linked_libraries(std::string_view link_path,
+std::vector<std::string> linked_libraries(std::string_view link_flags, std::string_view link_path,
                                           std::string_view link_libraries) {
   std::vector<std::string> folders;
   std::vector<std::string> named;
-  for (const std::string_view value : {link_path, link_libraries}) {
+  for (const std::string_view value : {link_flags, link_path, link_libraries}) {
     for (std::string& word : build_words(value)) {
       if (word.starts_with("-L") || word.starts_with("-LIBPATH:")) {
         folders.push_back(word.substr(word.starts_with("-LIBPATH:") ? 9 : 2));
@@ -401,11 +403,11 @@ public:
   // What the build compiles and links with, for the libraries of the store only.
   void add_build(std::string_view ninja) {
     std::set<std::string_view> compiled;
-    std::set<std::pair<std::string_view, std::string_view>> links;
+    std::set<std::array<std::string_view, 3>> links;
     each_statement(ninja, [&](const BuildStatement& statement) {
       if (!statement.includes.empty()) compiled.insert(statement.includes);
       if (!statement.link_libraries.empty()) {
-        links.emplace(statement.link_path, statement.link_libraries);
+        links.insert({statement.link_flags, statement.link_path, statement.link_libraries});
       }
     });
     std::set<std::string> files;
@@ -419,8 +421,10 @@ public:
       }
     }
     files.clear();
-    for (const auto& [path, libraries] : links) {
-      for (std::string& file : linked_libraries(path, libraries)) files.insert(std::move(file));
+    for (const auto& [flags, path, libraries] : links) {
+      for (std::string& file : linked_libraries(flags, path, libraries)) {
+        files.insert(std::move(file));
+      }
     }
     for (const std::string& file : files) {
       const bool unresolved = file.starts_with("-l");
@@ -439,6 +443,20 @@ public:
         way.place = place.source;
       }
       row(library->meta.name, library->meta.name).machine.push_back(std::move(way));
+    }
+  }
+
+  // The headers the compilers read, by Ninja's log of them, for a library that nothing else names:
+  // the compiler finds a dependency's headers without a lookup.
+  void add_read(std::string_view log) {
+    for (const StoreLibrary& library : store) {
+      const auto known = rows.find(library.meta.name);
+      if (known != rows.end() && !packages[known->second].store.empty()) continue;
+      if (log.contains("/" + library.prefix.filename().generic_string() + "/include/")) {
+        row(library.meta.name, library.meta.name)
+            .store.push_back(
+                {Way::Kind::include, (library.prefix / "include").generic_string(), {}});
+      }
     }
   }
 
@@ -526,6 +544,7 @@ std::vector<UsedPackage> used_packages(const fs::path& project_root, const Looku
   if (!store.empty()) {
     const std::string ninja = read_file(lookups.build_dir / "build.ninja").value_or("");
     uses.add_build(ninja);
+    uses.add_read(read_file(lookups.build_dir / ".ninja_deps").value_or(""));
   }
   return std::move(uses.packages);
 }
@@ -565,15 +584,16 @@ std::string way_text(const Way& way) {
 
 std::optional<Taken> taken(const std::string& dependency, const std::vector<StoreLibrary>& store,
                            const std::vector<UsedPackage>& used) {
-  if (std::ranges::none_of(store, [&](const StoreLibrary& library) {
-        return library.meta.name == dependency;
-      })) {
-    return std::nullopt;
-  }
+  const auto library = std::ranges::find_if(store, [&](const StoreLibrary& one) {
+    return one.meta.name == dependency;
+  });
+  if (library == store.end()) return std::nullopt;
   Taken out;
   const auto row = std::ranges::find(used, dependency, &UsedPackage::package);
   if (row == used.end()) return out;
   out.store = !row->store.empty();
+  out.headers_only = out.store && !library->stems.empty() &&
+                     std::ranges::find(row->store, Way::Kind::link, &Way::kind) == row->store.end();
   out.machine = row->machine;
   return out;
 }
@@ -596,6 +616,33 @@ std::string taken_text(const std::string& dependency, const Taken& taken) {
                      (taken.store ? "also" : "still") + " takes it from this machine through ";
   for (std::size_t i = 0; i < ways.size(); ++i) text += (i == 0 ? "" : ", ") + ways[i];
   return text;
+}
+
+std::string mixed_copies_help(std::string_view output, const PackageNamer& namer) {
+  const std::size_t at = output.find("The INTERFACE_");
+  if (at == std::string_view::npos) return {};
+  std::string text; // as one line: CMake breaks it anywhere
+  for (const char c : output.substr(at, 600)) {
+    const bool space = std::isspace(static_cast<unsigned char>(c)) != 0;
+    if (!space) {
+      text += c;
+    } else if (!text.ends_with(' ')) {
+      text += ' ';
+    }
+  }
+  const std::size_t open = text.find(" property of \"");
+  if (open == std::string::npos) return {};
+  const std::size_t start = open + 14;
+  const std::size_t close = text.find('"', start);
+  if (close == std::string::npos || !text.substr(close).starts_with("\" does not agree")) return {};
+  const std::string target = text.substr(start, close - start);
+  std::string help = ticked(target) + " was made for this machine's copy of a library that is now "
+                                      "mud's: the two have to move together";
+  if (const auto package = namer.map ? namer.map->package_for_find(target.substr(0, target.find("::")))
+                                     : std::nullopt) {
+    help += ": " + std::string(names::tool) + " add " + *package;
+  }
+  return help;
 }
 
 std::string machine_use_text(std::size_t packages, std::size_t downloads) {

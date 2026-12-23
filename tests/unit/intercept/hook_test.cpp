@@ -86,6 +86,24 @@ TEST_CASE("a Find module is pointed at the store by <Name>_ROOT") {
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"Beta::Beta"});
 }
 
+TEST_CASE("a file outside the store in a Find module's variables does not stop the answer") {
+  // vcpkg's find_package looks some libraries up in its own folders before the lookup itself.
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "beta";
+  const fs::path decoy = temp.path / "decoy" / "include";
+  test::put(prefix / "include" / "beta.h", "");
+  test::put(decoy / "beta.h", "");
+  mud::HookState state;
+  state.known.push_back(known("beta", prefix, "Beta"));
+  const itest::Run run = configure(temp.path, "store_module", state,
+                                   {"-DBeta_INCLUDE_DIR:PATH=" + decoy.generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Beta_INCLUDE_DIR=" + (prefix / "include").generic_string()));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].answer == Answer::store);
+}
+
 TEST_CASE("an entry's dependencies are loaded first, and nested lookups own their targets") {
   test::TempDir temp;
   const fs::path store = temp.path / "store";
@@ -1550,33 +1568,37 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
 TEST_CASE("an open configure's own finds look in the dependencies' folders first") {
   test::TempDir temp;
   const fs::path machine = temp.path / "machine";
-  for (const char* library : {"libmachine_only.a", "libshared_name.a", "machine_only.lib",
-                              "shared_name.lib"}) {
-    test::put(machine / "lib" / library, "");
-  }
+#ifdef _WIN32
+  const std::string before;
+  const std::string after = ".lib";
+#else
+  const std::string before = "lib";
+  const std::string after = ".a";
+#endif
+  const std::string only = before + "machine_only" + after;
+  const std::string shared = before + "shared_name" + after;
+  test::put(machine / "lib" / only, "");
+  test::put(machine / "lib" / shared, "");
   test::put(machine / "include" / "sub" / "shared.h", "");
   test::put(machine / "include" / "shared.h", "");
   mud::HookState state;
   state.open = true;
   state.known.push_back(alpha(temp.path / "store"));
   const fs::path store = state.known[0].prefix;
-  test::put(store / "lib" / "libshared_name.a", "");
-  test::put(store / "lib" / "shared_name.lib", "");
+  test::put(store / "lib" / shared, "");
   test::put(store / "include" / "shared.h", "");
   const std::vector<std::string> args = {"-DMACHINE=" + machine.generic_string(),
-                                         "-DSTORE=" + store.generic_string(),
-                                         "-DCMAKE_FIND_LIBRARY_PREFIXES=lib;",
-                                         "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a;.lib"};
+                                         "-DSTORE=" + store.generic_string()};
   itest::Run run = configure(temp.path, "open_finds", state, args);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "SEVERAL=store:/lib/libshared_name.a"));
-  CHECK(printed(run, "SHORT=store:/lib/libshared_name.a"));
+  CHECK(printed(run, "SEVERAL=store:/lib/" + shared));
+  CHECK(printed(run, "SHORT=store:/lib/" + shared));
   CHECK(printed(run, "FOLDER=store:/include"));
   CHECK(printed(run, "HEADER=store:/include/shared.h"));
-  CHECK(printed(run, "PLAIN=store:/lib/libshared_name.a"));
-  CHECK(printed(run, "OWN=machine:/lib/libshared_name.a"));
-  CHECK(printed(run, "ELSEWHERE=machine:/lib/libmachine_only.a"));
+  CHECK(printed(run, "PLAIN=store:/lib/" + shared));
+  CHECK(printed(run, "OWN=machine:/lib/" + shared));
+  CHECK(printed(run, "ELSEWHERE=machine:/lib/" + only));
   CHECK(printed(run, "NOWHERE=NOWHERE-NOTFOUND"));
   CHECK(printed(run, "doc=one; [two"));
 
@@ -1586,7 +1608,7 @@ TEST_CASE("an open configure's own finds look in the dependencies' folders first
   run = configure(plain.path, "open_finds", state, args);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "SEVERAL=machine:/lib/libmachine_only.a"));
+  CHECK(printed(run, "SEVERAL=machine:/lib/" + only));
   CHECK(printed(run, "FOLDER=machine:/include/sub"));
 }
 

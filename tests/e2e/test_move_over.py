@@ -57,7 +57,8 @@ class MoveOver(MudTestCase):
             "tern.c": "int tern_origin(void) { return 7; }\n"})
         self.assertOk(self.mud("build", cwd=decoy))
         prefix = self.make_project("machine", {
-            "include/tern.h": (self.tmp / "libs" / "mv-tern" / "tern.h").read_text(encoding="utf-8"),
+            "include/tern.h": "#define TERN_OF_THE_MACHINE\n" + (
+                self.tmp / "libs" / "mv-tern" / "tern.h").read_text(encoding="utf-8"),
             "lib/cmake/tern/tern-config.cmake":
                 "add_library(tern::tern UNKNOWN IMPORTED)\n"
                 "file(GLOB location ${CMAKE_CURRENT_LIST_DIR}/../../*tern.*)\n"
@@ -86,20 +87,21 @@ class MoveOver(MudTestCase):
         rows.pop("PkgConfig", None)  # the tool, which is the platform's
         return rows
 
-    def moves(self, env, name, cmake, files=None):
+    def moves(self, env, name, cmake, files=None, listed=True):
         """The project builds with the machine's tern, and after `mud add tern` with the store's,
-        and mud says so."""
+        and mud says so. Without `listed` mud does not know of the machine's tern before."""
         with self.subTest(name):
             project = self.make_project(
                 name, {"CMakeLists.txt": HEAD + cmake, "main.cpp": MAIN, **(files or {})})
             before = self.mud("run", cwd=project, env=env)
             self.assertOk(before)
             self.assertEqual(before.out, "7\n", msg=repr(before))
-            self.assertIn("Using 1 package from this machine", before.err, msg=repr(before))
-            rows = self.rows(project, env)
-            self.assertEqual(len(rows), 1, msg=rows)
-            self.assertIn("not isolated", next(iter(rows.values())))
-            self.assertIn("mud add tern", next(iter(rows.values())))
+            if listed:
+                self.assertIn("Using 1 package from this machine", before.err, msg=repr(before))
+                rows = self.rows(project, env)
+                self.assertEqual(len(rows), 1, msg=rows)
+                self.assertIn("not isolated", next(iter(rows.values())))
+                self.assertIn("mud add tern", next(iter(rows.values())))
 
             self.assertOk(self.mud("add", "tern", cwd=project, env=env))
             after = self.mud("run", cwd=project, env=env)
@@ -125,16 +127,44 @@ class MoveOver(MudTestCase):
 
     def test_find_commands(self):
         env = self.machine()
+        # CMake logs what these commands find since 4.1.
+        listed = self.cmake_version() >= (4, 1)
         build = (APP + "target_link_libraries(app PRIVATE ${TERN_LIBRARY})\n"
                  "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIR})\n")
         self.moves(env, "names", "find_library(TERN_LIBRARY NAMES tern_of_the_machine tern)\n"
-                   "find_path(TERN_INCLUDE_DIR NAMES tern.h)\n" + build)
+                   "find_path(TERN_INCLUDE_DIR NAMES tern.h)\n" + build, listed=listed)
         self.moves(env, "short", "find_library(TERN_LIBRARY tern /nowhere DOC \"a; [b\")\n"
                    "find_file(TERN_HEADER tern.h REQUIRED)\n"
-                   "get_filename_component(TERN_INCLUDE_DIR ${TERN_HEADER} DIRECTORY)\n" + build)
+                   "get_filename_component(TERN_INCLUDE_DIR ${TERN_HEADER} DIRECTORY)\n" + build,
+                   listed=listed)
         self.moves(env, "own-prefix", f"set(CMAKE_PREFIX_PATH {self.prefix.as_posix()})\n"
                    "find_library(TERN_LIBRARY NAMES tern)\nfind_path(TERN_INCLUDE_DIR tern.h)\n" +
-                   build)
+                   build, listed=listed)
+
+    @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
+    def test_no_lookup(self):
+        """A header and a library in the compiler's own folders, as in /usr/include and /usr/lib."""
+        env = self.machine()
+        env["C_INCLUDE_PATH"] = env["CPLUS_INCLUDE_PATH"] = str(self.prefix / "include")
+        env["LIBRARY_PATH"] = str(self.prefix / "lib")
+        self.moves(env, "none", APP + "target_link_libraries(app PRIVATE tern)\n", {
+            "main.cpp": "#include <tern.h>\n#include <cstdio>\n"
+                        "#ifdef TERN_OF_THE_MACHINE\nconst int made = 7;\n#else\n"
+                        "const int made = 66;\n#endif\n"
+                        "int main() { std::printf(\"%d\\n\", tern_origin() == made ? made : -1); }\n"},
+                   listed=False)
+        # The header alone.
+        project = self.make_project("header", {
+            "CMakeLists.txt": HEAD + APP,
+            "main.cpp": "#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\n"
+                        "#error \"the machine's\"\n#endif\n"
+                        "int main() {}\n"})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        built = self.mud("build", cwd=project, env=env)
+        self.assertOk(built)
+        self.assertEqual(said(built, "warning"), [], msg=repr(built))
+        self.assertIn("isolated: its headers, the build links no library of it",
+                      self.rows(project, env)["tern"])
 
     @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
     @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
@@ -143,6 +173,12 @@ class MoveOver(MudTestCase):
         link = APP + "target_link_libraries(app PRIVATE PkgConfig::TERN)\n"
         self.moves(env, "check", "find_package(PkgConfig REQUIRED)\n"
                    "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern>=1.3)\n" + link)
+        # A library named without a folder, which the linker looks for itself.
+        self.moves(env, "bare", "find_package(PkgConfig REQUIRED)\n"
+                   "pkg_check_modules(TERN REQUIRED libtern)\n" + APP +
+                   f"target_link_libraries(app PRIVATE -L{self.prefix.as_posix()}/lib"
+                   " ${TERN_LIBRARIES})\n"
+                   "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n")
         self.moves(env, "search", "find_package(PkgConfig REQUIRED)\n"
                    "pkg_search_module(TERN REQUIRED IMPORTED_TARGET no-such-tern tern)\n" + link)
 
@@ -183,12 +219,14 @@ class MoveOver(MudTestCase):
         ran = self.mud("run", cwd=project, env=env)
         self.assertOk(ran)
         self.assertEqual(ran.out, "7\n", msg=repr(ran))
+        way = "its own find of `TERN_LIBRARY`" if self.cmake_version() >= (4, 1) else \
+            "the linked library"
         self.assertIn("warning: `tern` is in mud.toml, but the project still takes it from this "
-                      "machine through its own find of `TERN_LIBRARY`", ran.err, msg=repr(ran))
+                      f"machine through {way}", ran.err, msg=repr(ran))
         self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
         row = self.rows(project, env)["tern"]
         self.assertIn("not isolated", row)
-        self.assertIn("TERN_LIBRARY", row)
+        self.assertIn(way, row)
         self.assertNotIn("mud store", row)
 
         # The same with the path written out: only the link tells.

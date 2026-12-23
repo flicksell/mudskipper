@@ -45,6 +45,7 @@ struct BuildStatement {
   std::string_view output;
   std::string_view defines;
   std::string_view includes;
+  std::string_view link_flags;
   std::string_view link_path;
   std::string_view link_libraries;
 };
@@ -55,7 +56,7 @@ std::vector<std::string> build_words(std::string_view value);
 std::vector<std::string> include_folders(std::string_view includes);
 // The library files among the words of a link: each absolute path as it is, and each `-l<name>`
 // as the file of that name in the first `-L` folder that has one, else as it is.
-std::vector<std::string> linked_libraries(std::string_view link_path,
+std::vector<std::string> linked_libraries(std::string_view link_flags, std::string_view link_path,
                                           std::string_view link_libraries);
 
 // A store entry a build was configured with.
@@ -99,13 +100,19 @@ std::string machine_places(const UsedPackage& used);
 // How a dependency, whose entry is in `store`, fared in the last build; nothing when that build
 // did not have it.
 struct Taken {
-  bool store = false;          // the project takes the store's copy somewhere
-  std::vector<Way> machine;    // and where it takes this machine's
+  bool store = false;        // the project takes the store's copy somewhere
+  bool headers_only = false; // ...but links none of the libraries the entry has
+  std::vector<Way> machine;  // and where it takes this machine's
 };
 std::optional<Taken> taken(const std::string& dependency, const std::vector<StoreLibrary>& store,
                            const std::vector<UsedPackage>& used);
 // What to tell the user when that is not the store's copy alone, else empty.
 std::string taken_text(const std::string& dependency, const Taken& taken);
+
+// The help for a configure that stops because a package of this machine was made for this machine's
+// copy of a library that is now the store's ("The INTERFACE_SDL2_SHARED property of
+// "SDL2_mixer::SDL2_mixer" does not agree"), else empty.
+std::string mixed_copies_help(std::string_view output, const PackageNamer& namer);
 
 // "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
 // nothing.

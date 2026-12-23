@@ -98,7 +98,7 @@ TEST_CASE("uses: a library linked by name is the file of its first folder") {
   test::TempDir temp;
   test::put(temp.path / "lib" / "libtern.a", "");
   const std::string folder = (temp.path / "lib").generic_string();
-  const Words linked = mud::linked_libraries("-L/nowhere -L\"" + folder + "\"", "-ltern -lz own.a");
+  const Words linked = mud::linked_libraries("-L/nowhere", "-L\"" + folder + "\"", "-ltern -lz own.a");
   CHECK(linked == Words{folder + "/libtern.a", "-lz"});
 }
 
@@ -157,6 +157,17 @@ TEST_CASE("uses: ways to one package are one row") {
                                             (world.root / "other").generic_string());
 }
 
+TEST_CASE("uses: a machine's package made for the machine's copy of a dependency") {
+  const mud::PackageNamer namer;
+  const std::string help = mud::mixed_copies_help(
+      "CMake Error: The INTERFACE_SDL2_SHARED property of \"SDL2_mixer::SDL2_mixer\" does\n"
+      "not agree with the value of SDL2_SHARED already determined\nfor \"engine\".\n",
+      namer);
+  CHECK(help.starts_with("`SDL2_mixer::SDL2_mixer` was made for this machine's copy"));
+  CHECK(help.ends_with("mud add sdl2_mixer"));
+  CHECK(mud::mixed_copies_help("CMake Error: something else", namer).empty());
+}
+
 TEST_CASE("uses: what the build links decides when no lookup tells") {
   World world;
   const std::string ours = (world.entry / "lib" / "libtern.a").generic_string();
@@ -176,6 +187,20 @@ TEST_CASE("uses: what the build links decides when no lookup tells") {
                           "machine through the linked library `-ltern`");
   CHECK(text("lib/libtern.a") ==
         "`tern` is in mud.toml, but nothing in the project's build uses it");
+  // Its headers alone, of an entry that has a library: the project names none of its folders, but
+  // Ninja's log says the compiler read one.
+  test::put(world.lookups.build_dir / ".ninja_deps",
+            "# ninjadeps\n" + (world.entry / "include" / "tern.h").generic_string());
+  const auto read = mud::taken("tern", world.store, world.used());
+  CHECK(read->store);
+  CHECK(read->headers_only);
+  fs::remove(world.lookups.build_dir / ".ninja_deps");
+  test::put(world.lookups.build_dir / "build.ninja",
+            "build a.o: CXX a.cpp\n  INCLUDES = -I" + (world.entry / "include").generic_string() +
+                "\n");
+#ifndef _WIN32
+  CHECK(mud::taken("tern", world.store, world.used())->headers_only);
+#endif
   // An entry the last build did not have: nothing is known.
   CHECK_FALSE(mud::taken("gull", world.store, world.used()).has_value());
 }

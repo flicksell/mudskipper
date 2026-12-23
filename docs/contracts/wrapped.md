@@ -86,7 +86,9 @@ Once a library is in `[dependencies]`, each way a project can look it up is answ
 | `pkg_check_modules`, `pkg_search_module`, `cmake_pkg_config`, a call of the `pkg-config` program | The store's `.pc` folders come first in pkg-config's search path. For a library that installs no `.pc` file `mud` makes one (below) |
 | `find_library`, `find_path`, `find_file`, in the project's files or in a Find module of another name | The dependencies' folders are searched first ([interception.md](interception.md), "An open configure") |
 
-What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and `-lfoo` with no folder. The check below reports those.
+| Nothing: `#include <foo.h>` and a library linked by its name (`foo` or `-lfoo`, which is also what `${FOO_LIBRARIES}` of `pkg_check_modules` holds) | In an open build the `include` and `lib` folders of `[dependencies]` and `[dev-dependencies]` come before the compiler's and the linker's own: as `-isystem` at the front of `CFLAGS`, `CXXFLAGS`, `OBJCFLAGS` and `OBJCXXFLAGS`, and as `-L` at the front of `LDFLAGS`, with which CMake starts its flags. A header of the library that includes another (`<readline/rltypedefs.h>` in `readline.h`) then gets its own and not the machine's, whichever folder the project names |
+
+What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and a bare name in a project that sets `CMAKE_<LANG>_FLAGS` or `CMAKE_EXE_LINKER_FLAGS` anew. The check below reports those.
 
 ### pkg-config modules of a library that installs none
 
@@ -101,16 +103,18 @@ When a CMake file of the project mentions pkg-config, `mud` writes a `.pc` file 
 The count of the `Using` line, `mud status` and the check of the dependencies all follow one rule: **the path of what was found or linked decides, not the command that found it.** A file inside a store entry of the build is the store's. One inside the project is the project's. Everything else is the machine's: `/usr`, Homebrew, vcpkg's and Conan's folders.
 
 - **One package, one row.** Lookups are one package when they are answered by the same store entry, when the index gives them the same package (`find_package(OpenSSL)`, module `openssl`, `OPENSSL_SSL_LIBRARY`), or else when their names are the same but for case and the endings of result variables (`FOO_LIBRARY`, `FOO_INCLUDE_DIR`). Files from two places are named in the one row.
-- **Did the project take it?** After every build with `[dependencies]`, `mud` looks for each in what the last configure found and in what `build.ninja` compiles and links with. The lookup of all dependencies that `mud` adds to the configure itself does not count.
+- **Did the project take it?** After every build with `[dependencies]`, `mud` looks for each in what the last configure found, in what `build.ninja` compiles and links with, and in Ninja's log of the headers read. The lookup of all dependencies that `mud` adds to the configure itself does not count.
 
 | Found | Said |
 |---|---|
-| Only files of the store entry | Nothing: it worked. `mud status`: `mud store <version>, isolated` |
+| Only files of the store entry | Nothing: it worked. `mud status`: `mud store <version>, isolated`, with `: its headers, the build links no library of it` when the entry has a library and no link of the build names one |
 | None of the store entry, and the machine's | ``warning: `enet` is in mud.toml, but the project still takes it from this machine through pkg-config module `libenet` `` |
 | Both | The same with `also` for `still` |
 | Neither | ``warning: `enet` is in mud.toml, but nothing in the project's build uses it``. Not for `[dev-dependencies]` |
 
 The machine's copy is recognised by what found it (a package, module or variable of that name) and by the link: a library file outside the store and the project, or a `-l<name>`, with the name of a library in the entry. The build goes on: it is a working build, with the machine's copy.
+
+A package that stays on the machine may have been made for the machine's copy of a library that has moved: the machine's SDL2_mixer says it needs the shared SDL2, and the store's is static. CMake then refuses to link both ("The INTERFACE_SDL2_SHARED property of ... does not agree"), and the help names the package to move as well.
 
 ## Manifest
 

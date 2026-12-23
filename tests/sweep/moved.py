@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -55,7 +56,8 @@ def linked(build: Path, store: Path, package: str) -> dict:
                       if line.startswith("  ") and " = " in line)
         result["headers"] |= any(f"{e}/" in values.get("INCLUDES", "") for e in entries)
         words = values.get("LINK_LIBRARIES", "").split()
-        folders = [w[2:] for w in values.get("LINK_PATH", "").split() + words if w[:2] == "-L"]
+        folders = [w[2:] for w in (
+            values.get("LINK_FLAGS", "") + " " + values.get("LINK_PATH", "")).split() + words if w[:2] == "-L"]
         ours = False
         for word in words:
             if word.startswith("-l"):  # the first folder that has it, as the linker does
@@ -172,6 +174,10 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
         trial["links"] = linked(build, store, package)
         say(json.dumps(trial, indent=1))
         say("status after\n" + shown)
+        if verdict(trial) != "yes":  # what its checks said
+            for file in (build / "CMakeFiles" / "CMakeConfigureLog.yaml", build / "build.ninja"):
+                if file.exists():
+                    shutil.copy(file, out / f"{name}-{package}-{file.name}")
     fresh()
     return result
 

@@ -1203,6 +1203,27 @@ function(_mud_outside out roots name module)
   set(${out} "" PARENT_SCOPE)
 endfunction()
 
+# Drops from the cache the result variables of a Find module that is about to answer from the
+# store and that name a file outside `ARGN`, the entry's folders: vcpkg's find_package looks zlib
+# up in its own folders into ZLIB_INCLUDE_DIR and ZLIB_LIBRARY_RELEASE first, and FindZLIB takes
+# what is there. The answer would be refused for it.
+function(_mud_forget_outside name lookup)
+  string(TOUPPER "${name}" upper)
+  set(names "${name}" "${upper}" "${lookup}")
+  list(REMOVE_DUPLICATES names)
+  foreach(n IN LISTS names)
+    foreach(ending IN ITEMS INCLUDE_DIR INCLUDE_DIRS LIBRARY LIBRARIES LIBRARY_RELEASE LIBRARY_DEBUG)
+      set(value "$CACHE{${n}_${ending}}")
+      if(IS_ABSOLUTE "${value}")
+        _mud_path_under(inside "${value}" ${ARGN})
+        if(NOT inside)
+          unset(${n}_${ending} CACHE)
+        endif()
+      endif()
+    endforeach()
+  endforeach()
+endfunction()
+
 # --- The machine (from-machine) ----------------------------------------------------------------
 
 # Whether find_package(<name>) is left to the machine: `name` is in MUD_MACHINE (a pattern that
@@ -1481,6 +1502,9 @@ function(_mud_find_begin name)
     endforeach()
     _mud_store_suffixes(suffixes)
     set(CMAKE_FIND_LIBRARY_SUFFIXES "${suffixes}" PARENT_SCOPE)
+    if(module)
+      _mud_forget_outside("${name}" "${lookup}" ${MUD_PKG_${pkg}_ROOTS})
+    endif()
   elseif(answer STREQUAL "not-found")
     _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})

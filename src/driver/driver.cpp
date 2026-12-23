@@ -1152,6 +1152,47 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
   }
 
+  // What names no folder is the first of that name in the compiler's and the linker's folders: the
+  // dependencies' before the machine's. A library linked by its name (`${FOO_LIBRARIES}` of
+  // pkg_check_modules is `foo`), and a header that includes another of its library
+  // (<readline/rltypedefs.h>) where the project has only the folder below. CMake starts its flags
+  // with these variables.
+  std::string compile_folders;
+  std::string link_folders;
+  if (open) {
+#ifdef _WIN32
+    const std::string include = "-I";
+    const std::string library = "-LIBPATH:";
+#else
+    const std::string include = "-isystem ";
+    const std::string library = "-L";
+#endif
+    const auto add = [](std::string& flags, const std::string& flag, const fs::path& path) {
+      std::error_code ignored;
+      if (!fs::is_directory(path, ignored)) return;
+      const std::string folder = path.generic_string();
+      const bool plain = folder.find(' ') == std::string::npos;
+      flags += flag + (plain ? folder : "\"" + folder + "\"") + " ";
+    };
+    for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dep : *deps) {
+        const ResolvedPackage* resolved = graph.find(dep.name);
+        if (resolved == nullptr || resolved->in_tree) continue;
+        add(compile_folders, include, resolved->prefix / "include");
+        add(link_folders, library, resolved->prefix / "lib");
+      }
+    }
+    const auto prepend = [&](const char* variable, const std::string& folders) {
+      if (folders.empty()) return;
+      std::string& flags = (*env)[variable];
+      flags = folders + flags;
+    };
+    for (const char* variable : {"CFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS"}) {
+      prepend(variable, compile_folders);
+    }
+    prepend("LDFLAGS", link_folders);
+  }
+
   Command configure;
   configure.program = tools.cmake;
   configure.base_env = *env;
@@ -1257,6 +1298,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   for (const std::string& name : package.manifest.pkg_config_from_machine) {
     configure_input += "machine module " + name + '\n';
   }
+  configure_input += "folders " + compile_folders + link_folders + '\n';
   for (const std::string& folder : graph_pkgconfig) {
     configure_input += "modules " + folder + ' ' +
                        read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';
@@ -1568,7 +1610,10 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       // not why it stopped.
       const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
                                               missing.front().required);
-      const std::string help = cause ? missing_help(missing.front()) : std::string();
+      std::string help = cause ? missing_help(missing.front()) : std::string();
+      if (help.empty() && open && !graph.packages.empty()) {
+        help = mixed_copies_help(result->out + result->err, PackageNamer{});
+      }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
   }
