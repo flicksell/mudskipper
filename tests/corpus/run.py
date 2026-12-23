@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,10 @@ KNOWN_SECONDS = {
     "qtshadertools": 1500, "qtsvg": 1500, "qttools": 1500, "qtwebsockets": 1500, "armadillo": 260,
 }
 DEFAULT_SECONDS = 60
+
+# A consumer runs for a moment once it is built: one that waits (on Windows an assertion of a
+# debug runtime opens a dialog) must not use up the time its library has to build.
+RUN_SECONDS = 600
 
 # Left out of --bare: each takes from several minutes to an hour, and with its dependencies'.
 BARE_SLOW = frozenset({"grpc", "qt", "arrow", "folly", "opencv", "protobuf", "boost"})
@@ -530,6 +535,20 @@ def set_dependency(project_dir: Path, name: str, value: dict[str, Any]) -> None:
     manifest.write_text(head + sep + deps, encoding="utf-8")
 
 
+def kill_tree(proc: subprocess.Popen[str]) -> None:
+    if IS_WINDOWS:
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def run_step(
     cmd: list[str],
     cwd: Path,
@@ -537,24 +556,36 @@ def run_step(
     timeout: int,
 ) -> tuple[int, str, str, float, bool]:
     start = time.monotonic()
+    # In a group of its own, so that a time out ends what the command started too: a child left
+    # over keeps the output open, and reading it to its end would wait for that child.
+    group: dict[str, Any] = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WINDOWS else {"start_new_session": True}
+    )
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        **group,
+    )
+    timed_out = False
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd),
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout if timeout > 0 else None,
-        )
-        elapsed = time.monotonic() - start
-        return (proc.returncode, proc.stdout, proc.stderr, elapsed, False)
-    except subprocess.TimeoutExpired as exc:
-        elapsed = time.monotonic() - start
-        stdout = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode("utf-8", "replace")
-        stderr = exc.stderr if isinstance(exc.stderr, str) else (exc.stderr or b"").decode("utf-8", "replace")
+        stdout, stderr = proc.communicate(timeout=timeout if timeout > 0 else None)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill_tree(proc)
+        stdout, stderr = proc.communicate()
+    except BaseException:
+        kill_tree(proc)
+        raise
+    elapsed = time.monotonic() - start
+    if timed_out:
         stderr = (stderr + f"\nerror: timed out after {timeout}s\n").lstrip("\n")
         return (124, stdout, stderr, elapsed, True)
+    return (proc.returncode, stdout, stderr, elapsed, False)
 
 
 def extract_error_lines(stderr: str, stdout: str, max_lines: int = 10) -> tuple[str, list[str]]:
@@ -1516,10 +1547,11 @@ def run_stages(
         "err": "",
     }
     for stage_name, cmd in stages:
+        limit = min(timeout, RUN_SECONDS) if stage_name == "run" and timeout > 0 else timeout
         stage_elapsed = 0.0
         attempt = 0
         while True:
-            rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, env, timeout)
+            rc, out, err, elapsed, timed_out = run_step(cmd, proj_dir, env, limit)
             stage_elapsed += elapsed
             if (
                 rc != 0
