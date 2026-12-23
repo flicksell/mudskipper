@@ -17,7 +17,7 @@ Overrides, for tests, offline use and unusual machines:
 
 | Variable | Effect |
 |---|---|
-| `MUD_CMAKE` | Path to a `cmake` executable to use. Nothing is downloaded for CMake. |
+| `MUD_CMAKE` | Path to a `cmake` executable to use. Nothing is downloaded for CMake. The program of the macOS app, `CMake.app/Contents/MacOS/CMake`, opens a window whatever it is told, so it is never run: the app's `Contents/bin/cmake` is used for it, and without that the variable names no executable. |
 | `MUD_NINJA` | Path to a `ninja` executable to use. Nothing is downloaded for Ninja. |
 | `MUD_HOME` | Replaces `~/.mud` (`%LOCALAPPDATA%\mud` on Windows). |
 
