@@ -144,10 +144,12 @@ jobs:
           path: mud-bin
 
       - name: Tools
+        env:
+          CONTAINER: ${{ matrix.container }}
         run: |
           case "$RUNNER_OS" in
             Linux) chmod +x mud-bin/mud
-                   [ -n "${{ matrix.container }}" ] || command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq ninja-build; } ;;
+                   [ -n "$CONTAINER" ] || command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq ninja-build; } ;;
             macOS) chmod +x mud-bin/mud; command -v ninja >/dev/null || brew install ninja ;;
             Windows) command -v ninja >/dev/null || choco install ninja --no-progress -y ;;
           esac
@@ -176,11 +178,13 @@ jobs:
 
       - name: Set up the compiler and run the compiler subset (container)
         if: ${{ matrix.container }}
+        env:
+          CONTAINER: ${{ matrix.container }}
         run: |
           docker run --rm -v "$PWD:/w" -w /w \
             -e SETUP -e MUD_TEST_NETWORK -e MUD_TEST_EXPECT -e MUD_SYSTEM -e MUD_LABEL -e GITHUB_RUN_ID \
             -e NOTES -e ID -e GITHUB_ENV=/tmp/setup.env \
-            "${{ matrix.container }}" sh -euc '
+            "$CONTAINER" sh -euc '
               command -v bash >/dev/null || { command -v apk >/dev/null && apk add --no-cache bash; }
               eval "bash tests/e2e/compiler_setup.sh $SETUP"
               set -a; . /tmp/setup.env; set +a

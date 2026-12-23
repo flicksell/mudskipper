@@ -15,6 +15,9 @@ on:
       - src/intercept/mud-hook.cmake
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: adoption-${{ github.ref }}
   cancel-in-progress: true
@@ -39,7 +42,10 @@ jobs:
         run: pipx install conan
       - name: Adopt, then move fmt
         shell: bash
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/adoption/package_manager.py --mud "$MUD" --manager ${{ matrix.manager }} --work "$RUNNER_TEMP/pm"
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          MANAGER: ${{ matrix.manager }}
+        run: '"$PYTHON" tests/adoption/package_manager.py --mud "$MUD" --manager "$MANAGER" --work "$RUNNER_TEMP/pm"'
 
   projects:
     name: ${{ matrix.project }} on ${{ matrix.os }}
@@ -75,4 +81,7 @@ jobs:
           vcpkg: ${{ (matrix.project == 'mosquitto' || matrix.project == 'transmission') && runner.os == 'Windows' }}
       - name: Plain CMake, then mud init and mud build
         shell: bash
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/adoption/projects.py --mud "$MUD" --project ${{ matrix.project }} --work "$RUNNER_TEMP/project"
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          PROJECT: ${{ matrix.project }}
+        run: '"$PYTHON" tests/adoption/projects.py --mud "$MUD" --project "$PROJECT" --work "$RUNNER_TEMP/project"'

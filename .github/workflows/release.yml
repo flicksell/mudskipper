@@ -187,9 +187,12 @@ jobs:
           name: mud-${{ matrix.target }}
           path: dist
       - name: Install and first project
+        env:
+          IMAGE: ${{ matrix.image }}
+          PREPARE: ${{ matrix.prepare }}
         run: |
-          docker run --rm -v "$PWD:/work:ro" ${{ matrix.image }} sh -euc '
-            ${{ matrix.prepare }}
+          docker run --rm -v "$PWD:/work:ro" -e PREPARE "$IMAGE" sh -euc '
+            eval "$PREPARE"
             if command -v ldd > /dev/null; then ldd --version 2>&1 | head -1 || true; fi
             sh /work/.github/release/smoke.sh /work/dist'
 

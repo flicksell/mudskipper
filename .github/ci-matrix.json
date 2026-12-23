@@ -72,8 +72,6 @@
     "os": "windows-latest",
     "cc": "cl",
     "cxx": "cl",
-    "python": "python",
-    "mud": "build/mud.exe",
     "e2e": "no"
   },
   {
@@ -81,8 +79,6 @@
     "os": "windows-latest",
     "cc": "cl",
     "cxx": "cl",
-    "python": "python",
-    "mud": "build/mud.exe",
     "shard": "1/4",
     "units": "no"
   },
@@ -91,8 +87,6 @@
     "os": "windows-latest",
     "cc": "cl",
     "cxx": "cl",
-    "python": "python",
-    "mud": "build/mud.exe",
     "shard": "2/4",
     "units": "no"
   },
@@ -101,8 +95,6 @@
     "os": "windows-latest",
     "cc": "cl",
     "cxx": "cl",
-    "python": "python",
-    "mud": "build/mud.exe",
     "shard": "3/4",
     "units": "no"
   },
@@ -111,8 +103,6 @@
     "os": "windows-latest",
     "cc": "cl",
     "cxx": "cl",
-    "python": "python",
-    "mud": "build/mud.exe",
     "shard": "4/4",
     "units": "no"
   }
