@@ -16,10 +16,12 @@
 # submodules  true (default), false, or the list of submodule paths to fetch
 # fetch       other repositories the project's own instructions clone first: { repo, rev | tag, path },
 #             path relative to the clone
-# setup       shell commands, by system, for what the project's instructions install outside mud and
-#             its index (Python packages for a code generator), run in the clone before anything else
-# options     CMake options the project's instructions give; they need a manifest, which is written
-#             before the first build (the result says "options")
+# setup       bash commands, by system, for what the project's instructions install, run in the clone
+#             before plain CMake's build and mud's. A line NAME=value they append to the file
+#             $SWEEP_ENV is exported to both builds, and PATH+=folder puts a folder first on PATH
+# options     CMake options the project's instructions give, for both builds; for mud they need a
+#             manifest, which is written before the first build (the result says "options") and
+#             takes from the machine what it has, as a build with no manifest does
 # add         libraries of the index the project's instructions say to install, `mud add`ed before
 #             the first build (counted with the ones mud's errors ask for): a list, or a table of
 #             lists by system

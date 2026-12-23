@@ -117,8 +117,7 @@ class AdoptionTest(MudTestCase):
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 1)
         message, _ = self.assertErrorFormat(res, require_help=True)
-        self.assertIn("custompkg", message)
-        self.assertIn("from-machine", message)
+        self.assertIn("`custompkg`, which CMake does not find on this machine", message)
 
     def test_init_says_when_the_project_does_not_configure_here_at_all(self):
         proj = self.make_project(
@@ -228,8 +227,17 @@ class MissingLookupsTest(MudTestCase):
         self.registry(entries)
 
     def test_each_kind_of_lookup_answered_not_found_is_named(self):
+        # The same in both kinds of build: refused in an isolated one, not on this machine in an
+        # open one, where CMake's configure log (4.1 and newer) has the project's own finds.
         self.index_of_fakes()
-        proj = self.make_project("missing", {"CMakeLists.txt": MISSING})
+        for isolated in (True, False):
+            with self.subTest(isolated=isolated):
+                self.check_each_kind(isolated, isolated or self.cmake_version() >= (4, 1))
+
+    def check_each_kind(self, isolated, finds):
+        proj = self.make_project("missing-" + str(isolated).lower(), {"CMakeLists.txt": MISSING})
+        if isolated:
+            self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 1)
         missing = [line.strip() for line in res.err.splitlines()
@@ -238,22 +246,24 @@ class MissingLookupsTest(MudTestCase):
         self.assertTrue(missing and "`custompkg`" in missing[0], msg=repr(res))
         self.assertIn("mud add basic-find", missing[0])
         text = "\n".join(missing)
-        self.assertIn("`OPEN_LIBRARY` (find_library of openfake, optional): mud add openfake", text)
+        if finds:
+            self.assertIn("`OPEN_LIBRARY` (find_library of openfake, optional): mud add openfake",
+                          text)
+            self.assertIn("`LUAFAKE_PROGRAM` (find_program of luafake, optional): mud add luafake",
+                          text)
         self.assertIn("`pcrefake.h` (check_include_file, optional): mud add pcrefake", text)
-        self.assertIn("`LUAFAKE_PROGRAM` (find_program of luafake, optional): mud add luafake",
-                      text)
         if os.name != "nt":
             self.assertIn("`sixfake` (pkg-config, optional): mud add sixfake", text)
         _, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertIn("mud add basic-find", help_line)
-        self.assertIn("mud init", help_line)
         # Nothing was added.
-        self.assertFalse((proj / "mud.toml").exists())
+        self.assertFalse((proj / "mud.lock").exists())
 
         status = self.mud("status", cwd=proj)
         self.assertOk(status)
-        for name, package in (("custompkg", "basic-find"), ("OPEN_LIBRARY", "openfake"),
-                              ("pcrefake.h", "pcrefake"), ("LUAFAKE_PROGRAM", "luafake")):
+        own_finds = (("OPEN_LIBRARY", "openfake"), ("LUAFAKE_PROGRAM", "luafake"))
+        for name, package in (("custompkg", "basic-find"), ("pcrefake.h", "pcrefake"),
+                              *(own_finds if finds else ())):
             row = next(line for line in status.out.splitlines() if line.startswith(name + " "))
             self.assertIn("not found", row)
             self.assertIn("mud add " + package, row)
@@ -275,6 +285,7 @@ class MissingLookupsTest(MudTestCase):
                                          "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n",
             "sub/CMakeLists.txt": "find_package(custompkg QUIET REQUIRED)\n",
         })
+        self.isolate(proj)
         res = self.mud("build", cwd=proj)
         self.assertExit(res, 1)
         self.assertIn("`custompkg` (find_package): mud add basic-find", self.missing_lines(res),
@@ -315,7 +326,7 @@ class MissingLookupsTest(MudTestCase):
         # Of the two the error names, the one the index has comes first.
         self.assertEqual(missing[0], "`fakessl-mod` (pkg-config, optional): mud add openfake",
                          msg=repr(res))
-        self.assertIn("`tinyssl` (pkg-config, optional): if this machine has it", missing[1])
+        self.assertIn("`tinyssl` (pkg-config, optional): install it", missing[1])
         _, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertIn("mud add openfake", help_line)
 
@@ -335,7 +346,7 @@ class MissingLookupsTest(MudTestCase):
                          ["`OpenFake` (find_package, optional): mud add openfake"], msg=repr(res))
         message, help_line = self.assertErrorFormat(res, require_help=True)
         self.assertTrue(message.endswith("building `compileafter` failed"), msg=message)
-        self.assertIn('mud answered `OpenFake` "not found": mud add openfake', help_line)
+        self.assertIn("CMake does not find `OpenFake` on this machine: mud add openfake", help_line)
 
         # A build that fails for another reason names nothing.
         (proj / "a.c").write_text("int main(void) { return }\n", encoding="utf-8")
@@ -395,10 +406,7 @@ class EnvironmentAndCmakePkgConfigTest(MudTestCase):
                       (proj / "mud.toml").read_text(encoding="utf-8"))
 
     def test_init_leaves_cmake_pkg_config_modules_to_the_machine(self):
-        cmake = self.env().get("MUD_CMAKE") or "cmake"
-        version = subprocess.run([cmake, "--version"], capture_output=True, text=True).stdout
-        major, minor = (int(part) for part in version.split()[2].split(".")[:2])
-        if (major, minor) < (3, 31):
+        if self.cmake_version() < (3, 31):
             self.skipTest("cmake_pkg_config needs CMake 3.31")
         pc = self.make_project("machine-pc", {
             "fakemod.pc": "Name: fakemod\nVersion: 1.2\nDescription: d\nCflags: -DFAKEMOD\n"})

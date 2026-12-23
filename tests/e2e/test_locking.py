@@ -201,7 +201,7 @@ class ProjectLockingTest(MudTestCase):
             self.assertStatusLine(res, "Removing")
             self.assertNotIn("    Removing .mud\n", res.err, msg=repr(res))
             self.assertTrue((proj / ".mud").is_dir())
-            self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+            self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
             self.assertFalse((proj / "compile_commands.json").exists())
 
             # The lock file was never unlinked or replaced: same device and inode as our open fd.

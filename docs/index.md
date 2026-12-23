@@ -1,6 +1,6 @@
 # mud documentation
 
-`mud` (mudskipper) is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds projects described by a `mud.toml` manifest, or drives an existing `CMakeLists.txt` project unchanged. Dependencies are pinned in `mud.lock`, built statically into a shared per-user store, and isolated from libraries installed on your machine.
+`mud` (mudskipper) is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds projects described by a `mud.toml` manifest: their dependencies are pinned in `mud.lock`, built statically into a shared per-user store, and isolated from libraries installed on your machine. It also builds an existing CMake project unchanged: with no `mud.toml`, `mud build` does what CMake does on your machine, says so, and `mud add` moves one library at a time to `mud`.
 
 ## Quick example
 
@@ -27,8 +27,8 @@ Hello from hello!
 
 - [Getting started](getting-started.md) — build `mud` from source, create your first application or library, project layout conventions, `build.cmake`, and editor setup.
 - [Dependencies](dependencies.md) — add libraries by index name, git URL, or archive URL; tune settings; use `[dev-dependencies]`, `[overrides]`, `mud.lock`, and `mud update`.
-- [Adopting mud in an existing project](adopting.md) — `mud init` keeps today's system, vcpkg and Conan libraries, then `mud add` moves them one at a time.
-- [Existing CMake projects](existing-cmake.md) — use `mud` on an existing `CMakeLists.txt` unchanged, how `FetchContent` declarations work, when to add `mud.toml`, and wrapped-mode errors.
+- [Adopting mud in an existing project](adopting.md) — `mud build` builds it as it is, with today's system, vcpkg and Conan libraries; `mud add` moves them one at a time.
+- [Existing CMake projects](existing-cmake.md) — what a build uses and what is reproducible in each state, how `FetchContent` declarations work, when to add `mud.toml`, and errors.
 - [Adding a library not in the index](adding-libraries.md) — step-by-step tutorial for CMake libraries, libraries that need `options` and `targets`, `sources` recipes for libraries with no build system, `commands` recipes, and the `mud-package.toml` a library's author can keep in its repository.
 - [Contributing an entry to the index](contributing-to-index.md) — add and test a library entry in `registry/`.
 

@@ -1,9 +1,12 @@
 #include "util/process.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -428,12 +431,7 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
       end = path_variable.size();
     }
     if (auto found = search_path(name, path_variable.substr(begin, end - begin))) {
-      // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it.
-      std::error_code error;
-      const fs::path folder = found->parent_path();
-      if (!fs::exists(folder / "msys-2.0.dll", error) &&
-          !fs::exists(folder / "cygwin1.dll", error) &&
-          !fs::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error)) {
+      if (!unix_layer_folder(found->parent_path())) {
         return found;
       }
       if (passed_over != nullptr && passed_over->empty()) {
@@ -802,6 +800,38 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
 #endif // _WIN32
 
 namespace mud {
+
+bool unix_layer_folder(const std::filesystem::path& folder) {
+  // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it.
+  std::error_code error;
+  return std::filesystem::exists(folder / "msys-2.0.dll", error) || std::filesystem::exists(folder / "cygwin1.dll", error) ||
+         std::filesystem::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error);
+}
+
+std::string program_folders(const std::vector<std::string_view>& path_values) {
+  std::string out;
+  std::set<std::string> seen;
+  for (std::string_view value : path_values) {
+    while (!value.empty()) {
+      const std::size_t end = std::min(value.find(';'), value.size());
+      std::string folder(value.substr(0, end));
+      value.remove_prefix(std::min(end + 1, value.size()));
+      std::replace(folder.begin(), folder.end(), '\\', '/');
+      while (folder.size() > 1 && folder.ends_with('/') && !folder.ends_with(":/")) {
+        folder.pop_back();
+      }
+      std::string key = folder;
+      std::ranges::transform(key, key.begin(),
+                             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (folder.empty() || !std::filesystem::path(folder).is_absolute() || !seen.insert(key).second ||
+          unix_layer_folder(folder)) {
+        continue;
+      }
+      out += (out.empty() ? "" : ";") + folder;
+    }
+  }
+  return out;
+}
 
 std::string display(const Command& command) {
   // Words made only of these characters are shown bare; anything else is single-quoted.

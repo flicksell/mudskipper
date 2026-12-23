@@ -4,6 +4,8 @@ The 75 projects of [wrapped-projects.md](wrapped-projects.md) were measured, and
 
 **Which `mud`.** `main` at 4cf7ed2, with the index built into it (`MUD_INDEX=builtin`). Sweep runs [50874752564](https://github.com/flicksell/mudskipper/actions/runs/50874752564) (Linux and Windows) and [50886067910](https://github.com/flicksell/mudskipper/actions/runs/50886067910) (macOS, and 12 Linux and Windows results the harness fix below could change); checks in [50887221223](https://github.com/flicksell/mudskipper/actions/runs/50887221223), [50910624656](https://github.com/flicksell/mudskipper/actions/runs/50910624656) and [50916826062](https://github.com/flicksell/mudskipper/actions/runs/50916826062) ([held-out-check.yml](../../.github/workflows/held-out-check.yml)).
 
+**Since then** a project with no `mud.toml` is built with what the machine has. The same 40 projects, compared with plain CMake: [like-cmake.md](like-cmake.md).
+
 ## The rule
 
 Searched on GitHub on 2026-12-21, by stars, one topic per kind, repositories whose language is C or C++ and that are not archived (`archived:false`). For each kind, the first five in that order that:
@@ -113,11 +115,15 @@ Every failure, read from the log. "Checked" means a plain CMake build on the sam
 
 Missing from the index, by how many project-systems they block: Qt modules beyond qtbase (Core5Compat, Qml, Multimedia, Svg, WebEngine, and Qt 5 for mumble: 12), ECM (4), `ffmpeg`, `icu` and `ncurses` on Windows (4), plutovg (3), Armadillo (3), libmicrohttpd (2), libevdev, libmagic, libunistring (1 each), and readline behind azerothcore's first stop. Of the tools, nasm blocks four (the index's `ffmpeg` recipe needs it; neither FreeRDP's nor vcmi's README names it, so these four are counted with the tools only loosely) and gperf two.
 
+**Changed since** (branch `tools-on-path`): the builds still stop, as `mud` installs no tools, but each error now names the tool and what installs it on that system. Before, TDLib's `gperf` and Cataclysm-DDA's gettext got only a `[cmake]` line for a machine that has them, thrift's `flex` on Windows no command, and `nasm` on macOS the Xcode command line tools, which do not have it. Seen in runs [51048011299](https://github.com/flicksell/mudskipper/actions/runs/51048011299) (TDLib and thrift on Windows) and [51048042420](https://github.com/flicksell/mudskipper/actions/runs/51048042420) (TDLib, Cataclysm-DDA, FreeRDP and vcmi on Linux). For thrift on macOS the failed build's help says that `/usr/bin/bison` is 2.3 and how to use Homebrew's; the macOS messages are covered by unit tests only.
+
 ## Problems in mud
 
 New ones first, each with its smallest reproduction. "Reproduced" means run with `mud` from this branch on the runner named, in the check runs above.
 
 ### N1. An index entry's aliases collide with the project's own targets: 1 project (2 project-systems)
+
+**Fixed since.** A `find_package` answer no longer defines an alias without `::`; a link that names one reaches the library's target at the end of the configure, unless the project has a target of that name ([interception.md](../contracts/interception.md), "From the store", step 8).
 
 The zlib entry has `aliases = { zlib = "ZLIB::ZLIB", ... }`, and aliases are defined whenever the package is answered, by `find_package` too ([index.md](../contracts/index.md)). azerothcore makes its own `zlib` target after `find_package(ZLIB)`:
 
@@ -174,6 +180,8 @@ Seen again on 23 December 2026 (sweep run 51205403181, eight projects that use Q
 
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 
+**Fixed since.** The library is built in the project's own build, as FetchContent builds it, from the pinned source ([wrapped.md](../contracts/wrapped.md), "Built with the project").
+
 The store's targets are imported, and a project that sets private properties on the targets it declared stops: rhubarb's `target_compile_options(gmock PRIVATE ...)` on googletest, shadPS4's spdlog doing the same to `fmt`.
 
 ```cmake
@@ -188,6 +196,8 @@ target_compile_options(gtest PRIVATE -w)
 Reproduced on Linux: "target_compile_options may only set INTERFACE properties on INTERFACE targets".
 
 ### N5. A FetchContent library that also builds a shared library is refused: 2 projects (3 project-systems)
+
+**Fixed since**, as N4. A declared library that fails to build in the store is built with the project too: that takes wasm3 past uvwasi's K5 on Windows, because its `UVWASI_BUILD_SHARED OFF` then reaches uvwasi.
 
 wasm3 declares uvwasi, which builds a static and a shared library; `mud` builds it and stops: "`uvwasi` installs a shared library: lib/libuvwasi.so" (Linux, macOS). flameshot's kdsingleapplication on Windows: "installs a shared library: bin/kdsingleapplication-qt6.dll". The help is to find the library's own option. Not reduced beyond those two.
 
@@ -255,6 +265,8 @@ endif()
 
 Reproduced on Windows, with `git` on `PATH`: "git not found", and a Missing line that says to leave `GIT_EXECUTABLE` to the machine. On Linux `git` is found. [wrapped.md](../contracts/wrapped.md) says the restricted search on Windows reads no `PATH`; `Git` is on the tool allowlist, but a project's own Find module for it searches restricted.
 
+**Fixed** (branch `tools-on-path`, after this run): on Windows `find_program` searches the folders of Visual Studio's environment, then the user's `PATH`, without those of MSYS2 and Cygwin; libraries and headers are still not searched there ([toolchain.md](../contracts/toolchain.md), "Search restrictions"). End-to-end tests with azerothcore's `FindGit.cmake` and with `fxc`, `rc`, `mt` and `midl` pass on Windows. In sweep run [51048011299](https://github.com/flicksell/mudskipper/actions/runs/51048011299) azerothcore builds on Windows, and mumble finds `fxc` and stops at Qt 5, which the index lacks (as on macOS).
+
 ### N10. Programs looked up with `find_package` that are not on the tool allowlist are refused as libraries: 2 projects (2 project-systems)
 
 The tool allowlist ([interception.md](../contracts/interception.md), "Allowlists") has `PkgConfig`, `Git`, `Perl`, `FLEX`, `BISON`, the compiler caches and Python. Dolphin on Windows looks up `PowerShell` with its own `FindPowerShell.cmake`, and webview on macOS `Doxygen` (its documentation is on by default): both are "neither a dependency nor in the index", which no installed program can change. `Gettext` is answered "not found" the same way (Cataclysm on Linux, where the image has no gettext either, so it is counted with the tools).
@@ -267,6 +279,8 @@ find_package(PowerShell REQUIRED)
 ```
 
 with `cmake/FindPowerShell.cmake` a `find_program` and `find_package_handle_standard_args`. Reproduced on Windows.
+
+**Fixed** (branch `tools-on-path`): every Find module CMake ships that finds programs only (27, read from the modules) is a tool, answered from the machine's programs as a bare `find_program` is, and a project's own Find module that only calls `find_program` is recorded as one; a missing one is ``needs `<program>`, which is not installed`` with what installs it ([interception.md](../contracts/interception.md), "Allowlists"). Sweep after it: in run [51048011299](https://github.com/flicksell/mudskipper/actions/runs/51048011299) Dolphin on Windows finds PowerShell and goes on, through 12 adds, to its bundled `fmt`, whose `fmt::fmt` alias collides with the target of the index's `fmt`. webview on macOS was not run again (GitHub had no macOS runner). A dependency's build gets a documentation or binding tool only when it requires it, and searches the user's `PATH` for no other: 16 index entries built on Windows after it (Library Corpus run [51102052083](https://github.com/flicksell/mudskipper/actions/runs/51102052083): Boost, protobuf, gRPC, OpenCV and 12 others) have the keys, the tools and the lookups not found that they had before, but that Boost.Log now finds the Windows SDK's `mc` and builds its event log support.
 
 ### N11. `mud` adds its folder to a `CMAKE_MODULE_PATH` the project set to one folder: 1 project (2 project-systems), fixed
 
@@ -311,6 +325,8 @@ FetchContent_MakeAvailable(microsoft_web_webview2)
 ```
 
 Reproduced on Linux.
+
+**Fixed** (branch `tools-on-path`): what an archive is is read from its first bytes, never its name, for every archive `mud` unpacks ([store.md](../contracts/store.md)). Sweep after it: in run [51048011299](https://github.com/flicksell/mudskipper/actions/runs/51048011299) webview on Windows unpacks the WebView2 SDK and stops at Doxygen, which the runner does not have.
 
 ### Already listed in wrapped-projects.md
 

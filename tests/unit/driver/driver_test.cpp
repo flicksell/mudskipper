@@ -361,7 +361,8 @@ TEST_CASE("build generates, configures with the contract's command line, and bui
   CHECK(test::names_in(f.root) ==
         std::vector<std::string>{".mud", "compile_commands.json", "mud.toml", "src"});
   CHECK(test::names_in(f.root / ".mud") ==
-        std::vector<std::string>{"build", "gen", "lock", "state.json", "toolchain"});
+        std::vector<std::string>{".gitignore", "build", "gen", "lock", "state.json",
+                                 "toolchain"});
   CHECK(test::get(f.root / "compile_commands.json") ==
         test::get(f.build_dir() / "compile_commands.json"));
 }
@@ -885,7 +886,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
                "    Removing .mud/toolchain\n"
                "    Removing compile_commands.json\n");
   CHECK(test::names_in(f.root) == std::vector<std::string>{".mud", "mud.toml", "src"});
-  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
   // The lock file was never unlinked or recreated.
   CHECK(file_identity(f.root / ".mud/lock") == before);
@@ -894,7 +895,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
   CHECK(cleaned.has_value());
   CHECK(err2 == "");
-  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{"lock"});
+  CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
   // Cleaning a project that has never been built creates nothing.
   Fixture fresh;
@@ -1147,3 +1148,71 @@ TEST_CASE("changing MUD_CMAKE or MUD_NINJA changes the input hash and re-runs wr
 }
 #endif
 
+
+TEST_CASE("a program the configure did not find is named with what installs it") {
+  using mud::MissingLookup;
+  using mud::Os;
+  // TDLib: find_program(GPERF_EXECUTABLE gperf), and a FATAL_ERROR that names gperf.
+  const MissingLookup gperf{MissingLookup::Kind::program, "GPERF_EXECUTABLE", {"gperf"}, false, {}, true};
+  CHECK(mud::missing_hint(gperf, Os::linux_os, "ID=ubuntu\n") ==
+        "sudo apt install gperf; if this machine has it outside /usr/bin and "
+        "/bin, add `variables-from-machine = [\"GPERF_EXECUTABLE\"]` under [cmake]");
+  // Windows searches the user's PATH: only the install.
+  CHECK(mud::missing_hint(gperf, Os::windows, "") ==
+        "install gperf: choco install gperf, then open a new terminal");
+  CHECK(mud::missing_hint(gperf, Os::macos, "").find("xcode-select --install") !=
+        std::string::npos);
+  CHECK(mud::missing_what(gperf) == "find_program of gperf, optional");
+  // Cataclysm-DDA: an optional find_package(Gettext), then its own error.
+  const MissingLookup gettext{MissingLookup::Kind::tool, "Gettext", {}, false, {}, true};
+  CHECK(mud::missing_hint(gettext, Os::linux_os, "ID=ubuntu\n") ==
+        "sudo apt install gettext; if this machine has it outside /usr/bin and /bin, add "
+        "`from-machine = [\"Gettext\"]` under [cmake]");
+  CHECK(mud::missing_what(gettext) == "find_package, optional");
+  // An index package still comes first.
+  MissingLookup indexed = gperf;
+  indexed.package = "gperf";
+  CHECK(mud::missing_hint(indexed, Os::linux_os, "") == "mud add gperf");
+}
+
+TEST_CASE("a tool and a library missing in one configure are said the same way") {
+  using mud::MissingLookup;
+  using mud::Os;
+  const MissingLookup zlib{MissingLookup::Kind::find_package, "ZLIB", {}, false, "zlib", false};
+  const MissingLookup gettext{MissingLookup::Kind::tool, "Gettext", {}, true, {}, false};
+  const MissingLookup luajit{MissingLookup::Kind::program, "LUA", {"luajit"}, false, "luajit", false};
+  CHECK(mud::missing_help(zlib) == "mud answered `ZLIB` \"not found\": mud add zlib");
+  CHECK(mud::missing_help(gettext).starts_with("`Gettext` (find_package) found nothing: "));
+  // A program the index has is mud's to give.
+  CHECK(mud::missing_help(luajit) == "mud answered `LUA` \"not found\": mud add luajit");
+  // The help repeats what the lookup's own line says to do.
+  for (const MissingLookup& lookup : {zlib, gettext, luajit}) {
+    CHECK(mud::missing_help(lookup).ends_with(mud::missing_hint(lookup)));
+    CHECK(mud::missing_text(lookup).ends_with(mud::missing_hint(lookup)));
+  }
+  // The error for a required tool names its program, so its line is not shown again.
+  const std::string error = "`app` needs `msgfmt`, which is not installed";
+  CHECK(mud::names_missing(error, gettext, Os::linux_os));
+  CHECK_FALSE(mud::names_missing(error, zlib, Os::linux_os));
+  CHECK(mud::names_missing("`app` requires the CMake package `ZLIB`", zlib, Os::linux_os));
+}
+
+TEST_CASE("a failed command that ran macOS's bison 2.3 says how to use a newer one") {
+  // thrift passes --file-prefix-map, which bison 2.3 does not take.
+  const std::string output =
+      "[1/9] Building C object a.o\nFAILED: [code=1] thrifty.cc\n"
+      "cd /b && /usr/bin/bison \"--file-prefix-map=/b=''\" -d -o thrifty.cc thrifty.yy\n"
+      "/usr/bin/bison: unrecognized option\n";
+  const std::string help = mud::old_tool_help(output, mud::Os::macos);
+  CHECK(help.find("bison 2.3") != std::string::npos);
+  CHECK(help.find("brew install bison") != std::string::npos);
+  CHECK(help.find("`from-machine = [\"BISON\"]`") != std::string::npos);
+  CHECK(mud::old_tool_help(output, mud::Os::linux_os).empty());
+  // Another command failed, or another bison ran.
+  CHECK(mud::old_tool_help("[1/2] /usr/bin/bison -d a.yy\nFAILED: a.o\ncc -c a.c\n",
+                           mud::Os::macos)
+            .empty());
+  CHECK(mud::old_tool_help("FAILED: a.cc\n/opt/homebrew/opt/bison/bin/bison -d a.yy\n",
+                           mud::Os::macos)
+            .empty());
+}

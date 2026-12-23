@@ -88,6 +88,7 @@ const std::vector<Flag>& flags() {
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
       {"--no-agents", false, {"new", "init"}},
+      {"--isolated", false, {"init"}},
       {"--all", false, {"help"}},
       {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
@@ -115,6 +116,7 @@ struct Args {
   bool lib = false;
   std::optional<std::string> name;
   bool no_agents = false;
+  bool isolated = false;
   bool all = false; // help --all
   std::optional<std::string> why; // tree --why
   bool dev = false;
@@ -229,6 +231,8 @@ Result<Args> parse(int argc, char** argv) {
       args.name = value;
     } else if (name == "--no-agents") {
       args.no_agents = true;
+    } else if (name == "--isolated") {
+      args.isolated = true;
     } else if (name == "--all") {
       args.all = true;
     } else if (name == "--why") {
@@ -275,20 +279,24 @@ std::string usage(std::string_view command) {
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "init") {
-    return "Usage: " + tool + " init [--lib] [--name <name>] [--no-agents]\n\n"
+    return "Usage: " + tool + " init [--lib | --isolated] [--name <name>] [--no-agents]\n\n"
            "Creates " + manifest_name +
            ", a starter source file, .gitignore and AGENTS.md in the current folder.\n"
-           "In a folder with a CMakeLists.txt, writes a wrapped manifest and no starter files:\n"
-           "it configures the project once and leaves to this machine what it finds there.\n"
+           "In a folder with a CMakeLists.txt, writes no starter files: it configures the project\n"
+           "once and lists in " + manifest_name + " what the project finds on this machine. Those come\n"
+           "from the machine; everything else is isolated from it.\n"
            "Files that already exist are left alone.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
+           "      --isolated     With a CMakeLists.txt: list nothing, so that nothing of this\n"
+           "                     machine is used\n"
            "      --name <name>  The package name. Default: project() name or folder name\n"
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
     return "Usage: " + tool + " build [--release] [-j <n>]\n\n"
-           "Builds every target of the project.\n\n"
+           "Builds every target of the project. A CMake project with no " + manifest_name + " is built as\n"
+           "CMake builds it on this machine, and what it takes from the machine is said.\n\n"
            "Options:\n" + build_flags;
   }
   if (command == "run") {
@@ -316,7 +324,8 @@ std::string usage(std::string_view command) {
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
            "       " + tool + " add <name> --path <folder> [--dev]\n\n"
            "Adds a dependency to " + manifest_name + " and pins it in " + lockfile_name + ".\n"
-           "Fetches and builds nothing.\n\n"
+           "Fetches and builds nothing. In a CMake project with no " + manifest_name + ", writes one that\n"
+           "leaves everything else to this machine.\n\n"
            "Options:\n"
            "      --dev              Add to [dev-dependencies]\n"
            "      --git <url>        Git repository source\n"
@@ -808,7 +817,10 @@ Result<int> execute(const Args& args) {
       }
       // A project that does not use mud yet: what its configure finds today goes into the
       // manifest, so that it builds as before (docs/adopting.md).
-      if (present(cwd / manifest_name)) {
+      if (args.lib && args.isolated) {
+        return usage_error("`--lib` and `--isolated` cannot be used together");
+      }
+      if (present(cwd / manifest_name) || args.isolated) {
         return create_wrapped(cwd, name, wrapped_manifest_text(name.name), write_agents(args));
       }
       auto adopted = adopt::observe_project(cwd, name.name, wrapped_manifest_text(name.name));
@@ -938,7 +950,7 @@ Result<int> execute(const Args& args) {
                                ticked(wrapped_name.name),
                            "run " + ticked(tool + " init --name <name>") + " first: " + name_rule);
       }
-      request.initial_manifest = wrapped_manifest_text(wrapped_name.name);
+      request.initial_manifest = adopt::open_manifest(*root, wrapped_manifest_text(wrapped_name.name));
     }
     if (args.git) {
       request.git = *args.git;

@@ -219,6 +219,43 @@ TEST_CASE("allowlisted names go to CMake's own search") {
   CHECK(run.requests[4].answer == Answer::not_found);
 }
 
+TEST_CASE("a dependency gets a tool that makes extras only when it requires it") {
+  test::TempDir temp;
+  const fs::path tools = temp.path / "tools";
+  for (const char* name : {"wget", "cvs"}) {
+#ifdef _WIN32
+    test::put(tools / (std::string(name) + ".exe"), "MZ");
+#else
+    test::put(tools / name, "#!/bin/sh\n");
+    fs::permissions(tools / name, fs::perms::owner_all);
+#endif
+  }
+  mud::HookState state;
+  state.tool_allowlist = mud::tool_allowlist(false);
+  state.tools_when_required = mud::tools_when_required();
+  state.program_folders = tools.generic_string();
+  const itest::Run run = configure(temp.path, "dependency_tools", state,
+                                   {"-DMUD_CASE_TOOLS=" + tools.generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // Optional: not found though the program is there, and the library's own module does not run.
+  CHECK(printed(run, "optional Wget_FOUND=0"));
+  CHECK(printed(run, "optional Doxygen_FOUND=0"));
+  CHECK_FALSE(contains(run.output, "own FindDoxygen ran"));
+  // Required, by the lookup or by CMAKE_REQUIRE_FIND_PACKAGE_<Name>: from the program folders.
+  CHECK(contains(run.output, "required Wget " + tools.generic_string() + "/wget"));
+  CHECK(contains(run.output, "asked for CVS " + tools.generic_string() + "/cvs"));
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].answer == Answer::not_found);
+  CHECK(run.requests[1].answer == Answer::not_found);
+  CHECK(run.requests[2].name == "Git"); // a tool of the build itself, optional or not
+  CHECK(run.requests[2].answer == Answer::tool);
+  CHECK(run.requests[3].answer == Answer::tool);
+  CHECK(run.requests[3].found);
+  CHECK(run.requests[4].required);
+  CHECK(run.requests[4].found);
+}
+
 TEST_CASE("an unknown name is not found in every mode, with a copy within reach") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";
@@ -1322,8 +1359,10 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
   // CMake ships no FindGamma.cmake: no upper-case names.
   CHECK(printed(run, "GAMMA_LIBRARIES="));
   CHECK(printed(run, "GAMMA_INCLUDE_DIR="));
-  // The alias, seen in its directory only, as the target it names is.
-  CHECK(printed(run, "alias gamma global=FALSE links=Gamma::gamma"));
+  // An alias without `::` is never a target, which the project may want for its own; a link
+  // of it reaches the target it names.
+  CHECK_FALSE(printed(run, "alias gamma is a target"));
+  CHECK(printed(run, "user links Gamma::gamma"));
 
   CHECK(printed(run, "GTest_LIBRARIES=GTest::gtest"));
   CHECK(printed(run, "GTEST_LIBRARIES=GTest::gtest"));
@@ -1334,10 +1373,9 @@ TEST_CASE("a store answer gives the result variables it left unset, and the entr
   CHECK(printed(run, "closure loaded without aliases"));
   CHECK(printed(run, "sub sees Delta::Delta"));
   CHECK_FALSE(printed(run, "top sees Delta::Delta"));
-  // The alias is part of what its lookup created.
   REQUIRE(run.requests.size() == 4);
   CHECK(run.requests[0].name == "Gamma");
-  CHECK(std::ranges::find(run.requests[0].targets, "gamma") != run.requests[0].targets.end());
+  CHECK(std::ranges::find(run.requests[0].targets, "gamma") == run.requests[0].targets.end());
 }
 
 TEST_CASE("a store answer whose links or Find-module results leave the store is rejected") {
@@ -1452,6 +1490,75 @@ TEST_CASE("a from-machine name searches the machine, with its nested lookups, an
   CHECK(run.requests[3].answer == Answer::not_found);
   CHECK(run.requests[4].answer == Answer::machine);
   CHECK(run.requests[4].found);
+}
+
+TEST_CASE("an open configure answers from the store, logs the rest and leaves it to CMake") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Listed", "1.0",
+                 "find_package(Inner QUIET)\nset(LISTED_SAW_INNER \"${Inner_FOUND}\")\n" +
+                     defines("Listed::Listed"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  config_package(decoy, "Alpha", "9.0", "message(FATAL_ERROR \"the machine's Alpha\")\n");
+  test::put(decoy / "lib" / "libdecoylib.a", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const std::string prefix = "-DCMAKE_PREFIX_PATH=" + decoy.generic_string();
+
+  const itest::Run run = configure(temp.path, "open", state, {prefix});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Listed_FOUND=1"));
+  CHECK(printed(run, "from the config file=1"));
+  CHECK(printed(run, "again from the config file=1"));
+  CHECK(printed(run, "Cached is found twice"));
+  CHECK(printed(run, "Guarded is found twice"));
+  CHECK(printed(run, "alpha=" + state.known[0].prefix.generic_string()));
+  CHECK(printed(run, "Absent_FOUND=0"));
+  CHECK(printed(run, "library found"));
+
+  REQUIRE(run.requests.size() == 10);
+  CHECK(run.requests[0].name == "Listed");
+  CHECK(run.requests[0].answer == Answer::machine);
+  CHECK(run.requests[0].quiet);
+  CHECK(run.requests[1].name == "Inner");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[2].name == "Listed");
+  CHECK(run.requests[2].components == std::vector<std::string>{"more"});
+  CHECK(run.requests[8].name == "Alpha");
+  CHECK(run.requests[8].answer == Answer::store);
+  CHECK(run.requests[8].found);
+  CHECK(run.requests[9].name == "Absent");
+  CHECK(run.requests[9].answer == Answer::machine);
+  CHECK_FALSE(run.requests[9].required);
+  CHECK(run.requests[9].version == "2.1");
+  CHECK(run.requests[9].components == std::vector<std::string>{"part"});
+
+  // What CMake found, written when the configure is over.
+  const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
+  CHECK(found.open);
+  CHECK(found.complete);
+  const auto has = [&](const char* name) {
+    return std::ranges::find(found.names, name) != found.names.end();
+  };
+  CHECK(has("Listed"));
+  CHECK(has("Inner"));
+  CHECK_FALSE(has("Absent"));
+}
+
+TEST_CASE("an open configure that stops keeps its log, and is not called complete") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const itest::Run run = configure(temp.path, "open", state, {"-DSTOP=ON"});
+  INFO(run.output);
+  REQUIRE(run.exit_code != 0);
+  CHECK(run.requests.size() == 8);
+  const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
+  CHECK(found.open);
+  CHECK_FALSE(found.complete);
 }
 
 TEST_CASE("a from-machine name the machine lacks is not found, with mud's reason") {

@@ -94,7 +94,8 @@ struct Manifest {
   bool conventions = false;
   // Adoption (docs/adopting.md): CMake package names and pkg-config modules that are left to
   // CMake's own search of the machine, as without mud, until they are moved to [dependencies].
-  // An entry may end in '*', which stands for any ending. In manifest order.
+  // An entry may end in '*', which stands for any ending; "*" alone, for every package: see
+  // is_open. In manifest order.
   std::vector<std::string> from_machine;
   std::vector<std::string> pkg_config_from_machine;
   // The result variables of the project's own find_library, find_path, find_file and
@@ -107,6 +108,11 @@ struct Manifest {
   // path, or one that starts with `$env{NAME}`. As written; see resolve_toolchain.
   std::optional<std::string> toolchain;
 };
+
+// Whether the project's own CMake is built as CMake builds it on this machine, less what
+// [dependencies] answers: from-machine has "*", or there is no mud.toml (wrapped.md, "Open and
+// isolated builds").
+bool is_open(const Manifest& manifest);
 
 // Whether `name` is meant by the from-machine entry `pattern`: equal, or, for a pattern that
 // ends in '*', starting with what comes before it. Compared exactly.

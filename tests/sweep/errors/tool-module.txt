@@ -1,0 +1,10 @@
+ Configuring cataclysm-dda (dev)
+CMake Error at lang/CMakeLists.txt:4 (message):
+  Gettext not found.  Install gettext package or disable localization with
+  "-DLOCALIZE=OFF".  See doc/COMPILING/COMPILING-CMAKE.md for details and
+  more info.
+
+
+     Missing `Gettext` (find_package, optional): sudo apt install gettext; if this machine has it outside /usr/bin and /bin, add `from-machine = ["Gettext"]` under [cmake]
+error: configuring `cataclysm-dda` failed
+  help: `Gettext` (find_package, optional) found nothing: sudo apt install gettext; if this machine has it outside /usr/bin and /bin, add `from-machine = ["Gettext"]` under [cmake]

@@ -688,6 +688,59 @@ bool declaration_written(const Declaration& written, const LockedPackage& locked
   return declaration_pinned(literal, locked);
 }
 
+std::unexpected<Error> machine_dependency_error(std::string_view name, std::string_view needed) {
+  return fail(ticked(name) + " requires " + ticked(needed) + ", which comes from this machine",
+              "name both in [dependencies] to have them built by " + std::string(names::tool));
+}
+
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
+                                                 bool patched) {
+  const std::string own = ticked(name);
+  struct Refusal {
+    std::string_view text;   // what follows the name in the error
+    std::string_view reason;
+  };
+  static constexpr Refusal refusals[] = {
+      {" installs a shared library", "it installs a shared library"},
+      {" installs no usable CMake package", "it installs no usable CMake package"},
+      {" installs no CMake package", "it installs no CMake package"},
+      {" installs nothing", "it installs nothing"},
+  };
+  const std::string_view message = error.message;
+  for (const Refusal& refusal : refusals) {
+    const std::string start = own + std::string(refusal.text);
+    if (message.substr(0, start.size()) == start) {
+      return std::string(refusal.reason);
+    }
+  }
+  if (message.substr(0, ("the CMake package of " + own + " defines no target").size()) ==
+      "the CMake package of " + own + " defines no target") {
+    return std::string("its CMake package defines no target");
+  }
+  if (message.starts_with(own + " requires ") &&
+      message.ends_with(", which comes from this machine")) {
+    return "it" + std::string(message.substr(own.size()));
+  }
+  if (patched) {
+    return std::nullopt;
+  }
+  const std::string alone = "mud cannot build it on its own: ";
+  for (const std::string_view step : {"configuring", "building", "installing"}) {
+    if (message.starts_with(std::string(step) + " " + own + " failed")) {
+      return alone + std::string(step) + " it failed";
+    }
+  }
+  // A lookup, or a FetchContent request of its own, that nothing answers, or a tool it requires
+  // that the machine lacks: the project may have switched off what needs it.
+  for (const std::string_view need : {" requires ", " fetches ", " needs `"}) {
+    if (message.starts_with(own + std::string(need))) {
+      const std::string_view rest = message.substr(own.size());
+      return alone + "it" + std::string(rest.substr(0, rest.find(", ")));
+    }
+  }
+  return std::nullopt;
+}
+
 const ManifestDep* declared_entry(const Declaration& declaration, const NameMap& map,
                                   const std::vector<ManifestDep>& manifest) {
   if (const auto owner = map.package_for_url(declaration.url, declaration.ref, declaration.name)) {

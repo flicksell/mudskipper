@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml/badge.svg)](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml)
 
-`mud` is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds new projects from a `mud.toml` manifest, or drives an existing `CMakeLists.txt` project without editing it. Dependencies are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows), and kept isolated from libraries installed on the machine.
+`mud` is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds new projects from a `mud.toml` manifest, and builds an existing CMake project as it is: with no `mud.toml`, `mud build` does what CMake does on your machine, and `mud add` then moves one library at a time to `mud`. The dependencies `mud` manages are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows), and kept isolated from libraries installed on the machine.
 
 ## 60-second start
 
@@ -44,6 +44,22 @@ Hello from hello (fmt 120201)
 ```
 
 The second run skips dependency resolution and CMake configure, and any other project on the machine reuses `fmt` from the store without rebuilding it.
+
+## In an existing CMake project
+
+Nothing to write first. `mud build` uses the libraries installed on your machine, as CMake does, and says that it did:
+
+```mud
+$ mud build
+ Configuring feedreader (dev) as CMake does on this machine
+    Building feedreader (dev)
+[1/2] Building CXX object CMakeFiles/feedreader.dir/main.cpp.o
+[2/2] Linking CXX executable feedreader
+       Using 3 packages from this machine: mud status lists them, mud init records them
+    Finished dev in 3.58s, not isolated
+```
+
+That build is as reproducible as plain CMake's, no more. `mud add zlib` then takes zlib from `mud`, pinned and built from source, and leaves the rest as it was; when nothing is left to the machine, the build can be isolated from it. See [Adopting mud](docs/adopting.md).
 
 ## What works today
 
@@ -106,7 +122,8 @@ Put `build/mud` (or `build\mud.exe`) on your `PATH`. On first use, `mud` downloa
 - [Getting started](docs/getting-started.md) — installing, creating applications and libraries, layout conventions, `build.cmake`, editor setup
 - [Manifest reference (`mud.toml`)](docs/manifest.md) — every table and key with an example
 - [Dependencies](docs/dependencies.md) — index names, git and archive URLs, settings, `[dev-dependencies]`, `[overrides]`, `mud.lock`, `mud update`
-- [Existing CMake projects](docs/existing-cmake.md) — wrapped mode with and without `mud.toml`, `FetchContent`, and wrapped-mode errors
+- [Adopting mud in an existing project](docs/adopting.md) — build it as it is, then move one library at a time
+- [Existing CMake projects](docs/existing-cmake.md) — what is reproducible in each state, `FetchContent`, and errors
 - [Adding a library not in the index](docs/adding-libraries.md) — step-by-step tutorial covering CMake libraries, `options` and `targets`, `sources`, and `commands`
 - [Contributing an entry to the index](docs/contributing-to-index.md) — writing and testing files in `registry/`
 - [How it works](docs/how-it-works.md) — the store, build isolation, and leak checks

@@ -624,3 +624,23 @@ TEST_CASE("toolchain_file and build_environment isolate a real CMake configure a
 }
 
 #endif
+
+#ifndef _WIN32
+TEST_CASE("open_environment is the user's own, with mud's tools last on PATH") {
+  const ScopedEnv path("PATH", "/first:/usr/bin");
+  const ScopedEnv prefix("CMAKE_PREFIX_PATH", "/opt/qt");
+  const ScopedEnv cxx("CXX", std::nullopt);
+  const ScopedEnv policy("CMAKE_POLICY_VERSION_MINIMUM", std::nullopt);
+  mud::Tools tools;
+  tools.ninja = "/m/ninja/ninja";
+  tools.cmake = "/m/cmake/bin/cmake";
+  auto env = mud::open_environment({}, tools);
+  CHECK(env["PATH"] == "/first:/usr/bin:/m/ninja:/m/cmake/bin");
+  CHECK(env["CMAKE_PREFIX_PATH"] == "/opt/qt");
+  CHECK(env["CMAKE_POLICY_VERSION_MINIMUM"] == "3.5");
+  CHECK_FALSE(env.contains("CXX"));
+
+  const ScopedEnv given("CMAKE_POLICY_VERSION_MINIMUM", "3.10");
+  CHECK(mud::open_environment({}, tools)["CMAKE_POLICY_VERSION_MINIMUM"] == "3.10");
+}
+#endif

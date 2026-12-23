@@ -238,7 +238,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
       }
     }
     if (!found.contains(tool)) {
-      std::string help = deps::tool_install_help(tool, current_os(), os_release(), true);
+      std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
       if (!passed_over.empty()) {
         help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
       }
@@ -594,6 +594,8 @@ private:
   std::map<std::string, ManifestDep> populated_;
   // The SOURCE_SUBDIR each declared package was declared with, when it gave one.
   std::map<std::string, std::string> declared_subdirs_;
+  // The GIT_SUBMODULES each declared package was declared with, when it gave one.
+  std::map<std::string, std::vector<std::string>> declared_submodules_;
   std::map<std::string, std::string> announced_;  // new declarations: package -> where
   std::map<std::string, std::string> patches_;    // new declarations: package -> PATCH_COMMAND
   Layout layout_;
@@ -716,6 +718,11 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
     all[name] = &package;
   }
   HookState state = make_hook_state(closure, all, !tools_.python.empty());
+  // A dependency's entry is shared and its key does not hold the machine's programs, so what
+  // only makes extras is not found unless the library requires it (interception.md, "Tools in a
+  // dependency's build").
+  state.tools_when_required = tools_when_required();
+  state.program_folders = user_program_folders(build_environment(compiler_));
   for (const auto& [find, package] : names_.by_find) {
     state.package_names.push_back(find);
   }
@@ -780,7 +787,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       fetched_only != nullptr &&
       (!fetched_only->populate.empty() ||
        (fetched_only->declared &&
-        (spec->settings.build == "sources" || spec->settings.build == "commands")));
+        (declared_.at(name).in_tree || spec->settings.build == "sources" ||
+         spec->settings.build == "commands")));
   if (const std::string systems = built_elsewhere(*spec); !systems.empty() && !only_fetched) {
     return fail(ticked(name) + " is built on " + systems + " only, not on " +
                     std::string(host_system()),
@@ -801,12 +809,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // written for: of the listed submodules, it gets those its commit has.
   build.pin.submodules = spec->settings.submodules;
   build.pin.submodules.only_present = is_declared(name);
-  // FetchContent_Populate clones a repository with its submodules, recursively (GIT_SUBMODULES
-  // left out), and so is what mud hands it: devilutionX compiles libzt's from them.
-  if (const ManifestDep* populating = entry(name);
-      populating != nullptr && !populating->populate.empty() && build.pin.kind == Pin::Kind::git) {
-    build.pin.submodules = Submodules{true, {}};
-  }
 
   // The source and the vendored sources. A folder is not fetched: what it holds now is the
   // source, known by its fingerprint (store.md, "Path sources").
@@ -909,14 +911,40 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       build.work_dir = project->cmake_dir;
     }
   }
-  // A declared library that FetchContent itself would not build, because it has no CMake build
-  // of its own, is only fetched and pinned: the project compiles its files (wrapped.md,
-  // "FetchContent declarations"). So too one the index builds from a recipe.
+  // One given to FetchContent by its source, without a store entry (wrapped.md, "Built with the
+  // project"): what a configure populates, and a declared library when the store's copy cannot
+  // stand in for it, or when it has no CMake build of its own, which FetchContent only populates
+  // for the project to compile its files. So too one the index builds from a recipe.
   const ManifestDep* own_entry = entry(name);
   const bool populated = own_entry != nullptr && !own_entry->populate.empty();
-  if (populated || (is_declared(name) && !project &&
-                    (backend == "sources" || backend == "commands" ||
-                     !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)))) {
+  const auto pinned = declared_.find(name);
+  if (populated ||
+      (is_declared(name) &&
+       (pinned->second.in_tree ||
+        (!project && (backend == "sources" || backend == "commands" ||
+                      !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)))))) {
+    if (!populated) {
+      pinned->second.in_tree = true;
+    }
+    // FetchContent clones a repository with its submodules, recursively, or with those
+    // GIT_SUBMODULES lists, and so is what mud hands it (devilutionX compiles libzt's).
+    if (build.pin.kind == Pin::Kind::git &&
+        fs::is_regular_file(build.source_dir / ".gitmodules", error)) {
+      const auto listed = declared_submodules_.find(name);
+      build.pin.submodules = listed == declared_submodules_.end()
+                                 ? Submodules{true, {}, true}
+                                 : Submodules{false, listed->second, true};
+      if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
+        status("Fetching", build.label + " with its submodules");
+      }
+      auto whole = ensure_source(layout_, name, build.pin, [&] {
+        status("Waiting", "for " + build.label + ", which another mud process is fetching");
+      }, tools_.cmake);
+      if (!whole) {
+        return std::unexpected(about(name, whole.error()));
+      }
+      build.source_dir = whole->dir;
+    }
     ResolvedPackage package;
     package.name = name;
     package.label = build.label;
@@ -926,10 +954,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     package.source_dir = build.source_dir;
     package.urls = urls_of(name);
     package.declared = is_declared(name);
-    if (const auto it = declared_.find(name); it != declared_.end()) {
-      package.url_hash = it->second.url_hash;
+    if (pinned != declared_.end()) {
+      package.url_hash = pinned->second.url_hash;
     }
-    package.source_only = true;
+    package.in_tree = true;
     if (populated) {
       package.populate = own_entry->populate;
     }
@@ -1184,10 +1212,18 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // What the loop has seen. A loop that starts from a record keeps the record's lookups, so the
   // record it writes says why each package is in the set.
   std::vector<deps::RecordedLookup> seen;
+  // A package only the machine may give this one (DepsRequest::open).
+  const auto of_the_machine = [&](const std::string& dep) {
+    return request_.open && declared_.contains(name) && !roots_.contains(dep);
+  };
   for (const deps::Resolution& record : records) {
     if (!deps::resolution_valid(record, names_, roots_) ||
         std::any_of(record.deps.begin(), record.deps.end(), in_stack)) {
       continue;
+    }
+    if (const auto left = std::find_if(record.deps.begin(), record.deps.end(), of_the_machine);
+        left != record.deps.end()) {
+      return deps::machine_dependency_error(name, *left);
     }
     for (const std::string& dep : record.deps) {
       if (auto ensured = ensure(dep); !ensured) {
@@ -1242,7 +1278,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     std::vector<fs::path> closure_prefixes;
     for (const ResolvedPackage* package : closure) {
-      if (!package->source_only) {
+      if (!package->in_tree) {
         closure_prefixes.push_back(package->prefix);
       }
     }
@@ -1359,6 +1395,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                       ", a system package that is not installed",
                   deps::system_install_help(*decision->missing_system, os_release()));
     }
+    if (decision->missing_tool) {
+      const std::string program = tool_program(*decision->missing_tool, current_os());
+      return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
+                  deps::dependency_tool_help(program, current_os(), os_release()));
+    }
     // A configure that failed for no lookup it had to have, and that writes into its source, runs
     // again in a copy of it before anything is guessed from the failure. This pass's lookups
     // are seen again.
@@ -1393,6 +1434,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       remove_scratch(build);
       lock->release();
       for (const deps::Addition& addition : decision->added) {
+        if (of_the_machine(addition.package)) {
+          return deps::machine_dependency_error(name, addition.package);
+        }
         if (auto added = spec_for(addition.package); added) {
           if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
             return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
@@ -1436,7 +1480,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       const fs::path configured_source =
           build.private_source ? private_source_dir(build) : build.source_dir;
       auto downloads = handle_downloads(
-          name, configured_source, build_dir, configured_source, true,
+          name, {configured_source}, build_dir, configured_source, true,
           configured->out + configured->err, given, given_sources,
           [&](const std::vector<std::string>& trace) -> Result<int> {
             Command traced = configure;
@@ -2189,6 +2233,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       if (!written->subdir.empty()) {
         declared_subdirs_[locked.name] = written->subdir;
       }
+      if (written->submodules) {
+        declared_submodules_[locked.name] = *written->submodules;
+      }
     }
   }
   std::map<std::string, const Declaration*> seen;
@@ -2232,6 +2279,9 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     if (!declaration.subdir.empty()) {
       declared_subdirs_[name] = declaration.subdir;
     }
+    if (declaration.submodules) {
+      declared_submodules_[name] = *declaration.submodules;
+    }
     if (const auto it = recorded.find(name);
         it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
       declared_[name] = it->second;
@@ -2252,6 +2302,13 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     announced_[name] = declaration.where;
     if (!declaration.patch.empty()) {
       patches_[name] = declaration.patch;
+    }
+  }
+  // The project's configure changes targets of these as its own: they are built in its tree.
+  for (const auto& [name, why] : request_.in_tree) {
+    if (const auto it = declared_.find(name); it != declared_.end() && !it->second.in_tree) {
+      it->second.in_tree = true;
+      status("Using", deps::label(it->second) + " in the project's build (" + why + ")");
     }
   }
   for (const auto& [name, locked] : declared_) {
@@ -2348,8 +2405,8 @@ Result<std::string> Engine::populate_for(const std::string& dependency,
   return name;
 }
 
-// A declared package that mud cannot build or link: the way out is mud.toml, which takes the
-// place of the declaration.
+// An error of a declared package. When its declaration patches its source, which mud does not do,
+// the way out is the index's copy.
 Error Engine::declared_error(const std::string& name, Error error) const {
   if (const auto patch = patches_.find(name);
       patch != patches_.end() && error.message.find(ticked(name)) != std::string::npos) {
@@ -2359,23 +2416,6 @@ Error Engine::declared_error(const std::string& name, Error error) const {
       error.help += "; the index's " + ticked(name) + " answers the project's own lookup of it "
                     "instead: mud add " + name;
     }
-    return error;
-  }
-  for (const std::string_view cannot :
-       {"installs no CMake package", "installs no usable CMake package", "defines no target",
-        "installs nothing", "has no CMakeLists.txt"}) {
-    if (error.message.find(cannot) == std::string::npos) {
-      continue;
-    }
-    const auto where = announced_.find(name);
-    const std::string declaration = where == announced_.end() || where->second.empty()
-                                        ? "the project's FetchContent declaration"
-                                        : "the FetchContent declaration at " + where->second;
-    error.help = "mud builds and installs a declared library on its own, and the project links "
-                 "what it installs; add " + ticked(name) + " to mud.toml with the settings it "
-                 "needs (`subdir`, `options`, `targets`, `build`), which takes the place of " +
-                 declaration;
-    break;
   }
   return error;
 }
@@ -2548,7 +2588,20 @@ Result<Graph> Engine::run() {
                   "), which mud does not apply: it is built as released");
         }
       }
-      if (auto ensured = ensure(dep.name); !ensured) {
+      auto ensured = ensure(dep.name);
+      // The store refused the entry for what it installs, or the library does not build on its
+      // own: FetchContent would have built it in the project's tree, where what it installs does
+      // not matter and the project's settings reach it, and so does mud from now on.
+      if (!ensured && dep.declared && !declared_.at(dep.name).in_tree) {
+        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error(),
+                                                         patches_.contains(dep.name))) {
+          declared_.at(dep.name).in_tree = true;
+          status("Using", deps::label(declared_.at(dep.name)) + " in the project's build (" +
+                              *why + ")");
+          ensured = ensure(dep.name);
+        }
+      }
+      if (!ensured) {
         return std::unexpected(dep.declared ? declared_error(dep.name, ensured.error())
                                             : ensured.error());
       }

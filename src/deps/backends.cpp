@@ -554,22 +554,78 @@ Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& c
   return out;
 }
 
+namespace {
+
+// What installs a program on each system, where it is not a package of the program's own name.
+struct ToolPackage {
+  std::string_view program;
+  std::string_view apt, dnf, pacman, brew;
+  std::string_view windows; // the whole help on Windows
+};
+
+constexpr ToolPackage tool_packages[] = {
+    {"flex", "", "", "", "",
+     "install WinFlexBison: winget install WinFlexBison.win_flex_bison, or choco install "
+     "winflexbison3, then open a new terminal so that it is on PATH (CMake's FindFLEX and "
+     "FindBISON look for its win_flex and win_bison)"},
+    {"bison", "", "", "", "",
+     "install WinFlexBison: winget install WinFlexBison.win_flex_bison, or choco install "
+     "winflexbison3, then open a new terminal so that it is on PATH (CMake's FindFLEX and "
+     "FindBISON look for its win_flex and win_bison)"},
+    {"nasm", "", "", "", "",
+     "install NASM: winget install NASM.NASM, or choco install nasm, and put its folder "
+     "(C:\\Program Files\\NASM) on PATH"},
+    {"gperf", "", "", "", "", "install gperf: choco install gperf, then open a new terminal"},
+    {"msgfmt", "gettext", "gettext", "gettext", "gettext",
+     "install gettext: winget install mlocati.GetText, then open a new terminal"},
+    {"git", "", "", "", "", "install Git: winget install Git.Git, then open a new terminal"},
+    {"perl", "", "", "", "",
+     "install Strawberry Perl: winget install StrawberryPerl.StrawberryPerl, then open a new "
+     "terminal so that it is on PATH"},
+    {"doxygen", "", "", "", "",
+     "install Doxygen: winget install DimitriVanHeesch.Doxygen, then open a new terminal"},
+    {"hg", "mercurial", "mercurial", "mercurial", "mercurial", ""},
+    {"svn", "subversion", "subversion", "subversion", "subversion", ""},
+    {"java", "default-jdk", "java-latest-openjdk-devel", "jdk-openjdk", "openjdk", ""},
+    {"tclsh", "tcl", "tcl", "tcl", "tcl-tk", ""},
+    {"wish", "tk", "tk", "tk", "tcl-tk", ""},
+    {"icotool", "icoutils", "icoutils", "icoutils", "icoutils", ""},
+};
+
+// The programs the Xcode command line tools put in /usr/bin, which a configure finds on macOS.
+constexpr std::string_view xcode_tools[] = {"bison", "flex", "gperf", "m4",    "make",
+                                            "git",   "perl", "patch", "tclsh", "wish"};
+
+} // namespace
+
 std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
-                              bool user_path) {
+                              std::string_view from_machine) {
   const std::string name(tool);
+  const ToolPackage* known = nullptr;
+  for (const ToolPackage& package : tool_packages) {
+    if (package.program == tool) known = &package;
+  }
+  const auto package_for = [&](std::string_view ToolPackage::*field) {
+    return known != nullptr && !(known->*field).empty() ? std::string(known->*field) : name;
+  };
   if (os == Os::macos) {
-    if (!user_path) {
-      return "install the Xcode command line tools, which put it in /usr/bin: xcode-select "
-             "--install (builds see only /usr/bin and /bin, so a copy from Homebrew is not "
-             "used)";
+    const bool xcode = std::ranges::find(xcode_tools, tool) != std::end(xcode_tools);
+    const std::string brew = "brew install " + package_for(&ToolPackage::brew);
+    if (from_machine.empty()) {
+      return "install it, for example with `" + brew + "`" +
+             (xcode ? ", or the Xcode command line tools: xcode-select --install" : "");
     }
-    return "install it, for example with `brew install " + name +
-           "`, or the Xcode command line tools: xcode-select --install";
+    if (xcode) {
+      return "install the Xcode command line tools, which put it in /usr/bin: xcode-select "
+             "--install (builds see only /usr/bin and /bin: a copy from Homebrew is used only "
+             "with " + std::string(from_machine) + " under [cmake])";
+    }
+    return "install it with `" + brew + "`, and add " + std::string(from_machine) +
+           " under [cmake]: builds see only /usr/bin and /bin";
   }
   if (os == Os::windows) {
-    if (name == "perl") {
-      return "install Strawberry Perl: winget install StrawberryPerl.StrawberryPerl, then open "
-             "a new terminal so that it is on PATH";
+    if (known != nullptr && !known->windows.empty()) {
+      return std::string(known->windows);
     }
     if (name == "nmake" || name == "cl" || name == "lib" || name == "msbuild") {
       return "it comes with Visual Studio's C++ tools: winget install "
@@ -583,21 +639,39 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
                "library a `commands` recipe for Windows in its `windows` table (mud help recipes)";
       }
     }
-    return "install " + ticked(name) + " and put it on PATH";
+    return "install " + ticked(name) + " (winget search " + name + " or choco search " + name +
+           " finds a package) and put it on PATH";
   }
   const auto has = [&](std::string_view word) {
     return os_release.find(word) != std::string_view::npos;
   };
+  std::string help;
   if (has("debian") || has("ubuntu")) {
-    return "sudo apt install " + name;
+    help = "sudo apt install " + package_for(&ToolPackage::apt);
+  } else if (has("fedora") || has("rhel")) {
+    help = "sudo dnf install " + package_for(&ToolPackage::dnf);
+  } else if (has("arch")) {
+    help = "sudo pacman -S " + package_for(&ToolPackage::pacman);
+  } else {
+    help = "install " + ticked(name) + " with your system's package manager";
   }
-  if (has("fedora") || has("rhel")) {
-    return "sudo dnf install " + name;
+  if (!from_machine.empty()) {
+    help += "; if this machine has it outside /usr/bin and /bin, add " +
+            std::string(from_machine) + " under [cmake]";
   }
-  if (has("arch")) {
-    return "sudo pacman -S " + name;
+  return help;
+}
+
+std::string dependency_tool_help(std::string_view tool, Os os, std::string_view os_release) {
+  if (os != Os::macos) {
+    return tool_install_help(tool, os, os_release, "");
   }
-  return "install " + ticked(name) + " with your system's package manager";
+  if (std::ranges::find(xcode_tools, tool) != std::end(xcode_tools)) {
+    return "install the Xcode command line tools, which put it in /usr/bin: xcode-select "
+           "--install";
+  }
+  return "switch off what needs it with `options`: a dependency's build sees only the programs of "
+         "/usr/bin and /bin, which has none of Homebrew's";
 }
 
 std::string recipe_json(const Settings& settings,

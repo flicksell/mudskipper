@@ -18,17 +18,19 @@ class WrappedNoManifest(MudTestCase):
         self.assertIn("Configuring plain-exe (dev)", res.err, msg=repr(res))
         self.assertIn("Finished dev", res.err, msg=repr(res))
         self.assertTrue((proj / ".mud" / "build" / "dev" / "build.ninja").is_file())
-        self.assertTrue((proj / ".mud" / "gen" / "mud-targets.cmake").is_file())
+        self.assertIn(", not isolated", res.err, msg=repr(res))
         self.assertFalse((proj / ".mud" / "gen" / "CMakeLists.txt").exists())
-        commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
+        commands = json.loads((proj / ".mud" / "build" / "dev" / "compile_commands.json")
+                              .read_text(encoding="utf-8"))
         self.assertTrue(any(entry["file"].endswith("main.cpp") for entry in commands))
-        # Nothing but compile_commands.json appears outside .mud/; no manifest is written.
-        self.assertEqual(self.project_entries(proj) - before, {"compile_commands.json"})
+        # Nothing appears outside .mud/, which git is told to leave alone.
+        self.assertEqual(self.project_entries(proj), before)
+        self.assertEqual((proj / ".mud" / ".gitignore").read_text(encoding="utf-8"), "*\n")
 
-        # Configured with mud's toolchain file and hook, from the project's own folder.
+        # Configured from the project's own folder, with no toolchain file of mud's.
         cache = (proj / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
-        self.assertIn(".mud/toolchain/dev.cmake", cache)
-        self.assertIn("CMAKE_PROJECT_INCLUDE", cache)
+        self.assertNotIn("CMAKE_TOOLCHAIN_FILE", cache)
+        self.assertNotIn("CMAKE_PROJECT_INCLUDE", cache)
         self.assertIn(f"CMAKE_HOME_DIRECTORY:INTERNAL={proj.as_posix()}", cache)
 
         again = self.mud("build", cwd=proj)
@@ -128,6 +130,10 @@ class WrappedNoManifest(MudTestCase):
         proj = self.project("wrapped/lib-exe-tests")
         sub = self.mud("build", cwd=proj / "app")
         # app/ has its own CMakeLists.txt, which has no project() call.
+        # Alone it is no project; what CMake says of it is what the user sees.
+        self.assertFailed(sub)
+        self.isolate(proj / "app")
+        sub = self.mud("build", cwd=proj / "app")
         self.assertExit(sub, 2)
         self.assertIn("`CMakeLists.txt` has no project() call", sub.err, msg=repr(sub))
 
@@ -195,6 +201,7 @@ class WrappedNoManifest(MudTestCase):
                 "main.cpp": "int main() { return EXTRA_VAL - 1; }\n",
             },
         )
+        self.isolate(proj)
         self.assertOk(self.mud("build", cwd=proj))
         commands = json.loads((proj / "compile_commands.json").read_text(encoding="utf-8"))
         self.assertTrue(any("EXTRA_VAL=1" in entry["command"] for entry in commands))
@@ -312,6 +319,7 @@ class WrappedNoManifest(MudTestCase):
         env = self.env()
         env["PKG_CONFIG_PATH"] = str(decoy)
         env["PKG_CONFIG_LIBDIR"] = str(decoy)
+        self.isolate(proj)
         res = self.mud("build", cwd=proj, env=env)
         self.assertOk(res)
 
@@ -328,6 +336,7 @@ class WrappedNoManifest(MudTestCase):
                 "main.cpp": "int main() { return 0; }\n",
             },
         )
+        self.isolate(proj)
         self.assertOk(self.mud("build", cwd=proj))
         self.assertNotIn("-std=", self._command_of(proj, "main.cpp"))
         self.assertNotIn("CMAKE_CXX_STANDARD", (proj / ".mud" / "toolchain" / "dev.cmake").read_text())

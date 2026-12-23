@@ -373,6 +373,7 @@ class NestedCMakeBuilds(MudTestCase):
 
     def test_a_wrapped_project_builds_local_vendored_code_with_external_project(self):
         proj = self.project("wrapped/external-project")
+        self.isolate(proj)
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         printed = self._printed(run.out)

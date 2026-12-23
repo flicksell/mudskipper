@@ -180,13 +180,13 @@ class ExitCodeTest(MudTestCase):
         res = self.mud("run", "--bin", "no_such_bin", cwd=multi)
         self.assertExit(res, 2)
         self.assertIn("no_such_bin", res.err, msg=repr(res))
-        self.assertEqual([p.name for p in (multi / ".mud").iterdir()], ["lock"])
+        self.assertEqual(sorted(p.name for p in (multi / ".mud").iterdir()), [".gitignore", "lock"])
 
         lib = self.project("lib-only")
         res = self.mud("run", cwd=lib)
         self.assertExit(res, 2)
         self.assertErrorFormat(res)
-        self.assertEqual([p.name for p in (lib / ".mud").iterdir()], ["lock"])
+        self.assertEqual(sorted(p.name for p in (lib / ".mud").iterdir()), [".gitignore", "lock"])
 
     def test_unknown_test_name_is_exit_2_and_help_lists_the_tests(self):
         proj = self.project("failing-test")
@@ -264,7 +264,7 @@ class ExitCodeTest(MudTestCase):
                 res = self.mud("build", cwd=proj)
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res)
-                self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+                self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
 
     def test_work_that_fails_is_exit_1(self):
         proj = self.make_project(
@@ -837,5 +837,5 @@ class RegenerationTest(MudTestCase):
         self.assertOk(self.mud("clean", cwd=proj))
         self.assertEqual(
             self.project_entries(proj, ignore_mud=False),
-            {"mud.toml", ".mud", ".mud/lock", "include", "include/headers", "include/headers/h.hpp"},
+            {"mud.toml", ".mud", ".mud/.gitignore", ".mud/lock", "include", "include/headers", "include/headers/h.hpp"},
         )

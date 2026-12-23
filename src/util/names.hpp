@@ -21,6 +21,8 @@ inline constexpr std::string_view env_cmake = "MUD_CMAKE";
 inline constexpr std::string_view env_ninja = "MUD_NINJA";
 inline constexpr std::string_view env_registry = "MUD_REGISTRY";
 inline constexpr std::string_view env_index = "MUD_INDEX";
+// Windows: the folders a project's find_program searches, read by the toolchain file.
+inline constexpr std::string_view env_program_path = "MUD_PROGRAM_PATH";
 
 // Where the index is fetched from unless MUD_INDEX names another place (index.md): a git
 // repository, then `#<branch>:<folder>`. `builtin` instead means the index inside the binary.

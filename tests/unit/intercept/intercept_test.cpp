@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -198,12 +199,80 @@ TEST_CASE("the allowlists") {
   CHECK(mud::system_allowlist(Os::linux_os).size() == 18);
   CHECK(mud::system_machine_allowlist() == std::vector<std::string>{"Vulkan"});
   CHECK(mud::system_allowlist(Os::linux_os).back() == "xkbcommon");
-  CHECK(mud::tool_allowlist(false) == std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX",
-                                                               "BISON", "CCache", "ccache",
-                                                               "sccache"});
-  CHECK(mud::tool_allowlist(true) ==
-        std::vector<std::string>{"PkgConfig", "Git", "Perl", "FLEX", "BISON", "CCache", "ccache",
-                                 "sccache", "Python3", "Python", "PythonInterp"});
+  // Every CMake module that finds programs only, and the compiler caches; Python only with an
+  // interpreter.
+  const std::vector<std::string> without = mud::tool_allowlist(false);
+  const std::vector<std::string> with = mud::tool_allowlist(true);
+  for (const char* name : {"PkgConfig", "Git", "Perl", "FLEX", "BISON", "Doxygen", "Gettext",
+                           "Java", "SWIG", "Wget", "Patch", "CCache", "ccache", "sccache"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(without, name) != without.end());
+    CHECK(std::ranges::find(with, name) != with.end());
+  }
+  for (const char* name : {"Python3", "Python", "PythonInterp"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(without, name) == without.end());
+    CHECK(std::ranges::find(with, name) != with.end());
+  }
+  CHECK(with.size() == without.size() + 3);
+  // In a dependency's build, what only makes extras is given when the library requires it.
+  const std::vector<std::string> required = mud::tools_when_required();
+  for (const char* name : {"Doxygen", "SWIG", "Java", "LATEX", "Gettext"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(required, name) != required.end());
+  }
+  for (const char* name : {"PkgConfig", "Git", "Perl", "FLEX", "BISON", "PythonInterp"}) {
+    CAPTURE(name);
+    CHECK(std::ranges::find(required, name) == required.end());
+  }
+  CHECK(mud::tool_program("Gettext", Os::linux_os) == "msgfmt");
+  CHECK(mud::tool_program("Subversion", Os::macos) == "svn");
+  CHECK(mud::tool_program("Python3", Os::windows) == "python");
+  CHECK(mud::tool_program("Python3", Os::linux_os) == "python3");
+  CHECK(mud::tool_program("PowerShell", Os::windows) == "powershell");
+}
+
+// The Find modules CMake ships that are not tools: each finds a library, headers or flags, or is
+// a helper. With cmake_tool_modules(), every module of the CMake that built these tests is in one
+// of the two lists, so a CMake release that adds a module fails this test until it is
+// classified: a tool when it finds programs only (read the module: find_program and no
+// find_library, find_path or find_package), else here.
+TEST_CASE("every Find module of CMake is classified as a tool or not") {
+  const std::set<std::string> not_tools = {
+      "ALSA", "ASPELL", "AVIFile", "Armadillo", "BLAS", "BZip2", "Backtrace", "Boost", "Bullet",
+      "CABLE", "CUDA", "CUDAToolkit", "CURL", "Coin3D", "Cups", "Curses", "CxxTest", "DCMTK",
+      "Dart", "DevIL", "EXPAT", "FLTK", "FLTK2", "Fontconfig", "Freetype", "GDAL", "GIF", "GLEW",
+      "GLU", "GLUT", "GSL", "GTK", "GTK2", "GTest", "GnuTLS", "HDF5", "HSPELL", "HTMLHelp", "ICU",
+      "Ice", "Iconv", "ImageMagick", "Intl", "JNI", "JPEG", "Jasper", "KDE3", "KDE4", "LAPACK",
+      "LTTngUST", "LibArchive", "LibLZMA", "LibXml2", "LibXslt", "Libinput", "Lua", "Lua50",
+      "Lua51", "MFC", "MPEG", "MPEG2", "MPI", "Matlab", "Motif", "ODBC", "OpenACC", "OpenAL",
+      "OpenCL", "OpenGL", "OpenMP", "OpenSP", "OpenSSL", "OpenSceneGraph", "OpenThreads", "PHP4",
+      "PNG", "PackageHandleStandardArgs", "PackageMessage", "PerlLibs", "PhysFS", "Pike",
+      "PostgreSQL", "Producer", "Protobuf", "Python", "Python2", "Python3", "PythonLibs", "Qt",
+      "Qt3", "Qt4", "QuickTime", "RTI", "Ruby", "SDL", "SDL_gfx", "SDL_image", "SDL_mixer",
+      "SDL_net", "SDL_sound", "SDL_ttf", "SQLite3", "TCL", "TIFF", "TclStub", "Threads",
+      "Vulkan", "X11", "XCTest", "XMLRPC", "XalanC", "XercesC", "ZLIB", "osg", "osgAnimation",
+      "osgDB", "osgFX", "osgGA", "osgIntrospection", "osgManipulator", "osgParticle",
+      "osgPresentation", "osgProducer", "osgQt", "osgShadow", "osgSim", "osgTerrain", "osgText",
+      "osgUtil", "osgViewer", "osgVolume", "osgWidget", "osg_functions", "wxWidgets",
+      "wxWindows"};
+  std::set<std::string> tools;
+  for (const mud::ToolModule& module : mud::cmake_tool_modules()) {
+    CHECK(tools.emplace(module.name).second);
+    CHECK_FALSE(not_tools.contains(std::string(module.name)));
+  }
+  const fs::path modules = fs::path(MUD_TEST_CMAKE_MODULES);
+  REQUIRE(fs::is_directory(modules));
+  std::size_t seen = 0;
+  for (const fs::directory_entry& entry : fs::directory_iterator(modules)) {
+    const std::string file = entry.path().filename().string();
+    if (!file.starts_with("Find") || !file.ends_with(".cmake")) continue;
+    const std::string name = file.substr(4, file.size() - 4 - 6);
+    CAPTURE(name);
+    CHECK((tools.contains(name) || not_tools.contains(name)));
+    ++seen;
+  }
+  CHECK(seen > 100);
 }
 
 TEST_CASE("the system .pc folder: the allowlist's .pc files and what they require") {
@@ -373,4 +442,18 @@ TEST_CASE("the reason of a failed lookup follows the packages it names") {
   log[2].message.clear();
   log[3].message.clear();
   CHECK(mud::not_found_chain(requests, 0).empty());
+}
+
+TEST_CASE("platform_file judges a library and a header by their names") {
+  mud::HookState platform;
+  platform.platform_roots = {"/usr"};
+  platform.platform_libraries = {"m", "X11", "xcb*"};
+  platform.platform_headers = {"X11", "math.h"};
+  CHECK(mud::platform_file("/usr/lib/x86_64-linux-gnu/libX11.so", platform));
+  CHECK(mud::platform_file("/usr/lib/libm.so.6", platform));
+  CHECK(mud::platform_file("/usr/lib/libxcb-shm.a", platform));
+  CHECK_FALSE(mud::platform_file("/usr/lib/libfmt.a", platform));
+  CHECK(mud::platform_file("/usr/include/X11/Xlib.h", platform));
+  CHECK(mud::platform_file("/usr/include/x86_64-linux-gnu/math.h", platform));
+  CHECK_FALSE(mud::platform_file("/usr/include/fmt/core.h", platform));
 }

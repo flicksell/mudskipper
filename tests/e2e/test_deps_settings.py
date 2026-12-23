@@ -621,7 +621,7 @@ class ManifestDependencyValidationTest(MudTestCase):
                 res = self.mud("build", cwd=proj)
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res)
-                self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+                self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])
 
         # Reserved keys reject with "not supported yet".
         reserved = {

@@ -169,6 +169,21 @@ const ManifestDep* declared_entry(const Declaration& declaration, const NameMap&
 // archive whose declared hash, if any, is the pinned one.
 bool declaration_pinned(const Declaration& declaration, const LockedPackage& locked);
 
+// The error of a declared package that requires `needed`, which an open build leaves to the
+// machine (DepsRequest::open): store_cannot_stand_in gives it a reason.
+std::unexpected<Error> machine_dependency_error(std::string_view name, std::string_view needed);
+
+// Why the store's build of `name`, a declared package, cannot stand in for the library
+// FetchContent would have built in the project's tree, read from the error its build ended with
+// (wrapped.md, "Built with the project"): what it installs is refused (a shared library, no
+// usable CMake package, a package without targets, nothing), or mud cannot build it on its own,
+// where the project's settings do not reach it. A short reason ("it installs a shared library"),
+// or nullopt for any other error: one about another package, a source that cannot be fetched, a
+// leak. `patched`: the declaration has a PATCH_COMMAND, which mud runs in neither place, so a
+// build that fails without it is no reason.
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
+                                                 bool patched);
+
 // Whether `written`, a FetchContent_Declare as the project's files write it (variables not
 // expanded), can be the declaration `locked` was pinned for: the same URL, and the same GIT_TAG
 // or hash where the text gives them. A lockfile entry of a declaration is used before the
@@ -288,6 +303,8 @@ struct PassDecision {
   // A required lookup of a system-allowlist package that the machine does not have: the CMake
   // name. The configure failure is then this, not a generic one.
   std::optional<std::string> missing_system;
+  // The same for a build tool, when the configure failed.
+  std::optional<std::string> missing_tool;
   std::vector<RecordedLookup> record;
 };
 

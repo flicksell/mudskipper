@@ -13,7 +13,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | Command | Summary |
 |---|---|
 | `mud new <name> [--lib]` | Create folder `<name>` with `mud.toml`, starter source files, `.gitignore`, and `AGENTS.md`. |
-| `mud init [--lib] [--name <name>]` | Initialize the current folder (or write a wrapped manifest if `CMakeLists.txt` exists). |
+| `mud init [--lib \| --isolated] [--name <name>]` | Initialize the current folder; with a `CMakeLists.txt`, list what the project takes from this machine. |
 | `mud build [--release] [-j <n>]` | Fetch and build missing dependencies, generate, configure when needed, and build every target. |
 | `mud run [--bin <name>] [--release] [-j <n>] [-- <args>...]` | Build, then run an executable from your current directory. |
 | `mud test [<name>...] [--release] [-j <n>]` | Build, then run all tests or only the named tests. |
@@ -80,11 +80,11 @@ Writes:
 - With `--lib`: `include/<name>/<name>.hpp`, `src/<name>.cpp` defining `int <ns>::add(int, int)` (`-` replaced by `_`), and `tests/add.cpp`. Rejects C++ keywords and alternative operator tokens (such as `class`, `new`, `and`).
 - `AGENTS.md`: a short note for coding assistants on building with `mud` and where settings go. Skipped with `--no-agents` or when `MUD_NO_AGENTS` is set to a non-empty value.
 
-### `mud init [--lib] [--name <name>]`
+### `mud init [--lib | --isolated] [--name <name>]`
 
 Creates the same starter files in the current directory without overwriting or editing any existing file (`.gitignore` included).
 
-- If a `CMakeLists.txt` exists in the current directory, `mud init` writes a wrapped manifest (`[cmake] root = "CMakeLists.txt"`, no `cpp`, no starter source files) and `.gitignore`. It derives the package name from `--name`, else the first `project()` call or the folder name (normalizing uppercase letters and punctuation into `-` when needed). Without a `mud.toml` there it first configures the project once and records what it finds on this machine (`[cmake] from-machine`, `pkg-config-from-machine`, and the project's own toolchain file), then prints a table of where each package came from. See [Adopting mud](adopting.md).
+- If a `CMakeLists.txt` exists in the current directory, `mud init` writes a wrapped manifest (`[cmake] root = "CMakeLists.txt"`, no `cpp`, no starter source files) and `.gitignore`. It derives the package name from `--name`, else the first `project()` call or the folder name (normalizing uppercase letters and punctuation into `-` when needed). Without a `mud.toml` there it first configures the project once and records what it finds on this machine (`[cmake] from-machine`, `pkg-config-from-machine`, and the project's own toolchain file), then prints a table of where each package came from. When a list would not be enough, it writes `from-machine = ["*"]` and says why. `--isolated` configures nothing and lists nothing: the build uses nothing of this machine but its compiler and platform. See [Adopting mud](adopting.md).
 - Otherwise, it takes the package name from `--name` or the folder name.
 - Writes `AGENTS.md` as `mud new` does (a variant for wrapped CMake projects), unless one exists.
 
@@ -92,7 +92,7 @@ Creates the same starter files in the current directory without overwriting or e
 
 Brings `mud.lock` in line with `mud.toml`, fetches and builds missing dependencies into the store, generates `.mud/gen/` and `.mud/toolchain/`, configures when inputs changed, builds every target, and copies `compile_commands.json` to the project root.
 
-Works in a folder with a top-level `CMakeLists.txt` and no `mud.toml`. When nothing changed and every store entry still has `.mud-meta.json`, skips dependency resolution and configure.
+In a folder with a top-level `CMakeLists.txt` and no `mud.toml`, builds the project as CMake does on this machine, writes nothing outside `.mud/`, and says what came from the machine. For a project with its own CMake, `Finished` ends with `not isolated`, `isolated but for <n>` or `isolated` ([Existing CMake projects](existing-cmake.md#what-is-reproducible)). When nothing changed and every store entry still has `.mud-meta.json`, skips dependency resolution and configure.
 
 ### `mud run [--bin <name>] [--release] [-j <n>] [-- <args>...]`
 
@@ -112,7 +112,7 @@ Builds, then runs CTest in `.mud/build/<profile>/` with `--output-on-failure`.
 
 ### `mud clean`
 
-Empties `.mud/` (keeping `.mud/`, `.mud/lock`, and `.mud/mud.lock`) and deletes root `compile_commands.json`. Requires a `mud.toml` or a `CMakeLists.txt` in the starting folder. Deletes nothing in `~/.mud/` (or `%LOCALAPPDATA%\mud`).
+Empties `.mud/` (keeping `.mud/`, `.mud/.gitignore`, `.mud/lock`, and `.mud/mud.lock`) and deletes root `compile_commands.json`. Requires a `mud.toml` or a `CMakeLists.txt` in the starting folder. Deletes nothing in `~/.mud/` (or `%LOCALAPPDATA%\mud`).
 
 ### `mud add <name> [source] [--dev]`
 
@@ -129,7 +129,7 @@ Appends one entry to `[dependencies]` (or `[dev-dependencies]` with `--dev`) in 
 - With `--git`, resolves `--tag`, `--branch`, or default branch via `git ls-remote`, or records `--rev`.
 - With `--url`, uses `--sha256` if provided, or downloads the archive once to hash it.
 - With `--path`, writes `{ path = "..." }` relative to the project, and warns when the folder is outside the project's git repository.
-- In a folder with `CMakeLists.txt` and no `mud.toml`, creates a wrapped `mud.toml` first (and moves `.mud/mud.lock` to `mud.lock` if present).
+- In a folder with `CMakeLists.txt` and no `mud.toml`, creates a `mud.toml` first that leaves everything else to this machine (`from-machine = ["*"]`), and moves `.mud/mud.lock` to `mud.lock` if present.
 - Takes the names the dependency answers to off `[cmake] from-machine` and `pkg-config-from-machine` in the same step, printing a `Removing` line for each.
 
 ### `mud status`

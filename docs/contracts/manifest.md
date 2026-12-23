@@ -60,7 +60,7 @@ options = { MYAPP_GPU = true }  # CMake cache variables for the project's own co
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
 root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMakeLists.txt
 conventions = false             # wrapped mode only: apply the layout conventions
-from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine
+from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine; ["*"]: everything does
 pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
 variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
 toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file
@@ -92,7 +92,7 @@ near   = { path = "../near" }                                  # a folder on thi
 |---|---|
 | A string, or a table with none of `git`, `url` and `path` | The package of that name in the built-in index ([index.md](index.md)). The string, or the table's optional `version`, is the lowest version accepted: one to four numbers separated by dots, or `"*"` for any. Milestone 1's index has one version of each library; ranges and a choice of versions are milestone 3 |
 | `git` | A git repository. At most one of `tag`, `rev`, `branch`; with none, the default branch. `rev` is the full 40-character commit |
-| `url` | An archive (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). `sha256` is required |
+| `url` | An archive: zip (`.zip`, a NuGet `.nupkg`) or tar, plain or compressed with gzip, bzip2, xz or zstd, known by its content, whatever the URL's name. `sha256` is required |
 | `path` | A folder on this machine, relative to the folder of the `mud.toml` that names it; it may lie outside the project (`../mylib`). It is built where it is, never copied, and rebuilt when a file in it changes ([store.md](store.md), "Path sources"). It is not reproducible: `mud.lock` records only the path ([lockfile.md](lockfile.md)) |
 
 - More than one of `git`, `url` and `path` (``takes only one of `git`, `url` and `path` ``), `version` together with any of them, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
@@ -111,7 +111,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | `find` | array of strings | CMake package names that mean this dependency, besides its own name. A dependency named `glfw` whose package is asked for as `glfw3` needs `find = ["glfw3"]`. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module, never by its config file. Each must be the dependency's name or in `find` (compared without regard to case; for an index dependency that sets no `find` in `mud.toml`, checked after merging with the index) |
 | `components` | array of strings | The components to look its CMake package up with when the package defines no target unless asked for components and its installed files do not name them ([interception.md](interception.md), "Target discovery"). Default: the components its files name |
-| `aliases` | table: string values | Further target names, defined whenever its package is answered, by `find_package` or `FetchContent`: alias → exported target |
+| `aliases` | table: string values | Further target names, given whenever its package is answered, by `find_package` or `FetchContent`: alias → exported target. A `find_package` answer defines only those with `::`; a link of one without `::` reaches its target unless the project has a target of that name ([interception.md](interception.md), "From the store", step 8) |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
 | `deps` | array of strings | Packages the library's CMake build needs and does not look up by a name `mud` knows ([backends.md](backends.md), "`deps`") |

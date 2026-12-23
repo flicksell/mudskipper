@@ -1,0 +1,83 @@
+# `mud add` of one index library in projects of held-out-2.toml that `mud build` builds with the
+# machine's libraries (docs/notes/held-out-2.md): of three kinds, the project that takes the most
+# from the machine, and of the index libraries it looks up the first and the last by name.
+
+[[project]]
+name = "mixxx-ffmpeg"
+repo = "https://github.com/mixxxdj/mixxx"
+tag = "2.6.1"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["ffmpeg"]
+setup = { linux = [
+  'apt-get install -y -q sudo > /dev/null && tools/debian_buildenv.sh setup > /dev/null',
+] }
+from = "gui"
+
+[[project]]
+name = "mixxx-zlib"
+repo = "https://github.com/mixxxdj/mixxx"
+tag = "2.6.1"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["zlib"]
+setup = { linux = [
+  'apt-get install -y -q sudo > /dev/null && tools/debian_buildenv.sh setup > /dev/null',
+] }
+from = "gui"
+
+[[project]]
+name = "warzone2100-curl"
+repo = "https://github.com/Warzone2100/warzone2100"
+tag = "4.7.0"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["curl"]
+setup = { linux = [
+  './get-dependencies_linux.sh ubuntu build-dependencies > /dev/null',
+  'mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1 && cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build > /dev/null && cmake --build /tmp/sdl/build > /dev/null && cmake --install /tmp/sdl/build --prefix /usr/local > /dev/null && ldconfig',
+] }
+from = "game"
+
+[[project]]
+name = "warzone2100-zlib"
+repo = "https://github.com/Warzone2100/warzone2100"
+tag = "4.7.0"
+systems = ["linux"]
+size = "large"
+tests = false
+add = ["zlib"]
+setup = { linux = [
+  './get-dependencies_linux.sh ubuntu build-dependencies > /dev/null',
+  'mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1 && cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build > /dev/null && cmake --build /tmp/sdl/build > /dev/null && cmake --install /tmp/sdl/build --prefix /usr/local > /dev/null && ldconfig',
+] }
+from = "game"
+
+[[project]]
+name = "melonds-enet"
+repo = "https://github.com/melonDS-emu/melonDS"
+tag = "1.1"
+systems = ["linux"]
+size = "medium"
+tests = false
+add = ["enet"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake extra-cmake-modules libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev libarchive-dev libenet-dev libzstd-dev libfaad-dev qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-svg-dev > /dev/null',
+] }
+from = "emulator"
+
+[[project]]
+name = "melonds-zstd"
+repo = "https://github.com/melonDS-emu/melonDS"
+tag = "1.1"
+systems = ["linux"]
+size = "medium"
+tests = false
+add = ["zstd"]
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake extra-cmake-modules libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev libarchive-dev libenet-dev libzstd-dev libfaad-dev qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-svg-dev > /dev/null',
+] }
+from = "emulator"

@@ -170,15 +170,18 @@ std::vector<std::string> trace_arguments(const fs::path& trace) {
   return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.string()};
 }
 
-std::vector<Download> traced_downloads(std::string_view trace, const fs::path& source_root,
+std::vector<Download> traced_downloads(std::string_view trace,
+                                       const std::vector<fs::path>& source_roots,
                                        const fs::path& build_dir) {
   std::vector<Download> out;
   std::map<std::string, Download> declared; // FetchContent name, lower case -> its source
   // The call at each frame, outermost first: file, line, command in lower case.
   std::vector<std::tuple<fs::path, std::size_t, std::string>> stack;
   std::error_code ignored;
-  const fs::path root =
-      source_root.empty() ? fs::path() : fs::weakly_canonical(source_root, ignored);
+  std::vector<fs::path> roots;
+  for (const fs::path& root : source_roots) {
+    roots.push_back(fs::weakly_canonical(root, ignored));
+  }
   std::size_t start = 0;
   while (start < trace.size()) {
     std::size_t end = trace.find('\n', start);
@@ -223,9 +226,10 @@ std::vector<Download> traced_downloads(std::string_view trace, const fs::path& s
           break;
         }
       }
-      for (auto it = stack.rbegin(); !populate.cpm && !root.empty() && it != stack.rend(); ++it) {
+      for (auto it = stack.rbegin(); !populate.cpm && it != stack.rend(); ++it) {
         const fs::path& file = std::get<0>(*it);
-        if (resolves_inside(file, root) &&
+        if (std::any_of(roots.begin(), roots.end(),
+                        [&](const fs::path& root) { return resolves_inside(file, root); }) &&
             (build_dir.empty() || !resolves_inside(file, build_dir))) {
           populate.from = file;
           populate.line = std::get<1>(*it);
@@ -455,12 +459,13 @@ bool failure_follows(const Download& download, std::string_view output) {
 }
 
 Result<DownloadOutcome>
-handle_downloads(std::string_view name, const fs::path& source_root, const fs::path& build_dir,
+handle_downloads(std::string_view name, const std::vector<fs::path>& source_roots,
+                 const fs::path& build_dir,
                  const fs::path& base, bool dependency, std::string_view output,
                  std::vector<Download>& provided, const std::set<std::string>& populated,
                  const std::function<Result<int>(const std::vector<std::string>&)>& traced,
                  const fs::path& home, const fs::path& cmake) {
-  if (!mentions_download(source_root)) {
+  if (std::none_of(source_roots.begin(), source_roots.end(), mentions_download)) {
     return DownloadOutcome{};
   }
   const fs::path trace = build_dir / "mud-trace.json";
@@ -474,7 +479,7 @@ handle_downloads(std::string_view name, const fs::path& source_root, const fs::p
 
   DownloadOutcome outcome;
   std::vector<Download> stopped;
-  for (const Download& download : traced_downloads(text, source_root, build_dir)) {
+  for (const Download& download : traced_downloads(text, source_roots, build_dir)) {
     if (!download.populate.empty()) {
       // Answered already: CMake took the folder it was given.
       if (populated.contains(lower(download.populate))) {

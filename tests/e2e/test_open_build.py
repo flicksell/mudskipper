@@ -1,0 +1,381 @@
+"""End-to-end tests of the build of a CMake project with no mud.toml: what plain CMake builds on
+this machine, `mud build` builds, and says what is not isolated. docs/contracts/wrapped.md, "Open
+and isolated builds"."""
+
+import http.server
+import threading
+
+from mudtest import MudTestCase
+
+# The packages "the machine" has: each is a header whose function returns 7.
+CONFIG = """\
+add_library({name}::{name} INTERFACE IMPORTED)
+set_target_properties({name}::{name} PROPERTIES
+  INTERFACE_INCLUDE_DIRECTORIES "${{CMAKE_CURRENT_LIST_DIR}}/../../../include")
+set({name}_FOUND TRUE)
+"""
+
+TWO = """\
+cmake_minimum_required(VERSION 3.20)
+project(reader CXX)
+find_package(custompkg REQUIRED)
+find_package(otherpkg REQUIRED)
+add_executable(reader main.cpp)
+target_link_libraries(reader PRIVATE custompkg::custompkg otherpkg::otherpkg)
+"""
+
+TWO_MAIN = """\
+#include <basic_find.hpp>
+#include <other.hpp>
+#include <cstdio>
+int main() { std::printf("value=%d other=%d\\n", basic_find_value(), other_value()); }
+"""
+
+BASE_MAIN = """\
+#include <cstdio>
+#include "ix_base.hpp"
+int main() { std::printf("base=%d\\n", ix_base_value()); }
+"""
+
+
+def _said(completed, verb):
+    return [line.strip() for line in completed.err.splitlines() if line.strip().startswith(verb)]
+
+
+class OpenBuild(MudTestCase):
+    def machine(self):
+        """The environment of a machine that has custompkg and otherpkg installed."""
+        inline = "#pragma once\ninline int {}() {{ return 7; }}\n"
+        prefix = self.make_project(
+            "machine",
+            {
+                "lib/cmake/custompkg/custompkg-config.cmake": CONFIG.format(name="custompkg"),
+                "lib/cmake/otherpkg/otherpkg-config.cmake": CONFIG.format(name="otherpkg"),
+                "include/basic_find.hpp": inline.format("basic_find_value"),
+                "include/other.hpp": inline.format("other_value"),
+            },
+        )
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        return env
+
+    def index(self):
+        url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry({"basic-find": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                                      "find": ["custompkg"]}})
+
+    def test_the_machines_packages_are_used_and_counted_and_nothing_is_written(self):
+        self.index()
+        machine = self.machine()
+        proj = self.make_project("reader", {"CMakeLists.txt": TWO, "main.cpp": TWO_MAIN})
+        before = self.project_entries(proj)
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=7 other=7\n", msg=repr(ran))
+        self.assertEqual(len(_said(ran, "Configuring")), 1, msg=repr(ran))
+        self.assertEqual(
+            _said(ran, "Using"),
+            ["Using 2 packages from this machine: mud status lists them, mud init records them"],
+            msg=repr(ran),
+        )
+        self.assertTrue(_said(ran, "Finished")[0].endswith(", not isolated"), msg=repr(ran))
+        self.assertEqual(self.project_entries(proj), before)
+        self.assertEqual((proj / ".mud" / ".gitignore").read_text(encoding="utf-8").strip(), "*")
+
+        status = self.mud("status", cwd=proj, env=machine)
+        self.assertOk(status)
+        rows = {line.split()[0]: line for line in status.out.splitlines()[1:]}
+        self.assertEqual(set(rows), {"custompkg", "otherpkg"}, msg=repr(status))
+        self.assertIn("mud add basic-find", rows["custompkg"])
+        self.assertIn("not in the index", rows["otherpkg"])
+
+    def test_adding_libraries_one_at_a_time_keeps_the_project_building(self):
+        self.index()
+        machine = self.machine()
+        proj = self.make_project("reader", {"CMakeLists.txt": TWO, "main.cpp": TWO_MAIN})
+        self.assertOk(self.mud("build", cwd=proj, env=machine))
+
+        self.assertOk(self.mud("add", "basic-find", cwd=proj, env=machine))
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('from-machine = ["*"]', text)
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=66 other=7\n", msg=repr(ran))
+        self.assertEqual(_said(ran, "Using"),
+                         ["Using 1 package from this machine: mud status lists it"], msg=repr(ran))
+
+        other = self.make_project(
+            "libs/otherlib",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\nproject(otherpkg CXX)\n"
+                    "add_library(otherpkg STATIC other.cpp)\n"
+                    "add_library(otherpkg::otherpkg ALIAS otherpkg)\n"
+                    "target_include_directories(otherpkg PUBLIC $<BUILD_INTERFACE:"
+                    "${CMAKE_CURRENT_SOURCE_DIR}> $<INSTALL_INTERFACE:include>)\n"
+                    "install(TARGETS otherpkg EXPORT otherpkg DESTINATION lib)\n"
+                    "install(FILES other.hpp DESTINATION include)\n"
+                    "install(EXPORT otherpkg NAMESPACE otherpkg:: FILE otherpkg-config.cmake"
+                    " DESTINATION lib/cmake/otherpkg)\n"
+                ),
+                "other.hpp": "#pragma once\nint other_value();\n",
+                "other.cpp": '#include "other.hpp"\nint other_value() { return 8; }\n',
+            },
+        )
+        self.assertOk(self.mud("add", "otherpkg", "--path", str(other), cwd=proj, env=machine))
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=66 other=8\n", msg=repr(ran))
+        self.assertIn("Using nothing from this machine but its platform", ran.err, msg=repr(ran))
+
+        # Nothing is left to leave to the machine: the line can go, and the build is isolated.
+        (proj / "mud.toml").write_text(
+            (proj / "mud.toml").read_text(encoding="utf-8").replace('from-machine = ["*"]\n', ""),
+            encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=66 other=8\n", msg=repr(ran))
+        self.assertTrue(_said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
+
+    def test_init_isolated_is_the_strict_build(self):
+        self.index()
+        machine = self.machine()
+        proj = self.make_project("reader", {"CMakeLists.txt": TWO, "main.cpp": TWO_MAIN})
+        self.assertOk(self.mud("init", "--isolated", "--no-agents", cwd=proj, env=machine))
+        self.assertNotIn("from-machine", (proj / "mud.toml").read_text(encoding="utf-8"))
+        failed = self.mud("build", cwd=proj, env=machine)
+        self.assertExit(failed, 1)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("requires the CMake package `custompkg`", message, msg=repr(failed))
+        self.assertIn("mud add basic-find", help_line, msg=repr(failed))
+
+        both = self.make_project("both", {"CMakeLists.txt": TWO})
+        refused = self.mud("init", "--isolated", "--lib", cwd=both)
+        self.assertExit(refused, 2)
+        self.assertFalse((both / "mud.toml").exists())
+
+    def test_a_required_package_the_machine_lacks_is_the_error(self):
+        self.index()
+        proj = self.make_project("reader", {"CMakeLists.txt": TWO, "main.cpp": TWO_MAIN})
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertEqual(message, "error: `reader` requires the CMake package `custompkg`, which "
+                                  "CMake does not find on this machine", msg=repr(failed))
+        self.assertIn("mud add basic-find", help_line, msg=repr(failed))
+        self.assertFalse((proj / "mud.toml").exists())
+
+    def test_an_optional_lookup_is_not_blamed_for_another_failure(self):
+        self.index()
+        proj = self.make_project("reader", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(reader CXX)\n"
+                              "find_package(custompkg QUIET)\n"
+                              'message(FATAL_ERROR "the licence file is not here")\n'})
+        ran = self.mud("build", cwd=proj)
+        self.assertNotEqual(ran.code, 0, msg=repr(ran))
+        self.assertIn("the licence file is not here", ran.err)
+        self.assertEqual(_said(ran, "Missing"),
+                         ["Missing `custompkg` (find_package, optional): mud add basic-find"],
+                         msg=repr(ran))
+        self.assertEqual(_said(ran, "help:"), [], msg=repr(ran))
+
+    def test_a_module_that_never_says_it_found_anything_is_not_blamed(self):
+        # FreeRDP's Findlibusb-1.0.cmake sets no libusb-1.0_FOUND, and CMake goes on after it.
+        proj = self.make_project("quiet", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(quiet CXX)\n"
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(silent REQUIRED)\n"
+                              'message(FATAL_ERROR "the licence file is not here")\n',
+            "Findsilent.cmake": "set(SILENT_LIBRARIES m)\n"})
+        ran = self.mud("build", cwd=proj)
+        self.assertNotEqual(ran.code, 0, msg=repr(ran))
+        self.assertIn("the licence file is not here", ran.err)
+        self.assertIn("configuring `quiet` failed", ran.err)
+        self.assertNotIn("`silent`", ran.err, msg=repr(ran))
+
+    def test_a_second_lookup_of_a_package_loads_its_other_components(self):
+        # pcsx2 and mumble look Qt up once for its libraries and again for its translation tools.
+        machine = self.machine()
+        config = self.tmp / "machine" / "lib" / "cmake" / "parts" / "parts-config.cmake"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            "foreach(part IN LISTS parts_FIND_COMPONENTS)\n"
+            "  add_library(parts::${part} INTERFACE IMPORTED)\n"
+            "endforeach()\nset(parts_FOUND TRUE)\n", encoding="utf-8")
+        proj = self.make_project(
+            "twice",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\nproject(twice CXX)\n"
+                    "find_package(parts COMPONENTS core REQUIRED)\n"
+                    "find_package(parts COMPONENTS gui REQUIRED)\n"
+                    "add_executable(twice main.cpp)\n"
+                    "target_link_libraries(twice PRIVATE parts::core parts::gui)\n"
+                ),
+                "main.cpp": "int main() {}\n",
+            },
+        )
+        ran = self.mud("run", cwd=proj, env=machine)
+        self.assertOk(ran)
+        self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
+
+    def test_the_users_environment_reaches_the_build(self):
+        proj = self.make_project(
+            "environ",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\nproject(environ CXX)\n"
+                    'if(NOT "$ENV{READER_SETTING}" STREQUAL "from the user")\n'
+                    '  message(FATAL_ERROR "READER_SETTING is \'$ENV{READER_SETTING}\'")\nendif()\n'
+                    "add_executable(environ main.cpp)\n"
+                ),
+                "main.cpp": "#ifndef FROM_CXXFLAGS\n#error no CXXFLAGS\n#endif\nint main() {}\n",
+            },
+        )
+        env = self.env()
+        env["READER_SETTING"] = "from the user"
+        env["CXXFLAGS"] = "-DFROM_CXXFLAGS"
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
+    def test_a_download_without_a_hash_goes_through_and_is_counted(self):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b"set(ANSWER 42)\n"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        proj = self.make_project(
+            "fetches",
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.20)\nproject(fetches CXX)\n"
+                    f"file(DOWNLOAD http://127.0.0.1:{server.server_address[1]}/answer.cmake "
+                    "${CMAKE_BINARY_DIR}/answer.cmake)\n"
+                    "include(${CMAKE_BINARY_DIR}/answer.cmake)\n"
+                    "add_executable(fetches main.cpp)\n"
+                    "target_compile_definitions(fetches PRIVATE ANSWER=${ANSWER})\n"
+                ),
+                "main.cpp": '#include <cstdio>\nint main() { std::printf("%d\\n", ANSWER); }\n',
+            },
+        )
+        env = self.env()
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "42\n", msg=repr(ran))
+        self.assertIn("1 file its configure downloads, with no hash", ran.err, msg=repr(ran))
+        self.assertTrue(_said(ran, "Finished")[0].endswith(", not isolated"), msg=repr(ran))
+
+
+class OpenFetchContent(MudTestCase):
+    def declaring(self, name, declare, uses="", main=BASE_MAIN):
+        return self.make_project(
+            name,
+            {
+                "CMakeLists.txt": (
+                    f"cmake_minimum_required(VERSION 3.24)\nproject({name} CXX)\n"
+                    f"include(FetchContent)\n{declare}\nFetchContent_MakeAvailable(mybase)\n"
+                    f"add_executable({name} main.cpp)\n"
+                    f"target_link_libraries({name} PRIVATE ix-base)\n{uses}"
+                ),
+                "main.cpp": main,
+            },
+        )
+
+    def assertFellBack(self, ran):
+        self.assertOk(ran)
+        said = [line for line in _said(ran, "Using") if "Using FetchContent for" in line]
+        self.assertEqual(len(said), 1, msg=repr(ran))
+        self.assertIn("as CMake does: mud's copies do not fit (", said[0], msg=repr(ran))
+
+    def test_a_declared_library_is_built_in_the_store_and_pinned(self):
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring("pinned", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("Using mybase v1, declared at CMakeLists.txt:4", ran.err, msg=repr(ran))
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+        self.assertEqual(len(self.entries("mybase")), 1)
+
+    def test_a_library_mud_cannot_build_is_left_to_fetchcontent(self):
+        # Its patch is what makes the source build, and mud applies none.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        source = self.tmp / "libs" / "ix-base"
+        cmake = (source / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit("ix-base", {
+            "CMakeLists.txt": cmake + '\nif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/patched")\n'
+                                      '  message(FATAL_ERROR "needs its patch")\nendif()\n'})
+        self.registry({})
+        proj = self.declaring(
+            "patched",
+            f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main\n"
+            "  PATCH_COMMAND ${CMAKE_COMMAND} -E touch patched)")
+        ran = self.mud("run", cwd=proj)
+        self.assertFellBack(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        # Remembered: the next build asks nothing again and says nothing of it.
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Using FetchContent", again.err, msg=repr(again))
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+
+    def test_a_library_that_requires_a_package_of_the_machine_is_built_with_the_project(self):
+        # flameshot and Notepad Next declare Qt libraries: the project takes Qt from the machine,
+        # and so must they, not from a second Qt built from the index.
+        qt_url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry({"basic-find": {"version": "1.0.0", "git": qt_url, "tag": "v1", "rev": rev,
+                                      "find": ["custompkg"]}})
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        cmake = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit("ix-base", {
+            "CMakeLists.txt": cmake + "\nfind_package(custompkg REQUIRED)\n"})
+        prefix = self.make_project("machine", {
+            "lib/cmake/custompkg/custompkg-config.cmake": CONFIG.format(name="custompkg")})
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        proj = self.declaring("needy",
+                              f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main)")
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("in the project's build (it requires `basic-find`, which comes from this "
+                      "machine)", ran.err, msg=repr(ran))
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+        self.assertEqual(self.entries("basic-find"), [])
+
+    def test_a_build_that_fails_with_muds_copy_is_tried_with_fetchcontents(self):
+        # The project reads a file of the library's source by its place beside the build folder,
+        # which only FetchContent's own copy has.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring(
+            "beside", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)",
+            uses="target_include_directories(beside PRIVATE "
+                 "${CMAKE_BINARY_DIR}/_deps/mybase-src/src)\n",
+            main='#include "ix_base.cpp"\n#include <cstdio>\n'
+                 'int main() { std::printf("base=%d\\n", g_ix_base_token); }\n')
+        ran = self.mud("run", cwd=proj)
+        self.assertFellBack(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+
+    def test_when_fetchcontent_fails_too_cmake_says_why(self):
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring(
+            "nowhere", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG no-such-tag)")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, _ = self.assertErrorFormat(failed)
+        self.assertNotIn("neither a dependency", failed.err, msg=repr(failed))
+        self.assertIn("no-such-tag", failed.err, msg=repr(failed))

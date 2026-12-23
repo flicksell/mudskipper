@@ -9,11 +9,17 @@
                                                      build those projects, one after another
     run.py --merge <dir>... --out <dir>              one results.json and results.md
 
-For each project: a shallow clone at its tag; `mud build` with no manifest (or with the
+For each project: a shallow clone at its tag, and its `setup` commands (what its own
+instructions install). Then the control: plain CMake with Ninja, in a copy of the clone, with
+the same build type and options. Then `mud build` in the clone with no manifest (or with the
 manifest its `options` need); while the build fails on a lookup that mud's error names as a
 library of the index, `mud add` it and build again; then a second `mud build` with nothing
 changed (timed), `mud test` and the project's `run` command. A failure is classified by
 `classify`. The projects are described in projects.toml, beside this file.
+
+What the comparison is for: every project plain CMake builds, `mud build` must build, at once
+and with nothing added. With --isolated there is no control: the project is given a mud.toml
+that takes nothing from the machine, and the libraries come from the index.
 """
 
 from __future__ import annotations
@@ -37,6 +43,8 @@ SYSTEMS = ("linux", "macos", "windows")
 SIZES = ("small", "medium", "large", "huge")
 CAP_MINUTES = {"small": 25, "medium": 45, "large": 150, "huge": 300}
 SHARD_WEIGHT = {"small": 1, "medium": 3}
+JOB_MINUTES = 355  # GitHub stops a job after six hours
+SETUP_CAP_S = 90 * 60
 TEST_CAP_S = 15 * 60
 RUN_CAP_S = 5 * 60
 MAX_ADDS = 20
@@ -96,9 +104,11 @@ def select(projects: list[dict], only: str) -> list[dict]:
     return list(chosen.values())
 
 
-def plan(projects: list[dict], systems: list[str], shards: int) -> list[dict]:
+def plan(projects: list[dict], systems: list[str], shards: int, control: bool = True,
+         windows_image: str = "windows-latest") -> list[dict]:
     """Matrix entries: each large or huge project in a job of its own, the rest in shards
-    balanced by size."""
+    balanced by size. With the control build every project is built twice."""
+    builds = 2 if control else 1
     include = []
     for system in systems:
         here = [p for p in projects if system in p["systems"]]
@@ -107,7 +117,7 @@ def plan(projects: list[dict], systems: list[str], shards: int) -> list[dict]:
         for p in alone:
             cap = p.get("cap", CAP_MINUTES[p["size"]])
             include.append({"system": system, "label": p["name"], "projects": p["name"],
-                            "timeout": cap + 60})
+                            "timeout": min(JOB_MINUTES, cap * builds + 60)})
         count = max(1, min(shards, len(rest)))
         bins: list[list[dict]] = [[] for _ in range(count)]
         weights = [0] * count
@@ -121,11 +131,11 @@ def plan(projects: list[dict], systems: list[str], shards: int) -> list[dict]:
             caps = sum(p.get("cap", CAP_MINUTES[p["size"]]) for p in group)
             include.append({"system": system, "label": f"shard {i + 1}/{count}",
                             "projects": ",".join(p["name"] for p in group),
-                            "timeout": min(350, caps + 30)})
+                            "timeout": min(JOB_MINUTES, caps * builds + 30)})
     for entry in include:
         entry["id"] = entry["system"] + "-" + re.sub(r"[^A-Za-z0-9._-]+", "-", entry["label"])
         entry["os"] = {"linux": "ubuntu-24.04", "macos": "macos-15",
-                       "windows": "windows-latest"}[entry["system"]]
+                       "windows": windows_image}[entry["system"]]
     return include
 
 
@@ -269,6 +279,9 @@ def classify(text: str, system: str, names: dict[str, str] | None = None,
                     "a download during configure with no hash")
     if m := re.search(r"needs `([^`]+)`, which is not installed", error):
         return done("system", f"tool {m.group(1)}")
+    if m := re.search(r"`([^`]+)` \((?:find_program of ([^,)]+)|find_package)(?:, optional)?\) "
+                      r"found nothing", help_):
+        return done("system", f"tool {m.group(2) or m.group(1)}")
     if m := re.search(r"(?:requires the CMake package|fetches) `([^`]+)`.*which is in the index",
                       error):
         return done("mud", f"`{m.group(1)}` still missing after mud add")
@@ -434,11 +447,89 @@ def package_name(name: str) -> str:
     return slug if re.match(r"[a-z]", slug) else "p-" + slug
 
 
-def write_manifest(folder: Path, project: dict) -> None:
-    options = ", ".join(f"{k} = {toml_value(v)}" for k, v in project["options"].items())
+def write_manifest(folder: Path, project: dict, isolated: bool) -> None:
+    """The mud.toml of a project whose instructions give options. Like a build without one it
+    takes from the machine what the machine has, unless the sweep is of isolated builds."""
+    options = ", ".join(f"{k} = {toml_value(v)}" for k, v in project.get("options", {}).items())
     (folder / "mud.toml").write_text(
         f'[package]\nname = "{package_name(project["name"])}"\nversion = "0.1.0"\n\n'
-        f'[cmake]\nroot = "CMakeLists.txt"\noptions = {{ {options} }}\n', encoding="utf-8")
+        f'[cmake]\nroot = "CMakeLists.txt"\n' + ("" if isolated else 'from-machine = ["*"]\n')
+        + (f"options = {{ {options} }}\n" if options else ""), encoding="utf-8")
+
+
+def cmake_option(name: str, value) -> str:
+    if isinstance(value, bool):
+        value = "ON" if value else "OFF"
+    return f"-D{name}={value}"
+
+
+def setup_environment(path: Path, env: dict) -> dict:
+    """`env` with what the setup commands exported: `NAME=value` lines in the file they are
+    given as SWEEP_ENV. A line `PATH+=folder` puts a folder first on PATH."""
+    env = dict(env)
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        name, found, value = line.strip().partition("=")
+        if not found or not name:
+            continue
+        if name == "PATH+":
+            env["PATH"] = value + os.pathsep + env.get("PATH", "")
+        else:
+            env[name] = value
+    return env
+
+
+def developer_environment(env: dict) -> dict:
+    """The environment of a Visual Studio x64 prompt over `env`, where someone who builds with
+    plain CMake and Ninja on Windows types the commands."""
+    vswhere = Path(env.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                   "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    root = subprocess.run([str(vswhere), "-latest", "-products", "*", "-requires",
+                           "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property",
+                           "installationPath"], capture_output=True, text=True, check=True)
+    vcvars = Path(root.stdout.strip(), "VC", "Auxiliary", "Build", "vcvarsall.bat")
+    shown = subprocess.run(f'cmd /d /s /c ""{vcvars}" x64 >nul && set"', env=env,
+                           capture_output=True, text=True, check=True).stdout
+    env = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line[1:])
+    env.setdefault("CC", "cl")
+    env.setdefault("CXX", "cl")
+    return env
+
+
+def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
+                  env: dict) -> dict:
+    """Plain CMake with Ninja on a copy of the clone: does the project build on this machine at
+    all? The copy keeps whatever a configure writes into its sources away from mud's build."""
+    folder = home / "c"  # short: Windows paths must stay under 260 characters
+    copy = folder / src.name
+    result = {"result": "fail", "seconds": None, "first_error": ""}
+    started = time.monotonic()
+    deadline = started + project.get("cap", CAP_MINUTES[project["size"]]) * 60
+    try:
+        shutil.copytree(src, copy, symlinks=True)
+        if system == "windows":
+            env = developer_environment(env)
+        build = folder / "b"
+        kind = "Release" if project.get("release") else "Debug"  # as `mud build` has it
+        mark = log.stat().st_size
+        for command in (
+                ["cmake", "-G", "Ninja", "-S", str(copy / project.get("root", ".")), "-B",
+                 str(build), f"-DCMAKE_BUILD_TYPE={kind}",
+                 *(cmake_option(k, v) for k, v in project.get("options", {}).items())],
+                ["cmake", "--build", str(build)]):
+            # Found on the PATH the setup left, which Popen on Windows would not search.
+            program = shutil.which(command[0], path=env.get("PATH") or env.get("Path"))
+            ran = run([program or command[0], *command[1:]], home, log,
+                      deadline - time.monotonic(), env)
+            if ran["exit"] != 0:
+                result["result"] = "timeout" if ran["timed_out"] else "fail"
+                result["first_error"] = first_error(read(log, mark))
+                break
+        else:
+            result["result"] = "built"
+    finally:
+        remove_tree(folder)
+    result["seconds"] = round(time.monotonic() - started, 1)
+    return result
 
 
 def ctest_counts(text: str) -> dict:
@@ -451,7 +542,7 @@ def ctest_counts(text: str) -> dict:
 
 
 def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
-              names: dict[str, str]) -> dict:
+              names: dict[str, str], isolated: bool = False) -> dict:
     name = project["name"]
     result = {
         "name": name, "system": system, "from": project["from"], "size": project["size"],
@@ -460,6 +551,7 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         "missing_adds": [], "attempts": [], "clone_s": None, "build_s": None, "total_s": None, "rebuild_s": None,
         "test": {"result": "not run"}, "run": {"result": "not run"},
         "class": None, "detail": "", "first_error": "", "mud_error": "",
+        "isolated": isolated, "control": None, "bare": False,
     }
     if system not in project["systems"]:
         result["status"] = "unsupported"
@@ -494,22 +586,38 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         return result
 
     folder = src / project.get("root", ".")
-    if project.get("options"):
-        write_manifest(folder, project)
     release = ["--release"] if project.get("release") else []
-    env = dict(os.environ)
 
-    # What the project's instructions have a user install outside mud (a Python package for a
-    # code generator), as shell commands, run before anything of mud's.
+    # What the project's instructions have a user install and export, as shell commands, run
+    # before either build.
+    exported = home / "env"
+    env = dict(os.environ, SWEEP_ENV=exported.as_posix())
     setup = project.get("setup", {}).get(system, [])
+    bash = shutil.which("bash") or "bash"  # on Windows the one of Git, not of WSL
+    if setup:
+        say("setup")
+    setup_end = time.monotonic() + SETUP_CAP_S
     for command in setup:
-        ran = run(["bash", "-ec", command], folder, log, max(60, deadline - time.monotonic()), env)
+        ran = run([bash, "-ec", command], folder, log, max(60, setup_end - time.monotonic()),
+                  setup_environment(exported, env))
         result["attempts"].append({"command": f"setup: {command}", **ran})
         if ran["exit"] != 0:
-            result.update({"class": "runner", "detail": f"setup failed: {command}",
-                           "first_error": command})
+            result.update({"class": "runner", "detail": f"setup failed: {command[:120]}",
+                           "first_error": command[:120]})
+            say(result["detail"])
             remove_tree(home)
             return result
+    env = setup_environment(exported, env)
+
+    if not isolated:
+        say("plain CMake")
+        result["control"] = control_build(project, system, src, home, log, env)
+        say(f"plain CMake: {result['control']['result']} {result['control']['first_error'][:300]}")
+    # Each of the two builds has the project's whole time.
+    started = time.monotonic()
+    deadline = started + cap
+    if project.get("options") or isolated:
+        write_manifest(folder, project, isolated)
 
     # The libraries the project's instructions say to install, added as a user would.
     given = project.get("add", [])
@@ -532,6 +640,7 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         result["attempts"].append({"command": "build", **attempt})
         if attempt["exit"] == 0:
             result["status"] = "built"
+            result["bare"] = not result["adds"]
             result["build_s"] = attempt["seconds"]
             break
         text = read(log, mark)
@@ -624,6 +733,29 @@ def outcome(r: dict) -> str:
     return "builds with options" if r["options"] else "builds with no manifest"
 
 
+def comparison(here: list[dict]) -> list[str]:
+    """The number the control is for: of the projects plain CMake builds, how many `mud build`
+    builds with nothing added."""
+    compared = [r for r in here if r.get("control")]
+    if not compared:
+        return []
+    cmake = [r for r in compared if r["control"]["result"] == "built"]
+    both = [r for r in cmake if r["bare"]]
+    only = [r for r in cmake if not r["bare"]]
+    mud = [r for r in compared if r["bare"] and r not in cmake]
+    adds = [r for r in compared if r["status"] == "built" and not r["bare"] and r not in cmake]
+    names = lambda rs: ", ".join(r["name"] for r in rs)
+    return [f"Of the {len(cmake)} projects plain CMake builds, `mud build` builds {len(both)}.", "",
+            "| | Count | Projects |", "|---|---:|---|",
+            f"| plain CMake and `mud build` | {len(both)} | {names(both)} |",
+            f"| plain CMake, not `mud build` | {len(only)} | {names(only)} |",
+            f"| `mud build`, not plain CMake | {len(mud)} | {names(mud)} |",
+            f"| `mud build` after adds, not plain CMake | {len(adds)} | {names(adds)} |",
+            f"| neither | {len(compared) - len(cmake) - len(mud) - len(adds)} | "
+            f"{names([r for r in compared if r not in cmake and r not in mud and r not in adds])} |",
+            ""]
+
+
 def summary(results: list[dict]) -> str:
     lines = []
     for system in SYSTEMS:
@@ -636,6 +768,7 @@ def summary(results: list[dict]) -> str:
             groups.setdefault(outcome(r), []).append(r)
         lines.append(f"### {system}: {sum(r['status'] == 'built' for r in here)} / {len(here)} build")
         lines.append("")
+        lines += comparison(here)
         lines.append("| Outcome | Count | Projects |")
         lines.append("|---|---:|---|")
         for key in ("builds with no manifest", "builds with options", "builds after adds"):
@@ -659,8 +792,9 @@ def summary(results: list[dict]) -> str:
 
 
 def table(results: list[dict]) -> str:
-    rows = ["| Project | Ref | System | Outcome | Adds | Build | Again | Test | Run | Class | "
-            "First error |", "|---|---|---|---|---|---:|---:|---|---|---|---|"]
+    rows = ["| Project | Ref | System | Plain CMake | Outcome | Adds | Build | Again | Test | Run "
+            "| Class | First error | Plain CMake's error |",
+            "|---|---|---|---|---|---|---:|---:|---|---|---|---|---|"]
     order = {s: i for i, s in enumerate(SYSTEMS)}
     for r in sorted(results, key=lambda r: (r["name"].lower(), order[r["system"]])):
         if r["status"] == "unsupported":
@@ -672,12 +806,15 @@ def table(results: list[dict]) -> str:
         run_text = run_["result"] + (f" (exit {run_['exit']})" if run_.get("exit") not in (None, 0)
                                      else "")
         cls = f"{CLASSES[r['class']]}: {r['detail']}" if r["class"] else ""
+        control = r.get("control") or {}
         rows.append("| " + " | ".join(cell(x) for x in (
-            r["name"], r["ref"] or "", r["system"], outcome(r), ", ".join(r["adds"]),
+            r["name"], r["ref"] or "", r["system"],
+            " ".join(filter(None, (control.get("result"), seconds(control.get("seconds"))))),
+            outcome(r), ", ".join(r["adds"]),
             seconds(r["build_s"] if r["status"] == "built" else r["total_s"]),
             seconds(r["rebuild_s"]), test_text if r["status"] == "built" else "",
             run_text if r["status"] == "built" else "", cls,
-            (r["first_error"] or "")[:300])) + " |")
+            (r["first_error"] or "")[:300], control.get("first_error", "")[:300])) + " |")
     return "\n".join(rows)
 
 
@@ -728,6 +865,10 @@ def main() -> int:
     ap.add_argument("--system", choices=SYSTEMS)
     ap.add_argument("--systems", default="linux,macos,windows")
     ap.add_argument("--shards", type=int, default=6)
+    ap.add_argument("--isolated", action="store_true",
+                    help="no plain CMake; a mud.toml that takes nothing from the machine")
+    ap.add_argument("--windows-image", default="windows-latest",
+                    help="the runner of the Windows jobs of --plan")
     ap.add_argument("--mud")
     ap.add_argument("--work", type=Path)
     ap.add_argument("--out", type=Path)
@@ -745,7 +886,8 @@ def main() -> int:
         unknown = set(systems) - set(SYSTEMS)
         if unknown or not systems:
             raise SystemExit(f"unknown or no systems: {sorted(unknown)}")
-        print(json.dumps({"include": plan(select(projects, args.only), systems, args.shards)}))
+        print(json.dumps({"include": plan(select(projects, args.only), systems, args.shards,
+                                           not args.isolated, args.windows_image)}))
         return 0
     if args.merge:
         if not args.out:
@@ -762,7 +904,8 @@ def main() -> int:
     results = []
     for project in select(projects, ",".join(args.names)):
         try:
-            r = sweep_one(project, args.system, mud, args.work.resolve(), args.out, names)
+            r = sweep_one(project, args.system, mud, args.work.resolve(), args.out, names,
+                          args.isolated)
         except Exception as exc:  # one broken project must not lose the others' results
             r = {"name": project["name"], "system": args.system, "from": project["from"],
                  "size": project["size"], "repo": project["repo"],
@@ -771,7 +914,7 @@ def main() -> int:
                  "clone_s": None, "build_s": None, "total_s": None, "rebuild_s": None,
                  "test": {"result": "not run"}, "run": {"result": "not run"},
                  "class": "runner", "detail": f"sweep error: {exc!r}", "first_error": "",
-                 "mud_error": ""}
+                 "mud_error": "", "isolated": args.isolated, "control": None, "bare": False}
         (args.out / f"{project['name']}-{args.system}.json").write_text(
             json.dumps(r, indent=1) + "\n", encoding="utf-8")
         log = args.out / "logs" / f"{project['name']}-{args.system}.log"

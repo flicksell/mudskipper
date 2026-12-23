@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -436,6 +437,32 @@ std::vector<std::string> declared_sources(std::string_view cmake_text) {
   return out;
 }
 
+namespace {
+// The paths of a GIT_SUBMODULES whose values start at `args[at]`, up to the next keyword; empty
+// ones left out. Nothing when one is a variable, which only the configure knows.
+std::optional<std::vector<std::string>> submodules_after(const std::vector<std::string>& args,
+                                                         std::size_t at) {
+  std::vector<std::string> paths;
+  for (; at < args.size(); ++at) {
+    const std::string& path = args[at];
+    if (path.find("${") != std::string::npos) {
+      return std::nullopt;
+    }
+    if (path.empty()) {
+      continue;
+    }
+    if (std::isupper(static_cast<unsigned char>(path.front())) &&
+        std::all_of(path.begin(), path.end(), [](unsigned char c) {
+          return std::isupper(c) || std::isdigit(c) || c == '_';
+        })) {
+      break;
+    }
+    paths.push_back(path);
+  }
+  return paths;
+}
+} // namespace
+
 std::vector<Declaration> written_declarations(std::string_view cmake_text) {
   Reader reader(cmake_text);
   std::vector<Declaration> out;
@@ -459,6 +486,8 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
         declaration.hash = "MD5=" + value;
       } else if (key == "SOURCE_SUBDIR") {
         declaration.subdir = value;
+      } else if (key == "GIT_SUBMODULES") {
+        declaration.submodules = submodules_after(command->args, i + 1);
       }
     }
     if (!declaration.url.empty()) {
@@ -466,6 +495,123 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
     }
   }
   return out;
+}
+
+std::vector<ImportedTargetChange> imported_target_changes(std::string_view output) {
+  std::vector<ImportedTargetChange> out;
+  std::vector<std::string_view> lines;
+  for (std::size_t start = 0; start <= output.size();) {
+    std::size_t end = output.find('\n', start);
+    if (end == std::string_view::npos) {
+      end = output.size();
+    }
+    std::string_view line = output.substr(start, end - start);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);
+    }
+    lines.push_back(line);
+    start = end + 1;
+  }
+  // The quoted word after `after` in `text`, or empty.
+  const auto quoted = [](std::string_view text, std::string_view after) -> std::string {
+    const std::size_t at = text.find(after);
+    if (at == std::string_view::npos) {
+      return {};
+    }
+    const std::size_t begin = at + after.size();
+    const std::size_t close = text.find('"', begin);
+    return close == std::string_view::npos ? std::string()
+                                           : std::string(text.substr(begin, close - begin));
+  };
+  constexpr std::string_view at_prefix = "CMake Error at ";
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    // "CMake Error at <file>:<line> (<command>):"
+    const std::string_view head = lines[i];
+    if (!head.starts_with(at_prefix) || !head.ends_with("):")) {
+      continue;
+    }
+    const std::size_t open = head.rfind(" (");
+    const std::size_t colon = open == std::string_view::npos ? open : head.rfind(':', open);
+    if (colon == std::string_view::npos || colon < at_prefix.size() || colon + 1 >= open ||
+        !std::all_of(head.begin() + static_cast<std::ptrdiff_t>(colon + 1),
+                     head.begin() + static_cast<std::ptrdiff_t>(open),
+                     [](char c) { return c >= '0' && c <= '9'; })) {
+      continue;
+    }
+    // The message: the indented lines that follow, joined as one.
+    std::string message;
+    for (std::size_t j = i + 1; j < lines.size() && lines[j].starts_with("  "); ++j) {
+      std::string_view part = lines[j];
+      while (!part.empty() && part.front() == ' ') {
+        part.remove_prefix(1);
+      }
+      message += (message.empty() ? "" : " ") + std::string(part);
+    }
+    ImportedTargetChange change{
+        std::string(head.substr(at_prefix.size(), colon - at_prefix.size())),
+        static_cast<std::size_t>(std::stoul(std::string(head.substr(colon + 1, open - colon - 1)))),
+        {}};
+    // CMake's words from 3.28 on: the first two name no target, the call does. Older CMake
+    // named the target.
+    const std::string_view text = message;
+    if (text.find(" may only set INTERFACE properties on ") != std::string_view::npos ||
+        text.starts_with("INTERFACE library can only be used with the INTERFACE keyword") ||
+        text.starts_with("IMPORTED library can only be used with the INTERFACE keyword")) {
+    } else if (text.starts_with("Cannot specify ") &&
+               text.find(" for imported target \"") != std::string_view::npos) {
+      change.target = quoted(text, " for imported target \"");
+    } else if (text.starts_with("install TARGETS given target \"") &&
+               (text.find("\" which does not exist") != std::string_view::npos ||
+                text.find("\" which is not built by this project") != std::string_view::npos)) {
+      change.target = quoted(text, "given target \"");
+    } else {
+      continue;
+    }
+    out.push_back(std::move(change));
+  }
+  return out;
+}
+
+std::string first_argument(std::string_view cmake_text, std::size_t line) {
+  Reader reader(cmake_text);
+  while (auto command = reader.next()) {
+    if (command->line == line) {
+      if (command->args.empty() || command->args.front().empty() ||
+          command->args.front().find("${") != std::string::npos ||
+          command->args.front().find("$<") != std::string::npos) {
+        return {};
+      }
+      return command->args.front();
+    }
+    if (command->line > line) {
+      break;
+    }
+  }
+  return {};
+}
+
+std::optional<std::string> declared_owner(
+    std::string_view target, const std::vector<Request>& requests,
+    const std::map<std::string, std::vector<std::string>>& declared) {
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::fetch_content || request.answer != Request::Answer::store) {
+      continue;
+    }
+    const auto it = declared.find(request.package);
+    if (it == declared.end()) {
+      continue;
+    }
+    const bool made =
+        std::any_of(request.targets.begin(), request.targets.end(), [&](const std::string& t) {
+          return t == target || (t.size() > target.size() + 2 && t.ends_with(target) &&
+                                 t.substr(t.size() - target.size() - 2, 2) == "::");
+        }) ||
+        std::find(it->second.begin(), it->second.end(), target) != it->second.end();
+    if (made) {
+      return request.package;
+    }
+  }
+  return std::nullopt;
 }
 
 bool newer(std::string_view a, std::string_view b) {
@@ -480,6 +626,16 @@ bool newer(std::string_view a, std::string_view b) {
     }
   }
   return false;
+}
+
+Result<void> check_cmake_version(const Scan& scan, std::string_view file,
+                                 std::string_view cmake_version) {
+  if (scan.min_version && newer(*scan.min_version, cmake_version)) {
+    return fail("`" + std::string(file) + "` requires CMake " + *scan.min_version +
+                    " or newer, and mud's CMake is " + std::string(cmake_version),
+                "set MUD_CMAKE to a newer cmake");
+  }
+  return {};
 }
 
 Result<void> check(std::string_view cmakelists, std::string_view file,
@@ -543,12 +699,7 @@ Result<void> check(std::string_view cmakelists, std::string_view file,
                     "() before project(), before mud's dependency hook is loaded",
                 "move the " + item.name + "() call after the first project() call", exit_usage);
   }
-  if (found.min_version && newer(*found.min_version, cmake_version)) {
-    return fail(name + " requires CMake " + *found.min_version + " or newer, and mud's CMake is " +
-                    std::string(cmake_version),
-                "set MUD_CMAKE to a newer cmake");
-  }
-  return {};
+  return check_cmake_version(found, file, cmake_version);
 }
 
 std::vector<BeforeProject> not_found_before_project(const Scan& scan,
@@ -768,13 +919,21 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                  deps::system_install_help(failed->name, os_release), exit_failure};
   }
   if (failed->answer == Request::Answer::tool) {
-    // The program the tool's Find module looks for, which is also its package's name.
-    const std::string program = failed->name == "PkgConfig" ? "pkg-config"
-                                : failed->name.starts_with("Python")
-                                    ? (os == Os::windows ? "python" : "python3")
-                                    : lower(failed->name);
-    return Error{self + " needs " + ticked(program) + ", which is not installed",
-                 deps::tool_install_help(program, os, os_release, false), exit_failure};
+    // The program the tool's Find module looks for.
+    const std::string program = tool_program(failed->name, os);
+    // With parts asked for, the program may be there and a part missing (Doxygen's `dot`).
+    std::string parts;
+    for (const std::string& part : failed->components) {
+      parts += (parts.empty() ? " with " : ", ") + ticked(part);
+    }
+    return Error{self + " needs " + ticked(program) + parts +
+                     (parts.empty() ? ", which is not installed"
+                                    : ", which this machine does not have"),
+                 deps::tool_install_help(program, os, os_release,
+                                         failed->name == "PkgConfig"
+                                             ? ""
+                                             : "`from-machine = [\"" + failed->name + "\"]`"),
+                 exit_failure};
   }
 
   const std::optional<std::string> mapped =
@@ -809,9 +968,9 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
 
   if (failed->answer == Request::Answer::machine) {
     return Error{self + " requires the CMake package " + ticked(failed->name) +
-                     ", which [cmake] from-machine leaves to this machine, and it is not found here",
-                 mapped ? "install it as before, or move it to mud with: " + tool + " add " + *mapped
-                        : "install it as before: mud uses CMake's own search for it",
+                     ", which CMake does not find on this machine",
+                 mapped ? "install it, or take it from the index: " + tool + " add " + *mapped
+                        : "install it, as the project's instructions say",
                  exit_failure};
   }
   if (failed->answer != Request::Answer::not_found) {

@@ -331,6 +331,8 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "unset(_mud_included)\n";
   out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
   out += '\n';
+  // An open build has no toolchain file of mud's, and leaves the project's commands alone.
+  if (!is_open(manifest)) {
   out += "# The project must not have replaced mud's toolchain file.\n";
   out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + std::string(names::project_dir) +
          "/toolchain/${MUD_PROFILE}.cmake\" _mud_expected)\n";
@@ -366,6 +368,7 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "endif()\n";
   out += "unset(_mud_hook_loaded)\n";
   out += '\n';
+  }
   out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
   out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
   if (shape.has_cxx) {

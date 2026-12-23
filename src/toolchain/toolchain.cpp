@@ -25,6 +25,7 @@
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/names.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -539,6 +540,12 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
           "set(CMAKE_RANLIB " + cmake_quoted(profile.compiler.ranlib.generic_string()) + ")\n";
     }
     text += "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n";
+  } else {
+    // find_program searches the folders of Visual Studio's environment and, in the project's own
+    // configure, of the user's PATH: a program run by the build brings no library into it. Read
+    // from the environment, so that this file is the same whatever is on PATH.
+    const std::string variable(names::env_program_path);
+    text += "file(TO_CMAKE_PATH \"$ENV{" + variable + "}\" CMAKE_SYSTEM_PROGRAM_PATH)\n";
   }
   if (profile.os == Os::macos) {
     text += "set(CMAKE_IGNORE_PATH "
@@ -549,12 +556,15 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
 
 namespace {
 
-// Windows: Python before 3.15 reads and writes text in the ANSI code page unless told otherwise,
-// where Linux and macOS read UTF-8. A generator script that reads a UTF-8 file failed on
-// Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
-// 3.15 does by default (toolchain.md, "Build environment").
-std::map<std::string, std::string> with_python_utf8(std::map<std::string, std::string> env) {
+// Windows, what every process mud starts gets besides `env` (toolchain.md, "Build
+// environment"). Python before 3.15 reads and writes text in the ANSI code page unless told
+// otherwise, where Linux and macOS read UTF-8: a generator script that reads a UTF-8 file failed
+// on Windows only (glad's gl.xml, which starts with a byte-order mark). UTF-8 mode is what Python
+// 3.15 does by default. And the folders the toolchain file gives find_program: those of `env`'s
+// PATH (Visual Studio's, which has the Windows SDK's tools).
+std::map<std::string, std::string> windows_additions(std::map<std::string, std::string> env) {
   env["PYTHONUTF8"] = "1";
+  env[std::string(names::env_program_path)] = program_folders({env["PATH"]});
   return env;
 }
 
@@ -562,7 +572,7 @@ std::map<std::string, std::string> with_python_utf8(std::map<std::string, std::s
 
 std::map<std::string, std::string> build_environment() {
   if (internal::host_os() == Os::windows) {
-    return with_python_utf8(internal::windows_base_environment());
+    return windows_additions(internal::windows_base_environment());
   }
   std::map<std::string, std::string> environment;
   environment["PATH"] = std::string(internal::build_path);
@@ -575,6 +585,66 @@ std::map<std::string, std::string> build_environment() {
   return environment;
 }
 
+std::string user_program_folders([[maybe_unused]] const std::map<std::string, std::string>& env) {
+#ifdef _WIN32
+  const auto path = env.find("PATH");
+  const std::string user = get_env("PATH").value_or("");
+  return program_folders({path == env.end() ? std::string_view() : path->second, user});
+#else
+  return {};
+#endif
+}
+
+void add_user_programs(std::map<std::string, std::string>& env) {
+  if (std::string folders = user_program_folders(env); !folders.empty()) {
+    env[std::string(names::env_program_path)] = std::move(folders);
+  }
+}
+
+std::map<std::string, std::string> open_environment(const Compiler& compiler, const Tools& tools) {
+  std::map<std::string, std::string> env = inherited_environment();
+  const bool windows = internal::host_os() == Os::windows;
+  // Windows names variables without regard to case ("Path").
+  const auto key_of = [&](std::string_view name) {
+    const auto same = [&](std::string_view key) {
+      return std::ranges::equal(key, name, [&](char a, char b) {
+        return windows ? std::tolower(static_cast<unsigned char>(a)) ==
+                             std::tolower(static_cast<unsigned char>(b))
+                       : a == b;
+      });
+    };
+    for (const auto& [key, value] : env) {
+      if (same(key)) return key;
+    }
+    return std::string(name);
+  };
+  const auto set_unless = [&](std::string_view name, const std::string& value) {
+    if (std::string& now = env[key_of(name)]; now.empty()) now = value;
+  };
+  const std::string separator = windows ? ";" : ":";
+  const std::string path = key_of("PATH");
+  if (windows && !compiler.environment.empty()) {
+    for (const auto& [name, value] : compiler.environment) {
+      const std::string key = key_of(name);
+      if (key == path) {
+        env[path] = value + (env[path].empty() ? "" : separator + env[path]);
+      } else if (key == "INCLUDE" || key == "LIB" || key == "LIBPATH") {
+        env[key] = value;
+      } else {
+        set_unless(name, value);
+      }
+    }
+    set_unless("CC", compiler.cc.string());
+    set_unless("CXX", compiler.cxx.string());
+  }
+  for (const fs::path& tool : {tools.ninja, tools.cmake}) {
+    const std::string folder = tool.parent_path().string();
+    if (!folder.empty()) env[path] += (env[path].empty() ? "" : separator) + folder;
+  }
+  set_unless("CMAKE_POLICY_VERSION_MINIMUM", "3.5");
+  return env;
+}
+
 std::map<std::string, std::string> nested_cmake_environment(const fs::path& toolchain_file,
                                                             const fs::path& ninja) {
   return {{"CMAKE_GENERATOR", "Ninja"},
@@ -584,7 +654,7 @@ std::map<std::string, std::string> nested_cmake_environment(const fs::path& tool
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
-    return with_python_utf8(compiler.environment);
+    return windows_additions(compiler.environment);
   }
   return build_environment();
 }

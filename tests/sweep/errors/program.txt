@@ -1,0 +1,10 @@
+ Configuring tdlib (dev)
+CMake Error at tdutils/generate/CMakeLists.txt:28 (message):
+  Could NOT find gperf.  Add path to gperf executable to PATH environment
+  variable or specify it manually using GPERF_EXECUTABLE option, i.e.  'cmake
+  -DGPERF_EXECUTABLE:FILEPATH="<path to gperf executable>"'.
+
+
+     Missing `GPERF_EXECUTABLE` (find_program of gperf, optional): sudo apt install gperf; if this machine has it outside /usr/bin and /bin, add `variables-from-machine = ["GPERF_EXECUTABLE"]` under [cmake]
+error: configuring `tdlib` failed
+  help: `GPERF_EXECUTABLE` (find_program of gperf, optional) found nothing: sudo apt install gperf; if this machine has it outside /usr/bin and /bin, add `variables-from-machine = ["GPERF_EXECUTABLE"]` under [cmake]; `mud init` writes a mud.toml that takes from this machine what the project finds there today

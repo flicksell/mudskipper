@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.28)
+project(dependency_tools LANGUAGES NONE)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+# As mud's toolchain file has it: neither PATH nor this machine's own copies.
+set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
+set(CMAKE_IGNORE_PREFIX_PATH "/;/usr;/usr/local;/opt/homebrew")
+# Within reach of every search here: only the rule keeps an optional lookup from finding them.
+set(CMAKE_SYSTEM_PROGRAM_PATH "${MUD_CASE_TOOLS}")
+find_package(Wget QUIET)
+message(STATUS "R optional Wget_FOUND=${Wget_FOUND}")
+find_package(Doxygen QUIET)
+message(STATUS "R optional Doxygen_FOUND=${Doxygen_FOUND}")
+find_package(Git QUIET)
+# Out of reach, as the user's PATH is in a dependency's build on Windows.
+set(CMAKE_SYSTEM_PROGRAM_PATH "${CMAKE_CURRENT_SOURCE_DIR}/none")
+find_package(Wget REQUIRED)
+message(STATUS "R required Wget ${WGET_EXECUTABLE}")
+set(CMAKE_REQUIRE_FIND_PACKAGE_CVS TRUE)
+find_package(CVS)
+message(STATUS "R asked for CVS ${CVS_EXECUTABLE}")
+if(NOT CMAKE_SYSTEM_PROGRAM_PATH STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/none")
+  message(FATAL_ERROR "program path ${CMAKE_SYSTEM_PROGRAM_PATH}")
+endif()

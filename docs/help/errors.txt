@@ -32,6 +32,11 @@ in the index
   with its source and find = ["Foo"], or switch the feature off in the
   library's options.
 
+`<lib>` needs `<tool>`, which is not installed
+  A program the build runs: install it with the command in the help (apt,
+  brew, winget or choco). On macOS and Linux builds see only /usr/bin and
+  /bin; the help names the [cmake] line that lets a copy elsewhere in.
+
 configuring `<lib>` failed (also: building, installing)
   The output of the failed step is printed, and the help names the log under
   ~/.mud/build/. Often an option fixes it; a git source may need submodules.

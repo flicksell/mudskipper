@@ -395,6 +395,16 @@ TEST_CASE("toolchain_file names the archiver and ranlib detection found") {
                        "set(CMAKE_SYSTEM_PROGRAM_PATH \"/usr/bin;/bin\")\n"));
 }
 
+TEST_CASE("toolchain_file on Windows reads the program folders from the environment") {
+  // The same text whatever is on PATH: the folders come from MUD_PROGRAM_PATH at configure time.
+  const std::string text = mud::toolchain_file(windows_profile());
+  CHECK(text.find("file(TO_CMAKE_PATH \"$ENV{MUD_PROGRAM_PATH}\" CMAKE_SYSTEM_PROGRAM_PATH)\n") !=
+        std::string::npos);
+  CHECK(text.find("/usr/bin;/bin") == std::string::npos);
+  test::ScopedEnv path("PATH", "C:/somewhere/else");
+  CHECK(mud::toolchain_file(windows_profile()) == text);
+}
+
 TEST_CASE("toolchain_file leaves module scanning on with MSVC") {
   CHECK(mud::toolchain_file(linux_profile()).find("CMAKE_CXX_SCAN_FOR_MODULES") !=
         std::string::npos);

@@ -1,6 +1,7 @@
 #include "util/fetch.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <optional>
 #include <random>
 #include <string>
@@ -331,6 +332,29 @@ Result<void> extract_zip(const std::filesystem::path& archive,
 
 } // namespace
 
+ArchiveKind archive_kind(const std::filesystem::path& archive) {
+  std::string head(512, '\0');
+  {
+    std::ifstream in(archive, std::ios::binary);
+    in.read(head.data(), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+  }
+  const auto starts = [&](std::string_view magic) { return head.starts_with(magic); };
+  using namespace std::string_view_literals;
+  // A local file header, the end record of an empty archive, or a spanned archive's marker.
+  if (starts("PK\x03\x04"sv) || starts("PK\x05\x06"sv) || starts("PK\x07\x08"sv)) {
+    return ArchiveKind::zip;
+  }
+  // gzip, bzip2, xz and zstd, which tar reads by their content on every system; else a tar
+  // archive's ustar or GNU magic.
+  if (starts("\x1f\x8b"sv) || starts("BZh"sv) || starts("\xfd" "7zXZ\0"sv) ||
+      starts("\x28\xb5\x2f\xfd"sv) ||
+      (head.size() >= 262 && head.compare(257, 5, "ustar") == 0)) {
+    return ArchiveKind::tar;
+  }
+  return ArchiveKind::unknown;
+}
+
 Result<void> check_links(const fs::path& archive, const fs::path& root) {
   std::error_code error;
   const fs::path base = fs::canonical(root, error);
@@ -493,15 +517,13 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
   if (!std::filesystem::is_regular_file(archive, ignored)) {
     return std::unexpected(unpack_error(archive, "no such file"));
   }
-  const std::string name = archive.filename().string();
-  const bool is_zip = name.ends_with(".zip");
-  bool is_tar = false;
-  for (const std::string_view suffix : {".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.bz2"}) {
-    is_tar = is_tar || name.ends_with(suffix);
+  const ArchiveKind kind = archive_kind(archive);
+  if (kind == ArchiveKind::unknown) {
+    return std::unexpected(unpack_error(
+        archive, "unsupported archive type: it is neither a zip archive nor a tar archive "
+                 "(plain, or compressed with gzip, bzip2, xz or zstd)"));
   }
-  if (!is_zip && !is_tar) {
-    return std::unexpected(unpack_error(archive, "unsupported archive type"));
-  }
+  const bool is_zip = kind == ArchiveKind::zip;
 
   // Everything is unpacked into a new folder beside the destination and checked there, so that
   // a failure leaves nothing behind and nothing unchecked is ever in the destination.

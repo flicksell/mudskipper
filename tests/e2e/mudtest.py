@@ -160,6 +160,18 @@ class MudTestCase(unittest.TestCase):
         )
         return Completed(result.returncode, result.stdout, result.stderr)
 
+    def cmake_version(self):
+        """(major, minor) of the CMake the tests build with."""
+        cmake = self.env().get("MUD_CMAKE") or "cmake"
+        out = subprocess.run([cmake, "--version"], capture_output=True, text=True).stdout
+        return tuple(int(part) for part in out.split()[2].split(".")[:2])
+
+    def isolate(self, proj):
+        """Gives a CMake project the mud.toml of an isolated build: without one it is built as
+        CMake builds it on this machine (docs/contracts/wrapped.md). Named after its folder, as
+        a project with no mud.toml is in messages."""
+        self.assertOk(self.mud("init", "--isolated", "--no-agents", "--name", proj.name, cwd=proj))
+
     # Fixture libraries: docs/contracts/testing.md, "Testing dependencies without the network".
 
     def _copy_lib(self, lib, target):

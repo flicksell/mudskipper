@@ -55,8 +55,11 @@ struct ProjectToolchain {
 // The first of: the toolchain file a configure preset of CMakePresets.json names, the
 // CMAKE_TOOLCHAIN_FILE environment variable, vcpkg's when there is a vcpkg.json and VCPKG_ROOT
 // is set, and a conan_toolchain.cmake in build/ or its generators
-// folders. Only a file that exists counts.
-std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::path& project_root);
+// folders. Only a file that exists counts. `without_preset`: as plain CMake configures it, with
+// no --preset, so a preset's counts only when the user set the variable it goes by
+// ("$env{VCPKG_ROOT}/...").
+std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::path& project_root,
+                                                       bool without_preset = false);
 
 // A pkg-config module a configure found.
 struct FoundModule {
@@ -67,13 +70,15 @@ struct FoundModule {
 // A lookup of the project's own that mud answered "not found" (wrapped.md, "Lookups answered not
 // found").
 struct MissingLookup {
-  enum class Kind { find_package, pkg_config, library, path, file, program, include_file };
+  // `tool`: a find_package of a build tool (interception.md, "Allowlists") that was not found.
+  enum class Kind { find_package, tool, pkg_config, library, path, file, program, include_file };
   Kind kind = Kind::find_package;
   std::string name; // the CMake package, pkg-config module, header, or find_*'s result variable
   std::vector<std::string> looked_for; // find_*: the names it looked for
   bool required = false;
   std::string package; // the index package that would answer it, or empty
   bool mentioned = false; // CMake's error output names it: likely the cause
+  bool open = false; // of an open build, where the machine was searched and lacks it
 };
 
 // The lookups the last configure into `build_dir` answered "not found" that the index (not one
@@ -120,6 +125,23 @@ std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& 
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.
 std::string missing_hint(const MissingLookup& missing);
+// The same for a lookup on `os`, whose /etc/os-release is `os_release` on Linux. A program, or a
+// build tool, is named with what installs it there.
+std::string missing_hint(const MissingLookup& missing, Os os, std::string_view os_release);
+
+// The help of a configure or a build whose likely cause it is: "mud answered `ZLIB` "not found":
+// mud add zlib", or for a program or build tool the machine lacks "`Doxygen` (find_package)
+// found nothing: sudo apt install doxygen".
+std::string missing_help(const MissingLookup& missing);
+
+// Whether an error's message already says it: by its name, or a build tool by its program
+// ("needs `msgfmt`" for Gettext).
+bool names_missing(std::string_view error, const MissingLookup& missing, Os os);
+
+// After a build that failed, the help about a program of the platform that the failed command in
+// its `output` ran and that is older than projects often need: on macOS the Xcode command line
+// tools' bison 2.3. Empty when there is none.
+std::string old_tool_help(std::string_view output, Os os);
 
 // How it was looked up: "find_program of luajit, optional".
 std::string missing_what(const MissingLookup& missing);
@@ -138,7 +160,76 @@ struct Lookups {
   // The lookups answered "not found" that the index, or a [cmake] line, could answer, with
   // `package` and `mentioned` set.
   std::vector<MissingLookup> missing;
+  // An open configure's downloads with no hash: the URL, and "<file>:<line>" of the call.
+  std::vector<std::pair<std::string, std::string>> downloads;
 };
+
+// --- An open build (wrapped.md, "Open and isolated builds") ----------------------------------
+
+// Where a package a lookup found came from, and whether an isolated build has to be told of it:
+// everything outside the project, and what a package manager or another build put in a build
+// folder inside it. Something else inside the project is the project's own.
+struct Place {
+  bool machine = true;
+  std::string source; // "this machine: /usr", "vcpkg", "Conan", "the project: third_party/foo"
+};
+// `root` is the project's folder, its links resolved.
+Place place_of(const std::filesystem::path& root, const std::string& where);
+
+// A lookup of the project's own CMake: not one nested in another lookup, nor one of a
+// FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart.
+bool own_lookup(const Request& request);
+
+// A build tool of the allowlist that an isolated build finds as well: one in a folder
+// find_program searches there (toolchain.md, "Search restrictions"), or pkg-config, whose
+// modules `pkg-config-from-machine` lists instead.
+bool tool_from_platform(const Request& request);
+
+// The hook's log of the last configure into `build_dir`. An open one's is completed from what
+// CMake records: whether each lookup found its package and where; `depth` 1 for one a package's
+// own file made; and `system` or `tool` as the answer where an isolated build has it so.
+std::vector<Request> configured_requests(const std::filesystem::path& build_dir);
+
+// One find_library, find_path, find_file or find_program of the project's own files, as CMake's
+// configure log has it ("find-v1", CMake 4.1 and newer).
+struct LoggedFind {
+  std::string kind; // "library", "path", "file" or "program"
+  std::string variable;
+  std::vector<std::string> names;
+  std::string found; // empty: not found
+};
+// Those outside any find_package, each variable once, with its last result.
+std::vector<LoggedFind> logged_finds(std::string_view configure_log);
+
+// After an open configure: writes what the hook writes itself in an isolated one, the variables
+// found only on the machine and the finds that ended not found. `platform` holds the platform's
+// libraries and headers on Linux, where /usr holds more than the platform.
+Result<void> record_open_finds(const std::filesystem::path& build_dir,
+                               const std::filesystem::path& project_root,
+                               const HookState& platform, const Compiler& compiler);
+
+// What an open build takes from the machine, each name once: the packages the project's own CMake
+// found, pkg-config modules, and result variables of its own finds. Not the platform's.
+struct MachineUse {
+  std::vector<std::string> packages;
+  std::vector<std::string> modules;
+  std::vector<std::string> variables;
+};
+MachineUse machine_use(const std::filesystem::path& project_root, const Lookups& lookups);
+// "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
+// nothing.
+std::string machine_use_text(const MachineUse& use, std::size_t downloads);
+
+// The files among `cmake_files` whose commands a configure is traced for: those with the word
+// DOWNLOAD.
+std::vector<std::filesystem::path>
+download_sources(const std::vector<std::filesystem::path>& cmake_files);
+// Records the file(DOWNLOAD)s of `trace` that give no hash, and reads them back: the URL, and
+// "<file>:<line>" of the call.
+Result<void> record_downloads(const std::filesystem::path& hook_dir, std::string_view trace,
+                              const std::filesystem::path& project_root);
+std::vector<std::pair<std::string, std::string>>
+recorded_downloads(const std::filesystem::path& hook_dir);
 
 struct Observation {
   bool configured = false;
@@ -155,6 +246,14 @@ struct Observation {
 // was not there). An error only when it could not be run at all.
 Result<Observation> observe(const std::filesystem::path& project_root,
                             const std::optional<std::string>& toolchain);
+
+// Why a mud.toml with a list of names would not build a project that an open build builds, as far
+// as its last open build showed: its configure downloads files with no hash, or mud's copies of
+// the libraries it declares did not fit. Empty when nothing is known.
+std::string isolation_obstacle(const std::filesystem::path& project_root);
+
+// What the last configure into `build_dir` looked up.
+Lookups configured_lookups(const std::filesystem::path& build_dir);
 
 // The last configure of the project's build folder (`dev`, else `release`), as `mud status`
 // reports it; nothing when neither was configured.

@@ -174,16 +174,20 @@ In every toolchain file, on every platform:
 | `CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH` | `OFF` | `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_PROGRAM_PATH` and `<Name>_DIR` from the environment |
 | `CMAKE_IGNORE_PREFIX_PATH` | `/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew` | Homebrew, MacPorts and hand-installed libraries. Called the *ignored prefixes* below |
 | `CMAKE_SYSTEM_PROGRAM_PATH` (macOS and Linux) | `/usr/bin;/bin` | Nothing: it puts back the folders of the build environment's `PATH` for `find_program`, where CMake finds the binary tools other than the archiver and ranlib (`nm`, `strip`, `objcopy`) for a compiler whose folder has none |
+| `CMAKE_SYSTEM_PROGRAM_PATH` (Windows) | `$ENV{MUD_PROGRAM_PATH}`, through `file(TO_CMAKE_PATH)` | Nothing: it gives `find_program` the folders of Visual Studio's environment and, in the project's own configure, of the user's `PATH` (below, **Programs on Windows**) |
 | `CMAKE_IGNORE_PATH` (macOS only) | `/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks` | Frameworks outside the SDK, which the row above does not cover |
 
 - `CMAKE_FIND_FRAMEWORK NEVER` is not an option: glfw, SDL and curl look up SDK frameworks with `find_library`.
-- With `PATH` out of the search, CMake finds Ninja only because `CMAKE_MAKE_PROGRAM` is given, and finds no program outside `/usr` and `/bin`.
+- With `PATH` out of the search, CMake finds Ninja only because `CMAKE_MAKE_PROGRAM` is given, and on macOS and Linux finds no program outside `/usr` and `/bin`.
+- **Programs on Windows.** Windows has no `/usr/bin`: its programs are installed in folders of their own (Git, NASM, WinFlexBison) and found through `PATH`, and the Windows SDK's tools (`fxc`, `rc`, `mt`, `midl`) are in the folders Visual Studio's environment puts on its `PATH`. So in the project's own configure `find_program` searches every folder of the build environment's `PATH` (Visual Studio's), then every folder of the user's `PATH`, each once, without the folders of MSYS2 and Cygwin (a folder holding `msys-2.0.dll` or `cygwin1.dll`, or whose `../usr/bin` holds `msys-2.0.dll`, as Git's `bin` does: those programs read paths their own way, as for a `commands` recipe's tools, [backends.md](backends.md)). Only `find_program`: `CMAKE_SYSTEM_PROGRAM_PATH` is not searched by `find_library`, `find_path`, `find_file` or `find_package`, so the libraries and headers beside those programs stay out, and `CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH` stays `OFF`. A program the build runs brings no library into it. azerothcore's `FindGit.cmake` and mumble's search for `fxc` find what plain CMake finds ([held-out-projects.md](../notes/held-out-projects.md), N9).
+- **A dependency's `find_program` on Windows** searches Visual Studio's folders only: its entry is shared between projects and its build key does not hold the machine's programs. A tool it looks up with a `REQUIRED` `find_package` is searched for in the user's `PATH` too ([interception.md](interception.md), "Tools in a dependency's build"); for a bare `find_program`, give the result variable in the entry's `options`.
+- **Reproducibility.** The folders are passed in the environment (`MUD_PROGRAM_PATH`, "Build environment" below), not written into the toolchain file, so a toolchain file, which is named by its text, and every build key stay the same whatever `PATH` holds. What a dependency's configure found this way is recorded in its entry's metadata as a tool used ([interception.md](interception.md), "Leak checks"), as `/usr/bin` programs are on Linux: tools are a reproducibility question, not a link-time one, and the build key does not hold them.
 - `/usr` stays visible on Linux: the base system libraries share its folders with every installed development package. What that costs is in [interception.md](interception.md), "Leak checks".
 - All of these ran on macOS in the spike. *To be proven on Linux in milestone 1.*
 
 ## Build environment
 
-Every CMake process `mud` starts (configure, build and install, for dependencies, for probes and for the project) gets this environment **and nothing else** from the user's:
+Every CMake process `mud` starts (configure, build and install, for dependencies, for probes and for the project) gets this environment **and nothing else** from the user's, except in an open build of a wrapped project (below):
 
 | Variable | Value |
 |---|---|
@@ -208,11 +212,21 @@ Why nothing else: no CMake setting covers what Find modules and compilers read f
 - **The chosen Python** is the first `python3` in that `PATH`, if there is one ([interception.md](interception.md), "Allowlists"). Windows has no system Python, and the captured environment's `PATH` has none: there it is the first `python.exe` or `python3.exe` in the user's `PATH`, leaving out the `WindowsApps` folders (without the Microsoft Store's Python, the files of those names there only open the Store), and failing that the interpreter that the first Python launcher (`py.exe`) in that `PATH` starts for `py -3`, which finds a Python installed without being put on `PATH`, the installer's default. The build environment's `PATH` is not changed for it: a build script on Windows that runs `python` by bare name does not get the chosen interpreter, as one that uses `Python3_EXECUTABLE` or the `Python3::Interpreter` target does.
 - `CC` and `CXX` are read by `mud` to choose the compiler and are not passed on.
 - A program started by `mud run`, and the tests started by `mud test`, get the user's environment unchanged.
-- Windows (M2): the environment captured from `vcvarsall.bat` takes the place of this table, with `PYTHONUTF8=1` added: Python before 3.15 reads and writes text in the ANSI code page there, where Linux and macOS read UTF-8, so a generator script that reads a UTF-8 file failed on Windows only (glad's `gl.xml`, which starts with a byte-order mark). UTF-8 mode is what Python 3.15 does by default.
+- Windows (M2): the environment captured from `vcvarsall.bat` takes the place of this table, with `MUD_PROGRAM_PATH` (the folders `find_program` searches, "Search restrictions" above; the build environment's own `PATH` is not changed, so a build step that runs a program by bare name finds only what Visual Studio's environment has) and `PYTHONUTF8=1` added: Python before 3.15 reads and writes text in the ANSI code page there, where Linux and macOS read UTF-8, so a generator script that reads a UTF-8 file failed on Windows only (glad's `gl.xml`, which starts with a byte-order mark). UTF-8 mode is what Python 3.15 does by default.
 
 *To be proven in milestone 1:* the spike ran these one variable at a time and built its 35 libraries in the user's full environment. A machine where the base tools are not under `/usr/bin` and `/bin` (NixOS) will not work with this `PATH`; that is a known limit until someone needs it.
 
 A project whose own `build.cmake` needs a variable from the user's environment has no way to get it in milestone 1. Wrapped mode (M2) decides how a manifest names such variables.
+
+### The environment of an open build
+
+The configure, build, tests and nested CMake of a project built as CMake builds it on this machine ([wrapped.md](wrapped.md), "Open and isolated builds") get the user's environment, whole, and none of the above but this:
+
+- Windows: `INCLUDE`, `LIB` and `LIBPATH` of the captured `vcvarsall.bat` environment, its folders first on `PATH`, its other variables where the user has none, and `CC` and `CXX` naming `cl` when the user names no compiler: what a Visual Studio prompt with `CC=cl` has, from any prompt.
+- The folders of `mud`'s Ninja and CMake last on `PATH`, for a nested build that looks for them. A Ninja or CMake of the user's comes first.
+- `CMAKE_POLICY_VERSION_MINIMUM=3.5`, when the user has none.
+
+No toolchain file of `mud`'s is passed, so no search restriction applies. Dependencies are built as always, with the environment above and `mud`'s toolchain file.
 
 ## Roots
 

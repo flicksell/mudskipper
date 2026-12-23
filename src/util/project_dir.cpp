@@ -22,7 +22,7 @@ struct Made {
 constexpr Made made_in_project_dir[] = {
     {"lock", PathKind::file},      {"mud.lock", PathKind::file}, {"state.json", PathKind::file},
     {"gen", PathKind::folder},     {"toolchain", PathKind::folder},
-    {"build", PathKind::folder},
+    {"build", PathKind::folder},   {".gitignore", PathKind::file},
 };
 // What mud makes in each build folder .mud/build/<profile>: the hook folder, and in wrapped
 // mode the File API query (wrapped.md).
@@ -109,6 +109,14 @@ Result<void> prepare_project_dir(const fs::path& project_root) {
   }
   if (existed) {
     warn_when_tracked(project_root);
+  }
+  // Git leaves .mud alone in a repository that says nothing of mud, whose .gitignore is not
+  // mud's to edit.
+  const fs::path ignore = dir / ".gitignore";
+  if (!fs::exists(ignore, error)) {
+    if (auto written = write_file(ignore, "*\n"); !written) {
+      return written;
+    }
   }
   return {};
 }

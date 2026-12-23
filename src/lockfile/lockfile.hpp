@@ -24,6 +24,10 @@ struct LockedPackage {
   // empty when none was, and in a lockfile written before mud recorded it (lockfile.md, "Index
   // entries"). A build uses it in place of the index's entry of that name.
   std::string entry = {};
+  // Declared, and built in the project's own build as FetchContent builds it, from the pinned
+  // source, not in the store: the store's copy cannot stand in for it (wrapped.md, "FetchContent
+  // declarations"), or it has no CMake build of its own.
+  bool in_tree = false;
   // Pinned for a FetchContent_Populate of declared content, which gets only the source: the
   // FetchContent name as written, which names FETCHCONTENT_SOURCE_DIR_<NAME>. On a declared
   // entry the project's configure populates it; on any other, the configure of a dependency.

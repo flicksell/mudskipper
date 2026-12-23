@@ -535,4 +535,23 @@ TEST_CASE("capture with tee_to_stderr works when the parent's stderr is closed")
   }));
 }
 
+TEST_CASE("program_folders keeps each absolute folder once, without MSYS2 and Cygwin") {
+  test::TempDir temp;
+  const std::string base = temp.path.generic_string();
+  test::put(temp.path / "msys" / "usr" / "bin" / "msys-2.0.dll", "");
+  test::put(temp.path / "cygwin" / "bin" / "cygwin1.dll", "");
+  std::filesystem::create_directories(temp.path / "msys" / "bin");
+  std::filesystem::create_directories(temp.path / "tools");
+  std::filesystem::create_directories(temp.path / "sdk");
+  // Visual Studio's PATH first, then the user's; Git's bin (its usr/bin holds msys-2.0.dll) and
+  // usr/bin are passed over, and so are an empty and a relative entry and a repeated folder.
+  const std::string vs = base + "/sdk;;relative";
+  const std::string user = base + "/msys/bin;" + base + "/msys/usr/bin;" + base +
+                           "/cygwin/bin;" + base + "/tools/;" + base + "/SDK";
+  const std::string expected = base + "/sdk;" + base + "/tools";
+  // Compared as Windows compares names: `SDK` is `sdk`.
+  CHECK(mud::program_folders({vs, user}) == expected);
+  CHECK(mud::program_folders({}) == "");
+}
+
 #endif // _WIN32

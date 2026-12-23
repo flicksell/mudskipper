@@ -471,6 +471,68 @@ function(_mud_library_module out dirs_out name)
   set(${dirs_out} "${dirs}" PARENT_SCOPE)
 endfunction()
 
+# Whether the first Find<name>.cmake in the folders of ARGN finds programs only: it calls
+# find_program, and no find_library, find_path, find_file, find_package, find_dependency,
+# pkg_check_modules or pkg_search_module (comments left out). Such a module of the project's
+# (Dolphin's FindPowerShell.cmake) looks up a tool, as CMake's own tool modules do.
+function(_mud_program_module out name)
+  set(${out} FALSE PARENT_SCOPE)
+  set(module "")
+  foreach(dir IN LISTS ARGN)
+    file(GLOB candidates LIST_DIRECTORIES false "${dir}/Find${name}.cmake")
+    foreach(candidate IN LISTS candidates)
+      get_filename_component(file "${candidate}" NAME)
+      if(module STREQUAL "" AND file STREQUAL "Find${name}.cmake")
+        set(module "${candidate}")
+      endif()
+    endforeach()
+  endforeach()
+  if(module STREQUAL "")
+    return()
+  endif()
+  file(STRINGS "${module}" lines)
+  set(code "")
+  set(closing "")
+  foreach(line IN LISTS lines)
+    # What is left of the line: a bracket comment is skipped to its closing bracket, which may be
+    # on a later line, and a line comment to the end of the line.
+    while(NOT line STREQUAL "")
+      if(NOT closing STREQUAL "")
+        string(FIND "${line}" "${closing}" at)
+        if(at EQUAL -1)
+          break()
+        endif()
+        string(LENGTH "${closing}" length)
+        math(EXPR at "${at} + ${length}")
+        string(SUBSTRING "${line}" ${at} -1 line)
+        set(closing "")
+        continue()
+      endif()
+      string(FIND "${line}" "#" at)
+      if(at EQUAL -1)
+        string(APPEND code " ${line}")
+        break()
+      endif()
+      string(SUBSTRING "${line}" 0 ${at} before)
+      string(APPEND code " ${before}")
+      string(SUBSTRING "${line}" ${at} -1 line)
+      if(line MATCHES "^#\\[(=*)\\[")
+        set(closing "]${CMAKE_MATCH_1}]")
+        string(LENGTH "${CMAKE_MATCH_0}" length)
+        string(SUBSTRING "${line}" ${length} -1 line)
+      else()
+        break()
+      endif()
+    endwhile()
+  endforeach()
+  string(TOLOWER "${code}" code)
+  set(call "[ \t]*\\(")
+  if(code MATCHES "(^|[^a-z0-9_])find_program${call}" AND NOT code MATCHES
+      "(^|[^a-z0-9_])(find_library|find_path|find_file|find_package|find_dependency|pkg_check_modules|pkg_search_module)${call}")
+    set(${out} TRUE PARENT_SCOPE)
+  endif()
+endfunction()
+
 # ARGN without the keywords in `keywords` and the values that follow them.
 function(_mud_without out keywords)
   get_property(all GLOBAL PROPERTY _MUD_FIND_KEYWORDS)
@@ -658,6 +720,21 @@ function(_mud_log_record i)
   endforeach()
   list(JOIN items "," items)
   file(APPEND "${log}" "{\"index\":${i},${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}\n")
+  _mud_write_found("")
+endfunction()
+
+# An open configure (below, "An open configure") does not see how CMake's own search ends: the
+# names CMake has recorded as found so far, one a line, are written beside the log instead, with
+# `end` after them: "." once the top-level directory is through.
+function(_mud_write_found end)
+  get_property(open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
+  if(open)
+    get_property(log GLOBAL PROPERTY _MUD_LOG)
+    get_filename_component(folder "${log}" DIRECTORY)
+    get_property(found GLOBAL PROPERTY PACKAGES_FOUND)
+    list(JOIN found "\n" found)
+    file(WRITE "${folder}/found.txt" "${found}\n${end}\n")
+  endif()
 endfunction()
 
 # Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
@@ -697,6 +774,7 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${name}")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_OPENS FALSE)
+  set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE_PATH_SAVED FALSE)
@@ -976,6 +1054,9 @@ endfunction()
 set_property(GLOBAL PROPERTY _MUD_OPEN_VARIABLES CMAKE_IGNORE_PREFIX_PATH CMAKE_IGNORE_PATH
   CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH
   CMAKE_FIND_USE_PACKAGE_REGISTRY CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY PKG_CONFIG_EXECUTABLE)
+
+# What a tool a dependency requires is searched with, on Windows (MUD_PROGRAM_FOLDERS).
+set_property(GLOBAL PROPERTY _MUD_PROGRAM_VARIABLES CMAKE_SYSTEM_PROGRAM_PATH)
 
 # Saves the search-root variables as the calling function sees them under `key`. A macro, like
 # the one below, so that it reads and sets the scope of the function that calls it.
@@ -1322,6 +1403,10 @@ function(_mud_find_begin name)
 
   string(TOLOWER "${name}" lower)
   list(FIND MUD_NAMES_LOWER "${lower}" k)
+  # The answer the log records, when it is not `answer`: a project's own Find module that finds
+  # programs only is answered as the library's module is, and recorded as a tool.
+  set(logged "")
+  set(extra_tool FALSE)
   # A system allowlist name compared without regard to case: a library that ships its own Find
   # module spells the package its own way (SFML's FindUDev for `udev`).
   set(system "")
@@ -1344,13 +1429,19 @@ function(_mud_find_begin name)
     endif()
     if(NOT machine AND name IN_LIST MUD_TOOL_ALLOWLIST)
       set(answer "tool")
+      # A dependency's build: a tool that only makes extras (documentation, bindings) is found
+      # when the library requires it, and never because this machine happens to have it.
+      if(NOT required AND name IN_LIST MUD_TOOLS_WHEN_REQUIRED)
+        set(answer "not-found")
+        set(extra_tool TRUE)
+      endif()
     else()
       set(answer "not-found")
     endif()
   endif()
   if(answer STREQUAL "not-found" AND machine)
     set(answer "machine")
-  elseif(answer STREQUAL "not-found")
+  elseif(answer STREQUAL "not-found" AND NOT extra_tool)
     set(own FALSE)
     set(own_entry -1)
     # A name that means a mud package is the store's to answer: the library's own Find module
@@ -1360,6 +1451,10 @@ function(_mud_find_begin name)
     endif()
     if(own)
       set(answer "library")
+      _mud_program_module(program_only "${name}" ${module_dirs})
+      if(program_only)
+        set(logged "tool")
+      endif()
     elseif(NOT mode STREQUAL "module")
       _mud_library_config(own_dirs own_entry "${name}" ${ARGN})
       if(own_dirs)
@@ -1424,7 +1519,10 @@ function(_mud_find_begin name)
     _mud_finish(targets not-found FALSE)
     set(search FALSE)
   else()
-    _mud_begin(find_package "${name}" ${answer} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
+    if(logged STREQUAL "")
+      set(logged "${answer}")
+    endif()
+    _mud_begin(find_package "${name}" ${logged} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
     # A stub left by an earlier refusal of the name would win over what CMake's search finds.
     _mud_remove_stubs("${name}" ${ARGN})
     # Without a Find module of the caller's spelling, the allowlist's spelling is searched for, so
@@ -1451,6 +1549,13 @@ function(_mud_find_begin name)
       endif()
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
       _mud_machine_env_enter()
+    endif()
+    # A dependency on Windows, whose find_program searches Visual Studio's folders only: a tool the
+    # library requires is looked for in the user's PATH too.
+    if(logged STREQUAL "tool" AND required AND NOT "${MUD_PROGRAM_FOLDERS}" STREQUAL "")
+      _mud_vars_save(_MUD_FRAME_PROGRAMS_${depth} _MUD_PROGRAM_VARIABLES)
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS TRUE)
+      set(CMAKE_SYSTEM_PROGRAM_PATH "${MUD_PROGRAM_FOLDERS}" PARENT_SCOPE)
     endif()
     if(answer STREQUAL "library" AND own)
       # Its own Find module, or one a store entry being loaded installed, and never a config file
@@ -1665,6 +1770,10 @@ function(_mud_find_end name)
   if(confines)
     _mud_confine_leave()
   endif()
+  get_property(programs GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS)
+  if(programs)
+    _mud_vars_load(_MUD_FRAME_PROGRAMS_${depth} _MUD_PROGRAM_VARIABLES)
+  endif()
   get_property(opens GLOBAL PROPERTY _MUD_FRAME_${depth}_OPENS)
   if(opens)
     if(found)
@@ -1720,7 +1829,7 @@ function(_mud_find_end name)
   # lookup created. Not for mud's own lookups: their names are not the project's.
   get_property(by_mud GLOBAL PROPERTY _MUD_FRAME_${depth}_BY_MUD)
   if(answer STREQUAL "store" AND NOT by_mud)
-    _mud_define_aliases(${pkg})
+    _mud_define_aliases(${pkg} LINKED)
   endif()
   get_property(own_module GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE)
   _mud_finish(targets "${answer}" ${found} "${reason}")
@@ -1838,6 +1947,32 @@ endfunction()
 
 # Deferred to the end of the top-level directory by the first declaration that stood in as
 # populated: the configure has logged every declaration it reached, and stops here.
+# Adds to record `index` of the log the GIT_SUBMODULES a FetchContent request declared: a list,
+# empty for `GIT_SUBMODULES ""` (none). Nothing when it gives none, which is every submodule.
+function(_mud_fetch_submodules index)
+  list(FIND ARGN "GIT_SUBMODULES" i)
+  if(i EQUAL -1)
+    return()
+  endif()
+  math(EXPR i "${i} + 1")
+  list(LENGTH ARGN n)
+  set(paths "")
+  while(i LESS n)
+    list(GET ARGN ${i} path)
+    _mud_decode(path "${path}")
+    if(path MATCHES "^[A-Z][A-Z0-9_]*$")
+      break() # the next keyword of the declaration
+    endif()
+    if(NOT path STREQUAL "")
+      _mud_json(path "${path}")
+      list(APPEND paths "${path}")
+    endif()
+    math(EXPR i "${i} + 1")
+  endwhile()
+  list(JOIN paths "," paths)
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"submodules\":[${paths}]")
+endfunction()
+
 function(_mud_declared_stop)
   _mud_state()
   get_property(pending GLOBAL PROPERTY _MUD_DECLARED_PENDING)
@@ -1889,14 +2024,124 @@ function(_mud_short_name name target)
 endfunction()
 
 # Defines store entry `pkg`'s `aliases` whose targets exist and whose names do not.
+# With LINKED, for a find_package answer, an alias without `::` is not made at all. Such a name
+# (`zlib`, `sodium`) may be one the project gives a target of its own, before the lookup or after
+# it (azerothcore makes its own `zlib` after find_package(ZLIB)), and a target made for it could
+# not be taken back. The links that name it instead reach the target it names, at the end of the
+# configure, where no target has taken the name (_mud_linked_aliases). A name with `::` is what
+# the package's own config file would make, and is made as before.
 function(_mud_define_aliases pkg)
   foreach(i IN LISTS MUD_PKG_${pkg}_ALIASES)
     set(alias "${MUD_PKG_${pkg}_ALIAS_${i}_NAME}")
     set(target "${MUD_PKG_${pkg}_ALIAS_${i}_TARGET}")
+    if(ARGV1 STREQUAL "LINKED" AND NOT alias MATCHES "::")
+      if(TARGET "${target}")
+        get_target_property(real "${target}" ALIASED_TARGET)
+        if(NOT real)
+          set(real "${target}")
+        endif()
+        get_target_property(global "${real}" IMPORTED_GLOBAL)
+        get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
+        if(NOT names)
+          cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_linked_aliases)
+        endif()
+        if(NOT alias IN_LIST names)
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIASES "${alias}")
+          set_property(GLOBAL PROPERTY _MUD_LINKED_ALIAS_${alias}_TARGET "${target}")
+        endif()
+        # Where a link may reach it: everywhere, or the directories at and below the lookup.
+        if(global)
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS "/")
+        else()
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
+      endif()
+      continue()
+    endif()
     if(NOT TARGET "${alias}" AND TARGET "${target}")
       _mud_short_name("${alias}" "${target}" FOLLOW)
     endif()
   endforeach()
+endfunction()
+
+# Whether a target named `name` is visible in directory `dir`: one that is not imported, or is
+# imported GLOBAL, or an imported target of `dir` or of a directory above it.
+function(_mud_target_in out name dir)
+  if(TARGET "${name}")
+    set(${out} TRUE PARENT_SCOPE)
+    return()
+  endif()
+  while(NOT dir STREQUAL "")
+    get_property(imported DIRECTORY "${dir}" PROPERTY IMPORTED_TARGETS)
+    if(name IN_LIST imported)
+      set(${out} TRUE PARENT_SCOPE)
+      return()
+    endif()
+    get_property(dir DIRECTORY "${dir}" PROPERTY PARENT_DIRECTORY)
+  endwhile()
+  set(${out} FALSE PARENT_SCOPE)
+endfunction()
+
+# Deferred to the end of the top-level directory: a link, of any target the configure made, to a
+# plain name that is an alias of a find_package answer and that no target took is pointed at the
+# target the alias names, where that target is visible (wrapped.md, "FetchContent declarations";
+# interception.md, "From the store"). Nothing is defined, so no name is taken from the project.
+function(_mud_linked_aliases)
+  get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
+  set(queue "${CMAKE_SOURCE_DIR}")
+  while(queue)
+    list(POP_FRONT queue dir)
+    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    list(APPEND queue ${subdirectories})
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+      foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+        get_target_property(items "${target}" ${property})
+        if(NOT items)
+          continue()
+        endif()
+        set(changed FALSE)
+        set(result "")
+        foreach(item IN LISTS items)
+          set(name "${item}")
+          set(only FALSE)
+          if(item MATCHES "^[$]<LINK_ONLY:([^<>]+)>$")
+            set(name "${CMAKE_MATCH_1}")
+            set(only TRUE)
+          endif()
+          if(name IN_LIST names)
+            _mud_target_in(taken "${name}" "${dir}")
+            get_property(real GLOBAL PROPERTY _MUD_LINKED_ALIAS_${name}_TARGET)
+            get_property(reach GLOBAL PROPERTY _MUD_LINKED_ALIAS_${name}_DIRS)
+            set(visible FALSE)
+            foreach(top IN LISTS reach)
+              if(top STREQUAL "/")
+                set(visible TRUE)
+              else()
+                cmake_path(IS_PREFIX top "${dir}" NORMALIZE under)
+                if(under)
+                  set(visible TRUE)
+                endif()
+              endif()
+            endforeach()
+            if(NOT taken AND visible)
+              if(only)
+                set(item "$<LINK_ONLY:${real}>")
+              else()
+                set(item "${real}")
+              endif()
+              set(changed TRUE)
+            endif()
+          endif()
+          list(APPEND result "${item}")
+        endforeach()
+        if(changed)
+          set_property(TARGET "${target}" PROPERTY ${property} "${result}")
+        endif()
+      endforeach()
+    endforeach()
+  endwhile()
 endfunction()
 
 # Sets, in the scope of the function that calls it, what CMake's Find modules give in variables
@@ -2135,6 +2380,7 @@ function(_mud_fetchcontent name)
       _mud_json(subdir "${subdir}")
       set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"subdir\":${subdir}")
     endif()
+    _mud_fetch_submodules(${index} ${ARGN})
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
     elseif(redeclared)
@@ -2150,7 +2396,8 @@ function(_mud_fetchcontent name)
     # The project's own declaration of a source: mud builds it between configures. Until then
     # it stands in as populated by an empty folder, so that the configure goes on and logs the
     # declarations after it; it stops at the end of the top-level directory.
-    # mud init's observing configure: FetchContent fetches it as it does without mud.
+    # Left to FetchContent, which fetches it as it does without mud (mud init's observing
+    # configure, and an open one whose declared libraries mud's copies did not fit).
     if(MUD_OBSERVE)
       return()
     endif()
@@ -2169,20 +2416,37 @@ function(_mud_fetchcontent name)
     message(FATAL_ERROR "mud: FetchContent request ${name} (${url}) is not a dependency of this build")
   endif()
 
-  # A declared library with no CMake build of its own: FetchContent only populates it, and the
-  # project compiles its files. Nothing is loaded and no target is made. <name>_BINARY_DIR is the
-  # folder FetchContent would have given it, empty.
-  if(MUD_PKG_${pkg}_SOURCE_ONLY)
+  # A declared library built in the project's tree: FetchContent itself takes the request on,
+  # with mud's pinned source as FETCHCONTENT_SOURCE_DIR_<NAME>, so that nothing is downloaded. It
+  # populates the library and adds its subdirectory when it has a CMake build of its own (with
+  # SOURCE_SUBDIR, EXCLUDE_FROM_ALL and SYSTEM as declared), as without mud; without one the
+  # project compiles its files. The variable is set in the scope of the
+  # FetchContent_MakeAvailable call (_mud_provide_dependency passes it on).
+  if(MUD_PKG_${pkg}_IN_TREE)
     _mud_begin(FetchContent "${name}" store TRUE FALSE "" "" "${url}" "${ref}"
       "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")
     _mud_fetch_details(${index} ${git} "${hash}" "${MUD_PKG_${pkg}_NAME}")
     _mud_finish(targets store TRUE)
-    string(TOLOWER "${name}" lower)
-    set(binary "${CMAKE_BINARY_DIR}/_deps/${lower}-build")
+    # Given a source folder, FetchContent makes no build folder; it would have made one, which
+    # a project that compiles the files itself may write into.
+    _mud_detail(binary BINARY_DIR ${ARGN})
+    if(binary STREQUAL "")
+      string(TOLOWER "${name}" lower)
+      set(binary "${FETCHCONTENT_BASE_DIR}/${lower}-build")
+    endif()
     file(MAKE_DIRECTORY "${binary}")
-    FetchContent_SetPopulated("${name}" SOURCE_DIR "${MUD_PKG_${pkg}_SOURCE}" BINARY_DIR "${binary}")
+    string(TOUPPER "${name}" upper)
+    # FetchContent keeps the variable in the cache; the next configure forgets it when the hook
+    # loads, and gives it again from the source mud pins then.
+    set(forget "${_MUD_IN_TREE_SOURCE_VARS}")
+    list(APPEND forget "FETCHCONTENT_SOURCE_DIR_${upper}")
+    list(REMOVE_DUPLICATES forget)
+    set(_MUD_IN_TREE_SOURCE_VARS "${forget}" CACHE INTERNAL "")
+    set(_MUD_IN_TREE_FETCHCONTENT_SOURCE_DIR_${upper} "${MUD_PKG_${pkg}_SOURCE}" CACHE INTERNAL "")
+    set(_mud_in_tree_variable "FETCHCONTENT_SOURCE_DIR_${upper}" PARENT_SCOPE)
+    set(_mud_in_tree_source "${MUD_PKG_${pkg}_SOURCE}" PARENT_SCOPE)
     return()
   endif()
 
@@ -2377,6 +2641,60 @@ function(_mud_continued name)
   endif()
 endfunction()
 
+# --- An open configure ------------------------------------------------------------------------
+
+# A project with no mud.toml, or whose from-machine is "*" (MUD_OPEN), is configured as CMake
+# configures it without mud: a find_package that no package of the build answers is logged, and
+# CMake's own search goes on in the caller's scope, as if there were no provider. `out` is true
+# for such a lookup. One nested in a store package's own files stays that package's business.
+function(_mud_open_lookup out name)
+  _mud_state()
+  set(${out} FALSE PARENT_SCOPE)
+  if(NOT MUD_OPEN)
+    return()
+  endif()
+  string(TOLOWER "${name}" lower)
+  if(lower IN_LIST MUD_NAMES_LOWER)
+    return()
+  endif()
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
+  if(depth GREATER 0)
+    return()
+  endif()
+  set(${out} TRUE PARENT_SCOPE)
+  if(NOT name MATCHES "^[A-Za-z0-9_.+-]+$")
+    return()
+  endif()
+  set(required FALSE)
+  if("REQUIRED" IN_LIST ARGN OR CMAKE_REQUIRE_FIND_PACKAGE_${name})
+    set(required TRUE)
+  endif()
+  set(quiet FALSE)
+  if("QUIET" IN_LIST ARGN)
+    set(quiet TRUE)
+  endif()
+  _mud_mode(mode ${ARGN})
+  set(version "")
+  if(ARGC GREATER 2)
+    _mud_decode(first "${ARGV2}")
+    if(first MATCHES "^[0-9]")
+      set(version "${first}")
+    endif()
+  endif()
+  _mud_keyword_items(components COMPONENTS ${ARGN})
+  _mud_keyword_items(required_components REQUIRED ${ARGN})
+  list(APPEND components ${required_components})
+  _mud_begin(find_package "${name}" machine ${required} ${quiet} "${mode}" "${version}" "" ""
+    "${CMAKE_CURRENT_LIST_FILE}" ${components})
+  _mud_finish(targets machine FALSE)
+endfunction()
+
+# The last lookups are found after their log is written.
+get_property(_mud_open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
+if(_mud_open)
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_write_found ".")
+endif()
+
 # --- The provider -----------------------------------------------------------------------------
 
 # Variables of the provider's own scope that are never the lookup's results: the hook's, and
@@ -2475,7 +2793,22 @@ function(_mud_provide_dependency _mud_method _mud_name)
   endif()
   set_property(GLOBAL PROPERTY _MUD_CONTINUED "")
   if(NOT _mud_method STREQUAL "FIND_PACKAGE")
+    set(_mud_in_tree_variable "")
     _mud_fetchcontent("${_mud_name}" ${_mud_given})
+    if(NOT _mud_in_tree_variable STREQUAL "")
+      set(${_mud_in_tree_variable} "${_mud_in_tree_source}" PARENT_SCOPE)
+    endif()
+    return()
+  endif()
+  _mud_open_lookup(_mud_left "${_mud_name}" ${_mud_given})
+  if(_mud_left)
+    # CMake takes a <Name>_FOUND that is TRUE, ON, YES, Y or 1 for the provider's answer and does
+    # not search: one an earlier lookup left (find_package(Qt6 COMPONENTS Core), then another of
+    # Gui) is spelled otherwise. It stays true for if(): a module may return early on it, or read
+    # it from the cache (FreeRDP's FindOSS.cmake).
+    if("${${_mud_name}_FOUND}")
+      set("${_mud_name}_FOUND" "found before" PARENT_SCOPE)
+    endif()
     return()
   endif()
   _mud_snapshot()
@@ -2508,6 +2841,16 @@ endfunction()
 
 cmake_language(SET_DEPENDENCY_PROVIDER _mud_provide_dependency
   SUPPORTED_METHODS FIND_PACKAGE FETCHCONTENT_MAKEAVAILABLE_SERIAL)
+# The FETCHCONTENT_SOURCE_DIR_<NAME> cache entries of the last configure's in-tree libraries: a
+# FetchContent request finds the provider only while its variable is empty, and this configure
+# gives each one again. One that names another folder now was given on the command line.
+foreach(_mud_v IN LISTS _MUD_IN_TREE_SOURCE_VARS)
+  if("${${_mud_v}}" STREQUAL "${_MUD_IN_TREE_${_mud_v}}")
+    unset(${_mud_v} CACHE)
+  endif()
+  unset(_MUD_IN_TREE_${_mud_v} CACHE)
+endforeach()
+unset(_MUD_IN_TREE_SOURCE_VARS CACHE)
 # Lets the project side check that this file really ran.
 set_property(GLOBAL PROPERTY MUD_HOOK_LOADED TRUE)
 
@@ -2722,7 +3065,12 @@ endif()
 # names it looked for, so that mud can say which library would answer it (wrapped.md, "Lookups
 # answered not found"): `missing.txt` in the hook folder, one "<kind>\t<variable>\t<names>" line
 # each.
+# Not in an open configure, which replaces no command: CMake's configure log has them there.
 get_property(_mud_record GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+if(_mud_open)
+  set(_mud_record FALSE)
+endif()
+unset(_mud_open)
 if(_mud_record)
   macro(_mud_find_record kind)
     get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)

@@ -8,6 +8,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
 
 ```
 .mud/
+  .gitignore                `*`: git leaves the folder alone whatever the project's own says
   gen/CMakeLists.txt        the root CMake file, generated (native mode)
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
@@ -18,7 +19,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   lock                      the project lock (see store.md)
   mud.lock                  wrapped mode without a manifest: the lockfile, when the project's
                             CMake declares dependencies with FetchContent (see wrapped.md)
-compile_commands.json       copied from the profile that was built last
+compile_commands.json       copied from the profile that was built last; not without a mud.toml
 mud.lock                    written when the project has dependencies, or declares them with
                             FetchContent (see lockfile.md, wrapped.md)
 ```

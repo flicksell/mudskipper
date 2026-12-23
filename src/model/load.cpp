@@ -15,6 +15,7 @@ Result<Package> load_package(const std::filesystem::path& project_root) {
     Package package;
     package.manifest.name = project_root.filename().string();
     package.manifest.root = "CMakeLists.txt";
+    package.manifest.from_machine = {"*"};
     return package;
   }
   auto manifest = load_manifest(project_root / names::manifest);

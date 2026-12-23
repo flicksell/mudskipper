@@ -253,4 +253,4 @@ class ManifestTest(MudTestCase):
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res, require_help=True)
                 self.assertIn("6", res.err, msg=repr(res))
-                self.assertEqual([p.name for p in (proj / ".mud").iterdir()], ["lock"])
+                self.assertEqual(sorted(p.name for p in (proj / ".mud").iterdir()), [".gitignore", "lock"])

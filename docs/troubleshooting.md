@@ -185,7 +185,25 @@ Objects built for two MSVC runtime libraries (`/MD` and `/MT`, or their debug va
 
 ### `` `<name>` needs `<tool>`, which is not installed ``
 
-A `commands` recipe (or a wrapped project's `find_package`) needs a host build tool such as `perl`, `make`, `flex`, `bison`, or `pkg-config`. Install it using the command printed in `help`.
+A `commands` recipe (or a wrapped project's `find_package` of a tool: `FLEX`, `BISON`, `Doxygen`, `Gettext`, any CMake module that finds programs only, or the project's own Find module that only calls `find_program`) needs a host build tool such as `perl`, `nasm`, `flex`, `bison`, `msgfmt` or `pkg-config`. Install it using the command printed in `help`:
+
+- **Linux:** the distribution's package (`sudo apt install gettext` for `msgfmt`). A copy outside `/usr/bin` and `/bin` is not seen unless the project leaves the lookup to the machine with the `[cmake]` line the help names.
+- **macOS:** the Xcode command line tools for `bison`, `flex`, `gperf`, `git`, `perl`; Homebrew for the rest (`brew install nasm`, `brew install doxygen`), and for a configure's lookup the `[cmake]` line the help names, because builds see only `/usr/bin` and `/bin`.
+- **Windows:** `winget` or `choco`: `winget install WinFlexBison.win_flex_bison` for `flex` and `bison` (CMake finds its `win_flex` and `win_bison`), `winget install NASM.NASM` (then put `C:\Program Files\NASM` on `PATH`), `choco install gperf`, `winget install mlocati.GetText`. Open a new terminal afterwards: the search reads the user's `PATH`.
+
+When `<name>` is a dependency, the tool is one its build requires; if it only makes documentation or bindings, switch that off in the dependency's `options` instead. No `[cmake]` line of the project reaches a dependency's build.
+
+### `` `<VARIABLE>` (find_program of <program>) found nothing ``
+
+A project's own `find_program` found nothing, and the project stopped (TDLib's `gperf`). Install the program with the command in `help`. On Linux and macOS the search sees only `/usr/bin` and `/bin`: for a copy elsewhere (Homebrew's), add the `variables-from-machine` line the help names under `[cmake]`. On Windows the search reads Visual Studio's and your `PATH`, without the folders of MSYS2 and Cygwin: a program found only there (Git's `usr\bin`) is not used.
+
+### A failed build that ran `/usr/bin/bison` on macOS
+
+The Xcode command line tools' bison is 2.3, and takes none of bison 3's options (thrift's `--file-prefix-map`: ``bison: unrecognized option``). Install a newer one with `brew install bison`, put its folder first on `PATH` (`export PATH="$(brew --prefix bison)/bin:$PATH"`, as Homebrew does not link it), and add `from-machine = ["BISON"]` under `[cmake]`, so that the project's lookup searches your `PATH`. `mud` says this when the command that failed ran it.
+
+### `cannot unpack <url>: unsupported archive type`
+
+What `mud` downloaded is neither a zip archive nor a tar archive (plain, or compressed with gzip, bzip2, xz or zstd), whatever its name says: often an HTML page served in place of the file. `mud` reads the kind from the file's content, so a NuGet `.nupkg` (a zip archive) or a URL that names no file unpacks as what it is.
 
 ### `` `<name>` requires `<Pkg>`, which is neither a dependency nor in the index ``
 
@@ -217,7 +235,7 @@ Two packages require each other. Disable the optional feature causing the back-e
 
 ### `` Missing `<name>` (<kind>...): mud add <package> `` and `` help: mud answered `<name>` "not found" ``
 
-In a project of your own (wrapped mode), `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
+In an isolated build of a project with its own CMake, `mud` answers a library lookup that is not a dependency "not found", and an optional one lets the project go on without it. (With no `mud.toml`, it is CMake that did not find it on this machine: installing it helps too.) When the configure or the build then fails, `mud` lists the lookups it answered that way and that the index or a `[cmake]` line could answer, the likely cause first, and the help repeats the first. Nothing is added by itself: an optional library turns a feature on.
 
 - `mud add <package>` when the line says so, then build again. A lookup of the project's own Find module that wraps CMake's (RPCS3's `FindZLIB.cmake`) is listed as the lookup it wraps.
 - After a failed **build**, only the lookups whose headers or libraries the failed commands could not find are listed (thrift: `openssl/ssl.h`, then ``Missing `OpenSSL` (find_package, optional): mud add openssl``). None listed means none of them explains the failure.

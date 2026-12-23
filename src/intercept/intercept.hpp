@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -66,9 +67,10 @@ struct KnownPackage {
     std::string hash;
   };
   std::optional<Declared> declared;
-  // Declared and only fetched (no CMake build of its own): a FetchContent request for it gets
-  // the source folder and nothing else, as FetchContent itself would give. No names, no prefix.
-  bool source_only = false;
+  // Declared and built in the project's tree: a FetchContent request for it is left to
+  // FetchContent with the source folder as its source, so that FetchContent populates it and adds
+  // its subdirectory as it would. No names, no prefix.
+  bool in_tree = false;
 };
 
 // Everything the hook is told for one configure.
@@ -80,6 +82,11 @@ struct HookState {
   std::vector<KnownPackage> known;          // dependencies before dependents
   std::vector<std::string> system_allowlist; // CMake package names passed to the machine
   std::vector<std::string> tool_allowlist;   // the same, for build tools
+  // A dependency's configure: the tools answered only when the lookup is REQUIRED, and "not
+  // found" otherwise (tools_when_required()); and, on Windows, the folders a REQUIRED tool is
+  // looked for in, the user's PATH among them, joined with ';'. Both empty for the project's own.
+  std::vector<std::string> tools_when_required = {};
+  std::string program_folders = {};
   // Lower-cased CMake package names that mean a mud package. A lookup of one is answered from
   // the store or refused, even when the library ships its own Find module for it.
   std::vector<std::string> package_names;
@@ -113,9 +120,14 @@ struct HookState {
   std::vector<std::string> machine_variables;
   // system_machine_allowlist(): system answers searched as machine ones.
   std::vector<std::string> system_machine;
-  // mud init's observing configure: FetchContent declarations that the store does not answer
-  // are logged and left to FetchContent, which fetches them as it does without mud.
+  // FetchContent declarations that the store does not answer are logged and left to
+  // FetchContent, which fetches them as it does without mud: mud init's observing configure, and
+  // an open one whose declared libraries mud's copies did not fit.
   bool observe = false;
+  // The project's configure only (interception.md, "An open configure"): a find_package that no
+  // known package answers is logged as `machine` and left to CMake's own search, as if there
+  // were no hook, and no command is replaced. Whether CMake found it is in read_found_packages.
+  bool open = false;
 };
 
 // The names of the environment variables a lookup left to the machine sees as the user has
@@ -137,10 +149,30 @@ std::vector<std::string> system_machine_allowlist();
 // `environment` (the inherited one), into `state`.
 void set_machine_environment(HookState& state,
                              const std::map<std::string, std::string>& environment);
-// Build tools that are looked up on the machine. The Python names are included only when an
-// interpreter was chosen for the configure, because FindPython does not obey the search
-// restrictions.
+// A Find module CMake ships that finds programs and no library, and the program the help for a
+// missing one names (Gettext: msgfmt).
+struct ToolModule {
+  std::string_view name;
+  std::string_view program;
+  // Answered in a dependency's build when the lookup is optional too: a tool that a library's own
+  // build uses (interception.md, "Tools in a dependency's build").
+  bool builds = false;
+};
+const std::vector<ToolModule>& cmake_tool_modules();
+
+// Build tools that are looked up on the machine: every module of cmake_tool_modules() and the
+// compiler caches. The Python names (PythonInterp too) are included only when an interpreter was
+// chosen for the configure, because FindPython does not obey the search restrictions.
 std::vector<std::string> tool_allowlist(bool python_chosen);
+
+// Those of the allowlist that a dependency's build is given only when it requires them: they
+// make documentation, bindings and other extras, which would differ between machines under one
+// build key.
+std::vector<std::string> tools_when_required();
+
+// The program a tool lookup of `name` looks for: the module's, python or python3 for Python,
+// else the name in lower case (a project's own FindPowerShell.cmake: powershell).
+std::string tool_program(std::string_view name, Os os);
 
 // One lookup the hook saw.
 struct Request {
@@ -168,6 +200,8 @@ struct Request {
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty
   std::string hash;     // FetchContent: the declared URL_HASH ("SHA256=<hex>"), or empty
   std::string subdir = {}; // FetchContent: the declared SOURCE_SUBDIR, or empty
+  // FetchContent not answered: the declared GIT_SUBMODULES, when it gives one; may be empty
+  std::optional<std::vector<std::string>> submodules = {};
   std::string package;  // FetchContent answered from the store: the mud package that answered
   std::string patch;    // FetchContent not answered: its declared PATCH_COMMAND, words joined by
                         // spaces, or empty
@@ -199,7 +233,9 @@ Result<std::filesystem::path> install_hook(const std::filesystem::path& home);
 
 // Writes what the hook reads into `hook_dir`, created if missing, and removes a request log
 // left there by an earlier configure.
-Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookState& state);
+// Without `forget`, the log stays: no configure is to follow, and the last one's still holds.
+Result<void> write_hook_state(const std::filesystem::path& hook_dir, const HookState& state,
+                              bool forget = true);
 
 // Every lookup of the last configure that used `hook_dir`, in the order they were made. The
 // hook rewrites its log after each lookup, so this is complete even when the configure
@@ -221,6 +257,25 @@ struct MissingFind {
   std::vector<std::string> names;
 };
 std::vector<MissingFind> read_missing_finds(const std::filesystem::path& hook_dir);
+
+// The packages an open configure's find_package calls found, nested ones too, as CMake names
+// them. `complete` when that configure went to its end: the lookups that were still going on
+// when one stopped are not among them.
+struct FoundPackages {
+  bool open = false; // the last configure was an open one
+  bool complete = false;
+  std::vector<std::string> names;
+};
+FoundPackages read_found_packages(const std::filesystem::path& hook_dir);
+
+// Writes the files read_machine_variables and read_missing_finds read, as the hook does.
+Result<void> write_finds(const std::filesystem::path& hook_dir,
+                         const std::vector<std::pair<std::string, std::string>>& machine,
+                         const std::vector<MissingFind>& missing);
+
+// Linux: whether `file`, a library or header under a platform root of `platform`, is the
+// platform's by its name, as the hook judges what find_library and kin find there.
+bool platform_file(const std::filesystem::path& file, const HookState& platform);
 
 // Where mud keeps CMake's output of the last configure that used `hook_dir`; write_hook_state
 // removes it.

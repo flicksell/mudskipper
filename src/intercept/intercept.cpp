@@ -36,6 +36,7 @@ constexpr std::string_view state_file = "state.cmake"; // read by the hook
 constexpr std::string_view log_file = "requests.jsonl"; // written by the hook
 constexpr std::string_view machine_variables_file = "machine-variables.txt"; // the same
 constexpr std::string_view missing_file = "missing.txt";                     // the same
+constexpr std::string_view found_file = "found.txt";                         // the same
 constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
 
 // A CMake quoted argument holding `text` exactly.
@@ -208,7 +209,7 @@ Result<std::string> state_text(const HookState& state) {
     }
     out.set(prefix + "VARIABLES", joined(indexes(package.find_variables.size()), ";"));
     out.set(prefix + "DECLARED", package.declared ? "TRUE" : "FALSE");
-    out.set(prefix + "SOURCE_ONLY", package.source_only ? "TRUE" : "FALSE");
+    out.set(prefix + "IN_TREE", package.in_tree ? "TRUE" : "FALSE");
     if (package.declared) {
       out.set(prefix + "DECLARED_URL", package.declared->url);
       out.set(prefix + "DECLARED_REF", package.declared->ref);
@@ -217,6 +218,8 @@ Result<std::string> state_text(const HookState& state) {
   }
   out.set("MUD_PROJECT", state.project ? "TRUE" : "FALSE");
   out.set("MUD_OBSERVE", state.observe ? "TRUE" : "FALSE");
+  out.set("MUD_OPEN", state.open ? "TRUE" : "FALSE");
+  out.set("MUD_PROGRAM_FOLDERS", state.program_folders);
   out.set("MUD_MACHINE_PKG_CONFIG", path_text(state.machine_pkg_config));
   for (const std::string& name : state.machine_environment_names) {
     if (const auto it = state.machine_environment.find(name);
@@ -230,6 +233,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_NAME_PKG", &name_packages},      {"MUD_URL_KEYS", &url_keys},
       {"MUD_URL_PKGS", &url_packages},       {"MUD_SYSTEM_ALLOWLIST", &state.system_allowlist},
       {"MUD_TOOL_ALLOWLIST", &state.tool_allowlist},
+      {"MUD_TOOLS_WHEN_REQUIRED", &state.tools_when_required},
       {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
       {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
@@ -375,6 +379,14 @@ Result<Request> parse_request(const nlohmann::json& json) {
       return fail("field 'reason' is not a string");
     }
     request.reason = reason->get<std::string>();
+  }
+  if (const auto submodules = json.find("submodules"); submodules != json.end()) {
+    if (!submodules->is_array() ||
+        !std::all_of(submodules->begin(), submodules->end(),
+                     [](const nlohmann::json& path) { return path.is_string(); })) {
+      return fail("field 'submodules' is not a list of strings");
+    }
+    request.submodules = submodules->get<std::vector<std::string>>();
   }
   // FetchContent only, and absent from a log written by an older hook.
   for (const auto& [key, field] : {std::pair<const char*, std::string*>{"ref", &request.ref},
@@ -528,16 +540,67 @@ std::vector<std::string> machine_environment_names(
   return names;
 }
 
+const std::vector<ToolModule>& cmake_tool_modules() {
+  // Read from the modules of CMake 4.5: each calls find_program and none find_library,
+  // find_package or pkg-config, except FindFLEX (its libfl, for the few scanners that link it) and
+  // FindPkgConfig (for pkg_check_modules); the find_path calls of FindLATEX, FindSWIG and
+  // FindSquish look for the programs' own folders. FindCygwin and FindMsys find the folder of
+  // such an installation, as a program. tests/unit/intercept/intercept_test.cpp holds the
+  // modules that are not tools, and fails on one that is in neither list.
+  static const std::vector<ToolModule> modules = {
+      {"BISON", "bison", true}, {"CVS", "cvs"}, {"Cygwin", "cygwin"}, {"Doxygen", "doxygen"},
+      {"EnvModules", "lmod"}, {"FLEX", "flex", true}, {"GCCXML", "gccxml"}, {"Gettext", "msgfmt"},
+      {"Git", "git", true}, {"Gnuplot", "gnuplot"}, {"Hg", "hg"}, {"Icotool", "icotool"},
+      {"Java", "java"}, {"LATEX", "latex"}, {"Msys", "msys2"}, {"Patch", "patch"},
+      {"Perl", "perl", true}, {"PkgConfig", "pkg-config", true}, {"PythonInterp", "python", true},
+      {"SelfPackers", "upx"}, {"SWIG", "swig"}, {"Squish", "squishrunner"}, {"Subversion", "svn"},
+      {"Tclsh", "tclsh"}, {"UnixCommands", "bash"}, {"Wget", "wget"}, {"Wish", "wish"},
+  };
+  return modules;
+}
+
 std::vector<std::string> tool_allowlist(bool python_chosen) {
-  // FLEX and BISON are found under /usr/bin: the Xcode command line tools have both, and a Linux
-  // distribution's packages install them there. A compiler cache, under the names projects give
-  // their own Find modules for it, changes no output (OpenRCT2 looks CCache up before project()).
-  std::vector<std::string> names = {"PkgConfig", "Git",    "Perl",   "FLEX",
-                                    "BISON",     "CCache", "ccache", "sccache"};
+  // Every CMake module that finds programs only: a program the build runs brings no library into
+  // it. PythonInterp only with an interpreter (below). A compiler cache, under the names projects
+  // give their own Find modules for it, changes no output (OpenRCT2 looks CCache up before
+  // project()).
+  std::vector<std::string> names;
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (module.name != "PythonInterp" || python_chosen) {
+      names.emplace_back(module.name);
+    }
+  }
+  names.insert(names.end(), {"CCache", "ccache", "sccache"});
   if (python_chosen) {
-    names.insert(names.end(), {"Python3", "Python", "PythonInterp"});
+    names.insert(names.end(), {"Python3", "Python"});
   }
   return names;
+}
+
+std::vector<std::string> tools_when_required() {
+  std::vector<std::string> names;
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (!module.builds) {
+      names.emplace_back(module.name);
+    }
+  }
+  return names;
+}
+
+std::string tool_program(std::string_view name, Os os) {
+  if (name.starts_with("Python")) {
+    return os == Os::windows ? "python" : "python3";
+  }
+  for (const ToolModule& module : cmake_tool_modules()) {
+    if (module.name == name) {
+      return std::string(module.program);
+    }
+  }
+  std::string program(name);
+  for (char& c : program) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return program;
 }
 
 Result<fs::path> install_hook(const fs::path& home) {
@@ -557,7 +620,7 @@ Result<fs::path> install_hook(const fs::path& home) {
   return path;
 }
 
-Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) {
+Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state, bool forget) {
   auto text = state_text(state);
   if (!text) {
     return std::unexpected(text.error());
@@ -567,7 +630,11 @@ Result<void> write_hook_state(const fs::path& hook_dir, const HookState& state) 
   if (error) {
     return fail("cannot create " + hook_dir.string() + ": " + os_message(error));
   }
-  for (const std::string_view file : {log_file, machine_variables_file, missing_file, output_file}) {
+  for (const std::string_view file :
+       {log_file, machine_variables_file, missing_file, output_file, found_file}) {
+    if (!forget) {
+      break;
+    }
     fs::remove(hook_dir / file, error);
     if (error) {
       return fail("cannot remove " + (hook_dir / file).string() + ": " + os_message(error));
@@ -627,6 +694,69 @@ std::vector<MissingFind> read_missing_finds(const fs::path& hook_dir) {
     found.push_back(std::move(find));
   }
   return found;
+}
+
+FoundPackages read_found_packages(const fs::path& hook_dir) {
+  FoundPackages found;
+  const auto text = read_file(hook_dir / found_file);
+  if (!text) return found;
+  found.open = true;
+  for (std::size_t start = 0; start < text->size();) {
+    const std::size_t end = std::min(text->find('\n', start), text->size());
+    std::string name = text->substr(start, end - start);
+    start = end + 1;
+    if (name.ends_with('\r')) name.pop_back();
+    if (name == ".") {
+      found.complete = true; // written at the end of the top-level directory
+    } else if (!name.empty()) {
+      found.names.push_back(std::move(name));
+    }
+  }
+  return found;
+}
+
+Result<void> write_finds(const fs::path& hook_dir,
+                         const std::vector<std::pair<std::string, std::string>>& machine,
+                         const std::vector<MissingFind>& missing) {
+  std::string text;
+  for (const auto& [variable, value] : machine) text += variable + '=' + value + '\n';
+  if (auto written = write_file(hook_dir / machine_variables_file, text); !written) return written;
+  text.clear();
+  for (const MissingFind& find : missing) {
+    text += find.kind + '\t' + find.variable + '\t';
+    for (std::size_t i = 0; i < find.names.size(); ++i) text += (i == 0 ? "" : ";") + find.names[i];
+    text += '\n';
+  }
+  return write_file(hook_dir / missing_file, text);
+}
+
+bool platform_file(const fs::path& file, const HookState& platform) {
+  const auto listed = [](const std::vector<std::string>& patterns, std::string_view name) {
+    return std::ranges::any_of(patterns, [&](std::string_view pattern) {
+      if (!pattern.ends_with('*')) return name == pattern;
+      pattern.remove_suffix(1);
+      return name.starts_with(pattern);
+    });
+  };
+  const std::string name = file.filename().string();
+  if (name.ends_with(".a") || name.ends_with(".so") || name.find(".so.") != std::string::npos) {
+    // The name -l takes: libbrotlidec.so.1 gives brotlidec.
+    const std::size_t so = name.find(".so");
+    std::string library = name.substr(0, so != std::string::npos ? so : name.size() - 2);
+    if (library.starts_with("lib") && library.size() > 3) library.erase(0, 3);
+    return listed(platform.platform_libraries, library);
+  }
+  // A header, by the first part of its path below an include folder and a multiarch folder.
+  for (const fs::path& root : platform.platform_roots) {
+    const fs::path relative = file.lexically_relative(root / "include");
+    if (relative.empty() || *relative.begin() == ".." || *relative.begin() == ".") continue;
+    auto part = relative.begin();
+    if (part->string().find("-linux-") != std::string::npos && std::next(part) != relative.end()) {
+      ++part;
+    }
+    return listed(platform.platform_headers, part->string());
+  }
+  return true;
 }
 
 fs::path configure_output_file(const fs::path& hook_dir) { return hook_dir / output_file; }

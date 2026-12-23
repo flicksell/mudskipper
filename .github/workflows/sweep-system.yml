@@ -17,6 +17,11 @@ on:
         required: false
         default: "tests/sweep/projects.toml"
         type: string
+      isolated:
+        description: "No plain CMake first: builds that take nothing from the machine"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -103,6 +108,7 @@ jobs:
           PROJECTS: ${{ matrix.projects }}
           SYSTEM: ${{ matrix.system }}
           FILE: ${{ inputs.file }}
+          MODE: ${{ inputs.isolated && '--isolated' || '' }}
           # The index built into the mud being swept, so that a branch is swept with its own
           # index entries (on main the same as the one mud would fetch).
           MUD_INDEX: builtin
@@ -111,14 +117,14 @@ jobs:
           chmod +x mud-bin/* || true
           if [[ "${RUNNER_OS}" == Linux ]]; then
             # The compiler, git and Python; what the platform provides (the system allowlist of
-            # docs/contracts/interception.md) and the tools a developer has: never a library
-            # the index could build. CMake and Ninja are mud's own.
-            docker run --rm -i -e PROJECTS -e SYSTEM -e FILE -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
+            # docs/contracts/interception.md) and the tools a developer has. What one project
+            # needs is its `setup`. CMake and Ninja are for plain CMake's build: mud has its own.
+            docker run --rm -i -e PROJECTS -e SYSTEM -e FILE -e MODE -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
               -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
           set -euo pipefail
           apt-get update -q
           apt-get install -y -q --no-install-recommends \
-            build-essential ca-certificates curl git python3 xz-utils bzip2 unzip file \
+            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
             bison flex pkg-config \
             libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
             libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
@@ -129,7 +135,7 @@ jobs:
           export MUD_HOME=/s/h
           mud-bin/mud --version
           python3 -u tests/sweep/run.py --file "${FILE}" --mud mud-bin/mud --system "${SYSTEM}" \
-            --work /s/w --out sweep-out ${PROJECTS//,/ }
+            --work /s/w --out sweep-out ${MODE} ${PROJECTS//,/ }
           df -h /
           chmod -R a+rwX sweep-out
           SH
@@ -145,7 +151,7 @@ jobs:
             export MUD_HOME="${root}/h"
             "${mud}" --version
             "${python}" -u tests/sweep/run.py --file "${FILE}" --mud "${mud}" --system "${SYSTEM}" \
-              --work "${root}/w" --out sweep-out ${PROJECTS//,/ }
+              --work "${root}/w" --out sweep-out ${MODE} ${PROJECTS//,/ }
             df -h . || true
             # mud makes the store's sources read-only.
             chmod -R u+w "${root}" 2>/dev/null || true

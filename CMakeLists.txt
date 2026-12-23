@@ -136,6 +136,7 @@ endif()
 target_compile_definitions(mud_unit PRIVATE
   MUD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
   MUD_TEST_CMAKE="${CMAKE_COMMAND}"
+  MUD_TEST_CMAKE_MODULES="${CMAKE_ROOT}/Modules"
   MUD_TEST_NINJA="${MUD_TEST_NINJA}")
 add_test(NAME unit COMMAND mud_unit)
 

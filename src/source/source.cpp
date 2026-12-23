@@ -626,23 +626,10 @@ Result<void> fetch_git_source(const fs::path& staging, const Pin& pin, std::stri
   return remove_git_dir(staging, pin.url);
 }
 
-// Local filename for a downloaded archive so util/fetch's extract() sees its extension.
-std::string archive_filename(std::string_view url) {
-  const std::size_t cut = url.find_first_of("?#");
-  if (cut != std::string_view::npos) {
-    url = url.substr(0, cut);
-  }
-  const std::size_t slash = url.rfind('/');
-  const std::string_view segment = slash == std::string_view::npos ? url : url.substr(slash + 1);
-  const std::string lower = ascii_lower(segment);
-  for (const std::string_view suffix :
-       {".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar", ".zip"}) {
-    if (lower.ends_with(suffix)) {
-      return std::string("archive").append(suffix);
-    }
-  }
-  return "archive";
-}
+// The local name of a downloaded archive. extract() reads what it is from its content: a URL
+// often names no file (NuGet's .../package/<name>/<version>) or one of a kind it does not say
+// (a .nupkg is a zip archive).
+constexpr std::string_view archive_file = "archive";
 
 std::string strip_unpack_prefix(std::string_view message, const fs::path& archive) {
   const std::string prefix = "cannot unpack " + archive.string() + ": ";
@@ -654,7 +641,7 @@ std::string strip_unpack_prefix(std::string_view message, const fs::path& archiv
 
 Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
                                   std::string_view expected_sha, const fs::path& cmake) {
-  const fs::path archive_path = staging / archive_filename(pin.url);
+  const fs::path archive_path = staging / archive_file;
   if (auto downloaded = download(pin.url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
   }
@@ -1048,7 +1035,7 @@ Result<Pin> pin_archive(const std::string& url,
   }
   CleanupDir cleanup(*temp_dir);
 
-  const fs::path archive_path = *temp_dir / archive_filename(url);
+  const fs::path archive_path = *temp_dir / archive_file;
   if (auto downloaded = download(url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
   }

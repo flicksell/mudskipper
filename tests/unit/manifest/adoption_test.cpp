@@ -39,10 +39,19 @@ TEST_CASE("manifest adoption: the keys are read as written") {
   }
 }
 
+TEST_CASE("manifest adoption: `*` in from-machine makes the build an open one") {
+  CHECK(mud::is_open(parse_ok(wrapped("from-machine = [\"*\"]\n"))));
+  CHECK_FALSE(mud::is_open(parse_ok(wrapped(""))));
+  CHECK_FALSE(mud::is_open(parse_ok(wrapped("from-machine = [\"Qt6*\", \"CURL\"]\n"))));
+  // A library of [dependencies] beside it is what `mud add` writes first.
+  const mud::Manifest both =
+      parse_ok(wrapped("from-machine = [\"*\"]\n", "\n[dependencies]\nfmt = \"1.0.0\"\n"));
+  CHECK(mud::is_open(both));
+  CHECK(both.dependencies.size() == 1);
+}
+
 TEST_CASE("manifest adoption: invalid entries are errors") {
-  const std::string alone = message(wrapped("from-machine = [\"*\"]\n"));
-  CHECK(has(alone, "cannot be `*` alone"));
-  CHECK(has(parse_error(wrapped("from-machine = [\"*\"]\n")).help, "mud init"));
+  CHECK(has(message(wrapped("from-machine = [\"*\", \"*\"]\n")), "lists `*` twice"));
   CHECK(has(message(wrapped("pkg-config-from-machine = [\"*\"]\n")), "every module"));
   CHECK(has(message(wrapped("from-machine = [\"has space\"]\n")), "invalid CMake package name"));
   CHECK(has(message(wrapped("from-machine = [\"Qt*6\"]\n")), "invalid CMake package name"));

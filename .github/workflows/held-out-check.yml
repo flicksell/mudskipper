@@ -1,42 +1,108 @@
 name: Held-out checks
 
-# Follow-up jobs of the held-out sweep (docs/notes/held-out-projects.md): failing projects built
-# with plain CMake on the same machines, and the smallest reproductions of the problems in mud it
-# found. Each round replaced the jobs of the one before (runs 50887221223 and 50910624656 for
-# Linux, Windows and the reproductions). Nothing fails the jobs: the logs are the result.
+# Follow-up jobs of the held-out sweeps (docs/notes/held-out-projects.md, held-out-2.md). Each round
+# replaced the jobs of the one before (run 51223958655: melonDS, and mixxx with ffmpeg). This one:
+# what mixxx and Warzone 2100 link after `mud add` of a library they took from the machine, and the
+# smallest project whose pkg-config lookup keeps the machine's library after the `mud add`.
+# Nothing fails the jobs: the logs are the result.
 on:
   push:
-    branches: [held-out]
+    branches: [held-out-2]
     paths: [.github/workflows/held-out-check.yml]
 
 permissions:
   contents: read
 
 jobs:
-  plain-macos:
-    name: plain CMake, macos, ${{ matrix.name }}
-    runs-on: macos-15
-    timeout-minutes: 60
+  mud:
+    name: Build mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target mud
+      - uses: actions/upload-artifact@v4
+        with: { name: mud-check, path: build/mud, retention-days: 3 }
+
+  add:
+    name: ${{ matrix.name }}
+    needs: mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: matplotplusplus, repo: https://github.com/alandefreitas/matplotplusplus, ref: v1.2.2, options: "-DMATPLOTPP_BUILD_EXAMPLES=OFF -DMATPLOTPP_BUILD_SHARED_LIBS=ON -DMATPLOTPP_BUILD_TESTS=OFF", build: true }
-          - { name: webview, repo: https://github.com/webview/webview, ref: 0.12.0, options: "", build: false }
-          - { name: cataclysm-dda, repo: https://github.com/CleverRaven/Cataclysm-DDA, ref: 0.I-1, options: "", build: false }
+          - { name: warzone2100, repo: https://github.com/Warzone2100/warzone2100, ref: "4.7.0", adds: "zlib curl" }
+          - { name: mixxx, repo: https://github.com/mixxxdj/mixxx, ref: "2.6.1", adds: "zlib" }
     steps:
-      - name: Build with plain CMake and Apple Clang
-        shell: bash
-        env:
-          REPO: ${{ matrix.repo }}
-          REF: ${{ matrix.ref }}
-          OPTIONS: ${{ matrix.options }}
-          BUILD: ${{ matrix.build }}
+      - uses: actions/download-artifact@v4
+        with: { name: mud-check }
+      - shell: bash
+        env: { NAME: "${{ matrix.name }}", REPO: "${{ matrix.repo }}", REF: "${{ matrix.ref }}", ADDS: "${{ matrix.adds }}" }
         run: |
-          set +e
-          command -v ninja >/dev/null || brew install ninja >/dev/null
-          echo "doxygen: $(command -v doxygen || echo none)"
-          git clone -q --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules "$REPO" src
-          cmake -S src -B b -G Ninja -DCMAKE_BUILD_TYPE=Debug $OPTIONS 2>&1 | grep -v '^-- \(Check\|Detect\|Looking\|Perform\)' | tail -40
-          echo "configure exit ${PIPESTATUS[0]}"
-          if [ "$BUILD" = true ]; then cmake --build b -j 3 2>&1 | grep -v '^\[' | grep -v 'warning:' | tail -30; echo "build exit ${PIPESTATUS[0]}"; fi
+          chmod +x mud
+          docker run --rm -i -e NAME -e REPO -e REF -e ADDS -e DEBIAN_FRONTEND=noninteractive -e MUD_INDEX=builtin -v "${PWD}:/w" ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q > /dev/null
+          apt-get install -y -q --no-install-recommends \
+            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file bison flex pkg-config \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
+          export MUD_HOME=/s/h; m=/w/mud
+          git clone -q --depth 1 --branch "$REF" --recurse-submodules --shallow-submodules "$REPO" "/s/$NAME"; cd "/s/$NAME"
+          if [ "$NAME" = mixxx ]; then
+            apt-get install -y -q sudo nasm > /dev/null && tools/debian_buildenv.sh setup > /dev/null 2>&1 < /dev/null
+          else
+            ./get-dependencies_linux.sh ubuntu build-dependencies > /dev/null 2>&1
+            mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1
+            { cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build && cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --prefix /usr/local && ldconfig; } > /dev/null
+          fi
+          show() {
+            echo "--- status"; $m status 2>&1 | head -120
+            echo "--- link lines naming: $1"
+            grep -h -E 'LINK_LIBRARIES|LINK_FLAGS' .mud/build/dev/build.ninja | tr ' ' '\n' | grep -i -E "$1" | sort | uniq -c
+            echo "--- shared libraries"
+            for f in $(find .mud/build/dev -maxdepth 2 -type f -executable ! -name '*.so*'); do echo "$f"; ldd "$f" 2>/dev/null | grep -i -E "$1"; done
+          }
+          for a in $ADDS; do
+            echo "=== mud add $a"; $m add $a; $m build > b.log 2>&1; echo "exit $?"; grep -E '^\s+(Using|Missing|Finished|Building)|^error|help:|CMake Error' b.log | tail -14
+            case $a in ffmpeg) p='avcodec|avformat|avutil|swresample|swscale';; *) p='libz[.]|curl';; esac
+            show "$p"
+          done
+          SH
+
+  repro:
+    name: pkg-config reproduction
+    needs: mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mud-check }
+      - shell: bash
+        run: |
+          chmod +x mud
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e MUD_INDEX=builtin -v "${PWD}:/w" ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q > /dev/null
+          apt-get install -y -q --no-install-recommends build-essential ca-certificates curl git python3 xz-utils unzip pkg-config > /dev/null
+          export MUD_HOME=/s/h; m=/w/mud
+          try() {
+            echo "=== $1: pkg_check_modules($2), mud add $3"
+            rm -rf /s/p && mkdir -p /s/p && cd /s/p
+            printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(pc C)' 'find_package(PkgConfig REQUIRED)' "pkg_check_modules(DEP REQUIRED IMPORTED_TARGET $2)" 'message(WARNING "found: ${DEP_LINK_LIBRARIES}")' 'add_executable(pc main.c)' 'target_link_libraries(pc PRIVATE PkgConfig::DEP)' > CMakeLists.txt
+            echo 'int main(void) { return 0; }' > main.c
+            $m add $3 2>&1 | tail -1
+            $m build 2>&1 | grep -E 'found:|error|help:|Missing|Using|Finished'
+            $m status 2>&1
+            echo "installed .pc files: $(find /s/h/store -path "*$3-*" -name '*.pc' | tr '\n' ' ')"
+          }
+          try "not on the machine" libenet enet
+          try "not on the machine" libzstd zstd
+          apt-get install -y -q --no-install-recommends libenet-dev libzstd-dev > /dev/null
+          try "on the machine" libenet enet
+          try "on the machine" libzstd zstd
+          SH
