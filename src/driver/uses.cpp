@@ -341,9 +341,10 @@ bool of_the_system(const std::string& stem) {
 
 class Uses {
 public:
-  Uses(const fs::path& project_root, const std::vector<StoreLibrary>& libraries,
-       const PackageNamer& package_namer)
-      : root(real_path(project_root)), store(libraries), namer(package_namer) {}
+  Uses(const fs::path& project_root, const fs::path& build_dir,
+       const std::vector<StoreLibrary>& libraries, const PackageNamer& package_namer)
+      : root(real_path(project_root)), build(real_path(build_dir)), store(libraries),
+        namer(package_namer) {}
 
   std::vector<UsedPackage> packages;
 
@@ -462,6 +463,7 @@ public:
 
 private:
   fs::path root;
+  fs::path build;
   const std::vector<StoreLibrary>& store;
   const PackageNamer& namer;
   std::map<std::string, std::size_t> rows;
@@ -517,7 +519,11 @@ private:
         return;
       }
       const Place place = place_of(root, where);
-      if (!place.machine) return;
+      // What this build itself makes is the project's (ITK's lookup of the zlib it brings along).
+      if (!place.machine ||
+          (place.source.starts_with("a build folder") && under(build, real_path(where)))) {
+        return;
+      }
       way.place = way.kind == Way::Kind::variable && place.source.starts_with("this machine")
                       ? "this machine: " + fs::path(where).generic_string()
                       : place.source;
@@ -537,7 +543,7 @@ std::string place_key(const Way& way) {
 std::vector<UsedPackage> used_packages(const fs::path& project_root, const Lookups& lookups,
                                        const std::vector<StoreLibrary>& store,
                                        const PackageNamer& namer) {
-  Uses uses(project_root, store, namer);
+  Uses uses(project_root, lookups.build_dir, store, namer);
   for (const Request& request : lookups.requests) uses.add(request);
   for (const FoundModule& module : lookups.modules) uses.add(module);
   for (const auto& [variable, value] : lookups.variables) uses.add(variable, value);

@@ -135,6 +135,19 @@ TEST_CASE("uses: the path decides, not how the project looked") {
         "pkg-config module `libtern`");
 }
 
+TEST_CASE("uses: what the build itself makes is not the machine's") {
+  World world;
+  const fs::path made = world.lookups.build_dir / "third" / "tern";
+  const fs::path elsewhere = world.project / "out" / "tern";
+  test::put(made / "tern.h", "");
+  test::put(world.project / "out" / "CMakeCache.txt", "");
+  test::put(elsewhere / "tern.h", "");
+  world.lookups.requests = {lookup("Tern", mud::Request::Answer::machine, made)};
+  CHECK(world.used().empty());
+  world.lookups.requests = {lookup("Tern", mud::Request::Answer::machine, elsewhere)};
+  CHECK(world.used().size() == 1);
+}
+
 TEST_CASE("uses: ways to one package are one row") {
   World world;
   world.store.clear();

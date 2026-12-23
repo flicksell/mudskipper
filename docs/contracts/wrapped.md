@@ -85,8 +85,9 @@ Once a library is in `[dependencies]`, each way a project can look it up is answ
 | `find_package`, config or module mode, and a project's own Find module of that name | The hook answers it ([interception.md](interception.md)) |
 | `pkg_check_modules`, `pkg_search_module`, `cmake_pkg_config`, a call of the `pkg-config` program | The store's `.pc` folders come first in pkg-config's search path. For a library that installs no `.pc` file `mud` makes one (below) |
 | `find_library`, `find_path`, `find_file`, in the project's files or in a Find module of another name | The dependencies' folders are searched first ([interception.md](interception.md), "An open configure") |
-
 | Nothing: `#include <foo.h>` and a library linked by its name (`foo` or `-lfoo`, which is also what `${FOO_LIBRARIES}` of `pkg_check_modules` holds) | In an open build the `include` and `lib` folders of `[dependencies]` and `[dev-dependencies]` come before the compiler's and the linker's own: after every `project()` call `mud-targets.cmake` puts them as `-isystem` at the front of `CMAKE_<LANG>_FLAGS` for C, C++, Objective-C and Objective-C++, and as `-L` at the front of `CMAKE_EXE_LINKER_FLAGS`, `CMAKE_SHARED_LINKER_FLAGS` and `CMAKE_MODULE_LINKER_FLAGS`. Not through `CFLAGS`: CMake leaves a folder that the compiler had when CMake examined it out of the targets' own include folders, which would put the machine's first. A header of the library that includes another (`<readline/rltypedefs.h>` in `readline.h`) then gets its own and not the machine's, whichever folder the project names |
+
+A copy that the project brings along is not replaced: when it has set `<Name>_LIBRARY` or `<Name>_INCLUDE_DIR` to a target it makes, or to a folder of its own or of its build, and then looks `<Name>` up with a Find module (ITK, for the GDCM in its tree), an open build leaves the lookup to CMake.
 
 What no search can redirect stays the machine's: a path written out, a `find_*` call with `NO_DEFAULT_PATH`, and a bare name in a project that sets those variables anew after `project()`, or in a language it enables later. The check below reports those.
 
@@ -100,7 +101,7 @@ When a CMake file of the project mentions pkg-config, `mud` writes a `.pc` file 
 
 ### Where a package comes from
 
-The count of the `Using` line, `mud status` and the check of the dependencies all follow one rule: **the path of what was found or linked decides, not the command that found it.** A file inside a store entry of the build is the store's. One inside the project is the project's. Everything else is the machine's: `/usr`, Homebrew, vcpkg's and Conan's folders.
+The count of the `Using` line, `mud status` and the check of the dependencies all follow one rule: **the path of what was found or linked decides, not the command that found it.** A file inside a store entry of the build is the store's. One inside the project or inside the build folder of this build is the project's. Everything else is the machine's: `/usr`, Homebrew, vcpkg's and Conan's folders, wherever they are, and a build folder of another build.
 
 - **One package, one row.** Lookups are one package when they are answered by the same store entry, when the index gives them the same package (`find_package(OpenSSL)`, module `openssl`, `OPENSSL_SSL_LIBRARY`), or else when their names are the same but for case and the endings of result variables (`FOO_LIBRARY`, `FOO_INCLUDE_DIR`). Files from two places are named in the one row.
 - **Did the project take it?** After every build with `[dependencies]`, `mud` looks for each in what the last configure found, in what `build.ninja` compiles and links with, and in Ninja's log of the headers read. The lookup of all dependencies that `mud` adds to the configure itself does not count.

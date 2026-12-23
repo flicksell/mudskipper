@@ -949,6 +949,10 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     }
     const std::string copy =
         mapped ? "the built " + ticked(*mapped) : "the store's copy";
+    if (failed->reason.ends_with("which is outside the store")) {
+      return Error{self + " requires " + what + ", which was mixed with a copy from elsewhere",
+                   failed->reason, exit_failure};
+    }
     return Error{self + " requires " + what + ", which " + copy + " does not satisfy",
                  "mud builds one version of each package; check the version or components required",
                  exit_failure};

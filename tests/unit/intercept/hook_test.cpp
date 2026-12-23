@@ -95,13 +95,38 @@ TEST_CASE("a file outside the store in a Find module's variables does not stop t
   test::put(decoy / "beta.h", "");
   mud::HookState state;
   state.known.push_back(known("beta", prefix, "Beta"));
-  const itest::Run run = configure(temp.path, "store_module", state,
-                                   {"-DBeta_INCLUDE_DIR:PATH=" + decoy.generic_string()});
-  INFO(run.output);
-  REQUIRE(run.exit_code == 0);
-  CHECK(printed(run, "Beta_INCLUDE_DIR=" + (prefix / "include").generic_string()));
-  REQUIRE(run.requests.size() == 1);
-  CHECK(run.requests[0].answer == Answer::store);
+  for (const std::string set : {"-DBeta_INCLUDE_DIR:PATH=", "-DPRESET="}) { // cached, and plain
+    const itest::Run run = configure(temp.path / set.substr(2, 4), "store_module", state,
+                                     {set + decoy.generic_string()});
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "Beta_INCLUDE_DIR=" + (prefix / "include").generic_string()));
+    REQUIRE(run.requests.size() == 1);
+    CHECK(run.requests[0].answer == Answer::store);
+  }
+}
+
+TEST_CASE("an open configure leaves a lookup that the project points at its own copy alone") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "beta";
+  test::put(prefix / "include" / "beta.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.machine = {"*"};
+  state.known.push_back(known("beta", prefix, "Beta"));
+  const auto answer = [&](const std::string& folder, const std::string& preset) {
+    const itest::Run run =
+        configure(temp.path / folder, "store_module", state, {"-DPRESET=" + preset});
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    REQUIRE(run.requests.size() == 1);
+    return run.requests[0].answer;
+  };
+  const std::string build = (temp.path / "own" / "build").generic_string();
+  CHECK(answer("own", build + "/zlib;" + build + "/other") == Answer::machine);
+  CHECK(answer("vcpkg", (temp.path / "vcpkg" / "build").generic_string() +
+                            "/vcpkg_installed/x/include") == Answer::store);
+  CHECK(answer("none", "") == Answer::store);
 }
 
 TEST_CASE("an entry's dependencies are loaded first, and nested lookups own their targets") {

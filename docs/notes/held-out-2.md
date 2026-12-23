@@ -113,6 +113,8 @@ With zlib, and with zstd in melonDS, the program still loads the machine's share
 
 ### New: an added library whose store copy has no `.pc` file is not used by a pkg-config lookup, silently
 
+Fixed since: [moving-over.md](moving-over.md).
+
 melonDS looks enet up with `pkg_check_modules(ENet REQUIRED IMPORTED_TARGET libenet)`. After `mud add enet` the build succeeds, `mud status` lists `enet` as "mud store 1.3.18, isolated", and the program is still linked with `/usr/lib/x86_64-linux-gnu/libenet.so`. The store's enet installs no `libenet.pc`, so pkg-config goes on to the machine's.
 
 ```cmake
@@ -132,6 +134,8 @@ target_link_libraries(pc PRIVATE PkgConfig::DEP)
 This is worse than a failure: the user believes the library has moved. It applies to any entry whose build installs no `.pc` file, when the project asks pkg-config.
 
 ### New: `mud status` calls a library that came from the store by pkg-config the machine's
+
+Fixed since: [moving-over.md](moving-over.md).
 
 With `mud add zstd` and `libzstd` for `libenet` above, the store's `libzstd.a` is linked, as it should be. `mud status` lists it twice, as `zstd  mud store 1.6.0, isolated` and as `libzstd  pkg-config: /s/h/store/zstd-..., not isolated  not in the index: mud add <name> --git <url>`, and the build ends with "Using 1 package from this machine". So the count at the end does not go down after an add that worked, and is the same as after one that did nothing. The counts in the table of projects are from before any add, so this does not touch them.
 

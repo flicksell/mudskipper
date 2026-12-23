@@ -206,6 +206,34 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "66\n")
         self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
 
+    def test_a_copy_the_project_brings_along_stays(self):
+        """The project points a Find module at a library it builds itself, for another one that it
+        brings along too: that is neither the machine's nor for the store to replace."""
+        project = self.make_project("brings", {
+            "CMakeLists.txt": HEAD + "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "file(COPY tern.h DESTINATION ${CMAKE_BINARY_DIR}/made)\n"
+                              "add_library(own_tern STATIC tern.c)\n"
+                              "set(TERN_LIBRARY own_tern)\n"
+                              "set(TERN_INCLUDE_DIR ${CMAKE_BINARY_DIR}/made)\n"
+                              "find_package(Tern MODULE REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                              "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+            "FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern"),
+            "tern.h": (self.tmp / "libs" / "mv-tern" / "tern.h").read_text(encoding="utf-8"),
+            "tern.c": "int tern_origin(void) { return 5; }\n",
+            "main.cpp": MAIN})
+        env = self.env()
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "5\n")
+        self.assertIn("Using nothing from this machine but its platform", ran.err, msg=repr(ran))
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "5\n")
+        self.assertIn("warning: `tern` is in mud.toml, but nothing in the project's build uses it",
+                      ran.err)
+
     def test_a_lookup_that_still_reaches_the_machine_is_reported(self):
         env = self.machine()
         folder = self.prefix.as_posix()
