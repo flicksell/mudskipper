@@ -1,28 +1,28 @@
 recipes: using a library that is not in the index
 
-Give its source. Most libraries with a CMake build need nothing more:
+Give its source. Over half of CMake libraries build with no settings at all:
 
   mud add mylib --git https://github.com/someone/mylib --tag v2.0
 
-If its build fails, the error says which setting is missing. The usual ones:
+If its build fails, the error names what is missing. Common settings:
 
   [dependencies.mylib]
   git = "https://github.com/someone/mylib"
   tag = "v2.0"
   options = { MYLIB_SHARED = false, MYLIB_INSTALL = true }
   targets = ["mylib::core"]
+  deps = ["openblas"]
   subdir = "cmake"
 
-  options   switch off its shared build and features that need what is not
-            there; switch on its install rules when it hides them
-  trim      mud switches off its own tests, examples, docs and tools where
-            it has options for them; false keeps them, options override
-  targets   the exported targets to link, when it has several
-  subdir    the folder of its CMakeLists.txt, when not the top
-  find      the name others give find_package() for it, when not its own
+  options   turn off shared builds or unwanted features; enable install rules
+  trim      mud turns off tests, examples, docs, tools; false keeps them
+  targets   exported targets to link when a package exports several
+  deps      packages a CMake build needs beyond find_package
+  subdir    subfolder holding CMakeLists.txt or recipe root
+  find      extra CMake find_package names for this library
 
-A library without a CMake build is described by a recipe. "sources": mud
-compiles the files into one static library (none: header-only):
+A library without CMake uses a recipe. "sources" compiles files into a static
+library (files = [] for header-only); [sources.libraries.<Name>] adds more:
 
   [dependencies.tiny]
   git = "https://github.com/someone/tiny"
@@ -30,17 +30,17 @@ compiles the files into one static library (none: header-only):
   build = "sources"
 
   [dependencies.tiny.sources]
-  files = ["src/*.c"]           globs; ** for any folders
-  include = ["include"]         public include folders, at least one
-  headers = ["include/*.h"]     what to install; default: all under include
-  defines = ["TINY_NO_IO"]      public definitions
-  links = []                    system libraries its users link
-  deps = ["imgui"]              packages it is built against and links
+  files = ["src/*.c"]           globs (** for nested); [] for header-only
+  include = ["include"]         public include folders (at least one)
+  headers = ["include/*.h"]     default: all headers under include (also no ext)
+  defines = ["TINY_NO_IO"]      public compile definitions
+  links = []                    system libraries users link
+  deps = ["imgui"]              packages built first and linked publicly
 
-  [dependencies.tiny.sources.linux]     added on linux, macos or windows
+  [dependencies.tiny.sources.linux]     added on linux, macos, or windows
   links = ["m"]
 
-"commands" runs the library's own build, without a shell:
+"commands" runs the library's own build without a shell:
 
   [dependencies.oldlib]
   url = "https://example.com/oldlib-1.0.tar.gz"
@@ -53,28 +53,24 @@ compiles the files into one static library (none: header-only):
   build = [["make", "-j{jobs}"]]
   install = [["make", "install"]]
 
-Each command runs in an empty build folder; its first word is a tool or a
-script under {source}/ or {build}/. Placeholders: {source} {build} {prefix}
-{destdir} {jobs} {cc} {cxx} {cflags} {cxxflags} {ldflags}, and {deps.<name>}
-for a package listed in deps = [...]. The install is staged with DESTDIR; use
-{destdir} where the library's Makefile ignores DESTDIR from the environment.
-On Windows they run in Visual Studio's environment (nmake, cl, lib) and the
-install writes into {prefix}; a recipe for sh and make needs one of its own in
-the windows table (openssl's runs perl and nmake: Strawberry Perl on PATH).
+Commands run in {build}; arg 0 must be in tools or start with {source}/ or
+{build}/. Placeholders: {source} {build} {prefix} {destdir} {jobs} {cc} {cxx}
+{cflags} {cxxflags} {ldflags} {deps.<name>}. On macOS/Linux install stages via
+DESTDIR; on Windows commands run in Visual Studio's env and install directly
+into {prefix} ({destdir} empty), so Unix sh/make recipes need a windows table
+(openssl uses perl + nmake; luajit/libsodium use cmd; lpeg uses sources).
 
-Settings for one system go in a table named linux, macos or windows. It takes
-the entry's keys but its source, version and find, and is laid over the rest
-on that system only: options are merged, other keys replaced whole.
+Per-OS settings go in linux, macos, or windows subtables (options merge and
+support { unset = true }; setting build replaces the top-level backend):
 
   [dependencies.mylib.windows]
   options = { MYLIB_USE_OPENSSL = false, MYLIB_WERROR = { unset = true } }
 
-{ unset = true } removes an option set at the top or by the index entry. A
-recipe there (build = "sources" and its table) is used on that system only.
+Library authors can commit mud-package.toml in their repo with these settings
+(except source, subdir, submodules) so users only run mud add --git. Set
+MUD_NO_PACKAGE_COMMANDS=1 to refuse commands recipes from mud-package.toml.
 
-After the build, mud uses the CMake package the library installs; without one,
-it writes one from its .pc files, or from its headers and its one static
-library. A library must be static: set its own shared-build option to false.
-
-An index entry (registry/<name>.toml, which mud fetches) takes the same keys,
-plus name, version, a pinned source, and systems = ["windows"] if not on all.
+After install, mud uses the library's CMake config, or synthesises one from
+.pc files, headers alone, or headers plus one static library. Dependencies
+must be static. Index entries (registry/<name>.toml) take the same keys plus
+name, version, pinned source, and optional systems = ["linux", "macos"].

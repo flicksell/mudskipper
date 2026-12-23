@@ -1,47 +1,82 @@
 # mud documentation
 
-`mud` (mudskipper) is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds projects described by a `mud.toml` manifest: their dependencies are pinned in `mud.lock`, built statically into a shared per-user store, and isolated from libraries installed on your machine. It also builds an existing CMake project unchanged: with no `mud.toml`, `mud build` does what CMake does on your machine, says so, and `mud add` moves one library at a time to `mud`.
+`mud` (mudskipper) is a build and package tool for C and C++ that drives CMake and Ninja underneath.
 
-## Quick example
+You can use it on an existing CMake project without writing a `mud.toml`, or start a new project from `mud.toml` with no `CMakeLists.txt`.
+
+## Start from an existing CMake project
+
+Run `mud build` in the folder that holds `CMakeLists.txt`. `mud` builds it as CMake does on this machine, leaves every project file untouched, and reports what came from the machine:
+
+```mud
+$ mud build
+ Configuring cmakeapp (dev) as CMake does on this machine
+    Building cmakeapp (dev)
+[1/2] Building CXX object CMakeFiles/cmakeapp.dir/main.cpp.o
+[2/2] Linking CXX executable cmakeapp
+       Using 1 package from this machine: mud status lists it, mud init records it
+    Finished dev in 0.82s, not isolated
+$ mud status
+Package  From                                                                                     To move it to mud
+ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add zlib
+```
+
+From there, `mud add <name>` moves one library at a time into `mud`'s store without editing `CMakeLists.txt`. `mud init` records only the machine packages found today and isolates the rest; `mud init --isolated` requires every library to come from `mud`.
+
+| State | From `mud`'s store (pinned in `mud.lock`) | From this machine |
+|---|---|---|
+| No `mud.toml` | `FetchContent` declarations `mud` builds (pinned in `.mud/mud.lock`) | Everything else |
+| `from-machine = ["*"]` (`mud add`) | `[dependencies]` and `FetchContent` declarations | Everything else |
+| `from-machine = ["ZLIB", ...]` (`mud init`) | `[dependencies]` and `FetchContent` declarations | Listed packages, compiler, and platform |
+| No `from-machine` (`mud init --isolated`, `mud new`) | Every library | Compiler and platform only |
+
+See [Existing CMake projects](adopting.md) for the full walk-through.
+
+## Start a new project
+
+Create an application, add `fmt` from the index, and run it:
 
 ```mud
 $ mud new hello
     Creating application `hello`
 $ cd hello
 $ mud add fmt
+    Updating index from https://github.com/flicksell/mudskipper (main, registry)
       Adding fmt 12.2.1 to dependencies
 $ mud run
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
+    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 3.62s
+    Finished dev in 4.38s
      Running .mud/build/dev/bin/hello
 Hello from hello!
 ```
 
+Dependencies are built once statically into `~/.mud/store/` (`%LOCALAPPDATA%\mud\store\` on Windows), pinned in `mud.lock`, and kept isolated from host libraries. See [Getting started](getting-started.md).
+
 ## Guides
 
-- [Getting started](getting-started.md) — build `mud` from source, create your first application or library, project layout conventions, `build.cmake`, and editor setup.
-- [Dependencies](dependencies.md) — add libraries by index name, git URL, or archive URL; tune settings; use `[dev-dependencies]`, `[overrides]`, `mud.lock`, and `mud update`.
-- [Adopting mud in an existing project](adopting.md) — `mud build` builds it as it is, with today's system, vcpkg and Conan libraries; `mud add` moves them one at a time.
-- [Existing CMake projects](existing-cmake.md) — what a build uses and what is reproducible in each state, how `FetchContent` declarations work, when to add `mud.toml`, and errors.
-- [Adding a library not in the index](adding-libraries.md) — step-by-step tutorial for CMake libraries, libraries that need `options` and `targets`, `sources` recipes for libraries with no build system, `commands` recipes, and the `mud-package.toml` a library's author can keep in its repository.
+- [Getting started](getting-started.md) — install or build `mud`, create applications and libraries, layout conventions, `build.cmake`, editor setup, `AGENTS.md`, shell completions, and `mud doctor`.
+- [Existing CMake projects](adopting.md) — build without `mud.toml`, move libraries one at a time with `mud add`, isolate with `mud init` or `mud init --isolated`, keep vcpkg or Conan while migrating, `FetchContent` handling, downloads, `Missing` lines, and wrapped errors.
+- [Dependencies](dependencies.md) — search and inspect the index, `mud index update`, add by index, git, archive, or `path`, per-system tables, automatic trimming, `[dev-dependencies]`, `[overrides]`, `mud.lock`, and `mud update`.
+- [Adding a library not in the index](adding-libraries.md) — CMake `options`, `targets`, and `deps`, `sources` and `commands` recipes (including Windows), and `mud-package.toml`.
 - [Contributing an entry to the index](contributing-to-index.md) — add and test a library entry in `registry/`.
 
 ## Reference
 
-- [Manifest reference (`mud.toml`)](manifest.md) — every table and key with a one-line example.
-- [Command reference](commands.md) — every command, flag, status line, exit code, and environment variable.
-- [Library index](../registry/) — all 144 libraries in the built-in index, their build kind, source, TOML entry, and tested systems.
-- [Platform notes](platforms.md) — macOS, Linux, and Windows behaviour and current limits.
-- [Compilers and platforms](compilers.md) — which compilers, in which versions, a project can be built with, tested weekly.
-- [Troubleshooting](troubleshooting.md) — error messages and warnings you may meet, and what to do.
+- [Manifest reference (`mud.toml`)](manifest.md) — every table and key with examples.
+- [Command reference](commands.md) — every command, flag, status line, exit code, and environment variable (also offline via `mud help <topic>`).
+- [Library index](../registry/) — all 210 libraries in `registry/`, their build kind, source, TOML entry, and measured status.
+- [Platform notes](platforms.md) — macOS, Linux, and Windows behaviour, allowlists, tools on `PATH`, Windows recipes, and limits.
+- [Compilers and platforms](compilers.md) — tested compilers and versions, updated weekly.
+- [Troubleshooting](troubleshooting.md) — real error messages and warnings, and how to fix them.
 
 ## Internals and contributing
 
-- [How it works](how-it-works.md) — the per-user store, why builds do not see the machine's libraries, and the leak checks.
-- [For contributors](for-contributors.md) — binding contracts, corpus and wrapped-project notes, and running tests.
+- [How it works](how-it-works.md) — the per-user store, build keys, isolation layers, trimming, and leak checks.
+- [For contributors](for-contributors.md) — binding contracts, measurement notes, tests, and the site generator.
