@@ -2,8 +2,7 @@ name = "directxmath"
 version = "2026.5"
 
 git = "https://github.com/microsoft/DirectXMath"
-tag = "may2026"
-rev = "5618277fa077ab65c60bb677c0275bbccd95914d"
+rev = "5618277fa077ab65c60bb677c0275bbccd95914d" # may2026
 
 # Linux and macOS have it inside other SDKs only: its headers need Microsoft's sal.h.
 systems = ["windows"]

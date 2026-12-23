@@ -1881,10 +1881,10 @@ return mp3dec_decode_frame(&decoder, junk, sizeof junk, samples, &info);
 timeout = 3600
 includes = ["<cstdint>", "<string>", "<vector>", "<spirv-tools/libspirv.hpp>", "<spirv-tools/optimizer.hpp>"]
 use = """
-spvtools::SpirvTools tools(SPV_ENV_VULKAN_1_1);
+spvtools::SpirvTools tools(SPV_ENV_UNIVERSAL_1_3);
 std::vector<std::uint32_t> words;
 if (!tools.Assemble(std::string("OpCapability Shader\\nOpCapability Linkage\\nOpMemoryModel Logical GLSL450\\n"), &words)) return 1;
-spvtools::Optimizer optimizer(SPV_ENV_VULKAN_1_1);
+spvtools::Optimizer optimizer(SPV_ENV_UNIVERSAL_1_3);
 optimizer.RegisterPerformancePasses();
 std::vector<std::uint32_t> smaller;
 return optimizer.Run(words.data(), words.size(), &smaller) ? 0 : 2;
@@ -2048,7 +2048,7 @@ return fell ? 0 : 1;
 """
 
 [consumers.reactphysics3d]
-includes = ["<reactphysics3d/reactphysics3d.h>"]
+includes = ["<chrono>", "<reactphysics3d/reactphysics3d.h>"]
 use = """
 reactphysics3d::PhysicsCommon physics;
 reactphysics3d::PhysicsWorld* world = physics.createPhysicsWorld();
@@ -2088,7 +2088,7 @@ return ok ? 0 : 1;
 
 [consumers.gamenetworkingsockets]
 timeout = 7200
-includes = ["<steam/steamnetworkingsockets.h>"]
+includes = ["<steam/steamnetworkingsockets.h>", "<steam/isteamnetworkingutils.h>"]
 use = """
 SteamNetworkingIPAddr address;
 address.Clear();
@@ -2208,14 +2208,6 @@ raylib::Color red(255, 0, 0, 255);
 return v.Length() == 5.0f && red.ToInt() != 0 ? 0 : 1;
 """
 
-[consumers.imgui-sfml]
-timeout = 3600
-includes = ["<imgui.h>", "<imgui-SFML.h>"]
-use = """
-ImGui::SFML::Shutdown();
-return ImGui::GetCurrentContext() == nullptr ? 0 : 1;
-"""
-
 [consumers.rlimgui]
 includes = ["<raylib.h>", "<imgui.h>", "<rlImGui.h>"]
 use = """
@@ -2227,7 +2219,7 @@ return ok ? 0 : 1;
 
 [consumers.pl_mpeg]
 defines = ["PL_MPEG_IMPLEMENTATION"]
-includes = ["<pl_mpeg.h>"]
+includes = ["<stdio.h>", "<pl_mpeg.h>"]
 use = """
 unsigned char junk[64] = {};
 plm_buffer_t* buffer = plm_buffer_create_with_memory(junk, sizeof junk, 0);

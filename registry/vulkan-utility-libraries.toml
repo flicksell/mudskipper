@@ -6,4 +6,5 @@ tag = "vulkan-sdk-1.4.370.0"
 rev = "b4017aa3e6fed086b9147825265bd9e5616e5148"
 
 find = ["VulkanUtilityLibraries"]
+deps = ["vulkan-headers"]
 targets = ["Vulkan::UtilityHeaders", "Vulkan::LayerSettings", "Vulkan::SafeStruct"]

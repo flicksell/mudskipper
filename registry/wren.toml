@@ -9,7 +9,8 @@ build = "sources"
 
 [sources]
 files = ["src/vm/*.c", "src/optional/*.c"]
-include = ["src/include"]
+include = ["src/include", "src/vm", "src/optional"]
+headers = ["src/include/*"]
 
 [sources.linux]
 links = ["m"]

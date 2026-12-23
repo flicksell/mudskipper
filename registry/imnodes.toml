@@ -1,9 +1,9 @@
+# After 0.5, which does not compile with a current Dear ImGui.
 name = "imnodes"
 version = "0.5"
 
 git = "https://github.com/Nelarius/imnodes"
-tag = "v0.5"
-rev = "277fdd7a912e622a2476981fea14c68abcb6b3c8"
+rev = "2d0c280b07b2f62b120034811cc6e41251673961"
 
 build = "sources"
 
