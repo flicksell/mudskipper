@@ -17,3 +17,8 @@ options = { BUILD_CURL_EXE = false, BUILD_EXAMPLES = false, BUILD_LIBCURL_DOCS =
 [enet]
 build = "sources"
 sources = { files = ["*.c"], include = ["include"], windows = { links = ["ws2_32", "winmm"] } }
+
+# The SQL drivers look for PostgreSQL in Program Files too: told that it is not there.
+[qt]
+options = { FEATURE_framework = false, PostgreSQL_INCLUDE_DIR = false, PostgreSQL_TYPE_INCLUDE_DIR = false, PostgreSQL_LIBRARY_RELEASE = false, PostgreSQL_LIBRARY_DEBUG = false }
+windows = {}

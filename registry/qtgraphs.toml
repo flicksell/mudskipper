@@ -1,0 +1,13 @@
+name = "qtgraphs"
+version = "6.12.1"
+
+git = "https://github.com/qt/qtgraphs"
+tag = "v6.12.1"
+rev = "61f6e5b230d1e47436692560e55d810905381368"
+
+repositories = ["https://code.qt.io/qt/qtgraphs.git"]
+
+find = ["Qt6Graphs"]
+targets = ["Qt6::Graphs"]
+# Built on Qt Quick, with its shaders compiled by qsb.
+deps = ["qtdeclarative", "qtshadertools"]
