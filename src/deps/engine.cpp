@@ -444,13 +444,14 @@ private:
     return it == populated_.end() ? nullptr : &it->second;
   }
   // The entry the graph builds `name` from: the project's own, else the one a library that is
-  // a mud project gave (manifest.md, "A mud project as a dependency"), laid over the index's.
-  Result<PackageSpec> spec_for(const std::string& name) const {
+  // a mud project gave (manifest.md, "A mud project as a dependency"), laid over the index's, and
+  // that over `file`, the settings of the package's own file, once they are read.
+  Result<PackageSpec> spec_for(const std::string& name, const Settings* file = nullptr) const {
     const ManifestDep* own = entry(name);
     if (const auto it = library_entries_.find(name); own == nullptr && it != library_entries_.end()) {
       own = &it->second.dep;
     }
-    return deps::combine(name, own, index_entry(name));
+    return deps::combine(name, own, index_entry(name), file);
   }
   // The index entry `name` is built over: none for a declaration from another source.
   const IndexEntry* index_entry(std::string_view name) const {
@@ -505,6 +506,8 @@ private:
     // configure"), each with its destination relative to the build folder, which changes with
     // the dependency set: placed again before every pass.
     std::vector<Download> downloads;
+    // What its configure populates, whose packages are in `deps`.
+    std::vector<deps::Populated> populated;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -542,7 +545,11 @@ private:
   // A FetchContent_Populate that `dependency`'s configure made: pinned (or as the lockfile
   // pins it already) and made a package; returns its name.
   Result<std::string> populate_for(const std::string& dependency,
-                                   const fs::path& dependency_source, const Download& download);
+                                   const deps::Populated& content);
+  // Before a source is fetched: a pin that so far is only the lockfile's word is checked with
+  // the remote, and one known to be right is remembered (lockfile.md, "What the
+  // repository is asked").
+  Result<void> check_pin(const LockedPackage& locked) const;
   bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
@@ -583,6 +590,8 @@ private:
   std::set<std::string> elsewhere_;
   Lockfile lockfile_;
   fs::path lock_path_;
+  // Packages whose pin is so far only the lockfile's word (LockAnswer::proven).
+  std::set<std::string> unproven_;
   std::map<std::string, LockedPackage> declared_; // package -> its pin, for a declaration
   std::set<std::string> wanted_overrides_; // [overrides] entries a declaration asks for
   // Sources of declarations that a mud.toml entry takes the place of by name: the entry answers
@@ -615,19 +624,20 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
   if (is_declared(spec.name)) {
     return declared_.at(spec.name);
   }
-  // So is what a dependency populates: when it was found, or by the lockfile.
+  // So is what a dependency populates, by populate_for.
   if (populated_.contains(spec.name) && deps::manifest_entry(entries_, spec.name) == nullptr) {
     if (const LockedPackage* locked = lockfile_.find(spec.name)) {
       return *locked;
     }
   }
-  // mud.toml, or the index for a package the discovery loop found, takes the place of what
-  // was recorded for a declaration.
-  const LockedPackage* locked = lockfile_.find(spec.name);
-  if (locked != nullptr && locked->declared) {
-    locked = nullptr;
+  auto planned = deps::plan_pin(spec, lockfile_.find(spec.name));
+  if (!planned) {
+    return std::unexpected(planned.error());
   }
-  deps::PinPlan plan = deps::plan_pin(spec, locked);
+  deps::PinPlan& plan = *planned;
+  if (!plan.proven) {
+    unproven_.insert(spec.name);
+  }
   if (!plan.warning.empty()) {
     warning(plan.warning);
   }
@@ -638,6 +648,7 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
       return std::unexpected(about(spec.name, resolved.error()));
     }
     plan.package.source.commit = resolved->commit;
+    remember_pin(layout_, deps::pin_claim(plan.package));
   }
   if (plan.action != deps::PinPlan::Action::keep) {
     lockfile_.set(plan.package);
@@ -799,6 +810,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (!locked) {
     return std::unexpected(locked.error());
   }
+  if (auto checked = check_pin(*locked); !checked) {
+    return std::unexpected(checked.error());
+  }
   Build build;
   build.name = name;
   build.label = deps::label(*locked);
@@ -842,7 +856,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return std::unexpected(about(name, own.error()));
   }
   if (*own) {
-    spec = deps::combine(name, entry(name), index_entry(name), &**own);
+    spec = spec_for(name, &**own);
     if (!spec) {
       // Found by fetching: exit 1 (cli.md, "Exit codes").
       Error combined = about(name, spec.error());
@@ -1217,14 +1231,31 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     return request_.open && declared_.contains(name) && !roots_.contains(dep);
   };
   for (const deps::Resolution& record : records) {
+    // A package is known by mud.toml, a library, a declaration, the index or this record: one
+    // that is not (a record of an older mud) says nothing of where it comes from.
+    const auto known = [&](const std::string& dep) {
+      return entry(dep) != nullptr || library_entries_.contains(dep) ||
+             index_.find(dep) != nullptr ||
+             std::any_of(record.populated.begin(), record.populated.end(),
+                         [&](const deps::Populated& content) {
+                           return deps::populated_package(name, content.name) == dep;
+                         });
+    };
     if (!deps::resolution_valid(record, names_, roots_) ||
-        std::any_of(record.deps.begin(), record.deps.end(), in_stack)) {
+        std::any_of(record.deps.begin(), record.deps.end(), in_stack) ||
+        !std::all_of(record.deps.begin(), record.deps.end(), known)) {
       continue;
     }
     if (const auto left = std::find_if(record.deps.begin(), record.deps.end(), of_the_machine);
         left != record.deps.end()) {
       return deps::machine_dependency_error(name, *left);
     }
+    for (const deps::Populated& content : record.populated) {
+      if (auto package = populate_for(name, content); !package) {
+        return std::unexpected(package.error());
+      }
+    }
+    build.populated = record.populated;
     for (const std::string& dep : record.deps) {
       if (auto ensured = ensure(dep); !ensured) {
         return std::unexpected(ensured.error());
@@ -1514,7 +1545,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         remove_scratch(build);
         lock->release();
         for (const Download& download : downloads->populate) {
-          auto package = populate_for(name, configured_source, download);
+          const deps::Populated content{download.populate, download.url,  download.git,
+                                        download.ref,      download.hash,
+                                        download_place(download, configured_source)};
+          auto package = populate_for(name, content);
           if (!package) {
             return std::unexpected(package.error());
           }
@@ -1522,6 +1556,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
             return std::unexpected(ensured.error());
           }
           build.deps.insert(*package);
+          build.populated.push_back(content);
         }
         continue;
       }
@@ -1549,7 +1584,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     keep_lookups(name, seen, build.deps);
     if (!cut) {
       record_resolution(record_id, deps::Resolution{
-                                       {build.deps.begin(), build.deps.end()}, seen, trimmed});
+                                       {build.deps.begin(), build.deps.end()}, seen, trimmed,
+                                       build.populated});
     }
     build.optional_not_found = optional_not_found;
     build.own_lookups = std::move(decision->own_lookups);
@@ -2218,35 +2254,62 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
   // What the lockfile records for a declaration stands until mud.toml names the package. It is
   // used before the configure makes the declaration only when a file of the project writes it,
   // and otherwise once the configure has made it: never for a source the project does not name.
-  std::map<std::string, LockedPackage> recorded;
+  // The package a declaration is for. A populate wants the declared source and nothing else: a
+  // package of its own, which takes the place of none the build may need built (devilutionX
+  // populates libpng, which SDL2_image looks up).
+  const auto package_of =
+      [&](const Declaration& declaration) -> Result<std::optional<std::string>> {
+    if (declaration.populate) {
+      return deps::populated_package(project_name_, declaration.name);
+    }
+    return deps::declared_package(declaration, map, entries_);
+  };
+  // The lockfile's pin of `name`, as far as `declaration` allows it.
+  const auto locked_for = [&](const std::string& name, const Declaration& declaration)
+      -> Result<std::optional<LockedPackage>> {
+    const LockedPackage* locked = lockfile_.find(name);
+    if (locked == nullptr) {
+      return std::nullopt;
+    }
+    auto answer = deps::ask_lockfile(deps::LockQuestion{name, nullptr, &declaration}, *locked);
+    if (!answer) {
+      return std::unexpected(answer.error());
+    }
+    if (answer->package && !answer->proven) {
+      unproven_.insert(name);
+    }
+    return std::move(answer->package);
+  };
   for (const LockedPackage& locked : lockfile_.packages) {
     if (!locked.declared || entry(locked.name) != nullptr) {
       continue;
     }
-    recorded[locked.name] = locked;
-    const auto written = std::find_if(request_.written.begin(), request_.written.end(),
-                                      [&](const Declaration& declaration) {
-                                        return deps::declaration_written(declaration, locked);
-                                      });
-    if (written != request_.written.end()) {
-      declared_[locked.name] = locked;
+    for (const Declaration& declaration : request_.written) {
+      const auto written = deps::declaration_written(declaration, locked);
+      if (!written) {
+        continue;
+      }
+      // The lockfile does not say which package the declared source is.
+      if (const auto package = package_of(*written); !package || *package != locked.name) {
+        continue;
+      }
+      auto pinned = locked_for(locked.name, *written);
+      if (!pinned) {
+        return std::unexpected(pinned.error());
+      }
+      declared_[locked.name] = std::move(**pinned);
       if (!written->subdir.empty()) {
         declared_subdirs_[locked.name] = written->subdir;
       }
       if (written->submodules) {
         declared_submodules_[locked.name] = *written->submodules;
       }
+      break;
     }
   }
   std::map<std::string, const Declaration*> seen;
   for (const Declaration& declaration : request_.declared) {
-    // A populate wants the declared source and nothing else: a package of its own, which
-    // takes the place of none the build may need built (devilutionX populates libpng, which
-    // SDL2_image looks up).
-    auto package = declaration.populate
-                       ? Result<std::optional<std::string>>(
-                             deps::populated_package(project_name_, declaration.name))
-                       : deps::declared_package(declaration, map, entries_);
+    auto package = package_of(declaration);
     if (!package) {
       return std::unexpected(package.error());
     }
@@ -2282,14 +2345,15 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     if (declaration.submodules) {
       declared_submodules_[name] = *declaration.submodules;
     }
-    if (const auto it = recorded.find(name);
-        it != recorded.end() && deps::declaration_pinned(declaration, it->second)) {
-      declared_[name] = it->second;
-      if (declaration.populate) {
-        declared_[name].populate = declaration.name;
-      }
+    auto recorded = locked_for(name, declaration);
+    if (!recorded) {
+      return std::unexpected(recorded.error());
+    }
+    if (*recorded) {
+      declared_[name] = std::move(**recorded);
       continue;
     }
+    unproven_.erase(name);
     auto pinned = pin_declaration(declaration, name);
     if (!pinned) {
       return std::unexpected(pinned.error());
@@ -2370,36 +2434,91 @@ Result<LockedPackage> Engine::pin_declaration(const Declaration& declaration,
   return pinned;
 }
 
+Result<void> Engine::check_pin(const LockedPackage& locked) const {
+  const bool named = locked.source.kind == Pin::Kind::git && locked.source.ref_kind != "rev";
+  const std::string claim = deps::pin_claim(locked);
+  if (!unproven_.contains(locked.name)) {
+    if (named || !locked.url_hash.empty()) {
+      remember_pin(layout_, claim);
+    }
+    return {};
+  }
+  if (pin_known(layout_, claim)) {
+    return {};
+  }
+  const auto refuse = [&](const Error& error) {
+    return fail(std::string(names::lockfile) + " pins " + ticked(locked.name) + " to " +
+                    to_source_string(locked.source) + ", which cannot be used: " + error.message,
+                error.help.empty()
+                    ? "delete the entry of " + ticked(locked.name) + " from " +
+                          std::string(names::lockfile) + ": the next build pins it again"
+                    : error.help,
+                error.exit_code);
+  };
+  if (locked.source.kind == Pin::Kind::git) {
+    Pin pin = locked.source;
+    // An index entry without a tag names a commit and nothing it was pinned from.
+    if (!locked.version.empty() && pin.ref_kind.empty()) {
+      pin.ref_kind = "rev";
+      pin.ref = pin.commit;
+    }
+    if (auto checked = check_pinned_commit(pin); !checked) {
+      return refuse(checked.error());
+    }
+  } else if (!locked.url_hash.empty()) {
+    Declaration declaration;
+    declaration.url = locked.source.url;
+    declaration.hash = locked.url_hash;
+    auto archive = pin_declared_archive(declaration);
+    if (!archive) {
+      return refuse(archive.error());
+    }
+    if (archive->first.sha256 != locked.source.sha256) {
+      return refuse(Error{"its SHA-256 is " + archive->first.sha256, {}, exit_usage});
+    }
+  }
+  remember_pin(layout_, claim);
+  return {};
+}
+
 Result<std::string> Engine::populate_for(const std::string& dependency,
-                                         const fs::path& dependency_source,
-                                         const Download& download) {
-  const std::string name = deps::populated_package(dependency, download.populate);
-  const std::string where = download_place(download, dependency_source);
-  Declaration declaration{download.populate, download.url, download.git, download.ref,
-                          download.hash, ticked(dependency) + "'s " + where};
+                                         const deps::Populated& content) {
+  const std::string name = deps::populated_package(dependency, content.name);
+  Declaration declaration{content.name, content.url, content.git, content.ref,
+                          content.hash, ticked(dependency) + "'s " + content.where};
+  declaration.populate = true;
   // As the lockfile pins it, while the dependency's source asks for the same.
-  const LockedPackage* locked = lockfile_.find(name);
+  deps::LockAnswer recorded;
+  if (const LockedPackage* locked = lockfile_.find(name)) {
+    auto answer =
+        deps::ask_lockfile(deps::LockQuestion{name, nullptr, &declaration, true}, *locked);
+    if (!answer) {
+      return std::unexpected(answer.error());
+    }
+    recorded = std::move(*answer);
+  }
   LockedPackage pinned;
-  LockedPackage as_declared = locked != nullptr ? *locked : LockedPackage{};
-  as_declared.declared = true;
-  if (locked != nullptr && !locked->declared && locked->populate == download.populate &&
-      deps::declaration_pinned(declaration, as_declared)) {
-    pinned = *locked;
+  if (recorded.package) {
+    pinned = std::move(*recorded.package);
+    if (!recorded.proven) {
+      unproven_.insert(name);
+    }
   } else {
     auto fresh = pin_declaration(declaration, name);
     if (!fresh) {
       return std::unexpected(fresh.error());
     }
     pinned = std::move(*fresh);
-    pinned.populate = download.populate;
+    pinned.populate = content.name;
+    unproven_.erase(name);
     status("Using", deps::label(pinned) + ", which " + ticked(dependency) + " populates at " +
-                        where);
+                        content.where);
   }
   lockfile_.set(pinned);
   ManifestDep dep;
   dep.name = name;
   dep.source = pinned.source;
-  dep.populate = download.populate;
+  dep.populate = content.name;
   dep.unindexed = true;
   populated_[name] = std::move(dep);
   return name;
@@ -2453,8 +2572,17 @@ Result<Graph> Engine::run() {
         compare_versions(parsed->version, dep->version) < 0) {
       continue;
     }
-    if (deps::recorded_entry_usable(*parsed, *indexed, locked)) {
-      recorded.push_back(std::move(*parsed));
+    deps::RecordedEntry usable = deps::recorded_entry(*parsed, *indexed, locked);
+    if (usable.entry) {
+      // From here on the index names this release, on the lockfile's word.
+      if (usable.entry->version != indexed->version) {
+        unproven_.insert(locked.name);
+      }
+      recorded.push_back(std::move(*usable.entry));
+    } else if (!usable.refused.empty()) {
+      warning("the index entry " + std::string(names::lockfile) + " records for " +
+              ticked(locked.name) + " is not used, because " + usable.refused +
+              ": the package is built with the index's settings");
     }
   }
   if (!recorded.empty()) {
@@ -2493,19 +2621,6 @@ Result<Graph> Engine::run() {
   auto names = make_name_map(index_, sources);
   if (!names) {
     return std::unexpected(names.error());
-  }
-  // What dependencies populate, as the lockfile pins it, for the recorded resolutions that
-  // name it.
-  for (const LockedPackage& locked : lockfile_.packages) {
-    if (!locked.declared && !locked.populate.empty() &&
-        deps::manifest_entry(entries_, locked.name) == nullptr) {
-      ManifestDep dep;
-      dep.name = locked.name;
-      dep.source = locked.source;
-      dep.populate = locked.populate;
-      dep.unindexed = true;
-      populated_[locked.name] = std::move(dep);
-    }
   }
   // The packages the project's CMake declares answer to their names and URLs as well.
   if (auto pinned = pin_declarations(*names); !pinned) {
@@ -2678,6 +2793,13 @@ Result<ProjectFiles> read_project(const fs::path& project_root) {
   return files;
 }
 
+// What `add` and `update` resolved need not be asked again by the next build.
+void remember_pinned(const LockedPackage& package) {
+  if (auto home = home_dir()) {
+    remember_pin(Layout{*home}, deps::pin_claim(package));
+  }
+}
+
 // Pins a manifest entry afresh, as `add` and `update` do.
 Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
                                  const Index& index) {
@@ -2685,7 +2807,11 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
   if (!spec) {
     return std::unexpected(spec.error());
   }
-  deps::PinPlan plan = deps::plan_pin(*spec, nullptr);
+  auto planned = deps::plan_pin(*spec, nullptr);
+  if (!planned) {
+    return std::unexpected(planned.error());
+  }
+  deps::PinPlan& plan = *planned;
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
     auto resolved = resolve_git(GitRequest{wanted.url, wanted.ref_kind, wanted.ref});
@@ -2693,6 +2819,7 @@ Result<LockedPackage> pin_afresh(const ManifestDep* dep, std::string_view name,
       return std::unexpected(resolved.error());
     }
     plan.package.source.commit = resolved->commit;
+    remember_pinned(plan.package);
   }
   return plan.package;
 }
@@ -3042,6 +3169,7 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
       return std::unexpected(deps::qualify_dep_error(name, resolved.error()));
     }
     locked.source = std::move(*resolved);
+    remember_pinned(locked);
     lockfile->set(std::move(locked));
   }
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {

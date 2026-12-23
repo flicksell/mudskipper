@@ -275,8 +275,8 @@ Commit `mud.lock` alongside `mud.toml`. It contains no compiler versions, OS nam
 
 How builds treat `mud.lock`:
 
-- When `mud.lock` is complete and all sources are already in `~/.mud/src/`, `mud build` works offline with no network access.
-- A build keeps pinned git commits even if a branch or tag moves upstream, until you run `mud update`.
+- When `mud.lock` is complete and all sources are already in `~/.mud/src/`, `mud build` works offline with no network access. The first build on a machine also asks each repository whether the commit in `mud.lock` is really the one its tag or branch names.
+- A build keeps pinned git commits even if a branch gets new commits upstream, until you run `mud update`. A tag that was moved to another commit, or a branch whose history was rewritten, is an error on a machine that has not built with that pin before: run `mud update <name>` when the change is one you expect.
 - A build never deletes transitive entries it did not use on the current platform, because another platform may need them. (Unused `declared = true` entries are removed once no `FetchContent_Declare` in the project still names them.)
 - When a project has no dependencies, `mud` creates no `mud.lock` and removes it if the last dependency is removed.
 

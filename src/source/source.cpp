@@ -951,6 +951,134 @@ Result<Pin> resolve_git_ref(const std::string& url, const std::string& ref) {
               format_available("tags", tags));
 }
 
+Result<void> check_pinned_commit(const Pin& pin) {
+  auto git = find_git(pin.url, "check");
+  if (!git) {
+    return std::unexpected(git.error());
+  }
+  const auto cannot_ask = [&](const std::string& reason) {
+    return fail("cannot ask " + pin.url + ": " + reason);
+  };
+  const std::string tag = "refs/tags/" + pin.ref;
+  const std::string branch = "refs/heads/" + pin.ref;
+  std::vector<std::string> args = {"ls-remote"};
+  if (pin.ref_kind == "tag") {
+    args.insert(args.end(), {"--", pin.url, tag, tag + "^{}"});
+  } else if (pin.ref_kind == "branch") {
+    args.insert(args.end(), {"--", pin.url, branch});
+  } else if (pin.ref_kind == "rev") {
+    args.insert(args.end(), {"--heads", "--tags", "--", pin.url});
+  } else {
+    args.insert(args.end(), {"--", pin.url, "HEAD"});
+  }
+  auto listed = capture(make_git_command(*git, std::move(args)));
+  if (!listed) {
+    return cannot_ask(listed.error().message);
+  }
+  if (listed->exit_code != 0) {
+    return cannot_ask(git_error_reason(listed->err, listed->exit_code));
+  }
+  const std::vector<LsRemoteEntry> refs = parse_ls_remote(listed->out);
+  const auto at = [&](std::string_view ref) {
+    const auto it = std::find_if(refs.begin(), refs.end(),
+                                 [&](const LsRemoteEntry& entry) { return entry.ref == ref; });
+    return it == refs.end() ? std::string() : it->sha;
+  };
+
+  if (pin.ref_kind == "tag") {
+    // An annotated tag names the commit in its peeled line.
+    std::string named = at(tag + "^{}");
+    if (named.empty()) {
+      named = at(tag);
+    }
+    if (named == pin.commit) {
+      return {};
+    }
+    return fail("commit " + pin.commit + " is not what the tag `" + pin.ref + "` of " + pin.url +
+                " names: " + (named.empty() ? "it has no such tag" : "that is " + named),
+                {}, exit_usage);
+  }
+
+  std::string where = "of any branch or tag";
+  std::vector<std::string> refspecs = {"+refs/heads/*:refs/checked/heads/*",
+                                       "+refs/tags/*:refs/checked/tags/*"};
+  if (pin.ref_kind == "branch") {
+    where = "of the branch `" + pin.ref + "`";
+    refspecs = {"+" + branch + ":refs/checked/branch"};
+  } else if (pin.ref_kind.empty()) {
+    where = "of the default branch";
+    refspecs = {"+HEAD:refs/checked/default"};
+  }
+  const bool newest =
+      pin.ref_kind == "rev"
+          ? std::any_of(refs.begin(), refs.end(),
+                        [&](const LsRemoteEntry& entry) { return entry.sha == pin.commit; })
+          : at(pin.ref_kind == "branch" ? branch : "HEAD") == pin.commit;
+  if (newest) {
+    return {};
+  }
+  const auto not_there = [&] {
+    return fail("commit " + pin.commit + " is not a commit " + where + " of " + pin.url, {},
+                exit_usage);
+  };
+  if (refs.empty()) {
+    return not_there();
+  }
+
+  // Not the newest commit: looked for in the history, which is fetched without its files where
+  // the remote can leave them out.
+  auto temp_dir = make_temp_dir(pin.url);
+  if (!temp_dir) {
+    return std::unexpected(temp_dir.error());
+  }
+  CleanupDir cleanup(*temp_dir);
+  const fs::path history = *temp_dir / "history";
+  if (auto init = init_git_repo(*git, history, pin.url); !init) {
+    return std::unexpected(init.error());
+  }
+  std::vector<std::string> fetch;
+  append_git_config_args(fetch);
+  fetch.insert(fetch.end(),
+               {"fetch", "-q", "--filter=tree:0", "--no-tags", "--", pin.url});
+  fetch.insert(fetch.end(), refspecs.begin(), refspecs.end());
+  auto fetched = capture(make_git_command(*git, std::move(fetch), history));
+  if (!fetched) {
+    return cannot_ask(fetched.error().message);
+  }
+  if (fetched->exit_code != 0) {
+    return cannot_ask(git_error_reason(fetched->err, fetched->exit_code));
+  }
+  // A commit the history lacks is not asked for one by one: a host would serve a fork's.
+  Command contains = make_git_command(
+      *git, {"for-each-ref", "--count=1", "--contains", pin.commit, "refs/checked/"}, history);
+  contains.env["GIT_NO_LAZY_FETCH"] = "1";
+  auto found = capture(contains);
+  if (!found) {
+    return cannot_ask(found.error().message);
+  }
+  if (found->exit_code != 0 || trim_line(found->out).empty()) {
+    return not_there();
+  }
+  return {};
+}
+
+namespace {
+fs::path pin_file(const Layout& layout, const std::string& claim) {
+  return layout.pins() / sha256_hex(claim).substr(0, 32);
+}
+} // namespace
+
+bool pin_known(const Layout& layout, const std::string& claim) {
+  std::error_code error;
+  return fs::is_regular_file(pin_file(layout, claim), error);
+}
+
+void remember_pin(const Layout& layout, const std::string& claim) {
+  if (!pin_known(layout, claim)) {
+    (void)write_file(pin_file(layout, claim), claim + "\n");
+  }
+}
+
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
                                      const std::string& folder, const fs::path& dest) {
   auto git = find_git(url, "fetch");

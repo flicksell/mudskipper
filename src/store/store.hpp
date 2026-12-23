@@ -31,6 +31,7 @@ struct Layout {
   std::filesystem::path store() const { return home / "store"; }
   std::filesystem::path locks() const { return home / "locks"; }
   std::filesystem::path resolved() const { return home / "resolved"; }
+  std::filesystem::path pins() const { return home / "pins"; }
   std::filesystem::path toolchains() const { return home / "toolchain"; }
   std::filesystem::path hooks() const { return home / "hook"; }
 

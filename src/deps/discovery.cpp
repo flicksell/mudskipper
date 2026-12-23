@@ -547,8 +547,18 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
           {"decision", lookup.decision},
       });
     }
+    nlohmann::json populated = nlohmann::json::array();
+    for (const Populated& content : resolution.populated) {
+      populated.push_back({{"name", content.name},
+                           {"url", content.url},
+                           {"git", content.git},
+                           {"ref", content.ref},
+                           {"hash", content.hash},
+                           {"where", content.where}});
+    }
     out.push_back({{"deps", resolution.deps},
                    {"lookups", std::move(lookups)},
+                   {"populated", std::move(populated)},
                    {"trimmed", resolution.trimmed}});
   }
   return out.dump(1) + "\n";
@@ -566,6 +576,14 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
       resolution.deps = item.at("deps").get<std::vector<std::string>>();
       if (item.contains("trimmed")) {
         resolution.trimmed = item.at("trimmed").get<std::map<std::string, std::string>>();
+      }
+      // Absent from a record of an older mud, whose populated packages are then unknown.
+      for (const nlohmann::json& content : item.value("populated", nlohmann::json::array())) {
+        resolution.populated.push_back(
+            Populated{content.at("name").get<std::string>(), content.at("url").get<std::string>(),
+                      content.at("git").get<bool>(), content.at("ref").get<std::string>(),
+                      content.at("hash").get<std::string>(),
+                      content.at("where").get<std::string>()});
       }
       for (const nlohmann::json& entry : item.at("lookups")) {
         RecordedLookup lookup;

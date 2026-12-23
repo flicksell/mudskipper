@@ -53,8 +53,8 @@ source = "url+https://example.com/zlib-1.3.2.tar.gz#sha256=<64 hexadecimal chara
 | `declared` | `true` for an entry pinned for a `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations"); absent otherwise. Its source string keeps the declared ref as written; it has no `version` |
 | `entry` | The text of the index file the package's settings came from, line ends `\n`, as a multi-line literal string (a basic string when the text cannot be one). Present when an index entry was used: a package from the index, and one with a source of its own that takes the index's settings. Absent for a `declared` entry. Below, "Index entries" |
 | `in-tree` | Only on a `declared` entry: `true` when the package is built in the project's own build, as `FetchContent` builds it, not in the store ([wrapped.md](wrapped.md), "Built with the project"): it has no CMake build of its own, the store refused its entry for what it installs, it does not build on its own, or the project's configure changes its targets as its own. Absent otherwise. It stands while the entry does, and `mud update` keeps it |
-| `populate` | The FetchContent name, as written, of a `FetchContent_Populate` the entry was pinned for: the package is only fetched, and the configure gets `FETCHCONTENT_SOURCE_DIR_<NAME>` for it ([interception.md](interception.md), "Downloads during a configure"). On a `declared` entry the project's configure populates it; on another, a dependency's (`ppqsort-packageproject-cmake`, `populate = "PackageProject.cmake"`). Absent otherwise |
-| `url-hash` | Only on a `declared` entry with a `url+` source whose declaration gives a `URL_HASH` of another algorithm than SHA-256: that hash, `<algorithm>=<hash>` in lower case (`md5=…`, `sha3_256=…`). The archive was checked against it when it was pinned; the source string still pins its SHA-256 |
+| `populate` | The FetchContent name, as written, of a `FetchContent_Populate` the entry was pinned for: the package is only fetched, and the configure gets `FETCHCONTENT_SOURCE_DIR_<NAME>` for it ([interception.md](interception.md), "Downloads during a configure"). On a `declared` entry the project's configure populates it; on another, a dependency's (`ppqsort-packageproject-cmake`, `populate = "PackageProject.cmake"`). Such an entry has no `version` and no `entry`. Absent otherwise |
+| `url-hash` | Only on a `declared` or `populate` entry with a `url+` source whose declaration gives a `URL_HASH` of another algorithm than SHA-256: that hash, `<algorithm>=<hash>` in lower case (`md5=…`, `sha3_256=…`). The archive was checked against it when it was pinned; the source string still pins its SHA-256 |
 
 A project without dependencies has no lockfile: `mud` does not create an empty one, and deletes the file when its last entry goes.
 
@@ -66,7 +66,7 @@ A project without dependencies has no lockfile: `mud` does not create an empty o
 | url | `url+<url>#sha256=<hash>` |
 | path | `path+<path>` |
 
-`<commit>` is the full 40-character SHA and `<hash>` 64 hexadecimal characters, both in lower case. A git source string never names submodules: the commit pins them ([store.md](store.md), "Submodules"), and which ones are fetched is a setting. The URL is written as the manifest or the index has it. The part before `#` is what was asked for; the part after it is what was pinned.
+`<commit>` is the full 40-character SHA and `<hash>` 64 hexadecimal characters, both in lower case. A git source string never names submodules: the commit pins them ([store.md](store.md), "Submodules"), and which ones are fetched is a setting. The URL is written as the manifest or the index has it; a declaration's, without credentials ([manifest.md](manifest.md), "Credentials"). The part before `#` is what was asked for; the part after it is what was pinned.
 
 A path source string pins nothing: `<path>` is the folder as the manifest gives it, relative to the project's folder (a library's `path` entry is rewritten relative to the project), and what is built is whatever the folder holds at the time. A lockfile with a `path` entry does not reproduce the build on another machine. When the folder is outside the repository the project is in (the nearest folder above the project that holds `.git`, or the project itself when there is none), the build that pins it and `mud add` print ``warning: `<name>` is the folder <path>, outside this project's repository: mud.lock records only its path, so it does not make the build reproducible elsewhere``.
 
@@ -78,6 +78,44 @@ A path source string pins nothing: `<path>` is the folder as the manifest gives 
 
 It does **not** record which package depends on which. That is learned from each library's configure step, and it differs between platforms and options; it is recorded per build in the store ([store.md](store.md)).
 
+## What an entry may do
+
+`mud.lock` comes with a cloned project, so **it is not trusted**. An entry may **pin**: say which exact commit or archive of a source is used, when `mud.toml`, the index or a `FetchContent` declaration names that source. It may do nothing else: not bring in a source or replace one, not add or change an option, a command, a recipe, a tool or a dependency beyond what the table allows, and not name a commit that is not what the entry says it is.
+
+Every key is checked before it is used, against what is trusted: `mud.toml`, the index in use, the files of the project's own CMake, the library that asks, and the repository the source names.
+
+| Key | Checked against | When it does not hold |
+|---|---|---|
+| `name` | An entry is looked at only when something trusted asks for a package of that name: `mud.toml`, a library's `mud.toml`, the index for a lookup of the discovery loop, a declaration | It is not used. It stays in the file ("Behaviour") |
+| `version` | The index entry of that name ("What the index entry's source allows", below): the index's version has the index's source exactly; another version comes from the same repository or release folder, and its tag spells it | Warning naming the entry; the package is pinned again from the index |
+| `source`: kind, URL, ref | The source `mud.toml`, the index or the declaration gives | Warning naming the entry when it claims to be that source, else nothing; pinned again from the trusted source |
+| `source`: the commit of a `rev`, or of a ref that is a full commit | That commit | As above |
+| `source`: the commit a tag, a branch or the default branch was pinned to, and the commit of another version of an index package | The repository itself ("What the repository is asked", below) | **Error** naming the entry (exit 2). When the repository cannot be asked, an error too (exit 1) |
+| `source`: the hash of an archive | The one `mud.toml`, the index or the declaration gives, or, when that is another version's or the declaration has none, the archive when it is fetched ([store.md](store.md)) | Pinned again; a wrong archive is an error |
+| `declared` | Never used for a package of `mud.toml` or the index. A declaration of the project's CMake must ask for the same URL and `GIT_TAG` or hash, and be the declaration of that package; before the configure, one that is written in the project's files | It is not used; pinned again from the declaration when there is one |
+| `populate` | A `FetchContent_Populate` of that name, by the project (with `declared`) or by the library the package is named after, must ask for the same URL and `GIT_TAG` or hash | **Error** naming the entry (exit 2) when `mud.toml` or the index asks for the package: no `mud` writes that. Otherwise it is not used; pinned again from the declaration |
+| `in-tree` | Counts only with a `declared` that holds. It chooses between two ways to build the declared source, both of which run its CMake | An error without `declared` ("Errors"); otherwise it is not used |
+| `url-hash` | The hash the declaration gives must be this one, and the archive must have it: it is fetched and checked once on each machine | Another hash than the declaration's: pinned again. An archive that does not have it: **error** naming the entry (exit 2) |
+| `entry` | The index's entry of that name, key by key ("Index entries", below) | Warning naming the package and the key; the index's entry is used |
+
+A failed check never falls back to what the lockfile says. It is an error where only an edited file, or a repository that changed what it had published, explains it; where the index or `mud.toml` may simply have moved on since the file was written, the package is pinned again from the trusted source, as for a package without an entry.
+
+This is done in one function (`ask_lockfile` in `src/deps/locked.cpp`; for `entry`, `recorded_entry` beside it), which takes each key of an entry by name: a key added to the format does not compile until it is decided there what it is checked against, and it is then added to this table.
+
+### What the repository is asked
+
+A commit in the lockfile is compared with what its ref names before anything is fetched:
+
+| Pinned from | The commit must be |
+|---|---|
+| a tag | the one the tag names now |
+| a branch, or the default branch | a commit of that branch: its newest, or one in its history |
+| an index entry without a tag, at another version | a commit of some branch or tag of the repository |
+
+- Listing the refs (`git ls-remote`) answers most of it. For a commit that is not a branch's newest, the branch's history is fetched without its files. A commit a host serves by its hash alone, as GitHub does for every fork of a repository, is in no branch or tag and is refused.
+- It is asked once: a pin that held is noted under `<home>/pins/` ([store.md](store.md), "Layout"), as is one that `mud` resolved itself, and is not asked about again on that machine. So a locked project builds offline once it has been built. A pin equal to the index's own, or to a `rev`, is never asked about.
+- A tag that was moved, or a branch whose history was rewritten, after the project was locked is refused on a machine that has not used the pin before: the lockfile then names a commit the repository no longer vouches for. The help says to delete the entry; `mud update <name>` pins what the ref names now.
+
 ## Index entries
 
 The index changes after a project is locked: an entry's `options` or `targets` can change without a new release, and the index is fetched ([index.md](index.md), "Where it comes from"). So the lockfile records the entry each package's settings came from, whole, and a build uses it **in place of** the index's entry of that name:
@@ -87,9 +125,12 @@ The index changes after a project is locked: an entry's `options` or `targets` c
 - **A recorded entry is not trusted.** Like the rest of a cloned project's lockfile, it may not say where a package comes from, nor give it a recipe. It is used only when the index in use has an entry of that name, and then only when:
   - it is the release the lockfile entry pins: its `version`, and its `git`, `tag` and `rev` (or `url` and `sha256`), are the lockfile entry's;
   - the lockfile entry is one the index entry's source allows ("Behaviour", below), which a build checks against the index's entry, not the recorded one;
-  - it gives the same `repositories`, `systems`, `find`, `module-only`, `vendor`, `submodules`, `build`, `sources` (with its `deps`) and `commands` as the index's entry. So it can differ only in how the pinned source is built (`options`, `targets`, `components`, `subdir`, `aliases`, `find-variables`, `trim`): never in where the release exists, what it is built against, what it runs or what it answers to.
+  - it gives the same `repositories`, `systems`, `find`, `module-only`, `vendor`, `submodules`, `build`, `sources` (with its `deps`) and `commands` as the index's entry. So it can differ only in how the pinned source is built (`options`, `targets`, `components`, `subdir`, `aliases`, `find-variables`, `trim`): never in where the release exists, what it is built against, what it runs or what it answers to. A build starts from the index's entry and takes only those keys from the recorded one, so a setting added to the format is the index's until it is named there. An entry of a package with a source of its own has no `version` to compare with; its text must then be of a release whose source the index's entry allows.
 
-  Otherwise the index's entry is used, as for a lockfile without entries. A recorded entry that does not parse gives a warning and is not used. A package the index no longer has is pinned again: the lockfile alone does not describe it.
+  - every variable it sets is one it may set. An `options` value that is not the one the index's entry has is taken only when the name does not start with `CMAKE_`, and the value is a switch (`true`, `false`, or a whole number) or, for an option the index's entry sets too, one word (letters, digits, `_`, `.`, `+` and `-`, not starting with `-`). `find-variables` follow the same rule and may not hold a name the index's does not.
+
+  Otherwise the index's entry is used, as for a lockfile without entries, with a warning that says which key or variable was not accepted. A recorded entry that does not parse gives a warning and is not used. A package the index no longer has is pinned again: the lockfile alone does not describe it.
+- **Why a list of what options may be, and not of names that are refused.** A CMake cache variable can name a program (`CMAKE_CXX_COMPILER_LAUNCHER`, `CMAKE_LINKER`, a library's own `<TOOL>_EXECUTABLE`), a script (`CMAKE_PROJECT_INCLUDE`) or a flag that loads one, and no list of such names is ever complete. A switch, a number or a plain word in an option the library is already given cannot. The cost: when the index changes an option to or from a path, a list or a flag, a locked project gets the index's value at once, with the warning, instead of at `mud update`. The rule bounds the recorded text alone: the index is reviewed, a library's `mud-package.toml` comes with CMake code that runs anyway ([index.md](index.md), "Trust"), and `mud.toml` is the user's own ([manifest.md](manifest.md), "What options may do").
 - The recorded entry takes the index entry's place among the settings: below `mud.toml`'s entry and `[overrides]`, above the library's own `mud-package.toml` ([index.md](index.md), "The library's own file").
 - **With `MUD_REGISTRY` set**, its folder answers instead of the recorded entries: it is for trying an entry out, so an edit to it takes effect at the next build. A kept package's recorded entry is then rewritten from the folder when the folder has the release that is pinned.
 
@@ -103,7 +144,7 @@ Why the entry and not the index's revision: recording a revision would need the 
 
 **`mud build`, `run` and `test`** use the lockfile as it is and add to it:
 
-A lockfile entry is kept only when its source is the one the current declaration means. A cloned project's lockfile is not trusted to say where a package comes from: it may only say which version or commit of the source that `mud.toml`, the index or the project's CMake names.
+A lockfile entry is kept only when its source is the one the current declaration means ("What an entry may do").
 
 | Manifest entry | The lockfile entry is kept when | Otherwise |
 |---|---|---|
@@ -119,11 +160,11 @@ What "the index entry's source" allows, by the version the lockfile entry has:
 | Lockfile entry | Kept when | Why |
 |---|---|---|
 | The index's version | its source is the index entry's pin exactly: URL, ref and commit, or URL and hash | The index names this version's content; nothing else is legitimate |
-| Another version: behind the index (the index moved on since the lockfile was written) or ahead of it (written by a newer `mud`) | git: the same URL and the same kind of ref (`tag`), and a `rev` names its own commit. Archive: the index entry's URL with each occurrence of the index's version replaced by the locked one (`.../zlib-1.3.2.tar.gz` becomes `.../zlib-1.3.1.tar.gz`) | The commit or hash of another version is not known without the network. The source is still the index's repository or its release folder. An archive URL that does not spell its version (sqlite's) is pinned again at the index's version |
+| Another version: behind the index (the index moved on since the lockfile was written) or ahead of it (written by a newer `mud`) | git: the same URL and the same kind of ref (`tag`), a `rev` names its own commit, and the tag spells the version when the index's tag spells the index's: its numbers in a row, whatever is between them, of which zeros at the end may be missing (`v3.2`, `curl-3_2_0` for 3.2.0). The repository must then confirm the commit. Archive: the index entry's URL with each occurrence of the index's version replaced by the locked one (`.../zlib-1.3.2.tar.gz` becomes `.../zlib-1.3.1.tar.gz`) | The commit of another version is what the repository says it is; the hash of another archive cannot be checked. The source is still the index's repository or its release folder. An archive URL that does not spell its version (sqlite's) is pinned again at the index's version |
 | No `version` | never | It was pinned from the manifest's own source, which the manifest no longer gives |
 
 - When an entry that claims to be a package's source (an index entry with a `version`, or a `rev` with another commit) is replaced, a warning names the source string the lockfile had and where the package now comes from. An entry replaced because `mud.toml` changed (another URL, ref or hash, a version asked for that is higher, an index package that had a source of its own) is replaced without a warning.
-- A package the discovery loop needs and the manifest does not name follows the index row: it uses its lockfile entry when the entry has a `version` and the index entry's source. Otherwise it is pinned from the index and added.
+- A package the discovery loop needs and the manifest does not name follows the index row: it uses its lockfile entry when the entry has a `version` and the index entry's source. An entry with neither a `version` nor a trusted source of its own is not used, whatever its `entry` says. Otherwise it is pinned from the index and added.
 - A package the graph needs that `[overrides]` names follows the table above, as the manifest entry of that name: a changed override changes the pin at the next build, and removing it pins the package from the index again. An override the graph does not need is not pinned.
 - A `declared` entry is used before the project's configure makes its declaration only when a `FetchContent_Declare` in one of the project's CMake files writes its URL, and its `GIT_TAG` or `URL_HASH` unless those are variables. Otherwise it waits until a configure makes the declaration, and is used only if it pins what that declaration asks for (below). So a declared entry is never fetched for a source that the project's CMake does not name.
 - **A build never removes an entry** it did not need: another platform's build may need it. So the lockfile only grows between updates, and a build on a second platform may add entries to a lockfile written on the first. The exception is a `declared` entry, which a build deletes when the project's configure no longer makes its declaration and no `FetchContent_Declare` in the project's files names its source, and replaces when the declaration names another source.
@@ -147,11 +188,13 @@ Without names it therefore leaves exactly the manifest's dependencies and the de
 All exit 2, and the lockfile is not changed:
 
 - a top-level `version` newer than this `mud` understands: the message asks the user to upgrade `mud`;
-- a file that is not valid TOML, has an unknown key, a duplicate name, or a source string that does not parse. The help says that deleting the file makes `mud` resolve again.
+- a file that is not valid TOML, has an unknown key, a duplicate name, a source string that does not parse, or keys that do not go together: `version` or `entry` with `declared` or `populate`, `in-tree` without `declared`, `url-hash` without `declared` or `populate`. The help says that deleting the file makes `mud` resolve again;
+- an entry that goes beyond what it may do, where the table above says so: the message names the entry, and the help says to delete it.
 
 ## Known gaps
 
 - **Settings of `declared` entries are not locked.** A package pinned for a `FetchContent` declaration takes its settings from the index in use.
 - **What `mud` itself does with the settings is not locked.** Two versions of `mud` may build the same entry differently; each build is keyed by its settings and `mud`'s build rules ([store.md](store.md)), so nothing is mixed up.
-- **A commit of another version is not checked.** For an index package whose lockfile entry is behind or ahead of the index, the URL is checked but the commit is not, because that needs the network. A host that serves commits of forks under the upstream URL (GitHub's fork network does) can therefore serve, through a hand-edited lockfile, a commit that is not in the upstream repository. Checking it would mean asking the remote which commit the locked tag names when the source is fetched.
+- **The archive hash of another version is not checked.** For an index package pinned as an archive whose lockfile entry is behind or ahead of the index, the URL must be the index's release folder, but nothing says which hash that release has. Only the host the index already names can serve it.
+- **An older version is a legitimate pin.** A lockfile can hold a project at an old release of a library, with whatever was wrong with it. That is what pinning is for; `mud update` moves it.
 - **A lockfile can be incomplete.** After `mud add` or `mud update`, the packages that only the discovery loop finds are missing until the next build. They are pinned from the index in use, so two machines whose index copies differ can pin different ones; the first build's lockfile, committed, settles it.
