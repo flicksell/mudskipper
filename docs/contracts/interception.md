@@ -335,6 +335,16 @@ A download without a hash is never let through, with or without a setting: `mud`
 
 **The system `.pc` folder** (Linux only): `<home>/pkgconfig/system/`, refreshed before configures with symbolic links to the machine's `.pc` files (from `pkg-config --variable pc_path pkg-config`, or standard `/usr`, `/lib` and `/lib64` `pkgconfig` folders, excluding `/usr/local`) for the Linux system allowlist packages (`OpenGL`, `GLX`, `EGL`, `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `udev`, `DBus1`, `xkbcommon`) and transitively every `.pc` file those name in `Requires:` and `Requires.private:`, and nothing else.
 
+### What the platform lacks
+
+On Linux a library may look for libraries of the platform that this machine has no development package of, and leave out what needs them without failing: Qt then has no XCB support, which a project learns from a missing header, or from a window that does not open. The general sign is in CMake's configure log: a `find_library` that a file of the library's own source makes, whose last result is "not found", for a name that is one of the system allowlist's packages by their `.pc` names (`xcb-cursor` of `X11`, `xkbcommon-x11` of `xkbcommon`). What a module of CMake's asks for does not count: `FindX11` looks for every library of X11, whatever the project needs. Nor does a library the machine has.
+
+- `mud` says so once, when the entry is built, as a warning: `` `qt` looked for libraries this machine does not have, and is built without what needs them: `xcb-cursor`, `xcb-icccm` ``, with how their packages are named on Debian, Ubuntu and Fedora. It is no error: a program without windows needs none of them.
+- The names are in the entry's metadata (`platform_lacks`, [store.md](store.md)). When the project's build fails for a header or library of that package, the error's help says that it was built without them ([wrapped.md](wrapped.md), "Lookups answered not found").
+- The allowlist's package is in the entry's key as one it looked up, so once the libraries are installed the next build makes the library again, with them.
+
+A library that asks pkg-config only, or checks for a header, is not seen here.
+
 ## Search restrictions
 
 Set in the toolchain file, for every configure. The list is in [toolchain.md](toolchain.md), "Search restrictions". Together with the build environment they are what stops CMake's own `find_*` commands and the compiler from reaching Homebrew, `/usr/local` and frameworks outside the SDK. The spike ran every one of them on macOS; it ran the environment rules one variable at a time, not through a whole sweep.

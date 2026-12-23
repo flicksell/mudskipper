@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "driver/wrapped.hpp"
+#include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
 #include "model/package.hpp"
 #include "toolchain/toolchain.hpp"
@@ -122,6 +123,12 @@ std::vector<MissingFile> missing_files(std::string_view output);
 std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
                                               const std::vector<MissingFile>& files);
 
+// The help when one of `files` is of an entry of the store, among `prefixes`, that was built
+// without libraries this machine lacks (interception.md, "What the platform lacks"): what the
+// failed build misses may be what the entry left out. Empty when none is.
+std::string lacking_help(const std::vector<MissingFile>& files,
+                         const std::vector<std::string>& prefixes, std::string_view os_release);
+
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.
 std::string missing_hint(const MissingLookup& missing);
@@ -191,15 +198,8 @@ bool tool_from_platform(const Request& request);
 // own file made; and `system` or `tool` as the answer where an isolated build has it so.
 std::vector<Request> configured_requests(const std::filesystem::path& build_dir);
 
-// One find_library, find_path, find_file or find_program of the project's own files, as CMake's
-// configure log has it ("find-v1", CMake 4.1 and newer).
-struct LoggedFind {
-  std::string kind; // "library", "path", "file" or "program"
-  std::string variable;
-  std::vector<std::string> names;
-  std::string found; // empty: not found
-};
-// Those outside any find_package, each variable once, with its last result.
+// The finds of the project's own files outside any find_package, each variable once, with its last
+// result.
 std::vector<LoggedFind> logged_finds(std::string_view configure_log);
 
 // After an open configure: writes what the hook writes itself in an isolated one, the variables

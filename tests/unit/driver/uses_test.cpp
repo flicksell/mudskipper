@@ -102,6 +102,16 @@ TEST_CASE("uses: a library linked by name is the file of its first folder") {
   CHECK(linked == Words{folder + "/libtern.a", "-lz"});
 }
 
+TEST_CASE("uses: the libraries a build links by name alone") {
+  const std::string text =
+      "build app: CXX_EXECUTABLE_LINKER__app main.o | /s/lib/libz.a\n"
+      "  LINK_LIBRARIES = /s/lib/libz.a  -lmimalloc  -lm  -Wl,--no-as-needed\n"
+      "build b.exe: CXX_EXECUTABLE_LINKER__b b.obj\n"
+      "  LINK_LIBRARIES = _deps/x/own.lib  C$:/s/z.lib  foo.lib  kernel32.lib  -lm\r\n"
+      "  OTHER = -lnot\n";
+  CHECK(mud::linked_by_name(text) == Words{"mimalloc", "m", "foo", "kernel32"});
+}
+
 TEST_CASE("uses: the path decides, not how the project looked") {
   World world;
   world.lookups.requests = {

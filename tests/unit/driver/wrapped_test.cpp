@@ -662,17 +662,6 @@ TEST_CASE("wrapped: a configure's errors about a target that does not exist") {
                                             "a7"});
 }
 
-TEST_CASE("wrapped: the libraries a build links by name alone") {
-  const std::string text =
-      "build app: CXX_EXECUTABLE_LINKER__app main.o | /s/lib/libz.a\n"
-      "  LINK_LIBRARIES = /s/lib/libz.a  -lmimalloc  -lm  -Wl,--no-as-needed\n"
-      "build b.exe: CXX_EXECUTABLE_LINKER__b b.obj\n"
-      "  LINK_LIBRARIES = _deps\\x\\own.lib  C:\\s\\z.lib  foo.lib  kernel32.lib  -lm\r\n"
-      "  OTHER = -lnot\n";
-  CHECK(linked_by_name(text) ==
-        std::vector<std::string>{"mimalloc", "m", "foo", "kernel32"});
-}
-
 TEST_CASE("wrapped: whether a CMake file makes a target") {
   const std::string text = "if(MI_BUILD_SHARED)\n  add_library(mimalloc SHARED ${sources})\n"
                            "endif()\nadd_library(ns::mi ALIAS mimalloc)\n"

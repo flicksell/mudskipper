@@ -58,6 +58,9 @@ std::vector<std::string> include_folders(std::string_view includes);
 // as the file of that name in the first `-L` folder that has one, else as it is.
 std::vector<std::string> linked_libraries(std::string_view link_flags, std::string_view link_path,
                                           std::string_view link_libraries);
+// The libraries a `build.ninja` links by name alone (`-lfoo`, `foo.lib`), which the linker looks
+// for: what CMake makes of a plain name that is no target. In order, each once.
+std::vector<std::string> linked_by_name(std::string_view ninja);
 
 // A store entry a build was configured with.
 struct StoreLibrary {

@@ -263,6 +263,9 @@ std::string meta_json(const EntryMeta& meta) {
   if (!meta.own_lookups.empty()) {
     json["own_lookups"] = meta.own_lookups;
   }
+  if (!meta.platform_lacks.empty()) {
+    json["platform_lacks"] = meta.platform_lacks;
+  }
   if (!meta.unresolved_requires.empty()) {
     Json unresolved = Json::array();
     for (const UnresolvedRequire& require : meta.unresolved_requires) {
@@ -329,6 +332,9 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
     meta.nested_machine = read.string_map(json, "nested_machine");
   }
   meta.pkgconfig_dirs = read.strings(json, "pkgconfig_dirs");
+  if (json.contains("platform_lacks")) {
+    meta.platform_lacks = read.strings(json, "platform_lacks");
+  }
   meta.unresolved_requires = read.objects<UnresolvedRequire>(
       json, "unresolved_requires",
       [&](const Json& item) {

@@ -286,6 +286,24 @@ std::vector<std::string> linked_libraries(std::string_view link_flags, std::stri
   return named;
 }
 
+std::vector<std::string> linked_by_name(std::string_view ninja) {
+  std::vector<std::string> names;
+  each_statement(ninja, [&](const BuildStatement& statement) {
+    for (const std::string& word : build_words(statement.link_libraries)) {
+      std::string_view name = word;
+      if (name.starts_with("-l")) {
+        name.remove_prefix(2);
+      } else if (name.ends_with(".lib") && name.find_first_of("/\\:") == std::string_view::npos) {
+        name.remove_suffix(4);
+      } else {
+        continue;
+      }
+      if (!name.empty() && std::ranges::find(names, name) == names.end()) names.emplace_back(name);
+    }
+  });
+  return names;
+}
+
 // --- The store's libraries ---------------------------------------------------------------------
 
 std::vector<StoreLibrary> store_libraries(const fs::path& project_root, const fs::path& build_dir) {

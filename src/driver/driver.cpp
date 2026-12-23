@@ -1657,7 +1657,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       })) {
     std::vector<wrapped::ImportedTargetChange> linked;
     for (std::string& name :
-         wrapped::linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
+         linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
       linked.push_back({{}, 0, std::move(name), true});
     }
     unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
@@ -2070,9 +2070,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           dependencies.insert(dep.name);
         }
       }
+      const std::vector<MissingFile> files = missing_files(built->out + built->err);
       const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, dependencies),
-                             missing_files(built->out + built->err));
+          explaining_lookups(missing_lookups(build_dir, dependencies), files);
       for (const MissingLookup& lookup : explained) {
         status("Missing", missing_text(lookup));
       }
@@ -2080,6 +2080,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (const std::string old_tool = old_tool_help(built->out + built->err, this_os());
           !old_tool.empty()) {
         help += (help.empty() ? "" : "; ") + old_tool;
+      }
+      if (const std::string lacking =
+              lacking_help(files, state.prefixes[profile_name], os_release());
+          !lacking.empty()) {
+        help += (help.empty() ? "" : "; ") + lacking;
       }
       return fail("building " + ticked(package.manifest.name) + " failed", help);
     }

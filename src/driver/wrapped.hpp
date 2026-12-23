@@ -93,11 +93,6 @@ std::optional<std::string> declared_owner(
     std::string_view target, const std::vector<Request>& requests,
     const std::map<std::string, std::vector<std::string>>& declared);
 
-// The libraries the targets of `build_ninja`, the build.ninja CMake wrote, are linked to by name
-// alone (`-lfoo`, `foo.lib`), which the linker looks for: what CMake makes of a plain name that is
-// no target. In order, each once.
-std::vector<std::string> linked_by_name(std::string_view build_ninja);
-
 // Whether `cmake_text` makes a target of that name, spelled out in it: the first argument of
 // add_library or add_executable (an alias too).
 bool makes_target(std::string_view cmake_text, std::string_view target);

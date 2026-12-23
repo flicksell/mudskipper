@@ -558,3 +558,41 @@ TEST_CASE("pass: what the library's own modules found on the machine is its own 
   REQUIRE(decision);
   CHECK(decision->own_lookups == std::vector<std::string>{"XKB"});
 }
+
+TEST_CASE("discovery: the platform's libraries a dependency looked for and the machine lacks") {
+  const auto find = [](std::string_view kind, std::string_view names, std::string_view found,
+                       std::string_view file) {
+    static int count = 0;
+    std::string text = "  -\n    kind: \"find-v1\"\n    backtrace:\n      - \"";
+    text += std::string(file) + " (find_library)\"\n      - \"CMakeLists.txt:2 (include)\"\n";
+    text += "    mode: \"" + std::string(kind) + "\"\n    variable: \"V" +
+            std::to_string(++count) + "\"\n    names:\n      - \"" + std::string(names) +
+            "\"\n    found: " + std::string(found) + "\n";
+    return text;
+  };
+  const std::string own = "cmake/FindXCB.cmake:9";
+  const std::string log = "\n---\nevents:\n" + find("library", "xcb-icccm", "false", own) +
+                          find("library", "xcb-cursor", "false", own) +
+                          // Through the hook, which stands in for find_library on Linux.
+                          find("library", "Xi", "false", "/s/mud-hook.cmake:3") +
+                          // Found, on the machine all the same, no library of the platform's, a
+                          // header, and one a module of CMake's asks for whoever includes it.
+                          find("library", "xcb", "\"/usr/lib/libxcb.so\"", own) +
+                          find("library", "X11", "false", own) +
+                          find("library", "tern", "false", own) +
+                          find("path", "xcb-sync", "false", own) +
+                          find("library", "Xpm", "false", "/opt/cmake/Modules/FindX11.cmake:80") +
+                          "...\n";
+  CHECK(mud::deps::platform_lacks(log, {"c", "X11"}) ==
+        std::vector<std::string>{"Xi", "xcb-cursor", "xcb-icccm"});
+  CHECK(mud::deps::platform_lacks("", {}).empty());
+
+  CHECK(mud::deps::platform_lacks_text({"a", "b"}) == "`a`, `b`");
+  CHECK(mud::deps::platform_lacks_text({"a", "b", "c", "d", "e", "f", "g", "h"}) ==
+        "`a`, `b`, `c`, `d`, `e`, `f` and 2 more");
+  CHECK(mud::deps::platform_lacks_help({"xcb-cursor"}, "ID=ubuntu\nID_LIKE=debian\n") ==
+        "install the development packages of those it needs (named like `libxcb-cursor-dev`), and "
+        "mud builds it again with them");
+  CHECK(mud::deps::platform_lacks_help({"xcb-cursor"}, "ID=fedora\n").find(
+            "`sudo dnf install 'pkgconfig(xcb-cursor)'`") != std::string::npos);
+}

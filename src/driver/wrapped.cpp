@@ -632,36 +632,6 @@ std::vector<ImportedTargetChange> imported_target_changes(std::string_view outpu
   return out;
 }
 
-std::vector<std::string> linked_by_name(std::string_view build_ninja) {
-  std::vector<std::string> names;
-  constexpr std::string_view head = "  LINK_LIBRARIES = ";
-  while (!build_ninja.empty()) {
-    const std::size_t end = std::min(build_ninja.find('\n'), build_ninja.size());
-    std::string_view line = build_ninja.substr(0, end);
-    build_ninja.remove_prefix(std::min(end + 1, build_ninja.size()));
-    if (!line.starts_with(head)) {
-      continue;
-    }
-    line.remove_prefix(head.size());
-    while (!line.empty()) {
-      const std::size_t space = std::min(line.find_first_of(" \r"), line.size());
-      std::string_view word = line.substr(0, space);
-      line.remove_prefix(std::min(space + 1, line.size()));
-      if (word.starts_with("-l")) {
-        word.remove_prefix(2);
-      } else if (word.ends_with(".lib") && word.find_first_of("/\\:") == std::string_view::npos) {
-        word.remove_suffix(4);
-      } else {
-        continue;
-      }
-      if (!word.empty() && std::ranges::find(names, word) == names.end()) {
-        names.emplace_back(word);
-      }
-    }
-  }
-  return names;
-}
-
 bool makes_target(std::string_view cmake_text, std::string_view target) {
   Reader reader(cmake_text);
   while (const auto command = reader.next()) {

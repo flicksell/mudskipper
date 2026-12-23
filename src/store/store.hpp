@@ -194,6 +194,8 @@ struct EntryMeta {
   std::map<std::string, std::string> nested_machine = {};
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
   std::vector<UnresolvedRequire> unresolved_requires; // modules its .pc files name that nothing provides
+  // Libraries of the platform its configure looked for and this machine lacks ("xcb-cursor").
+  std::vector<std::string> platform_lacks = {};
   std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
 
   bool operator==(const EntryMeta&) const = default;
