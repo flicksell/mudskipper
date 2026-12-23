@@ -260,7 +260,7 @@ size = "medium"
 tests = false
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends libkf5threadweaver-dev libkf5i18n-dev libkf5configwidgets-dev libkf5syntaxhighlighting-dev libkf5coreaddons-dev libkf5itemviews-dev libkf5itemmodels-dev libkf5kio-dev libkf5parts-dev libkf5solid-dev libkf5windowsystem-dev libkf5notifications-dev libkf5iconthemes-dev libelf-dev libdw-dev cmake extra-cmake-modules gettext libqt5svg5-dev > /dev/null',
-  'apt-get install -y -q --no-install-recommends qtbase5-private-dev libqt5x11extras5-dev > /dev/null && git clone -q --depth 1 --branch v2.1.0 https://github.com/KDAB/KDDockWidgets /tmp/kddw && cmake -G Ninja -S /tmp/kddw -B /tmp/kddw/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build /tmp/kddw/b > /dev/null && cmake --install /tmp/kddw/b > /dev/null && ldconfig',
+  'apt-get install -y -q --no-install-recommends qtbase5-private-dev libqt5x11extras5-dev > /dev/null && git clone -q --depth 1 --branch v2.1.0 https://github.com/KDAB/KDDockWidgets /tmp/kddw && cmake -G Ninja -S /tmp/kddw -B /tmp/kddw/b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local > /dev/null && cmake --build /tmp/kddw/b > /dev/null && cmake --install /tmp/kddw/b > /dev/null && ldconfig',
 ] }
 from = "gui"
 
@@ -359,6 +359,10 @@ setup = { linux = [
   'apt-get install -y -q --no-install-recommends build-essential cmake ninja-build git pkg-config libsentencepiece-dev > /dev/null',
 ], macos = [
   'brew install -q sentencepiece abseil',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --triplet x64-windows-static-md sentencepiece',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/vcpkg/installed/x64-windows-static-md\" >> \"$SWEEP_ENV\"",
 ] }
 from = "server"
 
@@ -435,7 +439,7 @@ setup = { linux = [
 ], macos = [
   'brew install -q open-mpi',
 ], windows = [
-  'choco install -y --no-progress msmpi msmpisdk',
+  "cd /c && curl -sfLO https://download.microsoft.com/download/7/2/7/72731ebb-b63c-4170-ade7-836966263a8f/msmpisetup.exe && curl -sfLO https://download.microsoft.com/download/7/2/7/72731ebb-b63c-4170-ade7-836966263a8f/msmpisdk.msi && ./msmpisetup.exe -unattend && MSYS2_ARG_CONV_EXCL='*' msiexec /i 'C:\\msmpisdk.msi' /qn",
   "printf '%s\\n' \"MSMPI_INC=C:/Program Files (x86)/Microsoft SDKs/MPI/Include/\" \"MSMPI_LIB64=C:/Program Files (x86)/Microsoft SDKs/MPI/Lib/x64/\" \"MSMPI_BIN=C:/Program Files/Microsoft MPI/Bin/\" >> \"$SWEEP_ENV\"",
 ] }
 from = "scientific"
@@ -457,6 +461,9 @@ setup = { linux = [
   'choco install -y --no-progress vulkan-sdk',
   'python -m pip install -q numpy PyYAML',
   'for d in /c/VulkanSDK/*; do echo "VULKAN_SDK=$(cygpath -m "$d")" >> "$SWEEP_ENV"; echo "PATH+=$(cygpath -m "$d")/Bin" >> "$SWEEP_ENV"; done',
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+  "echo \"Python3_ROOT=$(python -c 'import sys; print(sys.prefix.replace(chr(92), \"/\"))')\" >> \"$SWEEP_ENV\"",
 ] }
 from = "scientific"
 
