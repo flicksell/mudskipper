@@ -214,10 +214,12 @@ class BuildKey(MudTestCase):
                 "include(cmake/xcb.cmake)\n"
                 "add_library(probe STATIC probe.c)\n"
                 "target_include_directories(probe INTERFACE $<INSTALL_INTERFACE:include>)\n"
+                "install(FILES probe.h DESTINATION include/probe)\n"
                 "if(XCB_MUDTEST)\n"
                 "  install(FILES xcb.h DESTINATION include/probe)\n"
                 "endif()\n" + INSTALL.format(name="probe", targets="probe"),
                 "cmake/xcb.cmake": "find_library(XCB_MUDTEST NAMES xcb-mudtest)\n",
+                "probe.h": "int probe(void);\n",
                 "xcb.h": "int probe(void);\n",
                 "probe.c": "int probe(void) { return 7; }\n",
             },
