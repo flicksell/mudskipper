@@ -1,0 +1,5 @@
+[0/2] Re-checking globbed directories...
+[1/5] Building CXX object CMakeFiles/mud_core.dir/src/util/project_dir.cpp.o
+[2/5] Linking CXX static library libmud_core.a
+[3/5] Linking CXX executable mud
+[4/5] Linking CXX executable mud_unit
