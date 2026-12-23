@@ -7,6 +7,9 @@ Pass -v to see commands mud runs and full compiler output.
 no mud.toml found in `<folder>` or any folder above it
   Run inside a project, run mud new/init, or run beside a CMakeLists.txt.
 
+git tracks files in .mud/ of this project
+  mud uses only a .mud it made itself: git rm -r --cached .mud, and commit.
+
 no C++ compiler found
   Install a compiler (help gives the command) or set CC and CXX. Run mud doctor.
 

@@ -520,6 +520,18 @@ private:
   fs::path private_source_dir(const Build& build) const {
     return layout_.build() / (build.name + "-" + short_key(build.key) + ".source");
   }
+  // build/<name>-<key16>.given/<name>: the sources its configure is given for what it takes with
+  // FetchContent, when they are copied.
+  fs::path given_sources_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".given");
+  }
+  // `shared`, a source under src/, as given to the configure of `build`: itself when it is
+  // read-only for this process, else a copy made afresh (store.md, "Sources").
+  Result<fs::path> given_source(const Build& build, const std::string& name,
+                                const fs::path& shared) const;
+  // The same for one the project's own configure is given, copied once into its
+  // .mud/src/<profile>, as FetchContent has a copy in each build folder.
+  Result<fs::path> project_source(const std::string& name, const fs::path& shared) const;
   // src/<name>-<source id>.writes: says that a build of the source wrote into it, so that later
   // builds of it start in a private copy.
   static fs::path writes_marker(const Build& build) {
@@ -532,7 +544,7 @@ private:
     for (const fs::path& path :
          {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
           layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build),
-          private_source_dir(build)}) {
+          private_source_dir(build), given_sources_dir(build)}) {
       remove_quietly(path);
     }
   }
@@ -968,6 +980,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     package.source_dir = build.source_dir;
     package.urls = urls_of(name);
     package.declared = is_declared(name);
+    if (package.declared) {
+      auto given = project_source(name, build.source_dir);
+      if (!given) {
+        return std::unexpected(given.error());
+      }
+      package.source_dir = std::move(*given);
+    }
     if (pinned != declared_.end()) {
       package.url_hash = pinned->second.url_hash;
     }
@@ -1343,14 +1362,24 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       std::string upper = vendored;
       std::transform(upper.begin(), upper.end(), upper.begin(),
                      [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" + dir.generic_string());
+      auto given = given_source(build, vendored, dir);
+      if (!given) {
+        return std::unexpected(given.error());
+      }
+      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" +
+                               given->generic_string());
     }
     // What it populates with FetchContent_Populate, from the source mud pinned for it.
     for (const ResolvedPackage* package : closure) {
       if (!package->populate.empty()) {
+        auto given = given_source(build, package->name,
+                                  layout_.source_dir(package->name, package->pin));
+        if (!given) {
+          return std::unexpected(given.error());
+        }
         for (const std::string& variable : {source_dir_variable(package->populate),
                                             cpm_source_variable(package->populate)}) {
-          configure.args.push_back("-D" + variable + "=" + package->source_dir.generic_string());
+          configure.args.push_back("-D" + variable + "=" + given->generic_string());
         }
       }
     }
@@ -1712,6 +1741,47 @@ Result<void> Engine::use_private_source(Build& build) const {
   return {};
 }
 
+Result<fs::path> Engine::given_source(const Build& build, const std::string& name,
+                                      const fs::path& shared) const {
+  if (read_only_binds()) {
+    return shared;
+  }
+  const fs::path copy = given_sources_dir(build) / name;
+  if (const std::error_code error = remove_tree(copy)) {
+    return fail(ticked(name) + ": cannot remove " + copy.string() + ": " + os_message(error));
+  }
+  if (auto copied = copy_tree(shared, copy); !copied) {
+    return std::unexpected(about(name, copied.error()));
+  }
+  return copy;
+}
+
+Result<fs::path> Engine::project_source(const std::string& name, const fs::path& shared) const {
+  if (read_only_binds()) {
+    return shared;
+  }
+  const fs::path copy = request_.project_root / names::project_dir / "src" /
+                        std::string(to_string(request_.profile)) / shared.filename();
+  std::error_code error;
+  if (fs::is_directory(copy, error)) {
+    return copy;
+  }
+  // Moved into place when it is complete. The project lock is held, so what is there is left over.
+  fs::path partial = copy;
+  partial += ".tmp";
+  if (error = remove_tree(partial); error) {
+    return fail(ticked(name) + ": cannot remove " + partial.string() + ": " + os_message(error));
+  }
+  if (auto copied = copy_tree(shared, partial); !copied) {
+    return std::unexpected(about(name, copied.error()));
+  }
+  rename_path(partial, copy, error);
+  if (error) {
+    return fail(ticked(name) + ": cannot create " + copy.string() + ": " + os_message(error));
+  }
+  return copy;
+}
+
 // Whether the step of `build` that just failed failed because it writes into its read-only
 // source, with the source not copied yet: then the build starts again in a copy, once.
 bool Engine::wants_private_source(const Build& build) {
@@ -1867,6 +1937,7 @@ Roots Engine::leak_roots(const Build& build) const {
   roots.allowed = {layout_.store(),
                    layout_.src(),
                    private_source_dir(build),
+                   given_sources_dir(build),
                    layout_.build_dir(build.name, build.key),
                    layout_.hook_dir(build.name, build.key),
                    generated_dir(build),
@@ -2870,10 +2941,23 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
 
 fs::path lockfile_path(const fs::path& project_root) {
   std::error_code ignored;
-  if (fs::is_regular_file(project_root / names::manifest, ignored)) {
+  if (fs::is_regular_file(project_root / names::manifest, ignored) ||
+      fs::is_regular_file(project_root / names::lockfile, ignored)) {
     return project_root / names::lockfile;
   }
   return project_root / names::project_dir / names::lockfile;
+}
+
+Result<Lockfile> load_project_lockfile(const fs::path& project_root) {
+  const fs::path path = lockfile_path(project_root);
+  if (path != project_root / names::lockfile) {
+    if (auto checked = check_no_links(project_root, path.lexically_relative(project_root),
+                                      PathKind::file);
+        !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
+  return load_lockfile_at(path);
 }
 
 Result<bool> keep_declared(const fs::path& project_root, const std::set<std::string>& declared,

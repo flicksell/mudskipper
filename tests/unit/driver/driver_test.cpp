@@ -581,8 +581,8 @@ TEST_CASE("a moved project folder starts each build directory afresh") {
   CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
   CHECK_FALSE(fs::exists(f.build_dir() / "left-over"));
   CHECK(contains(test::get(f.root / "compile_commands.json"), "moved-project"));
-  // The other profile is untouched until built.
-  CHECK(fs::exists(f.build_dir("release") / "left-over"));
+  // What is in .mud was made for the folder's old path: the other profile's build goes too.
+  CHECK_FALSE(fs::exists(f.build_dir("release")));
 
   // A second build at the new path does not reconfigure.
   REQUIRE(mud::build(f.options()).has_value());

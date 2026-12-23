@@ -17,6 +17,7 @@
 
 #include "toolchain/internal.hpp"
 #include "util/fetch.hpp"
+#include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
@@ -154,17 +155,30 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
     return executable;
   }
 
+  // Two processes, also in containers that share the folder and give both the same id, unpack
+  // the tool one after the other.
+  auto lock = lock_file(tools_dir.parent_path() / "locks" / ("tool-" + name + ".lock"), [&] {
+    status("Waiting", "for " + archive.tool + " " + archive.version +
+                          ", which another mud process is downloading");
+  });
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
+  if (is_executable_file(executable)) {
+    return executable;
+  }
+
   status("Downloading", archive.tool + " " + archive.version);
   // All work happens in a folder that belongs to this process, beside the final one so that
   // the rename cannot cross file systems. Being interrupted leaves only this folder behind.
   const fs::path staging = tools_dir / (name + ".tmp-" + std::to_string(process_id()));
   const fs::path unpacked = staging / "unpacked";
-  (void)remove_tree(staging); // left by an earlier process that had our id
+  (void)remove_tree(staging); // left by an earlier process that had our id: the lock is ours
   auto fetched = fetch(archive, staging, unpacked);
   std::error_code rename_error;
   if (fetched) {
-    // Fails when another mud installed the same tool in the meantime. Its copy passed the
-    // same check, so it is used and ours is dropped.
+    // Fails when an older mud, which takes no lock, installed the same tool in the meantime. Its
+    // copy passed the same check, so it is used and ours is dropped.
     rename_path(unpacked, folder, rename_error);
   }
   (void)remove_tree(staging);

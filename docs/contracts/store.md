@@ -17,8 +17,10 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
   build/<name>-<key16>.hook/    what the hook reads and writes for that build
   build/<name>-<key16>.log      everything CMake and the build printed for it
   build/<name>-<key16>.source/  a private copy of the source, for a build that writes into its source
+  build/<name>-<key16>.given/   as root: copies of the sources its configure is given
   store/<name>-<key16>/         install prefixes, one per built dependency: the entries
   locks/                        lock files
+  projects/<path hash>          the id of the .mud/ mud made in one project, and that project's path (generated-cmake.md, "The `.mud` folder")
   resolved/                     recorded resolutions (interception.md)
   pins/<source hash32>          one file per pin of a lockfile that its repository confirmed (lockfile.md, "What the repository is asked")
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
@@ -70,6 +72,17 @@ Rules that follow:
 - `file://` URLs work for both kinds. The tests use them.
 - Windows: `git` is not part of the system there. `mud` runs the `git` on `PATH` (Git for Windows), as elsewhere; when there is none, the help is `winget install Git.Git`.
 
+### Running git
+
+`git` obeys the configuration of the repository it works in, and that can name programs for it to run (`core.fsmonitor`, `core.sshCommand`, a credential helper, hooks). A project or a source can bring a repository: a whole `.git` in an archive, or a bare one committed as ordinary files, which `git` takes for the repository of the folder it is in. So every `git` that `mud` starts is made by one function (`util/git.hpp`; a unit test finds any other), which
+
+- names the repository (`GIT_DIR`, `GIT_WORK_TREE`), or that there is none (`clone`, `ls-remote`), so that `git` never looks for one from the current folder up. What `mud` fetches into is a repository it has just made, with no template;
+- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no global attributes file, no submodule recursion, `safe.bareRepository=explicit`, and files as they are committed (no end-of-line conversion);
+- allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
+- never waits for a password.
+
+The user's own configuration, such as a credential helper or `core.sshCommand` in `~/.gitconfig`, applies as usual.
+
 ### Builds that write into their source
 
 A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 4 above), and the reason for each rule here:
@@ -81,8 +94,8 @@ A source folder is shared by every build of that source, whatever its options, p
 - **The shared folder stays as unpacked.** What the build installs is compared with the shared folder (the installed-files check does not scan an installed file that is an unchanged copy of a source file), so that comparison is with the source as it was fetched, never with what a build made of it. The hook answers `FetchContent` with the shared folder.
 - **`commands` recipes.** A recipe that configures from its build folder (`sh {source}/configure`, run in `{build}`) never writes into its source: an autotools build out of the source tree works with a read-only source, which is what `make distcheck` checks. A recipe that builds inside its source (`cd {source} && ./configure`, `make -C {source}`), or copies its source and then writes into the copied folders (a copy keeps the read-only permission), is refused its first write and runs in a copy from then on.
 - **`sources` builds** compile the listed files where they are and write their `CMakeLists.txt` elsewhere; they are never copied.
-- **Root always builds in a copy.** A missing write permission does not stop root on Linux or macOS, so a refused write never happens there: when `mud` runs as root (as in many containers), every build other than a `sources` build starts in a copy, with no status line.
-- **Limits.** On Windows the read-only attribute protects the files of a source but not its folders: a build can still add a file to a source folder there. A build that gives itself write permission back (`chmod`) is not stopped: read-only sources guard against builds that write into their source by accident, not against a hostile build, which runs as the user and could change anything the user can. Vendored sources (`vendor`) are read-only too and are not copied: a vendored library that writes into its source fails with the refused write.
+- **Root always builds in a copy.** A missing write permission does not stop root on Linux or macOS, so a refused write never happens there: when `mud` runs as root (as in many containers), every build other than a `sources` build starts in a copy, with no status line. The sources a configure is given to use itself are copied too: for the project (a declared library built with it, or content it populates) into `.mud/src/<profile>/<name>-<source id>/`, once, which `mud clean` removes; for a library (`vendor`, and content it populates) into `build/<name>-<key16>.given/`, removed with its build folder.
+- **Limits.** On Windows the read-only attribute protects the files of a source but not its folders: a build can still add a file to a source folder there. A build that gives itself write permission back (`chmod`) is not stopped: read-only sources guard against builds that write into their source by accident, not against a hostile build, which runs as the user and could change anything the user can. Vendored sources (`vendor`) are read-only too, and are copied for root only: for another user a vendored library that writes into its source fails with the refused write. As root, `<name>_SOURCE_DIR` of a library that `mud` answers from the store names the shared folder, which a project's CMake could then write into.
 
 ### Submodules
 
@@ -123,6 +136,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 | `<project>/.mud/lock` | For the whole of `build`, `test`, `add`, `remove` and `update`, for `clean` only if `.mud` already exists, and for the build half of `run` (released before the program starts) |
 | `<home>/locks/src-<name>-<source id>.lock` | While that source is fetched |
 | `<home>/locks/index-<key16>.lock` | While the index is fetched from one source ([index.md](index.md)) |
+| `<home>/locks/tool-<name>-<version>.lock` | While `mud`'s own CMake or Ninja is downloaded |
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
@@ -193,7 +207,7 @@ Why it is done this way:
 - **`DESTDIR`, not `--prefix`.** Files written by install scripts record the prefix the script sees. Catch2 writes its `.pc` files that way; installed with `--prefix <temporary>` they named a folder that no longer existed. `DESTDIR` also keeps an install rule with an absolute destination from writing to the machine.
 - **No `DESTDIR` on Windows.** CMake's own install rules drop the prefix's drive before adding `DESTDIR` (`<stage>/Users/...`), but an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}` itself, as Catch2's and Qt's SBOM do, gets a path with two drives (`C:/stageC:/prefix`) and fails. Installing into the final path needs no staging folder, because the metadata file, not the folder, marks a complete entry (below), and nothing can record a staging path. What Windows loses is the guard against an absolute destination: such a file is written where the rule says, and step 8 finds it in the manifest and fails the build afterwards (files written by an install script are not in the manifest). Linux and macOS keep `DESTDIR`: there the join is a valid path, and absolute destinations (`/etc`, `/usr/lib/udev`) are common in libraries written for them.
 - **The metadata file is the marker.** A folder at the final path without it is unfinished or left by a crash; it is never used, and step 1 of the next attempt removes it under the lock. Discovery therefore looks at the entry where its users will find it. (In the spike, discovery in a temporary folder and in the final one gave the same result for all 40 configurations.)
-- A staging folder whose process is gone is left over from a crash and is deleted when next seen.
+- A staging folder is made and used with the lock held of what it is for (the entry, or the source under `src/`). One whose lock is free is left over from a crash and is deleted when next seen. The process id in its name decides nothing: containers that share a home have ids of their own.
 
 ### Using an existing entry
 

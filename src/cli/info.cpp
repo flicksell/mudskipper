@@ -132,7 +132,7 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
       }
     }
   }
-  const auto lockfile = load_lockfile_at(lockfile_path(*root));
+  const auto lockfile = load_project_lockfile(*root);
   const LockedPackage* locked = lockfile ? lockfile->find(name) : nullptr;
   if (table.empty() && locked == nullptr) {
     return {};

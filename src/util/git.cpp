@@ -1,0 +1,76 @@
+#include "util/git.hpp"
+
+#include <iterator>
+#include <system_error>
+#include <utility>
+
+#include "util/fs.hpp"
+
+namespace mud {
+namespace {
+
+#ifdef _WIN32
+constexpr const char* null_device = "NUL";
+#else
+constexpr const char* null_device = "/dev/null";
+#endif
+
+} // namespace
+
+std::optional<Command> git_command(std::vector<std::string> args,
+                                   const std::optional<GitRepository>& repository) {
+  auto git = find_program("git");
+  if (!git) {
+    return std::nullopt;
+  }
+  Command command;
+  command.program = std::move(*git);
+  // What is given with -c stands above every configuration file. The user's own ssh command and
+  // credential helpers stay: they are read only from the user's files, since a repository that
+  // reaches the network is one mud made, or none.
+  const std::string null(null_device);
+  for (const std::string& setting :
+       {"core.hooksPath=" + null, std::string("core.fsmonitor=false"),
+        std::string("core.pager=cat"), std::string("diff.external="),
+        std::string("init.templateDir="), std::string("safe.bareRepository=explicit"),
+        std::string("submodule.recurse=false"), std::string("advice.detachedHead=false"),
+        // The files as they are committed, whatever the user or the system sets.
+        std::string("core.autocrlf=false"), std::string("core.eol=lf"),
+        "core.attributesFile=" + null}) {
+    command.args.insert(command.args.end(), {"-c", setting});
+  }
+  if (repository && repository->foreign) {
+    command.args.insert(command.args.end(), {"-c", "credential.helper="});
+  }
+  command.args.insert(command.args.end(), std::make_move_iterator(args.begin()),
+                      std::make_move_iterator(args.end()));
+
+  // What a git that runs mud (a hook, an alias) says about its own repository.
+  for (const char* name :
+       {"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_EXTERNAL_DIFF"}) {
+    command.env[name] = "";
+  }
+  command.env["GIT_TERMINAL_PROMPT"] = "0";
+  if (repository) {
+    command.cwd = repository->cwd.empty() ? repository->work_tree : repository->cwd;
+    std::error_code ignored;
+    command.env["GIT_DIR"] = std::filesystem::absolute(repository->git_dir, ignored).string();
+    command.env["GIT_WORK_TREE"] = std::filesystem::absolute(repository->work_tree, ignored).string();
+  } else {
+    // Names no repository, so git does not look for one from the current folder up.
+    command.env["GIT_DIR"] = "/dev/null";
+    command.env["GIT_WORK_TREE"] = "";
+  }
+  if (repository && repository->foreign) {
+    command.env["GIT_ALLOW_PROTOCOL"] = "none";
+    command.env["GIT_NO_LAZY_FETCH"] = "1";
+    command.env["GIT_OPTIONAL_LOCKS"] = "0";
+  } else if (get_env("GIT_ALLOW_PROTOCOL").value_or("").empty()) {
+    // Without `ext`, which runs a command named in the URL, and other helpers.
+    command.env["GIT_ALLOW_PROTOCOL"] = "file:git:http:https:ssh";
+  }
+  return command;
+}
+
+} // namespace mud
