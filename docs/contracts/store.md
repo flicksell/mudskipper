@@ -38,7 +38,7 @@ Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and 
 | Source | Pinned by | Fetched with |
 |---|---|---|
 | `git` | The full 40-character commit SHA | `git` |
-| `url` | The SHA-256 of the archive | `curl`, then `tar` (on Windows `cmake -E tar`) or the built-in zip reader |
+| `url` | The SHA-256 of the archive | `curl`, then unpacked by `mud` itself |
 | `path` | Nothing: the folder as it is at each build | Not fetched ("Path sources" below) |
 
 Pinning turns what a manifest or an index entry asks for into exact content:
@@ -53,9 +53,18 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
 2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out with end-of-line conversion off. The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
-   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. Unpack it through a staging folder beside the target (`<dest>.unpack-<random>`): every entry name is checked before anything is unpacked (below; zip symbolic links are refused), symbolic links unpacked from tar archives are checked to stay inside the destination, and the unpacked tree is moved into place only after all checks pass (on failure the staging folder is removed). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
+   **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. `mud` unpacks it in its own process, the same on every system, into a new empty folder beside the target (`<dest>.unpack-<random>`), which is moved into place only when all is well and else removed ("Unpacking" below). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
 
    An entry name is read as Windows reads a path, on every platform, so that what could lead out of the folder is refused everywhere (`:` and Windows device names, which are ordinary names on Linux and macOS, are refused on Windows only): `/` and `\` both separate parts, and a part ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\x`, `\\server\share`), a zero byte, a `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, the same with a superscript 1 to 3, `CONIN$`, `CONOUT$`; with or without an extension, in any case).
+
+   **Unpacking.** No other program is run, because what `tar` or `cmake -E tar` does with an entry (a hard link to a file outside, content for a link) differs between systems and is done before anything can check it. What keeps every write inside the new folder is the order of the work, not a list of tricks to look for:
+
+   - Folders and files are written first, into a folder that holds no link of any kind, under names checked as above. So no name leads elsewhere.
+   - A hard link becomes a file of its own: a copy of an earlier entry of the same archive. One to anything else is an error. No hard link is ever made, so nothing outside can change with a file that was unpacked.
+   - Symbolic links are made last, after everything else is written, and nothing is written after them. One that is absolute, or that leads outside, is an error, and so is one with a name that another entry uses as a folder. On Windows, one the user has no right to make is left out. Zip archives with symbolic links are refused.
+   - A device, a named pipe, a sparse file or an entry of any other kind is an error. The `._<name>` files in which macOS' `tar` keeps extended attributes are left out.
+   - Files get their executable bits and their time, and never write permission for others.
+   - The finished tree is then read again: it may hold files, folders and symbolic links that stay inside it when followed, and nothing else (on Windows, no other reparse point).
 3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
 4. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
 

@@ -205,6 +205,10 @@ The Xcode command line tools' bison is 2.3, and takes none of bison 3's options 
 
 What `mud` downloaded is neither a zip archive nor a tar archive (plain, or compressed with gzip, bzip2, xz or zstd), whatever its name says: often an HTML page served in place of the file. `mud` reads the kind from the file's content, so a NuGet `.nupkg` (a zip archive) or a URL that names no file unpacks as what it is.
 
+### `cannot unpack <url>: entry <name> …`
+
+The archive holds something `mud` does not unpack: a name or a link that leads outside the folder it is unpacked into, a hard link to a file that is not in the archive, a device. A library's release archive has no reason to; check that the URL is the right one.
+
 ### `` `<name>` requires `<Pkg>`, which is neither a dependency nor in the index ``
 
 A library called `find_package(<Pkg> REQUIRED)` or `FetchContent_MakeAvailable` for something `mud` does not know. Either:

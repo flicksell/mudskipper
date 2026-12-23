@@ -84,10 +84,25 @@ if(WIN32)
 endif()
 
 # Vendored C code is compiled into mud_core, but without our warning flags.
-add_library(mud_miniz OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz/miniz.c")
+file(GLOB MUD_THIRD_PARTY_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bzip2/*.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz/*.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xz/*.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zstd/*.c")
+add_library(mud_third_party OBJECT ${MUD_THIRD_PARTY_SOURCES})
+# XZ Embedded builds no more than it is told to: files of several streams, every checksum, and
+# the filters for each processor's code.
+target_compile_definitions(mud_third_party PRIVATE
+  XZ_DEC_CONCATENATED XZ_USE_CRC64 XZ_USE_SHA256 XZ_DEC_ANY_CHECK XZ_DEC_X86 XZ_DEC_ARM
+  XZ_DEC_ARMTHUMB XZ_DEC_ARM64 XZ_DEC_RISCV XZ_DEC_POWERPC XZ_DEC_IA64 XZ_DEC_SPARC)
+if(MSVC)
+  target_compile_options(mud_third_party PRIVATE /w)
+else()
+  target_compile_options(mud_third_party PRIVATE -w)
+endif()
 
 add_library(mud_core STATIC
-  ${MUD_CORE_SOURCES} "${MUD_EMBEDDED_SOURCE}" $<TARGET_OBJECTS:mud_miniz>)
+  ${MUD_CORE_SOURCES} "${MUD_EMBEDDED_SOURCE}" $<TARGET_OBJECTS:mud_third_party>)
 target_include_directories(mud_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(mud_core SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_definitions(mud_core PUBLIC MUD_VERSION="${PROJECT_VERSION}")

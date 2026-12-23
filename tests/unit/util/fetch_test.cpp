@@ -31,11 +31,7 @@ bool lacks_executable_bit([[maybe_unused]] const fs::path& file) {
 #endif
 }
 
-// On Windows tar archives are unpacked with `cmake -E tar` (util/fetch.hpp): the CMake on PATH.
-mud::Result<void> extract(const fs::path& archive, const fs::path& dest_dir) {
-  static const fs::path cmake = mud::find_program("cmake").value_or(fs::path());
-  return mud::extract(archive, dest_dir, cmake);
-}
+using mud::extract;
 
 // --- A minimal tar writer, for entries that the `tar` program refuses to create. ---
 
@@ -52,6 +48,7 @@ struct TarEntry {
   std::string content;
   char type = '0';  // '0' a regular file, '1' a hard link, '2' a symbolic link, '5' a folder
   std::string link = {}; // the target of a link
+  std::string mode = {}; // seven octal digits; empty: by the type
 };
 
 std::string make_tar(const std::vector<TarEntry>& entries) {
@@ -62,7 +59,8 @@ std::string make_tar(const std::vector<TarEntry>& entries) {
       header.replace(offset, text.size(), text);
     };
     field(0, entry.name.substr(0, 100)); // a longer name would need the prefix field
-    field(100, entry.type == '0' ? "0000644" : entry.type == '5' ? "0000755" : "0000777");
+    field(100, !entry.mode.empty() ? entry.mode
+               : entry.type == '0' ? "0000644" : entry.type == '5' ? "0000755" : "0000777");
     field(108, "0000000"); // owner
     field(116, "0000000"); // group
     field(124, octal(entry.content.size(), 11));
@@ -83,6 +81,20 @@ std::string make_tar(const std::vector<TarEntry>& entries) {
   }
   file.resize(file.size() + 1024, '\0'); // the archive ends with two empty blocks
   return file;
+}
+
+// A pax header for the next entry: each pair a key and its value.
+TarEntry pax(const std::vector<std::pair<std::string, std::string>>& records) {
+  std::string content;
+  for (const auto& [key, value] : records) {
+    const std::string rest = " " + key + "=" + value + "\n";
+    std::size_t length = rest.size() + 1;
+    while (std::to_string(length).size() + rest.size() != length) {
+      ++length;
+    }
+    content += std::to_string(length) + rest;
+  }
+  return {"PaxHeaders/next", content, 'x'};
 }
 
 std::string make_tar(const std::string& name, const std::string& content) {
@@ -146,7 +158,7 @@ TEST_CASE("download fails without leaving anything behind") {
   CHECK(names_in(dest.parent_path()) == std::vector<std::string>{"tool.tar.gz"});
 }
 
-TEST_CASE("extract unpacks a .tar.gz with the system tar") {
+TEST_CASE("extract unpacks what the system tar packed") {
   test::TempDir temp;
   const fs::path source = temp.path / "source";
   test::put(source / "tool-1.0" / "README.txt", "read me\n");
@@ -262,12 +274,11 @@ TEST_CASE("extract rejects tar symbolic links that lead outside the destination"
     CHECK(names_in(temp.path / "a" / "b") == std::vector<std::string>{"outside"});
   }
 
-  // Nothing is written through a link, whether tar refuses it or the check afterwards does.
+  // Nothing is written through a link, wherever in the archive it is.
   test::put(temp.path / "through.tar",
             make_tar({{"link", "", '2', "../outside"}, {"link/written.txt", "bad"}}));
   auto through = extract(temp.path / "through.tar", out);
   REQUIRE_FALSE(through.has_value());
-  CHECK(through.error().message.find("Error exit delayed") == std::string::npos);
   CHECK_FALSE(through.error().message.ends_with("."));
   CHECK_FALSE(fs::exists(temp.path / "a" / "b" / "outside" / "written.txt"));
   CHECK(names_in(temp.path / "a" / "b") == std::vector<std::string>{"outside"});
@@ -297,21 +308,231 @@ TEST_CASE("extract keeps tar symbolic links that stay inside the destination") {
   CHECK(test::get(out / "pkg" / "self" / "bin" / "tool") == "tool");
 }
 
-TEST_CASE("extract does not hard-link to a file outside the destination") {
+TEST_CASE("extract refuses a hard link to a file outside the destination") {
   test::TempDir temp;
   const fs::path outside = temp.path / "a" / "b" / "outside.txt";
   test::put(outside, "outside");
   const fs::path out = temp.path / "a" / "b" / "out";
-
-  for (const std::string& target : {std::string("../outside.txt"), outside.string()}) {
-    CAPTURE(target);
-    test::put(temp.path / "hard.tar", make_tar({{"hard", "", '1', target}}));
+  // Where the file is as seen from `out`, and from the folder beside it that is unpacked into.
+  const std::string bad = "overwritten";
+  const std::vector<std::pair<std::string, std::vector<TarEntry>>> archives = {
+      {"relative", {{"hard", "", '1', "../outside.txt"}}},
+      {"absolute", {{"hard", "", '1', outside.string()}}},
+      {"backslash", {{"hard", "", '1', "..\\outside.txt"}}},
+      {"deeper", {{"in/hard", "", '1', "in/../../outside.txt"}}},
+      // With content of its own, which goes to the file the link leads to when it is made.
+      {"with content", {pax({{"size", "11"}}), {"hard", bad, '1', "../outside.txt"}}},
+      {"name and link in the pax header",
+       {pax({{"size", "11"}, {"path", "hard"}, {"linkpath", "../outside.txt"}}),
+        {"other", bad, '1', "other"}}},
+      // By way of a symbolic link of the archive.
+      {"through a link",
+       {{"up", "", '2', ".."}, {"hard", "", '1', "up/outside.txt"}, {"hard", bad}}},
+      // Then written to under the link's name.
+      {"then a file", {{"hard", "", '1', "../outside.txt"}, {"hard", bad}}},
+  };
+  for (const auto& [name, entries] : archives) {
+    CAPTURE(name);
+    test::put(temp.path / "hard.tar", make_tar(entries));
     auto result = extract(temp.path / "hard.tar", out);
-    // Refused, or made into something that does not share the outside file.
-    CHECK(fs::hard_link_count(outside) == 1);
+    CHECK_FALSE(result.has_value());
     CHECK(test::get(outside) == "outside");
-    if (result.has_value()) {
+    CHECK(fs::hard_link_count(outside) == 1);
+    CHECK(names_in(temp.path / "a" / "b") == std::vector<std::string>{"outside.txt"});
+  }
+
+  // One to nothing, or to a file that comes later.
+  test::put(temp.path / "later.tar", make_tar({{"hard", "", '1', "file"}, {"file", "x"}}));
+  auto later = extract(temp.path / "later.tar", out);
+  REQUIRE_FALSE(later.has_value());
+  CHECK(later.error().message.find("entry hard is a hard link to file") != std::string::npos);
+}
+
+TEST_CASE("extract makes a hard link inside the archive a file of its own") {
+  test::TempDir temp;
+  const fs::path out = temp.path / "out";
+  test::put(temp.path / "hard.tar",
+            make_tar({{"lib/tool", "tool", '0', "", "0000755"},
+                      {"lib/same", "", '1', "lib/tool"},
+                      {"again", "", '1', "./lib//same"},
+                      pax({{"size", "4"}}),
+                      {"stored", "tool", '1', "lib/tool"},
+                      {"link", "", '2', "lib/tool"},
+                      {"link2", "", '1', "link"},
+                      {"itself", "own"},
+                      {"itself", "", '1', "itself"},
+                      {"after", "after"}}));
+  auto result = extract(temp.path / "hard.tar", out);
+  REQUIRE_MESSAGE(result.has_value(), result.error().message);
+  for (const char* name : {"lib/tool", "lib/same", "again", "stored"}) {
+    CAPTURE(name);
+    CHECK(test::get(out / name) == "tool");
+    CHECK(fs::hard_link_count(out / name) == 1);
+    CHECK(is_executable(out / name));
+  }
+  CHECK(test::get(out / "link2") == "tool");
+  CHECK(test::get(out / "itself") == "own");
+  CHECK(test::get(out / "after") == "after");
+}
+
+TEST_CASE("extract refuses devices, pipes and names of Windows devices") {
+  test::TempDir temp;
+  const fs::path out = temp.path / "out";
+  for (const char type : {'3', '4', '6', 'S', 'M', 'Z'}) {
+    CAPTURE(type);
+    test::put(temp.path / "odd.tar", make_tar({{"fine", "fine"}, {"odd", "", type}}));
+    auto result = extract(temp.path / "odd.tar", out);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().message.find("entry odd is ") != std::string::npos);
+    CHECK_FALSE(fs::exists(out));
+  }
+  for (const char* name : {"NUL", "docs/aux.txt", "COM1", "file:stream"}) {
+    CAPTURE(name);
+    test::put(temp.path / "device.tar", make_tar(name, "x"));
+    CHECK(extract(temp.path / "device.tar", out / "device").has_value() == !test::on_windows);
+    test::put(temp.path / "device.zip", make_zip({{name, "x"}}));
+    CHECK(extract(temp.path / "device.zip", out / "zip").has_value() == !test::on_windows);
+    test::put(temp.path / "device.nupkg", make_zip({{"../out.txt", "x"}}));
+    CHECK_FALSE(extract(temp.path / "device.nupkg", out / "nupkg").has_value());
+    if (!test::on_windows) {
       fs::remove_all(out);
+    }
+  }
+}
+
+TEST_CASE("extract writes no entry through a link, and the last entry of a name counts") {
+  test::TempDir temp;
+  const fs::path out = temp.path / "out";
+  // `link?` and `link_` are one name on Windows, where `?` is in no name.
+  test::put(temp.path / "rewritten.tar", make_tar({{"link?", "", '2', "inside"},
+                                                   {"inside/a", "a"},
+                                                   {"link_/b", "b"}}));
+  auto rewritten = extract(temp.path / "rewritten.tar", out);
+  CHECK(rewritten.has_value() == !test::on_windows);
+  CHECK_FALSE(fs::exists(out / "inside" / "b"));
+  fs::remove_all(out);
+
+  test::put(temp.path / "twice.tar", make_tar({{"a", "first"},
+                                               {"a", "second"},
+                                               {"b", "", '2', "a"},
+                                               {"b", "file"},
+                                               {"c", "file"},
+                                               {"c", "", '2', "a"}}));
+  auto twice = extract(temp.path / "twice.tar", out);
+  REQUIRE_MESSAGE(twice.has_value(), twice.error().message);
+  CHECK(test::get(out / "a") == "second");
+  CHECK_FALSE(fs::is_symlink(out / "b"));
+  CHECK(test::get(out / "b") == "file");
+  CHECK(test::get(out / "c") == "second");
+}
+
+TEST_CASE("extract reads long names, times and the other headers of a tar archive") {
+  test::TempDir temp;
+  const fs::path out = temp.path / "out";
+  const std::string folder = std::string(60, 'f') + "/" + std::string(60, 'g');
+  const TarEntry gnu_name{"././@LongLink", folder + "/gnu.txt" + std::string(1, '\0'), 'L'};
+  test::put(temp.path / "long.tar",
+            make_tar({{"pax_global_header", pax({{"comment", "a commit"}}).content, 'g'},
+                      {"label", "", 'V'},
+                      gnu_name,
+                      {"cut short", "gnu"},
+                      pax({{"path", folder + "/pax.txt"}, {"mtime", "1700000000.25"}}),
+                      {"cut short", "pax"},
+                      {"._plain", std::string("\0\5\x16\7 of macOS", 13)},
+                      {"._own", "a file"},
+                      {"plain/", ""}, // a folder, as programs before POSIX wrote one
+                      {"writable", "w", '0', "", "0000666"}}));
+  auto result = extract(temp.path / "long.tar", out);
+  REQUIRE_MESSAGE(result.has_value(), result.error().message);
+  CHECK(test::get(out / folder / "gnu.txt") == "gnu");
+  CHECK(test::get(out / folder / "pax.txt") == "pax");
+  CHECK(fs::is_directory(out / "plain"));
+  // Later than the time of the other files, 1970: `make` compares them.
+  CHECK(fs::last_write_time(out / folder / "pax.txt") >
+        fs::last_write_time(out / folder / "gnu.txt"));
+  CHECK(fs::last_write_time(out / folder / "pax.txt") < fs::file_time_type::clock::now());
+#ifndef _WIN32
+  CHECK((fs::status(out / "writable").permissions() &
+         (fs::perms::group_write | fs::perms::others_write)) == fs::perms::none);
+#endif
+  CHECK(names_in(out) == std::vector<std::string>{"._own", std::string(60, 'f'), "plain", "writable"});
+
+  // Cut off inside an entry, a header changed after its checksum, and a size that is no number.
+  const std::string whole = make_tar("file.txt", std::string(2000, 'x'));
+  std::string changed = whole;
+  changed[0] = 'g';
+  for (const std::string& bad : {whole.substr(0, 1024), whole.substr(0, 700), changed}) {
+    test::put(temp.path / "bad.tar", bad);
+    auto failed = extract(temp.path / "bad.tar", temp.path / "bad");
+    CHECK_FALSE(failed.has_value());
+    CHECK_FALSE(fs::exists(temp.path / "bad"));
+  }
+}
+
+TEST_CASE("extract reads bzip2, xz and zstd, of several streams too, and tells when one is cut") {
+  // A tar archive of `lib-1.0/README.txt`, "read me\n" 4000 times. The first two are halves
+  // compressed on their own, the xz ones with a CRC-64 and a SHA-256.
+  const std::string bzip2(
+    "\x42\x5a\x68\x39\x31\x41\x59\x26\x53\x59\x3c\x52\xbf\x6a\x00\x1d\x6a\xdf\x80\xd8\x10\x40"
+    "\x03\xf7\x80\x26\x03\x10\x00\x76\x26\x1e\x40\x08\x00\x20\x00\x95\x04\xaa\x69\x89\x90\x0d"
+    "\x07\xa8\xc8\x00\x0a\x55\x4d\x47\xa4\x68\x6d\x4d\x0d\x03\x69\x3d\x4c\xd3\xff\x73\x05\x96"
+    "\x9b\x59\x63\x63\x6c\xb3\x02\xa3\x0c\xc0\xa8\xcf\x87\xd6\xdc\xb6\x54\x1d\x48\xb0\x22\xb0"
+    "\x47\xe2\xd6\x23\x97\x02\x84\x63\x1a\x3d\xca\xc9\xb6\xe9\x19\x49\xf2\x52\x00\x04\xd3\x47"
+    "\xe7\x3e\x60\x54\x68\x05\x46\x60\x54\x69\xfd\xc8\x0a\x8c\x70\xaa\xa5\x1a\xf5\xd7\x5d\x35"
+    "\xdf\xeb\xd8\x5d\xc9\x14\xe1\x42\x40\xf1\x4a\xfd\xa8\x42\x5a\x68\x39\x31\x41\x59\x26\x53"
+    "\x59\x23\xa2\xa5\xd2\x00\x17\xc4\x71\x80\xc0\x10\x00\x02\x40\x00\x26\x02\x10\x00\x00\x08"
+    "\x20\x00\x74\x0a\x55\x03\x1a\x81\x4a\xa7\xa8\x3d\x43\xe8\x33\x14\x5a\x0a\xa7\x1a\x0a\xa6"
+    "\x02\xa9\xa0\xaa\x70\x15\x4c\x05\x53\x01\x54\xdd\x54\xa9\x9c\x83\xf1\x77\x24\x53\x85\x09"
+    "\x02\x3a\x2a\x5d\x20",
+      225);
+  const std::string xz(
+    "\xfd\x37\x7a\x58\x5a\x00\x00\x04\xe6\xd6\xb4\x46\x02\x00\x21\x01\x16\x00\x00\x00\x74\x2f"
+    "\xe5\xa3\xe0\x4f\xff\x00\x87\x5d\x00\x36\x1a\x48\x66\x29\x8a\x8f\xe7\x55\x75\x1f\x4a\xef"
+    "\x62\xbc\x32\x77\xde\x7a\x73\x1a\x25\xe2\xf6\x40\xae\xd4\x08\x36\xac\xdd\xd1\xb4\xc8\xea"
+    "\x9a\x00\xc6\xfb\x1a\x19\xd7\x7a\xc8\x41\xe1\xc7\x45\xab\xd1\x58\xb7\x9a\xcf\x19\xe9\xdb"
+    "\xc7\x87\xa4\xc3\x51\x93\x8d\x71\x62\x35\x95\x10\x37\xd4\x5b\x2d\xca\x36\xcb\x6b\x08\x8a"
+    "\x56\xf5\xa9\x27\xb8\x68\xac\xea\x57\xd0\x18\xeb\x00\xdc\x09\x82\xb7\x73\x4d\x44\x91\x8a"
+    "\xd8\xaf\x5e\xe0\x0b\xd9\x1f\x03\x87\xb4\x48\x82\x3a\x9e\xcd\x41\x72\x23\x8f\x29\xdc\x5e"
+    "\x38\x8a\xcd\xff\x4e\x90\xa7\xf8\x38\x89\x3e\x00\x00\x00\x2a\x81\xa2\xe2\x52\xa0\xee\xd5"
+    "\x00\x01\xa3\x01\x80\xa0\x01\x00\x37\x44\x87\x4c\xb1\xc4\x67\xfb\x02\x00\x00\x00\x00\x04"
+    "\x59\x5a\xfd\x37\x7a\x58\x5a\x00\x00\x0a\xe1\xfb\x0c\xa1\x02\x00\x21\x01\x16\x00\x00\x00"
+    "\x74\x2f\xe5\xa3\xe0\x4f\xff\x00\x46\x5d\x00\x39\x19\x48\x48\x66\xd2\x4c\xc7\x3d\x87\xd5"
+    "\xe0\xb3\x94\x6e\x13\x1d\x1e\x38\xd8\xbe\x30\x8f\xcf\xb3\xa0\x35\x6d\xcf\xd6\x78\xa4\x7d"
+    "\x31\xfe\xfc\xd3\xa4\x95\x46\x66\xb3\xc0\x5f\x0a\x4d\x16\x31\x15\xed\x0e\x89\xae\x7c\xcb"
+    "\x07\xbf\x18\x23\xe3\x73\xc3\x0a\x3c\xa2\x0b\x0f\x37\xc1\x00\x00\x00\x00\x42\x7c\xef\x03"
+    "\x0c\xfa\x80\x97\x16\x9a\x73\x49\x06\x54\xe7\xe7\x04\x33\x42\x3d\xe7\xfe\xc0\xb6\x1d\x11"
+    "\x14\xb7\xb5\xb3\x04\x49\x00\x01\x7a\x80\xa0\x01\x00\x00\xda\x39\xa3\x94\xb6\xe9\xdf\x1c"
+    "\x02\x00\x00\x00\x00\x0a\x59\x5a",
+      360);
+  const std::string zstd(
+    "\x28\xb5\x2f\xfd\x04\x68\xb5\x02\x00\x72\x04\x0f\x11\x90\x7d\x00\x00\xe7\x08\x8f\xd0\x92"
+    "\x35\xdc\x48\xab\xcd\x43\xcc\x14\x0e\xa6\x0d\x12\xce\xeb\xff\x7e\x61\xc6\xda\x3f\x78\x42"
+    "\xe8\xcb\xfb\xff\x79\xa5\x8e\x41\xa7\xf8\xff\x49\xea\xfd\x9c\xf4\x9e\x77\x1e\xcd\xb1\xd5"
+    "\x1e\xf9\x51\x44\xa4\x35\x08\x20\x40\x1f\xfc\x40\x5e\xd4\xf3\xec\x7c\x9e\x3a\x00\x53\xa7"
+    "\x03\x83\x02\x58\x47\x81\x1d\x6c\x1c\xc0\x35",
+      99);
+  std::string readme;
+  for (int line = 0; line < 4000; ++line) {
+    readme += "read me\n";
+  }
+  test::TempDir temp;
+  for (const auto& [name, bytes] :
+       std::map<std::string, std::string>{{"bzip2", bzip2}, {"xz", xz}, {"zstd", zstd}}) {
+    CAPTURE(name);
+    test::put(temp.path / name, bytes);
+    CHECK(mud::archive_kind(temp.path / name) == mud::ArchiveKind::tar);
+    auto result = extract(temp.path / name, temp.path / "out" / name);
+    REQUIRE_MESSAGE(result.has_value(), result.error().message);
+    CHECK(test::get(temp.path / "out" / name / "lib-1.0" / "README.txt") == readme);
+
+    std::string damaged = bytes;
+    damaged[bytes.size() / 3] = static_cast<char>(damaged[bytes.size() / 3] ^ 0x55);
+    for (const std::string& bad : {bytes.substr(0, bytes.size() / 3), damaged}) {
+      test::put(temp.path / "bad", bad);
+      auto failed = extract(temp.path / "bad", temp.path / "out" / "bad");
+      REQUIRE_FALSE(failed.has_value());
+      CHECK(failed.error().message.find('\n') == std::string::npos);
+      CHECK_FALSE(fs::exists(temp.path / "out" / "bad"));
     }
   }
 }
@@ -343,17 +564,13 @@ TEST_CASE("extract removes what it unpacked when it fails, and only that") {
   CHECK(names_in(temp.path) == std::vector<std::string>{"bad.tar", "good.tar", "out"});
 }
 
-TEST_CASE("extract reports tar's first line of error, without a full stop") {
+TEST_CASE("extract says what is wrong with a compressed archive") {
   test::TempDir temp;
-  // gzip's magic, then nothing gzip can read: tar's to judge.
+  // gzip's magic, then nothing gzip can read.
   test::put(temp.path / "not-a-tar.tar.gz", std::string("\x1f\x8b", 2) + "this is not gzip");
   auto result = extract(temp.path / "not-a-tar.tar.gz", temp.path / "out");
   REQUIRE_FALSE(result.has_value());
-  const std::string& message = result.error().message;
-  CHECK(message.find('\n') == std::string::npos);
-  CHECK_FALSE(message.ends_with("."));
-  CHECK(message.find("previous errors") == std::string::npos);
-  CHECK(message.find("exit code") == std::string::npos); // tar's own words, not a fallback
+  CHECK(result.error().message.ends_with("not-a-tar.tar.gz: its gzip data is damaged"));
 }
 
 TEST_CASE("extract unpacks a .zip in-process and restores the executable bit") {

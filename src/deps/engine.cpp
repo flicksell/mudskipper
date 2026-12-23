@@ -827,7 +827,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   auto source = ensure_source(layout_, name, build.pin, [&] {
     status("Waiting", "for " + build.label + ", which another mud process is fetching");
-  }, tools_.cmake);
+  });
   if (!source) {
     return std::unexpected(about(name, source.error()));
   }
@@ -876,7 +876,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     auto vendor_source = ensure_source(layout_, vendored, vendor_pin, [&] {
       status("Waiting", "for " + vendored + " (for " + name + "), which another mud process is "
                         "fetching");
-    }, tools_.cmake);
+    });
     if (!vendor_source) {
       return std::unexpected(about(name, vendor_source.error()));
     }
@@ -939,7 +939,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       auto whole = ensure_source(layout_, name, build.pin, [&] {
         status("Waiting", "for " + build.label + ", which another mud process is fetching");
-      }, tools_.cmake);
+      });
       if (!whole) {
         return std::unexpected(about(name, whole.error()));
       }

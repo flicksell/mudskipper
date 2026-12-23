@@ -640,7 +640,7 @@ std::string strip_unpack_prefix(std::string_view message, const fs::path& archiv
 }
 
 Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
-                                  std::string_view expected_sha, const fs::path& cmake) {
+                                  std::string_view expected_sha) {
   const fs::path archive_path = staging / archive_file;
   if (auto downloaded = download(pin.url, archive_path); !downloaded) {
     return std::unexpected(downloaded.error());
@@ -660,7 +660,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   }
 
   const fs::path unpacked = staging / "unpacked";
-  auto extracted = extract(archive_path, unpacked, cmake);
+  auto extracted = extract(archive_path, unpacked);
   std::error_code ignored;
   fs::remove(archive_path, ignored);
   if (!extracted) {
@@ -696,7 +696,7 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
   }
   // extract() judged the links against the folder it unpacked into: one in the top folder that
   // leads to that folder (`up -> ..`) would lead outside the source once the top folder is it.
-  if (auto checked = check_links(archive_path, single_dir); !checked) {
+  if (auto checked = check_unpacked(archive_path, single_dir); !checked) {
     return fail("cannot unpack " + pin.url + ": " +
                 strip_unpack_prefix(checked.error().message, archive_path));
   }
@@ -1114,7 +1114,7 @@ Result<std::string> path_fingerprint(const fs::path& dir) {
 }
 
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
-                             const std::function<void()>& on_wait, const fs::path& cmake) {
+                             const std::function<void()>& on_wait) {
   if (pin.kind == Pin::Kind::path) {
     std::error_code error;
     if (!fs::is_directory(pin.dir, error)) {
@@ -1201,7 +1201,7 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     }
     ready_root = staging;
   } else {
-    auto fetched = fetch_url_source(staging, pin, expected_id_hex, cmake);
+    auto fetched = fetch_url_source(staging, pin, expected_id_hex);
     if (!fetched) {
       return std::unexpected(fetched.error());
     }
