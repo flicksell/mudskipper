@@ -346,6 +346,13 @@ Result<int> status(const fs::path& project_root) {
                ""});
     }
   }
+  const auto declared = [&](const std::string& package) {
+    return !package.empty() &&
+           (std::ranges::find(manifest.dependencies, package, &Dependency::name) !=
+                manifest.dependencies.end() ||
+            std::ranges::find(manifest.dev_dependencies, package, &Dependency::name) !=
+                manifest.dev_dependencies.end());
+  };
   std::set<std::string> matched;
   if (last && open) {
     for (const Request& request : last->requests) {
@@ -387,7 +394,11 @@ Result<int> status(const fs::path& project_root) {
       add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
     }
     for (const MissingLookup& missing : last->missing) {
-      add_row(rows, seen, missing_row(missing));
+      Row row = missing_row(missing);
+      if (!missing.package.empty() && declared(missing.package)) {
+        row.next = ticked(missing.package) + " is in mud.toml, and gives nothing by that name";
+      }
+      add_row(rows, seen, std::move(row));
     }
     for (const wrapped::Subproject& subproject : last->subprojects) {
       if (built_subproject(subproject)) continue;
@@ -399,13 +410,6 @@ Result<int> status(const fs::path& project_root) {
     }
   }
   if (last && open) {
-    const auto declared = [&](const std::string& package) {
-      return !package.empty() &&
-             (std::ranges::find(manifest.dependencies, package, &Dependency::name) !=
-                  manifest.dependencies.end() ||
-              std::ranges::find(manifest.dev_dependencies, package, &Dependency::name) !=
-                  manifest.dev_dependencies.end());
-    };
     for (const UsedPackage& package : used) {
       if (package.machine.empty() || declared(package.package)) continue;
       std::string next;

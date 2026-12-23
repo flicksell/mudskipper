@@ -347,6 +347,8 @@ public:
 
   void add(const Request& request) {
     if (!own_lookup(request) || tool_from_platform(request)) return;
+    // The lookup of every dependency that mud adds to the project's configure says nothing.
+    if (under(root / names::project_dir / "gen", real_path(request.from))) return;
     const StoreLibrary* known = library_named(request.package, request.name);
     if (request.answer == Request::Answer::store) {
       if (known) row(known->meta.name, request.name).store.push_back({Way::Kind::find_package, request.name, {}});

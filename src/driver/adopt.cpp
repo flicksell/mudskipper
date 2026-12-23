@@ -189,8 +189,10 @@ void add_missing(std::vector<MissingLookup>& missing, MissingLookup lookup) {
 }
 
 // The pkg-config modules FindPkgConfig and cmake_pkg_config() reported not found in CMake's
-// output. A QUIET pkg_check_modules prints nothing, and is not seen.
-void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view output) {
+// output. A QUIET pkg_check_modules prints nothing, and is not seen. pkg_search_module does not
+// print which of its modules it found: `cached`, those CMake's cache has, tells.
+void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view output,
+                       const std::vector<FoundModule>& cached) {
   const std::vector<std::string_view> lines = lines_of(output);
   for (std::size_t i = 0; i < lines.size(); ++i) {
     std::string_view line = lines[i];
@@ -209,7 +211,12 @@ void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view out
           found.insert(std::string(rest.substr(0, rest.find(','))));
         }
       }
-      if (one_of && !found.empty()) break;
+      if (one_of) {
+        for (const FoundModule& module : cached) found.insert(module.name);
+        if (std::ranges::any_of(modules, [&](const std::string& m) { return found.contains(m); })) {
+          break;
+        }
+      }
       for (const std::string& module : modules) {
         if (!found.contains(module) && !module.empty()) {
           add_missing(missing, {MissingLookup::Kind::pkg_config, module, {module}, false, {}, false});
@@ -416,7 +423,7 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
   }
   const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
   const bool open = read_found_packages(hook_dir).open;
-  pkg_config_misses(missing, output);
+  pkg_config_misses(missing, output, found_modules(build_dir));
   include_misses(missing, build_dir);
   name_packages(missing, dependencies, output);
   for (MissingLookup& lookup : missing) lookup.open = open;

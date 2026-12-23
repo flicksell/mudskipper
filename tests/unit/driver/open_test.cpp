@@ -36,7 +36,9 @@ TEST_CASE("open: the finds of CMake's configure log are the project's own, the l
   const std::string log =
       "\n---\nevents:\n" + event(own, "library", "FOO_LIBRARY", "foo", "false") +
       event(own, "library", "FOO_LIBRARY", "foo", "\"/opt/x/lib/libfoo.a\"") +
-      event(own, "path", "BAR_INCLUDE_DIR", "bar.h", "false") +
+      // Through the hook, which looks in the dependencies' folders first.
+      event("      - \"/home/hook/mud-hook-1234.cmake:9:EVAL:1 (_find_path)\"\n" + own, "path",
+            "BAR_INCLUDE_DIR", "bar.h", "false") +
       // Of CMake itself, of a find_package's module, and of a source outside the project.
       event("      - \"/opt/cmake/Modules/CMakeDetermineSystem.cmake:12 (find_program)\"\n"
             "      - \"CMakeLists.txt:2 (project)\"\n",

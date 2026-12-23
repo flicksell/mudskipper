@@ -1547,6 +1547,49 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK_FALSE(has("Absent"));
 }
 
+TEST_CASE("an open configure's own finds look in the dependencies' folders first") {
+  test::TempDir temp;
+  const fs::path machine = temp.path / "machine";
+  for (const char* library : {"libmachine_only.a", "libshared_name.a", "machine_only.lib",
+                              "shared_name.lib"}) {
+    test::put(machine / "lib" / library, "");
+  }
+  test::put(machine / "include" / "sub" / "shared.h", "");
+  test::put(machine / "include" / "shared.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(alpha(temp.path / "store"));
+  const fs::path store = state.known[0].prefix;
+  test::put(store / "lib" / "libshared_name.a", "");
+  test::put(store / "lib" / "shared_name.lib", "");
+  test::put(store / "include" / "shared.h", "");
+  const std::vector<std::string> args = {"-DMACHINE=" + machine.generic_string(),
+                                         "-DSTORE=" + store.generic_string(),
+                                         "-DCMAKE_FIND_LIBRARY_PREFIXES=lib;",
+                                         "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a;.lib"};
+  itest::Run run = configure(temp.path, "open_finds", state, args);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SEVERAL=store:/lib/libshared_name.a"));
+  CHECK(printed(run, "SHORT=store:/lib/libshared_name.a"));
+  CHECK(printed(run, "FOLDER=store:/include"));
+  CHECK(printed(run, "HEADER=store:/include/shared.h"));
+  CHECK(printed(run, "PLAIN=store:/lib/libshared_name.a"));
+  CHECK(printed(run, "OWN=machine:/lib/libshared_name.a"));
+  CHECK(printed(run, "ELSEWHERE=machine:/lib/libmachine_only.a"));
+  CHECK(printed(run, "NOWHERE=NOWHERE-NOTFOUND"));
+  CHECK(printed(run, "doc=one; [two"));
+
+  // Without a dependency no command is replaced.
+  test::TempDir plain;
+  state.known.clear();
+  run = configure(plain.path, "open_finds", state, args);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "SEVERAL=machine:/lib/libmachine_only.a"));
+  CHECK(printed(run, "FOLDER=machine:/include/sub"));
+}
+
 TEST_CASE("an open configure that stops keeps its log, and is not called complete") {
   test::TempDir temp;
   mud::HookState state;

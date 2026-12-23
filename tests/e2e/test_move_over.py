@@ -82,7 +82,9 @@ class MoveOver(MudTestCase):
     def rows(self, project, env):
         status = self.mud("status", cwd=project, env=env)
         self.assertOk(status)
-        return {line.split()[0]: line for line in status.out.splitlines()[1:]}
+        rows = {line.split()[0]: line for line in status.out.splitlines()[1:]}
+        rows.pop("PkgConfig", None)  # the tool, which is the platform's
+        return rows
 
     def moves(self, env, name, cmake, files=None):
         """The project builds with the machine's tern, and after `mud add tern` with the store's,
@@ -192,9 +194,11 @@ class MoveOver(MudTestCase):
         # The same with the path written out: only the link tells.
         library = next(p for p in (self.prefix / "lib").iterdir()
                        if p.name in ("libtern.a", "tern.lib")).as_posix()
-        (project / "CMakeLists.txt").write_text(
-            HEAD + f"include_directories({folder}/include)\n" + APP +
-            f"target_link_libraries(app PRIVATE {library})\n", encoding="utf-8")
+        project = self.make_project("written", {
+            "CMakeLists.txt": HEAD + f"include_directories({folder}/include)\n" + APP +
+                              f"target_link_libraries(app PRIVATE {library})\n",
+            "main.cpp": MAIN})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
         ran = self.mud("run", cwd=project, env=env)
         self.assertOk(ran)
         self.assertIn("still takes it from this machine through the linked library", ran.err,
@@ -226,5 +230,5 @@ class MoveOver(MudTestCase):
         self.assertOk(ran)
         self.assertIn("Using 1 package from this machine", ran.err, msg=repr(ran))
         rows = self.rows(project, env)
-        self.assertEqual(set(rows), {"tern", "PkgConfig"} & set(rows) | {"tern"}, msg=rows)
+        self.assertEqual(set(rows), {"tern"}, msg=rows)
         self.assertIn("this machine: ", rows["tern"])
