@@ -77,7 +77,7 @@ Error zip_error(const std::filesystem::path& archive, mz_zip_archive& zip) {
 }
 
 Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::path& archive,
-                                 const std::filesystem::path& dest_dir) {
+                                 const std::filesystem::path& dest_dir, UnpackMeter meter) {
   struct Entry {
     mz_uint index;
     std::filesystem::path path;
@@ -92,6 +92,14 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     mz_zip_archive_file_stat stat;
     if (!mz_zip_reader_file_stat(&zip, index, &stat)) {
       return std::unexpected(zip_error(archive, zip));
+    }
+    // What is written of an entry is what is said here, or an error.
+    for (const auto& counted : {meter.add_entry(), meter.add_bytes(stat.m_uncomp_size)}) {
+      if (!counted) {
+        Error error = unpack_error(archive, counted.error().message);
+        error.help = counted.error().help;
+        return std::unexpected(std::move(error));
+      }
     }
     // Asked for separately: the name inside `stat` is cut off at a fixed length.
     std::string name(mz_zip_reader_get_filename(&zip, index, nullptr, 0), '\0');
@@ -157,12 +165,13 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
 }
 
 Result<void> extract_zip(const std::filesystem::path& archive,
-                         const std::filesystem::path& dest_dir) {
+                         const std::filesystem::path& dest_dir, const UnpackLimits& limits) {
   mz_zip_archive zip{};
   if (!mz_zip_reader_init_file(&zip, archive.string().c_str(), 0)) {
     return std::unexpected(zip_error(archive, zip));
   }
-  auto result = extract_zip_entries(zip, archive, dest_dir);
+  auto result = extract_zip_entries(zip, archive, dest_dir,
+                                    UnpackMeter(mz_zip_get_archive_size(&zip), limits));
   mz_zip_reader_end(&zip);
   return result;
 }
@@ -356,7 +365,8 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   return fail("cannot download " + url + ": " + reason, help);
 }
 
-Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir) {
+Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
+                     const UnpackLimits& limits) {
   std::error_code ignored;
   if (!std::filesystem::is_regular_file(archive, ignored)) {
     return std::unexpected(unpack_error(archive, "no such file"));
@@ -391,10 +401,12 @@ Result<void> extract(const std::filesystem::path& archive, const std::filesystem
         unpack_error(archive, "cannot create " + staging.string() + ": " + os_message(error)));
   }
 
-  auto result = kind == ArchiveKind::zip ? extract_zip(archive, staging)
-                                         : untar(archive, staging).transform_error([&](Error error) {
-                                             return unpack_error(archive, error.message);
-                                           });
+  auto result = kind == ArchiveKind::zip
+                    ? extract_zip(archive, staging, limits)
+                    : untar(archive, staging, limits).transform_error([&](Error error) {
+                        error.message = unpack_error(archive, error.message).message;
+                        return error;
+                      });
   if (result) {
     result = check_unpacked(archive, staging);
   }

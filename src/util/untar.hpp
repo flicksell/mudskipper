@@ -4,6 +4,7 @@
 #include <filesystem>
 
 #include "util/result.hpp"
+#include "util/unpack_limits.hpp"
 
 namespace mud {
 
@@ -17,7 +18,10 @@ namespace mud {
 // outside `root`, a device, a pipe, and an entry of a kind this does not know how to write.
 //
 // Read: the old, ustar, GNU (long names) and pax formats. Files keep their time and whether they
-// are executable; group and others never get write permission. Errors name no archive.
-Result<void> untar(const std::filesystem::path& archive, const std::filesystem::path& root);
+// are executable; group and others never get write permission. Everything read is counted against
+// `limits`, whether it is written or not, and every copy a hard link becomes. Errors name no
+// archive.
+Result<void> untar(const std::filesystem::path& archive, const std::filesystem::path& root,
+                   const UnpackLimits& limits);
 
 } // namespace mud

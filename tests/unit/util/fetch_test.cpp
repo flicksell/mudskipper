@@ -573,6 +573,89 @@ TEST_CASE("extract says what is wrong with a compressed archive") {
   CHECK(result.error().message.ends_with("not-a-tar.tar.gz: its gzip data is damaged"));
 }
 
+TEST_CASE("extract stops at what an archive may unpack to, and leaves nothing") {
+  test::TempDir temp;
+  const std::string kilobyte(1024, 'k');
+  test::put(temp.path / "four.tar", make_tar({{"a/1", kilobyte}, {"a/2", kilobyte},
+                                              {"a/3", kilobyte}, {"a/4", kilobyte}}));
+  test::put(temp.path / "four.zip", make_zip({{"a/1", kilobyte}, {"a/2", kilobyte},
+                                              {"a/3", kilobyte}, {"a/4", kilobyte}}));
+  // A link of a file is a copy of it: 100 bytes of archive for each.
+  test::put(temp.path / "links.tar", make_tar({{"a/1", kilobyte}, {"a/2", "", '1', "a/1"},
+                                               {"a/3", "", '1', "a/1"}, {"a/4", "", '1', "a/1"}}));
+  // What is not written counts as well: a later entry of the name replaces the earlier one.
+  test::put(temp.path / "same.tar", make_tar({{"a/1", kilobyte}, {"a/1", kilobyte},
+                                              {"a/1", kilobyte}, {"a/1", kilobyte}}));
+
+  struct Limited {
+    mud::UnpackLimits limits;
+    std::string message; // empty: it unpacks
+  };
+  const std::vector<Limited> cases = {
+      {{8192, 4, 0, 0}, ""}, // with what a tar file puts around the files
+      {{4095, 0, 0, 0}, "it unpacks to over 0 MB"},
+      {{0, 3, 0, 0}, "it holds over 3 entries"},
+      {{0, 0, 0, 0}, ""},
+  };
+  for (const char* name : {"four.tar", "four.zip", "links.tar", "same.tar"}) {
+    for (const Limited& limited : cases) {
+      CAPTURE(name);
+      CAPTURE(limited.message);
+      const fs::path out = temp.path / "out";
+      const auto result = extract(temp.path / name, out, limited.limits);
+      REQUIRE(result.has_value() == limited.message.empty());
+      if (!result) {
+        CHECK(result.error().message.find(name) != std::string::npos);
+        CHECK(result.error().message.find(limited.message) != std::string::npos);
+        CHECK(result.error().help.find("MUD_UNPACK_LIMITS=off") != std::string::npos);
+        CHECK((!fs::exists(out) || names_in(out).empty()));
+      }
+      fs::remove_all(out);
+      CHECK(names_in(temp.path) == std::vector<std::string>{"four.tar", "four.zip", "links.tar",
+                                                            "same.tar"});
+    }
+  }
+}
+
+TEST_CASE("the size of an archive limits what it unpacks to only beyond a size") {
+  mud::UnpackMeter meter(1000, {0, 0, 10, 50'000});
+  CHECK(meter.add_bytes(50'000).has_value()); // 50 times, but little
+  const auto more = meter.add_bytes(1);
+  REQUIRE_FALSE(more.has_value());
+  CHECK(more.error().message.find("over 10 times its size of 1000 bytes") != std::string::npos);
+
+  mud::UnpackMeter large(100'000, {0, 0, 10, 50'000});
+  CHECK(large.add_bytes(1'000'000).has_value());
+  CHECK_FALSE(large.add_bytes(100'000).has_value());
+
+  // A count that would run over is the most there is.
+  mud::UnpackMeter huge(1, {std::uint64_t{1} << 40, 0, 0, 0});
+  CHECK(huge.add_bytes(1).has_value());
+  CHECK_FALSE(huge.add_bytes(~std::uint64_t{0}).has_value());
+}
+
+TEST_CASE("MUD_UNPACK_LIMITS=off takes the limits away, and nothing else does") {
+  for (const char* value : {"", "0", "OFF", "on"}) {
+    const test::ScopedEnv env("MUD_UNPACK_LIMITS", value);
+    CHECK(mud::unpack_limits().bytes == mud::UnpackLimits{}.bytes);
+  }
+  const test::ScopedEnv env("MUD_UNPACK_LIMITS", "off");
+  const mud::UnpackLimits limits = mud::unpack_limits();
+  CHECK(limits.bytes == 0);
+  CHECK(limits.entries == 0);
+  CHECK(limits.ratio == 0);
+}
+
+TEST_CASE("extract refuses a tar entry with a name no system could open") {
+  test::TempDir temp;
+  const std::string name(5000, 'n');
+  for (const char* key : {"path", "linkpath"}) {
+    CAPTURE(key);
+    test::put(temp.path / "long.tar", make_tar({pax({{key, name}}), {"a", "", '2', "b"}}));
+    CHECK_FALSE(extract(temp.path / "long.tar", temp.path / "out").has_value());
+  }
+}
+
 TEST_CASE("extract unpacks a .zip in-process and restores the executable bit") {
   test::TempDir temp;
   const std::string binary = std::string("\x7f"

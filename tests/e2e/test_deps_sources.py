@@ -1,9 +1,11 @@
 """End-to-end tests for basic dependency sources, transitive resolution,
 lockfile format and incremental rebuilds."""
 
+import hashlib
+import tarfile
 from pathlib import Path
 
-from mudtest import MudTestCase, needs_command
+from mudtest import MudTestCase, needs_command, remove_tree
 
 
 def manifest(name="demo", rest="", cpp=20):
@@ -504,6 +506,114 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/subsConfig.cmake"
   "include(\\"\\${CMAKE_CURRENT_LIST_DIR}/subsTargets.cmake\\")\\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/subsConfig.cmake" DESTINATION lib/cmake/subs)
 """
+
+
+class SourceContentTest(MudTestCase):
+    """What a source in the store holds: what its commit or its archive holds, whatever the git
+    settings of the user are, and no more than an archive has reason to."""
+
+    def dependency(self, name, source):
+        return self.make_project(
+            name,
+            {
+                "mud.toml": manifest(name, f"\n[dependencies]\nbasic-leaf = {{ {source} }}\n"),
+                "src/main.cpp": LEAF_MAIN,
+            },
+        )
+
+    def git_settings(self):
+        """The environment of a user whose git converts line ends and runs a filter."""
+        config = self.tmp / "gitconfig"
+        config.write_text(
+            "[core]\n\tautocrlf = true\n\teol = crlf\n"
+            '[filter "swap"]\n\tsmudge = sed s/42/7/\n\tclean = cat\n\trequired = true\n'
+            '[filter "lfs"]\n\tsmudge = sed s/version/fetched/\n\tclean = cat\n\trequired = true\n',
+            encoding="utf-8",
+        )
+        return {**self.env(), "GIT_CONFIG_GLOBAL": str(config)}
+
+    def test_a_git_source_holds_the_bytes_that_were_committed(self):
+        url, _ = self.lib_repo("basic-leaf")
+        repo = self.tmp / "libs" / "basic-leaf"
+        header = (repo / "include" / "basic_leaf.hpp").read_bytes()
+        files = {
+            ".gitattributes": b"*.cpp filter=swap\n*.txt text\n*.id ident\n*.win text eol=crlf\n"
+            b"*.utf16 text working-tree-encoding=UTF-16\n",
+            "notes.txt": b"one\ntwo\n",
+            "dos.dat": b"one\r\ntwo\r\n",
+            "made.id": b"$Id$\n",
+            "script.win": b"echo one\necho two\n",
+            "wide.utf16": "\u00e9t\u00e9\n".encode(),
+        }
+        for name, content in files.items():
+            (repo / name).write_bytes(content)
+        # As blobs, so that no attribute has a say in what is committed.
+        for name in files:
+            blob = self._git(repo, "hash-object", "-w", "--no-filters", name)
+            self._git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+        self._git(repo, "commit", "--quiet", "--message", "attributes")
+        self._git(repo, "tag", "v2")
+        rev = self._git(repo, "rev-parse", "HEAD")
+        for ref, name in (('tag = "v2"', "by_tag"), (f'rev = "{rev}"', "by_rev")):
+            with self.subTest(ref):
+                if (self.home / "src").exists():
+                    remove_tree(self.home)
+                    self.home.mkdir()
+                res = self.mud("run", cwd=self.dependency(name, f'git = "{url}", {ref}'),
+                               env=self.git_settings())
+                self.assertOk(res)
+                self.assertEqual(res.out, "leaf=42\n")
+                [source] = (self.home / "src").glob("basic-leaf-*")
+                for path, content in files.items():
+                    self.assertEqual((source / path).read_bytes(), content, msg=path)
+                self.assertEqual((source / "include" / "basic_leaf.hpp").read_bytes(), header)
+
+    def test_a_source_that_keeps_files_in_git_lfs(self):
+        url, _ = self.lib_repo("basic-leaf")
+        pointer = (
+            "version https://git-lfs.github.com/spec/v1\n"
+            f"oid sha256:{'0' * 64}\nsize 12345\n"
+        )
+        rev = self.lib_commit(
+            "basic-leaf",
+            {".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n", "data/model.bin": pointer},
+        )
+        proj = self.dependency("lfs", f'git = "{url}", rev = "{rev}"')
+        res = self.mud("run", cwd=proj, env=self.git_settings())
+        self.assertOk(res)
+        [warning] = [line for line in res.err.splitlines() if line.startswith("warning: ")]
+        self.assertIn("`basic-leaf` keeps files in Git LFS, such as `data/model.bin`", warning)
+        [source] = (self.home / "src").glob("basic-leaf-*")
+        self.assertEqual((source / "data" / "model.bin").read_text(encoding="utf-8"), pointer)
+        self.assertNotIn("Git LFS", self.mud("build", cwd=proj).err)
+
+    def test_an_archive_that_unpacks_to_far_more_than_it_is(self):
+        class Zeros:
+            def read(self, count=-1):
+                return b"\0" * count
+
+        self.lib_archive("basic-leaf")
+        archive = self.tmp / "archives" / "basic-leaf.tar.gz"
+        large = self.tmp / "archives" / "large.tar.gz"
+        with tarfile.open(archive) as small, tarfile.open(large, "w:gz") as out:
+            for member in small:
+                out.addfile(member, small.extractfile(member) if member.isfile() else None)
+            padding = tarfile.TarInfo("basic-leaf/padding")
+            padding.size = 70 << 20
+            out.addfile(padding, Zeros())
+        sha = hashlib.sha256(large.read_bytes()).hexdigest()
+        proj = self.dependency("large", f'url = "{large.as_uri()}", sha256 = "{sha}"')
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 1)
+        err, hint = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("`basic-leaf`", err)
+        self.assertIn("250 times its size", err)
+        self.assertIn("MUD_UNPACK_LIMITS=off", hint)
+        self.assertEqual([path for path in (self.home / "src").rglob("*") if path.is_file()
+                          and path.stat().st_size > 1 << 20], [])
+        res = self.mud("run", cwd=proj, env={**self.env(), "MUD_UNPACK_LIMITS": "off"})
+        self.assertOk(res)
+        self.assertEqual(res.out, "leaf=42\n")
 
 
 class SubmodulesTest(MudTestCase):

@@ -30,6 +30,8 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t block_size = 512;
+// No system opens a longer path. Names and links are kept until the end.
+constexpr std::size_t longest_name = 4096;
 
 // How `._<name>` begins, in which macOS' tar packs the extended attributes of `<name>` and which
 // it does not unpack as a file. Nor is it one here: it is no part of what was packed.
@@ -124,7 +126,7 @@ bool checksum_right(std::string_view header) {
 // The bytes of the archive, by whole amounts.
 class Reader {
 public:
-  explicit Reader(ByteStream& stream) : stream_(stream) {}
+  Reader(ByteStream& stream, UnpackMeter& meter) : stream_(stream), meter_(meter) {}
 
   // Fills `size` bytes. False when the archive ends before the first of them; an error when it
   // ends among them.
@@ -140,6 +142,9 @@ public:
           return false;
         }
         return fail("it ends too early");
+      }
+      if (auto counted = meter_.add_bytes(*got); !counted) {
+        return std::unexpected(counted.error());
       }
       have += *got;
     }
@@ -193,6 +198,7 @@ public:
 
 private:
   ByteStream& stream_;
+  UnpackMeter& meter_;
   std::array<char, 65536> buffer_{};
 };
 
@@ -292,9 +298,17 @@ void set_time(const fs::path& file, std::int64_t seconds) {
 
 class Unpacker {
 public:
-  explicit Unpacker(fs::path root) : root_(std::move(root)) {}
+  Unpacker(fs::path root, UnpackMeter& meter) : root_(std::move(root)), meter_(meter) {}
 
   Result<void> add(const Entry& entry, Reader& reader) {
+    if (auto counted = meter_.add_entry(); !counted) {
+      return counted;
+    }
+    for (const std::string* name : {&entry.name, &entry.link}) {
+      if (name->size() > longest_name) {
+        return fail("it has a name of " + std::to_string(name->size()) + " bytes");
+      }
+    }
     if (const std::string problem = archive_entry_problem(entry.name); !problem.empty()) {
       return refused(entry.name, problem);
     }
@@ -468,6 +482,13 @@ private:
     if (fs::equivalent(root_ / *target, root_ / path, error) && !error) {
       return {}; // the same name in another case
     }
+    const std::uintmax_t size = fs::file_size(root_ / *target, error);
+    if (error) {
+      return refused(entry.name, "cannot be read: " + os_message(error));
+    }
+    if (auto counted = meter_.add_bytes(size); !counted) {
+      return counted;
+    }
     links_.erase(path);
     fs::copy_file(root_ / *target, root_ / path, fs::copy_options::overwrite_existing, error);
     if (error) {
@@ -478,18 +499,25 @@ private:
   }
 
   fs::path root_;
+  UnpackMeter& meter_;
   std::map<fs::path, Link> links_; // the symbolic links to make at the end, by where they go
 };
 
 } // namespace
 
-Result<void> untar(const fs::path& archive, const fs::path& root) {
+Result<void> untar(const fs::path& archive, const fs::path& root, const UnpackLimits& limits) {
   auto stream = open_decompressed(archive);
   if (!stream) {
     return std::unexpected(stream.error());
   }
-  Reader reader(**stream);
-  Unpacker unpacker(root);
+  std::error_code unreadable;
+  const std::uintmax_t archive_size = fs::file_size(archive, unreadable);
+  if (unreadable) {
+    return fail("its size cannot be read: " + os_message(unreadable));
+  }
+  UnpackMeter meter(archive_size, limits);
+  Reader reader(**stream, meter);
+  Unpacker unpacker(root, meter);
   Extended extended;
   while (true) {
     std::string header(block_size, '\0');
@@ -576,6 +604,9 @@ Result<void> untar(const fs::path& archive, const fs::path& root) {
     }
     if (*got == 0) {
       break;
+    }
+    if (auto counted = meter.add_bytes(*got); !counted) {
+      return counted;
     }
   }
   return unpacker.finish();

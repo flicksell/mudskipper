@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "util/result.hpp"
+#include "util/unpack_limits.hpp"
 
 namespace mud {
 
@@ -24,9 +25,10 @@ ArchiveKind archive_kind(const std::filesystem::path& archive);
 //
 // Everything is unpacked into a new folder beside `dest_dir` and checked there (check_unpacked)
 // before it is moved into place. Entries that archive_entry_problem refuses and links that lead
-// outside are an error. Nothing already in `dest_dir` is replaced, and a failure leaves nothing
-// unpacked behind.
-Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir);
+// outside are an error, and so is an archive that goes beyond `limits`. Nothing already in
+// `dest_dir` is replaced, and a failure leaves nothing unpacked behind.
+Result<void> extract(const std::filesystem::path& archive, const std::filesystem::path& dest_dir,
+                     const UnpackLimits& limits = unpack_limits());
 
 // Why an archive entry is refused, said after its name ("would be written outside the
 // destination"), or empty. The name is read as Windows reads a path, on every platform, so that
