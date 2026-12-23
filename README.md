@@ -2,17 +2,50 @@
 
 [![CI](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml/badge.svg)](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml)
 
-`mud` is a command-line build and package tool for C and C++ that drives CMake and Ninja underneath. It builds new projects from a `mud.toml` manifest, and builds an existing CMake project as it is: with no `mud.toml`, `mud build` does what CMake does on your machine, and `mud add` then moves one library at a time to `mud`. The dependencies `mud` manages are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows), and kept isolated from libraries installed on the machine.
+`mud` is a build and package tool for C and C++ that drives CMake and Ninja underneath.
 
-## 60-second start
+In an existing CMake project with no `mud.toml`, `mud build` builds it as CMake does on your machine and tells you what it took from the machine. From there, `mud add <name>` moves one library at a time into `mud`'s store without editing `CMakeLists.txt`, `mud status` shows what is left, and `mud init --isolated` turns on a strict isolated build.
 
-Create a project, add `fmt` from the built-in index, and run it:
+In a new project, `mud` builds from `mud.toml` with no `CMakeLists.txt` to write. Dependencies managed by `mud` are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows), and isolated from host libraries.
+
+## In an existing CMake project
+
+Run `mud build` in the folder holding `CMakeLists.txt`. Nothing is written outside `.mud/`:
+
+```mud
+$ mud build
+ Configuring cmakeapp (dev) as CMake does on this machine
+    Building cmakeapp (dev)
+[1/2] Building CXX object CMakeFiles/cmakeapp.dir/main.cpp.o
+[2/2] Linking CXX executable cmakeapp
+       Using 1 package from this machine: mud status lists it, mud init records it
+    Finished dev in 0.82s, not isolated
+$ mud status
+Package  From                                                                                     To move it to mud
+ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add zlib
+```
+
+`not isolated` is exact: that build is as reproducible as plain CMake on this machine, no more.
+
+Move one library at a time to `mud` with `mud add <name>`. That library is pinned in `mud.lock` and built statically from source into `mud`'s store, while everything else keeps coming from the machine (`from-machine = ["*"]`). Run `mud init` to record only the machine packages found today, or `mud init --isolated` to require every library to come from `mud` (besides the compiler and platform). See [Existing CMake projects](docs/adopting.md).
+
+| State | From `mud`'s store (pinned in `mud.lock`) | From this machine |
+|---|---|---|
+| No `mud.toml` | `FetchContent` declarations `mud` builds (pinned in `.mud/mud.lock`, not committed) | Everything else |
+| `from-machine = ["*"]` (`mud add`) | `[dependencies]` and `FetchContent` declarations | Everything else |
+| `from-machine = ["ZLIB", ...]` (`mud init`) | `[dependencies]` and `FetchContent` declarations | Listed packages, compiler, and platform |
+| No `from-machine` (`mud init --isolated`, `mud new`) | Every library | Compiler and platform only |
+
+## In a new project
+
+Create a project, add `fmt` from the index, and run it:
 
 ```mud
 $ mud new hello
     Creating application `hello`
 $ cd hello
 $ mud add fmt
+    Updating index from https://github.com/flicksell/mudskipper (main, registry)
       Adding fmt 12.2.1 to dependencies
 ```
 
@@ -22,7 +55,7 @@ Edit `src/main.cpp`:
 #include <fmt/core.h>
 
 int main() {
-  fmt::print("Hello from {} (fmt {})\n", "hello", FMT_VERSION);
+  fmt::print("hello from fmt {}\n", FMT_VERSION);
   return 0;
 }
 ```
@@ -33,54 +66,50 @@ Build and run:
 $ mud run
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
+    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 3.62s
+    Finished dev in 4.38s
      Running .mud/build/dev/bin/hello
-Hello from hello (fmt 120201)
+hello from fmt 120201
 ```
 
-The second run skips dependency resolution and CMake configure, and any other project on the machine reuses `fmt` from the store without rebuilding it.
+A second run skips dependency resolution and CMake configure, and any other project on the machine reuses `fmt` from the store without rebuilding it. See [Getting started](docs/getting-started.md).
 
-## In an existing CMake project
+## Measured numbers and their limits
 
-Nothing to write first. `mud build` uses the libraries installed on your machine, as CMake does, and says that it did:
-
-```mud
-$ mud build
- Configuring feedreader (dev) as CMake does on this machine
-    Building feedreader (dev)
-[1/2] Building CXX object CMakeFiles/feedreader.dir/main.cpp.o
-[2/2] Linking CXX executable feedreader
-       Using 3 packages from this machine: mud status lists them, mud init records them
-    Finished dev in 3.58s, not isolated
-```
-
-That build is as reproducible as plain CMake's, no more. `mud add zlib` then takes zlib from `mud`, pinned and built from source, and leaves the rest as it was; when nothing is left to the machine, the build can be isolated from it. See [Adopting mud](docs/adopting.md).
-
-## What works today
-
-- **Index:** 144 libraries in [`registry/`](registry/), which `mud` fetches from this repository (a copy is compiled into `mud` for use without the network; a library is added by pull request: [CONTRIBUTING.md](CONTRIBUTING.md)) — 124 CMake libraries, 8 `sources` recipes (such as `sqlite3`, `stb`, `imgui`, `lua`), and 12 `commands` recipes (such as `openssl`, `libsodium`).
-- **Measured library pass rates** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): 143 of 144 indexed libraries build and link on macOS, 141 of 144 on minimal Linux x86-64, and 121 of 144 on Windows (MSVC). 119 of 144 work unchanged on all three systems.
-- **Top 50 C++ libraries** ([`docs/notes/corpus-linux-macos.md`](docs/notes/corpus-linux-macos.md)): 42 of 50 pass on Linux x86-64 (both minimal containers and containers loaded with distribution `-dev` packages), Linux arm64, and macOS arm64. All 42 that have index entries pass; the other 8 have no index entry yet.
-- **Libraries outside the index** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): among CMake libraries tried bare with no index entry, 44% to 48% build with no settings at all (51 of 115 on Windows, 53 of 117 on Linux, 56 of 117 on macOS), and 51% to 56% need at most one line (a target name or CMake package name).
-- **Existing CMake projects** ([`docs/notes/wrapped-projects.md`](docs/notes/wrapped-projects.md)): 33 of 45 open-source CMake projects built in wrapped mode on macOS (16 with no `mud.toml`, 17 with a `mud.toml`). `FetchContent_Declare` / `FetchContent_MakeAvailable` declarations in a project's CMake are fetched and built through the store without adding a `mud.toml` entry.
-- **Dependency management:** `mud add`, `mud remove`, `mud update`, `[dependencies]`, `[dev-dependencies]`, `[overrides]`, git URLs (with optional `submodules`), archive URLs, local folders (`path`), libraries that are `mud` projects, `sources` and `commands` recipes, `mud.lock`, and automatic transitive discovery.
-- **Platforms tested in CI:** macOS Apple Silicon and Intel (Apple Clang), Ubuntu x86-64 (GCC and Clang 19), Ubuntu arm64 (GCC), and Windows x86-64 (MSVC).
+- **Unseen existing CMake projects** ([`docs/notes/held-out-2.md`](docs/notes/held-out-2.md)): on 40 projects never looked at before, plain CMake (with Ninja) built 27 of 40 on Linux, 21 of 31 on Windows, and 19 of 27 on macOS (67 builds across 32 projects; 10 macOS jobs got no runner). `mud build` with no `mud.toml` built **67 of 67** where plain CMake built (plus 1 where plain CMake stopped on missing OpenSSL and `mud` built after `mud add openssl`). Limits: this does not mean every CMake project builds; both sides used Ninja, `mud` used CMake 4.5.1, configure options were not compared, and 0 of 67 still allows a real failure rate of up to roughly 1 in 20. In 6 Linux `mud add` trials, all 6 built and 5 linked the store copy; 1 (`enet` via `pkg_check_modules`) stayed on the machine copy silently because the store entry installs no `.pc` file. That is fixed since: in 18 later trials ([`docs/notes/moving-over.md`](docs/notes/moving-over.md)), 14 built and all 14 took the store copy.
+- **Strict isolated builds of unseen projects** ([`docs/notes/held-out-projects.md`](docs/notes/held-out-projects.md)): when every library had to come from `mud`'s store with nothing from the machine, 10 of 40 built on Linux, 10 of 39 on macOS, and 6 of 38 on Windows; a quarter to a third stopped on a library not yet in the index. That is why `mud build` starts open and moves libraries one at a time.
+- **Library index** ([`registry/`](registry/)): **210** entries today — 158 CMake libraries, 18 `sources` recipes (such as `sqlite3`, `stb`, `imgui`, `lua`), and 34 `commands` recipes (such as `openssl`, `libsodium`, `luajit`, `ffmpeg`, `icu`). `mud` fetches `registry/` from GitHub into `~/.mud/index/` and keeps a copy compiled into the binary for offline use.
+- **Index pass rates** ([`docs/notes/m2-windows.md`](docs/notes/m2-windows.md)): in the full sweep when the index held 193 entries, **191 of 193** built and linked on minimal Linux x86-64, **188 of 193** on macOS arm64, and **171 of 193** on Windows (MSVC), with 13 skipped on Windows via `systems` and 9 failing there. The 17 entries added since (including Qt modules and `extra-cmake-modules`) were checked individually on PRs rather than in one combined 210-entry sweep.
+- **Libraries outside the index and recipe sizes** ([`docs/notes/recipe-size.md`](docs/notes/recipe-size.md)): with automatic trimming of tests, examples, benchmarks, docs, fuzzers, and tools enabled, **51% to 56%** of CMake libraries tried bare with no index entry built with no settings at all (59 of 115 on Windows, 64 of 117 on Linux, 65 of 117 on macOS), and **60% to 64%** needed at most one line (a target name or CMake package name). Across all 210 index entries today, the median entry is 8 lines total (3 lines beyond name, version, and source for CMake entries; 6 for `sources`; 14.5 for `commands`).
+- **Compilers and platforms** ([`docs/compilers.md`](docs/compilers.md)): tested weekly across GCC 9–16, Clang 14–23 (libstdc++ and libc++), Apple Clang 16–21, MSVC 19.29–19.52, `clang-cl`, Clang targeting MSVC, and MinGW-w64 GCC on Ubuntu, Debian, Arch, Alpine (musl), macOS, and Windows.
 
 ## What does not work yet
 
-- **Windows `commands` recipes:** libraries that need `configure` and `make` (or other `build = "commands"` recipes, such as `openssl` and `libsodium`) are not supported on Windows. This accounts for 14 of the 144 indexed libraries (including `curl` and `cpr`, which depend on `openssl`).
-- **Shared library dependencies:** all dependencies are built and linked statically. A dependency that installs a shared library (`.dylib`, `.so`, `.dll`, or `.framework`) is rejected. A project's own `[lib]` can set `type = "shared"`, though symbol exports are not generated automatically on Windows.
+- **Shared library dependencies:** every dependency is built and linked statically. A dependency that installs a shared library (`.dylib`, `.so`, `.dll`, or `.framework`) is rejected. A project's own `[lib]` may set `type = "shared"`, though symbol exports are not generated automatically on Windows.
+- **Unix-only `commands` recipes on Windows:** `commands` recipes run on Windows in Visual Studio's environment with no shell (`openssl` uses Strawberry Perl and `nmake`; `luajit` and `libsodium` use `cmd`; `icu` uses its Windows recipe). Libraries with no Visual C++ build (14 entries, including `ffmpeg`, `gmp`, `libffi`, `ncurses`, `readline`) are marked `systems = ["linux", "macos"]`, and 9 entries in the 193-entry sweep still fail on Windows (see [Platform notes](docs/platforms.md#current-windows-limits)).
 - **No prebuilt release binaries yet:** build `mud` from source using the commands below.
-- **Not yet implemented:** workspaces, version ranges, library `features`, and `[profile.*]` tables.
+- **Not yet implemented:** workspaces, version ranges, library `features`, `[profile.*]` tables, and full MinGW store/runtime support.
 
 ## Install
 
-No release has been published yet, so there is nothing to install: build `mud` from source (next section). Once a release exists, `curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh` (Linux, macOS) or `irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex` (Windows) installs it into `~/.local/bin`; see [Getting started](docs/getting-started.md#install-a-release).
+No release has been published yet; build from source below. Once a release is published, the install scripts download the release archive, verify its SHA-256 checksum, and put `mud` in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows):
+
+```sh
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
+```
+
+```powershell
+# Windows (x86-64)
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+See [Getting started](docs/getting-started.md#install-a-release) for details.
 
 ## Building from source
 
@@ -114,20 +143,20 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target mud
 ```
 
-Put `build/mud` (or `build\mud.exe`) on your `PATH`. On first use, `mud` downloads its own pinned CMake (4.5.1) and Ninja (1.13.2) into `~/.mud/tools/` (`%LOCALAPPDATA%\mud\tools\` on Windows). Set `MUD_CMAKE` and `MUD_NINJA` to use copies already on your machine.
+Put `build/mud` (or `build\mud.exe`) on your `PATH`, then check `mud --version` and `mud doctor`. On first use, `mud` downloads its pinned CMake (4.5.1) and Ninja (1.13.2) into `~/.mud/tools/` (`%LOCALAPPDATA%\mud\tools\` on Windows); set `MUD_CMAKE` and `MUD_NINJA` to use copies already installed.
 
 ## Documentation
 
-- [Documentation index](docs/index.md)
-- [Getting started](docs/getting-started.md) — installing, creating applications and libraries, layout conventions, `build.cmake`, editor setup
-- [Manifest reference (`mud.toml`)](docs/manifest.md) — every table and key with an example
-- [Dependencies](docs/dependencies.md) — index names, git and archive URLs, settings, `[dev-dependencies]`, `[overrides]`, `mud.lock`, `mud update`
-- [Adopting mud in an existing project](docs/adopting.md) — build it as it is, then move one library at a time
-- [Existing CMake projects](docs/existing-cmake.md) — what is reproducible in each state, `FetchContent`, and errors
-- [Adding a library not in the index](docs/adding-libraries.md) — step-by-step tutorial covering CMake libraries, `options` and `targets`, `sources`, and `commands`
+- [Documentation overview](docs/index.md)
+- [Getting started](docs/getting-started.md) — installing, new projects, layout conventions, `build.cmake`, editor setup, completions
+- [Existing CMake projects](docs/adopting.md) — building without `mud.toml`, moving libraries one at a time, `mud status`, `mud init`, `FetchContent`, and wrapped errors
+- [Dependencies](docs/dependencies.md) — index, `mud index update`, git, archive, and `path` dependencies, per-system tables, trimming, `[overrides]`, `mud.lock`, `mud update`
+- [Adding a library not in the index](docs/adding-libraries.md) — CMake options and targets, `deps`, `sources` and `commands` recipes, `mud-package.toml`
 - [Contributing an entry to the index](docs/contributing-to-index.md) — writing and testing files in `registry/`
-- [How it works](docs/how-it-works.md) — the store, build isolation, and leak checks
-- [Platform notes](docs/platforms.md) — macOS, Linux, and Windows behaviour and limits
-- [Troubleshooting](docs/troubleshooting.md) — error messages and how to fix them
-- [Command reference](docs/commands.md) — commands, flags, exit codes, and environment variables
-- [For contributors](docs/for-contributors.md) — contracts, measurement notes, tests, and building the docs site
+- [Manifest reference (`mud.toml`)](docs/manifest.md) — every table and key with examples
+- [Command reference](docs/commands.md) — commands, flags, status lines, exit codes, and environment variables
+- [Platform notes](docs/platforms.md) — macOS, Linux, and Windows behaviour, tools, Windows recipes, and limits
+- [Compilers and platforms](docs/compilers.md) — tested compilers and versions
+- [Troubleshooting](docs/troubleshooting.md) — real error messages and how to fix them
+- [How it works](docs/how-it-works.md) — the per-user store, build isolation, trimming, and leak checks
+- [For contributors](docs/for-contributors.md) — contracts, measurement notes, tests, and site generator

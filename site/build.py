@@ -35,19 +35,18 @@ GITHUB_REPO = "https://github.com/flicksell/mudskipper"
 
 # Ordered user documentation pages: (slug, nav_title, short_description, nav_group)
 USER_PAGES: list[tuple[str, str, str, str]] = [
-    ("index", "Overview", "What mud is, quick example, and guide overview", "Guides"),
-    ("getting-started", "Getting started", "Build from source, new projects, layout conventions, build.cmake, editor setup", "Guides"),
-    ("dependencies", "Dependencies", "Index names, git and archive URLs, settings, dev-dependencies, overrides, mud.lock, mud update", "Guides"),
-    ("existing-cmake", "Existing CMake projects", "Wrapped mode with and without mud.toml, FetchContent declarations, and wrapped errors", "Guides"),
-    ("adopting", "Adopting mud", "mud init on a project that uses system, vcpkg or Conan libraries, then moving them one at a time", "Guides"),
-    ("adding-libraries", "Adding libraries", "Step-by-step tutorial for CMake libraries, options/targets, sources, and commands recipes", "Guides"),
+    ("index", "Overview", "What mud is, quick examples for existing CMake and new projects, and guide map", "Guides"),
+    ("getting-started", "Getting started", "Install or build mud, create projects, layout conventions, build.cmake, editor setup, completions", "Guides"),
+    ("adopting", "Existing CMake projects", "Build an existing CMake project unchanged, move libraries with mud add, isolate with mud init, FetchContent, and wrapped errors", "Guides"),
+    ("dependencies", "Dependencies", "Index names, mud index update, git, archive, and path dependencies, per-system tables, trimming, overrides, mud.lock, mud update", "Guides"),
+    ("adding-libraries", "Adding libraries", "Using CMake libraries, options/targets/deps, sources and commands recipes, and mud-package.toml", "Guides"),
     ("contributing-to-index", "Contributing to the index", "Writing and testing library entries in registry/", "Guides"),
     ("manifest", "Manifest (mud.toml)", "Every mud.toml table and key with one-line examples", "Reference"),
     ("commands", "Command reference", "All commands, flags, status lines, exit codes, and environment variables", "Reference"),
-    ("platforms", "Platform notes", "macOS, Linux, and Windows behaviour and current limits", "Reference"),
+    ("platforms", "Platform notes", "macOS, Linux, and Windows behaviour, tool rules, Windows recipes, and current limits", "Reference"),
     ("compilers", "Compilers and platforms", "Which compilers, in which versions, build projects with mud, tested weekly", "Reference"),
-    ("troubleshooting", "Troubleshooting", "Error messages, warnings, and how to fix them", "Reference"),
-    ("how-it-works", "How it works", "The per-user store, build isolation, and leak checks", "Internals"),
+    ("troubleshooting", "Troubleshooting", "Real error messages, warnings, and how to fix them", "Reference"),
+    ("how-it-works", "How it works", "The per-user store, build isolation, trimming, and leak checks", "Internals"),
     ("for-contributors", "For contributors", "Contracts, measurement notes, tests, and site generator", "Internals"),
 ]
 
@@ -122,7 +121,10 @@ class LinkRewriter:
         path_part, _, frag = target.partition("#")
         frag_suffix = f"#{frag}" if frag else ""
         resolved = Path(os.path.normpath(str(self.source_dir / path_part)))
-        norm = resolved.as_posix().lstrip("./")
+        norm = resolved.as_posix()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.lstrip("/")
         if norm in ("registry", "registry/"):
             return self.base.href("libraries.html") + frag_suffix
         if norm.startswith("docs/"):
@@ -145,7 +147,10 @@ class LinkRewriter:
         path_part, _, frag = target.partition("#")
         frag_suffix = f"#{frag}" if frag else ""
         resolved = Path(os.path.normpath(str(self.source_dir / path_part)))
-        norm = resolved.as_posix().lstrip("./")
+        norm = resolved.as_posix()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.lstrip("/")
         if norm in ("registry", "registry/"):
             # Compute relative path from current doc inside docs/ to libraries.md
             depth = len(self.source_dir.parts) - 1  # docs/ is depth 0
@@ -817,6 +822,7 @@ def build_libraries_html(entries: list[dict[str, Any]], base: BaseUrl) -> str:
     by_build = {
         k: sum(1 for e in entries if e["build"] == k) for k in ("cmake", "sources", "commands")
     }
+    measured = sum(1 for e in entries if e["systems"]["macos"]["label"] != "—")
     mac_pass = sum(1 for e in entries if e["systems"]["macos"]["state"] == "pass")
     lin_pass = sum(1 for e in entries if e["systems"]["linux"]["state"] == "pass")
     win_pass = sum(1 for e in entries if e["systems"]["windows"]["state"] == "pass")
@@ -829,13 +835,16 @@ def build_libraries_html(entries: list[dict[str, Any]], base: BaseUrl) -> str:
     parts = [
         '<h1 id="library-index">Library index</h1>',
         (
-            f"<p>Every library compiled into <code>mud</code> from <code>registry/</code>: "
+            f"<p>Every library in <code>registry/</code>: "
             f"<strong>{total}</strong> entries ({by_build['cmake']} CMake, "
             f"{by_build['sources']} <code>sources</code>, {by_build['commands']} <code>commands</code>). "
-            f"System pass status comes from "
-            f'<a href="{html.escape(base.href("notes/recipe-size.html"))}">docs/notes/recipe-size.md</a>: '
-            f"{mac_pass}/{total} pass on macOS, {lin_pass}/{total} on minimal Linux x86-64, "
-            f"{win_pass}/{total} on Windows (MSVC), and {all_pass}/{total} on all three.</p>"
+            f"Per-entry badges below come from the {measured}-entry table in "
+            f'<a href="{html.escape(base.href("notes/recipe-size.html"))}">docs/notes/recipe-size.md</a> '
+            f"({mac_pass}/{measured} macOS, {lin_pass}/{measured} minimal Linux x86-64, "
+            f"{win_pass}/{measured} Windows MSVC, {all_pass}/{measured} all three; entries added later show &mdash;). "
+            f"A later 193-entry sweep in "
+            f'<a href="{html.escape(base.href("notes/m2-windows.html"))}">docs/notes/m2-windows.md</a> '
+            f"(with Windows <code>commands</code> recipes) passed 191/193 on Linux, 188/193 on macOS, and 171/193 on Windows.</p>"
         ),
         """
 <div class="lib-controls" role="search" aria-label="Filter libraries">
@@ -915,10 +924,16 @@ def build_libraries_html(entries: list[dict[str, Any]], base: BaseUrl) -> str:
 
 def build_libraries_markdown(entries: list[dict[str, Any]]) -> str:
     total = len(entries)
+    measured = sum(1 for e in entries if e["systems"]["macos"]["label"] != "—")
     lines = [
         "# Library index",
         "",
-        f"All {total} entries in `registry/` with measured pass status from `docs/notes/recipe-size.md`.",
+        (
+            f"All {total} entries in `registry/`. Per-entry status columns come from the "
+            f"{measured}-entry table in `docs/notes/recipe-size.md` (later entries show `—`); "
+            f"a later 193-entry sweep in `docs/notes/m2-windows.md` passed 191/193 on Linux, "
+            f"188/193 on macOS, and 171/193 on Windows."
+        ),
         "",
         "| Name | Version | Build | macOS | Linux | Windows | Source |",
         "|---|---|---|---|---|---|---|",
@@ -1886,9 +1901,9 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
     llms_lines = [
         "# mudskipper (mud)",
         "",
-        "> Cargo-style build and package tool for C and C++ that drives CMake and Ninja underneath.",
+        "> Build and package tool for C and C++ that drives CMake and Ninja underneath.",
         "",
-        "`mud` builds C and C++ projects from `mud.toml` or drives existing `CMakeLists.txt` projects unchanged. Dependencies are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` or `%LOCALAPPDATA%\\mud`), and isolated from host libraries.",
+        "`mud` builds existing CMake projects unchanged (`mud build` with no `mud.toml` builds as CMake does on this machine; `mud add` moves one library at a time to `mud`; `mud init` or `mud init --isolated` isolates the build) and builds new projects from `mud.toml`. Dependencies managed by `mud` are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` or `%LOCALAPPDATA%\\mud`), and isolated from host libraries.",
         "",
         "## Documentation",
         "",
