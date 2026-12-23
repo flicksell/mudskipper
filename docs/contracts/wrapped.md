@@ -60,7 +60,7 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 
 **One configure.** What each lookup found is read afterwards from what CMake itself records: its list of packages found, its cache, and its configure log for the `find_*` calls (CMake 4.1 and newer, which `mud`'s own is; with an older one named by `MUD_CMAKE` those calls are not listed). The commands of files that contain the word `DOWNLOAD` are traced, for the `file(DOWNLOAD)` calls that give no hash. No second configure observes anything.
 
-**What is said.** Of a project with its own CMake, `Finished` ends with which build it was, after a `Using` line for what is not isolated:
+**What is said.** Of a project with its own CMake, `Finished` ends with which build it was, after a `Using` line for what is not isolated. That line, and the warnings about packages of `[dependencies]` the project did not take, come with a configure and not again until the next one, `mud`'s or one Ninja ran (`seen` in `.mud/state.json`: the time and size of `build.ninja` and of the hook's request log); `mud status` always has them:
 
 | Build | Lines |
 |---|---|

@@ -91,6 +91,13 @@ TEST_CASE("Ninja's output on a terminal: a failure in red, and a question withou
         "BUILDING\n[1/1] Asking\nname? \n");
 }
 
+TEST_CASE("text without its colours") {
+  CHECK(mud::without_colour("\x1b[31mFAILED: \x1b[0ma.o \x1b[01;31m\x1b[Kerror\x1b[m") ==
+        "FAILED: a.o error");
+  CHECK(mud::without_colour("plain [1/2]") == "plain [1/2]");
+  CHECK(mud::without_colour("cut \x1b[3") == "cut ");
+}
+
 TEST_CASE("the short name of a step") {
   CHECK(mud::short_step("[1/2] Building C object CMakeFiles/z.dir/adler32.c.o", "") ==
         "[1/2] Building C object adler32.c.o");

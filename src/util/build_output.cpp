@@ -15,20 +15,6 @@ bool digits(std::string_view text) {
   return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
 }
 
-std::string without_colour(std::string_view text) {
-  std::string out;
-  while (!text.empty()) {
-    const std::size_t escape = std::min(text.find("\x1b["), text.size());
-    out += text.substr(0, escape);
-    text.remove_prefix(escape);
-    if (!text.empty()) {
-      const std::size_t end = text.find_first_of("mK");
-      text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-    }
-  }
-  return out;
-}
-
 // "[3/10] Building C object a.o"
 bool is_step(std::string_view line) {
   if (!line.starts_with('[')) {
@@ -58,6 +44,20 @@ void put(std::string_view text) {
 }
 
 } // namespace
+
+std::string without_colour(std::string_view text) {
+  std::string out;
+  while (!text.empty()) {
+    const std::size_t escape = std::min(text.find("\x1b["), text.size());
+    out += text.substr(0, escape);
+    text.remove_prefix(escape);
+    if (!text.empty()) {
+      const std::size_t end = text.find_first_of("mK");
+      text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+    }
+  }
+  return out;
+}
 
 std::string short_step(std::string_view text, std::string_view root) {
   std::string out(text);

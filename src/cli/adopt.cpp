@@ -446,7 +446,7 @@ Result<int> status(const fs::path& project_root) {
                          "a program, library or header the project finds itself"});
   }
   if (rows.empty()) {
-    mud::status("Nothing", last ? "the project uses no dependency"
+    mud::status("Nothing", last ? "is used: the project has no dependency"
                            : "is known yet: " + ticked(tool + " build") +
                                  " shows what the project's CMake looks up");
     return 0;

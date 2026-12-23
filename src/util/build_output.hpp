@@ -51,6 +51,9 @@ private:
   bool open_line_ = false;  // the last thing written has not ended its line
 };
 
+// `text` without the escape sequences that colour it or clear a line's end.
+std::string without_colour(std::string_view text);
+
 // Ninja's `text` for a step or an output, without the folders CMake puts an object file in:
 // "Building CXX object CMakeFiles/app.dir/src/a.cpp.o" gives "Building CXX object src/a.cpp.o",
 // and so does a file named by its whole path in the project at `root`.

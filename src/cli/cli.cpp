@@ -600,6 +600,15 @@ std::string wrapped_manifest_text(std::string_view name) {
          "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
+// The first line of `new` and `init`. A mud.toml that is there already is kept as it is.
+void say_creating(const fs::path& folder, const std::string& what) {
+  if (present(folder / manifest_name)) {
+    status("Keeping", manifest_name + ", which is there already");
+  } else {
+    status("Creating", what);
+  }
+}
+
 // Writes the wrapped manifest `manifest` (and .gitignore and AGENTS.md if absent) into
 // `folder`, with no starter source files. Files that are already there are left alone.
 Result<int> create_wrapped(const fs::path& folder, const WrappedName& name,
@@ -611,7 +620,7 @@ Result<int> create_wrapped(const fs::path& folder, const WrappedName& name,
   if (agents) {
     files.emplace_back("AGENTS.md", cli::agents_text(name.name, true));
   }
-  status("Creating", wrapped_manifest_label(name));
+  say_creating(folder, wrapped_manifest_label(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
@@ -659,7 +668,7 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib, bo
     files.emplace_back("AGENTS.md", cli::agents_text(name, false));
   }
 
-  status("Creating", (lib ? "library " : "application ") + ticked(name));
+  say_creating(folder, (lib ? "library " : "application ") + ticked(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
@@ -843,6 +852,10 @@ Result<int> execute(const Args& args) {
       // manifest, so that it builds as before (docs/adopting.md).
       if (args.lib && args.isolated) {
         return usage_error("`--lib` and `--isolated` cannot be used together");
+      }
+      if (present(cwd / manifest_name) && args.isolated) {
+        return usage_error("there is a " + manifest_name + " already",
+                           "for an isolated build, take the `from-machine` line out of its [cmake]");
       }
       if (present(cwd / manifest_name) || args.isolated) {
         return create_wrapped(cwd, name, wrapped_manifest_text(name.name), write_agents(args));

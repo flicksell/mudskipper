@@ -274,7 +274,9 @@ A library configured as a top-level project builds its own tests, examples, benc
 
 **When.** In the discovery loop, right after each configure and before the request log is read: when the rule finds an option to switch, it joins the package's **trimmed set**, and the pass is dropped, because its lookups were made with the tests and tools on, and the loop starts again in a fresh folder under the new key. The set only grows, so this ends. It is kept across passes that add a dependency.
 
-**Seen as.** One status line, when the loop ends with a set that is not empty ([cli.md](cli.md)):
+**The first guess.** So that most libraries need no dropped pass, the first one starts with a set read from the source: the rule applied to the `option()` calls of the top-level `CMakeLists.txt` and of the files it `include()`s by a path, where an option whose default is not a constant (`${FMT_MASTER_PROJECT}`) counts as on. The cache of that pass has the last word: an option of the guess that it does not have as one the library declared leaves the set, and the loop starts again, once. What the guess missed is found as above.
+
+**Seen as.** With `-v`, one status line, when the loop ends with a set that is not empty ([cli.md](cli.md)):
 
 ```
     Trimming libpng 1.6.59: PNG_TESTS=OFF, PNG_TOOLS=OFF
@@ -290,7 +292,7 @@ A library configured as a top-level project builds its own tests, examples, benc
 - *CMake itself*: its unused-variable warnings (`--warn-unused-cli`) say which `-D` names a project ignored, not which options it has, and `--fresh` only drops the cache. The cache is CMake's only list of a project's options, with their types, helpstrings and advanced marks; `cmake -LH` prints the same, so reading the file saves a process.
 - *Matching the word anywhere in the name*: switches the SDL3_test library and Qt's build tools off.
 
-**Cost.** One more configure, in a fresh folder, for a package with something to trim. The build that follows is smaller.
+**Cost.** None for a library whose options the first guess has, as most do; else one more configure, in a fresh folder. The build that follows is smaller.
 
 *Measured in [notes/recipe-size.md](../notes/recipe-size.md), part (e).*
 
@@ -425,7 +427,7 @@ In the spike's sweeps there was nothing to catch; in its deliberate experiments 
 After `D` is installed in its final place:
 
 1. Find every `*Config.cmake`, `*-config.cmake` and `.cps` file under the prefix (version files and configuration-specific `*@*.cps` files are ignored). The name before the suffix is a CMake package name of `D`. Names that `D`'s settings mark Module-only, or that are already owned by a dependency of `D`, are left out.
-2. Run one **probe**: a generated project, configured with the hook, that calls `find_package(<name> CONFIG QUIET)` for each. The hook reports the imported targets each lookup created, nested lookups taken out. For each target the probe records CMake's `TYPE`, its location/include paths, and any namespaced `A::B` it links that is not defined (trying `find_package(A QUIET)` first when `A` is on the system allowlist).
+2. Run one **probe**: a generated project, configured with the hook, that calls `find_package(<name> CONFIG QUIET)` for each. The hook reports the imported targets each lookup created, nested lookups taken out. For each target the probe records CMake's `TYPE`, its location/include paths, and any namespaced `A::B` it links that is not defined (trying `find_package(A QUIET)` first when `A` is on the system allowlist). It is not made to find the compiler again: `mud` gives it the `CMakeSystem.cmake`, `CMakeCCompiler.cmake` and `CMakeCXXCompiler.cmake` that CMake wrote in `D`'s own build folder a moment before, with the same toolchain file and environment. Nothing is compiled in a probe.
 3. ALIAS targets are not in `IMPORTED_TARGETS` and cannot be listed (`SDL3::SDL3` is one). The probe therefore intercepts `add_library(... ALIAS ...)` and `add_executable(... ALIAS ...)`, scans installed `.cmake` files for target and `ns::target` names, and also tests, with `if(TARGET)`, the names `<X>::<X>` and `<X>` for every `<X>` among `D`'s package name, its `find` names and the names from step 1, each as written, in lower case and in upper case. An alias belongs to the package that owns the target it names.
 4. If the probe fails, each package is probed alone and the ones that stop with an error are recorded in `broken_configs` with the reason. One broken config file does not hide the others (zlib built static-only installs one). Packages that load cleanly are also checked for unusable targets:
    - a lookup rejected by the hook because a target points outside the store, or a target whose existing location or include path lies outside `D`'s prefix and its dependencies' prefixes, is recorded in `broken_configs` with the reason;

@@ -968,6 +968,9 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   announcer.join();
   output.finish();
   end_if_interrupted();
+  if (captured) {
+    captured->out = without_colour(captured->out);
+  }
   return captured;
 }
 

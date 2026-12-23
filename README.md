@@ -16,7 +16,7 @@ Run `mud build` in the folder holding `CMakeLists.txt`. Nothing is written outsi
 $ mud build
  Configuring cmakeapp (dev) as CMake does on this machine
     Building cmakeapp (dev)
-[1/2] Building CXX object CMakeFiles/cmakeapp.dir/main.cpp.o
+[1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable cmakeapp
        Using 1 package from this machine: mud status lists it, mud init records it
     Finished dev in 0.82s, not isolated
@@ -66,11 +66,10 @@ Build and run:
 $ mud run
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
-    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
-[1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
+[1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
     Finished dev in 4.38s
      Running .mud/build/dev/bin/hello
