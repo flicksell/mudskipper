@@ -206,6 +206,7 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "66\n")
         self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
 
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
     @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
     def test_a_copy_of_the_project_makes_the_modules_again(self):
         project = self.make_project("first", {
