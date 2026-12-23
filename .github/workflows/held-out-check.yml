@@ -1,8 +1,9 @@
 name: Held-out checks
 
 # Follow-up jobs of the held-out sweeps (docs/notes/held-out-projects.md, held-out-2.md). Each round
-# replaced the jobs of the one before. This one: what melonDS links after `mud add` of a library
-# it took from the machine, and mixxx after `mud add ffmpeg` with the nasm its error asks for.
+# replaced the jobs of the one before (run 51223958655: melonDS, and mixxx with ffmpeg). This one:
+# what mixxx and Warzone 2100 link after `mud add` of a library they took from the machine, and the
+# smallest project whose pkg-config lookup keeps the machine's library after the `mud add`.
 # Nothing fails the jobs: the logs are the result.
 on:
   push:
@@ -34,8 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: melonds, repo: https://github.com/melonDS-emu/melonDS, ref: "1.1", adds: "zstd enet" }
-          - { name: mixxx, repo: https://github.com/mixxxdj/mixxx, ref: "2.6.1", adds: "ffmpeg" }
+          - { name: warzone2100, repo: https://github.com/Warzone2100/warzone2100, ref: "4.7.0", adds: "zlib curl" }
+          - { name: mixxx, repo: https://github.com/mixxxdj/mixxx, ref: "2.6.1", adds: "zlib" }
     steps:
       - uses: actions/download-artifact@v4
         with: { name: mud-check }
@@ -56,7 +57,9 @@ jobs:
           if [ "$NAME" = mixxx ]; then
             apt-get install -y -q sudo nasm > /dev/null && tools/debian_buildenv.sh setup > /dev/null 2>&1 < /dev/null
           else
-            apt-get install -y -q --no-install-recommends cmake extra-cmake-modules libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev libarchive-dev libenet-dev libzstd-dev libfaad-dev qt6-base-dev qt6-base-private-dev qt6-multimedia-dev qt6-svg-dev > /dev/null
+            ./get-dependencies_linux.sh ubuntu build-dependencies > /dev/null 2>&1
+            mkdir -p /tmp/sdl && curl -sfL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.2.tar.gz | tar xz -C /tmp/sdl --strip-components=1
+            { cmake -G Ninja -S /tmp/sdl -B /tmp/sdl/build && cmake --build /tmp/sdl/build && cmake --install /tmp/sdl/build --prefix /usr/local && ldconfig; } > /dev/null
           fi
           show() {
             echo "--- status"; $m status 2>&1 | head -120
@@ -65,10 +68,41 @@ jobs:
             echo "--- shared libraries"
             for f in $(find .mud/build/dev -maxdepth 2 -type f -executable ! -name '*.so*'); do echo "$f"; ldd "$f" 2>/dev/null | grep -i -E "$1"; done
           }
-          if [ "$NAME" = melonds ]; then echo "=== nothing added"; $m build > b.log 2>&1; echo "exit $?"; tail -2 b.log; show 'zstd|enet'; fi
           for a in $ADDS; do
             echo "=== mud add $a"; $m add $a; $m build > b.log 2>&1; echo "exit $?"; grep -E '^\s+(Using|Missing|Finished|Building)|^error|help:|CMake Error' b.log | tail -14
-            case $a in ffmpeg) p='avcodec|avformat|avutil|swresample|swscale';; *) p='zstd|enet';; esac
+            case $a in ffmpeg) p='avcodec|avformat|avutil|swresample|swscale';; *) p='libz[.]|curl';; esac
             show "$p"
           done
+          SH
+
+  repro:
+    name: pkg-config reproduction
+    needs: mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mud-check }
+      - shell: bash
+        run: |
+          chmod +x mud
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e MUD_INDEX=builtin -v "${PWD}:/w" ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q > /dev/null
+          apt-get install -y -q --no-install-recommends build-essential ca-certificates curl git python3 xz-utils unzip pkg-config > /dev/null
+          export MUD_HOME=/s/h; m=/w/mud
+          try() {
+            echo "=== $1: pkg_check_modules($2), mud add $3"
+            rm -rf /s/p && mkdir -p /s/p && cd /s/p
+            printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(pc C)' 'find_package(PkgConfig REQUIRED)' "pkg_check_modules(DEP REQUIRED IMPORTED_TARGET $2)" 'message(WARNING "found: ${DEP_LINK_LIBRARIES}")' 'add_executable(pc main.c)' 'target_link_libraries(pc PRIVATE PkgConfig::DEP)' > CMakeLists.txt
+            echo 'int main(void) { return 0; }' > main.c
+            $m add $3 2>&1 | tail -1
+            $m build 2>&1 | grep -E 'found:|error|help:|Missing|Using|Finished'
+            $m status 2>&1
+            echo "installed .pc files: $(find /s/h/store -path "*$3-*" -name '*.pc' | tr '\n' ' ')"
+          }
+          try "not on the machine" libenet enet
+          try "not on the machine" libzstd zstd
+          apt-get install -y -q --no-install-recommends libenet-dev libzstd-dev > /dev/null
+          try "on the machine" libenet enet
+          try "on the machine" libzstd zstd
           SH
