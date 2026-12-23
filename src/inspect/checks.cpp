@@ -954,11 +954,28 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
   return false;
 }
 
+// The library `-l<name>` asks for, wherever in `prefixes` it is, relative to its prefix.
+std::optional<std::string> library_anywhere(std::string_view name,
+                                            const std::vector<fs::path>& prefixes) {
+  for (const fs::path& prefix : prefixes) {
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
+         it.increment(error)) {
+      const std::string filename = it->path().filename().string();
+      if (filename.starts_with("lib") && is_library_path(it->path()) &&
+          library_name(filename) == name) {
+        return generic_relative(it->path(), prefix);
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 // The `-l` check of check_installed_files: each `-l` of a `.pc` file names a library mud built
 // or the platform's.
 void check_pc_libraries(const PkgConfigFile& parsed, const std::string& where,
                         const std::vector<fs::path>& prefixes, const PlatformJudge& judge,
-                        std::vector<Leak>& leaks) {
+                        std::vector<Leak>& leaks, std::vector<MisplacedLibrary>& misplaced) {
   std::vector<fs::path> dirs;
   for (const std::vector<std::string>* list : {&parsed.libs, &parsed.libs_private}) {
     for (const std::string& arg : *list) {
@@ -976,7 +993,13 @@ void check_pc_libraries(const PkgConfigFile& parsed, const std::string& where,
       if (arg.starts_with("-l") && arg.size() > 2 && arg.find(';') == std::string::npos &&
           seen.insert(arg).second &&
           !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
-        leaks.push_back(Leak{where, fs::path(arg)});
+        // One the build made and the file looks for in the wrong folder is no library of the
+        // machine's, whether or not the machine has one of that name.
+        if (auto library = library_anywhere(std::string_view(arg).substr(2), prefixes)) {
+          misplaced.push_back(MisplacedLibrary{where, arg, std::move(*library)});
+        } else {
+          leaks.push_back(Leak{where, fs::path(arg)});
+        }
       }
     }
   }
@@ -1488,7 +1511,7 @@ Result<InstalledFindings> check_installed_files(const std::filesystem::path& pre
       if (auto parsed =
               parse_pkgconfig(*content, {{"pcfiledir", file.parent_path().generic_string()}})) {
         if (judge.restricted()) {
-          check_pc_libraries(*parsed, where, prefixes, judge, found);
+          check_pc_libraries(*parsed, where, prefixes, judge, found, findings.misplaced);
         }
         for (const std::vector<std::string>* list :
              {&parsed->cflags, &parsed->libs, &parsed->libs_private}) {

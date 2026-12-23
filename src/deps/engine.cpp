@@ -2293,6 +2293,12 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
             ", a CMake list that pkg-config passes on as one word; a project that reads it "
             "with pkg-config gets a flag no compiler or linker takes");
   }
+  for (const MisplacedLibrary& library : installed->misplaced) {
+    warning(ticked(name) + ": " + fs::path(library.file).filename().generic_string() + " has " +
+            ticked(library.flag) + ", and the library is in " + ticked(library.library) +
+            ", a folder the file does not name; a project that reads it with pkg-config does "
+            "not find it");
+  }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
     return discard(shared.error());
