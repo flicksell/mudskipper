@@ -47,6 +47,14 @@ jobs:
         shell: bash
         run: command -v ninja >/dev/null || if [ "$RUNNER_OS" = macOS ]; then brew install ninja; else sudo apt-get update -qq && sudo apt-get install -y ninja-build; fi
 
+      # What the READMEs of game-loop, imgui-app and drogon-api ask for.
+      - name: Libraries of the system (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev uuid-dev
+
       - name: Build mud
         if: runner.os != 'Windows'
         shell: bash

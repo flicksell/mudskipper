@@ -44,7 +44,7 @@ LIST = [
     Example("http-client", [(["--", "--self-test"], "fish/mudskipper: A fish that walks")]),
     Example("http-server", [(["--", "--check"], '200 ["buy milk"]')]),
     Example("drogon-api", [(["--", "--check"], "200 Hello, mud! (3 letters)")]),
-    Example("game-loop", [(["--", "--headless"], "driver dummy: 120 frames")]),
+    Example("game-loop", [(["--", "--headless"], "driver dummy: 300 frames")]),
     Example("imgui-app", [(["--", "--headless"], "a frame of more than 100 vertices")]),
     Example("tested-library", tests=True, edit="src/roman.cpp"),
     Example("two-tools", [(["--bin", "encode", "--", "hello mud"], "aGVsbG8gbXVk"),
@@ -179,7 +179,8 @@ def check_existing(session, example, profile, row):
     row["build"] = "fails"
     # Without zlib on the machine plain CMake cannot build it either, and mud says what can.
     output, row["first"] = session.mud_command("build", *flags, ok=(0, 1))
-    if "Finished" in output:
+    built = "Finished" in output
+    if built:
         session.expect("not isolated", output, "mud build")
         run_programs(session, example, flags)
         output, _ = session.mud_command("status")
@@ -189,7 +190,9 @@ def check_existing(session, example, profile, row):
     session.expect("mud add zlib", output, "mud status")
 
     session.mud_command("add", "zlib")
-    session.mud_command("build", *flags)
+    _, seconds = session.mud_command("build", *flags)
+    if not built:
+        row["first"] = seconds
     run_programs(session, example, flags)
     output, _ = session.mud_command("status")
     if "this machine" in "\n".join(line for line in output.splitlines() if line.lower().startswith("zlib")):

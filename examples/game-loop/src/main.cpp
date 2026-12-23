@@ -1,5 +1,5 @@
 // A ball that bounces in a window, stepped 60 times a second whatever the frame rate.
-// `--headless` uses SDL's dummy video driver: no window, 120 steps, then the final state.
+// `--headless` uses SDL's dummy video driver: no window, 300 steps, then the final state.
 #include <cstdio>
 #include <string>
 
@@ -58,11 +58,11 @@ int main(int argc, char** argv) {
 
   Ball ball;
   if (headless) {
-    for (int frame = 0; frame < 120; ++frame) {
+    for (int frame = 0; frame < 300; ++frame) {
       ball.step(kStep);
       draw(renderer, ball);
     }
-    std::printf("driver %s: 120 frames, ball at %.0f,%.0f after %d bounces\n", SDL_GetCurrentVideoDriver(),
+    std::printf("driver %s: 300 frames, ball at %.0f,%.0f after %d bounces\n", SDL_GetCurrentVideoDriver(),
                 ball.box.x, ball.box.y, ball.bounces);
   } else {
     SDL_SetRenderVSync(renderer, 1);

@@ -25,3 +25,63 @@ BUILD_SQLITE = false
 USE_STATIC_LIBS_ONLY = true
 USE_SUBMODULE = false
 '''
+
+[[package]]
+name = "jsoncpp"
+version = "1.9.8"
+source = "git+https://github.com/open-source-parsers/jsoncpp?tag=1.9.8#8519b8381f3c741ad1421f88237b1deda0b11412"
+entry = '''
+name = "jsoncpp"
+version = "1.9.8"
+
+git = "https://github.com/open-source-parsers/jsoncpp"
+tag = "1.9.8"
+rev = "8519b8381f3c741ad1421f88237b1deda0b11412"
+
+# The name of its shared build, which projects written against one link (drogon).
+aliases = { jsoncpp_lib = "jsoncpp_static" }
+'''
+
+[[package]]
+name = "trantor"
+version = "1.5.29"
+source = "git+https://github.com/an-tao/trantor?tag=v1.5.29#78e480f5e138acdc05f76c55a2716718cd846364"
+entry = '''
+name = "trantor"
+version = "1.5.29"
+
+git = "https://github.com/an-tao/trantor"
+tag = "v1.5.29"
+rev = "78e480f5e138acdc05f76c55a2716718cd846364"
+
+find = ["Trantor"]
+
+[options]
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+TRANTOR_USE_TLS = "none"
+
+# The flag is for GCC, where trantor builds with -Werror. Given to cl it replaces CMake's
+# default flags and is not a valid option.
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true } }
+'''
+
+[[package]]
+name = "zlib"
+version = "1.4"
+source = "git+https://github.com/madler/zlib?tag=v1.4#99623ef7097352da7993ba614161fd6a311e046e"
+entry = '''
+name = "zlib"
+version = "1.4"
+
+git = "https://github.com/madler/zlib"
+tag = "v1.4"
+rev = "99623ef7097352da7993ba614161fd6a311e046e"
+
+find = ["ZLIB"]
+module-only = ["ZLIB"]
+options = { ZLIB_BUILD_SHARED = false }
+# CMake's FindZLIB looks for MSVC's static name (libzs.lib, libzsd.lib) only with this.
+find-variables = { ZLIB_USE_STATIC_LIBS = true }
+aliases = { zlib = "ZLIB::ZLIB", zlibstatic = "ZLIB::ZLIB" }
+'''

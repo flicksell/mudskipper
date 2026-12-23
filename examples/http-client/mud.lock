@@ -74,3 +74,48 @@ rev = "55f93686c01528224f448c19128836e7df245f72"
 
 find = ["nlohmann_json"]
 '''
+
+[[package]]
+name = "openssl"
+version = "4.1.1"
+source = "url+https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz#sha256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"
+entry = '''
+# Static libcrypto and libssl, without the command-line program, tests or manuals.
+name = "openssl"
+version = "4.1.1"
+
+url = "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz"
+sha256 = "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"
+
+repositories = ["https://github.com/openssl/openssl"]
+
+find = ["OpenSSL"]
+targets = ["OpenSSL::SSL", "OpenSSL::Crypto"]
+
+build = "commands"
+
+# --api=3.0: everything is built, but a consumer sees the deprecations of 3.0, the API projects are
+# written against; trantor builds with -Werror and calls X509_check_ip_asc, deprecated in 4.1.
+
+[commands]
+tools = ["perl", "make"]
+configure = [[
+  "perl", "{source}/Configure", "--prefix={prefix}", "--openssldir={prefix}/ssl", "--libdir=lib",
+  "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "--api=3.0",
+]]
+build = [["make", "-j{jobs}", "build_libs"]]
+# Its Makefile sets DESTDIR itself, which hides the environment's.
+install = [["make", "install_dev", "DESTDIR={destdir}"]]
+
+# OpenSSL's own build for Visual C++: Perl from PATH (Strawberry Perl) and Visual Studio's nmake.
+# Without assembly, so that no NASM is needed.
+[windows.commands]
+tools = ["perl", "nmake"]
+configure = [[
+  "perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl",
+  "--libdir=lib", "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm",
+  "no-makedepend", "--api=3.0",
+]]
+build = [["nmake", "/nologo", "build_libs"]]
+install = [["nmake", "/nologo", "install_dev"]]
+'''

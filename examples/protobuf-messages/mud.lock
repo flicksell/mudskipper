@@ -2,6 +2,25 @@
 version = 2
 
 [[package]]
+name = "abseil"
+version = "20260817.0"
+source = "git+https://github.com/abseil/abseil-cpp?tag=20260817.0#2065f4ded0558c6f89fee67c8e5228feb4eb960e"
+entry = '''
+name = "abseil"
+version = "20260817.0"
+
+git = "https://github.com/abseil/abseil-cpp"
+tag = "20260817.0"
+rev = "2065f4ded0558c6f89fee67c8e5228feb4eb960e"
+
+find = ["absl"]
+targets = ["absl::strings"]
+
+[options]
+ABSL_LOCAL_GOOGLETEST_DIR = ""
+'''
+
+[[package]]
 name = "protobuf"
 version = "37.0"
 source = "git+https://github.com/protocolbuffers/protobuf?tag=v37.0#0ff1aa5eaf4fca1b1c1c6c857182328d02c475b3"
