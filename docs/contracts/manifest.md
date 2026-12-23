@@ -13,7 +13,8 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
 - The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
 - Option names, in `[cmake].options`, in a dependency's `options`, and in `find-variables`, must match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
-- CMake package names in `find` and `module-only`, component names in `components`, and `vendor` request names, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$` (`vendor` keys are normalised to lower case, and two keys that collide after lower-casing are an error).
+- CMake package names in `find` and `module-only`, and component names in `components`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`.
+- `vendor` request names must match `^[a-z0-9][a-z0-9_.+-]*$`, as in [index.md](index.md): an upper-case letter is an error, not lowered. `FetchContent` compares names without regard to case, so the lower-case spelling answers any.
 - Target names in `targets`, and both the alias keys and target values in `aliases`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$`.
 - Manifest errors exit with code 2.
 
@@ -63,10 +64,11 @@ conventions = false             # wrapped mode only: apply the layout convention
 from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine; ["*"]: everything does
 pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
 variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
+environment = ["XML_CATALOG_FILES"]     # wrapped mode: environment variables the project's build reads
 toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file
 ```
 
-The last four are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
+The last five are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
 
 `[profile.*]` is *reserved*.
 
@@ -113,7 +115,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | `components` | array of strings | The components to look its CMake package up with when the package defines no target unless asked for components and its installed files do not name them ([interception.md](interception.md), "Target discovery"). Default: the components its files name |
 | `aliases` | table: string values | Further target names, given whenever its package is answered, by `find_package` or `FetchContent`: alias → exported target. A `find_package` answer defines only those with `::`; a link of one without `::` reaches its target unless the project has a target of that name ([interception.md](interception.md), "From the store", step 8) |
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
-| `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
+| `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: lower-case request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
 | `deps` | array of strings | Packages the library's CMake build needs and does not look up by a name `mud` knows ([backends.md](backends.md), "`deps`") |
 | `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |
 | `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |

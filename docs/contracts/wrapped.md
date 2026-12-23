@@ -1,6 +1,6 @@
 # Wrapped mode
 
-Status: Implemented (M2, macOS and Linux).
+Status: Implemented (M2), on macOS, Linux and Windows.
 
 Wrapped mode drives a project that has its own `CMakeLists.txt`, unchanged. The project's file stays the true root: everything in it behaves as before. `mud` adds its toolchain file, its dependency hook, and one generated file that is included right after the project's first `project()` call. A project can adopt `mud` in stages and stop at any of them:
 

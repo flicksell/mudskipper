@@ -1,6 +1,6 @@
 # Toolchain and build profile
 
-Status: Implemented (M1, macOS and Linux). The Windows parts are specified here and implemented in M2.
+Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
 
 Milestone 1 added: the SDK root, the search restrictions, the build environment, the roots the leak checks use, and the hook on the configure command. The reasons are in [`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md), question 5.
 
@@ -216,7 +216,7 @@ Why nothing else: no CMake setting covers what Find modules and compilers read f
 
 *To be proven in milestone 1:* the spike ran these one variable at a time and built its 35 libraries in the user's full environment. A machine where the base tools are not under `/usr/bin` and `/bin` (NixOS) will not work with this `PATH`; that is a known limit until someone needs it.
 
-A project whose own `build.cmake` needs a variable from the user's environment has no way to get it in milestone 1. Wrapped mode (M2) decides how a manifest names such variables.
+A project with its own `CMakeLists.txt` names the variables of the user's environment that its build reads in `[cmake] environment` ([wrapped.md](wrapped.md), "Manifest"). A `build.cmake` of a project without one has no way to get any.
 
 ### The environment of an open build
 

@@ -261,7 +261,7 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 ## Output
 
-- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, and the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`.
+- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`, and the tables of `mud status` and of `mud init` in a CMake project.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
 - **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program. The project's build (`cmake --build`) is also kept, for what a failure says it could not find ([wrapped.md](wrapped.md), "Lookups answered not found"), so Ninja's output is not a terminal; on a terminal `mud` writes each of Ninja's status lines (`[3/10] ...`) over the one before, shortened in the middle to its width, as Ninja does there, and passes `CLICOLOR_FORCE=1` when colour is on.
 
@@ -278,7 +278,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
      Running .mud/build/dev/bin/game
 ```
 
-- Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`.
+- Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
 - Of a project with its own CMake, `Using ...` before `Finished` for what comes from this machine, and `, isolated`, `, isolated but for <N>` or `, not isolated` at the end of `Finished` ([wrapped.md](wrapped.md), "Open and isolated builds"). An open build's `Configuring` line ends in `as CMake does on this machine`.
 - `Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (<why>)`: once, when an open build leaves them to it.
