@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -343,11 +344,14 @@ fs::path internal::find_python(std::string_view path_list) {
 }
 
 Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja) {
+  // Ninja is there long before CMake is unpacked.
+  auto getting_ninja =
+      std::async(std::launch::async, [&] { return provide(names::env_ninja, ninja); });
   auto cmake_path = provide(names::env_cmake, cmake);
+  auto ninja_path = getting_ninja.get();
   if (!cmake_path) {
     return std::unexpected(cmake_path.error());
   }
-  auto ninja_path = provide(names::env_ninja, ninja);
   if (!ninja_path) {
     return std::unexpected(ninja_path.error());
   }
