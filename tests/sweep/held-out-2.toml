@@ -206,7 +206,7 @@ setup = { linux = [
   'python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtmultimedia qtcharts -O C:/Qt',
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"Qt6_ROOT=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
   "vs=$(\"/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe\" -latest -products \"*\" -property installationPath | tr \"\\\\\" /) && printf '%s\\n' \"PATH+=$vs/VC/Tools/Llvm/x64/bin\" \"CC=clang-cl\" \"CXX=clang-cl\" >> \"$SWEEP_ENV\"",
-  'for d in "/c/VulkanSDK"/*; do echo "VULKAN_SDK=$(cygpath -m "$d")" >> "$SWEEP_ENV"; done',
+  'for d in /c/VulkanSDK/*; do echo "VULKAN_SDK=$(cygpath -m "$d")" >> "$SWEEP_ENV"; echo "PATH+=$(cygpath -m "$d")/Bin" >> "$SWEEP_ENV"; done',
 ] }
 from = "emulator"
 
@@ -372,7 +372,7 @@ setup = { linux = [
   "printf '%s\\n' \"VCPKG_ROOT=$HOME/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'C:/vcpkg/vcpkg install --triplet x64-windows boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-locale boost-beast boost-json luajit libmariadb pugixml openssl fmt zlib',
+  'cd C:/vcpkg && C:/vcpkg/vcpkg install --triplet x64-windows boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-locale boost-beast boost-json luajit libmariadb pugixml openssl fmt zlib',
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "server"
@@ -524,7 +524,7 @@ setup = { linux = [
   'brew install -q cgal',
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'C:/vcpkg/vcpkg install --triplet x64-windows yasm-tool boost-headers gmp mpfr',
+  'C:/vcpkg/vcpkg install --triplet x64-windows cgal',
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "library"
