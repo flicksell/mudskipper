@@ -93,7 +93,7 @@ What no search can redirect stays the machine's: a path written out, a `find_*` 
 
 ### pkg-config modules of a library that installs none
 
-When a CMake file of the project mentions pkg-config, `mud` writes a `.pc` file for each store library of the build that installs none, into `.mud/pc/<profile>/`, which follows the store's own `.pc` folders in the search path of open and isolated builds alike.
+When a CMake file of the project mentions pkg-config, `mud` writes a `.pc` file for each store library of the build that installs none, into `.mud/pc/<profile>/`, which follows the store's own `.pc` folders in the search path of open and isolated builds alike. The machine needs no pkg-config for them: where it has none, the project gets `mud`'s own ([interception.md](interception.md), "What the hook cannot see"), also in an open build that names a dependency, unless the user's `PKG_CONFIG` names one.
 
 - **Its names.** Those the table of what entries install has for the library ([index.md](index.md)); and its name with and without `lib`, each plain and followed by `<major>`, `-<major>`, `<major>.<minor>`, `-<major>.<minor>` and `<major><minor>`: `enet` gives `enet` and `libenet`, Lua 5.4 `lua`, `lua5.4`, `lua-5.4`, `lua54` and so on. A name that a store library's own `.pc` file has is left to that.
 - **Its contents.** What CMake compiles and links a program with that links the library's targets: a small project that does so is configured once with the build's compiler, and its `build.ninja` read. `Cflags` holds the include folders and definitions; `Libs` the folders and names of the library and of everything it needs, in link order. `Version` is the entry's, or 0 when it has none.

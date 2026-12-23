@@ -219,6 +219,11 @@ std::string module_text(const std::string& package, const std::string& version,
   const std::string root = prefix.parent_path().generic_string() + "/";
   for (const std::string& value : {use.link_path, use.link_libraries}) {
     for (const std::string& word : build_words(value)) {
+      // MSVC's linker, which CMake gives folders this way.
+      if (word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
+        add_folder(fs::path(word.substr(9)).generic_string());
+        continue;
+      }
       if (word.starts_with("-L")) {
         add_folder(word.substr(2));
         continue;

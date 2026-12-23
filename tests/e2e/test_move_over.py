@@ -206,8 +206,6 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "66\n")
         self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
 
-    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
-    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
     def test_a_copy_of_the_project_makes_the_modules_again(self):
         project = self.make_project("first", {
             "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
@@ -229,6 +227,45 @@ class MoveOver(MudTestCase):
         self.assertFalse((copy / ".mud.old").exists())
         status = self.mud("status", cwd=copy)
         self.assertIn("mud store 1.3.18", status.out)
+        manifest = copy / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            'from-machine = ["*"]\n', ""), encoding="utf-8")
+        ran = self.mud("run", cwd=copy)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertTrue(said(ran, "Finished")[0].endswith(", isolated"), msg=repr(ran))
+
+    @unittest.skipIf(os.name == "nt", "a machine of the tests has none that CMake takes there")
+    def test_a_machine_without_pkg_config(self):
+        # The modules are all mud's, so that mud's own pkg-config is enough.
+        project = self.make_project("none", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(TERN REQUIRED IMPORTED_TARGET libtern)\n" + APP +
+                              "target_link_libraries(app PRIVATE PkgConfig::TERN)\n",
+            "main.cpp": MAIN})
+        programs = self.tmp / "programs"
+        programs.mkdir()
+        for folder in ("/usr/bin", "/bin"):
+            for program in os.listdir(folder):
+                if "pkg-config" not in program and "pkgconf" not in program:
+                    if not os.path.lexists(programs / program):
+                        os.symlink(os.path.join(folder, program), programs / program)
+        env = self.env()
+        env["PATH"] = str(programs)
+        # mud adds the folders of its CMake and Ninja to PATH.
+        for variable, names in (("MUD_CMAKE", ("cmake", "ctest")), ("MUD_NINJA", ("ninja",))):
+            if variable in env:
+                for program in names:
+                    (programs / program).unlink(missing_ok=True)
+                    os.symlink(os.path.join(os.path.dirname(env[variable]), program),
+                               programs / program)
+                env[variable] = str(programs / names[0])
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+        self.assertIn("PKG_CONFIG_EXECUTABLE:FILEPATH=" + str(self.home),
+                      (project / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text())
 
     def test_the_first_add_keeps_the_lockfile_a_project_brings(self):
         url, _ = self.lib_repo("basic-leaf", tag="v1")

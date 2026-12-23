@@ -445,10 +445,13 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
         path += dir + separator;
       }
       open["PKG_CONFIG_PATH"] = path + open["PKG_CONFIG_PATH"];
-      // macOS has no pkg-config of its own: mud's reads those folders.
-      if (const auto own = hook_env->find("PKG_CONFIG");
-          own != hook_env->end() && machine_pkg_config_program(open).empty()) {
-        open["PKG_CONFIG"] = own->second;
+      // A machine without a pkg-config: mud's reads those folders.
+      if (open["PKG_CONFIG"].empty() && machine_pkg_config_program(open).empty()) {
+        auto own = own_pkg_config(*home);
+        if (!own) {
+          return std::unexpected(own.error());
+        }
+        open["PKG_CONFIG"] = own->string();
       }
     }
     return open;
@@ -460,6 +463,19 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   }
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
+  }
+  // The same where the build environment reaches no pkg-config (on Windows it reaches those of
+  // the user's program folders).
+  if (!pkgconfig_dirs.empty() && !env.contains("PKG_CONFIG")) {
+    const auto folders = env.find(std::string(names::env_program_path));
+    if (machine_pkg_config_program(env).empty() &&
+        (folders == env.end() || machine_pkg_config_program({{"PATH", folders->second}}).empty())) {
+      auto own = own_pkg_config(*home);
+      if (!own) {
+        return std::unexpected(own.error());
+      }
+      env["PKG_CONFIG"] = own->string();
+    }
   }
   // A project that keeps its own toolchain file keeps the package manager behind it, which
   // fetches what it provides during the configure (vcpkg's manifest mode): no offline variables
