@@ -1252,14 +1252,53 @@ void check_machine_names(const Section& top, const Manifest& manifest) {
   }
 }
 
+WorkspaceSpec read_workspace(const Section& workspace) {
+  workspace.check_keys({"members", "exclude"});
+  workspace.require("members");
+  WorkspaceSpec spec;
+  for (const auto& [key, list] :
+       {std::pair{"members", &spec.members}, std::pair{"exclude", &spec.exclude}}) {
+    *list = workspace.strings(key, [&](const Region& where, std::string& item) {
+                       const std::string written = item;
+                       workspace.check_path(key, where, item);
+                       const std::vector<std::string_view> parts = split(item, '/');
+                       if (item == "." && !written.empty()) {
+                         workspace.ctx.fail(
+                             where, workspace.name_of(key) + " names the workspace's own folder: " +
+                                        ticked(written),
+                             "the root is a member when its mud.toml has [package]");
+                       } else if (std::ranges::find(parts, "**") != parts.end()) {
+                         workspace.ctx.fail(where,
+                                            workspace.name_of(key) + " cannot use `**`: " +
+                                                ticked(written),
+                                            "a `*` stands for one part of a path: write one "
+                                            "pattern for each depth");
+                       }
+                     }).value_or(std::vector<std::string>());
+  }
+  return spec;
+}
+
 Manifest read_manifest(Context& ctx, const toml::table& root) {
   const Section top{ctx, root, "", ""};
   top.check_keys(
       {"package", "build", "lib", "bin", "test", "dependencies", "dev-dependencies", "overrides",
-       "cmake"},
+       "cmake", "workspace"},
       {"profile"});
 
   Manifest manifest;
+  if (const auto workspace = top.child("workspace")) manifest.workspace = read_workspace(*workspace);
+  if (top.has("workspace") && !top.has("package")) {
+    // A virtual workspace is no package, and has nothing one has.
+    for (auto&& [key, value] : root) {
+      if (key.str() == "workspace" || key.str() == "overrides") continue;
+      ctx.fail(key.source(),
+               "[" + std::string(key.str()) + "] needs [package], which this workspace root lacks",
+               "put it in the mud.toml of a member, or make the root a package with [package]");
+    }
+    manifest.overrides = read_dependencies(top, "overrides");
+    return manifest;
+  }
   if (!top.has("package")) ctx.fail(Region{}, "missing required table [package]");
   if (const auto package = top.child("package")) read_package(*package, manifest);
   if (const auto build = top.child("build")) read_build(*build, manifest);
@@ -1378,6 +1417,23 @@ bool machine_pattern_matches(std::string_view pattern, std::string_view name) {
     return name.starts_with(pattern);
   }
   return name == pattern;
+}
+
+Result<std::optional<WorkspaceSpec>> parse_workspace(std::string_view toml_text,
+                                                     std::string_view file_name) {
+  try {
+    const toml::table root = toml::parse(toml_text);
+    if (!root.contains("workspace")) return std::nullopt;
+    Context ctx{file_name, std::nullopt, host_system()};
+    std::optional<WorkspaceSpec> spec;
+    if (const auto workspace = Section{ctx, root, "", ""}.child("workspace")) {
+      spec = read_workspace(*workspace);
+    }
+    if (ctx.error) return std::unexpected(*ctx.error);
+    return spec;
+  } catch (const toml::parse_error&) {
+    return std::nullopt;
+  }
 }
 
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,

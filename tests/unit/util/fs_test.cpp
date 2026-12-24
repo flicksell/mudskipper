@@ -375,6 +375,23 @@ TEST_CASE("find_project_root passes over a manifest of another user above the st
   CHECK(find(mine, 0) == std::nullopt);
 }
 
+TEST_CASE("find_project_root goes on past a folder that is not wanted") {
+  test::TempDir temp;
+  const fs::path outer = temp.path / "outer";
+  const fs::path inner = outer / "inner";
+  test::put(outer / "mud.toml", "");
+  test::put(inner / "mud.toml", "");
+  const auto above = [&](const fs::path& folder) { return folder != inner; };
+  CHECK(mud::find_project_root(inner, nullptr, above) == outer);
+  CHECK(mud::find_project_root(inner, nullptr, [](const fs::path&) { return false; }) ==
+        std::nullopt);
+  // The first folder is no longer where the project is, so what is above it is checked.
+  const auto owner = [&](const fs::path& path) -> std::optional<unsigned long> {
+    return path == outer / "mud.toml" ? 1001 : 1000;
+  };
+  CHECK(mud::internal::find_project_root(inner, 1000, owner, nullptr, above) == std::nullopt);
+}
+
 TEST_CASE("list_files lists regular files recursively, sorted, without hidden ones") {
   test::TempDir temp;
   const fs::path root = temp.path / "project";

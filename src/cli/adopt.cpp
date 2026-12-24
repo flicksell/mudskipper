@@ -278,14 +278,30 @@ void print_rows(const std::vector<Row>& rows) {
   std::fflush(stdout);
 }
 
-Result<int> status(const fs::path& project_root) {
+Result<int> status(const fs::path& project_root, const Workspace* workspace,
+                   const std::vector<std::string>& members) {
   Manifest manifest;
   std::error_code error;
   bool open = false;
   // Reads only, and so creates no `.mud`, and reads nothing in one that is not mud's own.
   const auto own = own_project_dir(project_root);
   if (!own) return std::unexpected(own.error());
-  if (fs::is_regular_file(project_root / names::manifest, error)) {
+  std::vector<const Member*> shown; // of a workspace
+  if (workspace != nullptr) {
+    if (members.empty()) {
+      manifest = workspace->manifest;
+      for (const Member& member : workspace->members) shown.push_back(&member);
+    } else {
+      for (const std::string& name : members) {
+        shown.push_back(workspace->find(name));
+        const Manifest& theirs = shown.back()->manifest;
+        manifest.dependencies.insert(manifest.dependencies.end(), theirs.dependencies.begin(),
+                                     theirs.dependencies.end());
+        manifest.dev_dependencies.insert(manifest.dev_dependencies.end(),
+                                         theirs.dev_dependencies.begin(), theirs.dev_dependencies.end());
+      }
+    }
+  } else if (fs::is_regular_file(project_root / names::manifest, error)) {
     auto package = load_package(project_root);
     if (!package) return std::unexpected(package.error());
     manifest = std::move(package->manifest);
@@ -307,6 +323,23 @@ Result<int> status(const fs::path& project_root) {
 
   std::vector<Row> rows;
   std::set<std::string> seen;
+  // The configure is the whole workspace's: of its lookups, a member's own are those its folder's
+  // files made.
+  const bool one_member = workspace != nullptr && !members.empty();
+  const auto of_the_member = [&](const Request& request) {
+    return !one_member || std::ranges::any_of(shown, [&](const Member* member) {
+      return resolves_inside(fs::path(request.from), member_folder(project_root, member->dir));
+    });
+  };
+  for (const Member* member : shown) {
+    for (const auto* uses : {&member->uses, &member->dev_uses}) {
+      for (const std::string& name : *uses) {
+        const std::string& dir = workspace->find(name)->dir;
+        add_row(rows, seen,
+                {name, "this workspace: " + (dir == "." ? "its root" : dir), ""});
+      }
+    }
+  }
   // Where each package really comes from (wrapped.md, "Where a package comes from").
   std::vector<StoreLibrary> store;
   std::vector<UsedPackage> used;
@@ -361,7 +394,7 @@ Result<int> status(const fs::path& project_root) {
   }
   if (last) {
     for (const Request& request : last->requests) {
-      if (!own_lookup(request)) continue;
+      if (!own_lookup(request) || !of_the_member(request)) continue;
       if (const std::string platform = answer_source(request); !platform.empty()) {
         add_row(rows, seen, {request.name, platform, ""});
         continue;
@@ -390,14 +423,16 @@ Result<int> status(const fs::path& project_root) {
       }
       add_row(rows, seen, {request.name, source, move_hint(map, request.name)});
     }
-    for (const MissingLookup& missing : last->missing) {
+    for (const MissingLookup& missing :
+         one_member ? std::vector<MissingLookup>() : last->missing) {
       Row row = missing_row(missing);
       if (!missing.package.empty() && declared(missing.package)) {
         row.next = ticked(missing.package) + " is in mud.toml, and gives nothing by that name";
       }
       add_row(rows, seen, std::move(row));
     }
-    for (const wrapped::Subproject& subproject : last->subprojects) {
+    for (const wrapped::Subproject& subproject :
+         one_member ? std::vector<wrapped::Subproject>() : last->subprojects) {
       if (built_subproject(subproject)) continue;
       add_row(rows, seen,
               {subproject.name, "vendored: " + subproject.folder,

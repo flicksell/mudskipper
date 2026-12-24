@@ -22,14 +22,20 @@ struct BuildOptions {
   std::filesystem::path project_root;
   ProfileName profile = ProfileName::dev;
   std::optional<int> jobs;
+  // In a workspace (docs/contracts/workspace.md), whose root `project_root` then is: the names of
+  // the members to build, run or test. Empty: every member. Empty for a project of one package.
+  std::vector<std::string> members = {};
 };
 
 struct BuildResult {
+  // The project. For a workspace its combined manifest, with the executables and tests of the
+  // selected members.
   Package package;
   std::filesystem::path build_dir; // .mud/build/<profile>
 };
 
-// Generates, configures when needed, builds every target, and refreshes the root
+// Generates, configures when needed, builds every target (of a workspace, those of the selected
+// members and what they need), and refreshes the root
 // compile_commands.json. A compile or link failure is an Error with exit_failure.
 Result<BuildResult> build(const BuildOptions& options);
 

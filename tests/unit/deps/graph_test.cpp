@@ -92,6 +92,12 @@ TEST_CASE("link plan: the whole closure of [dependencies] is linked, dependents 
   CHECK(plan.finds[5].name == "SDL3_image");
 }
 
+TEST_CASE("link plan: of a part of the project, by its own dependencies") {
+  const mud::LinkPlan plan = mud::link_plan(sample(), {"libpng", "not-on-this-system"}, {"fmt"});
+  CHECK(plan.targets == std::vector<std::string>{"PNG::PNG", "ZLIB::ZLIB"});
+  CHECK(plan.dev_targets == std::vector<std::string>{"fmt::fmt"});
+}
+
 TEST_CASE("link plan: prefixes and .pc folders follow the graph order") {
   const mud::Graph graph = sample();
   const auto prefixes = mud::prefixes(graph);

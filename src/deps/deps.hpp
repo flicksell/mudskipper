@@ -155,6 +155,10 @@ struct LinkPlan {
   std::vector<std::string> dev_targets; // what [dev-dependencies] adds to that
 };
 LinkPlan link_plan(const Graph& graph);
+// The same for a part of the project that depends on `roots`, and in its tests on `dev_roots`: a
+// member of a workspace. Names the graph lacks are passed over.
+LinkPlan link_plan(const Graph& graph, const std::vector<std::string>& roots,
+                   const std::vector<std::string>& dev_roots);
 
 // What the hook is told for the project's own configure: every package of the graph, and on
 // Linux what the platform's libraries and headers are, as a dependency's build is told. The
@@ -181,6 +185,9 @@ struct AddRequest {
   std::string sha256;   // only with `url`; empty = download the archive and compute it
   // A folder: absolute, or relative to the current folder. Written relative to the project.
   std::filesystem::path path;
+  // The folder of the member of the workspace `project_root` whose mud.toml is edited
+  // (Member::dir); empty when the project is no workspace.
+  std::string member = {};
   // When non-empty and mud.toml does not exist, start from this manifest text and create
   // mud.toml only when the whole add succeeds.
   std::string initial_manifest;
@@ -207,8 +214,10 @@ struct Removed {
 
 // Removes the named entries from the manifest and the lockfile. Nothing is changed when any
 // of the names is not a dependency.
+// `member`: as in AddRequest.
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
-                                                 const std::vector<std::string>& names);
+                                                 const std::vector<std::string>& names,
+                                                 const std::string& member = {});
 
 struct Updated {
   std::string name;

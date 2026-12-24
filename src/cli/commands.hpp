@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "manifest/workspace.hpp"
 #include "spec/spec.hpp"
 #include "util/result.hpp"
 
@@ -44,9 +45,11 @@ Result<int> search_command(std::string_view text);
 Result<int> info_command(std::string_view name, const std::filesystem::path& cwd);
 
 // `mud tree [--why <name>]` for the project at `root`, which has a mud.toml unless it is a
-// wrapped project without one. Builds nothing. Returns the exit code.
+// wrapped project without one. For `workspace`, when it is one, a tree of each of `members`, or
+// of every member when that is empty. Builds nothing. Returns the exit code.
 Result<int> tree_command(const std::filesystem::path& root, bool has_manifest,
-                         const std::optional<std::string>& why);
+                         const std::optional<std::string>& why, const Workspace* workspace,
+                         const std::vector<std::string>& members);
 
 // What a completion script completes: the command names, the flags every command takes, and
 // for each command its own flags and the fixed words it takes as arguments.

@@ -30,11 +30,17 @@ std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"
 // At most this many paths are printed by --why.
 constexpr std::size_t max_paths = 100;
 
-struct Graph {
+// Where a tree starts: the project, or a member of a workspace.
+struct Top {
   std::string project;                           // "<name> v<version>", or the folder name
-  std::vector<std::string> roots;                // [dependencies], sorted
-  std::vector<std::string> dev_roots;            // [dev-dependencies], sorted
-  std::vector<std::string> declared;             // FetchContent packages mud.toml lacks, sorted
+  std::vector<std::string> roots = {};           // [dependencies], sorted
+  std::vector<std::string> dev_roots = {};       // [dev-dependencies], sorted
+  std::vector<std::string> declared = {};        // FetchContent packages mud.toml lacks, sorted
+};
+
+struct Graph {
+  std::vector<Top> tops;
+  std::set<std::string> members;                 // of the workspace: built with the project
   std::set<std::string> overridden;              // names in [overrides]
   std::map<std::string, std::vector<std::string>> edges; // built package -> its dependencies
   std::map<std::string, std::string> labels;     // name -> "<name> <version or commit>"
@@ -61,21 +67,52 @@ std::string label_of(const std::string& name, const LockedPackage* locked,
   return name;
 }
 
-Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
+std::string titled(const Manifest& manifest) { return manifest.name + " v" + manifest.version; }
+
+// The names in `dependencies` and in `uses`, sorted.
+std::vector<std::string> names_of(const std::vector<Dependency>& dependencies,
+                                  const std::vector<std::string>& uses = {}) {
+  std::vector<std::string> names = uses;
+  for (const Dependency& dep : dependencies) {
+    names.push_back(dep.name);
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspace* workspace,
+                         const std::vector<std::string>& members) {
   Graph graph;
-  graph.project = root.filename().string();
-  if (has_manifest) {
+  if (workspace != nullptr) {
+    for (const Member& member : workspace->members) {
+      const std::string& name = member.manifest.name;
+      graph.members.insert(name);
+      graph.edges[name] = names_of(member.manifest.dependencies, member.uses);
+      graph.labels[name] = titled(member.manifest);
+      if (members.empty() || std::ranges::find(members, name) != members.end()) {
+        graph.tops.push_back(
+            Top{titled(member.manifest), graph.edges[name],
+                names_of(member.manifest.dev_dependencies, member.dev_uses)});
+      }
+    }
+    // An override that settles a member's entry is no longer among the combined manifest's.
     auto manifest = load_manifest(root / names::manifest);
     if (!manifest) {
       return std::unexpected(manifest.error());
     }
-    graph.project = manifest->name + " v" + manifest->version;
-    for (const Dependency& dep : manifest->dependencies) {
-      graph.roots.push_back(dep.name);
+    for (const Dependency& dep : manifest->overrides) {
+      graph.overridden.insert(dep.name);
     }
-    for (const Dependency& dep : manifest->dev_dependencies) {
-      graph.dev_roots.push_back(dep.name);
+  } else {
+    graph.tops.push_back(Top{root.filename().string()});
+  }
+  if (workspace == nullptr && has_manifest) {
+    auto manifest = load_manifest(root / names::manifest);
+    if (!manifest) {
+      return std::unexpected(manifest.error());
     }
+    graph.tops.front() = Top{titled(*manifest), names_of(manifest->dependencies),
+                             names_of(manifest->dev_dependencies)};
     for (const Dependency& dep : manifest->overrides) {
       graph.overridden.insert(dep.name);
     }
@@ -110,8 +147,12 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
     }
   }
 
-  std::set<std::string> named(graph.roots.begin(), graph.roots.end());
-  named.insert(graph.dev_roots.begin(), graph.dev_roots.end());
+  std::set<std::string> named;
+  for (const Top& top : graph.tops) {
+    named.insert(top.roots.begin(), top.roots.end());
+    named.insert(top.dev_roots.begin(), top.dev_roots.end());
+  }
+  std::vector<std::string> declared;
   for (const LockedPackage& locked : lockfile->packages) {
     if (locked.declared) {
       graph.declared_all.insert(locked.name);
@@ -119,17 +160,26 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
         graph.in_tree.insert(locked.name);
       }
       if (!named.contains(locked.name)) {
-        graph.declared.push_back(locked.name);
+        declared.push_back(locked.name);
       }
     }
   }
   std::set<std::string> everyone = named;
-  everyone.insert(graph.declared.begin(), graph.declared.end());
+  everyone.insert(declared.begin(), declared.end());
+  if (workspace == nullptr) {
+    graph.tops.front().declared = std::move(declared);
+  } else if (!declared.empty() && members.empty()) {
+    // Which member's build.cmake declares each is not recorded.
+    graph.tops.push_back(Top{"workspace", {}, {}, std::move(declared)});
+  }
   for (const auto& [name, children] : graph.edges) {
     everyone.insert(name);
     everyone.insert(children.begin(), children.end());
   }
   for (const std::string& name : everyone) {
+    if (graph.members.contains(name)) {
+      continue;
+    }
     const auto meta = metas.find(name);
     graph.labels[name] =
         label_of(name, lockfile->find(name), meta == metas.end() ? nullptr : &meta->second);
@@ -145,6 +195,9 @@ bool built(const Graph& graph, const std::string& name) {
 // The label with the marks of cli.md: (override), (FetchContent), (not built).
 std::string marked(const Graph& graph, const std::string& name) {
   std::string text = graph.labels.at(name);
+  if (graph.members.contains(name)) {
+    return text + " (member)";
+  }
   if (graph.overridden.contains(name)) {
     text += " (override)";
   }
@@ -196,17 +249,20 @@ void paths_to(const Graph& graph, const std::string& name, const std::string& ta
 } // namespace
 
 Result<int> tree_command(const fs::path& root, bool has_manifest,
-                         const std::optional<std::string>& why) {
-  auto loaded = load_graph(root, has_manifest);
+                         const std::optional<std::string>& why, const Workspace* workspace,
+                         const std::vector<std::string>& members) {
+  auto loaded = load_graph(root, has_manifest, workspace, members);
   if (!loaded) {
     return std::unexpected(loaded.error());
   }
   const Graph& graph = *loaded;
   std::vector<std::string> unbuilt;
-  for (const auto* list : {&graph.roots, &graph.dev_roots, &graph.declared}) {
-    for (const std::string& name : *list) {
-      if (!built(graph, name)) {
-        unbuilt.push_back(name);
+  for (const Top& top : graph.tops) {
+    for (const auto* list : {&top.roots, &top.dev_roots, &top.declared}) {
+      for (const std::string& name : *list) {
+        if (!built(graph, name) && std::ranges::find(unbuilt, name) == unbuilt.end()) {
+          unbuilt.push_back(name);
+        }
       }
     }
   }
@@ -225,22 +281,25 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
   if (why) {
     std::vector<std::vector<std::string>> found;
     std::vector<std::string> path;
-    for (const auto& [list, table] :
-         {std::pair{&graph.roots, std::string()},
-          std::pair{&graph.declared, std::string()},
-          std::pair{&graph.dev_roots, std::string(" [dev-dependencies]")}}) {
-      for (const std::string& start : *list) {
-        std::vector<std::vector<std::string>> from_here;
-        paths_to(graph, start, *why, path, from_here);
-        for (std::vector<std::string>& each : from_here) {
-          each.insert(each.begin(), graph.project + table);
-          found.push_back(std::move(each));
+    for (const Top& top : graph.tops) {
+      for (const auto& [list, table] :
+           {std::pair{&top.roots, std::string()},
+            std::pair{&top.declared, std::string()},
+            std::pair{&top.dev_roots, std::string(" [dev-dependencies]")}}) {
+        for (const std::string& start : *list) {
+          std::vector<std::vector<std::string>> from_here;
+          paths_to(graph, start, *why, path, from_here);
+          for (std::vector<std::string>& each : from_here) {
+            each.insert(each.begin(), top.project + table);
+            found.push_back(std::move(each));
+          }
         }
       }
     }
     if (found.empty()) {
       return fail(ticked(*why) + " is not in the dependency graph of " +
-                      ticked(graph.project),
+                      (graph.tops.size() == 1 ? ticked(graph.tops.front().project)
+                                              : std::string("the workspace")),
                   unbuilt.empty() ? "no dependency of the project was built against it"
                                   : not_built,
                   exit_usage);
@@ -256,18 +315,20 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
       out += "... and " + std::to_string(found.size() - max_paths) + " more paths\n";
     }
   } else {
-    out = graph.project + "\n";
     std::set<std::string> shown;
-    for (const std::string& name : graph.roots) {
-      print_subtree(graph, name, 1, shown, out);
-    }
-    for (const std::string& name : graph.declared) {
-      print_subtree(graph, name, 1, shown, out);
-    }
-    if (!graph.dev_roots.empty()) {
-      out += "[dev-dependencies]\n";
-      for (const std::string& name : graph.dev_roots) {
+    for (const Top& top : graph.tops) {
+      out += (out.empty() ? "" : "\n") + top.project + "\n";
+      for (const std::string& name : top.roots) {
         print_subtree(graph, name, 1, shown, out);
+      }
+      for (const std::string& name : top.declared) {
+        print_subtree(graph, name, 1, shown, out);
+      }
+      if (!top.dev_roots.empty()) {
+        out += "[dev-dependencies]\n";
+        for (const std::string& name : top.dev_roots) {
+          print_subtree(graph, name, 1, shown, out);
+        }
       }
     }
   }

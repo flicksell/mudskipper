@@ -261,7 +261,7 @@ std::optional<unsigned long> owner_of([[maybe_unused]] const std::filesystem::pa
 std::optional<std::filesystem::path> internal::find_project_root(
     const std::filesystem::path& start, unsigned long user,
     const std::function<std::optional<unsigned long>(const std::filesystem::path&)>& owner,
-    std::filesystem::path* refused) {
+    std::filesystem::path* refused, const WantedFolder& wanted) {
   std::error_code error;
   std::filesystem::path folder = std::filesystem::absolute(start, error).lexically_normal();
   if (!folder.has_filename() && folder.has_relative_path()) {
@@ -283,7 +283,7 @@ std::optional<std::filesystem::path> internal::find_project_root(
       }
       return std::nullopt;
     }
-    if (found) {
+    if (found && (!wanted || wanted(folder))) {
       return folder;
     }
     if (!above) {
@@ -299,13 +299,14 @@ std::optional<std::filesystem::path> internal::find_project_root(
 }
 
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
-                                                       std::filesystem::path* refused) {
+                                                       std::filesystem::path* refused,
+                                                       const WantedFolder& wanted) {
 #ifdef _WIN32
   const unsigned long user = 0;
 #else
   const unsigned long user = ::geteuid();
 #endif
-  return internal::find_project_root(start, user, owner_of, refused);
+  return internal::find_project_root(start, user, owner_of, refused, wanted);
 }
 
 std::vector<std::string> list_files(const std::filesystem::path& root) {

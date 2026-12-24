@@ -222,8 +222,8 @@ TEST_CASE("manifest: unknown tables are errors, with a suggestion when one is cl
   CHECK(error.message == "mud.toml:4: unknown table [bins]");
   CHECK(error.help == "did you mean `bin`?");
 
-  error = parse_error(package + "[workspace]\nmembers = []\n");
-  CHECK(error.message == "mud.toml:4: unknown table [workspace]");
+  error = parse_error(package + "[installers]\nformats = []\n");
+  CHECK(error.message == "mud.toml:4: unknown table [installers]");
   CHECK(error.help.empty());
 
   // A key before the first table header belongs to no table.

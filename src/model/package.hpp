@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "manifest/manifest.hpp"
+#include "manifest/workspace.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -42,6 +43,15 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
 // but with a CMakeLists.txt at the project root: the package of wrapped mode without a manifest
 // (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.
 Result<Package> load_package(const std::filesystem::path& project_root);
+
+// The packages of the members of `workspace`, in the order of its `members`: each resolved from
+// the files in its folder, less those in the folders of other members below it. Then checked
+// together with check_members.
+Result<std::vector<Package>> load_members(const Workspace& workspace);
+
+// The rules that hold between members (docs/contracts/workspace.md): no two targets, or files the
+// build makes from them, with one name, and a library in every member that another one uses. Pure.
+Result<void> check_members(const Workspace& workspace, const std::vector<Package>& packages);
 
 // True in wrapped mode: the project's own CMakeLists.txt is the root (docs/contracts/wrapped.md).
 inline bool is_wrapped(const Package& package) { return package.manifest.root.has_value(); }
