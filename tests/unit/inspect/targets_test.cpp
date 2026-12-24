@@ -159,6 +159,9 @@ TEST_CASE("default_targets clause 4 takes the one target that is the name but fo
   CHECK(chosen("zstd", {}, {lib("zstd::libzstd_static"),
                             lib("zstd::libzstd_shared", "SHARED_LIBRARY")}) ==
         "zstd::libzstd_static");
+  // Of the two that zstd exports, the one it names for its users.
+  CHECK(chosen("zstd", {}, {lib("zstd::libzstd", "INTERFACE_LIBRARY"),
+                            lib("zstd::libzstd_static")}) == "zstd::libzstd");
   CHECK(chosen("curl", {}, {lib("CURL::OpenSSL_Crypto"), lib("CURL::libcurl_static"),
                             alias_of("CURL::libcurl", "CURL::libcurl_static")}) ==
         "CURL::libcurl_static");
@@ -172,9 +175,10 @@ TEST_CASE("default_targets clause 4 takes the one target that is the name but fo
   CHECK(chosen("qtsvg", {"Qt6Svg", "Qt6SvgWidgets"}, {lib("Qt6::Svg"), lib("Qt6::SvgWidgets")}) ==
         "Qt6::Svg");
   // Two are no choice, and neither is an executable or a name that is something else.
-  CHECK(chosen("foo", {}, {lib("a::libfoo"), lib("b::foo_static")}).empty());
+  CHECK(chosen("foo", {}, {lib("a::libfoo"), lib("b::foo-")}).empty());
   CHECK(chosen("foo", {}, {exe("x::libfoo"), lib("x::foobar"), lib("x::other")}).empty());
-  CHECK(chosen("libstatic", {}, {lib("x::a"), lib("static::lib")}).empty());
+  CHECK(chosen("foo", {}, {lib("a::foo_static"), lib("b::libfoo-static")}).empty());
+  CHECK(chosen("lib", {}, {lib("x::a"), lib("x::static")}).empty());
 }
 
 TEST_CASE("default_targets clause 5 returns none when multiple libraries match nothing") {
