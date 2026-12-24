@@ -298,7 +298,8 @@ class ProjectFolder(MudTestCase):
         (inner / ".mud" / "state.json").write_text("{}\n", encoding="utf-8")
         self._commit(inner)
         outer = self.tmp / "outer"
-        shutil.copytree(inner / ".git", outer / "sub")
+        # git may still be tidying the repository in the background, under a lock file that goes.
+        shutil.copytree(inner / ".git", outer / "sub", ignore=shutil.ignore_patterns("*.lock"))
         for name in ("mud.toml", "src", ".mud"):
             copy = shutil.copytree if (inner / name).is_dir() else shutil.copy2
             copy(inner / name, outer / "sub" / name)
