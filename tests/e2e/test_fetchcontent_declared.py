@@ -5,6 +5,7 @@ import hashlib
 import http.server
 import json
 import re
+import shutil
 import sys
 import tarfile
 import threading
@@ -559,6 +560,71 @@ class FetchContentDeclared(DeclaredTestCase):
             self.assertNotEqual(failed.code, 0, msg=repr(failed))
             self.assertIn(message, failed.err, msg=repr(failed))
             self.assertFalse((proj / ".mud" / "mud.lock").exists())
+
+    def test_an_archive_and_a_folder_of_the_project_are_taken_by_their_path(self):
+        self.registry({})
+        third_party = "${CMAKE_SOURCE_DIR}/third_party"
+        proj = self.declaring_project(
+            "decl-local",
+            [
+                f"FetchContent_Declare(alpha URL {third_party}/alpha.tar.gz)",
+                f"FetchContent_Declare(ix_base URL {third_party}/ix-base)",
+                "FetchContent_MakeAvailable(alpha ix_base)",
+            ],
+            "alpha::alpha ix-base",
+            main=(
+                "#include <cstdio>\n"
+                "#include <alpha/alpha.h>\n"
+                '#include "ix_base.hpp"\n'
+                'int main() { std::printf("%d %d\\n", alpha_value(), ix_base_value()); }\n'
+            ),
+        )
+        _, sha256 = self.lib_archive("alpha")
+        (proj / "third_party").mkdir()
+        shutil.copy(self.tmp / "archives" / "alpha.tar.gz", proj / "third_party")
+        self._copy_lib("ix-base", proj / "third_party" / "ix-base")
+        self.isolate(proj)
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "11 101\n", msg=repr(ran))
+        self.assertIn(
+            "Using ix_base (third_party/ix-base), declared at CMakeLists.txt:5", ran.err
+        )
+        # The archive is built into the store and pinned, the folder with the project.
+        self.assertEqual(len(self.entries("alpha")), 1)
+        self.assertEqual(self.entries("ix_base"), [])
+        locked = _lock_entries(proj / "mud.lock")
+        self.assertRegex(locked["alpha"]["source"], rf"third_party/alpha\.tar\.gz#sha256={sha256}$")
+        self.assertEqual(locked["ix_base"]["source"], "path+third_party/ix-base")
+        self.assertEqual(locked["ix_base"]["in-tree"], "true")
+
+        # An edit in the folder is built, as one of the project's own files, with no configure.
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+        source = proj / "third_party" / "ix-base" / "src" / "ix_base.cpp"
+        source.write_text(source.read_text(encoding="utf-8").replace("101", "7"), encoding="utf-8")
+        edited = self.mud("run", cwd=proj)
+        self.assertOk(edited)
+        self.assertEqual(edited.out, "11 7\n", msg=repr(edited))
+        self.assertNotIn("Configuring", edited.err, msg=repr(edited))
+        # The lockfile's entries stand when the project is configured afresh.
+        text = (proj / "mud.lock").read_text(encoding="utf-8")
+        self.assertOk(self.mud("clean", cwd=proj))
+        rebuilt = self.mud("run", cwd=proj)
+        self.assertOk(rebuilt)
+        self.assertEqual(rebuilt.out, "11 7\n", msg=repr(rebuilt))
+        self.assertNothingTaken(rebuilt)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), text)
+
+        # An open build keeps the store for the archive.
+        (proj / "mud.toml").unlink()
+        (proj / "mud.lock").unlink()
+        self.assertOk(self.mud("clean", cwd=proj))
+        opened = self.mud("run", cwd=proj)
+        self.assertOk(opened)
+        self.assertEqual(opened.out, "11 7\n", msg=repr(opened))
+        self.assertNotIn("Using FetchContent for the libraries", opened.err, msg=repr(opened))
 
     def test_find_package_of_an_undeclared_name_is_still_an_error(self):
         url, v1 = self.lib_repo("ix-base")

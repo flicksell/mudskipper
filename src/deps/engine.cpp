@@ -642,6 +642,16 @@ private:
   // those of `request_.declared`, which go into the lockfile once built.
   Result<void> pin_declarations(const NameMap& map);
   Error declared_error(const std::string& name, Error error) const;
+  // `locked` as mud.lock has it: a declared folder relative to the project.
+  LockedPackage as_locked(LockedPackage locked) const {
+    if (locked.declared && locked.source.kind == Pin::Kind::path) {
+      const fs::path folder = path_folder(request_.project_root, locked.source.url);
+      const fs::path relative =
+          folder.lexically_relative(path_folder(request_.project_root, "."));
+      locked.source.url = (relative.empty() ? folder : relative).generic_string();
+    }
+    return locked;
+  }
   bool is_declared(std::string_view name) const {
     const ManifestDep* dep = entry(name);
     return dep != nullptr && dep->declared;
@@ -1068,7 +1078,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     package.source_dir = build.source_dir;
     package.urls = urls_of(name);
     package.declared = is_declared(name);
-    if (package.declared) {
+    if (package.declared && build.pin.kind != Pin::Kind::path) {
       auto given = project_source(name, build.source_dir);
       if (!given) {
         return std::unexpected(given.error());
@@ -2586,11 +2596,18 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
   // The lockfile's pin of `name`, as far as `declaration` allows it.
   const auto locked_for = [&](const std::string& name, const Declaration& declaration)
       -> Result<std::optional<LockedPackage>> {
-    const LockedPackage* locked = lockfile_.find(name);
-    if (locked == nullptr) {
+    const LockedPackage* found = lockfile_.find(name);
+    if (found == nullptr) {
       return std::nullopt;
     }
-    auto answer = deps::ask_lockfile(deps::LockQuestion{name, nullptr, &declaration}, *locked);
+    LockedPackage locked = *found;
+    // A folder is known by where it is, however the declaration writes it.
+    if (locked.source.kind == Pin::Kind::path && !declaration.git &&
+        path_folder(request_.project_root, locked.source.url) ==
+            path_folder(request_.project_root, declaration.url)) {
+      locked.source.url = declaration.url;
+    }
+    auto answer = deps::ask_lockfile(deps::LockQuestion{name, nullptr, &declaration}, locked);
     if (!answer) {
       return std::unexpected(answer.error());
     }
@@ -2673,7 +2690,17 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       continue;
     }
     unproven_.erase(name);
-    auto pinned = pin_declaration(declaration, name);
+    std::error_code error;
+    const bool folder = !declaration.git && fs::path(declaration.url).is_absolute() &&
+                        fs::is_directory(declaration.url, error);
+    Result<LockedPackage> pinned = LockedPackage{name, {}, {}};
+    if (folder) {
+      // Nothing to pin or fetch: FetchContent takes a folder as it is.
+      pinned->source.kind = Pin::Kind::path;
+      pinned->source.url = declaration.url;
+    } else {
+      pinned = pin_declaration(declaration, name);
+    }
     if (!pinned) {
       return std::unexpected(pinned.error());
     }
@@ -2686,6 +2713,11 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
     if (!declaration.patch.empty()) {
       patches_[name] = declaration.patch;
     }
+  }
+  for (auto& [name, locked] : declared_) {
+    // A folder of this machine, the project's own most often, is built with the project.
+    locked.in_tree = locked.in_tree ||
+                     (locked.source.kind == Pin::Kind::path && locked.populate.empty());
   }
   // The project's configure changes targets of these as its own: they are built in its tree.
   for (const auto& [name, why] : request_.in_tree) {
@@ -3017,7 +3049,7 @@ Result<Graph> Engine::run() {
         continue;
       }
       if (const auto it = announced_.find(dep.name); it != announced_.end()) {
-        status("Using", deps::label(declared_.at(dep.name)) + ", declared " +
+        status("Using", deps::label(as_locked(declared_.at(dep.name))) + ", declared " +
                             (it->second.empty() ? "with FetchContent" : "at " + it->second));
         if (const auto patch = patches_.find(dep.name); patch != patches_.end()) {
           warning(ticked(dep.name) + " is declared with a patch (" + patch_files(patch->second) +
@@ -3044,7 +3076,7 @@ Result<Graph> Engine::run() {
       // Recorded once it is built, so that a declaration that cannot be built leaves nothing
       // behind once it is gone.
       if (dep.declared) {
-        lockfile_.set(declared_.at(dep.name));
+        lockfile_.set(as_locked(declared_.at(dep.name)));
       }
     }
     std::set<std::string> graph;

@@ -479,6 +479,8 @@ TEST_CASE("index: normalize_url matches every row of the contract table") {
       {"https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2",
        "gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"},
       {"file:///tmp/Libs/Alpha.git/", "file:/tmp/libs/alpha"},
+      {"/tmp/Libs/Alpha.tar.gz", "file:/tmp/libs/alpha.tar.gz"},
+      {"C:/Libs/Alpha", "file:/c:/libs/alpha"},
   };
   for (const auto& [input, expected] : cases) {
     CAPTURE(input);

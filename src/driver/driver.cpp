@@ -1658,11 +1658,12 @@ Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
   return detect_compiler();
 }
 
-// The path sources of the graph, as the build used them.
+// The path sources of the graph, as the build used them. One built with the project is not among
+// them: its files are the project's, and Ninja sees them change.
 std::map<std::string, std::string> path_sources(const Graph& graph) {
   std::map<std::string, std::string> out;
   for (const ResolvedPackage& package : graph.packages) {
-    if (package.pin.kind == Pin::Kind::path) {
+    if (package.pin.kind == Pin::Kind::path && !package.in_tree) {
       out[package.pin.dir] = package.pin.fingerprint;
     }
   }

@@ -303,6 +303,9 @@ bool declares(const Declaration& declaration, const Pin& source, std::string_vie
     return source.kind == Pin::Kind::git && source.ref == declaration.ref &&
            commit_fits_ref(source);
   }
+  if (source.kind == Pin::Kind::path) {
+    return true; // a folder, which pins nothing
+  }
   if (source.kind != Pin::Kind::url) {
     return false;
   }

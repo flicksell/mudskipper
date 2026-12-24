@@ -303,7 +303,7 @@ A project often asks for a library by a name its index entry does not give: a pk
 
 A URL is compared by this key, computed in order:
 
-1. Lower-case everything.
+1. Lower-case everything. An absolute path, which a `FetchContent` declaration may give, is its `file:` URL.
 2. A `file:` URL: remove `file://`, a trailing `/` and a trailing `.git`; the key is `file:` followed by the whole path. Stop.
 3. Remove the scheme (`https://`, `git://`, `ssh://`, `git+https://`).
 4. Remove user information: everything up to an `@` that comes before the first `/`.
@@ -328,6 +328,8 @@ A URL is compared by this key, computed in order:
 | `https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` | `gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2` |
 | `https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz` | `gitlab.freedesktop.org/xorg/lib` |
 | `file:///tmp/Libs/Alpha.git/` | `file:/tmp/libs/alpha` |
+| `/tmp/Libs/Alpha.tar.gz` | `file:/tmp/libs/alpha.tar.gz` |
+| `C:/Libs/Alpha` | `file:/c:/libs/alpha` |
 
 The rule is implemented twice, in C++ (`normalize_url`) and in the hook, and both are tested against this table.
 
