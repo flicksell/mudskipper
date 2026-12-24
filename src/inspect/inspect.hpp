@@ -276,17 +276,25 @@ struct CacheFindings {
   std::vector<Leak> leaks;
   std::vector<PathNote> tools_used;
   std::vector<PathNote> system_paths;
+  std::vector<PathNote> programs_link = {}; // the header check's, added by the engine
 };
 
 // The cache check, on the text of a CMakeCache.txt. Looks paths up on disk to see whether
 // they exist and what they are, and reads nothing else.
 CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 
+struct HeaderFindings {
+  std::vector<Leak> leaks;
+  std::vector<PathNote> programs_link; // `entry` is the program, `path` the library's file
+};
+
 // The header check, on what `ninja -t deps` printed for `build_dir`. Relative paths are resolved
 // against `build_dir` before classifying. One Leak per header outside `roots.allowed` and
-// `roots.platform`; `where` is the first object file that read it.
-std::vector<Leak> check_headers(std::string_view ninja_deps_text,
-                                const std::filesystem::path& build_dir, const Roots& roots);
+// `roots.platform`; `where` is the first object file that read it. A library file read for
+// anything but an object is an input of a linker, so what was made is a program (or a shared
+// library, which no entry may install) and nothing a consumer links: it is noted, not refused.
+HeaderFindings check_headers(std::string_view ninja_deps_text,
+                             const std::filesystem::path& build_dir, const Roots& roots);
 
 // A flag of a `.pc` file that holds a `;`: a CMake list the library wrote where pkg-config wants
 // words (assimp's `-loptimized;<zlib>;debug;<zlib>`).
@@ -295,16 +303,26 @@ struct ListFlag {
   std::string flag;
 };
 
+// A `-l` flag of a `.pc` file for a library the package holds, but in none of the folders the
+// file names (mimalloc's names `lib`, and its static library is in `lib/mimalloc-3.4`).
+struct MisplacedLibrary {
+  std::string file; // the `.pc` file, relative to the prefix
+  std::string flag;
+  std::string library; // where it is, relative to its prefix
+};
+
 struct InstalledFindings {
   std::vector<Leak> leaks;
   std::vector<UnresolvedRequire> unresolved;
   std::vector<ListFlag> list_flags;
+  std::vector<MisplacedLibrary> misplaced;
 };
 
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`
 // files under `prefix`, and under the platform roots those that are not the platform's. With
 // `roots.platform_contents` set, a `.pc` file's `-l` flags must also name a library of `prefix`
-// or of `built_against` (install prefixes) or of the platform. A module a `.pc` file requires
+// or of `built_against` (install prefixes) or of the platform; one in another folder of those
+// prefixes than the file says is `misplaced`. A module a `.pc` file requires
 // that is a `.pc` file of none of those, nor of the platform's, is not a leak but `unresolved`:
 // the machine is not looked at for it. A file that is a copy of a file of the same name under
 // `sources` (the package's source folder) is not reported as leaking: it holds what the

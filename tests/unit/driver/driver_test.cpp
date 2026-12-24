@@ -267,14 +267,15 @@ struct Fixture {
 
   Call configure_call(const std::string& profile, const std::string& build_type,
                       const Call& options = {}, const Call& unsets = {}) const {
-    Call call = {"-S", (root / ".mud" / "gen").string(), "-B", build_dir(profile).string(), "-G",
-                 "Ninja"};
+    Call call = {"-S", (root / ".mud" / "gen").generic_string(), "-B",
+                 build_dir(profile).generic_string(), "-G", "Ninja"};
     call.insert(call.end(), unsets.begin(), unsets.end());
     call.insert(call.end(), options.begin(), options.end());
     call.insert(
         call.end(),
-        {"-DCMAKE_MAKE_PROGRAM=" + ninja.string(),
-         "-DCMAKE_TOOLCHAIN_FILE=" + (root / ".mud" / "toolchain" / (profile + ".cmake")).string(),
+        {"-DCMAKE_MAKE_PROGRAM=" + ninja.generic_string(),
+         "-DCMAKE_TOOLCHAIN_FILE=" +
+             (root / ".mud" / "toolchain" / (profile + ".cmake")).generic_string(),
          "-DCMAKE_BUILD_TYPE=" + build_type, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
          "-DMUD_PROFILE=" + profile,
          "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
@@ -803,7 +804,7 @@ TEST_CASE("test builds, then runs CTest in the build directory") {
   Fixture f;
   mud::Result<int> code = mud::fail("not run");
   const auto ctest_call = [&](Call extra = {}) {
-    Call call = {"ctest", "--test-dir", f.build_dir().string(), "--output-on-failure"};
+    Call call = {"ctest", "--test-dir", f.build_dir().generic_string(), "--output-on-failure"};
     call.insert(call.end(), extra.begin(), extra.end());
     return call;
   };

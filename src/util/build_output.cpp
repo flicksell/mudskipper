@@ -1,7 +1,6 @@
 #include "util/build_output.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <utility>
 
 #include "util/log.hpp"
@@ -38,11 +37,6 @@ bool may_be_ninjas(std::string_view text) {
   return text.starts_with('[') || text.starts_with('\x1b') || begins("FAILED: ") || begins("ninja: ");
 }
 
-void put(std::string_view text) {
-  (void)!std::fwrite(text.data(), 1, text.size(), stderr);
-  std::fflush(stderr);
-}
-
 } // namespace
 
 std::string without_colour(std::string_view text) {
@@ -51,10 +45,19 @@ std::string without_colour(std::string_view text) {
     const std::size_t escape = std::min(text.find("\x1b["), text.size());
     out += text.substr(0, escape);
     text.remove_prefix(escape);
-    if (!text.empty()) {
-      const std::size_t end = text.find_first_of("mK");
-      text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+    if (text.empty()) {
+      break;
     }
+    const std::size_t end = text.find_first_not_of("0123456789;:", 2);
+    if (end == std::string_view::npos) {
+      break; // cut off
+    }
+    if (text[end] != 'm' && !text.starts_with(clear_to_end)) {
+      out += text.substr(0, end); // another sequence
+      text.remove_prefix(end);
+      continue;
+    }
+    text.remove_prefix(end + 1);
   }
   return out;
 }
@@ -96,27 +99,33 @@ void BuildOutput::start() {
 // What follows is the output of the step shown last, which stays above it.
 void BuildOutput::begin_output() {
   start();
-  progress({});
   if (!step_.empty()) {
-    put(std::exchange(step_, {}) + "\n");
+    own(std::exchange(step_, {}));
   }
+}
+
+// A line that mud makes of what Ninja says, with the name of a file or a target in it: such a
+// name colours nothing and is written out like any other in what mud says.
+void BuildOutput::own(std::string_view text) {
+  printer_.finish();
+  say(text);
 }
 
 void BuildOutput::show(std::string_view text) {
   begin_output();
-  put(std::string(text) + "\n");
+  printer_.write(std::string(text) + "\n");
 }
 
 void BuildOutput::line(std::string_view text) {
   if (options_.everything) {
     start();
-    put(std::string(text) + "\n");
+    printer_.write(std::string(text) + "\n");
     return;
   }
   const bool step = is_step(text);
   if (options_.steps_only) {
     if (step) {
-      progress(short_step(text, options_.root));
+      progress(short_step(without_colour(text), options_.root));
     }
     return;
   }
@@ -139,11 +148,13 @@ void BuildOutput::line(std::string_view text) {
   }
   if (step) {
     start();
+    const std::string name = short_step(plain, options_.root);
     if (options_.terminal) {
-      step_ = short_step(text, options_.root);
+      printer_.finish();
+      step_ = name;
       progress(step_);
     } else {
-      put(short_step(text, options_.root) + "\n");
+      own(name);
     }
     return;
   }
@@ -156,7 +167,8 @@ void BuildOutput::line(std::string_view text) {
       what.remove_suffix(1);
     }
     step_.clear();
-    show("FAILED: " + short_step(what, options_.root));
+    start();
+    own("FAILED: " + short_step(what, options_.root));
     command_next_ = true;
     return;
   }
@@ -171,7 +183,7 @@ void BuildOutput::write(std::string_view text) {
       }
       const std::string ended = std::exchange(partial_, {});
       if (open_line_) {
-        put(ended + "\n");
+        printer_.write(ended + "\n");
         open_line_ = false;
       } else if (!ended.empty() || !after_step_) { // else the end of the step's own line
         after_step_ = false;
@@ -189,7 +201,7 @@ void BuildOutput::write(std::string_view text) {
       step.remove_prefix(step.starts_with('\r') ? 1 : 0);
       if (is_step(step)) {
         if (open_line_) {
-          put("\n");
+          printer_.write("\n");
           open_line_ = false;
         }
         line(step);
@@ -204,7 +216,7 @@ void BuildOutput::write(std::string_view text) {
     if (!open_line_) {
       begin_output();
     }
-    put(std::exchange(partial_, {}));
+    printer_.write(std::exchange(partial_, {}));
     open_line_ = true;
   }
 }
@@ -213,19 +225,20 @@ void BuildOutput::finish() {
   if (!partial_.empty()) {
     const std::string last = std::exchange(partial_, {});
     if (open_line_) {
-      put(last);
+      printer_.write(last);
     } else {
       line(last);
     }
   }
   if (open_line_) {
-    put("\n");
+    printer_.write("\n");
     open_line_ = false;
   }
   if (!command_.empty()) {
     show(command_);
     command_.clear();
   }
+  printer_.finish();
   progress({});
   step_.clear();
 }

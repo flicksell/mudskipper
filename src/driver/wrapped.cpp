@@ -373,6 +373,53 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
   return out;
 }
 
+namespace {
+
+// The target an error message of CMake's says there is none of, or empty.
+std::string absent_target(std::string_view text) {
+  // Each message from its first words, the name between two of them.
+  struct Words {
+    std::string_view start;  // what the message begins with
+    std::string_view before; // what the name follows
+    std::string_view after;  // what follows the name; empty: the name is the last word
+  };
+  static constexpr Words messages[] = {
+      // target_compile_options and its kin
+      {"Cannot specify ", " for target \"", "\" which is not built by this project"},
+      {"set_target_properties Can not find target", "properties to: ", ""},
+      {"set_property could not find TARGET ", "could not find TARGET ", ". Perhaps"},
+      {"get_target_property() called with non-existent target", "target \"", "\""},
+      {"The dependency target \"", "target \"", "\" of target"},
+      {"Target \"", "links to: ", " but the target was not found"},
+      {"Error evaluating generator expression:", "No target \"", "\""},
+      {"Error evaluating generator expression:", "Objects of target \"",
+       "\" referenced but no such target exists"},
+      {"add_library cannot create ALIAS target", "because target \"",
+       "\" does not already exist"},
+      {"add_executable cannot create ALIAS target", "because target \"",
+       "\" does not already exist"},
+  };
+  for (const Words& words : messages) {
+    const std::size_t before = text.starts_with(words.start) ? text.find(words.before)
+                                                             : std::string_view::npos;
+    if (before == std::string_view::npos) {
+      continue;
+    }
+    std::string_view name = text.substr(before + words.before.size());
+    const std::size_t end = words.after.empty() ? name.size() : name.find(words.after);
+    if (end == std::string_view::npos) {
+      continue;
+    }
+    name = name.substr(0, end);
+    if (!name.empty() && name.find(' ') == std::string_view::npos) {
+      return std::string(name);
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 std::vector<ImportedTargetChange> imported_target_changes(std::string_view output) {
   std::vector<ImportedTargetChange> out;
   std::vector<std::string_view> lines;
@@ -414,9 +461,16 @@ std::vector<ImportedTargetChange> imported_target_changes(std::string_view outpu
                      [](char c) { return c >= '0' && c <= '9'; })) {
       continue;
     }
-    // The message: the indented lines that follow, joined as one.
+    // The message: the indented lines that follow, joined as one, with the empty ones between.
     std::string message;
-    for (std::size_t j = i + 1; j < lines.size() && lines[j].starts_with("  "); ++j) {
+    for (std::size_t j = i + 1;
+         j < lines.size() && (lines[j].starts_with("  ") ||
+                              (lines[j].empty() && j + 1 < lines.size() &&
+                               lines[j + 1].starts_with("  ")));
+         ++j) {
+      if (lines[j].empty()) {
+        continue;
+      }
       std::string_view part = lines[j];
       while (!part.empty() && part.front() == ' ') {
         part.remove_prefix(1);
@@ -426,7 +480,8 @@ std::vector<ImportedTargetChange> imported_target_changes(std::string_view outpu
     ImportedTargetChange change{
         std::string(head.substr(at_prefix.size(), colon - at_prefix.size())),
         static_cast<std::size_t>(std::stoul(std::string(head.substr(colon + 1, open - colon - 1)))),
-        {}};
+        {},
+        false};
     // CMake's words from 3.28 on: the first two name no target, the call does. Older CMake
     // named the target.
     const std::string_view text = message;
@@ -440,12 +495,27 @@ std::vector<ImportedTargetChange> imported_target_changes(std::string_view outpu
                (text.find("\" which does not exist") != std::string_view::npos ||
                 text.find("\" which is not built by this project") != std::string_view::npos)) {
       change.target = quoted(text, "given target \"");
+      change.absent = true;
+    } else if (std::string absent = absent_target(text); !absent.empty()) {
+      change.target = std::move(absent);
+      change.absent = true;
     } else {
       continue;
     }
     out.push_back(std::move(change));
   }
   return out;
+}
+
+bool makes_target(std::string_view cmake_text, std::string_view target) {
+  CMakeReader reader(cmake_text);
+  while (const auto command = reader.next()) {
+    if ((command->name == "add_library" || command->name == "add_executable") &&
+        !command->args.empty() && command->args.front() == target) {
+      return true;
+    }
+  }
+  return false;
 }
 
 std::string first_argument(std::string_view cmake_text, std::size_t line) {

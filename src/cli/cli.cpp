@@ -465,9 +465,8 @@ std::string usage(std::string_view command) {
          cli::help_topic_list();
 }
 
-int print(const std::string& text) {
-  std::fwrite(text.data(), 1, text.size(), stdout);
-  std::fflush(stdout);
+int show(const std::string& text) {
+  print(text);
   return 0;
 }
 
@@ -747,10 +746,10 @@ Result<int> execute(const Args& args) {
                            : args.verbose ? Verbosity::verbose : Verbosity::normal);
   const std::string& command = args.command;
   if (args.version) {
-    return print(version_text());
+    return show(version_text());
   }
   if (args.help || command.empty()) {
-    return print(usage(command));
+    return show(usage(command));
   }
 
   const std::size_t accepted =
@@ -775,14 +774,14 @@ Result<int> execute(const Args& args) {
         return usage_error("`--all` cannot be used with a command or topic",
                            "run " + ticked(tool + " help --all") + " alone");
       }
-      return print(cli::all_help_pages());
+      return show(cli::all_help_pages());
     }
     if (topic.empty() ||
         std::find(std::begin(commands), std::end(commands), topic) != std::end(commands)) {
-      return print(usage(topic));
+      return show(usage(topic));
     }
     if (const std::optional<std::string_view> page = cli::help_page(topic)) {
-      return print(std::string(*page));
+      return show(std::string(*page));
     }
     std::vector<std::string_view> known(std::begin(commands), std::end(commands));
     for (const cli::HelpTopic& page : cli::help_topics()) {
@@ -899,7 +898,7 @@ Result<int> execute(const Args& args) {
   if (command == "completions") {
     const std::string shell = args.positional.empty() ? "" : args.positional.front();
     if (const auto script = cli::completion_script(shell, completion_table())) {
-      return print(*script);
+      return show(*script);
     }
     return usage_error(shell.empty() ? ticked(tool + " completions") + " needs a shell"
                                      : "unknown shell " + ticked(shell),

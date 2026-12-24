@@ -91,11 +91,35 @@ TEST_CASE("Ninja's output on a terminal: a failure in red, and a question withou
         "BUILDING\n[1/1] Asking\nname? \n");
 }
 
+TEST_CASE("Ninja's output: a file's name does nothing to the terminal, nor does what a step prints") {
+  const std::string evil = "a\x1b[2K\x1b]0;title\x07.cpp.o";
+  const std::string written = "a\\x1b[2K\\x1b]0;title\\x07.cpp.o";
+  const std::string text = "[1/2] Building CXX object CMakeFiles/app.dir/" + evil +
+                           "\n"
+                           "FAILED: [code=1] CMakeFiles/app.dir/" + evil +
+                           " \ncommand\n"
+                           "\x1b[01;31m\x1b[Kerror:\x1b[m\x1b[K no\x1b[1A\x1b]0;title\x07 at all\x1b[31m\n"
+                           "[2/2] Linking \x1b[32mapp\x1b[0m\n";
+  const std::string expected = "BUILDING\n[1/2] Building CXX object " + written +
+                               "\nFAILED: " + written +
+                               "\n\x1b[01;31merror:\x1b[m no at all\x1b[31m\n\x1b[0m"
+                               "[2/2] Linking app\n";
+  CHECK(shown(text) == expected);
+  CHECK(shown(text, 1) == expected);
+  // With --verbose too, where it is not a terminal: there Ninja's lines are only passed on.
+  mud::BuildOutputOptions everything;
+  everything.everything = true;
+  CHECK(shown("[1/1] " + evil + "\n", 1000, everything) == "BUILDING\n[1/1] a.cpp.o\n");
+  // The command of a step that printed nothing is a tool's text as well.
+  CHECK(shown("FAILED: x \nrun " + evil + "\n") == "BUILDING\nFAILED: x\nrun a.cpp.o\n");
+}
+
 TEST_CASE("text without its colours") {
   CHECK(mud::without_colour("\x1b[31mFAILED: \x1b[0ma.o \x1b[01;31m\x1b[Kerror\x1b[m") ==
         "FAILED: a.o error");
   CHECK(mud::without_colour("plain [1/2]") == "plain [1/2]");
   CHECK(mud::without_colour("cut \x1b[3") == "cut ");
+  CHECK(mud::without_colour("\x1b[2Jsome name") == "\x1b[2Jsome name"); // no colour
 }
 
 TEST_CASE("the short name of a step") {

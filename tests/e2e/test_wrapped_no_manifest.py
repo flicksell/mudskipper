@@ -395,6 +395,34 @@ class WrappedNoManifest(MudTestCase):
                 )
                 self.assertOk(self.mud("build", cwd=proj))
 
+    def test_a_find_module_told_to_take_the_projects_own_copy(self):
+        # dolphin: its zlib, which it tells FindZLIB of, and its libspng, which looks zlib up.
+        proj = self.make_project(
+            "own-zlib",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(own_zlib C)\n"
+                "find_package(ZLIB QUIET)\n"
+                "if(ZLIB_FOUND)\n  message(FATAL_ERROR \"a zlib that is not the project's\")\nendif()\n"
+                "add_subdirectory(zlib)\nadd_subdirectory(png)\n"
+                "add_executable(app main.c)\ntarget_link_libraries(app PRIVATE png)\n",
+                "zlib/CMakeLists.txt": "add_library(zlib STATIC zlib.c)\n"
+                'target_include_directories(zlib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")\n'
+                "add_library(ZLIB::ZLIB ALIAS zlib)\n"
+                'set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "zlib\'s headers")\n'
+                'set(ZLIB_LIBRARY ZLIB::ZLIB CACHE STRING "zlib")\n',
+                "zlib/zlib.h": '#define ZLIB_VERSION "1.3.1"\nint own(void);\n',
+                "zlib/zlib.c": '#include "zlib.h"\nint own(void) { return 5; }\n',
+                "png/CMakeLists.txt": "find_package(ZLIB 1.2 REQUIRED)\n"
+                "add_library(png STATIC png.c)\ntarget_link_libraries(png PRIVATE ZLIB::ZLIB)\n",
+                "png/png.c": "#include <zlib.h>\nint png(void) { return own(); }\n",
+                "main.c": '#include <stdio.h>\nint png(void);\nint main(void) { printf("%d\\n", png()); return 0; }\n',
+            },
+        )
+        self.isolate(proj)
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "5\n", msg=repr(ran))
+
     def test_flex_and_bison_are_build_tools(self):
         # doxygen: find_package(FLEX) and find_package(BISON) find the system's programs.
         if not all(shutil.which(tool, path="/usr/bin") for tool in ("flex", "bison")):

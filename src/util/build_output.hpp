@@ -7,6 +7,8 @@
 #include <string_view>
 #include <utility>
 
+#include "util/log.hpp"
+
 namespace mud {
 
 struct BuildOutputOptions {
@@ -24,7 +26,8 @@ struct BuildOutputOptions {
 
 // Takes Ninja's output in pieces of any size and shows it: its steps, what they print, and of a
 // step that failed its name and its output, with its command only when it printed nothing. Left
-// out: that there was nothing to do, and that the build stopped.
+// out: that there was nothing to do, and that the build stopped. It prints through util/log.hpp:
+// the steps and `FAILED:` as lines of mud's own, the rest as the output of a tool.
 class BuildOutput {
 public:
   explicit BuildOutput(BuildOutputOptions options) : options_(std::move(options)) {}
@@ -39,8 +42,10 @@ private:
   void line(std::string_view text);
   void begin_output();
   void show(std::string_view text);
+  void own(std::string_view text);
 
   BuildOutputOptions options_;
+  ToolPrinter printer_; // for all that is not a line of mud's own
   std::mutex starting_;
   bool started_ = false;
   std::string partial_;
@@ -51,7 +56,7 @@ private:
   bool open_line_ = false;  // the last thing written has not ended its line
 };
 
-// `text` without the escape sequences that colour it or clear a line's end.
+// `text` without the escape sequences that colour it or clear to its line's end. Any other stays.
 std::string without_colour(std::string_view text);
 
 // Ninja's `text` for a step or an output, without the folders CMake puts an object file in:

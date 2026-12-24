@@ -44,16 +44,17 @@ std::filesystem::path case_on_disk(const std::filesystem::path& path);
 Result<std::filesystem::path> home_dir();
 
 // Walks up from `start` to the nearest folder containing the manifest. The one in `start` is used
-// whoever it belongs to. Above it, on Linux and macOS, the walk ends at a folder, or a manifest,
-// of another user than the one who runs mud or owns `start`: /tmp/mud.toml is not the project of
-// whoever builds in /tmp/x. A manifest passed over for that is put in `refused`.
+// whoever it belongs to. Above it the walk ends at a folder, or a manifest, of another user than
+// the one who runs mud or owns `start`: /tmp/mud.toml is not the project of whoever builds in
+// /tmp/x. On Windows what belongs to the administrators or the system is the user's too. A
+// manifest passed over for that is put in `refused`.
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
                                                        std::filesystem::path* refused = nullptr);
 namespace internal {
-// The walk for `user`, with the owner of a path as `owner` gives it (nothing: not known, passed).
+// The walk for `user`, with the owner of a path as `owner` gives it (nothing: it is not there).
 std::optional<std::filesystem::path> find_project_root(
-    const std::filesystem::path& start, unsigned long user,
-    const std::function<std::optional<unsigned long>(const std::filesystem::path&)>& owner,
+    const std::filesystem::path& start, const std::string& user,
+    const std::function<std::optional<std::string>(const std::filesystem::path&)>& owner,
     std::filesystem::path* refused);
 } // namespace internal
 

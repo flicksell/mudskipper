@@ -63,6 +63,7 @@ EntryMeta libpng_meta(const std::string& key) {
   meta.vendored = {"fmt"};
   meta.tools_used = {{"AWK", "/usr/bin/awk"}};
   meta.system_paths = {{"ZLIB_LIBRARY", "/usr/lib/libz.so"}};
+  meta.programs_link = {{"tools/pngview", "/usr/lib/libsndfile.so.1"}};
   meta.pkgconfig_dirs = {"lib/pkgconfig"};
   return meta;
 }
@@ -168,6 +169,15 @@ TEST_CASE("metadata round trip of unresolved .pc requirements, written only wher
   const std::string text = mud::meta_json(meta);
   CHECK(text.find(R"("module": "openssl")") != std::string::npos);
   const auto parsed = mud::parse_meta(text);
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+}
+
+TEST_CASE("metadata round trip of what the platform lacks, written only where there is any") {
+  EntryMeta meta = libpng_meta(std::string(64, 'e'));
+  CHECK(mud::meta_json(meta).find("platform_lacks") == std::string::npos);
+  meta.platform_lacks = {"xcb-cursor", "xcb-icccm"};
+  const auto parsed = mud::parse_meta(mud::meta_json(meta));
   REQUIRE(parsed.has_value());
   CHECK(*parsed == meta);
 }

@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QLabel>
+#include <QSqlDatabase>
 #include <QSvgRenderer>
 #include <QTranslator>
 
@@ -9,6 +10,11 @@ int main(int argc, char **argv) {
     QTranslator german;
     if (!german.load(":/i18n/app_de.qm") || !QCoreApplication::installTranslator(&german)) {
         return 1;
+    }
+    QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));
+    database.setDatabaseName(QStringLiteral(":memory:"));
+    if (!database.open()) {
+        return 3;
     }
     const QSvgRenderer logo(QStringLiteral(":/logo.svg"));
     const QLabel label(QCoreApplication::translate("App", "Hello"));

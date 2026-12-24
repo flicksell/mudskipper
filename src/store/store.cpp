@@ -257,11 +257,17 @@ std::string meta_json(const EntryMeta& meta) {
       {"system_paths", path_notes_json(meta.system_paths)},
       {"pkgconfig_dirs", meta.pkgconfig_dirs},
   };
+  if (!meta.programs_link.empty()) {
+    json["programs_link"] = path_notes_json(meta.programs_link);
+  }
   if (!meta.nested_machine.empty()) {
     json["nested_machine"] = meta.nested_machine;
   }
   if (!meta.own_lookups.empty()) {
     json["own_lookups"] = meta.own_lookups;
+  }
+  if (!meta.platform_lacks.empty()) {
+    json["platform_lacks"] = meta.platform_lacks;
   }
   if (!meta.unresolved_requires.empty()) {
     Json unresolved = Json::array();
@@ -325,10 +331,14 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   };
   meta.tools_used = read.objects<PathNote>(json, "tools_used", path_note);
   meta.system_paths = read.objects<PathNote>(json, "system_paths", path_note);
+  meta.programs_link = read.objects<PathNote>(json, "programs_link", path_note, false);
   if (json.contains("nested_machine")) {
     meta.nested_machine = read.string_map(json, "nested_machine");
   }
   meta.pkgconfig_dirs = read.strings(json, "pkgconfig_dirs");
+  if (json.contains("platform_lacks")) {
+    meta.platform_lacks = read.strings(json, "platform_lacks");
+  }
   meta.unresolved_requires = read.objects<UnresolvedRequire>(
       json, "unresolved_requires",
       [&](const Json& item) {

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -137,8 +136,7 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
     return open;
   }
   if (!observed->configured) {
-    std::fwrite(observed->output.data(), 1, observed->output.size(), stderr);
-    std::fflush(stderr);
+    print_tool_output(Captured{0, observed->output, ""});
     return fail(ticked(name) + " does not configure on this machine, with mud or without",
                 "the end of CMake's output is above: install what it is missing, then run " +
                     ticked(tool + " init") + " again",
@@ -274,8 +272,7 @@ void print_rows(const std::vector<Row>& rows) {
   };
   line(headings[0], headings[1], headings[2]);
   for (const Row& row : rows) line(row.name, row.source, row.next);
-  std::fwrite(out.data(), 1, out.size(), stdout);
-  std::fflush(stdout);
+  print(out);
 }
 
 Result<int> status(const fs::path& project_root) {

@@ -4,7 +4,7 @@
 
 ## Searching and inspecting the index
 
-The library index is the [`registry/`](../registry/) folder of the mudskipper repository (**210** libraries). `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
+The library index is the [`registry/`](../registry/) folder of the mudskipper repository. `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
 
 Search the index or inspect an entry before adding it:
 
@@ -28,7 +28,7 @@ fmt 12.2.1
   options   FMT_MODULE=OFF
 ```
 
-Run `mud search` with no argument to list all 210 entries. Inside a project, `mud info <name>` also shows how the project pins that library in `mud.lock`.
+Run `mud search` with no argument to list every entry. Inside a project, `mud info <name>` also shows how the project pins that library in `mud.lock`.
 
 ## From the index
 
@@ -113,7 +113,7 @@ If the library's repository contains a `mud-package.toml`, its settings apply au
 
 **Git submodules:** by default, submodules are not fetched. List needed paths in `submodules = ["third_party/grpc-proto"]` or set `submodules = true` for all submodules recursively. Submodules are checked out at the commits recorded in the parent commit's tree, so the lockfile pins them too.
 
-**Files as committed:** your git settings do not change what is built: no line-end conversion, no filters. Files kept in Git LFS are not fetched; the build gets the short pointer files, and `mud` warns. If the library needs them, use an archive that contains them (`url`).
+**The same files everywhere:** your git settings do not change what is built. No filter runs, and line ends are converted only where the library's own `.gitattributes` asks for it (`eol=crlf`). Files kept in Git LFS are not fetched; the build gets the short pointer files, and `mud` warns. If the library needs them, use an archive that contains them (`url`).
 
 **Forking an indexed library:** use the library's index name with your fork's URL so it inherits the index entry's settings (`find`, `module-only`, `options`) and answers `find_package` for other dependencies:
 

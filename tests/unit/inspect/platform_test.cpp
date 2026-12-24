@@ -78,6 +78,23 @@ struct FakeUsr {
 
 } // namespace
 
+TEST_CASE("the header check notes what a program links of the machine and refuses no header of it") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  // CMake lets the linker write the dependencies of what it links.
+  const fs::path library = usr.lib / "libbrotlidec.so";
+  const std::string deps =
+      "src/player: #deps 2, deps mtime 1 (VALID)\n    " +
+      (usr.lib / "libstdc++.so.6").string() + "\n    " + library.string() +
+      "\n\nsrc/player.o: #deps 1, deps mtime 1 (VALID)\n    " +
+      (usr.include / "brotli/decode.h").string() + "\n";
+  const mud::HeaderFindings findings = mud::check_headers(deps, temp.path / "build", usr.roots);
+  CHECK(findings.programs_link ==
+        std::vector<mud::PathNote>{{"src/player", library.generic_string()}});
+  REQUIRE(findings.leaks.size() == 1);
+  CHECK(findings.leaks[0].where == "src/player.o");
+}
+
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
 TEST_CASE("the platform's libraries and headers come from the system .pc folder" *
           test::unix_only) {
@@ -175,7 +192,7 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
         usr.lib / "cmake/PulseAudio/PulseAudioConfig.cmake"}) {
     deps += "    " + header.string() + "\n";
   }
-  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", usr.roots);
+  const auto leaks = mud::check_headers(deps, temp.path / "build", usr.roots).leaks;
   REQUIRE(leaks.size() == 4);
   CHECK(leaks[0].path == usr.include / "brotli/decode.h");
   CHECK(leaks[1].path == usr.include / "zlib.h");
@@ -224,6 +241,36 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
   CHECK(unrestricted->unresolved ==
         std::vector<UnresolvedRequire>{{"lib/pkgconfig/foo.pc", "libbrotlidec"},
                                        {"lib/pkgconfig/foo.pc", "x11"}});
+}
+
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("a .pc file that looks for its own library in the wrong folder is reported, not refused" *
+          test::unix_only) {
+  // As mimalloc 3.4 writes mimalloc.pc: `lib`, with the static library in `lib/mimalloc-3.4`.
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "mimalloc";
+  test::put(prefix / "lib/mimalloc-3.4/libmimalloc.a", "archive");
+  test::put(prefix / "lib/pkgconfig/mimalloc.pc",
+            "prefix=" + prefix.string() +
+                "\nlibdir=${prefix}/lib\nName: mimalloc\nLibs: -L${libdir} -lmimalloc\n"
+                "Libs.private: -lpthread -lbrotlidec\n");
+
+  const auto found = mud::check_installed_files(prefix, usr.roots);
+  REQUIRE(found.has_value());
+  REQUIRE(found->misplaced.size() == 1);
+  CHECK(found->misplaced.front().file == "lib/pkgconfig/mimalloc.pc");
+  CHECK(found->misplaced.front().flag == "-lmimalloc");
+  CHECK(found->misplaced.front().library == "lib/mimalloc-3.4/libmimalloc.a");
+  // A library the entry does not hold is still the machine's.
+  REQUIRE(found->leaks.size() == 1);
+  CHECK(leaked(found->leaks, "lib/pkgconfig/mimalloc.pc", "-lbrotlidec"));
+
+  // In the folder the file names, there is nothing to say.
+  test::put(prefix / "lib/libmimalloc.a", "archive");
+  const auto placed = mud::check_installed_files(prefix, usr.roots);
+  REQUIRE(placed.has_value());
+  CHECK(placed->misplaced.empty());
 }
 
 // Windows: a Linux platform root, with `.so` names and POSIX paths.

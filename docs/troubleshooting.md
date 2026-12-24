@@ -17,7 +17,7 @@ error: no mud.toml found in `/path/to/dir` or any folder above it
 
 Run `mud init` or `mud new <name>`, or run `mud` from the folder holding the top-level `CMakeLists.txt` (without `mud.toml`, `mud` does not walk upward).
 
-On Linux and macOS a `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder. The error names one passed over: `mud -C <its folder> build` uses it all the same.
+A `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder (on Windows, also to the administrators or the system). The error names one passed over: `mud -C <its folder> build` uses it all the same.
 
 ### `git tracks files in .mud/ of this project`
 
@@ -303,4 +303,5 @@ Warnings print to stderr (hidden by `-q`) and do not fail the build:
 - **Promoted optional lookup:** a dependency looked up an optional package, failed without it, and `mud` promoted it to required; add it explicitly or disable the feature in `options`.
 - **Transitive-only package not offered to an optional lookup:** add the package to root `[dependencies]` if you want the other dependency to enable support for it.
 - **Optional cycle cut:** two dependencies had an optional circular lookup; `mud` broke the cycle by building one without the other.
+- **Libraries this machine does not have (Linux):** ``warning: `qt` looked for libraries this machine does not have, and is built without what needs them: `xcb-cursor`, ...``. A Qt built so opens no window under X11. Install the development packages it names (Debian and Ubuntu: `libxcb-cursor-dev` and the like; Fedora: `pkgconfig(xcb-cursor)`), and the next build makes the library again with them. Nothing to do for a program that needs none of it.
 - **Unresolved `.pc` requirement:** informational notice when an installed `.pc` file lists a module not present in the closure (nothing from the machine was used).
