@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 env:
-  # The 16 projects that `mud build` builds on Linux and `mud status` then offers a library for.
-  PROJECTS: 86box amgcl apkstudio datoviz fluentui hotspot julius libvncserver porla qgroundcontrol simplenes slop supertux triton vexcl widelands
+  # Run 51586125709 had all 16 projects of the note. Since then only what a library made against
+  # the platform is taken for has changed: the two projects with glew again, and two others.
+  PROJECTS: slop widelands julius libvncserver
 
 jobs:
   mud:
@@ -77,6 +78,25 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with: { name: "moved-${{ matrix.project }}", path: moved, retention-days: 90 }
+
+  tests:
+    name: Tests of moving over
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Unit tests
+        run: |
+          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+          cmake -S . -B build -G Ninja && cmake --build build
+          ./build/mud_unit
+      - name: End-to-end tests
+        run: |
+          status=0
+          for file in moved_back move_over open_build adoption deps_split wrapped_ux wrapped_tools; do
+            python3 tests/e2e/run.py --mud build/mud --jobs 0 --file "test_${file}.py" || status=1
+          done
+          exit $status
 
   platform:
     name: Index entries and the platform (${{ matrix.shard }}/3)
