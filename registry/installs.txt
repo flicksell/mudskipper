@@ -20,7 +20,7 @@ brotli 1.2.1 pc=libbrotlicommon,libbrotlidec,libbrotlienc include=brotli
 bullet3 3.25 pc=bullet include=bullet
 bzip2 1.0.8 include=bzlib.h
 c-ares 1.34.9 pc=libcares include=ares.h,ares_build.h,ares_dns.h,ares_dns_record.h,ares_nameser.h,ares_version.h
-cairo 1.18.6 pc=cairo,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg include=cairo
+cairo 1.18.6 pc=cairo,cairo-dwrite-font,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg,cairo-win32,cairo-win32-font include=cairo
 capnproto 1.6.1 pc=capnp,capnp-json,capnp-rpc,capnp-websocket,capnpc,kj,kj-async,kj-gzip,kj-http,kj-test include=capnp,kj
 capstone 5.0.9 pc=capstone include=capstone
 catch2 3.16.1 pc=catch2,catch2-with-main include=catch2
@@ -63,7 +63,7 @@ gflags 2.3.1 pc=gflags include=gflags
 glad 0.1.36 include=KHR,glad
 glew 2.3.1 pc=glew include=GL
 glfw 3.5.1 pc=glfw3 include=GLFW
-glib 2.90.3 pc=gio-2.0,gio-unix-2.0,girepository-2.0,glib-2.0,gmodule-2.0,gmodule-export-2.0,gmodule-no-export-2.0,gobject-2.0,gthread-2.0 include=gio-unix-2.0,glib-2.0
+glib 2.90.3 pc=gio-2.0,gio-unix-2.0,gio-windows-2.0,girepository-2.0,glib-2.0,gmodule-2.0,gmodule-export-2.0,gmodule-no-export-2.0,gobject-2.0,gthread-2.0 include=gio-unix-2.0,gio-win32-2.0,glib-2.0
 glm 1.0.3 include=glm
 glog 0.7.1 include=glog
 glslang 16.7.0 include=glslang
@@ -205,3 +205,82 @@ yaml-cpp 0.9.0 pc=yaml-cpp include=yaml-cpp
 zeromq 4.3.5 pc=libzmq include=zmq.h,zmq_utils.h
 zlib 1.4 pc=zlib include=zconf.h,zlib.h
 zstd 1.6.0 pc=libzstd include=zdict.h,zstd.h,zstd_errors.h
+angelscript 2.39.0 include=angelscript.h
+astc-encoder 5.7.1 include=astcenc.h
+bgfx 1.178.9699 include=bgfx,bimg,bx
+chipmunk2d 7.0.3 include=chipmunk
+clay 0.14 include=clay.h
+clipper2 2.2.0.1 pc=Clipper2,Clipper2Z include=clipper2
+cute_headers 2026.11.3 include=cute_aseprite.h,cute_c2.h,cute_net.h,cute_png.h,cute_sound.h,cute_spritebatch.h,cute_sync.h,cute_tiled.h,cute_tls.h
+directx-headers 1.721.2 pc=DirectX-Headers include=composition,directx,dxguids,wsl
+directxmath 2026.5 pc=DirectXMath include=DirectXCollision.h,DirectXCollision.inl,DirectXColors.h,DirectXMath.h,DirectXMathConvert.inl,DirectXMathMatrix.inl,DirectXMathMisc.inl,DirectXMathVector.inl,DirectXPackedVector.h,DirectXPackedVector.inl
+directxtex 2026.12 pc=DirectXTex include=DirectXTex.h,DirectXTex.inl
+directxtk 2026.12 pc=DirectXTK include=directxtk
+directxtk12 2026.12 pc=DirectXTK12 include=directxtk12
+dr_libs 2026.11.27 include=dr_flac.h,dr_mp3.h,dr_wav.h
+draco 1.5.9 pc=draco include=draco
+duktape 2.7.0 include=duk_config.h,duktape.h
+eabase 2.9.12 include=EABase
+earcut 3.2.5 include=mapbox
+eastl 3.27.1 include=EASTL
+fastnoiselite 1.1.1 include=FastNoiseLite.h
+fluidsynth 2.6.4 pc=fluidsynth include=fluidsynth,fluidsynth.h
+fontstash 2019.4.22 include=fontstash.h,gl3corefontstash.h,glfontstash.h
+gamenetworkingsockets 1.6.1 include=GameNetworkingSockets
+handmade-math 2.0.0 include=HandmadeMath.h
+imgui-node-editor 0.9.4 include=crude_json.h,imgui_bezier_math.h,imgui_bezier_math.inl,imgui_canvas.h,imgui_extra_math.h,imgui_extra_math.inl,imgui_node_editor.h,imgui_node_editor_internal.h,imgui_node_editor_internal.inl
+imnodes 0.5 include=imnodes.h,imnodes_internal.h
+implot3d 0.5 include=implot3d.h,implot3d_internal.h
+kcp 2.1.1 include=ikcp.h
+ldtkloader 1.5.3.1 include=LDtkLoader
+libsamplerate 0.2.2 pc=samplerate include=samplerate.h
+libspng 0.7.4 include=spng.h
+libtcod 2.3.4 pc=libtcod include=libtcod,libtcod.h,libtcod.hpp
+libxmp 4.7.4 pc=libxmp include=xmp.h
+lodepng 2026.12.9 include=lodepng.h
+lunasvg 3.5.0 pc=lunasvg include=lunasvg
+manifold 4.0.0 pc=manifold include=manifold
+microui 2024.8.13 include=microui.h
+mikktspace 2020.3.25 include=mikktspace.h
+minicoro 0.1.3 include=minicoro.h
+minimp3 2026.12.22 include=minimp3.h,minimp3_ex.h
+msdfgen 1.13.1 include=msdfgen,msdfgen-ext.h,msdfgen.h
+nanosvg 2026.7.10 include=nanosvg
+nanovg 2026.2.19 include=nanovg.h,nanovg_gl.h,nanovg_gl_utils.h
+opensubdiv 3.8.0 include=opensubdiv
+openxr 1.1.65 pc=openxr include=openxr
+opusfile 0.12 include=opusfile.h
+ozz-animation 0.17.0 include=ozz
+par 2026.9.24 include=par_bluenoise.h,par_bubbles.h,par_camera_control.h,par_easings.h,par_easycurl.h,par_filecache.h,par_msquares.h,par_octasphere.h,par_shapes.h,par_sprune.h,par_streamlines.h,par_string_blocks.h
+pl_mpeg 2025.12.30 include=pl_mpeg.h
+plutovg 1.3.3 pc=plutovg include=plutovg
+poly2tri 2026.10.20 include=poly2tri
+qoi 2026.9.27 include=qoi.h
+quickjs-ng 0.18.0 include=quickjs.h
+raygui 5.0 include=raygui.h
+raylib-cpp 6.0.3 include=AudioDevice.hpp,AudioStream.hpp,AudioStreamUnmanaged.hpp,AutomationEventList.hpp,BoundingBox.hpp,Camera2D.hpp,Camera3D.hpp,Color.hpp,FileData.hpp,FileText.hpp,Font.hpp,FontUnmanaged.hpp,Functions.hpp,Gamepad.hpp,Image.hpp,Keyboard.hpp,Material.hpp,MaterialUnmanaged.hpp,Matrix.hpp,Mesh.hpp,MeshUnmanaged.hpp,Model.hpp,ModelAnimation.hpp,ModelUnmanaged.hpp,Mouse.hpp,Music.hpp,MusicUnmanaged.hpp,Quaternion.hpp,Ray.hpp,RayCollision.hpp,RaylibException.hpp,Rectangle.hpp,RenderTexture.hpp,RenderTextureUnmanaged.hpp,Shader.hpp,ShaderUnmanaged.hpp,Sound.hpp,SoundUnmanaged.hpp,Text.hpp,Texture.hpp,TextureUnmanaged.hpp,Touch.hpp,Vector2.hpp,Vector3.hpp,Vector4.hpp,VrStereoConfig.hpp,Wave.hpp,WaveUnmanaged.hpp,Window.hpp,raylib-cpp-utils.hpp,raylib-cpp.hpp,raylib.hpp,raymath.hpp
+reactphysics3d 0.10.2 include=reactphysics3d
+rlimgui 6.0 include=extras,imgui_impl_raylib.h,rlImGui.h,rlImGuiColors.h
+rmlui 6.3 include=RmlUi
+rtaudio 6.0.1 pc=rtaudio include=rtaudio
+rtmidi 6.1.0 pc=rtmidi include=rtmidi
+sdl3_mixer 3.2.6 pc=sdl3-mixer include=SDL3_mixer
+sdl3_net 3.2.0 pc=sdl3-net include=SDL3_net
+soil2 1.31 include=soil2
+sokol 2026.12.23 include=sokol_app.h,sokol_app_imgui.h,sokol_args.h,sokol_audio.h,sokol_cmdbuf.h,sokol_color.h,sokol_debugtext.h,sokol_fetch.h,sokol_filedialog.h,sokol_fontstash.h,sokol_framebuffer.h,sokol_gfx.h,sokol_gfx_imgui.h,sokol_gl.h,sokol_glue.h,sokol_imgui.h,sokol_letterbox.h,sokol_log.h,sokol_memtrack.h,sokol_nuklear.h,sokol_shape.h,sokol_spine.h,sokol_time.h
+sol2 3.5.0 include=sol
+spirv-reflect 1.4.370.0 include=spirv_reflect.h
+spirv-tools 2026.5 pc=SPIRV-Tools include=spirv-tools
+squirrel 3.2 include=sqconfig.h,sqstdaux.h,sqstdblob.h,sqstdio.h,sqstdmath.h,sqstdstring.h,sqstdsystem.h,squirrel.h
+tinyexr 1.0.13 include=tinyexr.h
+tinyply 3.0 pc=tinyply include=tinyply.h
+tinysoundfont 2026.11.17 include=tml.h,tsf.h
+tmxlite 1.4.5 include=tmxlite
+ufbx 0.25.0 include=ufbx.h
+v-hacd 4.1.0 include=VHACD.h
+vk-bootstrap 1.4.370 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeatureChain.h,VkBootstrapFeatureChain.inl
+vulkan-utility-libraries 1.4.370.0 include=vulkan
+wavpack 5.9.0 pc=wavpack include=wavpack
+wren 0.4.0 include=wren.h,wren.hpp
+xatlas 2022.7.26 include=xatlas.h,xatlas_c.h
+yojimbo 1.16.1 include=netcode.h,reliable.h,serialize.h,sodium.h,tlsf.h,yojimbo.h,yojimbo_adapter.h,yojimbo_address.h,yojimbo_allocator.h,yojimbo_base_client.h,yojimbo_base_server.h,yojimbo_bit_array.h,yojimbo_channel.h,yojimbo_client.h,yojimbo_client_interface.h,yojimbo_config.h,yojimbo_connection.h,yojimbo_constants.h,yojimbo_message.h,yojimbo_network_info.h,yojimbo_network_simulator.h,yojimbo_platform.h,yojimbo_queue.h,yojimbo_reliable_ordered_channel.h,yojimbo_sequence_buffer.h,yojimbo_serialize.h,yojimbo_server.h,yojimbo_server_interface.h,yojimbo_unreliable_unordered_channel.h,yojimbo_utils.h

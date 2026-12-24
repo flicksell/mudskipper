@@ -450,12 +450,17 @@ public:
     }
   }
 
-  // The headers the compilers read, by Ninja's log of them, for a library that nothing else names:
-  // the compiler finds a dependency's headers without a lookup.
+  // The headers the compilers read, by Ninja's log of them, for a library that nothing the build
+  // compiles or links with names: the compiler finds a dependency's headers without that.
   void add_read(std::string_view log) {
     for (const StoreLibrary& library : store) {
       const auto known = rows.find(library.meta.name);
-      if (known != rows.end() && !packages[known->second].store.empty()) continue;
+      if (known != rows.end() &&
+          std::ranges::any_of(packages[known->second].store, [](const Way& way) {
+            return way.kind == Way::Kind::include || way.kind == Way::Kind::link;
+          })) {
+        continue;
+      }
       if (log.contains("/" + library.prefix.filename().generic_string() + "/include/")) {
         row(library.meta.name, library.meta.name)
             .store.push_back(
@@ -612,8 +617,11 @@ std::optional<Taken> taken(const std::string& dependency, const std::vector<Stor
   const auto row = std::ranges::find(used, dependency, &UsedPackage::package);
   if (row == used.end()) return out;
   out.store = !row->store.empty();
-  out.headers_only = out.store && !library->stems.empty() &&
-                     std::ranges::find(row->store, Way::Kind::link, &Way::kind) == row->store.end();
+  const auto by = [&](Way::Kind kind) {
+    return std::ranges::find(row->store, kind, &Way::kind) != row->store.end();
+  };
+  out.unlinked = out.store && !library->stems.empty() && !by(Way::Kind::link);
+  out.headers = by(Way::Kind::include);
   out.machine = row->machine;
   return out;
 }

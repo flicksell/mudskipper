@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -261,12 +262,16 @@ Result<std::string> state_text(const HookState& state) {
       return std::unexpected(ok.error());
     }
   }
-  std::vector<std::string> platform_roots;
-  for (const fs::path& root : state.platform_roots) {
-    platform_roots.push_back(path_text(root));
-  }
-  if (auto ok = out.set_list("MUD_PLATFORM_ROOTS", platform_roots, "platform root"); !ok) {
-    return std::unexpected(ok.error());
+  for (const auto& [variable, folders, what] :
+       {std::tuple{"MUD_PLATFORM_ROOTS", &state.platform_roots, "platform root"},
+        std::tuple{"MUD_SDKS", &state.sdks, "SDK folder"}}) {
+    std::vector<std::string> paths;
+    for (const fs::path& folder : *folders) {
+      paths.push_back(path_text(folder));
+    }
+    if (auto ok = out.set_list(variable, paths, what); !ok) {
+      return std::unexpected(ok.error());
+    }
   }
   return out.text();
 }

@@ -1,0 +1,8 @@
+# Both headers are built as libraries: a program defines no NANOSVG_IMPLEMENTATION.
+name = "nanosvg"
+version = "2026.7.10"
+
+git = "https://github.com/memononen/nanosvg"
+rev = "239e102ec2c691f2902e20ace2ed36ee4a35cfe6"
+
+targets = ["NanoSVG::nanosvg", "NanoSVG::nanosvgrast"]

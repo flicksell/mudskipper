@@ -195,6 +195,36 @@ TEST_CASE("ensure_tools uses MUD_CMAKE and MUD_NINJA as they are") {
   CHECK_FALSE(fs::exists(fixture.home)); // nothing was downloaded
 }
 
+TEST_CASE("the window program of CMake's app stands for the command-line one beside it" *
+          test::unix_only) {
+  Fixture fixture;
+  const fs::path contents = fixture.temp.path / "CMake.app/Contents";
+  // Says that it was started: the real one opens a window for any arguments.
+  const fs::path started = fixture.temp.path / "started";
+  test::put(contents / "MacOS/CMake",
+            "#!/bin/sh\necho \"$@\" >> '" + started.string() + "'\necho 'cmake version 4.0.0'\n");
+  fs::permissions(contents / "MacOS/CMake", fs::perms::owner_all);
+  fs::create_symlink(contents / "MacOS/CMake", fixture.temp.path / "link");
+  ScopedEnv set_ninja("MUD_NINJA", fake_tool(fixture.temp.path / "ninja", "1.0").string());
+
+  for (const fs::path& given : {contents / "MacOS/CMake", fixture.temp.path / "link"}) {
+    CAPTURE(given);
+    fs::remove_all(contents / "bin");
+    ScopedEnv set_cmake("MUD_CMAKE", given.string());
+    CHECK_FALSE(mud::ensure_tools().has_value());
+    CHECK_FALSE(mud::tool_choices()->front().present);
+
+    const fs::path cmake = fs::canonical(contents) / "bin/cmake";
+    fake_tool(cmake, "cmake version 4.0.1");
+    const auto tools = mud::ensure_tools();
+    REQUIRE(tools.has_value());
+    CHECK(tools->cmake == cmake);
+    CHECK(tools->cmake_version == "4.0.1");
+    CHECK(mud::tool_choices()->front().path == cmake); // what `mud doctor` runs
+  }
+  CHECK_FALSE(fs::exists(started));
+}
+
 TEST_CASE("ensure_tools rejects an override that is not an executable file") {
   Fixture fixture;
   const fs::path good = fake_tool(fixture.temp.path / "good", "cmake version 4.0.0");

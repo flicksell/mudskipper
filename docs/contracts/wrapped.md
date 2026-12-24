@@ -1,6 +1,6 @@
 # Wrapped mode
 
-Status: Implemented (M2, macOS and Linux).
+Status: Implemented (M2), on macOS, Linux and Windows.
 
 Wrapped mode drives a project that has its own `CMakeLists.txt`, unchanged. The project's file stays the true root: everything in it behaves as before. `mud` adds its toolchain file, its dependency hook, and one generated file that is included right after the project's first `project()` call. A project can adopt `mud` in stages and stop at any of them:
 
@@ -108,7 +108,7 @@ The count of the `Using` line, `mud status` and the check of the dependencies al
 
 | Found | Said |
 |---|---|
-| Only files of the store entry | Nothing: it worked. `mud status`: `mud store <version>, isolated`, with `: its headers, the build links no library of it` when the entry has a library and no link of the build names one |
+| Only files of the store entry | Nothing: it worked. `mud status`: `mud store <version>, isolated`, with `: its headers, the build links no library of it` when the entry has a library and no link of the build names one, or `: found, the build uses no header or library of it` when nothing is compiled with its headers either (a package looked up for its programs, as Qt's `qttools`) |
 | None of the store entry, and the machine's | ``warning: `enet` is in mud.toml, but the project still takes it from this machine through pkg-config module `libenet` `` |
 | Both | The same with `also` for `still` |
 | Neither | ``warning: `enet` is in mud.toml, but nothing in the project's build uses it``. Not for `[dev-dependencies]` |

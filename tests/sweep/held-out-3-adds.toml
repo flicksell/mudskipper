@@ -1,0 +1,37 @@
+# Two of the `mud add` trials of held-out-3.toml again (docs/notes/held-out-3.md): each stopped and
+# named the next `mud add`. Here the sweep does what each message says until nothing more is named.
+
+[[project]]
+name = "apkstudio-qt"
+repo = "https://github.com/vaibhavpandeyvpz/apkstudio"
+tag = "v7.0.1"
+systems = ["linux"]
+add = ["qt"]
+size = "medium"
+tests = false
+options = { QHEXVIEW_BUILD_EXAMPLE = false }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.10.1 linux_gcc_64 -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.10.1/gcc_64\" \"PATH+=/opt/qt/6.10.1/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+name = "fluentui-qt"
+repo = "https://github.com/zhuzichu520/FluentUI"
+tag = "1.7.7"
+systems = ["linux"]
+add = ["qt"]
+size = "medium"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.5.3 gcc_64 -m qt5compat qtshadertools -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.5.3/gcc_64\" \"PATH+=/opt/qt/6.5.3/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+

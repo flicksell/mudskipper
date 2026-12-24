@@ -325,8 +325,9 @@ Result<int> status(const fs::path& project_root) {
                    ", not isolated: through " + way_text(result->machine.front());
         } else if (!result->store) {
           source = version + ": nothing in the project's build uses it";
-        } else if (result->headers_only) {
-          source += ": its headers, the build links no library of it";
+        } else if (result->unlinked) {
+          source += result->headers ? ": its headers, the build links no library of it"
+                                    : ": found, the build uses no header or library of it";
         }
       }
       add_row(rows, seen, {dep.name, source, ""});

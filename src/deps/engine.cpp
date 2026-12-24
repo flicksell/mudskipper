@@ -77,6 +77,20 @@ Os current_os() {
 #endif
 }
 
+// The folders of the Vulkan SDK that VULKAN_SDK names: that one, and on macOS MoltenVK beside it,
+// where CMake's Find module looks too.
+std::vector<fs::path> vulkan_sdk_folders() {
+  const std::string sdk = get_env("VULKAN_SDK").value_or("");
+  if (sdk.empty()) {
+    return {};
+  }
+  std::vector<fs::path> folders = {sdk};
+  if (current_os() == Os::macos) {
+    folders.push_back((fs::path(sdk) / ".." / "MoltenVK").lexically_normal());
+  }
+  return folders;
+}
+
 // What the hook is told about `packages`: each with the closure of what it was built against,
 // found among `all`.
 HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
@@ -89,6 +103,9 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
   // Vulkan's loader is searched on the machine, with the user's VULKAN_SDK (interception.md).
   state.system_machine = system_machine_allowlist();
   set_machine_environment(state, inherited_environment());
+  if (std::ranges::any_of(packages, &ResolvedPackage::vulkan_sdk)) {
+    state.sdks = vulkan_sdk_folders();
+  }
   return state;
 }
 
@@ -242,20 +259,31 @@ std::string os_release() {
 }
 
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
-// environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's.
+// environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
+// `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose.
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                                    const std::vector<std::string>& tools,
-                                                   const Compiler& compiler) {
+                                                   const Compiler& compiler, const Tools& own) {
   const std::string paths[] = {build_environment(compiler)["PATH"],
                                get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
   for (const std::string& tool : tools) {
+#ifdef _WIN32
+    // python.org's Python has no python3.exe there, and the Microsoft Store's stub is one.
+    if (tool == "python3" && !own.python.empty()) {
+      found[tool] = own.python;
+      continue;
+    }
+#endif
     fs::path passed_over; // Windows: an MSYS or Cygwin program of that name
     for (const std::string& path : paths) {
       if (auto program = find_program(tool, path, &passed_over)) {
         found[tool] = std::move(*program);
         break;
       }
+    }
+    if (!found.contains(tool) && (tool == "cmake" || tool == "ninja")) {
+      found[tool] = tool == "cmake" ? own.cmake : own.ninja;
     }
     if (!found.contains(tool)) {
       std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
@@ -549,6 +577,9 @@ private:
     std::vector<Download> downloads;
     // What its configure populates, whose packages are in `deps`.
     std::vector<deps::Populated> populated;
+    // What its configure took from the machine, by the names of KeyInput::machine: found by
+    // configuring, as the trimmed options are, and only ever added to while it is resolved.
+    std::set<std::string> machine;
   };
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
@@ -605,6 +636,8 @@ private:
   Result<void> check_pin(const LockedPackage& locked) const;
   bool wants_private_source(const Build& build);
   Roots leak_roots(const Build& build) const;
+  // Whether VULKAN_SDK is in the key of `build` or of something it is built against.
+  bool uses_vulkan_sdk(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
@@ -1064,7 +1097,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
-    auto tools = find_tools(name, settings.commands->tools, compiler_);
+    auto tools = find_tools(name, settings.commands->tools, compiler_, tools_);
     if (!tools) {
       return std::unexpected(tools.error());
     }
@@ -1124,9 +1157,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (trim) {
     input.trimmed.emplace();
   }
-  // What the configure took from the machine, by the names of KeyInput::machine: found by
-  // configuring, as `trimmed` is, and only ever added to while the package is resolved.
-  std::set<std::string> machine;
+  std::set<std::string>& machine = build.machine;
   const auto key_for = [&](const std::set<std::string>& deps) {
     if (trim) {
       input.trimmed = trimmed;
@@ -2081,7 +2112,9 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
   if (platform_) { // elsewhere the platform is an SDK, which the profile names
     const std::string cache =
         read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or("");
-    for (const PathNote& note : check_cache(cache, leak_roots(build)).system_paths) {
+    Roots roots = leak_roots(build);
+    roots.sdks.clear(); // in the key by its variable
+    for (const PathNote& note : check_cache(cache, roots).system_paths) {
       taken.insert(note.path);
     }
   }
@@ -2129,7 +2162,27 @@ Roots Engine::leak_roots(const Build& build) const {
   roots.platform = platform_roots(compiler_);
   roots.platform_contents = platform_;
   roots.tools = interpreter_dirs(tools_.python);
+#ifdef _WIN32
+  const std::string folders = build_environment(compiler_)["LIB"];
+  for (std::size_t begin = 0; begin < folders.size();) {
+    const std::size_t end = std::min(folders.find(';', begin), folders.size());
+    if (end > begin) {
+      roots.linker_dirs.emplace_back(folders.substr(begin, end - begin));
+    }
+    begin = end + 1;
+  }
+#endif
+  if (uses_vulkan_sdk(build)) {
+    roots.sdks = vulkan_sdk_folders();
+  }
   return roots;
+}
+
+bool Engine::uses_vulkan_sdk(const Build& build) const {
+  return build.machine.contains("$VULKAN_SDK") ||
+         std::ranges::any_of(build.deps, [&](const std::string& dep) {
+           return built_.at(dep).vulkan_sdk;
+         });
 }
 
 // backends.md, "Running": the recipe's commands in the build folder, the install staged.
@@ -2159,15 +2212,34 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   if (!env) {
     return std::unexpected(env.error());
   }
-#ifndef _WIN32
-  // The tools, linked into one folder put first on PATH. Windows makes links only with a
-  // privilege, and a program there finds its DLLs beside itself: each tool runs from where it
-  // was found, and PATH stays the build environment's (backends.md, "Running").
+  // The tools, in one folder put first on PATH (backends.md, "Running").
   const fs::path bin = tools_dir(build);
   fs::create_directories(bin, error);
   if (error) {
-    return fail("cannot create " + bin.string() + ": " + error.message());
+    return fail("cannot create " + bin.string() + ": " + os_message(error));
   }
+#ifdef _WIN32
+  // Windows makes links only with a privilege, and a program there finds its DLLs beside itself:
+  // a batch file runs each tool that Visual Studio's PATH does not hold from where it was found.
+  // The path is in a variable, because cmd reads a batch file in the machine's old code page.
+  for (const auto& [tool, path] : build.tools) {
+    if (find_program(tool, (*env)["PATH"])) {
+      continue;
+    }
+    (*env)["MUD_TOOL_" + tool] = path.string();
+    if (auto written = write_file(bin / (tool + ".bat"), "@\"%MUD_TOOL_" + tool + "%\" %*\r\n");
+        !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  (*env)["PATH"] = bin.string() + ";" + (*env)["PATH"];
+  // Meson looks its dependencies up with pkg-config, which most Windows machines lack.
+  auto pkg_config = own_pkg_config(layout_.home);
+  if (!pkg_config) {
+    return std::unexpected(pkg_config.error());
+  }
+  (*env)["PKG_CONFIG"] = pkg_config->string();
+#else
   for (const auto& [tool, path] : build.tools) {
     fs::create_symlink(path, bin / tool, error);
     if (error) {
@@ -2349,6 +2421,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   self.meta.own_lookups = build.own_lookups;
   probe.entry = deps::known_package(self, closure);
   probe.visible = hook_state_for(closure);
+  probe.visible.sdks = roots.sdks; // the entry's own too
   probe.components = build.spec.settings.components;
   auto discovery = discover_targets(probe);
   // An entry whose packages define no target gets one written by mud, which the probe then
@@ -2475,6 +2548,7 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.source_dir = build.source_dir;
   package.urls = urls_of(build.name);
   package.deps.assign(build.deps.begin(), build.deps.end());
+  package.vulkan_sdk = uses_vulkan_sdk(build);
   package.declared = is_declared(build.name);
   if (package.declared) {
     package.url_hash = declared_.at(build.name).url_hash;

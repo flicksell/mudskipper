@@ -328,6 +328,8 @@ public:
     }
     allowed_.platform = roots.platform;
     allowed_.platform_contents = roots.platform_contents;
+    allowed_.linker_dirs = roots.linker_dirs;
+    allowed_.sdks = roots.sdks;
   }
 
   Result<std::vector<TargetDef>> targets(const Contents& contents) {
@@ -381,6 +383,7 @@ private:
     if (!pc) {
       return fail("cannot read " + rel + ": " + pc.error().message);
     }
+    use_installed_names(*pc);
     TargetDef target;
     target.name = name_ + "::" + fs::path(rel).stem().string();
     const auto expression = [&](std::string_view arg) {
@@ -477,6 +480,11 @@ private:
       } else if (arg.starts_with("-l") && arg.size() > 2) {
         if (auto found = find_library(arg.substr(2))) {
           add_unique(libraries, writer_.path(*found));
+        } else if (const std::string system = arg.substr(2) + ".lib";
+                   std::ranges::any_of(allowed_.linker_dirs, [&](const fs::path& dir) {
+                     return is_file(dir / system);
+                   })) {
+          add_unique(flags, escaped(system)); // Visual C++'s linker ignores -l
         } else {
           add_unique(flags, escaped(arg));
         }

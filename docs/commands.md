@@ -215,7 +215,7 @@ Colour is emitted only when stderr is a terminal and `NO_COLOR` is unset.
 | Variable | Meaning |
 |---|---|
 | `MUD_HOME` | Per-user store folder. Default: `~/.mud` (macOS/Linux), `%LOCALAPPDATA%\mud` (Windows). |
-| `MUD_CMAKE` | Path to a `cmake` executable instead of the managed download (`ctest` expected beside it). |
+| `MUD_CMAKE` | Path to a `cmake` executable instead of the managed download (`ctest` expected beside it). For the CMake app on macOS, `CMake.app/Contents/bin/cmake`; given the app's window program (`Contents/MacOS/CMake`), `mud` uses that one. |
 | `MUD_NINJA` | Path to a `ninja` executable instead of the managed download. |
 | `MUD_REGISTRY` | Directory of `<name>.toml` files to use instead of the index; nothing is fetched. |
 | `MUD_INDEX` | Index source: `<git repository>[#<branch>:<folder>]`. Default `https://github.com/flicksell/mudskipper#main:registry`. `builtin` uses only the copy inside `mud`. |

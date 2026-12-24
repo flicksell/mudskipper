@@ -197,10 +197,29 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   return executable;
 }
 
+// The program that `value`, of MUD_CMAKE or MUD_NINJA, names. The program CMake's macOS app starts
+// (`CMake.app/Contents/MacOS/CMake`) opens a window whatever its arguments are, so the command-line
+// one of the app stands in for it; without that one there is none.
+std::optional<fs::path> given_program(const std::string& value) {
+  const auto found = find_program(value);
+  if (!found) {
+    return std::nullopt;
+  }
+  std::error_code error;
+  const fs::path real = fs::weakly_canonical(*found, error); // a link to it is the same
+  const fs::path contents = real.parent_path().parent_path();
+  if (real.parent_path().filename() != "MacOS" || contents.filename() != "Contents" ||
+      contents.parent_path().extension() != ".app") {
+    return *found;
+  }
+  const fs::path command_line = contents / "bin" / "cmake";
+  return is_executable_file(command_line) ? std::optional(command_line) : std::nullopt;
+}
+
 // The executable named by `variable` when it is set, else the managed one.
 Result<fs::path> provide(std::string_view variable, const internal::ToolArchive& archive) {
   if (auto value = get_env(variable); value && !value->empty()) {
-    if (auto found = find_program(*value)) {
+    if (auto found = given_program(*value)) {
       return *found;
     }
     return fail("environment variable " + std::string(variable) + " is set to " + *value +
@@ -389,7 +408,7 @@ Result<std::vector<ToolChoice>> tool_choices() {
     if (auto value = get_env(variable); value && !value->empty()) {
       choice.overridden = true;
       choice.value = *value;
-      if (auto found = find_program(*value)) {
+      if (auto found = given_program(*value)) {
         choice.path = *found;
         choice.present = true;
       }

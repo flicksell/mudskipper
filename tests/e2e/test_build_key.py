@@ -167,6 +167,65 @@ class BuildKey(MudTestCase):
             self.value(project, VULKAN_SDK=str(link))
             self.assertTrue(self.built)
 
+    def test_what_a_dependency_takes_from_the_vulkan_sdk(self):
+        """The SDK's folder is the machine's Vulkan for what looked Vulkan up and what is built
+        against that, and no leak (interception.md, "Leak checks")."""
+        loader = "vulkan-1" if os.name == "nt" else "vulkan"
+        made = self.make_project("made", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(made C)\n"
+                              f"add_library({loader} STATIC v.c)\n",
+            "v.c": "int fake_vulkan(void) { return 42; }\n"})
+        self.assertOk(self.mud("build", cwd=made))
+        sdk = self.make_project("sdk", {
+            "macOS/include/vulkan/vulkan.h": '#include "vulkan_core.h"\n',
+            "macOS/include/vulkan/vulkan_core.h": "#define VK_HEADER_VERSION 7\nint fake_vulkan(void);\n",
+            "MoltenVK/include/MoltenVK/mvk_vulkan.h": "",
+            # A framework, which CMake looks for before a library in every folder it searches.
+            "MoltenVK/dylib/macOS/MoltenVK.xcframework/Info.plist": "",
+            "macOS/lib/keep": ""})
+        for file in (made / ".mud" / "build" / "dev").iterdir():
+            if file.suffix in (".a", ".lib"):
+                shutil.copy(file, sdk / "macOS" / "lib" / file.name)
+        environment = {"VULKAN_SDK": str(sdk / "macOS")}
+
+        # Its package names the SDK's files, so what uses it reads them without a lookup.
+        look = "find_package(Vulkan REQUIRED{})\n".format(
+            " COMPONENTS MoltenVK" if sys.platform == "darwin" else "")
+        draw = {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(draw C)\n" + look +
+            "add_library(draw STATIC draw.c)\n"
+            "target_include_directories(draw PUBLIC ${Vulkan_INCLUDE_DIRS})\n"
+            "target_link_libraries(draw PUBLIC ${Vulkan_LIBRARIES})\n"
+            + INSTALL.format(name="draw", targets="draw"),
+            "draw.c": "#include <vulkan/vulkan.h>\nint draw(void) { return fake_vulkan(); }\n",
+        }
+        scene = {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(scene C)\n"
+            "find_package(draw REQUIRED)\nadd_library(scene STATIC scene.c)\n"
+            "target_link_libraries(scene PUBLIC draw::draw)\n"
+            + INSTALL.format(name="scene", targets="scene").replace(
+                "FILE sceneConfig", "FILE sceneTargets")
+            + 'install(FILES sceneConfig.cmake DESTINATION lib/cmake/scene)\n',
+            "sceneConfig.cmake": "find_package(draw REQUIRED)\n"
+            'include("${CMAKE_CURRENT_LIST_DIR}/sceneTargets.cmake")\n',
+            "scene.c": "#include <vulkan/vulkan.h>\nint draw(void);\n"
+            "int scene(void) { return draw() + VK_HEADER_VERSION; }\n",
+        }
+        # One that takes the SDK's header without looking Vulkan up: its key does not say which.
+        sneak = {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(sneak C)\n"
+            f'find_path(SNEAK_DIR vulkan/vulkan.h PATHS "{(sdk / "macOS/include").as_posix()}" NO_DEFAULT_PATH)\n'
+            "add_library(sneak STATIC sneak.c)\n" + INSTALL.format(name="sneak", targets="sneak"),
+            "sneak.c": "int sneak(void) { return 1; }\n",
+        }
+        self.registry({name: {**self.repo(name, files), "version": "1.0"}
+                       for name, files in (("draw", draw), ("scene", scene), ("sneak", sneak))})
+        self.assertEqual(self.value(self.app("view", 'scene = "1.0"', "scene"), **environment), "49")
+        refused = self.mud("build", cwd=self.app("sneaks", 'sneak = "1.0"', "sneak"),
+                           env=dict(self.env(), **environment))
+        self.assertExit(refused, 1)
+        self.assertIn("`sneak` picked up", refused.err)
+
     def platform_library(self, content):
         """Puts `content` into PLATFORM_LIBRARY, or removes it."""
         if content is None:

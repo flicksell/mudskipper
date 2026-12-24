@@ -83,6 +83,8 @@ class FilesBesideTheFolder(MudTestCase):
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Its time is not moved on: mud compares these files by content, and Ninja configures again
+        # and again while a file that a nested build reads is newer than the clock.
         path.write_text(text, encoding="utf-8")
 
     def test_a_cmake_file_outside_the_folder(self):

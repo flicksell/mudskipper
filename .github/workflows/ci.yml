@@ -20,9 +20,9 @@ concurrency:
 
 jobs:
   # Which Linux and macOS machines this run uses (.github/ci-matrix.json); Windows, below, is in
-  # every run. GitHub runs 20 jobs at a time and few
-  # macOS ones, so `main` uses every machine, `integration` leaves the Intel Macs out, and any
-  # other branch or pull request uses one Linux job and Windows: 6 jobs.
+  # every run. GitHub runs 20 jobs at a time and few macOS ones, so `main` uses every machine,
+  # `integration` leaves the Intel Macs out, and any other branch or pull request uses one Linux
+  # job and Windows: 8 jobs, 6 of them at once.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
@@ -93,7 +93,12 @@ jobs:
       # No permission stops root, as mud often runs in a container.
       - name: End-to-end tests as root (Linux)
         if: runner.os == 'Linux' && matrix.cxx == 'g++' && (success() || failure()) && steps.build.outcome == 'success'
-        run: sudo -E env "PATH=$PATH" python3 tests/e2e/run.py --mud build/mud --file test_deps_trust.py --jobs 0
+        run: |
+          code=0
+          for file in test_deps_trust.py test_project_dir.py test_archives.py; do
+            sudo -E env "PATH=$PATH" python3 tests/e2e/run.py --mud build/mud --file "$file" --jobs 0 || code=1
+          done
+          exit $code
 
   # Built once, then tested by several jobs at once.
   windows:
