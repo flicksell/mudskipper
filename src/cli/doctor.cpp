@@ -300,6 +300,11 @@ Check index_check() {
       age = ", as old as this " + tool() + " binary: " + age_text(time);
     }
   }
+  if (origin.passed_over) {
+    return {Status::warn, "index",
+            "built into " + tool() + ", " + count + age + "; the fetched index does not load",
+            "upgrade " + tool() + ", or `" + tool() + " index update` when the copy is damaged"};
+  }
   return {Status::ok, "index", "built into " + tool() + ", " + count + age, ""};
 }
 
@@ -308,11 +313,6 @@ Check index_check() {
 Check network_check() {
   const std::optional<fs::path> curl = find_program("curl");
   if (!curl) {
-  if (origin.passed_over) {
-    return {Status::warn, "index",
-            "built into " + tool() + ", " + count + age + "; the fetched index does not load",
-            "upgrade " + tool() + ", or `" + tool() + " index update` when the copy is damaged"};
-  }
     return {Status::warn, "network", "curl is not installed: " + tool() +
                                          " downloads with it",
             "install curl"};

@@ -3078,6 +3078,10 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     for (const Target& test : tests) {
       out.push_back(test.name);
     }
+    return out;
+  };
+  if (project->selected.empty()) {
+    folders.push_back({"", names_in(package.tests)});
   }
   for (const Package& member : project->members) {
     const std::string& name = member.manifest.name;
@@ -3122,10 +3126,6 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!built) {
     return std::unexpected(built.error());
   }
-    return out;
-  };
-  if (project->selected.empty()) {
-    folders.push_back({"", names_in(package.tests)});
   if (listed_by_ctest) {
     for (TestFolder& folder : folders) {
       auto tests = list_tests(*tools, built->build_dir / fs::path(folder.dir));
