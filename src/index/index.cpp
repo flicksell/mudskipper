@@ -567,12 +567,18 @@ std::string normalize_url(std::string_view url) {
   return out;
 }
 
-std::optional<std::string> NameMap::package_for_find(std::string_view cmake_name) const {
-  const auto it = by_find.find(ascii_lower(cmake_name));
-  if (it == by_find.end()) {
-    return std::nullopt;
+std::optional<std::string>
+NameMap::package_for_find(std::string_view cmake_name,
+                          const std::vector<std::string>& names) const {
+  if (const auto it = by_find.find(ascii_lower(cmake_name)); it != by_find.end()) {
+    return it->second;
   }
-  return it->second;
+  for (const std::string& name : names) {
+    if (const auto it = by_find.find(ascii_lower(name)); it != by_find.end()) {
+      return it->second;
+    }
+  }
+  return std::nullopt;
 }
 
 std::optional<std::string> NameMap::package_for_url(std::string_view url, std::string_view ref,

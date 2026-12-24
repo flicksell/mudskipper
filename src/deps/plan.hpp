@@ -254,7 +254,7 @@ std::string declared_sha256(std::string_view hash);
 // ---------------------------------------------------------------------------- the discovery loop
 
 // The package a lookup means: a FetchContent request with a declared URL by that URL only
-// (`url_key` is its normalised form), anything else by its name, ignoring case.
+// (`url_key` is its normalised form), anything else by its name or one after NAMES, ignoring case.
 std::optional<std::string> package_for(const Request& request, std::string_view url_key,
                                        const NameMap& map);
 
@@ -299,6 +299,7 @@ struct RecordedLookup {
   // "added" (to the dependency set), "promoted", "refused" (left not found), "skipped" (maps to
   // the package itself or to one already in the set), "answered" (by the hook).
   std::string decision;
+  std::vector<std::string> names = {}; // Request::names
 
   bool operator==(const RecordedLookup&) const = default;
 };

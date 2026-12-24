@@ -459,6 +459,51 @@ class InterceptFindPackage(MudTestCase):
         self.assertIn("`ix-names-lookup`", err, msg=repr(failed))
         self.assertIn("IxPrimary", err, msg=repr(failed))
 
+    def test_names_lookup_is_answered_by_the_package_one_of_them_names(self):
+        """Qt Creator's template: find_package(QT NAMES Qt6 Qt5 REQUIRED ...)."""
+        base_url, base_rev = self.lib_repo("ix-base")
+        self.lib_repo("ix-names-lookup")
+        cmake = (self.tmp / "libs" / "ix-names-lookup" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("ix-names-lookup",
+                              {"CMakeLists.txt": cmake.replace("IxAltTwo", "IxBase")})
+        url = (self.tmp / "libs" / "ix-names-lookup").as_uri()
+        self.registry({"ix-base": {"version": "1.2.0", "git": base_url, "rev": base_rev,
+                                   "find": ["IxBase"]}})
+        # A library whose lookup is the only thing that says it needs ix-base.
+        proj = self.make_project("names-lib", {
+            "mud.toml": '[package]\nname = "names-lib"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        f"ix-names-lookup = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, "
+                        "options = { IX_NAMES_REQUIRED = true } }\n",
+            "src/main.cpp": '#include <cstdio>\n#include "ix_names_lookup.hpp"\n'
+                            'int main() { std::printf("%d\\n", ix_names_lookup_value()); }\n'})
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "999\n", msg=repr(ran))
+
+        # The project's own, before and after the dependency is added.
+        own = self.make_project("names-own", {
+            "mud.toml": '[package]\nname = "names-own"\nversion = "0.1.0"\n\n'
+                        '[cmake]\nroot = "CMakeLists.txt"\n',
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(names CXX)\n"
+                              "find_package(IX NAMES IxNone IxBase REQUIRED)\n"
+                              "if(NOT IX_FOUND OR NOT IX_VERSION VERSION_EQUAL 1.2.0)\n"
+                              '  message(FATAL_ERROR "IX_VERSION is ${IX_VERSION}")\nendif()\n'
+                              "add_executable(names main.cpp)\n"
+                              "target_link_libraries(names PRIVATE IxBase::ix-base)\n",
+            "main.cpp": '#include <cstdio>\n#include "ix_base.hpp"\n'
+                        'int main() { std::printf("%d\\n", ix_base_value()); }\n'})
+        failed = self.mud("build", cwd=own)
+        self.assertExit(failed, 1)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("requires the CMake package `IX`, which is in the index as `ix-base`",
+                      message, msg=repr(failed))
+        self.assertIn("mud add ix-base", help_line)
+        self.assertOk(self.mud("add", "ix-base", cwd=own))
+        ran = self.mud("run", cwd=own)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "101\n", msg=repr(ran))
+        self.assertNotIn("warning", ran.err, msg=repr(ran))
+
     def test_a_find_writes_to_the_variable_set_before_it(self):
         """On Linux the hook replaces the find commands in every dependency's configure, and
         everywhere in a project's own."""

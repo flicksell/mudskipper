@@ -940,7 +940,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
   const std::optional<std::string> mapped =
       (failed->kind == Request::Kind::fetch_content && !failed->url.empty())
           ? map.package_for_url(failed->url, failed->ref, failed->name)
-          : map.package_for_find(failed->name);
+          : map.package_for_find(failed->name, failed->names);
 
   if (failed->answer == Request::Answer::store_rejected) {
     std::string what = ticked(failed->name);

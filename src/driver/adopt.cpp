@@ -319,7 +319,7 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
   std::erase_if(missing, [&](MissingLookup& lookup) {
     if (index && map && lookup.kind != MissingLookup::Kind::tool) {
       if (lookup.kind == MissingLookup::Kind::find_package) {
-        if (auto package = map->package_for_find(lookup.name)) {
+        if (auto package = map->package_for_find(lookup.name, lookup.looked_for)) {
           lookup.package = *package;
         } else if (index->find(lowered(lookup.name))) {
           lookup.package = lowered(lookup.name);
@@ -404,7 +404,7 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
         }
       }
     }
-    add_missing(missing, {kind, request.name, {}, required, {}, false});
+    add_missing(missing, {kind, request.name, request.names, required, {}, false});
   }
   return missing;
 }

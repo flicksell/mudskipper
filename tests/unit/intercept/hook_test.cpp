@@ -2020,3 +2020,28 @@ TEST_CASE("a Find module of the project's runs under the policies of the lookup,
                                  "Stored: CMP0121=NEW CMP0153=",
                                  "stored=" + prefix.generic_string()});
 }
+
+TEST_CASE("a lookup by NAMES is answered by the known package one of them names") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  SUBCASE("isolated") { state.project = true; }
+  SUBCASE("open") {
+    state.open = true;
+    config_package(temp.path / "decoy", "Alpha", "9.0",
+                   "message(FATAL_ERROR \"the machine's Alpha\")\n");
+  }
+  const itest::Run run = configure(temp.path, "store_names", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "AL_FOUND=1 1.2.0"));
+  CHECK(printed(run, "target=yes"));
+  CHECK(printed(run, "Other_FOUND=0"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].name == "AL");
+  CHECK(run.requests[0].names == std::vector<std::string>{"Omega", "Alpha"});
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[1].names == std::vector<std::string>{"Omega", "Psi"});
+  CHECK_FALSE(run.requests[1].found);
+}

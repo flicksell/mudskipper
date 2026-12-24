@@ -199,6 +199,8 @@ struct Request {
   std::string mode;     // "default" | "config" | "module"; empty for FetchContent
   std::string version;  // the version asked for, or empty
   std::vector<std::string> components; // the components required, in the order written
+  // find_package: the names after NAMES, which CMake looks for in place of `name`; or none
+  std::vector<std::string> names = {};
   std::string url;      // FetchContent: the declared repository or archive URL, or empty
   bool git = false;     // FetchContent: the URL was declared as GIT_REPOSITORY
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty

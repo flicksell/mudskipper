@@ -813,6 +813,24 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   _mud_log_record(${index})
 endfunction()
 
+# Adds to the record of the lookup just started the names after its NAMES, in ARGN, which it looks
+# for in place of its own: by one of them mud maps it to a package.
+function(_mud_log_names)
+  if(NOT ARGN)
+    return()
+  endif()
+  set(names "")
+  foreach(name IN LISTS ARGN)
+    _mud_json(name "${name}")
+    list(APPEND names "${name}")
+  endforeach()
+  list(JOIN names "," names)
+  get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+  math(EXPR index "${index} - 1")
+  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"names\":[${names}]")
+  _mud_log_record(${index})
+endfunction()
+
 # The imported targets frame `depth` has created so far: `created_out` with those of the lookups
 # nested in it, `own_out` without.
 function(_mud_frame_targets own_out created_out depth)
@@ -1449,6 +1467,19 @@ endfunction()
 
 # --- find_package -----------------------------------------------------------------------------
 
+# The index in MUD_NAMES_LOWER of the known name that answers a lookup of `name`: its own, else the
+# first known one of ARGN, the names after its NAMES (find_package(QT NAMES Qt6 Qt5)); or -1.
+function(_mud_known_name out name)
+  foreach(n IN LISTS name ARGN)
+    string(TOLOWER "${n}" lower)
+    list(FIND MUD_NAMES_LOWER "${lower}" k)
+    if(k GREATER -1)
+      break()
+    endif()
+  endforeach()
+  set(${out} ${k} PARENT_SCOPE)
+endfunction()
+
 # The first half of find_package(<name> ARGN): decides the answer, logs the lookup and, when CMake
 # is to search, sets in the caller's scope what the search needs: `_mud_search`, whether CMake
 # is to search, and then `_mud_lookup` and `_mud_args`, the name and arguments of the search, and
@@ -1509,7 +1540,7 @@ function(_mud_find_begin name)
   list(APPEND components ${required_components})
 
   string(TOLOWER "${name}" lower)
-  list(FIND MUD_NAMES_LOWER "${lower}" k)
+  _mud_known_name(k "${name}" ${names})
   # The answer the log records, when it is not `answer`: a project's own Find module that finds
   # programs only is answered as the library's module is, and recorded as a tool.
   set(logged "")
@@ -1587,6 +1618,7 @@ function(_mud_find_begin name)
   endif()
   if(answer STREQUAL "store" AND outside)
     _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
+    _mud_log_names(${names})
     _mud_write_stubs("${name}" "mud: ${outside}" ${ARGN})
     _mud_finish(targets store-rejected FALSE "${outside}")
     set(search FALSE)
@@ -1594,6 +1626,7 @@ function(_mud_find_begin name)
     # Until the search says otherwise: a REQUIRED search the store's copy fails stops the
     # configure inside it.
     _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
+    _mud_log_names(${names})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_KNOWN ${k})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_BY_MUD ${by_mud})
@@ -1629,6 +1662,7 @@ function(_mud_find_begin name)
     endif()
   elseif(answer STREQUAL "not-found")
     _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
+    _mud_log_names(${names})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})
     # CMake reads <name>_DIR before the redirects folder: one a lookup left to the machine set
     # (a nested lookup of a from-machine package), or the user gave, would find the machine's.
@@ -1645,6 +1679,7 @@ function(_mud_find_begin name)
       set(logged "${answer}")
     endif()
     _mud_begin(find_package "${name}" ${logged} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
+    _mud_log_names(${names})
     # A stub left by an earlier refusal of the name would win over what CMake's search finds.
     _mud_remove_stubs("${name}" ${ARGN})
     # Without a Find module of the caller's spelling, the allowlist's spelling is searched for, so
@@ -2806,8 +2841,9 @@ function(_mud_open_lookup out name)
   if(NOT MUD_OPEN)
     return()
   endif()
-  string(TOLOWER "${name}" lower)
-  if(lower IN_LIST MUD_NAMES_LOWER)
+  _mud_keyword_values(names NAMES ${ARGN})
+  _mud_known_name(k "${name}" ${names})
+  if(k GREATER -1)
     return()
   endif()
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
@@ -2839,6 +2875,7 @@ function(_mud_open_lookup out name)
   list(APPEND components ${required_components})
   _mud_begin(find_package "${name}" machine ${required} ${quiet} "${mode}" "${version}" "" ""
     "${CMAKE_CURRENT_LIST_FILE}" ${components})
+  _mud_log_names(${names})
   _mud_finish(targets machine FALSE)
 endfunction()
 
