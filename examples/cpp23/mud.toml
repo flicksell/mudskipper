@@ -1,0 +1,4 @@
+[package]
+name = "cpp23"
+version = "0.1.0"
+cpp = 23

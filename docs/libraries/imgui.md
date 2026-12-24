@@ -1,0 +1,1 @@
+- **The entry builds the core only.** A program also needs a backend for its window and one for its drawing, and which ones depends on the program. Name them in a recipe of your own, as the [imgui-app](../../examples/imgui-app/) example does for GLFW and OpenGL 3.

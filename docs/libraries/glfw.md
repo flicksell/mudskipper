@@ -1,0 +1,1 @@
+- **Linux needs the headers of the window system** to build GLFW. Without them the build stops with `Failed to find wayland-scanner`. On Debian and Ubuntu: `sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev` ([platform notes](../platforms.md#linux)).

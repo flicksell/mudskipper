@@ -1,0 +1,7 @@
+[package]
+name = "game-loop"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+sdl3 = "3.4.22"

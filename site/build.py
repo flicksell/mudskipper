@@ -47,6 +47,7 @@ CLI_SOURCE = REPO_ROOT / "src" / "cli" / "cli.cpp"
 USER_PAGES: list[tuple[str, str, str, str]] = [
     ("index", "Overview", "What mud is, quick examples for existing CMake and new projects, and guide map", "Guides"),
     ("getting-started", "Getting started", "Install or build mud, create projects, layout conventions, build.cmake, editor setup, completions", "Guides"),
+    ("examples", "Examples", "Small complete projects to read and run: tools, servers, windows, tests, code generation, existing CMake", "Guides"),
     ("adopting", "Existing CMake projects", "Build an existing CMake project unchanged, move libraries with mud add, isolate with mud init, FetchContent, and wrapped errors", "Guides"),
     ("dependencies", "Dependencies", "Index names, mud index update, git, archive, and path dependencies, per-system tables, trimming, overrides, mud.lock, mud update", "Guides"),
     ("workspaces", "Workspaces", "Several packages of one repository as one build: members, path dependencies between them, and -p", "Guides"),
@@ -1882,7 +1883,7 @@ def parse_real_mud_commands() -> set[str]:
 def check_mud_sessions() -> list[str]:
     real_commands = parse_real_mud_commands()
     errors: list[str] = []
-    md_files = [REPO_ROOT / "README.md", *sorted(DOCS_DIR.glob("*.md"))]
+    md_files = [REPO_ROOT / "README.md", *sorted(DOCS_DIR.glob("*.md")), *sorted(REPO_ROOT.glob("examples/*/README.md"))]
     session_count = 0
     invocation_count = 0
 

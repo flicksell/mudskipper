@@ -1,0 +1,7 @@
+[package]
+name = "generated-source"
+version = "0.1.0"
+cpp = 20
+
+[cmake]
+options = { LARGE_PLANET_KM = 25000 }

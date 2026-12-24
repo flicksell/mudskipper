@@ -1,0 +1,10 @@
+[package]
+name = "http-client"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+cpr = "1.15.1"
+curl = "8.24.0"
+cpp-httplib = "0.72.0"
+nlohmann-json = "3.12.0"

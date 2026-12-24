@@ -148,6 +148,7 @@ Put `build/mud` (or `build\mud.exe`) on your `PATH`, then check `mud --version` 
 
 - [Documentation overview](docs/index.md)
 - [Getting started](docs/getting-started.md) — installing, new projects, layout conventions, `build.cmake`, editor setup, completions
+- [Examples](docs/examples.md) — small complete projects: tools, servers, windows, tests, code generation
 - [Existing CMake projects](docs/adopting.md) — building without `mud.toml`, moving libraries one at a time, `mud status`, `mud init`, `FetchContent`, and wrapped errors
 - [Dependencies](docs/dependencies.md) — index, `mud index update`, git, archive, and `path` dependencies, per-system tables, trimming, `[overrides]`, `mud.lock`, `mud update`
 - [Workspaces](docs/workspaces.md) — several packages of one repository as one build

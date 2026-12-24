@@ -1,0 +1,24 @@
+[package]
+name = "tested-library"
+version = "0.1.0"
+cpp = 20
+
+[build]
+warnings = "all"
+warnings-as-errors = true
+
+[lib]
+type = "static"
+sources = ["src/roman.cpp"]
+include = ["include"]
+
+[[test]]
+name = "convert"
+main = "tests/convert.cpp"
+
+[[test]]
+name = "refuse"
+main = "tests/refuse.cpp"
+
+[dev-dependencies]
+catch2 = "3.16.1"

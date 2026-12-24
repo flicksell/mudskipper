@@ -1,0 +1,9 @@
+[package]
+name = "word-count"
+version = "0.1.0"
+cpp = 20
+
+[dependencies]
+cli11 = "2.7.2"
+fmt = "12.2.1"
+nlohmann-json = "3.12.0"

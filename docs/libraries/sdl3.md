@@ -1,0 +1,2 @@
+- **Linux needs the headers of the window system** to build SDL. Without them the build stops with `SDL could not find X11 or Wayland development libraries on your system`. On Debian and Ubuntu: `sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev` ([platform notes](../platforms.md#linux)).
+- **A program can run without a screen:** `SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy")` before `SDL_Init` draws into memory. The [game-loop](../../examples/game-loop/) example does it.
