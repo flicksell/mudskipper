@@ -182,24 +182,33 @@ std::string joined(const std::vector<Unit>& units) {
   return out;
 }
 
-// Keeps the first of equal units, or the last when `keep_last` (libraries come after those that
-// need them).
-std::vector<Unit> deduplicated(const std::vector<Unit>& units, bool keep_last) {
+// Keeps the first of equal units.
+std::vector<Unit> deduplicated(const std::vector<Unit>& units) {
   std::vector<Unit> out;
   std::set<Unit> seen;
-  if (keep_last) {
-    for (auto it = units.rbegin(); it != units.rend(); ++it) {
-      if (seen.insert(*it).second) {
-        out.insert(out.begin(), *it);
-      }
-    }
-  } else {
-    for (const Unit& unit : units) {
-      if (seen.insert(unit).second) {
-        out.push_back(unit);
-      }
+  for (const Unit& unit : units) {
+    if (seen.insert(unit).second) {
+      out.push_back(unit);
     }
   }
+  return out;
+}
+
+// Libraries and the other linker flags among them, in order: a flag may say how the libraries
+// after it are linked (`-Wl,--whole-archive`, `-Wl,--start-group`). So a library is dropped only
+// when it comes again (libraries come after those that need them) before the next such flag.
+std::vector<Unit> without_repeated_libraries(const std::vector<Unit>& units) {
+  std::vector<Unit> out;
+  std::set<Unit> later;
+  for (auto it = units.rbegin(); it != units.rend(); ++it) {
+    if (!starts(*it, "-l") && it->front() != "-framework") {
+      later.clear();
+    } else if (!later.insert(*it).second) {
+      continue;
+    }
+    out.push_back(*it);
+  }
+  std::ranges::reverse(out);
   return out;
 }
 
@@ -591,22 +600,14 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
         }
       }
     }
-    // Library folders first, then the libraries, then the rest, as pkg-config orders --libs.
-    std::vector<Unit> lib_dirs;
-    std::vector<Unit> lib_names;
-    std::vector<Unit> lib_other;
-    for (Unit& unit : libs) {
-      (starts(unit, "-L") ? lib_dirs : starts(unit, "-l") ? lib_names : lib_other)
-          .push_back(std::move(unit));
-    }
-    std::vector<Unit> all = deduplicated(cflags, false);
-    for (Unit& unit : deduplicated(lib_dirs, false)) {
+    // Library folders first, then everything else as the files have it, as pkg-config does.
+    const auto others = std::ranges::stable_partition(
+        libs, [](const Unit& unit) { return starts(unit, "-L"); });
+    std::vector<Unit> all = deduplicated(cflags);
+    for (Unit& unit : deduplicated({libs.begin(), others.begin()})) {
       all.push_back(std::move(unit));
     }
-    for (Unit& unit : deduplicated(lib_names, true)) {
-      all.push_back(std::move(unit));
-    }
-    for (Unit& unit : deduplicated(lib_other, true)) {
+    for (Unit& unit : without_repeated_libraries({others.begin(), others.end()})) {
       all.push_back(std::move(unit));
     }
     output_.out += joined(all) + "\n";

@@ -57,7 +57,7 @@ TEST_CASE("mud's pkg-config answers what FindPkgConfig asks") {
   CHECK(f.run({"--cflags-only-other", "foo"}).out == "-DFOO \n");
   CHECK(f.run({"--libs", "foo"}).out == "-L/s/foo/lib -L/s/bar/lib -lfoo -lbar \n");
   CHECK(f.run({"--static", "--libs", "foo"}).out ==
-        "-L/s/foo/lib -L/s/bar/lib -lfoo -lm -lbaz -lbar -framework CoreFoundation \n");
+        "-L/s/foo/lib -L/s/bar/lib -lfoo -lm -framework CoreFoundation -lbaz -lbar \n");
   CHECK(f.run({"--libs-only-l", "--static", "foo"}).out == "-lfoo -lm -lbaz -lbar \n");
   CHECK(f.run({"--variable=libdir", "foo"}).out == "/s/foo/lib\n");
   CHECK(f.run({"--variable", "pcfiledir", "foo"}).out == f.first.generic_string() + "\n");
@@ -76,6 +76,22 @@ TEST_CASE("mud's pkg-config checks versions as pkg-config does") {
   const auto wrong = f.run({"--print-errors", "--modversion", "foo < 1"});
   CHECK(wrong.exit_code == 1);
   CHECK(wrong.err == "Requested 'foo < 1' but version of Foo is 1.2.10\n");
+}
+
+TEST_CASE("mud's pkg-config keeps linker flags at the libraries they are for") {
+  const Folders f;
+  test::put(f.first / "whole.pc", "Name: Whole\nVersion: 1\nRequires: whole-too\n"
+                                  "Libs: -L/w -Wl,--whole-archive -lreg -Wl,--no-whole-archive "
+                                  "-lx -lreg -lm\n");
+  test::put(f.first / "whole-too.pc", "Name: Too\nVersion: 1\n"
+                                      "Libs: -Wl,--whole-archive -ltoo -Wl,--no-whole-archive "
+                                      "-L/t -lm -lt -lm\n");
+  CHECK(f.run({"--libs", "whole"}).out ==
+        "-L/w -L/t -Wl,--whole-archive -lreg -Wl,--no-whole-archive -lx -lreg -lm "
+        "-Wl,--whole-archive -ltoo -Wl,--no-whole-archive -lt -lm \n");
+  CHECK(f.run({"--libs-only-l", "whole"}).out == "-lx -lreg -ltoo -lt -lm \n");
+  CHECK(f.run({"--libs-only-other", "whole"}).out ==
+        "-Wl,--whole-archive -Wl,--no-whole-archive -Wl,--whole-archive -Wl,--no-whole-archive \n");
 }
 
 TEST_CASE("mud's pkg-config does not find a module whose requirements have another version") {
