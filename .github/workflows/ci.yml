@@ -60,8 +60,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/quick-machine
-
       # Clang before 19 cannot use std::expected from libstdc++.
       - name: Install Clang 19
         if: matrix.cxx == 'clang++-19'
@@ -81,18 +79,6 @@ jobs:
         uses: ./.github/actions/build-mud
         with:
           folder: build-release
-
-      - name: Probe
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        shell: bash
-        run: bash tests/probe/mac.sh
-
-      - name: Probe (Linux)
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        shell: bash
-        run: bash tests/probe/linux.sh
 
       - name: Unit tests
         if: (success() || failure()) && steps.build.outcome == 'success' && matrix.units != 'no'
@@ -118,8 +104,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-
-      - uses: ./.github/actions/quick-machine
 
       - name: Build
         uses: ./.github/actions/build-mud
@@ -158,8 +142,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/quick-machine
-
       # The environment of a Visual Studio developer prompt, for every later step.
       - name: Set up MSVC
         shell: pwsh
@@ -183,19 +165,19 @@ jobs:
         shell: bash
         run: python tests/unit/run.py build/mud_unit.exe
 
-      - name: Probe
-        if: matrix.part == '1/4'
-        continue-on-error: true
-        shell: pwsh
-        run: tests/probe/win.ps1
-
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
       - name: End-to-end tests (Windows)
         if: matrix.part != 'unit tests'
         shell: pwsh
         env:
           SHARD: ${{ matrix.part }}
-        run: python tests/e2e/run.py --mud build/mud.exe --jobs 0 --shard "$env:SHARD"
+          # Two thirds of the time it takes on the runner's slow C:. The unit tests stay there: its
+          # path has a short 8.3 name in it, as some users' has.
+          TEMP: D:\t
+          TMP: D:\t
+        run: |
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          python tests/e2e/run.py --mud build/mud.exe --jobs 0 --shard "$env:SHARD"
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
@@ -203,20 +185,3 @@ jobs:
         env:
           MUD_TEST_NETWORK: "1"
         run: python tests/e2e/run.py --mud build/mud.exe --file test_network.py
-
-  probe-container:
-    name: Container
-    runs-on: ubuntu-24.04
-    container: ubuntu:24.04
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - run: apt-get update -q && apt-get install -y -q --no-install-recommends build-essential ca-certificates cmake curl git ninja-build python3 xz-utils zstd > /dev/null
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/build-mud
-      - run: build/mud --version
-      # The same again, as a later job would find it.
-      - run: rm -rf build .ccache
-      - uses: ./.github/actions/build-mud

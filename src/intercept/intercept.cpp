@@ -1161,11 +1161,13 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
 }
 
 std::map<std::string, std::string> offline_environment(const fs::path& home) {
-  // A proxy whose name never resolves (RFC 6761 reserves `.invalid`): a download fails at once,
+  // A proxy whose port does not exist: a download fails at once, before any name is looked up,
   // with curl's "couldn't resolve proxy", which ExternalProject's download step does not retry.
-  // One where nothing listens fails with "couldn't connect", which it retries with waits of up
-  // to a minute.
-  constexpr std::string_view dead_proxy = "http://mud-offline.invalid:9";
+  // One where nothing listens fails with "couldn't connect", and one whose name alone is wrong
+  // fails in CMake 3.31 on Linux with "couldn't resolve host": both are retried, with waits of up
+  // to a minute and a half. A program that reads the port in another way still finds a name that
+  // never resolves (RFC 6761 reserves `.invalid`).
+  constexpr std::string_view dead_proxy = "http://mud-offline.invalid:99999";
   std::map<std::string, std::string> env;
   for (const char* name : {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}) {
     env[name] = dead_proxy;

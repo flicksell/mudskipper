@@ -64,12 +64,5 @@
     "cxx": "g++",
     "scope": "main",
     "release": "yes"
-  },
-  {
-    "name": "macOS arm64 (Apple Clang)",
-    "os": "macos-15",
-    "cc": "clang",
-    "cxx": "clang++",
-    "scope": "branch"
   }
 ]

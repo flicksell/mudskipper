@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -679,8 +680,10 @@ TEST_CASE("two processes that need one entry build it once") {
   CHECK(to_test.receive() == 'w'); // the second waits for the first
 
   to_first.send('g');
-  CHECK(to_test.receive() == 'b'); // the first built it
-  CHECK(to_test.receive() == 'f'); // the second found it
+  // The first built it and the second found it. Which of them says so first is open: the entry is
+  // there to be found before the first returns.
+  const std::set<char> ends = {to_test.receive(), to_test.receive()};
+  CHECK(ends == std::set<char>{'b', 'f'});
   CHECK(reap(first));
   CHECK(reap(second));
 #endif

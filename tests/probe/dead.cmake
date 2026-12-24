@@ -1,5 +1,0 @@
-string(TIMESTAMP a "%s")
-file(DOWNLOAD "http://127.0.0.1:65000/x" "${CMAKE_CURRENT_LIST_DIR}/x" STATUS s LOG l)
-string(TIMESTAMP b "%s")
-math(EXPR t "${b}-${a}")
-message("cmake ${CMAKE_VERSION}: ${s} after ${t} s\n${l}")

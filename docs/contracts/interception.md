@@ -304,7 +304,7 @@ Every dependency configure, build and install runs in the build environment of [
 |---|---|
 | `PKG_CONFIG_LIBDIR` | The folders that hold `.pc` files in the entries of the closure, joined with `:`; on Linux, always ending with the generated system `.pc` folder described below. With no folder at all, `<home>/pkgconfig/empty` |
 | `PKG_CONFIG` | `<home>/pkgconfig/bin/pkg-config`, mud's own pkg-config (below): on macOS always; elsewhere in a project's configure and build only, when the build has `.pc` folders of the store's and the machine has no pkg-config. CMake's `FindPkgConfig` takes it as the program |
-| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and the same in lower case | `http://mud-offline.invalid:9`, a name that never resolves (`.invalid` is reserved): a download fails at once with curl's "couldn't resolve proxy", which ExternalProject's download step does not retry, where one that cannot connect is retried with waits of up to a minute |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and the same in lower case | `http://mud-offline.invalid:99999`, a port that does not exist at a name that never resolves (`.invalid` is reserved): a download fails at once with curl's "couldn't resolve proxy", which ExternalProject's download step does not retry, where one that cannot connect is retried with waits of up to a minute |
 | `GIT_ALLOW_PROTOCOL` | `file` |
 | `GIT_CEILING_DIRECTORIES` | `<home>` |
 
