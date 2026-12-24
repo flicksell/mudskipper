@@ -236,3 +236,21 @@ TEST_CASE("the languages follow the sources, the dependencies and the script") {
   with_script.library->sources = {"src/a.cpp"};
   CHECK(contains(cmake_lists(with_script), "LANGUAGES CXX C)\n"));
 }
+
+TEST_CASE("an option of a name the generated file sets is refused by the manifest") {
+  mud::Package package = header_only_package();
+  package.manifest.c = 17;
+  package.manifest.dependencies = {dependency("fmt")};
+  std::string text;
+  for (const auto& [name, content] : mud::generate(package).files) text += content;
+  for (const auto& [name, content] : mud::generate_installable(package).files) text += content;
+  std::size_t found = 0;
+  for (std::size_t at = 0; (at = text.find("\nset(", at)) != std::string::npos;) {
+    at += 5;
+    const std::string name = text.substr(at, text.find(' ', at) - at);
+    CAPTURE(name);
+    CHECK_FALSE(mud::generated_variable_help(package.manifest, name).empty());
+    ++found;
+  }
+  CHECK(found > 10);
+}

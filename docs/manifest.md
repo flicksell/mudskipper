@@ -102,7 +102,7 @@ Controls project CMake options, escape-hatch scripts, wrapped mode, and adoption
 
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
-| `options` | table (string, boolean, or integer values) | `{}` | CMake cache variables (`-D<KEY>=<VALUE>`) for the project's configure. Booleans become `ON`/`OFF`. | `options = { MYAPP_GPU = true }` |
+| `options` | table (string, boolean, or integer values) | `{}` | CMake cache variables (`-D<KEY>=<VALUE>`) for the project's configure. Booleans become `ON`/`OFF`. Without `root`, variables the generated build sets itself are errors: use `cpp` and `c` for the language standards, and target properties in `build.cmake` for the rest, such as GNU extensions (`set_target_properties(${MUD_TARGETS} PROPERTIES CXX_EXTENSIONS ON)`). | `options = { MYAPP_GPU = true }` |
 | `script` | string | `"build.cmake"` if present | CMake file included at the end of the generated `CMakeLists.txt` (or deferred to the end of the top-level `CMakeLists.txt` in wrapped mode). Naming a missing file is an error. | `script = "cmake/extra.cmake"` |
 | `root` | string | — | Wrapped mode: relative path to the project's top-level `CMakeLists.txt` (file name must be `CMakeLists.txt` and exist). | `root = "CMakeLists.txt"` |
 | `conventions` | boolean | `false` | Wrapped mode only (`root` required): enable automatic target discovery from `src/`, `include/`, and `tests/`. | `conventions = true` |

@@ -1245,7 +1245,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
-  // A wrapped mud project's [cmake].options, under mud's defaults and the entry's options.
+  // A mud project's [cmake].options, under mud's defaults and the entry's options.
   std::map<std::string, std::string> options;
   if (project) {
     for (const auto& [key, value] : project->manifest.cmake_options) {
@@ -1332,6 +1332,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
   for (const std::string& dep : settings.deps) {
+    if (project && project->package) {
+      if (const std::string help = generated_variable_help(project->manifest, key); !help.empty()) {
+        return fail("the option " + ticked(key) + " of " + ticked(name) +
+                        " would have no effect: it is a mud project, whose generated build sets "
+                        "this variable itself",
+                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
+                                                : "remove the option");
+      }
+    }
     if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
       return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
     }
