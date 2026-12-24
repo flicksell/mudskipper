@@ -72,7 +72,8 @@ std::optional<std::string> minimum_version(std::string_view id) {
   return found->second;
 }
 
-Check compiler_check(const Result<Compiler>& compiler) {
+// With `command`, CC or CXX is a command that only an open build takes.
+Check compiler_check(const Result<Compiler>& compiler, bool command) {
   if (!compiler) {
     return {Status::fail, "compiler", compiler.error().message, compiler.error().help};
   }
@@ -87,6 +88,14 @@ Check compiler_check(const Result<Compiler>& compiler) {
       check.fix = "install a newer compiler, or choose one with CXX and CC";
     } else {
       check.finding += "; C++20 needs " + *minimum + " or newer";
+    }
+  }
+  if (command) {
+    check.status = Status::warn;
+    check.finding += "; CC or CXX holds a command, not only a compiler: a build of a CMake project "
+                     "as CMake does it takes that, any other build does not";
+    if (check.fix.empty()) {
+      check.fix = "for the others, set CC and CXX to the compiler alone";
     }
   }
   return check;
@@ -322,9 +331,16 @@ Result<int> doctor_command() {
   // Looked at first: on Windows, compiler detection caches the Visual Studio environment in
   // the per-user folder, and the check reports the folder as the user left it.
   Check home = home_check();
-  const Result<Compiler> compiler = detect_compiler();
+  Result<Compiler> compiler = detect_compiler();
+  bool command = false;
+  if (!compiler) {
+    if (auto open = detect_compiler(/*arguments=*/true)) {
+      compiler = std::move(open);
+      command = true;
+    }
+  }
   std::vector<Check> checks;
-  checks.push_back(compiler_check(compiler));
+  checks.push_back(compiler_check(compiler, command));
 #if defined(__APPLE__)
   checks.push_back(xcode_check(compiler));
 #elif defined(_WIN32)

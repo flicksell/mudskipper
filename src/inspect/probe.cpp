@@ -602,18 +602,24 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
   text += "cmake_minimum_required(VERSION 3.28)\n";
   text += "project(mudprobe LANGUAGES C CXX)\n";
   // Record ALIAS targets created dynamically (e.g. inside foreach loops) as well as statically.
+  // CMake keeps the command a definition replaces under its name with a `_` before it, one deep.
+  // A config file that replaces add_library itself and calls _add_library, as it may, would find
+  // the macro here there, and that macro itself: so CMake's own command is moved out of the way,
+  // to __add_library, by replacing _add_library once.
   text += "macro(add_library)\n";
   text += "  if(\"x${ARGV1}\" STREQUAL \"xALIAS\")\n";
   text += "    set_property(GLOBAL APPEND PROPERTY _MUD_PROBE_ALIASES \"${ARGV0}\")\n";
   text += "  endif()\n";
-  text += "  _add_library(${ARGN})\n";
+  text += "  __add_library(${ARGN})\n";
   text += "endmacro()\n";
   text += "macro(add_executable)\n";
   text += "  if(\"x${ARGV1}\" STREQUAL \"xALIAS\")\n";
   text += "    set_property(GLOBAL APPEND PROPERTY _MUD_PROBE_ALIASES \"${ARGV0}\")\n";
   text += "  endif()\n";
-  text += "  _add_executable(${ARGN})\n";
+  text += "  __add_executable(${ARGN})\n";
   text += "endmacro()\n";
+  text += "macro(_add_library)\n  __add_library(${ARGN})\nendmacro()\n";
+  text += "macro(_add_executable)\n  __add_executable(${ARGN})\nendmacro()\n";
   // Each lookup's span of the hook's request log, which holds what it loads itself, and the
   // include folders its package gives in variables.
   text += "set(_mud_spans_out \"\")\n";
@@ -1663,9 +1669,11 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       if (!rejected_reason.empty()) {
         result.broken.push_back(BrokenConfig{lk.find, std::move(rejected_reason), {}});
       } else if (!lk.module_mode && refused_at) {
-        if (std::string why = not_found_chain(log, *refused_at); !why.empty()) {
-          result.not_found.push_back(BrokenConfig{lk.find, std::move(why), {}});
+        std::string why = not_found_chain(log, *refused_at);
+        if (why.empty()) {
+          why = "find_package does not find it, and its config file does not say why";
         }
+        result.not_found.push_back(BrokenConfig{lk.find, std::move(why), {}});
       }
       continue;
     }

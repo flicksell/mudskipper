@@ -634,6 +634,53 @@ TEST_CASE("probe rejects targets whose library or include locations are outside 
   }
 }
 
+TEST_CASE("probe records a package that says without a reason that it is not found") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  const fs::path prefix = temp.path / "store" / "mixed";
+  write_config_package(prefix, "Silent", "1.0.0", "set(Silent_FOUND FALSE)\n");
+  write_config_package(prefix, "Good", "1.0.0", define_imported("Good::good", "STATIC"));
+
+  mud::KnownPackage entry;
+  entry.name = "mixed";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"mixed", {}, false}};
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].find == "Good");
+  CHECK(result->broken.empty());
+  REQUIRE(result->not_found.size() == 1);
+  CHECK(result->not_found[0].find == "Silent");
+  CHECK(contains(result->not_found[0].error, "does not say why"));
+}
+
+TEST_CASE("probe takes a package that replaces add_library as CMake does") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  const fs::path prefix = temp.path / "store" / "wrapping";
+  write_config_package(prefix, "Wraps", "1.0.0",
+                       "macro(add_library)\n  _add_library(${ARGN})\nendmacro()\n"
+                       "function(add_executable)\n  _add_executable(${ARGN})\nendfunction()\n" +
+                           define_imported("Wraps::wraps", "STATIC", /*global=*/true) +
+                           "add_executable(Wraps::tool IMPORTED GLOBAL)\n"
+                           "add_library(wraps_${CMAKE_VERSION} ALIAS Wraps::wraps)\n");
+
+  mud::KnownPackage entry;
+  entry.name = "wrapping";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"wrapping", {}, false}};
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK_MESSAGE(result->broken.empty(),
+                (result->broken.empty() ? std::string{} : result->broken[0].error));
+  REQUIRE(result->packages.size() == 1);
+  // Its alias too, whose name no text of the file holds.
+  CHECK(result->packages[0].targets.size() == 3);
+}
+
 TEST_CASE("probe discovers arbitrary ALIAS targets defined in installed config files") {
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);

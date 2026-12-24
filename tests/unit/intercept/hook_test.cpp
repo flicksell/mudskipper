@@ -66,6 +66,25 @@ TEST_CASE("a known name is answered from its config file, without regard to case
   CHECK(request.from == (itest::case_dir("store_config") / "CMakeLists.txt").generic_string());
 }
 
+TEST_CASE("a target whose namespace is one letter is no path on a drive of Windows") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "alpha";
+  mud::HookState state;
+  state.known.push_back(
+      known("alpha", prefix, "Alpha",
+            config_package(prefix, "Alpha", "1.2.0",
+                           defines("B::b") + defines("Alpha::alpha") +
+                               "set_property(TARGET Alpha::alpha PROPERTY INTERFACE_LINK_LIBRARIES "
+                               "\"B::b;$<LINK_ONLY:B::b>\")\n")));
+
+  const itest::Run run = configure(temp.path, "store_config", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "alpha_FOUND=1"));
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].reason.empty());
+}
+
 TEST_CASE("a Find module is pointed at the store by <Name>_ROOT") {
   test::TempDir temp;
   const fs::path prefix = temp.path / "store" / "beta";

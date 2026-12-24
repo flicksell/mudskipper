@@ -952,6 +952,11 @@ Result<fs::path> own_pkg_config(const fs::path& home) {
   return link;
 }
 
+std::string pkg_config_value(const fs::path& program) {
+  const std::string path = program.string();
+  return path.find(' ') == std::string::npos ? path : '"' + path + '"';
+}
+
 Result<std::map<std::string, std::string>>
 hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_dirs) {
 #ifdef _WIN32
@@ -987,9 +992,27 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   if (!program) {
     return std::unexpected(program.error());
   }
-  env["PKG_CONFIG"] = program->string();
+  env["PKG_CONFIG"] = pkg_config_value(*program);
 #endif
   return env;
+}
+
+std::string link_flags([[maybe_unused]] const std::vector<fs::path>& prefixes) {
+  std::string flags;
+#ifndef _WIN32
+  for (const fs::path& prefix : prefixes) {
+    for (const char* name : {"lib", "lib64"}) {
+      const std::string folder = (prefix / name).string();
+      std::error_code error;
+      if (!fs::is_directory(folder, error)) {
+        continue;
+      }
+      const std::string quote = folder.find_first_of(" '()&;") == std::string::npos ? "" : "\"";
+      flags += (flags.empty() ? "-L" : " -L") + quote + folder + quote;
+    }
+  }
+#endif
+  return flags;
 }
 
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
