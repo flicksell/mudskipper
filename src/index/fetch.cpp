@@ -31,7 +31,7 @@ std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"
 // <home>/index/<key16>: the copies fetched from one source.
 //   current      the name of the folder in use, a commit
 //   attempted    written whenever a refresh is tried; its time says when
-//   <commit>/    the `*.toml` files of the source's folder at that commit
+//   <commit>/    the `*.toml` files of the source's folder at that commit, and its installs.txt
 fs::path source_folder(const fs::path& home, const IndexSource& source) {
   const std::string key = sha256_hex(source.url + "#" + source.branch + ":" + source.dir);
   return home / "index" / key.substr(0, 16);
@@ -328,10 +328,18 @@ Result<FetchedIndex> update_index() {
                               exit_failure});
   }
 
+  std::optional<std::string> installs;
+  std::error_code error;
+  if (fs::is_regular_file(fetched / installs_file, error)) {
+    auto text = read_file(fetched / installs_file);
+    if (!text) {
+      return fetch_failed(text.error());
+    }
+    installs = std::move(*text);
+  }
   // The new copy is written beside the others and then named in `current`, so that a process
   // reading the index meanwhile reads one copy or the other, whole.
   const fs::path target = folder / *commit;
-  std::error_code error;
   if (!fs::is_directory(target, error)) {
     const fs::path staging = folder / (*commit + ".tmp-" + random_suffix());
     for (const auto& [name, text] : *files) {
@@ -350,6 +358,12 @@ Result<FetchedIndex> update_index() {
     }
   }
   const std::optional<std::string> previous = current_commit(folder);
+  if (installs) {
+    // A copy of this commit that an older mud fetched has none.
+    if (auto written = write_file_if_changed(target / installs_file, *installs); !written) {
+      return fetch_failed(written.error());
+    }
+  }
   if (auto written = write_file(folder / "current", *commit + "\n"); !written) {
     return fetch_failed(written.error());
   }

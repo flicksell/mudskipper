@@ -394,16 +394,15 @@ std::vector<Installs> parse_installs(std::string_view text) {
 }
 
 std::vector<Installs> load_installs() {
-  constexpr std::string_view file = "installs.txt";
   if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return parse_installs(read_file(std::filesystem::path(*env) / file).value_or(""));
+    return parse_installs(read_file(std::filesystem::path(*env) / installs_file).value_or(""));
   }
   if (const auto source = index_source(); source && *source) {
     if (const auto dir = fetched_index_dir(**source)) {
-      if (auto text = read_file(*dir / file)) return parse_installs(*text);
+      if (auto text = read_file(*dir / installs_file)) return parse_installs(*text);
     }
   }
-  return parse_installs(embedded_file("registry/" + std::string(file)).value_or(""));
+  return parse_installs(embedded_file("registry/" + std::string(installs_file)).value_or(""));
 }
 
 namespace {

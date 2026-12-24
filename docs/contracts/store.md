@@ -26,7 +26,7 @@ Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
-  index/<key16>/                the index fetched from one source: <commit>/ folders, `current`, `attempted` (index.md)
+  index/<key16>/                the index fetched from one source: <commit>/ folders (the `*.toml` files and `installs.txt`), `current`, `attempted` (index.md)
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config, mud's own (interception.md)
   downloads/<algorithm>-<hash>  files a configure downloads with a hash, fetched once and given to it (interception.md, "Downloads during a configure")
 ```
