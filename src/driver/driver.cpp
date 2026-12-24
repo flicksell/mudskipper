@@ -650,10 +650,17 @@ std::string os_release() {
 #endif
 }
 
-// Whether the lockfile pins libraries for the project's FetchContent declarations.
-bool has_declared(const fs::path& project_root) {
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
-  return lockfile && std::ranges::any_of(lockfile->packages, &LockedPackage::declared);
+// The names of the packages the lockfile pins for the project's FetchContent declarations.
+std::set<std::string> declared_names(const fs::path& project_root) {
+  std::set<std::string> names;
+  if (const auto lockfile = load_lockfile_at(lockfile_path(project_root))) {
+    for (const LockedPackage& package : lockfile->packages) {
+      if (package.declared) {
+        names.insert(package.name);
+      }
+    }
+  }
+  return names;
 }
 
 // The names of the packages of the build.
@@ -1845,12 +1852,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     declared.clear();
     in_tree.clear();
-    if (auto kept = keep_declared(options.project_root, {}, {}); !kept) {
+    if (auto kept = keep_declared(options.project_root, pinned_before, {}); !kept) {
       return std::unexpected(kept.error());
     }
     status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
                     "copies do not fit (" + why + ")");
     return true;
+  // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
+  // profile may use it, and a committed mud.lock is the project's.
+  const std::set<std::string> pinned_before = declared_names(options.project_root);
   };
   // A library a toolchain file's package manager provides goes with that file's settings, which
   // mud's store knows nothing of.
@@ -1996,7 +2006,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
       // A first build that fails with mud's copies in it is tried with the project's own. Not
       // one after a build that went through: that one failed for what was edited since.
-      if (!state.built.contains(profile_name) && has_declared(options.project_root)) {
+      if (!state.built.contains(profile_name) && !declared_names(options.project_root).empty()) {
         auto left = leave_declared("the build failed with them");
         if (!left) {
           return std::unexpected(left.error());
@@ -2091,6 +2101,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
+      } else if (!request.url.empty()) {
+        // Left to FetchContent in this profile: another one may take it from the store.
+        sources.insert(without_credentials(request.url));
   // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
   // project's own CMake, which kind of build it was.
   std::string kind = is_wrapped(package) ? ", isolated" : "";

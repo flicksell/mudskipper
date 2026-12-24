@@ -379,3 +379,40 @@ class OpenFetchContent(MudTestCase):
         message, _ = self.assertErrorFormat(failed)
         self.assertNotIn("neither a dependency", failed.err, msg=repr(failed))
         self.assertIn("no-such-tag", failed.err, msg=repr(failed))
+
+    def test_a_profile_left_to_fetchcontent_keeps_the_pins_of_the_other(self):
+        # Only the release build needs the target built here. The branch the project declares has
+        # moved since dev pinned it, and dev stays at its commit, as mud.lock says.
+        url, pinned = self.lib_repo("ix-base", tag="v1")
+        source = (self.tmp / "libs" / "ix-base" / "src" / "ix_base.cpp").read_text(encoding="utf-8")
+        self.registry({})
+        declare = "FetchContent_Declare({} GIT_REPOSITORY {} GIT_TAG main)"
+        needs = ('if(CMAKE_BUILD_TYPE STREQUAL "Release")\n'
+                 "  get_target_property(imported ix-base IMPORTED)\n  if(imported)\n"
+                 '    message(FATAL_ERROR "needs the target built here")\n  endif()\nendif()\n')
+        written = self.declaring("written", declare.format("mybase", url), uses=needs)
+        # As CPM.cmake declares: no file of the project spells the source out.
+        called = self.declaring(
+            "called", "function(declare name url)\n  " + declare.format("${name}", "${url}") +
+                      f"\nendfunction()\ndeclare(mybase {url})", uses=needs)
+        for proj in (written, called):
+            ran = self.mud("run", cwd=proj)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        # One project has committed its lockfile.
+        (written / "mud.lock").write_bytes((written / ".mud" / "mud.lock").read_bytes())
+        self.lib_commit("ix-base", {"src/ix_base.cpp": source.replace("101", "102")})
+        for proj, lock in ((written, "mud.lock"), (called, ".mud/mud.lock")):
+            with self.subTest(proj.name):
+                before = (proj / lock).read_bytes()
+                self.assertIn(pinned.encode(), before)
+                released = self.mud("run", "--release", cwd=proj)
+                self.assertFellBack(released)
+                self.assertEqual(released.out, "base=102\n", msg=repr(released))
+                self.assertEqual((proj / lock).read_bytes(), before)
+                status = self.mud("status", cwd=proj)
+                self.assertIn("FetchContent, built by mud", status.out, msg=repr(status))
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                self.assertEqual((proj / lock).read_bytes(), before)

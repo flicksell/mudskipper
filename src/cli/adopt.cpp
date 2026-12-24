@@ -20,6 +20,7 @@
 #include "index/index.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
+#include "util/credentials.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -333,8 +334,18 @@ Result<int> status(const fs::path& project_root) {
       add_row(rows, seen, {dep.name, source, ""});
     }
   }
+  // Whether the last configure left the declaration a package is pinned for to FetchContent: the
+  // pin is another profile's then, and the declaration has a row of its own below.
+  const auto left = [&](const LockedPackage& locked) {
+    return last && open &&
+           std::ranges::any_of(last->requests, [&](const Request& request) {
+             return request.kind == Request::Kind::fetch_content &&
+                    request.answer == Request::Answer::not_found &&
+                    without_credentials(request.url) == locked.source.url;
+           });
+  };
   for (const LockedPackage& locked : lockfile.packages) {
-    if (locked.declared) {
+    if (locked.declared && !left(locked)) {
       add_row(rows, seen,
               {locked.name,
                locked.in_tree || !locked.populate.empty()
