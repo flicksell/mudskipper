@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -86,19 +87,70 @@ bool glob_matches(const std::vector<std::string_view>& pattern,
   return reached[path.size()];
 }
 
-// The source files that match at least one of the globs.
-std::vector<std::string> matching(const std::vector<std::string>& globs,
-                                  const std::vector<std::string>& files) {
+// The source files that match the glob.
+std::vector<std::string> matching(std::string_view glob, const std::vector<std::string>& files) {
+  const auto pattern = segments(glob);
   std::vector<std::string> found;
   for (const std::string& file : files) {
-    if (!is_source(file)) continue;
-    const auto path = segments(file);
-    const bool matched = std::any_of(globs.begin(), globs.end(), [&](const std::string& glob) {
-      return glob_matches(segments(glob), path);
-    });
-    if (matched) found.push_back(file);
+    if (is_source(file) && glob_matches(pattern, segments(file))) found.push_back(file);
   }
   return found;
+}
+
+std::string lowered(std::string text) {
+  for (char& c : text) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return text;
+}
+
+constexpr std::string_view source_extensions = "source files end in .cpp, .cc, .cxx, .c++ or .c";
+
+// What `glob`, which matches no source file, may have been meant to be. Empty: nothing is near.
+std::string near_miss(const std::string& glob, const std::vector<std::string>& files) {
+  const auto pattern = segments(glob);
+  const auto lower_pattern = lowered(glob);
+  for (const std::string& file : files) {
+    if (glob_matches(pattern, segments(file))) {
+      return "`" + file + "` is not one: " + std::string(source_extensions);
+    }
+    if (file.starts_with(glob + "/")) {
+      return "`" + glob + "` is a folder: write `" + glob + "/**` for every source file in it";
+    }
+    if (is_source(file) && glob_matches(segments(lower_pattern), segments(lowered(file)))) {
+      return "`" + file + "` differs from it in upper and lower case";
+    }
+  }
+  return {};
+}
+
+// The source files that match at least one of the globs that mud.toml gives as the `sources` of
+// `owner`, each once. A glob that matches none is an error: what it was meant to add, or to leave
+// out, would be missing without a word.
+Result<std::vector<std::string>> sources_of(const std::string& owner,
+                                            const std::vector<std::string>& globs,
+                                            const std::vector<std::string>& files) {
+  constexpr std::string_view forms =
+      "a pattern is a path in which `*` stands for any characters of a name, `?` for one, and the "
+      "part `**` for any number of folders, as in `src/**/*.cpp`; there is no `!`, `{}` or `[]`";
+  std::set<std::string> found;
+  for (const std::string& glob : globs) {
+    const auto pattern = segments(glob);
+    if (std::any_of(pattern.begin(), pattern.end(), [](std::string_view part) {
+          return part != "**" && part.find("**") != std::string_view::npos;
+        })) {
+      return fail("`sources` of " + owner + " has `**` beside other characters: `" + glob + "`",
+                  std::string(forms), exit_usage);
+    }
+    std::vector<std::string> matched = matching(glob, files);
+    if (matched.empty()) {
+      const std::string near = near_miss(glob, files);
+      return fail("`sources` of " + owner + " matches no source file: `" + glob + "`",
+                  near.empty() ? std::string(forms) : near + "; " + std::string(forms), exit_usage);
+    }
+    found.insert(std::make_move_iterator(matched.begin()), std::make_move_iterator(matched.end()));
+  }
+  return std::vector<std::string>(found.begin(), found.end());
 }
 
 // src/main.<ext>: by convention, the executable named after the package.
@@ -134,6 +186,12 @@ std::vector<ExeSpec> discover(const Kind& kind, const Manifest& manifest,
   return found;
 }
 
+std::string described(const Target& target) {
+  return target.kind == TargetKind::library      ? "library `" + target.name + "`"
+         : target.kind == TargetKind::executable ? "executable `" + target.name + "`"
+                                                 : "test `" + target.name + "`";
+}
+
 // Names become part of CMake target names, which allow only these characters.
 bool valid_target_name(std::string_view name) {
   const auto allowed = [](char c) {
@@ -166,7 +224,7 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
     if (!is_source(spec.main)) {
       return fail("`main` of " + noun + " `" + spec.name + "` is not a C or C++ source file: `" +
                       spec.main + "`",
-                  "source files end in .cpp, .cc, .cxx, .c++ or .c", exit_usage);
+                  std::string(source_extensions), exit_usage);
     }
 
     Target target;
@@ -174,7 +232,9 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
     target.name = spec.name;
     target.cmake_name = std::string(kind.prefix) + spec.name;
     target.main = spec.main;
-    target.sources = matching(spec.sources, files);
+    auto sources = sources_of(described(target), spec.sources, files);
+    if (!sources) return std::unexpected(sources.error());
+    target.sources = std::move(*sources);
     target.sources.push_back(spec.main);
     std::sort(target.sources.begin(), target.sources.end());
     target.sources.erase(std::unique(target.sources.begin(), target.sources.end()),
@@ -204,9 +264,15 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
 
   // By convention: every source file under src/ except src/main.<ext> and all of src/bin/,
   // whether or not those are executables.
-  const std::vector<std::string> globs = spec.sources.value_or(
-      conventions ? std::vector<std::string>{"src/**"} : std::vector<std::string>{});
-  for (const std::string& file : matching(globs, files)) {
+  std::vector<std::string> found;
+  if (spec.sources) {
+    auto sources = sources_of(described(library), *spec.sources, files);
+    if (!sources) return std::unexpected(sources.error());
+    found = std::move(*sources);
+  } else if (conventions) {
+    found = matching("src/**", files);
+  }
+  for (const std::string& file : found) {
     const bool executable_place = is_package_main(file) || file.starts_with("src/bin/");
     const bool excluded = claimed.contains(file) || (!spec.sources && executable_place);
     if (!excluded) library.sources.push_back(file);
@@ -263,12 +329,6 @@ std::optional<std::string> file_with_generator_expression(const Package& package
   return std::nullopt;
 }
 
-std::string described(const Target& target) {
-  return target.kind == TargetKind::library      ? "library `" + target.name + "`"
-         : target.kind == TargetKind::executable ? "executable `" + target.name + "`"
-                                                 : "test `" + target.name + "`";
-}
-
 // Two of the `targets` of one build, by index, that would be one CMake target or one program file.
 // Without regard to case on every system: `Tool` and `tool` are one file on macOS and Windows, and
 // a project is right or wrong everywhere alike.
@@ -281,10 +341,7 @@ targets_of_one_name(const std::vector<const Target*>& targets) {
     if (target.kind == TargetKind::executable) names.push_back("program " + target.name);
     if (target.kind == TargetKind::test) names.push_back("program " + target.cmake_name);
     for (std::string& name : names) {
-      for (char& c : name) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-      }
-      const auto [it, added] = owners.emplace(std::move(name), i);
+      const auto [it, added] = owners.emplace(lowered(std::move(name)), i);
       if (!added) return std::pair{it->second, i};
     }
   }

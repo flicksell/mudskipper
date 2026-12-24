@@ -65,9 +65,21 @@ Overrides automatic library discovery. In native mode, omitting `[lib]` still cr
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
 | `type` | string | `"static"` (or `"header-only"` with no sources) | `"static"`, `"shared"`, or `"header-only"`. `"header-only"` with sources, or `"static"`/`"shared"` without sources, is an error. | `type = "static"` |
-| `sources` | array of strings | all `src/**` not claimed by binaries or tests | Source globs (`*`, `?`, `**`). Replaces default discovery; files claimed by `[[bin]]`/`[[test]]` stay excluded. | `sources = ["core/**/*.cpp"]` |
+| `sources` | array of strings | all `src/**` not claimed by binaries or tests | [Source patterns](#source-patterns). Replaces default discovery; files claimed by `[[bin]]`/`[[test]]` stay excluded. `[]` makes the library header-only. | `sources = ["core/**/*.cpp"]` |
 | `include` | array of strings | `["include"]` (when non-empty) | Public (`INTERFACE` when header-only) include directories. Replaces the default. | `include = ["include", "public"]` |
 | `defines` | array of strings | `[]` | Public (`INTERFACE` when header-only) compile definitions seen by users of the library. | `defines = ["MYLIB_API_V2=1"]` |
+
+### Source patterns
+
+Each entry of `sources`, here and in `[[bin]]` and `[[test]]`, is a path or a pattern:
+
+| In a pattern | Matches |
+|---|---|
+| `*` | any characters within one file or folder name |
+| `?` | one character |
+| `**` | any number of folders; it must be a whole part of the path, as in `src/**/*.cpp` |
+
+There are no exclusions (`!`), braces (`{a,b}`) or character sets (`[ab]`), and a folder alone is not a pattern: write `src/**` for all source files in it. Only source files match (`.cpp`, `.cc`, `.cxx`, `.c++`, `.c`), and upper and lower case differ. Every entry must match at least one source file; one that matches none is an error that names it.
 
 ---
 
@@ -79,7 +91,7 @@ Declares an executable. Any `[[bin]]` table disables automatic executable discov
 |---|---|---|---|---|---|
 | `name` | string | yes | — | Executable name (`^[a-z][a-z0-9_-]{0,63}$`). CMake target `bin_<name>`, output file `<name>`. | `name = "tool"` |
 | `main` | string | yes | — | Relative path to the existing C or C++ file defining `main()`. | `main = "src/tool.cpp"` |
-| `sources` | array of strings | no | `[]` | Extra source globs compiled into this executable only. | `sources = ["tools/*.cpp"]` |
+| `sources` | array of strings | no | `[]` | Extra [source patterns](#source-patterns) compiled into this executable only. | `sources = ["tools/*.cpp"]` |
 
 ---
 
@@ -91,7 +103,7 @@ Declares a CTest test executable. Any `[[test]]` table disables automatic test d
 |---|---|---|---|---|---|
 | `name` | string | yes | — | Test name (`^[a-z][a-z0-9_-]{0,63}$`), used by `mud test <name>`. CMake target `test_<name>`. | `name = "parse"` |
 | `main` | string | yes | — | Relative path to the existing C or C++ test file. | `main = "tests/parse.cpp"` |
-| `sources` | array of strings | no | `[]` | Extra source globs compiled into this test only. | `sources = ["tests/helpers/*.cpp"]` |
+| `sources` | array of strings | no | `[]` | Extra [source patterns](#source-patterns) compiled into this test only. | `sources = ["tests/helpers/*.cpp"]` |
 
 ---
 

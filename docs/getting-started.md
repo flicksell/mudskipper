@@ -231,7 +231,7 @@ Rules to keep in mind:
 
 ### Custom layouts
 
-To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them.
+To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them. Every entry of `sources` must match at least one source file ([source patterns](manifest.md#source-patterns)).
 
 ```toml
 [package]
