@@ -84,7 +84,8 @@ def own_by_another(*paths):
         if not IN_CI:
             raise unittest.SkipTest("needs an administrator, to give a file to another user")
         for path in paths:
-            subprocess.run(["icacls", path, "/setowner", "Guest"], check=True, capture_output=True)
+            guests = "*S-1-5-32-546"
+            subprocess.run(["icacls", path, "/setowner", guests], check=True, capture_output=True)
     elif AS_ROOT:
         for path in paths:
             os.chown(path, 12345, -1, follow_symlinks=False)
@@ -226,7 +227,8 @@ class MudTestCase(unittest.TestCase):
             env=env or self.env(),
             input=stdin,
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # what mud writes, on Windows too; a compiler may write another
+            errors="replace",
             timeout=600,
         )
         return Completed(result.returncode, result.stdout, result.stderr)
