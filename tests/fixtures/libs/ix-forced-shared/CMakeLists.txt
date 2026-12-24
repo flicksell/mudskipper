@@ -4,9 +4,9 @@ project(ix_forced_shared VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-option(IX_BUILD_SHARED "Build shared library ignoring BUILD_SHARED_LIBS" ON)
+option(IX_DYNAMIC "Build shared library ignoring BUILD_SHARED_LIBS" ON)
 
-if(IX_BUILD_SHARED)
+if(IX_DYNAMIC)
     add_library(ix_forced_shared SHARED src/ix_forced_shared.cpp)
 else()
     add_library(ix_forced_shared STATIC src/ix_forced_shared.cpp)

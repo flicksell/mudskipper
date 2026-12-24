@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "util/cmake_reader.hpp"
@@ -20,11 +21,13 @@ char to_lower(char c) { return is_upper(c) ? static_cast<char>(c - 'A' + 'a') : 
 
 // The last word of a name the rule switches. The tool words name programs, which a consumer
 // may run; the others name nothing a consumer uses.
-constexpr std::array<std::string_view, 24> extra_words = {
+constexpr std::array<std::string_view, 28> extra_words = {
     "TEST",     "TESTS",      "TESTING",      "UNITTEST",      "UNITTESTS", "REGRESS",
     "EXAMPLE",  "EXAMPLES",   "SAMPLE",       "SAMPLES",       "DEMO",      "DEMOS",
     "BENCH",    "BENCHMARK",  "BENCHMARKS",   "BENCHMARKING",  "DOC",       "DOCS",
     "DOCUMENTATION", "MANPAGES", "FUZZ",      "FUZZING",       "FUZZER",    "FUZZERS",
+    // How the library is built and packed by its developers, which changes nothing it installs.
+    "WERROR",   "CCACHE",     "SCCACHE",      "CPACK",
 };
 constexpr std::array<std::string_view, 5> tool_words = {"TOOLS", "UTILS", "PROGRAMS", "APPS",
                                                          "CLI"};
@@ -35,6 +38,8 @@ constexpr std::array<std::string_view, 5> tool_guards = {"librar", "generat", "c
 constexpr std::array<std::string_view, 4> negative_words = {"DISABLE", "NO", "SKIP", "WITHOUT"};
 // Variables of CMake, its modules and CPM, not of the library.
 constexpr std::array<std::string_view, 3> foreign_prefixes = {"CMAKE", "FETCHCONTENT", "CPM"};
+// What may stand between SHARED or STATIC and the end of a name.
+constexpr std::array<std::string_view, 4> library_words = {"LIB", "LIBS", "LIBRARY", "LIBRARIES"};
 // What CMake writes as the helpstring of a variable only the command line gave.
 constexpr std::string_view command_line_help = "No help, variable specified on the command line.";
 
@@ -151,9 +156,26 @@ std::optional<std::string> trim_value(std::string_view name, std::string_view he
     words.pop_back();
     words.back() = "MANPAGES";
   }
+  // `WARNINGS_AS_ERRORS` is another spelling of WERROR.
+  if (const std::size_t size = words.size();
+      size >= 3 && words[size - 1].starts_with("ERROR") && words[size - 2] == "AS" &&
+      words[size - 3].starts_with("WARNING")) {
+    words.resize(size - 2);
+    words.back() = "WERROR";
+  }
+  // `BUILD_SHARED_LIBS` asks for what `BUILD_SHARED` does.
+  if (words.size() >= 2 && one_of(library_words, words.back()) &&
+      (words[words.size() - 2] == "SHARED" || words[words.size() - 2] == "STATIC")) {
+    words.pop_back();
+  }
   const std::string& last = words.back();
+  // A name with both (`BUILD_SHARED_AND_STATIC_LIBS`) says neither.
+  const bool wants_static = last == "STATIC";
+  const bool linkage = (wants_static || last == "SHARED") &&
+                       std::count(words.begin(), words.end(), "SHARED") +
+                               std::count(words.begin(), words.end(), "STATIC") == 1;
   const bool tool = one_of(tool_words, last);
-  if (!tool && !one_of(extra_words, last)) {
+  if (!tool && !linkage && !one_of(extra_words, last)) {
     return std::nullopt;
   }
   if (tool && std::any_of(tool_guards.begin(), tool_guards.end(),
@@ -177,10 +199,31 @@ std::optional<std::string> trim_value(std::string_view name, std::string_view he
       }
     }
   }
-  return std::string(inverted ? "ON" : "OFF");
+  return std::string(inverted != wants_static ? "ON" : "OFF");
 }
 
 namespace {
+
+// The option for the shared build that goes with one for the static build: `FOO_SHARED` for
+// `FOO_STATIC`, in the name's own case. Empty for a name that does not say STATIC.
+std::string shared_twin(std::string name) {
+  for (const auto& [from, to] : {std::pair{"STATIC", "SHARED"}, std::pair{"static", "shared"},
+                                 std::pair{"Static", "Shared"}}) {
+    if (const std::size_t at = name.rfind(from); at != std::string::npos) {
+      return name.replace(at, 6, to);
+    }
+  }
+  return {};
+}
+
+// Whether the rule may switch `name`, which it would. An option named for the static build alone
+// can mean a static C runtime or a fully static program: it is the library's static build only
+// where the library, or mud (`BUILD_SHARED_LIBS`), has the option for the shared one too.
+bool may_switch(const std::string& name, const std::set<std::string>& declared,
+                const std::map<std::string, std::string>& given) {
+  const std::string twin = shared_twin(name);
+  return twin.empty() || declared.contains(twin) || given.contains(twin);
+}
 
 struct Candidate {
   CacheEntry entry;
@@ -228,9 +271,14 @@ std::vector<Candidate> declared_options(std::string_view cache_text) {
 std::map<std::string, std::string> trim_options(std::string_view cache_text,
                                                 const std::map<std::string, std::string>& given) {
   std::map<std::string, std::string> out;
-  for (const Candidate& candidate : declared_options(cache_text)) {
+  const std::vector<Candidate> candidates = declared_options(cache_text);
+  std::set<std::string> declared;
+  for (const Candidate& candidate : candidates) {
+    declared.insert(candidate.entry.name);
+  }
+  for (const Candidate& candidate : candidates) {
     const std::string& name = candidate.entry.name;
-    if (given.contains(name)) {
+    if (given.contains(name) || !may_switch(name, declared, given)) {
       continue;
     }
     std::optional<std::string> value = trim_value(name, candidate.help);
@@ -244,6 +292,7 @@ std::map<std::string, std::string> trim_options(std::string_view cache_text,
 std::map<std::string, std::string> trim_guess(const std::filesystem::path& source,
                                               const std::map<std::string, std::string>& given) {
   std::map<std::string, std::string> out;
+  std::set<std::string> declared;
   std::vector<std::filesystem::path> files = {source / "CMakeLists.txt"};
   for (std::size_t i = 0; i < files.size(); ++i) {
     const auto text = read_file(files[i]);
@@ -265,8 +314,12 @@ std::map<std::string, std::string> trim_guess(const std::filesystem::path& sourc
           files.push_back(source / file);
         }
       }
-      if (command->name != "option" || args.size() < 2 || given.contains(args[0]) ||
+      if (command->name != "option" || args.size() < 2 ||
           args[0].find('$') != std::string::npos) {
+        continue;
+      }
+      declared.insert(args[0]);
+      if (given.contains(args[0])) {
         continue;
       }
       const std::string_view standard = args.size() > 2 ? std::string_view(args[2]) : "OFF";
@@ -277,6 +330,9 @@ std::map<std::string, std::string> trim_guess(const std::filesystem::path& sourc
       }
     }
   }
+  std::erase_if(out, [&](const auto& option) {
+    return !may_switch(option.first, declared, given);
+  });
   return out;
 }
 
