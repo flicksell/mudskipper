@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -143,15 +144,42 @@ TEST_CASE("default_targets clause 3 matches package name then find names") {
         "protobuf", {},
         {pkg("protobuf", {lib("protobuf::libprotobuf"), lib("protobuf::libprotobuf-lite")}),
          pkg("utf8_range", {lib("utf8_range::utf8_range")})});
-    CHECK(result.rule == DefaultRule::none);
-    CHECK(result.targets.empty());
+    CHECK(result.rule == DefaultRule::spelled);
+    CHECK(result.targets == std::vector<std::string>{"protobuf::libprotobuf"});
   }
 }
 
-TEST_CASE("default_targets clause 4 returns none when multiple libraries match nothing") {
+TEST_CASE("default_targets clause 4 takes the one target that is the name but for its spelling") {
+  const auto chosen = [](std::string_view name, const std::vector<std::string>& find,
+                         std::vector<ExportedTarget> targets) {
+    const DefaultTargets result = mud::default_targets(name, find, {pkg("X", std::move(targets))});
+    CHECK((result.rule == DefaultRule::spelled) == !result.targets.empty());
+    return result.targets.empty() ? std::string() : result.targets.front();
+  };
+  CHECK(chosen("zstd", {}, {lib("zstd::libzstd_static"),
+                            lib("zstd::libzstd_shared", "SHARED_LIBRARY")}) ==
+        "zstd::libzstd_static");
+  CHECK(chosen("curl", {}, {lib("CURL::OpenSSL_Crypto"), lib("CURL::libcurl_static"),
+                            alias_of("CURL::libcurl", "CURL::libcurl_static")}) ==
+        "CURL::libcurl_static");
+  CHECK(chosen("c-ares", {"Libcares"}, {lib("c-ares::cares"), lib("c-ares::other")}) ==
+        "c-ares::cares");
+  CHECK(chosen("hdf5", {}, {lib("hdf5-static"), lib("hdf5_hl-static")}) == "hdf5-static");
+  CHECK(chosen("mongo-cxx-driver", {"mongocxx", "bsoncxx"},
+               {lib("mongo::bsoncxx_static"), lib("mongo::mongocxx_static")}) ==
+        "mongo::mongocxx_static");
+  // The name of the whole target, as Qt's packages have it.
+  CHECK(chosen("qtsvg", {"Qt6Svg", "Qt6SvgWidgets"}, {lib("Qt6::Svg"), lib("Qt6::SvgWidgets")}) ==
+        "Qt6::Svg");
+  // Two are no choice, and neither is an executable or a name that is something else.
+  CHECK(chosen("foo", {}, {lib("a::libfoo"), lib("b::foo_static")}).empty());
+  CHECK(chosen("foo", {}, {exe("x::libfoo"), lib("x::foobar"), lib("x::other")}).empty());
+  CHECK(chosen("libstatic", {}, {lib("x::a"), lib("static::lib")}).empty());
+}
+
+TEST_CASE("default_targets clause 5 returns none when multiple libraries match nothing") {
   const DefaultTargets result = mud::default_targets(
-      "zstd", {},
-      {pkg("zstd", {lib("zstd::libzstd_static"), lib("zstd::libzstd_shared", "SHARED_LIBRARY")})});
+      "pcre2", {}, {pkg("pcre2", {lib("pcre2::pcre2-8-static"), lib("pcre2::pcre2-posix-static")})});
   CHECK(result.rule == DefaultRule::none);
   CHECK(result.targets.empty());
 }
@@ -182,7 +210,7 @@ TEST_CASE("select_targets applies rule 1 over default_targets") {
     CHECK(*chosen == std::vector<std::string>{"foo::alt"});
   }
 
-  SUBCASE("empty configured list falls back to rules 2 to 4") {
+  SUBCASE("empty configured list falls back to rules 2 to 5") {
     const auto sole = mud::select_targets("curl", {"CURL"},
                                           {pkg("CURL", {lib("CURL::libcurl_static")})}, {});
     REQUIRE(sole.has_value());
