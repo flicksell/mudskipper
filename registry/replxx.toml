@@ -1,0 +1,6 @@
+name = "replxx"
+version = "0.0.4"
+
+git = "https://github.com/AmokHuginnsson/replxx"
+tag = "release-0.0.4"
+rev = "2b248467112cbbc16f63fde38230fd7c7ffc55f1"

@@ -1,0 +1,12 @@
+name = "mustache"
+version = "4.1"
+
+git = "https://github.com/kainjow/Mustache"
+tag = "v4.1"
+rev = "c66fdd87f01f0b2d1ba704192f27355b77746a5b"
+
+build = "sources"
+
+[sources]
+include = ["."]
+headers = ["mustache.hpp"]

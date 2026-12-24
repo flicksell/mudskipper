@@ -1,0 +1,6 @@
+name = "frozen"
+version = "1.2.0"
+
+git = "https://github.com/serge-sans-paille/frozen"
+tag = "1.2.0"
+rev = "06bee5321cecd9a9ffaceb164b5adb2ffafae781"
