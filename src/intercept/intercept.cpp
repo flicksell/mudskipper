@@ -384,6 +384,14 @@ Result<Request> parse_request(const nlohmann::json& json) {
       request.components.push_back(component.get<std::string>());
     }
   }
+  // Only in the record of a find_package with NAMES.
+  if (const auto names = json.find("names"); names != json.end()) {
+    if (!names->is_array() ||
+        !std::ranges::all_of(*names, [](const nlohmann::json& item) { return item.is_string(); })) {
+      return fail("field 'names' is not a list of strings");
+    }
+    request.names = names->get<std::vector<std::string>>();
+  }
   // Absent from the record of a find_package, and from a log written by an older hook.
   if (const auto ref = json.find("ref"); ref != json.end()) {
     if (!ref->is_string()) {

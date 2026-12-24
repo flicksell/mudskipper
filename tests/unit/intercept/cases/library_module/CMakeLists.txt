@@ -11,3 +11,10 @@ message(STATUS "R Outside_FOUND=${Outside_FOUND}")
 # Spelled otherwise than the library's file.
 find_package(cmathx QUIET)
 message(STATUS "R cmathx_FOUND=${cmathx_FOUND}")
+# What a module does to the module path stays, and the folders the hook hid from it are back.
+set(before "${CMAKE_MODULE_PATH}")
+find_package(Extends REQUIRED)
+string(REPLACE "${before}" "before" after "${CMAKE_MODULE_PATH}")
+string(REPLACE "${CMAKE_CURRENT_SOURCE_DIR}/cmake" "cmake" after "${after}")
+message(STATUS "R module path=${after}")
+include(ExtendsExtra)

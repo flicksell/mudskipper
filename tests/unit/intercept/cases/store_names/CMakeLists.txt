@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.28)
+project(store_names LANGUAGES NONE)
+# As Qt Creator's template: the package is one of NAMES, and the first argument only a prefix.
+find_package(AL NAMES Omega Alpha REQUIRED)
+message(STATUS "R AL_FOUND=${AL_FOUND} ${AL_VERSION}")
+if(TARGET Alpha::alpha)
+  message(STATUS "R target=yes")
+endif()
+find_package(Other NAMES Omega Psi QUIET)
+message(STATUS "R Other_FOUND=${Other_FOUND}")

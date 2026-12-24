@@ -199,6 +199,8 @@ struct Request {
   std::string mode;     // "default" | "config" | "module"; empty for FetchContent
   std::string version;  // the version asked for, or empty
   std::vector<std::string> components; // the components required, in the order written
+  // find_package: the names after NAMES, which CMake looks for in place of `name`; or none
+  std::vector<std::string> names = {};
   std::string url;      // FetchContent: the declared repository or archive URL, or empty
   bool git = false;     // FetchContent: the URL was declared as GIT_REPOSITORY
   std::string ref;      // FetchContent: the declared GIT_TAG, or empty
@@ -295,7 +297,8 @@ std::filesystem::path request_log(const std::filesystem::path& hook_dir);
 //   -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook_file>
 //   -DMUD_HOOK_DIR=<hook_dir>
 //   -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...      (left out when there are no prefixes)
-// `prefixes` are the install prefixes of `state.known`, in the same order.
+// `prefixes` are the install prefixes of `state.known`, in the same order; none for an open
+// configure, whose environment names them instead.
 std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
                                         const std::filesystem::path& hook_dir,
                                         const std::vector<std::filesystem::path>& prefixes);

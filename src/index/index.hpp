@@ -204,8 +204,10 @@ struct NameMap {
   // the systems they are built on. Their names still mean them, for the errors that say so.
   std::map<std::string, std::vector<std::string>> elsewhere;
 
-  // The package a `find_package(<cmake_name>)` means. Case is ignored.
-  std::optional<std::string> package_for_find(std::string_view cmake_name) const;
+  // The package a `find_package(<cmake_name>)` means. Case is ignored. When that name means none,
+  // the first of `names`, the lookup's own NAMES, that means one: find_package(QT NAMES Qt6 Qt5).
+  std::optional<std::string>
+  package_for_find(std::string_view cmake_name, const std::vector<std::string>& names = {}) const;
   // The package a declared repository or archive URL means. `url` is normalised here. Where
   // packages share the URL, the one whose ref_prefix is that of `ref` (a FetchContent GIT_TAG);
   // when `ref` has none, the one `name` (a FetchContent name) means by package_for_find. Empty

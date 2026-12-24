@@ -1,0 +1,7 @@
+find_package(Gadget REQUIRED)
+find_path(Beta_INCLUDE_DIR beta.h)
+find_path(Beta_PLACE beta.h PATHS "${DECOY}/include" NO_DEFAULT_PATH)
+find_path(EXTRA_INCLUDE_DIR extra.h)
+set(Beta_INCLUDE_DIRS "${Beta_INCLUDE_DIR}" "${EXTRA_INCLUDE_DIR}")
+include(FindPackageHandleStandardArgs)
+find_package_handle_standard_args(Beta DEFAULT_MSG Beta_INCLUDE_DIR EXTRA_INCLUDE_DIR)

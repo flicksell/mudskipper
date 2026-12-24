@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,11 +89,21 @@ inline Run configure_source(const fs::path& temp, const fs::path& source,
   command.args = {"-S", source.string(), "-B", run.build.string(), "-G", "Ninja",
                   std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
                   "-DDECOY=" + (temp / "decoy").generic_string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"};
+  command.env = mud::offline_environment(temp / "home");
+  if (state.open) { // as the driver does: the store's folders in the environment
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    for (const fs::path& prefix : std::exchange(prefixes, {})) {
+      command.env["CMAKE_PREFIX_PATH"] += prefix.string() + separator;
+    }
+  }
   for (const std::string& arg : mud::hook_arguments(*hook, hook_dir, prefixes)) {
     command.args.push_back(arg);
   }
   command.args.insert(command.args.end(), extra.begin(), extra.end());
-  command.env = mud::offline_environment(temp / "home");
 
   const auto captured = mud::capture(command);
   REQUIRE(captured.has_value());
@@ -112,6 +123,33 @@ inline Run configure(const fs::path& temp, const std::string& name, const mud::H
 
 inline bool contains(const std::string& text, const std::string& part) {
   return text.find(part) != std::string::npos;
+}
+
+// The "-- R <text>" lines of a configure's output, in order.
+inline std::vector<std::string> results(const std::string& output) {
+  std::vector<std::string> lines;
+  std::istringstream in(output);
+  for (std::string line; std::getline(in, line);) {
+    if (line.ends_with('\r')) line.pop_back();
+    if (line.starts_with("-- R ")) lines.push_back(line.substr(5));
+  }
+  return lines;
+}
+
+// The same of a configure of case `name` by CMake alone, without mud.
+inline std::vector<std::string> plain_results(const fs::path& temp, const std::string& name,
+                                              const std::vector<std::string>& extra = {}) {
+  mud::Command command;
+  command.program = MUD_TEST_CMAKE;
+  command.args = {"-S", case_dir(name).string(), "-B", (temp / "plain").string(), "-G", "Ninja",
+                  std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA};
+  command.args.insert(command.args.end(), extra.begin(), extra.end());
+  const auto captured = mud::capture(command);
+  REQUIRE(captured.has_value());
+  const std::string output = captured->out + captured->err;
+  INFO(output);
+  REQUIRE(captured->exit_code == 0);
+  return results(captured->out);
 }
 
 // The output line "-- R <text>" is there.

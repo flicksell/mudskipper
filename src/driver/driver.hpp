@@ -74,7 +74,7 @@ struct MissingLookup {
   enum class Kind { find_package, tool, pkg_config, library, path, file, program, include_file };
   Kind kind = Kind::find_package;
   std::string name; // the CMake package, pkg-config module, header, or find_*'s result variable
-  std::vector<std::string> looked_for; // find_*: the names it looked for
+  std::vector<std::string> looked_for; // find_*: the names it looked for; find_package: its NAMES
   bool required = false;
   std::string package; // the index package that would answer it, or empty
   bool mentioned = false; // CMake's error output names it: likely the cause

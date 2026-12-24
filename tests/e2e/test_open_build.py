@@ -337,6 +337,42 @@ class OpenFetchContent(MudTestCase):
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
         self.assertEqual(len(self.entries("mybase")), 1)
 
+    def test_a_declaration_with_nothing_to_fetch_is_left_to_fetchcontent(self):
+        self.registry({})
+        bar = {"CMakeLists.txt": "add_library(bar INTERFACE)\n"
+                                 "target_include_directories(bar INTERFACE .)\n",
+               "bar.hpp": "#pragma once\ninline int bar_value() { return 42; }\n"}
+        files = {
+            "CMakeLists.txt":
+                "cmake_minimum_required(VERSION 3.24)\nproject(local CXX)\n"
+                "include(FetchContent)\n"
+                "FetchContent_Declare(bar SOURCE_DIR ${CMAKE_SOURCE_DIR}/third_party/bar)\n"
+                "FetchContent_MakeAvailable(bar)\n"
+                "add_executable(local main.cpp)\ntarget_link_libraries(local PRIVATE bar)\n",
+            "main.cpp": '#include <cstdio>\n#include "bar.hpp"\n'
+                        'int main() { std::printf("bar=%d\\n", bar_value()); }\n',
+            **{f"third_party/bar/{name}": text for name, text in bar.items()}}
+        proj = self.make_project("local", files)
+        for isolated in (False, True):
+            with self.subTest(isolated=isolated):
+                if isolated:
+                    self.assertOk(self.mud("init", "--isolated", "--no-agents", cwd=proj))
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "bar=42\n", msg=repr(ran))
+                self.assertIn("nothing from this machine" if not isolated else ", isolated",
+                              ran.err, msg=repr(ran))
+                self.assertOk(self.mud("status", cwd=proj))
+
+        # Content that a command of the project's makes: an open build runs it.
+        files["CMakeLists.txt"] = files["CMakeLists.txt"].replace(
+            "SOURCE_DIR ${CMAKE_SOURCE_DIR}/third_party/bar",
+            "DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory "
+            "${CMAKE_SOURCE_DIR}/third_party/bar <SOURCE_DIR>")
+        ran = self.mud("run", cwd=self.make_project("made", files))
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "bar=42\n", msg=repr(ran))
+
     def test_a_library_mud_cannot_build_is_left_to_fetchcontent(self):
         # Its patch is what makes the source build, and mud applies none.
         url, _ = self.lib_repo("ix-base", tag="v1")
