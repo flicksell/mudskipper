@@ -60,6 +60,8 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 
 **One configure.** What each lookup found is read afterwards from what CMake itself records: its list of packages found, its cache, and its configure log for the `find_*` calls (CMake 4.1 and newer, which `mud`'s own is; with an older one named by `MUD_CMAKE` those calls are not listed). The commands of files that contain the word `DOWNLOAD` are traced, for the `file(DOWNLOAD)` calls that give no hash. No second configure observes anything.
 
+**Configured again.** An edit of a CMake file configures the project again, as with plain CMake. So does a new value of a variable of the environment that says where the machine's packages are, where the build takes any from it (an open build, or one with entries in `from-machine` or its kin): `PATH`, CMake's and pkg-config's search variables, and those that end in `ROOT`, `DIR` or `_HOME`, but for `TMPDIR` and `ZDOTDIR`. CMake then looks again for what it had not found, and keeps what it had, as when plain CMake is run again. The variables CMake reads only for a new build folder start an open one afresh: `CC`, `CXX`, the compilers' and the linker's flags (`CFLAGS`, `CXXFLAGS`, `LDFLAGS` and their kin), the compiler launchers, `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET` and `CMAKE_OSX_ARCHITECTURES`. Nothing tells `mud` that a package has been installed since, or that another variable a CMake file reads has changed: `mud clean`, or an edit of a CMake file, has CMake look again.
+
 **What is said.** Of a project with its own CMake, `Finished` ends with which build it was, after a `Using` line for what is not isolated:
 
 | Build | Lines |

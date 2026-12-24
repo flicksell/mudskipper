@@ -347,6 +347,42 @@ std::string program_identity() {
              std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count());
 }
 
+// The user's variables, a "NAME=value" line for each that is set, which CMake reads only when it
+// makes a build folder's cache: an open build starts a folder afresh for them as for CC and CXX.
+std::string first_configure_environment() {
+  std::string text;
+  for (const char* name :
+       {"CC", "CXX", "CFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS", "ASMFLAGS", "FFLAGS",
+        "CUDAFLAGS", "RCFLAGS", "LDFLAGS", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET",
+        "CMAKE_OSX_ARCHITECTURES", "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"}) {
+    if (const auto value = get_env(name); value && !value->empty()) {
+      text += std::string(name) + "=" + *value + "\n";
+    }
+  }
+  return text;
+}
+
+// The same for the variables whose new value has the project configured again: those that say
+// where the machine's packages are, when the build takes any from it, and those of [cmake]
+// environment.
+std::string configure_environment(const Manifest& manifest) {
+  std::string text;
+  if (!manifest.from_machine.empty() || !manifest.variables_from_machine.empty() ||
+      !manifest.pkg_config_from_machine.empty()) {
+    for (const std::string& name : machine_environment_names(inherited_environment())) {
+      // Folders of the shell and of temporary files, which change from one terminal to the next.
+      if (const auto value = get_env(name);
+          value && name != "TMPDIR" && !name.ends_with("ZDOTDIR")) {
+        text += name + "=" + *value + "\n";
+      }
+    }
+  }
+  for (const std::string& name : manifest.environment) {
+    text += "environment " + name + "=" + get_env(name).value_or("") + "\n";
+  }
+  return text;
+}
+
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
 // directories, so that a new include/ folder is noticed like a new source file, CC and CXX
@@ -397,6 +433,10 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   // Wrapped mode: the checks of wrapped.md run again whenever the top-level CMakeLists.txt
   // changes. Native mode adds nothing, so its hash is what it was.
   if (is_wrapped(package)) {
+    if (is_open(package.manifest)) {
+      add(first_configure_environment());
+    }
+    add(configure_environment(package.manifest));
     add("wrapped");
     add(read_file(options.project_root / *package.manifest.root).value_or(""));
   }
@@ -1143,9 +1183,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   // is for, so that a change starts it afresh.
   const bool open = is_open(package.manifest);
   const bool plain_fetch = open && state.plain_fetch.contains(profile_name);
+  const std::string first_environment = open ? first_configure_environment() : std::string();
   const std::string toolchain =
       open ? "# An open build uses no toolchain file of mud's.\n# " + compiler.cxx.generic_string() +
-                 "\n# " + chained.generic_string() + "\n"
+                 "\n# " + chained.generic_string() + "\n" +
+                 (first_environment.empty() ? "" : "# " + sha256_hex(first_environment) + "\n")
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate(package, dependency_links(graph));
@@ -1318,9 +1360,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   for (const std::string& line : machine_lists) {
     configure_input += line + '\n';
   }
-  for (const std::string& name : package.manifest.environment) {
-    configure_input += "environment " + name + "=" + get_env(name).value_or("") + '\n';
-  }
+  configure_input += configure_environment(package.manifest);
   for (const std::string& folder : graph_pkgconfig) {
     configure_input += "modules " + folder + ' ' +
                        read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';

@@ -103,3 +103,50 @@ class Reconfigure(ReconfigureCase):
             'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "missing\\n")\n'
             "if(GIZMO_FOUND)\n"
             '  file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "found\\n")\nendif()\n')
+
+    def test_an_open_build_sees_a_changed_environment(self):
+        # What plain CMake does when it is run again: an optional package that is there now is
+        # found. The compiler's flags count from the first configure on, as CC does.
+        machine = self.machine()
+        proj = self.cmake_project(
+            "environment",
+            "find_package(Gadget QUIET)\n"
+            'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "${Gadget_FOUND} ${CMAKE_C_FLAGS}\\n")\n')
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(self.seen(proj).split(), ["0"])
+        built = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(built)
+        self.assertEqual(self.seen(proj).split(), ["1"], msg=repr(built))
+        self.assertIn("Using 1 package from this machine", built.err, msg=repr(built))
+        again = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+        machine["CFLAGS"] = "-DFROM_CFLAGS"
+        built = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(built)
+        self.assertIn("-DFROM_CFLAGS", self.seen(proj), msg=repr(built))
+
+    def test_a_package_left_to_the_machine_is_looked_up_in_a_changed_environment(self):
+        proj = self.cmake_project(
+            "listed", "find_package(Gadget)\n"
+                      'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "${Gadget_FOUND}\\n")\n',
+            'from-machine = ["Gadget"]\n')
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertNotEqual(self.seen(proj), "1\n")
+        built = self.mud("build", cwd=proj, env=self.machine())
+        self.assertOk(built)
+        self.assertEqual(self.seen(proj), "1\n", msg=repr(built))
+
+    def test_a_new_value_of_a_listed_variable_configures_again(self):
+        proj = self.cmake_project(
+            "catalogs", 'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "$ENV{XML_CATALOG_FILES}\\n")\n',
+            'environment = ["XML_CATALOG_FILES"]\n')
+        env = self.env()
+        for value in ("/one", "/two"):
+            env["XML_CATALOG_FILES"] = value
+            built = self.mud("build", cwd=proj, env=env)
+            self.assertOk(built)
+            self.assertEqual(self.seen(proj), value + "\n", msg=repr(built))
+        again = self.mud("build", cwd=proj, env=env)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
