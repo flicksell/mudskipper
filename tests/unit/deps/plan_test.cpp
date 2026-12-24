@@ -135,6 +135,24 @@ TEST_CASE("combine: a `module-only` from the index must name a `find` the manife
   CHECK(mud::deps::combine("libpng", &dep, &png));
 }
 
+TEST_CASE("combine: a `module-only` of a folder's entry must be one of its names") {
+  mud::Pin folder;
+  folder.kind = mud::Pin::Kind::path;
+  folder.dir = "/work/mylib";
+  mud::deps::ManifestDep dep = with_source("mylib", folder);
+  dep.settings.module_only = {"Nope"};
+  const auto spec = mud::deps::combine("mylib", &dep, nullptr);
+  REQUIRE_FALSE(spec);
+  CHECK(spec.error().message.find("names `Nope`, which is not `mylib`") != std::string::npos);
+  CHECK(spec.error().exit_code == mud::exit_usage);
+
+  dep.settings.module_only = {"MyLib"};
+  CHECK(mud::deps::combine("mylib", &dep, nullptr));
+  dep.settings.find = {"Nope"};
+  dep.settings.module_only = {"Nope"};
+  CHECK(mud::deps::combine("mylib", &dep, nullptr));
+}
+
 // ---------------------------------------------------------------------------- pinning
 
 TEST_CASE("pin: an index entry is kept when the lockfile's version is not lower") {
