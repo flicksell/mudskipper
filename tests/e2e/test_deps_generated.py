@@ -2,9 +2,12 @@
 probe catches, and refusals a later pass undid."""
 
 import json
+import os
+import subprocess
 import sys
 import unittest
 
+import mudtest
 from mudtest import MudTestCase
 
 
@@ -80,6 +83,43 @@ class DepsGenerated(MudTestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("gen-pc-only::gen-pc-a", config)
         self.assertIn("GEN_PC_A=1", config)
+
+    @unittest.skipUnless(sys.platform == "linux", "GNU ld's options")
+    def test_linker_options_of_a_pc_file_stay_at_their_libraries(self):
+        """--whole-archive takes in a part that nothing names, through the package mud writes and
+        through mud's own pkg-config alike."""
+        url, rev = self.lib_repo("gen-pc-whole")
+        self.registry({})
+        proj = self.project(
+            "pc-whole",
+            f"gen-pc-whole = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}",
+            "gen_pc_whole.hpp",
+            "gen_pc_parts()",
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "1\n", msg=repr(run))
+
+        pkg_config = self.tmp / "pkg-config"
+        pkg_config.symlink_to(mudtest.MUD_BINARY)
+        env = dict(self.env(), PKG_CONFIG_PATH=str(self.entries("gen-pc-whole")[0].path / "lib/pkgconfig"))
+        flags = subprocess.run(
+            [str(pkg_config), "--cflags", "--libs", "gen-pc-whole"],
+            env=env, capture_output=True, text=True, check=True,
+        ).stdout.split()
+        apart = [f for f in flags if not f.startswith("-Wl,")] + [
+            f for f in flags if f.startswith("-Wl,")
+        ]
+        # With the options after the libraries it links as well, and the part is not there.
+        for order, parts in ((flags, "1\n"), (apart, "0\n")):
+            with self.subTest(flags=order):
+                app = self.tmp / "app"
+                subprocess.run(
+                    [os.environ.get("CXX", "c++"), str(proj / "src/main.cpp"), "-o", str(app), *order],
+                    check=True,
+                )
+                ran = subprocess.run([str(app)], capture_output=True, text=True)
+                self.assertEqual(ran.stdout, parts)
 
     @unittest.skipIf(sys.platform == "win32", "a Windows file name cannot hold a newline")
     def test_pc_file_name_is_not_code(self):

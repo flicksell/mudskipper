@@ -313,6 +313,53 @@ std::vector<fs::path> paths_in_flag(std::string_view arg) {
   return out;
 }
 
+// Linker options that say how the libraries after them are linked, and what ends each.
+constexpr std::pair<std::string_view, std::string_view> kLinkerSpans[] = {
+    {"--whole-archive", "--no-whole-archive"},
+    {"--start-group", "--end-group"},
+    {"-(", "-)"},
+    {"--push-state", "--pop-state"}};
+
+// The options `libs[at]` hands to the linker (`-Wl,a,b`, or `-Xlinker` and the next, which `at`
+// then moves to); none for any other flag.
+std::vector<std::string> linker_options(const std::vector<std::string>& libs, std::size_t& at) {
+  std::vector<std::string> out;
+  if (libs[at] == "-Xlinker" && at + 1 < libs.size()) {
+    out.push_back(libs[++at]);
+  } else if (libs[at].starts_with("-Wl,")) {
+    std::string_view rest = std::string_view(libs[at]).substr(4);
+    while (!rest.empty()) {
+      const std::string_view option = rest.substr(0, rest.find(','));
+      out.emplace_back(option);
+      rest.remove_prefix(std::min(option.size() + 1, rest.size()));
+    }
+  }
+  return out;
+}
+
+// Where in `libs` the span of libraries that `libs[at]` opens ends: past the flag that closes it.
+// `at` when it opens none, or one that nothing closes.
+std::size_t linker_span_end(const std::vector<std::string>& libs, std::size_t at) {
+  std::string_view close;
+  for (std::size_t i = at; i < libs.size(); ++i) {
+    for (const std::string& option : linker_options(libs, i)) {
+      if (!close.empty()) {
+        if (option == close) {
+          return i + 1;
+        }
+        continue;
+      }
+      for (const auto& [opens, closes] : kLinkerSpans) {
+        close = option == opens ? closes : close;
+      }
+    }
+    if (close.empty()) {
+      return at;
+    }
+  }
+  return at;
+}
+
 // Turns the `.pc` files of an entry into targets, checking every path they name.
 class PcTranslator {
 public:
@@ -468,14 +515,79 @@ private:
       return std::nullopt;
     };
 
+    // A library file, the entry's or one the generated package may name; none for one left out.
+    const auto library_file = [&](const std::string& arg) -> Result<std::optional<fs::path>> {
+      const fs::path path = fs::path(arg).is_absolute() ? fs::path(arg) : root_ / arg;
+      if (!fs::path(arg).is_absolute() && !relative_inside(path, root_)) {
+        skip(rel, "a library file leaves the entry");
+        return std::nullopt;
+      }
+      if (!is_file(path)) {
+        skip(rel, "a library file does not exist");
+        return std::nullopt;
+      }
+      if (auto checked = check(path, rel); !checked) {
+        return std::unexpected(checked.error());
+      }
+      return path;
+    };
+    // `libs[from]` to `libs[to]`, libraries between linker options that apply to them alone, as
+    // one flag: CMake moves the libraries of a target and its link options apart, and drops an
+    // option that comes twice.
+    const auto linker_span = [&](std::size_t from, std::size_t to) -> Result<std::string> {
+      std::string span = "-Wl";
+      const auto add_library = [&](const std::string& name) {
+        const auto found = find_library(name);
+        span += "," + (found ? writer_.path(*found) : "-l" + escaped(name));
+      };
+      for (std::size_t i = from; i < to; ++i) {
+        const std::string& arg = libs[i];
+        if (expression(arg)) {
+          continue;
+        }
+        if (arg.starts_with("-L")) {
+          i += arg == "-L" ? 1 : 0;
+        } else if (const auto options = linker_options(libs, i); !options.empty()) {
+          for (const std::string& option : options) {
+            if (auto checked = check_flag(option, rel); !checked) {
+              return std::unexpected(checked.error());
+            }
+            if (option.starts_with("-l") && option.size() > 2) {
+              add_library(option.substr(2));
+            } else {
+              span += "," + escaped(option);
+            }
+          }
+        } else if (arg.starts_with("-l") && arg.size() > 2) {
+          add_library(arg.substr(2));
+        } else if (arg.starts_with("-")) {
+          target.link_options.push_back(escaped(arg));
+        } else if (const auto named = library_file(arg); !named) {
+          return std::unexpected(named.error());
+        } else if (*named) {
+          span += "," + writer_.path(**named);
+        }
+      }
+      return span;
+    };
+
     std::vector<std::string> libraries;
     std::vector<std::string> flags;
+    bool spans = false;
     for (std::size_t i = 0; i < libs.size(); ++i) {
       const std::string& arg = libs[i];
       if (expression(arg)) {
         continue;
       }
-      if (arg.starts_with("-L")) {
+      if (const std::size_t end = linker_span_end(libs, i); end != i) {
+        auto span = linker_span(i, end);
+        if (!span) {
+          return std::unexpected(span.error());
+        }
+        libraries.push_back(std::move(*span));
+        spans = true;
+        i = end - 1;
+      } else if (arg.starts_with("-L")) {
         i += arg == "-L" ? 1 : 0;
       } else if (arg.starts_with("-l") && arg.size() > 2) {
         if (auto found = find_library(arg.substr(2))) {
@@ -498,24 +610,22 @@ private:
         }
         target.link_options.push_back(escaped(arg));
       } else if (arg.find('/') != std::string::npos || is_static_library(arg)) {
-        // A library file: the entry's, or one the generated package may name.
-        const fs::path path = fs::path(arg).is_absolute() ? fs::path(arg) : root_ / arg;
-        if (!fs::path(arg).is_absolute() && !relative_inside(path, root_)) {
-          skip(rel, "a library file leaves the entry");
-        } else if (!is_file(path)) {
-          skip(rel, "a library file does not exist");
-        } else if (auto checked = check(path, rel); !checked) {
-          return std::unexpected(checked.error());
-        } else if (relative_inside(path, root_) && is_static_library(path)) {
-          add_unique(libraries, writer_.path(path));
-        } else {
-          add_unique(flags, writer_.path(path));
+        const auto named = library_file(arg);
+        if (!named) {
+          return std::unexpected(named.error());
+        }
+        if (*named) {
+          const bool own = relative_inside(**named, root_) && is_static_library(**named);
+          add_unique(own ? libraries : flags, writer_.path(**named));
         }
       } else {
         add_unique(flags, escaped(arg));
       }
     }
-    if (!libraries.empty()) {
+    if (spans) {
+      // Every library in its place among them: none is the target's own file.
+      target.link_libraries = std::move(libraries);
+    } else if (!libraries.empty()) {
       target.location = libraries.front();
       target.link_libraries.assign(libraries.begin() + 1, libraries.end());
     }
