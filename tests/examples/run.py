@@ -173,7 +173,8 @@ def check_project(session, example, profile, row):
     if contents(lock) != committed:
         if profile == "dev":
             raise Failed("the build changed mud.lock")
-        session.note("the index has moved on: mud.lock is not the committed one after `mud update`")
+        session.note("after `mud update` mud.lock is not the committed one: the index has moved on, or "
+                     "a library is needed on other systems only")
 
 
 def check_existing(session, example, profile, row):
