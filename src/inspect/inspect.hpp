@@ -301,16 +301,26 @@ struct ListFlag {
   std::string flag;
 };
 
+// A `-l` flag of a `.pc` file for a library the package holds, but in none of the folders the
+// file names (mimalloc's names `lib`, and its static library is in `lib/mimalloc-3.4`).
+struct MisplacedLibrary {
+  std::string file; // the `.pc` file, relative to the prefix
+  std::string flag;
+  std::string library; // where it is, relative to its prefix
+};
+
 struct InstalledFindings {
   std::vector<Leak> leaks;
   std::vector<UnresolvedRequire> unresolved;
   std::vector<ListFlag> list_flags;
+  std::vector<MisplacedLibrary> misplaced;
 };
 
 // The installed-files check: paths outside the roots named in the `.cmake`, `.pc` and `.cps`
 // files under `prefix`, and under the platform roots those that are not the platform's. With
 // `roots.platform_contents` set, a `.pc` file's `-l` flags must also name a library of `prefix`
-// or of `built_against` (install prefixes) or of the platform. A module a `.pc` file requires
+// or of `built_against` (install prefixes) or of the platform; one in another folder of those
+// prefixes than the file says is `misplaced`. A module a `.pc` file requires
 // that is a `.pc` file of none of those, nor of the platform's, is not a leak but `unresolved`:
 // the machine is not looked at for it. A file that is a copy of a file of the same name under
 // `sources` (the package's source folder) is not reported as leaking: it holds what the

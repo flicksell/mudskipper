@@ -453,4 +453,16 @@ std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage
 // /etc/os-release) describes, or a general instruction.
 std::string system_install_help(std::string_view cmake_name, std::string_view os_release);
 
+// Of the finds of a dependency's own files that ended not found, the libraries of the system
+// allowlist's packages (interception.md, "What the platform lacks"), sorted: "xcb-cursor". Not one
+// whose variable a later find gave a value in `cache_text`, the CMakeCache.txt, nor a name of
+// `platform`, the libraries this machine has.
+std::vector<std::string> platform_lacks(const std::vector<MissingFind>& missing,
+                                        std::string_view cache_text,
+                                        const std::vector<std::string>& platform);
+// Their names for a message, the first six; and how to install them.
+std::string platform_lacks_text(const std::vector<std::string>& libraries);
+std::string platform_lacks_help(const std::vector<std::string>& libraries,
+                                std::string_view os_release);
+
 } // namespace mud::deps

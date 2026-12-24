@@ -913,6 +913,159 @@ class FetchContentInTree(DeclaredTestCase):
         self.assertInTree(proj, "ixbase", ran, "CMakeLists.txt:7 changes its target `ix-base`")
 
 
+    # The index says how mimalloc is built, with its shared library off; Serial Studio declares
+    # mimalloc, switches the shared library on, and links and sets options on its target. With
+    # the index's settings there is no such target.
+    def shared_by_choice(self, name, uses):
+        url, _ = self.lib_repo("ix-base")
+        rev = self.lib_commit(
+            "ix-base",
+            {
+                "CMakeLists.txt": (
+                    (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+                    + "option(IX_SHARED_TOO \"The shared library\" ON)\n"
+                    "if(IX_SHARED_TOO)\n"
+                    "  add_library(ix-shared SHARED src/ix_base.cpp)\n"
+                    "  target_include_directories(ix-shared PUBLIC\n"
+                    "    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)\n"
+                    "endif()\n"
+                ),
+            },
+        )
+        self.registry(
+            {
+                "ix-base": {
+                    "version": "1.2.0", "git": url, "tag": "v1", "rev": rev, "find": ["IxBase"],
+                    "options": {"IX_SHARED_TOO": False},
+                }
+            }
+        )
+        return self.project(
+            name,
+            [
+                'set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")',
+                "set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)",
+                f"FetchContent_Declare(ixbase GIT_REPOSITORY {url} GIT_TAG {rev})",
+                "FetchContent_MakeAvailable(ixbase)",
+                *uses,
+            ],
+            "ix-shared",
+            BASE_MAIN,
+        )
+
+    def test_a_target_only_the_projects_settings_make_is_built_in_its_tree(self):
+        proj = self.shared_by_choice(
+            "decl-absent",
+            ["target_compile_definitions(ix-shared PRIVATE IX_FROM_PROJECT)", "enable_testing()",
+             "add_test(NAME app COMMAND $<TARGET_NAME:app>)"],
+        )
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertInTree(
+            proj, "ix-base", ran,
+            "CMakeLists.txt:8 uses its target `ix-shared`, which it has only with the project's "
+            "settings",
+        )
+        # And its tests run, where the shared library must be found.
+        self.assertOk(self.mud("test", cwd=proj))
+
+    def test_a_target_that_is_only_linked_and_only_the_projects_settings_make(self):
+        # CMake hands a plain name that is no target to the linker.
+        proj = self.shared_by_choice("decl-absent-link", [])
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("the project links its target `ix-shared`", ran.err, msg=repr(ran))
+
+    def test_what_cpm_adds_in_one_folder_is_linked_in_another(self):
+        # NotepadNext: CPM.cmake looks a package up first, as mud asks it to, and what it finds is
+        # seen in its folder only; what it declares, everywhere, by its short name too.
+        url, rev = self.lib_repo("ix-base")
+        proj = self.make_project(
+            "decl-cpm",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)", "project(decl_cpm CXX)",
+                    "add_subdirectory(third)", "add_subdirectory(src)",
+                ),
+                "third/CMakeLists.txt": _cmake(
+                    "include(FetchContent)",
+                    "function(CPMAddPackage)",
+                    '  cmake_parse_arguments(CPM_ARGS "" "NAME;URL;TAG" "" ${ARGN})',
+                    "  if(CPM_USE_LOCAL_PACKAGES)",
+                    "    find_package(${CPM_ARGS_NAME} QUIET)",
+                    "    if(${CPM_ARGS_NAME}_FOUND)",
+                    "      return()",
+                    "    endif()",
+                    "  endif()",
+                    "  FetchContent_Declare(${CPM_ARGS_NAME} GIT_REPOSITORY ${CPM_ARGS_URL} "
+                    "GIT_TAG ${CPM_ARGS_TAG})",
+                    "  FetchContent_MakeAvailable(${CPM_ARGS_NAME})",
+                    "endfunction()",
+                    f"CPMAddPackage(NAME IxBase URL {url} TAG {rev})",
+                ),
+                "src/CMakeLists.txt": _cmake(
+                    "add_executable(app main.cpp)", "target_link_libraries(app PRIVATE ix-base)"
+                ),
+                "src/main.cpp": BASE_MAIN,
+            },
+        )
+        self.isolate(proj)
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertNotIn("in the project's build", ran.err)
+
+    def test_a_header_installed_in_another_folder_than_the_build_has_it_in(self):
+        # NotepadNext's QSimpleUpdater.
+        folder = self.make_project(
+            "libs/qsu",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(qsu CXX)\n"
+                "add_library(qsu STATIC qsu.cpp)\ntarget_include_directories(qsu PUBLIC\n"
+                "  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)\n"
+                "install(TARGETS qsu EXPORT qsuTargets ARCHIVE DESTINATION lib)\n"
+                "install(FILES include/qsu.h DESTINATION include/qsu)\n"
+                "install(EXPORT qsuTargets FILE qsuConfig.cmake DESTINATION lib/cmake/qsu)\n",
+                "include/qsu.h": "int qsu();\n",
+                "qsu.cpp": '#include "qsu.h"\nint qsu() { return 6; }\n',
+            },
+        )
+        self._git(folder, "init", "--quiet")
+        self._git(folder, "add", "--all")
+        self._git(folder, "commit", "--quiet", "--message", "qsu")
+        rev = self._git(folder, "rev-parse", "HEAD")
+        main = '#include <cstdio>\n#include "%s"\nint main() { std::printf("qsu=%%d\\n", qsu()); }\n'
+        lines = [f"FetchContent_Declare(qsu GIT_REPOSITORY {folder.as_uri()} GIT_TAG {rev})",
+                 "FetchContent_MakeAvailable(qsu)"]
+        proj = self.project("decl-moved", lines, "qsu", main % "qsu.h")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "qsu=6\n", msg=repr(ran))
+        self.assertInTree(
+            proj, "qsu", ran, "it installs `qsu.h` in another folder than its own build has it in"
+        )
+        # A header that is nowhere is the project's to put right.
+        proj = self.project("decl-not-moved", lines, "qsu", main % "qsu/not.h")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertNotIn("in the project's build", failed.err)
+
+    def test_an_absent_target_first_used_after_a_build_is_seen_when_ninja_configures(self):
+        proj = self.shared_by_choice("decl-absent-later", [])
+        lists = proj / "CMakeLists.txt"
+        text = lists.read_text(encoding="utf-8")
+        lists.write_text(text.replace("PRIVATE ix-shared", "PRIVATE IxBase::ix-base"),
+                         encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj))
+        lists.write_text(text + "add_dependencies(app ix-shared)\n", encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertIn("uses its target `ix-shared`", ran.err, msg=repr(ran))
+
+
 def _compiles_be_sources(name):
     return [
         f'if(NOT {name}_POPULATED OR NOT IS_DIRECTORY "${{{name}_BINARY_DIR}}")',

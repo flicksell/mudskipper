@@ -235,7 +235,7 @@ What is left out, and why that is safe:
 A dependency may take a library of the platform ([interception.md](interception.md), "Allowlists"): OpenGL, X11, ALSA, the C library's own `libm`, Vulkan's loader. On macOS and Windows these are the SDK's, and the SDK's version is in the profile. On Linux they are files under `/usr` that the distribution's packages replace, and Vulkan is searched with the user's `VULKAN_SDK` everywhere. So, after each configure, `mud` notes:
 
 - on Linux, every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
-- on Linux, each package of the allowlist it looked up, found or not, as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
+- on Linux, each package of the allowlist it looked up, found or not, or of which its own files looked for a library in vain ([interception.md](interception.md), "What the platform lacks"), as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
 - `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value, and what is in the folder it names, since an SDK is updated in place, or by moving a link such as `current`. That is told by the content of its header `include/vulkan/vulkan_core.h`, which holds its version, and of its loader (`lib/libvulkan.dylib`, `lib/libvulkan.so`, `lib/vulkan-1.lib`), each as above; one that is not there adds nothing;
 - of a `path` source, each file its build starts from that the folder's fingerprint does not cover ("Path sources" above), by its content.
 
@@ -248,7 +248,7 @@ A CMake build that a library's build starts by itself (`ExternalProject`) is con
 - **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
 - **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) without looking it up.
 - **The rest of a Vulkan SDK.** An SDK whose header and loader are the same but whose other libraries (`shaderc`, SPIRV-Tools) were replaced alone is taken for the same.
-- **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for a file searched for by a bare `find_library`.
+- **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for another file searched for by a bare `find_library`.
 - An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to close these first.
 
 ## Building an entry
@@ -345,6 +345,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 - `own_lookups`: present only when not empty. The names that the library's configure looked up and its own Find modules or config files answered, which its installed packages may look up again ([interception.md](interception.md), "What it was built against is found again"): qt's holds `XKB` on Linux.
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `unresolved_requires`: present only when not empty. Each module a `.pc` file of the entry requires that nothing in the build provides, with that file relative to the prefix ([interception.md](interception.md), "Leak checks"): gRPC's holds `{ "file": "lib/pkgconfig/grpc++.pc", "module": "openssl" }`.
+- `platform_lacks`: present only when not empty. The libraries of the platform that the library's own files looked for and this machine lacks ([interception.md](interception.md), "What the platform lacks"): `["xcb-cursor", "xcb-icccm"]` in qt's.
 - `nested_machine`: present only when not empty. The files of the platform that a build started by the library's build took, each with its identity when it was built ("Libraries of the machine" above).
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
 - `source` names the source folder: `src/<name>-<source id>/`, or for a `path` source the folder itself. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.

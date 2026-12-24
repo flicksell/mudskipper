@@ -173,6 +173,22 @@ const std::vector<SystemPackage>& system_packages() {
   return table;
 }
 
+std::string_view system_package_of(std::string_view library) {
+  std::string name(library);
+  std::ranges::transform(name, name.begin(), [](char c) {
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  });
+  for (const SystemPackage& package : system_packages()) {
+    for (const std::string_view pc : package.pc) {
+      if (pc.ends_with('*') ? name.starts_with(pc.substr(0, pc.size() - 1))
+                            : name == pc || "lib" + name == pc) {
+        return package.name;
+      }
+    }
+  }
+  return {};
+}
+
 std::vector<fs::path> system_pc_folders(const std::optional<std::string>& pc_path) {
   std::vector<fs::path> candidates;
   if (pc_path) {

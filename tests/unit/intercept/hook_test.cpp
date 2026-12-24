@@ -1075,6 +1075,37 @@ TEST_CASE("a find command that finds what is not the platform's under a platform
   CHECK(printed(unrestricted, "ZLIB_H=found"));
 }
 
+// Windows: as above.
+TEST_CASE("a dependency's own finds of a platform's library that end not found are recorded" *
+          test::unix_only) {
+  test::TempDir temp;
+  const fs::path usr = temp.path / "usr";
+  test::put(usr / "lib" / "libxcb-later.so", "elf");
+  test::put(temp.path / "other" / "module.cmake",
+            "find_library(XPM_LIB NAMES Xpm PATHS \"${ROOT}/lib\" NO_DEFAULT_PATH)\n");
+  mud::HookState state;
+  state.platform_roots = {usr};
+  state.platform_libraries = {"xcb-later"};
+  const std::vector<std::string> folders = {"-DROOT=" + usr.string(),
+                                            "-DOTHER=" + (temp.path / "other").string()};
+
+  const itest::Run run = configure(temp.path, "platform_lacks", state, folders);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  const auto missing = mud::read_missing_finds(temp.path / "hook");
+  REQUIRE(missing.size() == 2); // the caller looks at the cache for what was found later
+  CHECK(missing[0].kind == "library");
+  CHECK(missing[0].variable == "XCB_CURSOR_LIB");
+  CHECK(missing[0].names == std::vector<std::string>{"cursor", "xcb-cursor"});
+  CHECK(missing[1].variable == "LATER_LIB");
+
+  // Elsewhere the platform is an SDK: nothing is recorded.
+  test::TempDir sdk;
+  const itest::Run without = configure(sdk.path, "platform_lacks", mud::HookState{}, folders);
+  REQUIRE(without.exit_code == 0);
+  CHECK(mud::read_missing_finds(sdk.path / "hook").empty());
+}
+
 TEST_CASE("an unknown name the library's own trees hold a config file for is searched there only") {
   test::TempDir temp;
   const fs::path decoy = temp.path / "decoy";

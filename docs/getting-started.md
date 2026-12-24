@@ -72,7 +72,7 @@ ok    cmake     4.5.1, from MUD_CMAKE, .../cmake
 ok    ninja     1.13.2, from MUD_NINJA, .../ninja
 ok    git       2.54.0 (Apple Git-157), /usr/bin/git
 ok    home      ~/.mud, writable, 0 bytes (build/ 0 bytes); deleting its build/, src/ or store/ frees space, and builds make again what they need
-ok    index     built into mud, 210 libraries, as old as this mud binary: today
+ok    index     built into mud, 294 libraries, as old as this mud binary: today
 ok    network   github.com answers
 ```
 
