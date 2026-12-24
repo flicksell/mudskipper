@@ -1,0 +1,1469 @@
+{
+  "runs": {
+    "50779358931": {"date": "2026-12-21T10:21:44Z", "commit": "a2e5abaebbae0a65c9094efd6d29ab5c6f87069f"},
+    "50807335736": {"date": "2026-12-21T13:07:08Z", "commit": "f5b8172939a24d327429190bb0e6d7a929242fbf"},
+    "50818692680": {"date": "2026-12-21T14:09:29Z", "commit": "c6a5236ab521bfc0df58f895f927d2c9e44273fc"},
+    "51033615538": {"date": "2026-12-22T10:25:31Z", "commit": "5551d31b0583c6726df9ec2cecd95830b9a6d28f"},
+    "51102052083": {"date": "2026-12-22T15:54:54Z", "commit": "99ffa9a38c7f8ebc6c007ee86b19160f7e9e1b45"},
+    "51105433000": {"date": "2026-12-22T16:09:44Z", "commit": "51b46cb7dfb11c9fa0abe723209f07ef9b107803"},
+    "51122880171": {"date": "2026-12-22T17:26:53Z", "commit": "f322a1689dae7b4720507dd72fc1a6a518202886"},
+    "51180660225": {"date": "2026-12-22T21:59:09Z", "commit": "67a9a79ad6f2e95c4f3cefaeaa055434ef3d475e"},
+    "51337168761": {"date": "2026-12-23T12:54:02Z", "commit": "d56011c2f59f92f00c8095a9fa9843021c927b3e"},
+    "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"}
+  },
+  "libraries": {
+    "abseil": {
+      "20260817.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "9a6f95ef0dbb"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "9a6f95ef0dbb"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "9a6f95ef0dbb"}
+      }
+    },
+    "ada": {
+      "4.1.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7fde3d977f6f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7fde3d977f6f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7fde3d977f6f"}
+      }
+    },
+    "argon2": {
+      "20190702": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ff2699b2e2e1"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "89266445e756"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "89266445e756"}
+      }
+    },
+    "argparse": {
+      "3.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "46ca8e2e3e75"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "46ca8e2e3e75"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "46ca8e2e3e75"}
+      }
+    },
+    "armadillo": {
+      "15.8.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "c24b48773039", "deps": ["openblas"]},
+        "macos": {"result": "pass", "run": "51180660225", "of": "ff271840c5e7"},
+        "windows": {"result": "pass", "run": "51105433000", "of": "1f9c2dd82bb6", "deps": ["openblas"]}
+      }
+    },
+    "arrow": {
+      "26.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7037843c9899", "deps": ["uriparser", "xsimd"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7037843c9899", "deps": ["uriparser", "xsimd"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7037843c9899", "deps": ["boost", "uriparser", "xsimd"]}
+      }
+    },
+    "asio": {
+      "1.39.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2b206e07b647"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ea341a9f867f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ea341a9f867f"}
+      }
+    },
+    "assimp": {
+      "6.0.6": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4213c7a9f362", "deps": ["zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4213c7a9f362", "deps": ["zlib"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "4213c7a9f362"}
+      }
+    },
+    "base64": {
+      "0.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "86d1ac10c245"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "86d1ac10c245"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "86d1ac10c245"}
+      }
+    },
+    "basis_universal": {
+      "2.50": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "242e49723de5"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "1f2930ac2d6f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "1f2930ac2d6f"}
+      }
+    },
+    "benchmark": {
+      "1.10.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "faa7797db3af"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "faa7797db3af"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "faa7797db3af"}
+      }
+    },
+    "boost": {
+      "1.93.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "ad14fe7b8cf5"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ad14fe7b8cf5"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "ad14fe7b8cf5"}
+      }
+    },
+    "box2d": {
+      "3.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7f632d78b338"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7f632d78b338"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7f632d78b338"}
+      }
+    },
+    "brotli": {
+      "1.2.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"}
+      }
+    },
+    "bullet3": {
+      "3.25": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "18cd9313624a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "18cd9313624a"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "96985a70f408"}
+      }
+    },
+    "bzip2": {
+      "1.0.8": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "43c56d968295"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "43c56d968295"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "43c56d968295"}
+      }
+    },
+    "c-ares": {
+      "1.34.9": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "06b18ee54fe0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "06b18ee54fe0"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "06b18ee54fe0"}
+      }
+    },
+    "cairo": {
+      "1.18.6": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "272c39ca5e14", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"]},
+        "macos": {"result": "fail", "run": "50779358931", "of": "272c39ca5e14", "reason": "building `cairo` failed: `meson compile -j 3` exited with 1"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "272c39ca5e14", "reason": "`cairo` needs `meson`, which is not installed"}
+      }
+    },
+    "capnproto": {
+      "1.6.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "d1aec3ca3ca2", "deps": ["zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "d1aec3ca3ca2", "deps": ["zlib"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "d1aec3ca3ca2", "deps": ["zlib"]}
+      }
+    },
+    "capstone": {
+      "5.0.9": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "980344b333e5"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "980344b333e5"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "980344b333e5"}
+      }
+    },
+    "catch2": {
+      "3.16.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ba5b1505887c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ba5b1505887c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ba5b1505887c"}
+      }
+    },
+    "cereal": {
+      "1.3.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "50855eb2f846"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "50855eb2f846"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "50855eb2f846"}
+      }
+    },
+    "cglm": {
+      "0.9.7": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0ec37b0e8837"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0ec37b0e8837"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0ec37b0e8837"}
+      }
+    },
+    "cgltf": {
+      "1.15": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a577671496b0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a577671496b0"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a577671496b0"}
+      }
+    },
+    "check": {
+      "0.15.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "72623efc2bc1"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "72623efc2bc1"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "72623efc2bc1", "reason": "`check` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "cjson": {
+      "1.7.19": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "3b416ad8e552"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "3b416ad8e552"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "3b416ad8e552"}
+      }
+    },
+    "cli11": {
+      "2.7.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "9df0805e11fd"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "9df0805e11fd"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "9df0805e11fd"}
+      }
+    },
+    "cpp-httplib": {
+      "0.72.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "08066c6a8f2e"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "08066c6a8f2e"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "08066c6a8f2e"}
+      }
+    },
+    "cpp-lazy": {
+      "9.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "47ccd5660cb4", "deps": ["fmt"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "47ccd5660cb4", "deps": ["fmt"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "47ccd5660cb4", "deps": ["fmt"]}
+      }
+    },
+    "cpptrace": {
+      "1.0.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4", "deps": ["zstd"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4", "deps": ["zstd"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4"}
+      }
+    },
+    "cpr": {
+      "1.15.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ed076f47dc0c", "deps": ["curl"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ed076f47dc0c", "deps": ["curl"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ed076f47dc0c", "deps": ["curl"]}
+      }
+    },
+    "crow": {
+      "1.3.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2e8b648a9050", "deps": ["boost"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2e8b648a9050", "deps": ["boost"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "2e8b648a9050", "deps": ["boost"]}
+      }
+    },
+    "cryptopp": {
+      "8.9.0": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "958327436e04"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "958327436e04"},
+        "windows": {"result": "pass", "run": "50818692680", "of": "958327436e04"}
+      }
+    },
+    "cunit": {
+      "3.5.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0ccc5bd48a07"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0ccc5bd48a07"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0ccc5bd48a07"}
+      }
+    },
+    "curl": {
+      "8.24.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "520398edc58f", "deps": ["openssl"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "520398edc58f", "deps": ["openssl"]},
+        "windows": {"result": "pass", "run": "51363167030", "of": "8a0c5825a383"}
+      }
+    },
+    "cxxopts": {
+      "3.3.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "bdc6b3f6e51e"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "bdc6b3f6e51e"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "bdc6b3f6e51e"}
+      }
+    },
+    "doctest": {
+      "2.5.3": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "40d0c9f9f67e"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "40d0c9f9f67e"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "40d0c9f9f67e"}
+      }
+    },
+    "drogon": {
+      "1.9.14": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]}
+      }
+    },
+    "eigen": {
+      "5.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "f1b96bab4d9b"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "f1b96bab4d9b"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "f1b96bab4d9b"}
+      }
+    },
+    "enet": {
+      "1.3.18": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "61f17e64939b"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "61f17e64939b"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "b69a853dedee"}
+      }
+    },
+    "enkits": {
+      "1.12": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "72e3a9502793"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "72e3a9502793"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "72e3a9502793"}
+      }
+    },
+    "entt": {
+      "4.0.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "5fbeeb54bfe3"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "5fbeeb54bfe3"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "5fbeeb54bfe3"}
+      }
+    },
+    "expat": {
+      "2.11.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"}
+      }
+    },
+    "extra-cmake-modules": {
+      "6.33.0": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "1de31618cbee"},
+        "windows": {"result": "pass", "run": "51180660225", "of": "1de31618cbee"}
+      }
+    },
+    "fast-float": {
+      "9.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "c5bacb4780a6"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "c5bacb4780a6"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "c5bacb4780a6"}
+      }
+    },
+    "fastgltf": {
+      "1.0.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"]}
+      }
+    },
+    "ffmpeg": {
+      "9.1": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "e02a5fc31b5b"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "e02a5fc31b5b"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "e02a5fc31b5b", "reason": "`ffmpeg` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "fftw3": {
+      "3.3.11": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a8ef86141728"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a8ef86141728"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a8ef86141728"}
+      }
+    },
+    "flac": {
+      "1.5.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "95fecd0e7ff8", "deps": ["libogg"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "95fecd0e7ff8", "deps": ["libogg"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "95fecd0e7ff8", "deps": ["libogg"]}
+      }
+    },
+    "flatbuffers": {
+      "26.12.11": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "1dd56db9ebf0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "1dd56db9ebf0"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "1dd56db9ebf0"}
+      }
+    },
+    "flecs": {
+      "4.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "676bddcb7875"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "676bddcb7875"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "676bddcb7875"}
+      }
+    },
+    "fmt": {
+      "12.2.1": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "c2de04849f8a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "c2de04849f8a"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "c2de04849f8a"}
+      }
+    },
+    "folly": {
+      "2026.12.14.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e0a992d1d8c1", "deps": ["fmt", "glog", "libevent"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "e0a992d1d8c1", "deps": ["fast-float", "fmt", "glog", "libevent"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "e0a992d1d8c1", "deps": ["fmt", "glog", "libevent"]}
+      }
+    },
+    "fontconfig": {
+      "2.18.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b8c2e39fb9c2", "deps": ["expat", "freetype"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "b8c2e39fb9c2", "deps": ["expat", "freetype"]},
+        "windows": {"result": "fail", "run": "50779358931", "of": "b8c2e39fb9c2", "reason": "`fontconfig` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "freetype": {
+      "2.15.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a76cd5c93a37"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a76cd5c93a37"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "82d1dc43ec11"}
+      }
+    },
+    "ftxui": {
+      "7.0.3": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b4c96fed5dcb"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "b4c96fed5dcb"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "b4c96fed5dcb"}
+      }
+    },
+    "gflags": {
+      "2.3.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "17ab9e70a0ca"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "17ab9e70a0ca"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "17ab9e70a0ca"}
+      }
+    },
+    "glad": {
+      "0.1.36": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"},
+        "windows": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"}
+      }
+    },
+    "glew": {
+      "2.3.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "02855168cc7d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "02855168cc7d"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "02855168cc7d"}
+      }
+    },
+    "glfw": {
+      "3.5.1": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "73fdf5652728"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "73fdf5652728"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "73fdf5652728"}
+      }
+    },
+    "glib": {
+      "2.90.3": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "3a0a011400eb", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "3a0a011400eb", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"]},
+        "windows": {"result": "fail", "run": "51363167030", "of": "3a0a011400eb", "reason": "`glib` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "glm": {
+      "1.0.3": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "decae92d74ec"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "decae92d74ec"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "decae92d74ec"}
+      }
+    },
+    "glog": {
+      "0.7.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b70d3c1d5a1c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "b70d3c1d5a1c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "b70d3c1d5a1c"}
+      }
+    },
+    "glslang": {
+      "16.7.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "bd669f7ab04c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "bd669f7ab04c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "bd669f7ab04c"}
+      }
+    },
+    "gmp": {
+      "6.3.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e2522b8b40a9"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "e2522b8b40a9"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "e2522b8b40a9", "reason": "`gmp` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "googletest": {
+      "1.18.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ee64c88ea08c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ee64c88ea08c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ee64c88ea08c"}
+      }
+    },
+    "grpc": {
+      "1.86.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"]},
+        "windows": {"result": "pass", "run": "51102052083", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"]}
+      }
+    },
+    "harfbuzz": {
+      "15.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "764939c7158a", "deps": ["freetype"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "764939c7158a", "deps": ["freetype"]},
+        "windows": {"result": "pass", "run": "51102052083", "of": "764939c7158a", "deps": ["freetype"]}
+      }
+    },
+    "hdf5": {
+      "2.1.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "9755e1e80af0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "9755e1e80af0"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "9755e1e80af0"}
+      }
+    },
+    "hiredis": {
+      "1.5.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "196f051e6a3f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "196f051e6a3f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "196f051e6a3f"}
+      }
+    },
+    "hwloc": {
+      "2.16.0": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "2a76826a71b3"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "2a76826a71b3"},
+        "windows": {"result": "pass", "run": "50818692680", "of": "7b4f0425746d"}
+      }
+    },
+    "icu": {
+      "79.1": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "f772a85730d7"},
+        "macos": {"result": "pass", "run": "51033615538", "of": "f772a85730d7"},
+        "windows": {"result": "fail", "run": "51033615538", "of": "1956491afeb3", "reason": "the library builds, but its example program does not: uversion.h(163): error C7780: function-like macro 'UPRV_HAS_DECLSPEC_ATTRIBUTE' is not defined"}
+      }
+    },
+    "imath": {
+      "3.2.3": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "dc9953c874aa"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "dc9953c874aa"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "dc9953c874aa"}
+      }
+    },
+    "imgui": {
+      "1.93.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "6c72ebeb0eab"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "6c72ebeb0eab"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "6c72ebeb0eab"}
+      }
+    },
+    "imguizmo": {
+      "1.10": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ad12301c24a3", "deps": ["imgui"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ad12301c24a3", "deps": ["imgui"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ad12301c24a3", "deps": ["imgui"]}
+      }
+    },
+    "implot": {
+      "1.1": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "a39bd603ec5c", "deps": ["imgui"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a39bd603ec5c", "deps": ["imgui"]},
+        "windows": {"result": "pass", "run": "51363167030", "of": "a39bd603ec5c", "deps": ["imgui"]}
+      }
+    },
+    "inih": {
+      "63": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "50104589d499"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "50104589d499"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "50104589d499"}
+      }
+    },
+    "jemalloc": {
+      "5.4.0": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "7f5ba6d1f583"},
+        "macos": {"result": "fail", "run": "50818692680", "of": "7f5ba6d1f583", "reason": "building `jemalloc` failed: `make -j3 build_lib_static` exited with 2"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "7f5ba6d1f583", "reason": "`jemalloc` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "joltphysics": {
+      "5.7.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "49b6665c6842"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "49b6665c6842"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "49b6665c6842"}
+      }
+    },
+    "json-c": {
+      "0.19": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4500070fb673"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4500070fb673"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "4500070fb673"}
+      }
+    },
+    "jsoncpp": {
+      "1.9.8": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"}
+      }
+    },
+    "ktx": {
+      "4.4.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2c892a8e232f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2c892a8e232f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "2c892a8e232f"}
+      }
+    },
+    "lcms2": {
+      "2.20": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7357a9b21267"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7357a9b21267"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7357a9b21267"}
+      }
+    },
+    "leptonica": {
+      "1.87.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "13e6d6b65159"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "13e6d6b65159"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "13e6d6b65159"}
+      }
+    },
+    "libavif": {
+      "1.4.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7b284b1c055f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7b284b1c055f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7b284b1c055f"}
+      }
+    },
+    "libdeflate": {
+      "1.27": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"}
+      }
+    },
+    "libepoxy": {
+      "1.5.10": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "6218a0b0e83d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "6218a0b0e83d"},
+        "windows": {"result": "fail", "run": "50807335736", "of": "6218a0b0e83d", "reason": "the library builds, but its example program does not: main.cpp.obj : error LNK2019: unresolved external symbol __imp_epoxy_extension_in_string referenced in function main"}
+      }
+    },
+    "libev": {
+      "4.33": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "a404988a2c4a"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "a404988a2c4a"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "a404988a2c4a", "reason": "`libev` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libevdev": {
+      "1.14.0": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "5a76a1fc88f2"}
+      }
+    },
+    "libevent": {
+      "2.1.13": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "8db3c01a195a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "8db3c01a195a"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "8db3c01a195a"}
+      }
+    },
+    "libexif": {
+      "0.6.26": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "71a4b10cca6d"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "71a4b10cca6d"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "71a4b10cca6d", "reason": "`libexif` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libffi": {
+      "3.8.3": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "f74fcee40e38"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "f74fcee40e38"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "f74fcee40e38", "reason": "`libffi` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libgcrypt": {
+      "1.12.5": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "dd48c3e55fc4", "deps": ["libgpg-error"]},
+        "macos": {"result": "pass", "run": "50818692680", "of": "dd48c3e55fc4", "deps": ["libgpg-error"]},
+        "windows": {"result": "fail", "run": "50779358931", "of": "dd48c3e55fc4", "reason": "`libgcrypt` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libgpg-error": {
+      "1.62": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "864462627393"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "864462627393"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "864462627393", "reason": "`libgpg-error` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libjpeg-turbo": {
+      "3.2.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "55f776bced13"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "55f776bced13"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "55f776bced13"}
+      }
+    },
+    "libmagic": {
+      "5.48": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "15a3d574c6af"}
+      }
+    },
+    "libmicrohttpd": {
+      "1.0.11": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "18e5773924ea"},
+        "macos": {"result": "pass", "run": "51033615538", "of": "18e5773924ea"},
+        "windows": {"result": "pass", "run": "51033615538", "of": "fec2e43ddab0"}
+      }
+    },
+    "libogg": {
+      "1.3.6": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2a1e174a741e"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2a1e174a741e"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "2a1e174a741e"}
+      }
+    },
+    "libpng": {
+      "1.6.59": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b040ce00bb06", "deps": ["zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "b040ce00bb06", "deps": ["zlib"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "b040ce00bb06", "deps": ["zlib"]}
+      }
+    },
+    "libpq": {
+      "19.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "6f9ffc20981a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "6f9ffc20981a"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "6f9ffc20981a", "reason": "`libpq` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libsixel": {
+      "1.10.5": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "c94c48851381"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "c94c48851381"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "c94c48851381", "reason": "`libsixel` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libsndfile": {
+      "1.2.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0d1afab6b0ac"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0d1afab6b0ac"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0d1afab6b0ac"}
+      }
+    },
+    "libsodium": {
+      "1.0.22": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "f519833543a5"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "f519833543a5"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "02d308d662f7"}
+      }
+    },
+    "libtermkey": {
+      "0.22": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "a1bbeea36f2f", "deps": ["unibilium"]},
+        "macos": {"result": "pass", "run": "50818692680", "of": "a1bbeea36f2f", "deps": ["unibilium"]},
+        "windows": {"result": "fail", "run": "50779358931", "of": "a1bbeea36f2f", "reason": "`libtermkey` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libtiff": {
+      "4.7.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "764fe706e946"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "764fe706e946"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "764fe706e946"}
+      }
+    },
+    "libunistring": {
+      "1.5": {
+        "linux": {"result": "fail", "run": "51033615538", "of": "4566b5302ede", "reason": "the library builds, but its example program does not: main.cpp:4:12: error: ‘_libunistring_version’ was not declared in this scope"}
+      }
+    },
+    "liburing": {
+      "2.15": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "ab4f19662a58"},
+        "macos": {"result": "fail", "run": "50779358931", "of": "ab4f19662a58", "reason": "configuring `liburing` failed: `sh -ec cp -R \".\" . && chmod -R u+w . && ./configure --prefix=\"liburing-6bbd9af58085e2cc\" --libdir=\"lib\" --libdevdir=\"lib\" --use-libc` exited with 1"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "ab4f19662a58", "reason": "`liburing` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "libusb": {
+      "1.0.30": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "feac3b80a99a"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "feac3b80a99a"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "f997e07babff"}
+      }
+    },
+    "libuv": {
+      "1.53.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "5606bc9a10d4"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "5606bc9a10d4"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "5606bc9a10d4"}
+      }
+    },
+    "libvorbis": {
+      "1.3.7": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "c9ee21e5ef26", "deps": ["libogg"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "83012601abb2", "deps": ["libogg"]},
+        "windows": {"result": "pass", "run": "51033615538", "of": "c9ee21e5ef26", "deps": ["libogg"]}
+      }
+    },
+    "libwebp": {
+      "1.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "270fa332a462"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "270fa332a462"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "270fa332a462"}
+      }
+    },
+    "libxml2": {
+      "2.15.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "103d85f4a2e0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "103d85f4a2e0"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "103d85f4a2e0"}
+      }
+    },
+    "libzip": {
+      "1.12.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "07ad918d58b3", "deps": ["zlib"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "07ad918d58b3", "deps": ["zlib"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "07ad918d58b3", "deps": ["zlib"]}
+      }
+    },
+    "lpeg": {
+      "1.1.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "9c16a70e5e6b", "deps": ["lua"]},
+        "macos": {"result": "pass", "run": "50818692680", "of": "9c16a70e5e6b", "deps": ["lua"]},
+        "windows": {"result": "pass", "run": "51363167030", "of": "1d6575c5de0f", "deps": ["lua"]}
+      }
+    },
+    "lua": {
+      "5.4.9": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "6097cc4b3de3"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4e09a81ec298"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "328f4096f9e6"}
+      }
+    },
+    "luafilesystem": {
+      "1.9.0": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "684cfb6f4d40", "deps": ["lua"]},
+        "macos": {"result": "pass", "run": "50818692680", "of": "684cfb6f4d40", "deps": ["lua"]},
+        "windows": {"result": "pass", "run": "50818692680", "of": "34629feeb1d2", "deps": ["lua"]}
+      }
+    },
+    "luajit": {
+      "2.1.20261128": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "cbb76b6d365a"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "cbb76b6d365a"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "79ea46cf5a20"}
+      }
+    },
+    "luv": {
+      "1.53.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "683f44aae5e1", "deps": ["libuv", "lua"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "683f44aae5e1", "deps": ["libuv", "lua"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "683f44aae5e1", "deps": ["libuv", "lua"]}
+      }
+    },
+    "lz4": {
+      "1.11.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ad7009eebfb3"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ad7009eebfb3"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ad7009eebfb3"}
+      }
+    },
+    "magic-enum": {
+      "0.10.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "72eec3f32308"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "72eec3f32308"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "72eec3f32308"}
+      }
+    },
+    "mbedtls": {
+      "4.3.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "7b0fb4d79ad3"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7b0fb4d79ad3"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "7b0fb4d79ad3"}
+      }
+    },
+    "md4c": {
+      "0.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "c0ff1fef3f62"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "c0ff1fef3f62"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "c0ff1fef3f62"}
+      }
+    },
+    "meshoptimizer": {
+      "1.3": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "8bb86e07e40d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "8bb86e07e40d"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "8bb86e07e40d"}
+      }
+    },
+    "mimalloc": {
+      "3.7.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ef0eea446328"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ef0eea446328"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ef0eea446328"}
+      }
+    },
+    "miniaudio": {
+      "0.11.26": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "54e3427acfa7"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a6ff1be61d4e"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a6ff1be61d4e"}
+      }
+    },
+    "minizip": {
+      "4.2.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"}
+      }
+    },
+    "ms-gsl": {
+      "5.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4f40d2824810"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4f40d2824810"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "4f40d2824810"}
+      }
+    },
+    "msgpack-c": {
+      "7.0.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2ec06dfcb895"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2ec06dfcb895"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "2ec06dfcb895"}
+      }
+    },
+    "msgpack-cxx": {
+      "9.0.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"}
+      }
+    },
+    "nanobench": {
+      "4.7.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "5367d892f83c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "5367d892f83c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "5367d892f83c"}
+      }
+    },
+    "nativefiledialog-extended": {
+      "1.4.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a4a3fb45fea7"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a4a3fb45fea7"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a4a3fb45fea7"}
+      }
+    },
+    "ncurses": {
+      "6.6": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "25f3f6c6d5e0"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "25f3f6c6d5e0"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "25f3f6c6d5e0", "reason": "`ncurses` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "nghttp2": {
+      "1.71.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "c9c08c8c17d4"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "c9c08c8c17d4"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "c9c08c8c17d4"}
+      }
+    },
+    "nlohmann-json": {
+      "3.12.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ca15f78646bb"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ca15f78646bb"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ca15f78646bb"}
+      }
+    },
+    "nuklear": {
+      "4.13.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "277775f2e647"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "277775f2e647"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "277775f2e647"}
+      }
+    },
+    "onetbb": {
+      "2023.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "83b3a8547f73"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "83b3a8547f73"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "83b3a8547f73"}
+      }
+    },
+    "openal-soft": {
+      "1.25.2": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "734aa2927a21"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "734aa2927a21"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "734aa2927a21"}
+      }
+    },
+    "openblas": {
+      "0.3.34": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "353722c9c4d8"},
+        "windows": {"result": "pass", "run": "51033615538", "of": "353722c9c4d8"}
+      }
+    },
+    "opencv": {
+      "5.1.0": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "0c5c4ea99bb3"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "0c5c4ea99bb3"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "82fec282386d"}
+      }
+    },
+    "openexr": {
+      "3.5.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "f6a416b868e5", "deps": ["imath"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "f6a416b868e5", "deps": ["imath"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "f6a416b868e5", "deps": ["imath"]}
+      }
+    },
+    "openjpeg": {
+      "2.5.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a7015cb0416c"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a7015cb0416c"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a7015cb0416c"}
+      }
+    },
+    "openssl": {
+      "4.1.1": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "fd3f7f142a70"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "fd3f7f142a70"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "caaae365ce94"}
+      }
+    },
+    "opus": {
+      "1.6.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0eb723d64dd5"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0eb723d64dd5"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0eb723d64dd5"}
+      }
+    },
+    "pcre2": {
+      "10.50": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"}
+      }
+    },
+    "physfs": {
+      "3.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "bf11fd97177d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "bf11fd97177d"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "bf11fd97177d"}
+      }
+    },
+    "pixman": {
+      "0.46.4": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"},
+        "windows": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"}
+      }
+    },
+    "plutovg": {
+      "1.3.3": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "ee2fe9892a53"},
+        "macos": {"result": "pass", "run": "51033615538", "of": "ee2fe9892a53"},
+        "windows": {"result": "pass", "run": "51033615538", "of": "ee2fe9892a53"}
+      }
+    },
+    "portaudio": {
+      "19.7.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"}
+      }
+    },
+    "protobuf": {
+      "37.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4475f5fca76d", "deps": ["abseil"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4475f5fca76d", "deps": ["abseil"]},
+        "windows": {"result": "pass", "run": "51102052083", "of": "4475f5fca76d", "deps": ["abseil"]}
+      }
+    },
+    "proxy-libintl": {
+      "0.5": {
+        "linux": {"result": "pass", "run": "50818692680", "of": "d23a63868744"},
+        "macos": {"result": "pass", "run": "50818692680", "of": "d23a63868744"},
+        "windows": {"result": "pass", "run": "50818692680", "of": "df466cd5ff68"}
+      }
+    },
+    "pthreads4w": {
+      "3.0.0": {
+        "windows": {"result": "pass", "run": "51033615538", "of": "bab4eb9ace50"}
+      }
+    },
+    "pugixml": {
+      "1.16": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "cc203dc1a0cf"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "cc203dc1a0cf"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "cc203dc1a0cf"}
+      }
+    },
+    "pybind11": {
+      "3.1.0": {
+        "linux": {"result": "fail", "run": "50779358931", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine"},
+        "macos": {"result": "fail", "run": "50779358931", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine"}
+      }
+    },
+    "qt": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "f496c1a8070d"},
+        "macos": {"result": "pass", "run": "51122880171", "of": "f496c1a8070d"},
+        "windows": {"result": "pass", "run": "51180660225", "of": "f496c1a8070d"}
+      }
+    },
+    "qt5compat": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "e8afecb7829a", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51180660225", "of": "e8afecb7829a", "deps": ["qt"]}
+      }
+    },
+    "qtdeclarative": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51337168761", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"]},
+        "macos": {"result": "pass", "run": "51337168761", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"]},
+        "windows": {"result": "fail", "run": "51337168761", "of": "0d9235241805", "reason": "installing `qtdeclarative` failed"}
+      }
+    },
+    "qtimageformats": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "6e87998da870", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51180660225", "of": "6e87998da870", "deps": ["qt"]}
+      }
+    },
+    "qtmultimedia": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "958e92dece55", "deps": ["qtshadertools"]},
+        "windows": {"result": "pass", "run": "51180660225", "of": "958e92dece55", "deps": ["qtshadertools"]}
+      }
+    },
+    "qtshadertools": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "191857e4cfa2", "deps": ["qt"]},
+        "macos": {"result": "pass", "run": "51180660225", "of": "191857e4cfa2", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51105433000", "of": "191857e4cfa2", "deps": ["qt"]}
+      }
+    },
+    "qtsvg": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "948a91114c04", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51180660225", "of": "948a91114c04", "deps": ["qt"]}
+      }
+    },
+    "qttools": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "fb9bd40c02c8", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51180660225", "of": "fb9bd40c02c8", "deps": ["qt"]}
+      }
+    },
+    "qtwebsockets": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51180660225", "of": "39536126de34", "deps": ["qt"]},
+        "macos": {"result": "pass", "run": "51180660225", "of": "39536126de34", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51105433000", "of": "39536126de34", "deps": ["qt"]}
+      }
+    },
+    "range-v3": {
+      "0.12.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "044960706883"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "044960706883"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "044960706883"}
+      }
+    },
+    "rapidjson": {
+      "1.1.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"}
+      }
+    },
+    "raylib": {
+      "6.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "75016f1fca6a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "75016f1fca6a"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "75016f1fca6a"}
+      }
+    },
+    "re2": {
+      "2026.12.8": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "277a06ac319b", "deps": ["abseil"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "277a06ac319b", "deps": ["abseil"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "277a06ac319b", "deps": ["abseil"]}
+      }
+    },
+    "readline": {
+      "8.3": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "f6c802fc86cd", "deps": ["ncurses"]}
+      }
+    },
+    "recastnavigation": {
+      "1.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"}
+      }
+    },
+    "sdl2": {
+      "2.32.10": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "85adb2e6c14a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "3fbdc01a0f1d"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "85adb2e6c14a"}
+      }
+    },
+    "sdl2_image": {
+      "2.8.12": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"]},
+        "windows": {"result": "pass", "run": "51363167030", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"]}
+      }
+    },
+    "sdl2_mixer": {
+      "2.8.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "1f9f03ef6c1d", "deps": ["sdl2"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "1f9f03ef6c1d", "deps": ["sdl2"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "1f9f03ef6c1d", "deps": ["sdl2"]}
+      }
+    },
+    "sdl2_ttf": {
+      "2.24.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "93e57e680134", "deps": ["freetype", "sdl2"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "93e57e680134", "deps": ["freetype", "sdl2"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "93e57e680134", "deps": ["freetype", "sdl2"]}
+      }
+    },
+    "sdl3": {
+      "3.4.22": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "d7671aa2caa7"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "d7671aa2caa7"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "d7671aa2caa7"}
+      }
+    },
+    "sdl3-ttf": {
+      "3.2.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "ffb4a5ba5537", "deps": ["freetype", "sdl3"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ffb4a5ba5537", "deps": ["freetype", "sdl3"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ffb4a5ba5537", "deps": ["freetype", "sdl3"]}
+      }
+    },
+    "sdl3_image": {
+      "3.4.10": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "197f78c5615c", "deps": ["sdl3"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "197f78c5615c", "deps": ["sdl3"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "197f78c5615c", "deps": ["sdl3"]}
+      }
+    },
+    "sfml": {
+      "3.1.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "89d6433650ac", "deps": ["flac", "freetype", "harfbuzz", "libvorbis"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "89d6433650ac", "deps": ["flac", "freetype", "harfbuzz", "libvorbis"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "89d6433650ac", "deps": ["flac", "freetype", "harfbuzz", "libvorbis"]}
+      }
+    },
+    "simdjson": {
+      "5.4.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "18d6c827a202"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "18d6c827a202"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "18d6c827a202"}
+      }
+    },
+    "simdutf": {
+      "9.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b5ea35d29de1"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "b5ea35d29de1"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "b5ea35d29de1"}
+      }
+    },
+    "simpleini": {
+      "4.28": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "a36f9b693a10"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "a36f9b693a10"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "a36f9b693a10"}
+      }
+    },
+    "snappy": {
+      "1.3.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "482e542cf677"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "482e542cf677"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "482e542cf677"}
+      }
+    },
+    "soloud": {
+      "2020.2.7": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "b5b5cabbde10"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "ee56ef005b5f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "ee56ef005b5f"}
+      }
+    },
+    "spdlog": {
+      "1.17.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "8a4787ba8fd0", "deps": ["fmt"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "8a4787ba8fd0", "deps": ["fmt"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "8a4787ba8fd0", "deps": ["fmt"]}
+      }
+    },
+    "spirv-cross": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "6e088869f159"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "6e088869f159"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "6e088869f159"}
+      }
+    },
+    "spirv-headers": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "49c0406e24e1"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "49c0406e24e1"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "49c0406e24e1"}
+      }
+    },
+    "sqlite3": {
+      "3.55.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "72b4a677b2c7"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "98255545cf9a"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "98255545cf9a"}
+      }
+    },
+    "stb": {
+      "2026.12.11": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"}
+      }
+    },
+    "tesseract": {
+      "5.5.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "d3bd5beeb5fb", "deps": ["leptonica"]},
+        "macos": {"result": "pass", "run": "50779358931", "of": "d3bd5beeb5fb", "deps": ["leptonica"]},
+        "windows": {"result": "pass", "run": "50779358931", "of": "d3bd5beeb5fb", "deps": ["leptonica"]}
+      }
+    },
+    "tidy-html5": {
+      "5.8.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "85dd32f39d03"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "85dd32f39d03"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "85dd32f39d03", "reason": "installing `tidy-html5` failed"}
+      }
+    },
+    "tinygltf": {
+      "3.1.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "dd0c262da97b"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "dd0c262da97b"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "dd0c262da97b"}
+      }
+    },
+    "tinyobjloader": {
+      "2.0.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "64207195c0d6"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "64207195c0d6"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "64207195c0d6"}
+      }
+    },
+    "tinyxml2": {
+      "11.0.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2fdcb5abb139"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2fdcb5abb139"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "2fdcb5abb139"}
+      }
+    },
+    "tl-expected": {
+      "1.3.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"}
+      }
+    },
+    "tomlplusplus": {
+      "3.5.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "d62c9076a321"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "d62c9076a321"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "d62c9076a321"}
+      }
+    },
+    "tracy": {
+      "0.15.1": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "baa1d13786db"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "baa1d13786db"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "baa1d13786db"}
+      }
+    },
+    "trantor": {
+      "1.5.29": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e50fd9ef1283"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "e50fd9ef1283"},
+        "windows": {"result": "pass", "run": "51102052083", "of": "f26deae7d205"}
+      }
+    },
+    "tre": {
+      "0.9.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e3f272b8d6d9"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "e3f272b8d6d9"},
+        "windows": {"result": "fail", "run": "50779358931", "of": "e3f272b8d6d9", "reason": "`tre` needs `sh`, which is not installed; its recipe is not one for Windows"}
+      }
+    },
+    "tree-sitter": {
+      "0.27.3": {
+        "linux": {"result": "pass", "run": "51033615538", "of": "ca76850b89b6"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "836e82a6e818"},
+        "windows": {"result": "pass", "run": "51033615538", "of": "ca76850b89b6"}
+      }
+    },
+    "unibilium": {
+      "2.1.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"}
+      }
+    },
+    "uriparser": {
+      "1.0.2": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "f5fda78c15e3"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "f5fda78c15e3"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "f5fda78c15e3"}
+      }
+    },
+    "utf8proc": {
+      "2.12.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"}
+      }
+    },
+    "volk": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "034b23cc5d20"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "5aa2e05ecbe8"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "5aa2e05ecbe8"}
+      }
+    },
+    "vulkan-headers": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "26572d04f6ca"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "26572d04f6ca"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "26572d04f6ca"}
+      }
+    },
+    "vulkan-memory-allocator": {
+      "3.5.0": {
+        "linux": {"result": "pass", "run": "51363167030", "of": "3ccc45f36957"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "3ccc45f36957"},
+        "windows": {"result": "pass", "run": "51363167030", "of": "3ccc45f36957"}
+      }
+    },
+    "xsimd": {
+      "14.2.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "0a84ae664467"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "0a84ae664467"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "0a84ae664467"}
+      }
+    },
+    "xxhash": {
+      "0.8.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "1c352102fb2a"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "1c352102fb2a"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "1c352102fb2a"}
+      }
+    },
+    "xz": {
+      "5.8.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "4fbaa6f54b80"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "4fbaa6f54b80"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "4fbaa6f54b80"}
+      }
+    },
+    "yaml-cpp": {
+      "0.9.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "e88df785e359"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "e88df785e359"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "e88df785e359"}
+      }
+    },
+    "zeromq": {
+      "4.3.5": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "edfb5209da6d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "edfb5209da6d"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "edfb5209da6d"}
+      }
+    },
+    "zlib": {
+      "1.4": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"}
+      }
+    },
+    "zstd": {
+      "1.6.0": {
+        "linux": {"result": "pass", "run": "50779358931", "of": "81c9c1f60d15"},
+        "macos": {"result": "pass", "run": "50779358931", "of": "81c9c1f60d15"},
+        "windows": {"result": "pass", "run": "50779358931", "of": "81c9c1f60d15"}
+      }
+    }
+  }
+}

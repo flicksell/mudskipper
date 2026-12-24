@@ -1,0 +1,5 @@
+- **macOS: linking the library alone is enough.** SDL2 is static here and uses many of Apple's frameworks. The entry compiles it so that `libSDL2.a` itself names them, and a project that links the file directly, without SDL2's CMake target, gets them too.
+- **libsamplerate is off** on every system. SDL2 would use the machine's copy when there is one, and the result would then depend on the machine.
+- **Move SDL2's companions together.** The machine's SDL2_mixer is made for the machine's shared SDL2, and CMake refuses to link it beside this static one ([a project that met this](../notes/moving-over.md#what-is-left)). The index has [sdl2_mixer](sdl2_mixer.md), [sdl2_image](sdl2_image.md) and [sdl2_ttf](sdl2_ttf.md): add those you use as well.
+- **Static only:** `SDL2::SDL2`, with `SDL2::SDL2main` for programs that need SDL's own `main`. There is no shared library.
+- **Linux: sound and windows come from the machine.** `mud` never builds X11, Wayland, ALSA or PulseAudio; install your distribution's development packages for those you need ([platform notes](../platforms.md#linux)).
