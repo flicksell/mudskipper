@@ -268,6 +268,24 @@ class DependencyLookups(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "8\n", msg=repr(ran))
 
+    def test_a_package_that_gives_no_reason(self):
+        """Its config file says it is not found and nothing else, and what is installed besides
+        makes no package."""
+        self.registry({"mute": self.repo("mute", {
+            "CMakeLists.txt": HEAD.format(name="mute")
+            + "add_library(one STATIC mute.c)\nadd_library(two STATIC mute.c)\n"
+            "install(TARGETS one two DESTINATION lib)\ninstall(FILES mute.h DESTINATION include)\n"
+            "install(FILES MuteConfig.cmake DESTINATION lib/cmake/Mute)\n",
+            "mute.c": "int mute(void) { return 0; }\n",
+            "mute.h": "int mute(void);\n",
+            "MuteConfig.cmake": "set(Mute_FOUND FALSE)\n",
+        })})
+        built = self.mud("build", cwd=self.app("app-mute", "mute"))
+        self.assertFailed(built)
+        self.assertErrorFormat(built, require_help=True)
+        self.assertIn("its CMake package `Mute` cannot be used: find_package does not find it, "
+                      "and its config file does not say why", built.err, msg=repr(built))
+
     def test_git_by_a_bare_find_program(self):
         """As rapidyaml does. The git mud itself runs, and no other program of the user's PATH."""
         suffix = ".exe" if os.name == "nt" else ""

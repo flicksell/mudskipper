@@ -2632,7 +2632,14 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
     }
     if (!made) {
       remove_quietly(probe.work_dir);
-      return discard(about(name, made.error()));
+      Error error = about(name, made.error());
+      if (!discovery->not_found.empty()) {
+        const BrokenConfig own = deps::named_config(discovery->not_found, name,
+                                                    build.spec.settings.find);
+        error.message += "; its CMake package " + ticked(own.find) + " cannot be used: " +
+                         deps::config_error(own);
+      }
+      return discard(std::move(error));
     }
     generated = std::move(*made);
     discovery = discover_targets(probe);
