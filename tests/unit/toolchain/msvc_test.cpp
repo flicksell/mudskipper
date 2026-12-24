@@ -385,6 +385,21 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   REQUIRE(recaptured.has_value());
   CHECK(recaptured->environment == compiler->environment);
 
+  // So is one whose Windows SDK is gone, as when the installer put another in its place.
+  std::string replaced = test::get(cache);
+  const std::string gone = "10.0.1.0";
+  for (std::size_t at = replaced.find(compiler->sdk_version); at != std::string::npos;
+       at = replaced.find(compiler->sdk_version, at + gone.size())) {
+    replaced.replace(at, compiler->sdk_version.size(), gone);
+  }
+  REQUIRE(contains(replaced, gone));
+  test::put(cache, replaced);
+  CHECK_FALSE(mud::compiler_in_environment(compiler->environment_id).has_value());
+  const auto with_sdk = mud::detect_compiler();
+  REQUIRE(with_sdk.has_value());
+  CHECK(with_sdk->sdk_version == compiler->sdk_version);
+  CHECK(with_sdk->environment == compiler->environment);
+
   const Profile profile = mud::make_profile(*compiler, mud::Tools{}, ProfileName::dev, 23, false);
   CHECK(profile.os == Os::windows);
   CHECK(profile.msvc_runtime == std::optional<std::string>("MDd"));
