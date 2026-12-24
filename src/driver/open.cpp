@@ -392,12 +392,12 @@ Result<void> record_downloads(const fs::path& hook_dir, std::string_view trace,
     }
     text += download.url + '\t' + download_place(download, project_root) + '\n';
   }
-  return write_file(hook_dir / "downloads.txt", text);
+  return write_file(hook_dir / downloads_file, text);
 }
 
 std::vector<std::pair<std::string, std::string>> recorded_downloads(const fs::path& hook_dir) {
   std::vector<std::pair<std::string, std::string>> out;
-  const std::string text = read_file(hook_dir / "downloads.txt").value_or("");
+  const std::string text = read_file(hook_dir / downloads_file).value_or("");
   for (const std::string_view line : lines_of(text)) {
     const std::size_t tab = line.find('\t');
     if (tab == std::string_view::npos) continue;
