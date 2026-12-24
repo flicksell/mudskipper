@@ -939,10 +939,16 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
 namespace mud {
 
 bool unix_layer_folder(const std::filesystem::path& folder) {
-  // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it.
+  // Git for Windows' bin\sh.exe and bin\bash.exe start the MSYS ones in usr\bin beside it. Its
+  // cmd, the folder its installer puts on PATH, holds Windows programs only.
   std::error_code error;
-  return std::filesystem::exists(folder / "msys-2.0.dll", error) || std::filesystem::exists(folder / "cygwin1.dll", error) ||
-         std::filesystem::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error);
+  std::string name = folder.filename().string();
+  std::ranges::transform(name, name.begin(),
+                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return std::filesystem::exists(folder / "msys-2.0.dll", error) ||
+         std::filesystem::exists(folder / "cygwin1.dll", error) ||
+         (name != "cmd" &&
+          std::filesystem::exists(folder.parent_path() / "usr" / "bin" / "msys-2.0.dll", error));
 }
 
 std::string program_folders(const std::vector<std::string_view>& path_values) {

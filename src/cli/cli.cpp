@@ -1100,24 +1100,36 @@ Result<int> execute(const Args& args) {
 
 // Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
 // use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
-// then those of PKG_CONFIG_LIBDIR, and none of its own.
+// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build PKG_CONFIG_PATH is
+// what the library itself set, and only folders inside MUD_PKG_CONFIG_ROOTS count.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
 #else
   constexpr char separator = ':';
 #endif
-  std::vector<fs::path> dirs;
-  for (const std::string_view variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
+  const auto folders = [](std::string_view variable) {
+    std::vector<fs::path> out;
     const std::string value = get_env(variable).value_or("");
     std::size_t start = 0;
     while (start <= value.size()) {
       const std::size_t end = std::min(value.find(separator, start), value.size());
       if (end > start) {
-        dirs.emplace_back(value.substr(start, end - start));
+        out.emplace_back(value.substr(start, end - start));
       }
       start = end + 1;
     }
+    return out;
+  };
+  std::vector<fs::path> dirs = folders("PKG_CONFIG_PATH");
+  if (const std::vector<fs::path> roots = folders(names::env_pkg_config_roots); !roots.empty()) {
+    std::erase_if(dirs, [&](const fs::path& dir) {
+      return std::ranges::none_of(
+          roots, [&](const fs::path& root) { return resolves_inside(dir, root); });
+    });
+  }
+  for (fs::path& dir : folders("PKG_CONFIG_LIBDIR")) {
+    dirs.push_back(std::move(dir));
   }
   const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
   std::fwrite(output.out.data(), 1, output.out.size(), stdout);

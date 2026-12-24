@@ -79,7 +79,8 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
                                                   std::filesystem::path* passed_over = nullptr);
 
 // Whether `folder` holds programs of MSYS2 or Cygwin, as find_program above judges them: it holds
-// msys-2.0.dll or cygwin1.dll, or the usr/bin beside it holds msys-2.0.dll (Git's bin).
+// msys-2.0.dll or cygwin1.dll, or the usr/bin beside it holds msys-2.0.dll (Git's bin, but not
+// its cmd, which holds Windows programs that start the others).
 bool unix_layer_folder(const std::filesystem::path& folder);
 
 // The folders of the PATH values in `path_values`, in order, as one `;`-separated list with `/`

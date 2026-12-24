@@ -555,9 +555,6 @@ private:
     const auto it = urls_of_.find(name);
     return it == urls_of_.end() ? std::vector<KnownUrl>() : it->second;
   }
-  Result<std::map<std::string, std::string>>
-  environment(const std::vector<const ResolvedPackage*>& closure,
-              const fs::path& toolchain) const;
 
   struct Build {
     std::string name;
@@ -591,6 +588,9 @@ private:
     // configuring, as the trimmed options are, and only ever added to while it is resolved.
     std::set<std::string> machine;
   };
+  // What the CMake processes and commands of `build` get, which sees `closure`.
+  Result<std::map<std::string, std::string>>
+  environment(const std::vector<const ResolvedPackage*>& closure, const Build& build) const;
   // Scratch folders of one build, next to its build folder (backends.md).
   fs::path generated_dir(const Build& build) const {
     return layout_.build() / (build.name + "-" + short_key(build.key) + ".src");
@@ -845,10 +845,10 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
 }
 
 Result<std::map<std::string, std::string>>
-Engine::environment(const std::vector<const ResolvedPackage*>& closure,
-                    const fs::path& toolchain) const {
+Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Build& build) const {
   std::map<std::string, std::string> env = build_environment(compiler_);
-  for (const auto& [key, value] : nested_cmake_environment(toolchain, tools_.ninja)) {
+  add_git(env);
+  for (const auto& [key, value] : nested_cmake_environment(build.toolchain, tools_.ninja)) {
     env[key] = value;
   }
   std::vector<fs::path> pc_dirs;
@@ -864,6 +864,14 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure,
   for (const auto& [key, value] : *hook_env) {
     env[key] = value;
   }
+#ifdef _WIN32
+  constexpr char separator = ';';
+#else
+  constexpr char separator = ':';
+#endif
+  // The library may point pkg-config at the machine's folders itself, as some do for Homebrew's.
+  env[std::string(names::env_pkg_config_roots)] =
+      layout_.home.string() + separator + build.source_dir.string();
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
   }
@@ -1416,7 +1424,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
       return std::unexpected(written.error());
     }
-    auto env = environment(closure, build.toolchain);
+    auto env = environment(closure, build);
     if (!env) {
       return std::unexpected(env.error());
     }
@@ -1939,7 +1947,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure, build.toolchain);
+  auto env = environment(closure, build);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -2241,7 +2249,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
     return fail("cannot create " + build_dir.string() + ": " + os_message(error));
   }
   const auto closure = closure_of(build.deps);
-  auto env = environment(closure, build.toolchain);
+  auto env = environment(closure, build);
   if (!env) {
     return std::unexpected(env.error());
   }

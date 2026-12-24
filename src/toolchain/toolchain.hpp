@@ -154,6 +154,12 @@ std::map<std::string, std::string> build_environment(const Compiler& compiler);
 // program_folders gives them. Empty elsewhere.
 std::string user_program_folders(const std::map<std::string, std::string>& env);
 
+// Windows: lets find_program find the user's git as well, the first on their PATH that is no
+// program of MSYS2 or Cygwin, by adding its folder: a library runs git to print a version or to
+// apply a patch, and mud itself needs it. For a dependency's build (toolchain.md, "Search
+// restrictions"). Nothing elsewhere, where git is in /usr/bin.
+void add_git(std::map<std::string, std::string>& env);
+
 // Windows: lets find_program search the user's PATH too, in the project's own configure and
 // build. A dependency's does not get it: its entry is shared, and its key does not hold what is
 // on PATH (toolchain.md, "Search restrictions"). Nothing elsewhere.

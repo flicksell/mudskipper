@@ -39,7 +39,9 @@ TEST_CASE("only util/git.cpp starts git") {
     }
   }
   CHECK(files > 50);
-  CHECK(found == "git.cpp: auto git = find_program(\"git\");\n");
+  // git_command, and git_folder, which starts nothing.
+  CHECK(found == "git.cpp: auto git = find_program(\"git\");\n"
+                 "git.cpp: const auto git = find_program(\"git\", get_env(\"PATH\").value_or(\"\"));\n");
 }
 
 TEST_CASE("git_command names the repository, or that there is none") {

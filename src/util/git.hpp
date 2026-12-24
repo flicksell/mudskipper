@@ -25,4 +25,9 @@ struct GitRepository {
 std::optional<Command> git_command(std::vector<std::string> args,
                                    const std::optional<GitRepository>& repository = {});
 
+// The folder of the first git on PATH, on Windows the first that is no program of MSYS2 or Cygwin
+// (find_program), for a library's build that looks for git itself. Git for Windows' `cmd` when it
+// is in another folder of that. Empty when there is none.
+std::filesystem::path git_folder();
+
 } // namespace mud

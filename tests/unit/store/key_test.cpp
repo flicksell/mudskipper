@@ -241,7 +241,7 @@ TEST_CASE("build key: the object as the contract gives it") {
   CHECK(mud::build_key_json(input) ==
         R"({"deps":{"zlib":"<zlib's build key>"},"generated":{},)"
         R"("given":{"zlib":{"targets":["ZLIB::ZLIB"]}},)"
-        R"("machine":{"/usr/lib/libm.so":"sha256:0123456789abcdef"},"mud_abi":4,"name":"libpng",)"
+        R"("machine":{"/usr/lib/libm.so":"sha256:0123456789abcdef"},"mud_abi":5,"name":"libpng",)"
         R"("options":{"BUILD_SHARED_LIBS":"OFF","PNG_SHARED":"OFF"},"profile":"<profile key>",)"
         R"("settings":{"aliases":{},"build":"cmake","components":[],"deps":[],"find":["PNG"],)"
         R"("find_variables":{},"module_only":[],"subdir":""},)"
