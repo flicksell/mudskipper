@@ -12,7 +12,8 @@
     "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"},
     "51440878671": {"date": "2026-12-23T21:20:55Z", "commit": "4cfee298c0b580bf40cd8b09f6b26c9cf5df7830"},
     "51463578734": {"date": "2026-12-23T23:27:57Z", "commit": "4bca87130894019dc791f7586cf8c26222338077"},
-    "51566695040": {"date": "2026-12-24T10:34:24Z", "commit": "b573646b2b3863063698da4475bba63dfeca3a6e"}
+    "51566695040": {"date": "2026-12-24T10:34:24Z", "commit": "b573646b2b3863063698da4475bba63dfeca3a6e"},
+    "51572019692": {"date": "2026-12-24T11:07:11Z", "commit": "777e76c5e6df142ff12ed27640ddcada7a858500"}
   },
   "libraries": {
     "abseil": {
@@ -102,7 +103,7 @@
     "bitsery": {
       "5.2.5": {
         "linux": {"result": "pass", "run": "51463578734", "of": "3c535ca03caf"},
-        "macos": {"result": "fail", "run": "51440878671", "of": "c910b549febd", "reason": "the library builds, but its example program does not: buffer.h:207:5: error: static assertion failed due to requirement 'details::IsDefined<bitsery::details::NotDefinedType>::value': Please define BufferAdapterTraits or include from <bitsery...>"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "3c535ca03caf"},
         "windows": {"result": "pass", "run": "51463578734", "of": "3c535ca03caf"}
       }
     },
@@ -136,6 +137,7 @@
     "bs-thread-pool": {
       "5.1.0": {
         "linux": {"result": "pass", "run": "51440878671", "of": "d768efe6afce"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "d768efe6afce"},
         "windows": {"result": "pass", "run": "51440878671", "of": "d768efe6afce"}
       }
     },
@@ -323,6 +325,7 @@
     "date": {
       "3.0.6": {
         "linux": {"result": "pass", "run": "51566695040", "of": "4364d31275ba"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "4364d31275ba"},
         "windows": {"result": "pass", "run": "51566695040", "of": "3b51e2521489"}
       }
     },
@@ -510,6 +513,7 @@
     "glaze": {
       "9.1.0": {
         "linux": {"result": "pass", "run": "51440878671", "of": "b0e629a6ab6d"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "b0e629a6ab6d"},
         "windows": {"result": "pass", "run": "51440878671", "of": "b0e629a6ab6d"}
       }
     },
@@ -711,6 +715,7 @@
     "jwt-cpp": {
       "0.7.3": {
         "linux": {"result": "pass", "run": "51440878671", "of": "c9cc412aa9f9", "deps": ["openssl"]},
+        "macos": {"result": "pass", "run": "51572019692", "of": "c9cc412aa9f9", "deps": ["openssl"]},
         "windows": {"result": "pass", "run": "51440878671", "of": "c9cc412aa9f9", "deps": ["openssl"]}
       }
     },
@@ -744,7 +749,7 @@
     "lexy": {
       "2025.05.0": {
         "linux": {"result": "pass", "run": "51566695040", "of": "333c172a1990"},
-        "macos": {"result": "fail", "run": "51440878671", "of": "e0ff91856158", "reason": "`lexy` has no default target to link; it exports foonathan::_lexy_base, foonathan::lexy, foonathan::lexy::core, foonathan::lexy::dev, foonathan::lexy::ext, foonathan::lexy::file, foonathan::lexy::unicode"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "333c172a1990"},
         "windows": {"result": "pass", "run": "51566695040", "of": "333c172a1990"}
       }
     },
@@ -778,6 +783,7 @@
     "libcoro": {
       "0.17.0": {
         "linux": {"result": "pass", "run": "51440878671", "of": "b66b53906474", "deps": ["c-ares", "openssl"]},
+        "macos": {"result": "fail", "run": "51572019692", "of": "b66b53906474", "reason": "building `libcoro` failed"},
         "windows": {"result": "pass", "run": "51440878671", "of": "b66b53906474"}
       }
     },
@@ -844,7 +850,7 @@
     "libgit2": {
       "2.0.0": {
         "linux": {"result": "pass", "run": "51566695040", "of": "57be5385a391", "deps": ["openssl"]},
-        "macos": {"result": "pass", "run": "51440878671", "of": "70652998102e"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "c25c392996ec"},
         "windows": {"result": "pass", "run": "51566695040", "of": "fac03a34765e"}
       }
     },
@@ -1013,6 +1019,7 @@
     "libwebsockets": {
       "4.5.8": {
         "linux": {"result": "pass", "run": "51566695040", "of": "606ef581871c", "deps": ["openssl"]},
+        "macos": {"result": "fail", "run": "51572019692", "of": "606ef581871c", "reason": "`libwebsockets` picked up libcrypto.dylib from the machine (pkgcfg_lib_PC_OPENSSL_crypto)"},
         "windows": {"result": "pass", "run": "51566695040", "of": "606ef581871c", "deps": ["openssl"]}
       }
     },
@@ -1143,6 +1150,7 @@
     "miniz": {
       "3.1.2": {
         "linux": {"result": "pass", "run": "51440878671", "of": "ef1ff8cb2de3"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "ef1ff8cb2de3"},
         "windows": {"result": "pass", "run": "51440878671", "of": "ef1ff8cb2de3"}
       }
     },
@@ -1240,6 +1248,7 @@
     "nng": {
       "1.12.5": {
         "linux": {"result": "pass", "run": "51440878671", "of": "4fd864ff1126"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "4fd864ff1126"},
         "windows": {"result": "pass", "run": "51440878671", "of": "4fd864ff1126"}
       }
     },
@@ -1349,6 +1358,7 @@
     "pegtl": {
       "4.0.2": {
         "linux": {"result": "pass", "run": "51463578734", "of": "21550d966aad"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "21550d966aad"},
         "windows": {"result": "pass", "run": "51463578734", "of": "21550d966aad"}
       }
     },
@@ -1501,6 +1511,7 @@
     "quill": {
       "14.1.0": {
         "linux": {"result": "pass", "run": "51440878671", "of": "60f18caf402a"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "60f18caf402a"},
         "windows": {"result": "pass", "run": "51440878671", "of": "60f18caf402a"}
       }
     },
@@ -1567,7 +1578,7 @@
     "redis-plus-plus": {
       "1.3.15": {
         "linux": {"result": "pass", "run": "51463578734", "of": "b9398a969c24", "deps": ["hiredis"]},
-        "macos": {"result": "fail", "run": "51440878671", "of": "a34d7f58effb", "reason": "the library builds, but its example program does not: main.cpp:4:34: error: no matching constructor for initialization of 'sw::redis::ConnectionOptions'", "deps": ["hiredis"]},
+        "macos": {"result": "pass", "run": "51572019692", "of": "b9398a969c24", "deps": ["hiredis"]},
         "windows": {"result": "pass", "run": "51463578734", "of": "b9398a969c24", "deps": ["hiredis"]}
       }
     },
@@ -1692,7 +1703,7 @@
     "soci": {
       "4.1.4": {
         "linux": {"result": "pass", "run": "51566695040", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"]},
-        "macos": {"result": "pass", "run": "51440878671", "of": "fa3157c24ac3", "deps": ["fmt", "sqlite3"]},
+        "macos": {"result": "pass", "run": "51572019692", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"]},
         "windows": {"result": "pass", "run": "51566695040", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"]}
       }
     },
@@ -1740,6 +1751,7 @@
     "sqlite-orm": {
       "1.10": {
         "linux": {"result": "pass", "run": "51440878671", "of": "4d25ce08fcdb", "deps": ["sqlite3"]},
+        "macos": {"result": "pass", "run": "51572019692", "of": "4d25ce08fcdb", "deps": ["sqlite3"]},
         "windows": {"result": "pass", "run": "51440878671", "of": "4d25ce08fcdb", "deps": ["sqlite3"]}
       }
     },
@@ -1906,6 +1918,7 @@
     "uni-algo": {
       "1.2.0": {
         "linux": {"result": "pass", "run": "51440878671", "of": "0ec3a01c6cb7"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "0ec3a01c6cb7"},
         "windows": {"result": "pass", "run": "51440878671", "of": "0ec3a01c6cb7"}
       }
     },
@@ -1988,6 +2001,7 @@
     "wolfssl": {
       "5.9.6": {
         "linux": {"result": "pass", "run": "51440878671", "of": "6917478aa1a5"},
+        "macos": {"result": "pass", "run": "51572019692", "of": "6917478aa1a5"},
         "windows": {"result": "pass", "run": "51440878671", "of": "6917478aa1a5"}
       }
     },
