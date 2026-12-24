@@ -35,8 +35,8 @@ runs:
         if [ "$RUNNER_OS" = Windows ]; then cmd //c "$(cygpath -w "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat")" -disableMetrics; else "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics; fi
         echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
     - name: Build mud
+      uses: ./.github/actions/build-mud
+    - name: Name it
       shell: bash
       run: |
-        cmake -S . -B "$RUNNER_TEMP/mud-build" -G Ninja -DCMAKE_BUILD_TYPE=Release
-        cmake --build "$RUNNER_TEMP/mud-build" --target mud
-        if [ "$RUNNER_OS" = Windows ]; then echo "MUD=$RUNNER_TEMP/mud-build/mud.exe" >> "$GITHUB_ENV"; else echo "MUD=$RUNNER_TEMP/mud-build/mud" >> "$GITHUB_ENV"; fi
+        if [ "$RUNNER_OS" = Windows ]; then echo "MUD=$GITHUB_WORKSPACE/build/mud.exe" >> "$GITHUB_ENV"; else echo "MUD=$GITHUB_WORKSPACE/build/mud" >> "$GITHUB_ENV"; fi

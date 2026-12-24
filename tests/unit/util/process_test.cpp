@@ -591,6 +591,7 @@ TEST_CASE("capture gives the child no input but when it is to share the parent's
 TEST_CASE("an interrupt while a command runs ends mud after the command") {
   test::TempDir temp;
   const std::string cleaned = (temp.path / "cleaned").string();
+  std::fflush(stdout); // the child ends by a path that writes what is buffered
   const pid_t child = fork();
   REQUIRE(child >= 0);
   if (child == 0) {
