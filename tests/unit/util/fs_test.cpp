@@ -515,3 +515,26 @@ TEST_CASE("remove_tree removes read-only files and folders, and links without fo
   CHECK_FALSE(mud::remove_tree(outside));
   CHECK_FALSE(fs::exists(outside));
 }
+
+TEST_CASE("case_on_disk gives each part of a path the case it has on disk, on Windows") {
+  test::TempDir temp;
+  test::put(temp.path / "Some" / "Folder" / "a.txt", "a\n");
+  // The temporary folder may itself be given in another case.
+  const fs::path real = mud::case_on_disk(temp.path) / "Some" / "Folder";
+  CHECK(mud::case_on_disk(real).native() == real.native());
+  const fs::path missing = real / "not There" / "x";
+  CHECK(mud::case_on_disk(missing).native() == missing.native());
+#ifdef _WIN32
+  const fs::path other = mud::case_on_disk(temp.path) / "sOME" / "fOLDER";
+  CHECK(mud::case_on_disk(other).native() == real.native());
+  std::wstring lower = real.native();
+  if (lower.size() > 1 && lower[1] == L':') {
+    lower[0] = static_cast<wchar_t>(lower[0] | 0x20);
+    CHECK(mud::case_on_disk(lower).native() == real.native());
+  }
+  CHECK(mud::case_on_disk("c:\\").native() == L"C:\\");
+  CHECK(mud::case_on_disk(real / "?").native() == (real / "?").native());
+#else
+  CHECK(mud::case_on_disk("/A/b").native() == "/A/b");
+#endif
+}

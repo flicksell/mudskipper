@@ -357,7 +357,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 
 ## The project's folder
 
-A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards.
+A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards. On Windows the starting folder is taken in the case it has on disk, as CMake takes it, so a project is the same one from `d:\app` and `D:\App`; links and short names stay as they are given.
 
 - The `mud.toml` in the starting folder is used whoever it belongs to: that folder was chosen.
 - Above it, on Linux and macOS, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.

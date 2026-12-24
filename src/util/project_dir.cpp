@@ -43,8 +43,24 @@ const std::map<std::string, PathKind, std::less<>> made_by_mud = {
 
 // Kept when .mud is started again: the lock, which is held; what git reads; and the lockfile of a
 // project without mud.toml, which is checked like every lockfile, wherever it comes from.
-bool is_kept(std::string_view name) {
-  return name == names::project_lock || name == names::lockfile || name == ".gitignore";
+// Also under another spelling (`LOCK`), where the file system takes it for the same file.
+bool is_kept(const fs::path& entry) {
+  const auto lower = [](std::string text) {
+    for (char& c : text) {
+      c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    return text;
+  };
+  const std::string name = entry.filename().string();
+  for (const std::string_view kept : {names::project_lock, names::lockfile,
+                                      std::string_view(".gitignore")}) {
+    std::error_code error;
+    if (name == kept || (lower(name) == kept &&
+                         fs::equivalent(entry, entry.parent_path() / kept, error) && !error)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // `state.json.tmp123`: what write_file leaves when it is stopped half-way.
@@ -217,11 +233,13 @@ Result<void> start_again(const fs::path& project_root) {
   std::string other;
   const auto look = [&](const fs::path& folder, auto&& known, bool collect) {
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-      const std::string name = it->path().filename().string();
-      if (!known(name) && other.empty()) {
+      if (collect && is_kept(it->path())) {
+        continue;
+      }
+      if (!known(it->path().filename().string()) && other.empty()) {
         other = generic_relative(it->path(), project_root);
       }
-      if (collect && !is_kept(name)) {
+      if (collect) {
         entries.push_back(it->path());
       }
     }

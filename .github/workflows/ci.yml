@@ -128,7 +128,12 @@ jobs:
       # No permission stops root, as mud often runs in a container.
       - name: End-to-end tests as root (Linux)
         if: runner.os == 'Linux' && matrix.cxx == 'g++' && (success() || failure()) && steps.build.outcome == 'success' && matrix.e2e != 'no'
-        run: sudo -E env "PATH=$PATH" python3 tests/e2e/run.py --mud build/mud --file test_deps_trust.py --jobs 0
+        run: |
+          code=0
+          for file in test_deps_trust.py test_project_dir.py test_archives.py; do
+            sudo -E env "PATH=$PATH" python3 tests/e2e/run.py --mud build/mud --file "$file" --jobs 0 || code=1
+          done
+          exit $code
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
