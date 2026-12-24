@@ -1106,3 +1106,12 @@ TEST_CASE("cli: completions prints a script made from the command table") {
   CHECK(contains(usage_error(temp.path, {"completions", "tcsh"}),
                  "unknown shell `tcsh`\n  help: choose one of bash, zsh, fish and powershell"));
 }
+
+TEST_CASE("cli: new --lib and init --lib refuse a name that CMake has for itself") {
+  test::TempDir temp;
+  const std::string err = usage_error(temp.path, {"new", "test", "--lib"});
+  CHECK(contains(err, "cannot use `test` for a library: CMake has a target of that name"));
+  CHECK_FALSE(fs::exists(temp.path / "test"));
+  CHECK(contains(usage_error(temp.path, {"init", "--lib", "--name", "all"}), "--name"));
+  CHECK(mud_in(temp.path, {"new", "test"}).code == 0);
+}

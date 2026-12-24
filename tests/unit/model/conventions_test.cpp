@@ -255,3 +255,33 @@ TEST_CASE("model: `$<` in the path of a target's file is an error") {
   // A file that is in no target is not looked at.
   CHECK(resolve_ok({"src/main.cpp", "docs/$<x>.cpp", "src/notes$<.txt"}).library == std::nullopt);
 }
+
+TEST_CASE("model: names that would collide in the build are an error") {
+  CHECK(resolve_error({"src/bin/test_foo.cpp", "tests/foo.cpp"}).message ==
+        "the executable `test_foo` and the test `foo` would both be the program `test_foo`");
+  mud::Manifest from = manifest();
+  from.name = "bin_tool";
+  CHECK(resolve_error(from, {"src/a.cpp", "src/bin/tool.cpp"}).message ==
+        "the library `bin_tool` and the executable `tool` would both be the CMake target "
+        "`bin_tool`");
+  // Only a library is a target of the package's own name.
+  CHECK(resolve_ok(from, {"src/main.cpp", "src/bin/tool.cpp"}).executables.size() == 2);
+}
+
+TEST_CASE("model: a library cannot have a name of CMake's own or of a dependency") {
+  for (const char* name : {"all", "clean", "edit_cache", "help", "install", "preinstall",
+                           "rebuild_cache", "test"}) {
+    CAPTURE(name);
+    mud::Manifest from = manifest();
+    from.name = name;
+    CHECK(resolve_error(from, {"src/a.cpp"}).message ==
+          "a library cannot be named `" + std::string(name) +
+              "`: CMake has a target of that name in every build");
+    CHECK(resolve_ok(from, {"src/main.cpp"}).executables.size() == 1);
+  }
+  mud::Manifest from = manifest("[dev-dependencies]\nfmt = \"12\"\n");
+  from.name = "fmt";
+  CHECK(resolve_error(from, {"src/a.cpp"}).message ==
+        "the library `fmt` has the name of its dependency `fmt`");
+  CHECK(resolve_ok(from, {"src/main.cpp"}).executables.size() == 1);
+}

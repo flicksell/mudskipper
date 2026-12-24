@@ -24,7 +24,7 @@ Every `mud.toml` must contain `[package]`, but for the root of a [workspace](#wo
 
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
-| `name` | string | yes | — | Package name (`^[a-z][a-z0-9_-]{0,63}$`). | `name = "game"` |
+| `name` | string | yes | — | Package name (`^[a-z][a-z0-9_-]{0,63}$`). A library cannot be called `all`, `clean`, `help`, `install` or `test`, which CMake keeps for itself, or have the name of one of its dependencies. | `name = "game"` |
 | `version` | string | yes | — | `MAJOR.MINOR.PATCH` with optional `-prerelease`. | `version = "0.1.0-rc.1"` |
 | `cpp` | integer | no | `20` | C++ standard: `11`, `14`, `17`, `20`, `23`, or `26`. | `cpp = 23` |
 | `c` | integer | no | compiler default | C standard: `99`, `11`, `17`, or `23`. | `c = 17` |

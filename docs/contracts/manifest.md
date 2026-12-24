@@ -233,7 +233,7 @@ The names below are fixed. `build.cmake` and wrapped-mode CMake refer to them.
 | Executable | `bin_<name>` | `<name>` | none |
 | Test | `test_<name>` | `test_<name>` | none |
 
-The prefixes mean an executable, a test and the library can share a name without colliding.
+The prefixes mean an executable, a test and the library can share a name without colliding. What still collides is an error that names both: two targets with one CMake target name (a library `bin_tool` and an executable `tool`) or one program (an executable `test_foo` and a test `foo`), compared without regard to case. A library cannot have a name CMake keeps for itself (`all`, `clean`, `edit_cache`, `help`, `install`, `preinstall`, `rebuild_cache`, `test`; `mud new --lib` and `mud init --lib` refuse it too), nor that of one of the package's dependencies.
 
 ### What links what
 

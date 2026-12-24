@@ -249,14 +249,75 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
   return library;
 }
 
-// The first file of a target whose path contains `$<`. CMake reads that as the start of a
-// generator expression even where the `$` is escaped, so such a path cannot be passed to it.
-std::optional<std::string> file_with_generator_expression(const Package& package) {
+// A target's names that no other target of a build may have: as a CMake target, and as the
+// program it makes. Without regard to case: `Tool` and `tool` are one file on macOS and Windows.
+std::vector<std::string> unique_names(const Target& target) {
+  std::vector<std::string> names = {"target " + target.cmake_name};
+  if (target.kind != TargetKind::library) {
+    const bool test = target.kind == TargetKind::test;
+    names.push_back("program " + (test ? target.cmake_name : target.name));
+  }
+  for (std::string& name : names) {
+    for (char& c : name) {
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return names;
+}
+
+std::string described(const Target& target) {
+  return target.kind == TargetKind::library      ? "library `" + target.name + "`"
+         : target.kind == TargetKind::executable ? "executable `" + target.name + "`"
+                                                 : "test `" + target.name + "`";
+}
+
+std::vector<const Target*> targets_of(const Package& package) {
   std::vector<const Target*> targets;
   if (package.library) targets.push_back(&*package.library);
   for (const Target& target : package.executables) targets.push_back(&target);
   for (const Target& target : package.tests) targets.push_back(&target);
-  for (const Target* target : targets) {
+  return targets;
+}
+
+// The names of the targets, against CMake's own, each other and the dependencies'.
+Result<void> check_names(const Package& package) {
+  if (package.library) {
+    const std::string& name = package.library->name;
+    if (is_reserved_library_name(name)) {
+      return fail("a library cannot be named `" + name +
+                      "`: CMake has a target of that name in every build",
+                  "give the package another name", exit_usage);
+    }
+    for (const std::vector<Dependency>* dependencies :
+         {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dependency : *dependencies) {
+        if (dependency.name != name) continue;
+        return fail("the library `" + name + "` has the name of its dependency `" + name + "`",
+                    "one build cannot hold two libraries of one name: give the package another "
+                    "name",
+                    exit_usage);
+      }
+    }
+  }
+  std::map<std::string, const Target*> owners;
+  for (const Target* target : targets_of(package)) {
+    for (const std::string& name : unique_names(*target)) {
+      const auto [it, added] = owners.emplace(name, target);
+      if (added) continue;
+      return fail("the " + described(*it->second) + " and the " + described(*target) +
+                      " would both be the " +
+                      (name.starts_with("program ") ? "" : "CMake ") + name.substr(0, name.find(' ')) +
+                      " `" + name.substr(name.find(' ') + 1) + "`",
+                  "rename one of them", exit_usage);
+    }
+  }
+  return {};
+}
+
+// The first file of a target whose path contains `$<`. CMake reads that as the start of a
+// generator expression even where the `$` is escaped, so such a path cannot be passed to it.
+std::optional<std::string> file_with_generator_expression(const Package& package) {
+  for (const Target* target : targets_of(package)) {
     for (const std::string& file : target->sources) {
       if (file.find("$<") != std::string::npos) return file;
     }
@@ -265,6 +326,14 @@ std::optional<std::string> file_with_generator_expression(const Package& package
 }
 
 } // namespace
+
+bool is_reserved_library_name(std::string_view name) {
+  for (const std::string_view own : {"all", "clean", "edit_cache", "help", "install",
+                                     "preinstall", "rebuild_cache", "test"}) {
+    if (name == own) return true;
+  }
+  return false;
+}
 
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
   std::vector<std::string> visible;
@@ -325,6 +394,8 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
                 exit_usage);
   }
 
+  if (auto checked = check_names(package); !checked) return std::unexpected(checked.error());
+
   if (const auto file = file_with_generator_expression(package)) {
     return fail("`" + *file +
                     "` cannot be built: CMake would read the `$<` in its path as a generator "
@@ -345,35 +416,15 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
 }
 
 Result<void> check_members(const Workspace& workspace, const std::vector<Package>& packages) {
-  // What each target is called, as a CMake target and as the file it makes, without regard to
-  // case: `Tool` and `tool` are one file on macOS and Windows.
   struct Owner {
     const Member* member;
     const Target* target;
   };
   std::map<std::string, Owner> owners;
-  const auto described = [](const Target& target) {
-    return target.kind == TargetKind::library      ? "library `" + target.name + "`"
-           : target.kind == TargetKind::executable ? "executable `" + target.name + "`"
-                                                   : "test `" + target.name + "`";
-  };
   for (std::size_t i = 0; i < packages.size(); ++i) {
-    const Package& package = packages[i];
     const Member& member = workspace.members[i];
-    std::vector<const Target*> targets;
-    if (package.library) targets.push_back(&*package.library);
-    for (const Target& target : package.executables) targets.push_back(&target);
-    for (const Target& target : package.tests) targets.push_back(&target);
-    for (const Target* target : targets) {
-      std::vector<std::string> names = {"target " + target->cmake_name};
-      if (target->kind != TargetKind::library) {
-        const bool test = target->kind == TargetKind::test;
-        names.push_back("program " + (test ? target->cmake_name : target->name));
-      }
-      for (std::string& name : names) {
-        for (char& c : name) {
-          if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        }
+    for (const Target* target : targets_of(packages[i])) {
+      for (const std::string& name : unique_names(*target)) {
         const auto [it, added] = owners.emplace(name, Owner{&member, target});
         if (added || it->second.member == &member) continue;
         return fail("members `" + it->second.member->manifest.name + "` and `" +
