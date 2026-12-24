@@ -2698,6 +2698,13 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
       // Nothing to pin or fetch: FetchContent takes a folder as it is.
       pinned->source.kind = Pin::Kind::path;
       pinned->source.url = declaration.url;
+      if (!request_.open) {
+        Pin source = pinned->source;
+        source.dir = path_folder(request_.project_root, source.url);
+        if (const auto outside = outside_repository(request_.project_root, name, source)) {
+          warning(*outside);
+        }
+      }
     } else {
       pinned = pin_declaration(declaration, name);
     }

@@ -568,7 +568,7 @@ class FetchContentDeclared(DeclaredTestCase):
             "decl-local",
             [
                 f"FetchContent_Declare(alpha URL {third_party}/alpha.tar.gz)",
-                f"FetchContent_Declare(ix_base URL {third_party}/ix-base)",
+                "FetchContent_Declare(ix_base URL ${CMAKE_SOURCE_DIR}/third_party/ix-base)",
                 "FetchContent_MakeAvailable(alpha ix_base)",
             ],
             "alpha::alpha ix-base",
@@ -598,6 +598,8 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertEqual(locked["ix_base"]["source"], "path+third_party/ix-base")
         self.assertEqual(locked["ix_base"]["in-tree"], "true")
 
+        self.assertNotIn("outside this project's repository", ran.err)
+
         # An edit in the folder is built, as one of the project's own files, with no configure.
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
@@ -616,6 +618,16 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertEqual(rebuilt.out, "11 7\n", msg=repr(rebuilt))
         self.assertNothingTaken(rebuilt)
         self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), text)
+
+        # A folder elsewhere is one only this machine has.
+        (proj / "third_party" / "ix-base").rename(self.tmp / "ix-base")
+        cmake = proj / "CMakeLists.txt"
+        declared = cmake.read_text(encoding="utf-8")
+        cmake.write_text(declared.replace("third_party/ix-base", "../ix-base"), encoding="utf-8")
+        elsewhere = self.mud("run", cwd=proj)
+        self.assertOk(elsewhere)
+        self.assertEqual(elsewhere.out, "11 7\n", msg=repr(elsewhere))
+        self.assertIn("outside this project's repository", elsewhere.err)
 
         # An open build keeps the store for the archive.
         (proj / "mud.toml").unlink()
