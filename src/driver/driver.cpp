@@ -1783,6 +1783,40 @@ bool prefixes_exist(const State& state, const std::string& profile) {
                      });
 }
 
+// Whether a CMake file of the project that says DOWNLOAD, or made a recorded download, was edited
+// after the last configure whose downloads mud recorded: only a traced one shows them, and Ninja's
+// is not.
+bool downloads_outdated(const fs::path& project_root, const fs::path& hook_dir) {
+  std::error_code error;
+  const auto recorded_at = fs::last_write_time(hook_dir / downloads_file, error);
+  if (error) {
+    return false;
+  }
+  std::set<std::string> made;
+  for (const auto& [url, place] : recorded_downloads(hook_dir)) {
+    made.insert(place.substr(0, place.rfind(':')));
+  }
+  std::vector<fs::path> edited;
+  for (const fs::path& file : project_cmake_files(project_root)) {
+    if (fs::last_write_time(file, error) <= recorded_at || error) {
+      continue;
+    }
+    if (made.contains(file.lexically_relative(project_root).generic_string())) {
+      return true;
+    }
+    edited.push_back(file);
+  }
+  return !download_sources(edited).empty();
+}
+
+// Whether Ninja configured `build_dir` by itself since mud last did or recorded such a configure.
+bool ninja_configured(const fs::path& build_dir) {
+  std::error_code error;
+  const auto recorded_at =
+      fs::last_write_time(configure_output_file(build_dir / names::project_hook_dir), error);
+  return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
+}
+
 Result<BuildResult> build_package(const BuildOptions& options, Package package,
                                   const Tools& tools) {
   const auto started = std::chrono::steady_clock::now();
@@ -1889,6 +1923,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::map<std::string, std::string> in_tree;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
+  bool configured_for_ninja = false; // mud's own configure followed a failed one of Ninja's
   // Every declaration taken so far in this build, not only the last configure's: what a project
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
@@ -1923,7 +1958,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const auto leave_declared = [&](const std::string& why) -> Result<bool> {
     if (!open || state.plain_fetch.contains(profile_name)) {
       return false;
-  bool configured_for_ninja = false; // mud's own configure followed a failed one of Ninja's
     }
     state.plain_fetch.insert(profile_name);
     state.configured.erase(profile_name);
@@ -2048,6 +2082,40 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (!built) {
       return std::unexpected(built.error());
     }
+    // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
+    if (ninja_configured(build_dir)) {
+      (void)write_file(configure_output_file(hook_dir), built->out + built->err);
+      if (open) {
+        if (!have_compiler) {
+          auto found = compiler_for(true, open);
+          if (!found) {
+            return std::unexpected(found.error());
+          }
+          compiler = std::move(*found);
+          have_compiler = true;
+        }
+        const auto platform = hook_state(Graph{}, tools, compiler);
+        if (!platform) {
+          return std::unexpected(platform.error());
+        }
+        if (auto recorded =
+                record_open_finds(build_dir, options.project_root, *platform, compiler);
+            !recorded) {
+          return std::unexpected(recorded.error());
+        }
+        if (downloads_outdated(options.project_root, hook_dir)) {
+          state.configured[profile_name].clear();
+          state.hash.clear();
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+          if (built->exit_code == 0) {
+            current = false;
+            continue;
+          }
+        }
+      }
+    }
     if (built->exit_code != 0) {
       if (is_wrapped(package) && !open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
@@ -2079,6 +2147,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(followed.error());
       }
       if (*followed) {
+        current = false;
+        continue;
+      }
+      // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
+      // or gives it what it lacks.
+      if (!configured_for_ninja && (built->out + built->err)
+                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+                                       std::string::npos) {
+        configured_for_ninja = true;
+        state.configured[profile_name].clear();
         current = false;
         continue;
       }
@@ -2151,16 +2229,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
     }
     auto requests = read_requests(hook_dir);
-      // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
-      // or gives it what it lacks.
-      if (!configured_for_ninja && (built->out + built->err)
-                                           .find("rebuilding 'build.ninja': subcommand failed") !=
-                                       std::string::npos) {
-        configured_for_ninja = true;
-        state.configured[profile_name].clear();
-        current = false;
-        continue;
-      }
     if (!requests) {
       return std::unexpected(requests.error());
     }

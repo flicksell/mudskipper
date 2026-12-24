@@ -2,7 +2,9 @@
 configure that Ninja runs by itself leaves for mud to say (docs/contracts/wrapped.md, "Configured
 again"; docs/contracts/generated-cmake.md, "Regeneration")."""
 
+import http.server
 import sys
+import threading
 
 from mudtest import MudTestCase
 
@@ -196,3 +198,72 @@ class NinjaConfigures(ReconfigureCase):
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+
+    def test_what_ninjas_configure_found_is_counted_and_listed(self):
+        machine = self.machine()
+        proj = self.cmake_project("counted", "add_subdirectory(src)\n", None,
+                                  {"src/CMakeLists.txt": ""})
+        built = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(built)
+        self.assertIn("Using nothing from this machine", built.err, msg=repr(built))
+        (proj / "src" / "CMakeLists.txt").write_text(
+            "find_package(Gadget REQUIRED)\nfind_path(GG_INCLUDE_DIR gadget.h)\n",
+            encoding="utf-8")
+        built = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(built)
+        said = [line.split(":")[0] for line in _said(built, "Using")]
+        self.mud("clean", cwd=proj)
+        fresh = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(fresh)
+        self.assertEqual(said, [line.split(":")[0] for line in _said(fresh, "Using")],
+                         msg=repr(built))
+        self.assertIn("from this machine", said[0], msg=repr(built))
+
+    def test_what_ninjas_configure_found_is_in_the_status(self):
+        if self.cmake_version() < (4, 1):
+            self.skipTest("an older CMake does not log its find commands")
+        machine = self.machine()
+        proj = self.cmake_project("status", "add_subdirectory(src)\n", None,
+                                  {"src/CMakeLists.txt": ""})
+        self.assertOk(self.mud("build", cwd=proj, env=machine))
+        (proj / "src" / "CMakeLists.txt").write_text("find_path(GG_INCLUDE_DIR gadget.h)\n",
+                                                     encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj, env=machine))
+        status = self.mud("status", cwd=proj, env=machine)
+        self.assertOk(status)
+        self.assertIn("GG_INCLUDE_DIR", status.out, msg=repr(status))
+
+    def test_a_download_ninjas_configure_made_is_counted(self):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        env = self.env()
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1"
+        proj = self.cmake_project("downloads", "add_subdirectory(src)\n", None,
+                                  {"src/CMakeLists.txt": ""})
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        below = proj / "src" / "CMakeLists.txt"
+        said = "1 file its configure downloads, with no hash"
+        for text, there in (
+            (f"file(DOWNLOAD http://127.0.0.1:{server.server_address[1]}/answer.cmake "
+             "${CMAKE_BINARY_DIR}/answer.cmake)\n", True),
+            ("", False),
+        ):
+            below.write_text(text, encoding="utf-8")
+            built = self.mud("build", cwd=proj, env=env)
+            self.assertOk(built)
+            self.assertEqual(said in built.err, there, msg=repr(built))
+            again = self.mud("build", cwd=proj, env=env)
+            self.assertOk(again)
+            self.assertNotIn("Configuring", again.err, msg=repr(again))
+            self.assertEqual(said in again.err, there, msg=repr(again))
