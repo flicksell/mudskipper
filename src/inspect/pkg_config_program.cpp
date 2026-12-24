@@ -87,17 +87,20 @@ bool satisfies(std::string_view version, std::string_view op, std::string_view w
   return false;
 }
 
-struct Query {
-  std::string name;
-  std::string op;      // empty when there is no constraint
-  std::string version; // the constraint's version
-};
+bool satisfies(std::string_view version, const PkgConfigModule& wanted) {
+  return wanted.op.empty() || satisfies(version, wanted.op, wanted.version);
+}
+
+// `b >= 2`, or `b`.
+std::string text_of(const PkgConfigModule& module) {
+  return module.op.empty() ? module.name : module.name + " " + module.op + " " + module.version;
+}
 
 bool is_operator_char(char ch) { return ch == '<' || ch == '>' || ch == '=' || ch == '!'; }
 
 // The modules of the command line, which may be split across arguments or not:
 // `"a >= 1" b`, `a ">=" 1`, `a>=1,b`.
-std::optional<std::vector<Query>> parse_queries(const std::vector<std::string>& words) {
+std::optional<std::vector<PkgConfigModule>> parse_queries(const std::vector<std::string>& words) {
   std::vector<std::string> tokens;
   for (const std::string& word : words) {
     std::size_t i = 0;
@@ -116,12 +119,12 @@ std::optional<std::vector<Query>> parse_queries(const std::vector<std::string>& 
       tokens.push_back(word.substr(start, i - start));
     }
   }
-  std::vector<Query> queries;
+  std::vector<PkgConfigModule> queries;
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     if (is_operator_char(tokens[i].front())) {
       return std::nullopt;
     }
-    Query query{tokens[i], "", ""};
+    PkgConfigModule query{tokens[i], "", ""};
     if (i + 1 < tokens.size() && is_operator_char(tokens[i + 1].front())) {
       if (i + 2 >= tokens.size()) {
         return std::nullopt;
@@ -244,7 +247,7 @@ private:
   const PkgConfigFile* load(const std::string& name, std::string& message);
   bool collect(const std::string& name, bool with_private, std::vector<std::string>& order,
                std::set<std::string>& visiting, const std::string& required_by);
-  std::vector<std::string> closure(const std::vector<Query>& queries, bool with_private);
+  std::vector<std::string> closure(const std::vector<PkgConfigModule>& queries, bool with_private);
   void list_all();
 };
 
@@ -292,7 +295,7 @@ bool Program::collect(const std::string& name, bool with_private, std::vector<st
     return false;
   }
   visiting.insert(name);
-  std::vector<std::string> required = pc->requires_public;
+  std::vector<PkgConfigModule> required = pc->requires_public;
   // pkg-config fails on a missing private requirement whatever is asked.
   required.insert(required.end(), pc->requires_private.begin(), pc->requires_private.end());
   bool ok = true;
@@ -300,21 +303,29 @@ bool Program::collect(const std::string& name, bool with_private, std::vector<st
     const bool is_private = i >= pc->requires_public.size();
     std::vector<std::string> ignored_order;
     std::set<std::string> ignored_visiting;
-    if (is_private && !with_private) {
-      ok = collect(required[i], false, ignored_order, ignored_visiting, name) && ok;
+    std::string ignored_message;
+    if (const PkgConfigFile* found = load(required[i].name, ignored_message);
+        found != nullptr && !satisfies(found->version, required[i])) {
+      error("Package '" + name + "' requires '" + text_of(required[i]) + "' but version of " +
+            required[i].name + " is " + found->version);
+      ok = false;
       continue;
     }
-    ok = collect(required[i], with_private, order, visiting, name) && ok;
+    if (is_private && !with_private) {
+      ok = collect(required[i].name, false, ignored_order, ignored_visiting, name) && ok;
+      continue;
+    }
+    ok = collect(required[i].name, with_private, order, visiting, name) && ok;
   }
   visiting.erase(name);
   order.push_back(name);
   return ok;
 }
 
-std::vector<std::string> Program::closure(const std::vector<Query>& queries, bool with_private) {
+std::vector<std::string> Program::closure(const std::vector<PkgConfigModule>& queries, bool with_private) {
   std::vector<std::string> order;
   std::set<std::string> visiting;
-  for (const Query& query : queries) {
+  for (const PkgConfigModule& query : queries) {
     if (!collect(query.name, with_private, order, visiting, "")) {
       output_.exit_code = 1;
     }
@@ -471,7 +482,7 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
   }
 
   // Every module must exist, with its requirements, and satisfy its constraints.
-  for (const Query& query : *queries) {
+  for (const PkgConfigModule& query : *queries) {
     std::string message;
     const PkgConfigFile* pc = load(query.name, message);
     if (pc == nullptr) {
@@ -494,19 +505,37 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
   if (output_.exit_code != 0) {
     return output_;
   }
-  closure(*queries, true);
+  // As pkg-config does, a module conflicts with what it requires itself, not with the other
+  // modules asked for.
+  for (const std::string& name : closure(*queries, true)) {
+    const std::vector<PkgConfigModule>& conflicts = loaded_.at(name).conflicts;
+    if (output_.exit_code != 0 || conflicts.empty()) {
+      continue;
+    }
+    for (const std::string& required : closure({{name, {}, {}}}, true)) {
+      const std::string& version = loaded_.at(required).version;
+      for (const PkgConfigModule& conflict : conflicts) {
+        if (conflict.name == required && satisfies(version, conflict)) {
+          error("Version " + version + " of " + required + " creates a conflict.\n(" +
+                text_of(conflict) + " conflicts with " + name + " " + loaded_.at(name).version +
+                ")");
+          output_.exit_code = 1;
+        }
+      }
+    }
+  }
   if (output_.exit_code != 0) {
     return output_;
   }
 
   if (o.modversion) {
-    for (const Query& query : *queries) {
+    for (const PkgConfigModule& query : *queries) {
       output_.out += loaded_.at(query.name).version + "\n";
     }
   }
   if (o.variable) {
     std::string line;
-    for (const Query& query : *queries) {
+    for (const PkgConfigModule& query : *queries) {
       const auto& variables = loaded_.at(query.name).variables;
       const auto it = variables.find(*o.variable);
       const std::string value = it == variables.end() ? "" : it->second;
@@ -517,18 +546,18 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
     output_.out += line + "\n";
   }
   if (o.print_variables) {
-    for (const Query& query : *queries) {
+    for (const PkgConfigModule& query : *queries) {
       for (const auto& variable : loaded_.at(query.name).variables) {
         output_.out += variable.first + "\n";
       }
     }
   }
   if (o.print_requires || o.print_requires_private) {
-    for (const Query& query : *queries) {
+    for (const PkgConfigModule& query : *queries) {
       const PkgConfigFile& pc = loaded_.at(query.name);
-      for (const std::string& name :
+      for (const PkgConfigModule& module :
            o.print_requires ? pc.requires_public : pc.requires_private) {
-        output_.out += name + "\n";
+        output_.out += text_of(module) + "\n";
       }
     }
   }

@@ -125,6 +125,15 @@ Result<std::vector<std::string>> select_targets(std::string_view name,
 
 // ---------------------------------------------------------------------------- generated packages
 
+// A module a `.pc` file or a command line names, with the versions of it that do.
+struct PkgConfigModule {
+  std::string name;
+  std::string op;      // <, <=, =, !=, >= or >; empty when any version does
+  std::string version; // what `op` compares with
+
+  bool operator==(const PkgConfigModule&) const = default;
+};
+
 // One `.pc` file as pkg-config reads it, its variables expanded.
 struct PkgConfigFile {
   std::map<std::string, std::string> variables;
@@ -134,9 +143,10 @@ struct PkgConfigFile {
   std::vector<std::string> cflags;
   std::vector<std::string> libs;
   std::vector<std::string> libs_private;
-  // Module names, in order, version constraints left out.
-  std::vector<std::string> requires_public;
-  std::vector<std::string> requires_private;
+  // `Requires`, `Requires.private` and `Conflicts`, each in order.
+  std::vector<PkgConfigModule> requires_public;
+  std::vector<PkgConfigModule> requires_private;
+  std::vector<PkgConfigModule> conflicts;
 };
 
 // Parses the text of a `.pc` file. `predefined` holds the variables set before the file is read

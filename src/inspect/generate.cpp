@@ -520,9 +520,9 @@ private:
       target.link_libraries.assign(libraries.begin() + 1, libraries.end());
     }
 
-    std::vector<std::string> modules = pc->requires_public;
+    std::vector<PkgConfigModule> modules = pc->requires_public;
     modules.insert(modules.end(), pc->requires_private.begin(), pc->requires_private.end());
-    for (const std::string& module : modules) {
+    for (const auto& [module, op, version] : modules) {
       if (!is_valid_name(module)) {
         skip(rel, "a required module's name is not a valid package name");
         continue;

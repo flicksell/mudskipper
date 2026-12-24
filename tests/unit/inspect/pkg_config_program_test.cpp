@@ -78,6 +78,35 @@ TEST_CASE("mud's pkg-config checks versions as pkg-config does") {
   CHECK(wrong.err == "Requested 'foo < 1' but version of Foo is 1.2.10\n");
 }
 
+TEST_CASE("mud's pkg-config does not find a module whose requirements have another version") {
+  const Folders f;
+  const auto module = [&](const std::string& name, const std::string& fields) {
+    test::put(f.first / (name + ".pc"), "Name: " + name + "\nVersion: 1\n" + fields);
+  };
+  module("newer", "Requires: foo >= 1.2, bar >= 99\n");
+  const auto newer = f.run({"--print-errors", "--exists", "newer"});
+  CHECK(newer.exit_code == 1);
+  CHECK(newer.err == "Package 'newer' requires 'bar >= 99' but version of bar is 2.0\n");
+  module("newer-private", "Requires.private: bar >= 99\n");
+  CHECK(f.run({"--libs", "newer-private"}).exit_code == 1);
+  module("through", "Requires: newer\n");
+  CHECK(f.run({"--exists", "through"}).exit_code == 1);
+  module("met", "Requires: foo >= 1.2, bar < 3 bar != 1\n");
+  CHECK(f.run({"--exists", "met"}).exit_code == 0);
+  CHECK(f.run({"--print-requires", "met"}).out == "foo >= 1.2\nbar < 3\nbar != 1\n");
+
+  // A conflict is with what the module itself requires, however far down.
+  module("conflicts", "Requires: foo\nConflicts: bar < 9\n");
+  const auto conflicts = f.run({"--print-errors", "--exists", "conflicts"});
+  CHECK(conflicts.exit_code == 1);
+  CHECK(conflicts.err ==
+        "Version 2.0 of bar creates a conflict.\n(bar < 9 conflicts with conflicts 1)\n");
+  module("old-conflict", "Requires: foo\nConflicts: bar < 2, nothing\n");
+  CHECK(f.run({"--exists", "old-conflict"}).exit_code == 0);
+  module("any-version", "Requires: bar\nConflicts: bar\n");
+  CHECK(f.run({"--exists", "any-version"}).exit_code == 1);
+}
+
 TEST_CASE("mud's pkg-config finds nothing outside its folders") {
   const Folders f;
   const auto missing = f.run({"--print-errors", "--short-errors", "--modversion", "zlib"});

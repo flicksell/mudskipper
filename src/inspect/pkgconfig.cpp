@@ -2,8 +2,10 @@
 // See docs/contracts/interception.md, "Target discovery".
 #include "inspect/inspect.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -159,10 +161,10 @@ Result<std::vector<std::string>> split_arguments(std::string_view text) {
 
 bool is_operator_char(char ch) { return ch == '<' || ch == '>' || ch == '=' || ch == '!'; }
 
-// The module names of a `Requires` field: separated by commas or spaces, each optionally
+// The modules of a `Requires` or `Conflicts` field: separated by commas or spaces, each optionally
 // followed by an operator and a version.
-std::vector<std::string> module_names(std::string_view text) {
-  std::vector<std::string> names;
+std::vector<PkgConfigModule> modules_of(std::string_view text) {
+  std::vector<PkgConfigModule> modules;
   std::size_t i = 0;
   const auto skip_separators = [&] {
     while (i < text.size() && (is_space(text[i]) || text[i] == ',')) {
@@ -178,25 +180,30 @@ std::vector<std::string> module_names(std::string_view text) {
     while (i < text.size() && !is_space(text[i]) && text[i] != ',' && !is_operator_char(text[i])) {
       ++i;
     }
-    if (i > start) {
-      names.emplace_back(text.substr(start, i - start));
-    }
+    PkgConfigModule module{std::string(text.substr(start, i - start)), {}, {}};
     while (i < text.size() && is_space(text[i])) {
       ++i;
     }
     if (i < text.size() && is_operator_char(text[i])) {
+      const std::size_t op = i;
       while (i < text.size() && is_operator_char(text[i])) {
         ++i;
       }
+      module.op = text.substr(op, i - op);
       while (i < text.size() && is_space(text[i])) {
         ++i;
       }
+      const std::size_t version = i;
       while (i < text.size() && !is_space(text[i]) && text[i] != ',') {
         ++i;
       }
+      module.version = text.substr(version, i - version);
+    }
+    if (!module.name.empty()) {
+      modules.push_back(std::move(module));
     }
   }
-  return names;
+  return modules;
 }
 
 } // namespace
@@ -258,14 +265,11 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
       parsed = arguments(pc.libs);
     } else if (key == "Libs.private") {
       parsed = arguments(pc.libs_private);
-    } else if (key == "Requires") {
-      for (std::string& name : module_names(*value)) {
-        pc.requires_public.push_back(std::move(name));
-      }
-    } else if (key == "Requires.private") {
-      for (std::string& name : module_names(*value)) {
-        pc.requires_private.push_back(std::move(name));
-      }
+    } else if (key == "Requires" || key == "Requires.private" || key == "Conflicts") {
+      std::vector<PkgConfigModule>& field = key == "Requires"    ? pc.requires_public
+                                            : key == "Conflicts" ? pc.conflicts
+                                                                 : pc.requires_private;
+      std::ranges::move(modules_of(*value), std::back_inserter(field));
     }
     if (!parsed) {
       return std::unexpected(parsed.error());
