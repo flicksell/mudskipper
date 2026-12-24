@@ -216,7 +216,7 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 - **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.
 - A package with no library, no executables and no tests is an error, except in wrapped mode.
 - A `main` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
-- Two targets of the same kind with the same name is an error.
+- Two targets with one name are an error that names the file of each. They have one name when their CMake targets or their program files ([Target model](#target-model)) are called the same, compared without regard to case on every system: `tests/Parse.cc` and `tests/parse.cpp` would be one program on macOS and Windows, where the second replaces the first and `mud test` runs it twice.
 - A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.
 - Only direct children count: `tests/sub/x.cpp` is in no target, and `src/sub/main.cpp` is a library source.
 - Extensions are matched exactly and in lower case.
@@ -232,7 +232,7 @@ The names below are fixed. `build.cmake` and wrapped-mode CMake refer to them.
 | Executable | `bin_<name>` | `<name>` | none |
 | Test | `test_<name>` | `test_<name>` | none |
 
-The prefixes mean an executable, a test and the library can share a name without colliding.
+The prefixes mean an executable, a test and the library can share a name without colliding. What still collides (an executable `test_x` beside a test `x`, a library `bin_tool` beside an executable `tool`) is an error of the layout conventions.
 
 ### What links what
 

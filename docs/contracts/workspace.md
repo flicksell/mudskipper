@@ -70,7 +70,7 @@ The `[dependencies]` and `[dev-dependencies]` of all members, less those that ar
 - A test runs in its member's folder.
 - `[cmake] options` are cache variables of the one configure: those of all members together. Two members that give an option different values are an error. So are two members with different `msvc-runtime` settings, on every system: a program has one MSVC runtime library.
 
-**Names are one namespace.** Programs of all members go into one `bin/`, and CTest knows tests by name. Two targets of different members with the same CMake target name or the same program file name, compared without regard to case, are an error that names both members and both targets.
+**Names are one namespace.** Programs of all members go into one `bin/`, and CTest knows tests by name. Two targets of different members with the same CMake target name or the same program file name, compared without regard to case, are an error that names both members, and both targets with the files of their `main`. It is the rule of one package ([manifest.md](manifest.md), "Layout conventions") over all members.
 
 The files of a member, for its default sources and its globs, are those in its folder less those in the folder of another member below it: the root's `src/**` never takes a member's sources. That holds for a package that a project elsewhere uses as a dependency as well: it is built from the same files there.
 

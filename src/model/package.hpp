@@ -19,6 +19,7 @@ struct Target {
   std::string name;       // plain name: "game", "parse"
   std::string cmake_name; // "game", "bin_game", "test_parse"
   LibType lib_type = LibType::static_lib; // libraries only
+  std::string main; // the file that defines main(), one of `sources`; empty for a library
 
   // All paths are relative to the project root, use '/', and are sorted.
   std::vector<std::string> sources;
