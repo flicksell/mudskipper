@@ -822,6 +822,14 @@ TEST_CASE("probe records a package that links another package of the prefix with
                            "set_property(TARGET Loads::loads PROPERTY INTERFACE_LINK_LIBRARIES "
                            "Core::core)\n");
 
+  // A lookup that a comment speaks of is none.
+  write_config_package(prefix, "Told", "1.0.0",
+                       "# find_dependency(Core) was dropped in 2.0\n"
+                       "#[[ find_package(Core)\n find_dependency(Core) ]]\n" +
+                           define_imported("Told::told", "INTERFACE") +
+                           "set_property(TARGET Told::told PROPERTY INTERFACE_LINK_LIBRARIES "
+                           "Core::core)\n");
+
   // As Boost's config files: loaded only when not loaded yet, which it is by then.
   write_config_package(prefix, "Guarded", "1.0.0",
                        "include(CMakeFindDependencyMacro)\nif(NOT Core_FOUND)\n"
@@ -852,12 +860,14 @@ TEST_CASE("probe records a package that links another package of the prefix with
     finds.push_back(pkg.find);
   }
   CHECK(finds == std::vector<std::string>{"Core", "Guarded", "Listed", "Loads"});
-  REQUIRE(result->broken.size() == 1);
+  REQUIRE(result->broken.size() == 2);
   CHECK(result->broken[0].find == "Extra");
   CHECK(contains(result->broken[0].error, "Core::core"));
   CHECK(contains(result->broken[0].error, "does not load"));
   CHECK(result->broken[0].targets ==
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
+  CHECK(result->broken[1].find == "Told");
+  CHECK(contains(result->broken[1].error, "does not load"));
 }
 
 TEST_CASE("probe settles packages in doubt together, and loads what the entry was built against once") {
