@@ -2,6 +2,7 @@
 libraries built with plain CMake. See docs/contracts/testing.md."""
 
 import hashlib
+import importlib.util
 import subprocess
 import sys
 import tarfile
@@ -23,6 +24,23 @@ def files_of(root):
         for path in root.rglob("*")
         if path.is_file() and ".git" not in path.relative_to(root).parts
     }
+
+
+class CorpusRunnerTest(MudTestCase):
+    def test_what_an_entry_installs_leaves_out_folders_named_for_another_library(self):
+        path = FIXTURES.parent / "corpus" / "run.py"
+        spec = importlib.util.spec_from_file_location("corpus_run", path)
+        corpus = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, corpus_run=corpus):
+            spec.loader.exec_module(corpus)
+        # As trompeloeil installs an adapter for each test framework, and a folder of its own.
+        prefix = self.make_project("entry", {
+            "include/mocks.hpp": "", "include/mocks/mock.hpp": "", "include/mocks/mocks.hpp": "",
+            "include/criterion/mocks.hpp": "", "include/detail/mocks.hpp": "",
+            "include/detail/other.hpp": "", "lib/pkgconfig/mocks.pc": "",
+        })
+        self.assertEqual(corpus.installed_names(prefix, {"name": "mocks"}),
+                         {"pc": ["mocks"], "include": ["detail", "mocks", "mocks.hpp"]})
 
 
 class LibRepoTest(MudTestCase):

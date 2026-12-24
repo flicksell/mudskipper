@@ -359,7 +359,7 @@ termcolor 2.1.0 include=termcolor
 tinycbor 7.1 pc=tinycbor include=tinycbor
 tl-optional 1.1.0 include=tl
 toml11 4.4.0 include=toml.hpp,toml11
-trompeloeil 50 include=boost,cantata,catch2,criterion,crpcut,cxxtest,doctest,gtest,trompeloeil,trompeloeil.hpp
+trompeloeil 50 include=trompeloeil,trompeloeil.hpp
 tsl-robin-map 1.4.1 include=tsl
 uni-algo 1.2.0 include=uni_algo
 unordered-dense 5.5.0 include=ankerl

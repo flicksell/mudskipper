@@ -744,7 +744,11 @@ def load_all_store_entries(store_dir: Path) -> list[tuple[Path, dict[str, Any]]]
 def installed_names(prefix: Path, meta: dict[str, Any]) -> dict[str, list[str]]:
     """What a store entry installed that a project may ask for by name: its pkg-config modules
     (the `.pc` files of its pkg-config folders) and the names directly under its include
-    folder, each sorted. tests/corpus/installs.py writes them into registry/installs.txt."""
+    folder, each sorted. tests/corpus/installs.py writes them into registry/installs.txt.
+
+    Without a folder that holds nothing but the package's own header: it has the name of what the
+    header is for (trompeloeil's criterion/trompeloeil.hpp), and who looks for criterion/criterion.h
+    does not want trompeloeil."""
     folders = ["lib/pkgconfig", "lib64/pkgconfig", "share/pkgconfig"]
     raw = meta.get("pkgconfig_dirs")
     if isinstance(raw, list):
@@ -754,8 +758,17 @@ def installed_names(prefix: Path, meta: dict[str, Any]) -> dict[str, list[str]]:
         if (prefix / folder).is_dir():
             modules.update(path.stem for path in (prefix / folder).glob("*.pc") if path.is_file())
     include = prefix / "include"
+    package = str(meta.get("name", "")).lower()
+
+    def for_another(path: Path) -> bool:
+        if not path.is_dir() or path.name.lower() == package:
+            return False
+        stems = {file.stem.lower() for file in path.rglob("*") if file.is_file()}
+        return stems == {package}
+
     names = sorted(path.name for path in include.iterdir()
-                   if not path.name.startswith(".")) if include.is_dir() else []
+                   if not path.name.startswith(".") and not for_another(path)
+                   ) if include.is_dir() else []
     return {"pc": sorted(modules), "include": names}
 
 
