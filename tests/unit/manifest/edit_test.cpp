@@ -227,7 +227,7 @@ fmt = "12" # trailing
   CHECK(parse_ok(without_libpp).dependencies[0].name == "fmt");
 }
 
-TEST_CASE("manifest edit: without_dependency removes a dependency table up to the next header") {
+TEST_CASE("manifest edit: without_dependency removes a dependency table with those below it") {
   const std::string before = R"([package]
 name = "game"
 version = "0.1.0"
@@ -251,6 +251,50 @@ version = "0.1.0"
 warnings = "all"
 )");
   CHECK(parse_ok(after).dependencies.empty());
+}
+
+TEST_CASE("manifest edit: without_dependency keeps the comments after a dependency table") {
+  const std::string before = R"([package]
+name = "game"
+version = "0.1.0"
+
+[dependencies.fmt]
+version = "12" # the newest
+# which goes with the entry
+[dependencies.fmt.options]
+FMT_INSTALL = true
+
+# Warnings are errors in CI: do not remove
+[build]
+warnings-as-errors = true
+
+[dependencies.zlib]
+version = "1.3"
+# the last line
+)";
+  const std::string without_fmt = edit_ok(mud::without_dependency(before, "fmt"));
+  CHECK(without_fmt == R"([package]
+name = "game"
+version = "0.1.0"
+
+# Warnings are errors in CI: do not remove
+[build]
+warnings-as-errors = true
+
+[dependencies.zlib]
+version = "1.3"
+# the last line
+)");
+  CHECK(edit_ok(mud::without_dependency(without_fmt, "zlib")) == R"([package]
+name = "game"
+version = "0.1.0"
+
+# Warnings are errors in CI: do not remove
+[build]
+warnings-as-errors = true
+
+# the last line
+)");
 }
 
 TEST_CASE("manifest edit: without_dependency errors on missing entry and unsupported forms") {

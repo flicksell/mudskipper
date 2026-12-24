@@ -565,12 +565,24 @@ Result<std::string> without_dependency(std::string_view toml_text, std::string_v
     } else if (stmt.path.size() >= 2 && stmt.path[0] == target && stmt.path[1] == name) {
       if (stmt.is_array_table) return edit_by_hand();
       found_table = true;
-      std::size_t end_pos = toml_text.size();
+      // The entry ends with the last line of its last table: a comment after that belongs to what
+      // follows, or is the user's own. The empty lines between go with the entry.
+      std::size_t end_pos = stmt.line_end;
       for (std::size_t j = i + 1; j < statements.size(); ++j) {
-        if (statements[j].kind == Statement::Kind::table_header) {
-          end_pos = statements[j].line_start;
+        const Statement& next = statements[j];
+        if (next.kind == Statement::Kind::table_header &&
+            !(next.path.size() >= 2 && next.path[0] == target && next.path[1] == name)) {
           break;
         }
+        end_pos = next.line_end;
+      }
+      while (end_pos < toml_text.size()) {
+        const std::size_t line_end = advance_to_line_end(toml_text, end_pos);
+        if (toml_text.substr(end_pos, line_end - end_pos).find_first_not_of(" \t\r\n") !=
+            std::string_view::npos) {
+          break;
+        }
+        end_pos = line_end;
       }
       ranges.emplace_back(stmt.line_start, end_pos);
     }
