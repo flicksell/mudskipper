@@ -11,7 +11,8 @@
     "51337168761": {"date": "2026-12-23T12:54:02Z", "commit": "d56011c2f59f92f00c8095a9fa9843021c927b3e"},
     "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"},
     "51441592053": {"date": "2026-12-23T21:24:42Z", "commit": "cb67e5b1bb0dc8b302596b633a7f28de999d58c9"},
-    "51458008178": {"date": "2026-12-23T22:54:56Z", "commit": "fa82e58dc030130cdf5143a67ace32f0a1bbc057"}
+    "51458008178": {"date": "2026-12-23T22:54:56Z", "commit": "fa82e58dc030130cdf5143a67ace32f0a1bbc057"},
+    "51579491816": {"date": "2026-12-24T11:53:49Z", "commit": "9891aa482f78f63b3d9e935692d9cc28aba5e3fc"}
   },
   "libraries": {
     "abseil": {
@@ -1152,8 +1153,8 @@
     },
     "qttools": {
       "6.12.1": {
-        "linux": {"result": "fail", "run": "51458008178", "of": "1344e0ffe418", "reason": "configuring `qttools` failed"},
-        "windows": {"result": "fail", "run": "51458008178", "of": "1344e0ffe418", "reason": "configuring `qttools` failed"}
+        "linux": {"result": "pass", "run": "51579491816", "of": "536f562bfbc5", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51579491816", "of": "536f562bfbc5", "deps": ["qt"]}
       }
     },
     "qtwebchannel": {
