@@ -3,7 +3,6 @@
 #include "cli/commands.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -274,8 +273,7 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
   if (!unbuilt.empty()) {
     warning(not_built);
   }
-  std::fwrite(out.data(), 1, out.size(), stdout);
-  std::fflush(stdout);
+  print(out);
   return 0;
 }
 

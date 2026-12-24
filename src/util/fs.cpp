@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <string>
 #include <system_error>
 
 #ifdef _WIN32
@@ -242,25 +243,9 @@ Result<std::filesystem::path> home_dir() {
   return normal;
 }
 
-namespace {
-
-// The owner of `path`, a link not followed. Nothing on Windows, where only administrators may
-// write in the folders above a user's own.
-std::optional<unsigned long> owner_of([[maybe_unused]] const std::filesystem::path& path) {
-#ifndef _WIN32
-  struct stat info {};
-  if (::lstat(path.c_str(), &info) == 0) {
-    return info.st_uid;
-  }
-#endif
-  return std::nullopt;
-}
-
-} // namespace
-
 std::optional<std::filesystem::path> internal::find_project_root(
-    const std::filesystem::path& start, unsigned long user,
-    const std::function<std::optional<unsigned long>(const std::filesystem::path&)>& owner,
+    const std::filesystem::path& start, const std::string& user,
+    const std::function<std::optional<std::string>(const std::filesystem::path&)>& owner,
     std::filesystem::path* refused) {
   std::error_code error;
   std::filesystem::path folder = std::filesystem::absolute(start, error).lexically_normal();
@@ -269,7 +254,7 @@ std::optional<std::filesystem::path> internal::find_project_root(
   }
   // The user who runs mud and the owner of the folder it was started in differ in a container
   // that runs as root on a folder of the host, and under sudo.
-  std::optional<unsigned long> started_in;
+  std::optional<std::string> started_in;
   const auto trusted = [&](const std::filesystem::path& path) {
     const auto id = owner(path);
     return !id || *id == user || id == started_in;
@@ -301,11 +286,19 @@ std::optional<std::filesystem::path> internal::find_project_root(
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
                                                        std::filesystem::path* refused) {
 #ifdef _WIN32
-  const unsigned long user = 0;
+  const std::string user = win32::current_user();
+  const auto owner = [&](const std::filesystem::path& path) { return win32::owner_of(path, user); };
 #else
-  const unsigned long user = ::geteuid();
+  const std::string user = std::to_string(::geteuid());
+  const auto owner = [](const std::filesystem::path& path) -> std::optional<std::string> {
+    struct stat info {}; // of a link itself
+    if (::lstat(path.c_str(), &info) != 0) {
+      return std::nullopt;
+    }
+    return std::to_string(info.st_uid);
+  };
 #endif
-  return internal::find_project_root(start, user, owner_of, refused);
+  return internal::find_project_root(start, user, owner, refused);
 }
 
 std::vector<std::string> list_files(const std::filesystem::path& root) {

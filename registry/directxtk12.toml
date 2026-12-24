@@ -1,11 +1,7 @@
-# A program links d3d12.lib itself.
-# GitHub's archive, not git: it has the CRLF line ends without which cmd misreads the script that
-# compiles the shaders.
 name = "directxtk12"
 version = "2026.12"
 
-url = "https://github.com/microsoft/DirectXTK12/archive/refs/tags/dec2026.tar.gz"
-sha256 = "c62506fc04cb071bf00470f1e04b461078bad74ae062c5f66ea5c80d1c67a772"
+git = "https://github.com/microsoft/DirectXTK12"
+rev = "cf883d4ab226118febcf4c2188e2802a2ff02bd0" # dec2026
 
-repositories = ["https://github.com/microsoft/DirectXTK12"]
 systems = ["windows"]

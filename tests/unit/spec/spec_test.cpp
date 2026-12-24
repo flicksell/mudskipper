@@ -230,14 +230,14 @@ TEST_CASE("the source identity is what the content is, without what was asked fo
 }
 
 TEST_CASE("the source id is the first 16 characters of the SHA-256 of the identity") {
-  // Checked against `shasum -a 256`; for a git source after a line `2`, how its files are made.
+  // Checked against `shasum -a 256`; for a git source after a line `3`, how its files are made.
   const mud::Pin png = git_pin("https://github.com/pnggroup/libpng", "tag", "v1.6.59", png_commit);
-  CHECK(mud::source_id(png) == "ade62e90440f8ff5");
+  CHECK(mud::source_id(png) == "e4aaaef8897c65f3");
   const mud::Pin zlib = url_pin("https://example.com/zlib-1.3.2.tar.gz", archive_hash);
   CHECK(mud::source_id(zlib) == "83904ff1f352b03b");
 
   for (const mud::Pin& pin : {png, zlib}) {
-    const std::string first_line = pin.kind == mud::Pin::Kind::git ? "2\n" : "";
+    const std::string first_line = pin.kind == mud::Pin::Kind::git ? "3\n" : "";
     CHECK(mud::source_id(pin) ==
           mud::sha256_hex(first_line + mud::source_identity(pin)).substr(0, 16));
   }

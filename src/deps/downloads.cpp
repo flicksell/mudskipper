@@ -168,7 +168,7 @@ std::string download_place(const Download& download, const fs::path& base) {
 }
 
 std::vector<std::string> trace_arguments(const fs::path& trace) {
-  return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.string()};
+  return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.generic_string()};
 }
 
 std::vector<Download> traced_downloads(std::string_view trace,
@@ -288,7 +288,7 @@ Result<std::string> file_hash(const fs::path& cmake, const fs::path& file,
   Command command;
   command.program = cmake;
   command.args = {"-DALGORITHM=" + std::string(algorithm), "-DFILE=" + file.generic_string(),
-                  "-P", script.string()};
+                  "-P", script.generic_string()};
   auto computed = capture(command);
   std::error_code ignored;
   fs::remove(script, ignored);
