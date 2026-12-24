@@ -614,6 +614,7 @@ bool write_all(int fd, const char* data, std::size_t size) {
 
 volatile std::sig_atomic_t interrupted_flag = 0;
 volatile std::sig_atomic_t running_child = 0;
+volatile std::sig_atomic_t passed_on = 0;
 
 void on_interrupt(int, siginfo_t* info, void*) {
   interrupted_flag = 1;
@@ -621,6 +622,7 @@ void on_interrupt(int, siginfo_t* info, void*) {
   if (info != nullptr && info->si_pid > 0 && running_child > 0) {
     const int code = errno;
     kill(static_cast<pid_t>(running_child), SIGINT);
+    passed_on = 1;
     errno = code;
   }
 }
@@ -740,9 +742,26 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
     return fail("cannot run " + program.string() + ": pipe: " + error_text(errno));
   }
 
+  // An interrupt that comes while the child is being started waits until the child is on record,
+  // and is then passed on to it whoever sent it: the child may not have been there to get it, and
+  // not every system still says who sent a signal that waited.
+  sigset_t interrupt;
+  sigset_t before;
+  sigemptyset(&interrupt);
+  sigaddset(&interrupt, SIGINT);
+  const bool held = pthread_sigmask(SIG_BLOCK, &interrupt, &before) == 0;
+  passed_on = 0;
   const pid_t pid = fork();
   if (pid > 0) {
     running_child = pid;
+  }
+  if (held && pid != 0) {
+    sigset_t waiting;
+    const bool came = sigpending(&waiting) == 0 && sigismember(&waiting, SIGINT) == 1;
+    pthread_sigmask(SIG_SETMASK, &before, nullptr); // the handler runs here
+    if (came && pid > 0 && interrupted_flag != 0 && passed_on == 0) {
+      kill(pid, SIGINT);
+    }
   }
   if (pid < 0) {
     const std::string reason = error_text(errno);
@@ -752,6 +771,15 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
   }
   if (pid == 0) {
     // In the child: only async-signal-safe calls, and no allocation, until the program starts.
+    if (held) {
+      // Until the program starts, an interrupt ends the child as it would end the program.
+      struct sigaction current {};
+      if (sigaction(SIGINT, nullptr, &current) == 0 && (current.sa_flags & SA_SIGINFO) != 0 &&
+          current.sa_sigaction == on_interrupt) {
+        signal(SIGINT, SIG_DFL);
+      }
+      pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    }
     bool ready = true;
     if (out_fd >= 0) {
       const bool shared = command.share_stdin && fcntl(STDIN_FILENO, F_GETFD) >= 0;
