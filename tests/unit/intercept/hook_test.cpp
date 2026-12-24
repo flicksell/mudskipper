@@ -1558,6 +1558,8 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(printed(run, "again from the config file=1"));
   CHECK(printed(run, "Cached is found twice"));
   CHECK(printed(run, "Guarded is found twice"));
+  CHECK(printed(run, "Cached has a true value"));
+  CHECK(printed(run, "Guarded has a true value"));
   CHECK(printed(run, "alpha=" + state.known[0].prefix.generic_string()));
   CHECK(printed(run, "Absent_FOUND=0"));
   CHECK(printed(run, "library found"));
