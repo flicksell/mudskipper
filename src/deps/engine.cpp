@@ -23,6 +23,7 @@
 
 #include "deps/backends.hpp"
 #include "deps/downloads.hpp"
+#include "deps/failure.hpp"
 #include "deps/plan.hpp"
 #include "deps/trim.hpp"
 #include "gen/gen.hpp"
@@ -138,26 +139,30 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
   return captured;
 }
 
-// The help of a failed configure, build or install of the package whose source is in
-// `source_dir`: the log, and that the disk was full, or how to fetch submodules when the source
-// has some that were not.
-std::string failure_help(const fs::path& log, const fs::path& source_dir, const Pin& pin) {
+// The help of a configure, build or install that failed with `output`, of the package whose source
+// is in `source_dir`, or was built from the private copy `copy` of it: the log, and that the disk was full or which
+// submodule was not fetched, when the output says so.
+std::string failure_help(const fs::path& log, const Captured& output, const fs::path& source_dir,
+                         const fs::path& copy, const Pin& pin) {
   std::string help = "see " + log.string();
-  const std::string text = read_file(log).value_or("");
-  if (text.find("No space left on device") != std::string::npos ||
-      text.find("not enough space on the disk") != std::string::npos) {
+  const std::string text = output.out + "\n" + output.err;
+  if (deps::disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
   }
-  std::error_code error;
-  const Submodules& fetched = pin.submodules;
-  // An archive holds what it holds: `submodules` is for a git source only.
-  if (pin.kind == Pin::Kind::git && !fetched.all &&
-      fs::exists(source_dir / ".gitmodules", error)) {
-    help += fetched.paths.empty()
-                ? "; its source has submodules, which were not fetched: list those it needs in "
-                  "`submodules`, or set `submodules = true`"
-                : "; its source has submodules that were not fetched: add those it needs to "
-                  "`submodules`";
+  if (pin.kind == Pin::Kind::git) {
+    const std::vector<std::string> folders = unfetched_submodules(source_dir);
+    if (const auto folder = deps::unfetched_submodule(
+            text, folders, {source_dir.generic_string(), copy.generic_string()})) {
+      const bool nested = std::ranges::any_of(pin.submodules.paths, [&](const std::string& path) {
+        return folder->starts_with(path + "/");
+      });
+      help += folder->empty() ? "; its source has submodules that were not fetched: list those it "
+                                "needs in `submodules`, or set `submodules = true`"
+              : nested        ? "; " + ticked(*folder) + " in its source is a submodule of a "
+                                "submodule, which was not fetched: set `submodules = true`"
+                              : "; " + ticked(*folder) + " in its source is a submodule, which was "
+                                "not fetched: add it to `submodules`, or set `submodules = true`";
+    }
   }
   if (const std::string file = lfs_pointer(source_dir);
       !file.empty() && pin.kind != Pin::Kind::path) {
@@ -1662,7 +1667,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           return std::unexpected(std::move(stopped));
         }
         return fail("configuring " + ticked(name) + " failed",
-                    failure_help(log, source->dir, build.pin));
+                    failure_help(log, *configured, source->dir, private_source_dir(build), build.pin));
       }
       // Nothing mud can give it: configured as it is.
     }
@@ -1891,7 +1896,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path hook_dir = layout_.hook_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir, build.pin);
+  const auto see_log = [&](const Captured& output) {
+    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+  };
   status("Building", build.label);
 
   const auto closure = closure_of(build.deps);
@@ -1926,10 +1933,10 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
   if (compiled->exit_code != 0) {
     if (wants_private_source(build)) {
-      return fail("building " + ticked(name) + " failed", see_log);
+      return fail("building " + ticked(name) + " failed", see_log(*compiled));
     }
     print_output(*compiled);
-    return fail("building " + ticked(name) + " failed", see_log);
+    return fail("building " + ticked(name) + " failed", see_log(*compiled));
   }
 
   // 6. Header check. A CMake build the build started by itself (ExternalProject) was configured
@@ -1999,10 +2006,10 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     remove_quietly(stage_dir(layout_, name, build.key));
     (void)discard_entry(layout_, name, build.key);
     if (wants_private_source(build)) {
-      return fail("installing " + ticked(name) + " failed", see_log);
+      return fail("installing " + ticked(name) + " failed", see_log(*installed));
     }
     print_output(*installed);
-    return fail("installing " + ticked(name) + " failed", see_log);
+    return fail("installing " + ticked(name) + " failed", see_log(*installed));
   }
 #ifdef _WIN32
   if (auto adopted = check_install(layout_, name, build.key, build_dir / "install_manifest.txt");
@@ -2162,7 +2169,9 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const CommandsRecipe& recipe = *build.spec.settings.commands;
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
-  const std::string see_log = failure_help(log, build.source_dir, build.pin);
+  const auto see_log = [&](const Captured& output) {
+    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+  };
   // Its commands run on this machine: say where they come from (index.md, "The library's own
   // file").
   if (!build.recipe_from.empty()) {
@@ -2289,7 +2298,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
           remove_quietly(stage);
         }
         if (wants_private_source(build)) {
-          return fail(std::string(verb) + " " + ticked(name) + " failed", see_log);
+          return fail(std::string(verb) + " " + ticked(name) + " failed", see_log(*ran));
         }
         print_output(*ran);
         std::string shown;
@@ -2298,7 +2307,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         }
         return fail(std::string(verb) + " " + ticked(name) + " failed: " + ticked(shown) +
                         " exited with " + std::to_string(ran->exit_code),
-                    see_log);
+                    see_log(*ran));
       }
     }
   }

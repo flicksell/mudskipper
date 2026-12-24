@@ -150,17 +150,13 @@ class DepsRegressionTests(MudTestCase):
         consumers = [entry.meta for entry in self.entries("ix-opt-consumer")]
         self.assertIn({}, [meta["deps"] for meta in consumers], msg=repr(consumers))
 
-    def test_a_failed_build_with_submodules_says_so_and_verbose_output_is_logged(self):
+    def test_the_output_of_a_failed_build_is_logged_with_verbose_too(self):
         url, _ = self.lib_repo("basic-fail-build")
-        rev = self.lib_commit(
-            "basic-fail-build",
-            {".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.invalid/x\n'},
-        )
         proj = self.make_project(
             "fail-build",
             {
                 "mud.toml": _manifest(
-                    "fail_build", f"basic-fail-build = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n"
+                    "fail_build", f'basic-fail-build = {{ git = {_toml_str(url)}, tag = "v1" }}\n'
                 ),
                 "src/main.cpp": MAIN,
             },
@@ -169,7 +165,7 @@ class DepsRegressionTests(MudTestCase):
         self.assertExit(failed, 1)
         err_line, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("building `basic-fail-build`", err_line, msg=repr(failed))
-        self.assertIn("submodules", help_line, msg=repr(failed))
+        self.assertIn(".log", help_line, msg=repr(failed))
         self.assertIn("BASIC_BUILD_FAIL_MARKER", failed.err, msg=repr(failed))
         logs = list((self.home / "build").glob("basic-fail-build-*.log"))
         self.assertEqual(len(logs), 1, msg=repr(logs))

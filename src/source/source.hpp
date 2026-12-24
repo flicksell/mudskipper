@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "spec/spec.hpp"
 #include "store/store.hpp"
@@ -86,6 +87,10 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
 // A file of the source at `dir` that is only the pointer Git LFS commits in place of the file
 // itself, which mud does not fetch (store.md, "Sources"), relative to `dir`; empty without one.
 std::string lfs_pointer(const std::filesystem::path& dir);
+
+// The submodules of the git source at `dir`, and of those fetched with it, that were not fetched:
+// their folders relative to `dir`, sorted. A checkout holds an empty folder for each.
+std::vector<std::string> unfetched_submodules(const std::filesystem::path& dir);
 
 struct Source {
   std::filesystem::path dir; // layout.source_dir(name, pin)

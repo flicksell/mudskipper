@@ -342,7 +342,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A required lookup maps to nothing | The lookup's name, and its URL for `FetchContent` | Declare it with a `git` URL, switch the feature off with `options`, or (for `FetchContent`) `vendor` | 1 |
 | A required lookup the store's copy does not satisfy | The version and required components asked for, and the package's own reason | For a wrapped project, the `mud add` of the packages that provide the components it lacks | 1 |
 | A required cycle | The packages of the cycle | | 1 |
-| Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when it is. That the source has submodules that were not fetched and how to fetch them, when it has | 1 |
+| Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when the output of the step says so. Which submodule was not fetched and how to fetch it, when the output points at one ([store.md](store.md), "Submodules") | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |

@@ -85,7 +85,7 @@ Rules that follow:
 - Fetch and resolve errors name the dependency in back-ticks and include the URL ([cli.md](cli.md), "Dependency errors").
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
-- **Submodules are fetched only when asked for** (below). When a configure, build or install of a package fails, its source has a `.gitmodules` file and not every submodule was fetched, the error's help says to list the ones it needs in `submodules`.
+- **Submodules are fetched only when asked for** (below).
 - **The same bytes on every machine.** What is in `src/` follows from the commit alone: its committed bytes, with the line ends that the source's own committed `.gitattributes` files ask for (`text`, `eol`), and nothing that the machine or the user's git settings say.
 
   | What asks | What happens |
@@ -148,6 +148,8 @@ The `submodules` setting of a manifest dependency or an index entry ([manifest.m
 - Its URL is the one `.gitmodules` of the pinned commit gives. A relative URL (`./x`, `../x`) is resolved against the parent's URL as git does: each `../` drops one path part. A URL with a `::` transport is refused, and so is a local path or `file:` URL under a parent fetched from a host.
 - A listed path that is not a submodule of the pinned commit is an error that names it; the help lists up to ten paths that are. A submodule with no URL in `.gitmodules` is an error that names it.
 - A submodule is never fetched through a symbolic link of the parent's checkout: a path whose folders include a link is an error that names it.
+
+- **A failure that a missing submodule caused** says so. When a configure, build or install fails and a submodule of the source was not fetched (its folder is empty), the messages of the failed step are read: CMake's errors and what follows a command that failed, not the commands. The error's help names the submodule and `submodules` when a message names its folder or a path in it, or says that a header is missing while the failed command searches that folder for headers (not for a header without an extension, which is the standard library's); and says to list those the library needs when a message speaks of submodules without naming one. Otherwise the help does not mention submodules: a source that has some fails for other reasons too.
 
 ### Path sources
 

@@ -554,6 +554,20 @@ TEST_CASE("a git source has the line ends its own attributes ask for, and is els
   CHECK(test::get(temp.path / "deep" / "raw.bat") == "echo 1\n");
 }
 
+TEST_CASE("unfetched_submodules lists the empty folders of submodules, nested ones too") {
+  test::TempDir temp;
+  const fs::path dir = temp.path;
+  CHECK(mud::unfetched_submodules(dir).empty());
+  test::put(dir / ".gitmodules", "[submodule \"a\"]\n\tpath = deps/a\n\turl = ../a\n"
+                                 "[submodule \"b\"]\r\n\tpath=b\r\n[submodule \"gone\"]\n"
+                                 "\tpath = gone\n[submodule \"up\"]\n\tpath = ../up\n");
+  fs::create_directories(dir / "deps" / "a");
+  fs::create_directories(dir / "empty");
+  test::put(dir / "b" / ".gitmodules", "[submodule \"c\"]\n\tpath = c\n");
+  fs::create_directories(dir / "b" / "c");
+  CHECK(mud::unfetched_submodules(dir) == std::vector<std::string>{"b/c", "deps/a"});
+}
+
 TEST_CASE("lfs_pointer names a file that Git LFS holds elsewhere") {
   test::TempDir temp;
   const std::string pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:" +

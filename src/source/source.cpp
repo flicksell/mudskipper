@@ -1297,6 +1297,39 @@ std::string lfs_pointer(const fs::path& dir) {
   return {};
 }
 
+std::vector<std::string> unfetched_submodules(const fs::path& dir) {
+  std::vector<std::string> folders;
+  std::vector<fs::path> repositories = {dir};
+  while (!repositories.empty()) {
+    const fs::path repository = std::move(repositories.back());
+    repositories.pop_back();
+    const std::string modules = read_file(repository / ".gitmodules").value_or("");
+    for (std::string_view rest = modules; !rest.empty();) {
+      const std::size_t newline = rest.find('\n');
+      const std::string_view line = trim_line(rest.substr(0, newline));
+      rest.remove_prefix(newline == std::string_view::npos ? rest.size() : newline + 1);
+      const std::size_t equals = line.find('=');
+      if (equals == std::string_view::npos || trim_line(line.substr(0, equals)) != "path") {
+        continue;
+      }
+      const std::string path(trim_line(line.substr(equals + 1)));
+      const fs::path folder = repository / path;
+      std::error_code error;
+      if (!check_submodule_path(path).empty() || !fs::is_directory(folder, error)) {
+        continue; // no path of a submodule, or one that this commit does not have
+      }
+      if (fs::is_empty(folder, error)) {
+        folders.push_back(generic_relative(folder, dir));
+      } else {
+        repositories.push_back(folder);
+      }
+    }
+  }
+  std::sort(folders.begin(), folders.end());
+  folders.erase(std::unique(folders.begin(), folders.end()), folders.end());
+  return folders;
+}
+
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
                              const std::function<void()>& on_wait) {
   if (pin.kind == Pin::Kind::path) {
