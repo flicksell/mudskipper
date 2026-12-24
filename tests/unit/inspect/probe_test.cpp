@@ -1077,7 +1077,7 @@ TEST_CASE("probe reads no list inside a generator expression as folders or targe
   write_config_package(
       prefix, "Own", "1",
       define_imported("Own::own") + define_imported("Own::gone") +
-          "get_filename_component(P \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n"
+          "set(P \"" + prefix.generic_string() + "\")\n"
           "set_target_properties(Own::own PROPERTIES\n"
           "  INTERFACE_INCLUDE_DIRECTORIES\n"
           "    \"\\$<\\$<COMPILE_LANGUAGE:CXX>:${P}/include/a;${P}/include/b;${P}/include/c>\"\n"
@@ -1091,6 +1091,8 @@ TEST_CASE("probe reads no list inside a generator expression as folders or targe
   entry.names = {mud::KnownName{"own", {}, false}};
   const auto result = mud::discover_targets(make_request(env, temp.path / "work", entry));
   REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE_FALSE(result->broken.empty());
+  INFO(result->broken[0].error);
   REQUIRE(result->packages.size() == 1);
   CHECK(result->packages[0].targets ==
         std::vector<mud::ExportedTarget>{{"Own::own", "STATIC_LIBRARY", ""}});
