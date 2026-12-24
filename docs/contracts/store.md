@@ -50,12 +50,12 @@ Pinning turns what a manifest or an index entry asks for into exact content:
 - A `rev` is the commit and must be the full 40 characters.
 - This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)), or when a `FetchContent` declaration of the project names another ref ([wrapped.md](wrapped.md)).
 
-The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it. For a `git` source the hash starts with a line that says how it is checked out, now `2` (step 2 below): when `mud` changes that, every git source gets a new folder and is fetched once more, and the old one is not used again.
+The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it. For a `git` source the hash starts with a line that says how it is checked out, now `3` (step 2 below): when `mud` changes that, every git source gets a new folder and is fetched once more, and the old one is not used again.
 
 Fetching a pinned source into `src/<name>-<source id>/`:
 
 1. Take the lock `locks/src-<name>-<source id>.lock`. If the folder exists once the lock is held, use it.
-2. **git:** fetch exactly that commit, without history where the remote allows it, and check out the bytes that were committed ("The committed bytes" below). The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
+2. **git:** fetch exactly that commit, without history where the remote allows it, and check it out ("The same bytes on every machine" below). The checked-out commit must be the pinned one, or the fetch fails. Then the submodules the package's `submodules` setting names are fetched (below); none by default. Every `.git` folder is removed.
    **url:** download the archive; a SHA-256 other than the pinned one deletes the download and is an error. What it is comes from its first bytes, never from its name: a zip archive (a NuGet `.nupkg` is one, and NuGet's URLs name no file), or a tar archive, plain or compressed with gzip, bzip2, xz or zstd; anything else is ``unsupported archive type``. `mud` unpacks it in its own process, the same on every system, into a new empty folder beside the target (`<dest>.unpack-<random>`), which is moved into place only when all is well and else removed ("Unpacking" below). When the archive holds a single top-level folder and nothing else, that folder's contents become the source root, and its links are checked again against that folder: a link is judged where it finally is, so `top/up -> ..` is refused.
 
    An entry name is read as Windows reads a path, on every platform, so that what could lead out of the folder is refused everywhere (`:` and Windows device names, which are ordinary names on Linux and macOS, are refused on Windows only): `/` and `\` both separate parts, and a part ends without its trailing dots and spaces. Refused: an absolute path (`/x`, `\x`, `\\server\share`), a zero byte, a `:` anywhere (a drive, `C:x`, or a data stream, `file:stream`), a part `..`, a part of dots and spaces only other than `.` (`.. `, `...`), and a part named after a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, the same with a superscript 1 to 3, `CONIN$`, `CONOUT$`; with or without an extension, in any case).
@@ -86,7 +86,20 @@ Rules that follow:
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
 - **Submodules are fetched only when asked for** (below). When a configure, build or install of a package fails, its source has a `.gitmodules` file and not every submodule was fetched, the error's help says to list the ones it needs in `submodules`.
-- **The committed bytes.** What a commit's hash vouches for is what is in `src/`, whatever the machine and the user's git settings are. Before anything is checked out, `mud` writes `* -text -eol -ident -filter -working-tree-encoding` into the repository's own `info/attributes`, which wins over every `.gitattributes` of the source and of the user. So there is no end-of-line conversion (`autocrlf`, `eol=crlf`), no `$Id$` is filled in, no text is re-encoded, and no filter runs, whichever the user has set up. On Windows a symbolic link is a text file with its target, as in a git without the right to make links, for every user there. A library whose `.gitattributes` asks for `eol=crlf` gets `\n` in those files, also on Windows; compilers and CMake read both.
+- **The same bytes on every machine.** What is in `src/` follows from the commit alone: its committed bytes, with the line ends that the source's own committed `.gitattributes` files ask for (`text`, `eol`), and nothing that the machine or the user's git settings say.
+
+  | What asks | What happens |
+  |---|---|
+  | `eol=crlf` in the source's `.gitattributes`, for a text file | The file gets `\r\n`, on every system. `cmd` misreads a longer batch file with `\n` ("The system cannot find the batch label specified") |
+  | `text`, `text=auto`, `eol=lf`, `-text`, `binary` there | The file as it was committed: git writes the line ends it holds (`core.eol=lf`), on Windows too |
+  | `core.autocrlf`, `core.eol` of the user or the system | Nothing: `mud` sets `core.autocrlf=false` and `core.eol=lf` |
+  | The user's and the system's attributes files, `attr.tree`, `GIT_ATTR_SOURCE` | Nothing: `core.attributesFile` is the null device, `GIT_ATTR_NOSYSTEM` is set, and the attributes are read from the commit itself |
+  | `filter`, whoever sets it | Nothing runs: a filter is a program of the machine, set up in the user's settings |
+  | `ident` | `$Id$` stays as it was committed |
+  | `working-tree-encoding` | The committed text, which is UTF-8: what an encoding gives depends on the `iconv` git was built with (the byte order of `UTF-16`) |
+  | `export-subst`, `export-ignore` | Nothing: they are for `git archive`. An archive of the same commit can therefore differ from its checkout |
+
+  `filter`, `ident` and `working-tree-encoding` are switched off by a line `* -ident -filter -working-tree-encoding` in the repository's own `info/attributes`, which wins over every `.gitattributes`. On Windows a symbolic link is a text file with its target, as in a git without the right to make links, for every user there.
 - **Git LFS is not fetched.** It is a filter, and what it brings is not in the commit. A file kept in LFS is the short pointer text that was committed, on every machine, whether `git-lfs` is installed or not. For a source that is not an index package's, `mud` warns when it fetches one with such a file; when a configure, build or install of any package fails and its source has one, the error's help names it. A library that needs those files to build has to be taken from an archive that holds them (`url`).
 - Because `.git` is removed, a library that asks git for its own version gets no answer, as it would from a release archive. `GIT_CEILING_DIRECTORIES` ([interception.md](interception.md)) stops it from finding a repository further up.
 - `file://` URLs work for both kinds. The tests use them.
@@ -97,7 +110,7 @@ Rules that follow:
 `git` obeys the configuration of the repository it works in, and that can name programs for it to run (`core.fsmonitor`, `core.sshCommand`, a credential helper, hooks). A project or a source can bring a repository: a whole `.git` in an archive, or a bare one committed as ordinary files, which `git` takes for the repository of the folder it is in. So every `git` that `mud` starts is made by one function (`util/git.hpp`; a unit test finds any other), which
 
 - names the repository (`GIT_DIR`, `GIT_WORK_TREE`), or that there is none (`clone`, `ls-remote`), so that `git` never looks for one from the current folder up. What `mud` fetches into is a repository it has just made, with no template;
-- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no global attributes file, no submodule recursion, `safe.bareRepository=explicit`, long paths, and files as they are committed ("The committed bytes" above);
+- sets, above every configuration file, no hooks, no `core.fsmonitor`, no pager, no external diff, no attributes file of the user or the system, no submodule recursion, `safe.bareRepository=explicit`, long paths, and the same files whatever the settings ("The same bytes on every machine" above);
 - allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
 - never waits for a password.
 
@@ -171,7 +184,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 ```json
 {
-  "mud_abi": 3,
+  "mud_abi": 4,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
   "settings": { "build": "cmake", "subdir": "", "find": ["PNG"], "module_only": [], "components": [],
@@ -192,7 +205,7 @@ An entry is used again when its key is the same, so whatever a build depends on 
 
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
-**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds.
+**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds; `4` with git sources that have the line ends their own `.gitattributes` asks for.
 
 ### What the key holds
 

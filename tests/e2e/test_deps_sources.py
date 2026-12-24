@@ -532,7 +532,7 @@ class SourceContentTest(MudTestCase):
         )
         return {**self.env(), "GIT_CONFIG_GLOBAL": str(config)}
 
-    def test_a_git_source_holds_the_bytes_that_were_committed(self):
+    def test_a_git_source_has_the_same_bytes_whatever_the_settings_of_git_are(self):
         url, _ = self.lib_repo("basic-leaf")
         repo = self.tmp / "libs" / "basic-leaf"
         header = (repo / "include" / "basic_leaf.hpp").read_bytes()
@@ -545,6 +545,8 @@ class SourceContentTest(MudTestCase):
             "script.win": b"echo one\necho two\n",
             "wide.utf16": "\u00e9t\u00e9\n".encode(),
         }
+        # As committed, but for the line ends that the source's own .gitattributes asks for.
+        checked_out = {**files, "script.win": b"echo one\r\necho two\r\n"}
         for name, content in files.items():
             (repo / name).write_bytes(content)
         # As blobs, so that no attribute has a say in what is committed.
@@ -564,7 +566,7 @@ class SourceContentTest(MudTestCase):
                 self.assertOk(res)
                 self.assertEqual(res.out, "leaf=42\n")
                 [source] = (self.home / "src").glob("basic-leaf-*")
-                for path, content in files.items():
+                for path, content in checked_out.items():
                     self.assertEqual((source / path).read_bytes(), content, msg=path)
                 self.assertEqual((source / "include" / "basic_leaf.hpp").read_bytes(), header)
 

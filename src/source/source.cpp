@@ -169,6 +169,18 @@ Result<Captured> run_git(std::vector<std::string> args, const fs::path& dir = {}
   return capture(*command);
 }
 
+// The same for a command that writes the files of `commit`, with the .gitattributes of that commit
+// and of no other tree, which the user's attr.tree could name.
+Result<Captured> write_files(std::vector<std::string> args, const fs::path& dir,
+                             std::string_view commit) {
+  auto command = git_command(std::move(args), GitRepository{dir / ".git", dir});
+  if (!command) {
+    return fail("git is not installed", git_install_help());
+  }
+  command->env["GIT_ATTR_SOURCE"] = std::string(commit);
+  return capture(*command);
+}
+
 Result<void> need_git(std::string_view url, std::string_view verb) {
   if (git_command({})) {
     return {};
@@ -253,13 +265,14 @@ bool is_unreachable_git_error(std::string_view stderr_text) {
   return false;
 }
 
-// Makes the repository at `dir` check out the bytes that are committed. Git reads this file above
-// every .gitattributes of the source and of the user, so no line ending, `$Id$` or encoding is
-// changed and no filter runs, not Git LFS either: each depends on the user's settings or on what
-// is installed, and a source folder is shared by every project and never fetched again.
-Result<void> keep_committed_bytes(const fs::path& dir) {
+// Makes the repository at `dir` check out the same bytes on every machine: the committed ones, but
+// for the line ends that a .gitattributes of the source asks for (`text`, `eol`), which git writes
+// by core.eol and core.autocrlf as util/git.cpp sets them. Git reads this file above every
+// .gitattributes, so no filter runs, not Git LFS either, no `$Id$` is filled in and no text is
+// re-encoded: what a filter and an encoding give depends on what is installed.
+Result<void> fix_attributes(const fs::path& dir) {
   return write_file(dir / ".git" / "info" / "attributes",
-                    "* -text -eol -ident -filter -working-tree-encoding\n");
+                    "* -ident -filter -working-tree-encoding\n");
 }
 
 Result<void> init_git_repo(const fs::path& dir, std::string_view url) {
@@ -281,7 +294,7 @@ Result<void> init_git_repo(const fs::path& dir, std::string_view url) {
     return fail("cannot fetch " + std::string(url) + ": " +
                 git_error_reason(initialized->err, initialized->exit_code));
   }
-  if (auto kept = keep_committed_bytes(dir); !kept) {
+  if (auto kept = fix_attributes(dir); !kept) {
     return fail("cannot fetch " + std::string(url) + ": " + kept.error().message);
   }
   return {};
@@ -302,7 +315,7 @@ std::string git_object_type(const fs::path& dir, std::string_view sha) {
 }
 
 // Fetches `commit` from `url` into a fresh repository at `staging`, without history where the
-// remote allows it, and checks out the committed bytes. `ref_kind` and `ref`
+// remote allows it, and checks it out. `ref_kind` and `ref`
 // say what the commit was pinned from; they give a second refspec to try when the remote does
 // not serve an unadvertised commit. An error when what was checked out is not `commit`.
 Result<void> fetch_commit(const fs::path& staging, std::string_view url,
@@ -391,8 +404,8 @@ Result<void> fetch_commit(const fs::path& staging, std::string_view url,
     return fail("cannot fetch " + url_text + ": commit " + std::string(commit) + " not found");
   }
 
-  auto checked_out =
-      run_git({"checkout", "-q", "--force", "--detach", std::string(commit)}, staging);
+  auto checked_out = write_files({"checkout", "-q", "--force", "--detach", std::string(commit)},
+                                 staging, commit);
   if (!checked_out) {
     return fail("cannot fetch " + url_text + ": " + checked_out.error().message);
   }
@@ -1098,11 +1111,11 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   if (cloned->exit_code != 0) {
     return failed(git_error_reason(cloned->err, cloned->exit_code));
   }
-  if (auto kept = keep_committed_bytes(clone); !kept) {
+  if (auto kept = fix_attributes(clone); !kept) {
     return failed(kept.error().message);
   }
   if (!folder.empty()) {
-    auto sparse = run_git({"sparse-checkout", "set", "--", folder}, clone);
+    auto sparse = write_files({"sparse-checkout", "set", "--", folder}, clone, "HEAD");
     if (!sparse) {
       return failed(sparse.error().message);
     }
@@ -1110,7 +1123,7 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
       return failed(git_error_reason(sparse->err, sparse->exit_code));
     }
   }
-  auto checked_out = run_git({"checkout", "--quiet", "--force"}, clone);
+  auto checked_out = write_files({"checkout", "--quiet", "--force"}, clone, "HEAD");
   if (!checked_out) {
     return failed(checked_out.error().message);
   }

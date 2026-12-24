@@ -555,8 +555,9 @@ std::string check_submodule_path(std::string_view path) {
 }
 
 std::string source_id(const Pin& pin) {
-  // Changed when the files a commit is checked out as change: 2 since they are the committed bytes.
-  constexpr std::string_view git_files = "2\n";
+  // Changed when the files a commit is checked out as change: 2 since they are the committed bytes,
+  // 3 since they have the line ends the source's own .gitattributes asks for.
+  constexpr std::string_view git_files = "3\n";
   const std::string identity = source_identity(pin);
   return sha256_hex(pin.kind == Pin::Kind::git ? std::string(git_files) + identity : identity)
       .substr(0, 16);

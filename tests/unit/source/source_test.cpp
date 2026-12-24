@@ -479,21 +479,38 @@ TEST_CASE("ensure_source fetches git commits, non-tip commits, strips .git, skip
   }
 }
 
-TEST_CASE("a git source holds the committed bytes whatever git and its attributes are set to") {
+TEST_CASE("a git source has the line ends its own attributes ask for, and is else as committed") {
   test::TempDir temp;
-  const std::vector<std::pair<std::string, std::string>> files = {
-      {"a.c", "int a = 1;\n"},      {"run.bat", "echo 1\n"},     {"mixed.txt", "1\r\n2\n"},
-      {"id.h", "// $Id$\n"},        {"wide.rc", "1\n"},          {"version.txt", "$Format:%H$\n"},
-      {"deep/b.c", "int b = 1;\n"}, {"deep/run.bat", "echo 1\n"}};
+  struct File {
+    std::string name;
+    std::string committed;
+    std::string checked_out;
+  };
+  const auto same = [](const std::string& name, const std::string& content) {
+    return File{name, content, content};
+  };
+  const std::vector<File> files = {
+      same("a.c", "int a = 1;\n"),
+      {"run.bat", "echo 1\n", "echo 1\r\n"},
+      same("mixed.txt", "1\r\n2\n"),
+      same("auto.md", "1\n"),
+      same("id.h", "// $Id$\n"),
+      same("wide.rc", "1\n"),
+      same("version.txt", "$Format:%H$\n"),
+      {"deep/b.c", "int b = 1;\n", "int b = 1;\r\n"},
+      same("deep/dos.c", "int c = 1;\r\n"),
+      same("deep/data", std::string("\0\n", 2)),
+      same("deep/raw.bat", "echo 1\n")};
   const std::string attributes = "*.c filter=swap\n*.bat text eol=crlf\nmixed.txt text\n"
                                  "*.h ident\n*.rc text working-tree-encoding=UTF-16LE\n"
-                                 "version.txt export-subst\n";
+                                 "version.txt export-subst\n*.md text=auto\n";
   // The attributes come last, so that what is committed is what is written here.
   const auto fill = [&](const fs::path& repo) {
-    for (const auto& [name, content] : files) {
-      commit_file(repo, name, content, name);
+    for (const File& file : files) {
+      commit_file(repo, file.name, file.committed, file.name);
     }
-    commit_file(repo, "deep/.gitattributes", "* text=auto eol=crlf filter=swap ident\n", "deep");
+    commit_file(repo, "deep/.gitattributes",
+                "* text=auto eol=crlf filter=swap ident\nraw.bat -text\n", "deep");
     return commit_file(repo, ".gitattributes", attributes, "attributes");
   };
   const fs::path sub = init_repo(temp.path / "sub");
@@ -507,14 +524,14 @@ TEST_CASE("a git source holds the committed bytes whatever git and its attribute
   test::put(temp.path / "settings",
             "[filter \"swap\"]\n\tsmudge = sed s/1/7/\n\tclean = cat\n\trequired = true\n"
             "[core]\n\tautocrlf = true\n\teol = crlf\n\tattributesFile = " +
-                (temp.path / "attributes").generic_string() + "\n");
-  test::put(temp.path / "attributes", "* filter=swap ident\n");
+                (temp.path / "attributes").generic_string() + "\n[attr]\n\ttree = nothing\n");
+  test::put(temp.path / "attributes", "* filter=swap ident text eol=crlf\n");
   const test::ScopedEnv settings("GIT_CONFIG_GLOBAL", (temp.path / "settings").string());
 
   const auto check = [&](const fs::path& dir) {
-    for (const auto& [name, content] : files) {
-      CAPTURE((dir / name).string());
-      CHECK(test::get(dir / name) == content);
+    for (const File& file : files) {
+      CAPTURE((dir / file.name).string());
+      CHECK(test::get(dir / file.name) == file.checked_out);
     }
     CHECK(test::get(dir / ".gitattributes") == attributes);
   };
@@ -533,8 +550,8 @@ TEST_CASE("a git source holds the committed bytes whatever git and its attribute
   check(temp.path / "whole");
   const auto folder = mud::fetch_git_folder(file_url(repo), "main", "deep", temp.path / "deep");
   REQUIRE_MESSAGE(folder.has_value(), error_of(folder));
-  CHECK(test::get(temp.path / "deep" / "b.c") == "int b = 1;\n");
-  CHECK(test::get(temp.path / "deep" / "run.bat") == "echo 1\n");
+  CHECK(test::get(temp.path / "deep" / "b.c") == "int b = 1;\r\n");
+  CHECK(test::get(temp.path / "deep" / "raw.bat") == "echo 1\n");
 }
 
 TEST_CASE("lfs_pointer names a file that Git LFS holds elsewhere") {
