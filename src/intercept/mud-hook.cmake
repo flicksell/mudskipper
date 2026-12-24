@@ -1439,7 +1439,9 @@ endfunction()
 
 # The first half of find_package(<name> ARGN): decides the answer, logs the lookup and, when CMake
 # is to search, sets in the caller's scope what the search needs: `_mud_search`, whether CMake
-# is to search, and then `_mud_lookup` and `_mud_args`, the name and arguments of the search.
+# is to search, and then `_mud_lookup` and `_mud_args`, the name and arguments of the search, and
+# `_mud_policies`, those it runs under: the `hook`'s, the `caller`'s, or the caller's with the
+# `roots` heeded (<Name>_ROOT).
 function(_mud_find_begin name)
   _mud_state()
   _mud_check_name("${name}" "find_package name")
@@ -1718,6 +1720,17 @@ function(_mud_find_begin name)
       _mud_roots_load(_MUD_LIBRARY_ROOTS)
     endif()
   endif()
+  # A Find module or config file runs under the policies of the lookup, as without mud. Those of a
+  # store entry's own files are the hook's, under which target discovery loaded them; a Find module
+  # of the library's own that answers from the store has to heed the <Name>_ROOT that points at it.
+  set(policies caller)
+  if(answer STREQUAL "store")
+    set(policies hook)
+    if(own_module)
+      set(policies roots)
+    endif()
+  endif()
+  set(_mud_policies ${policies} PARENT_SCOPE)
   set(_mud_search ${search} PARENT_SCOPE)
   set(_mud_lookup "${lookup}" PARENT_SCOPE)
   set(_mud_args "${args}" PARENT_SCOPE)
@@ -2965,8 +2978,23 @@ function(_mud_provide_dependency _mud_method _mud_name)
     cmake_policy(SET CMP0148 OLD)
     cmake_language(EVAL CODE "${_mud_code}")
     cmake_policy(POP)
-  else()
+  elseif(_mud_policies STREQUAL "hook")
     cmake_language(EVAL CODE "${_mud_code}")
+  else()
+    if(_mud_policies STREQUAL "roots")
+      string(PREPEND _mud_code "cmake_policy(SET CMP0074 NEW)\ncmake_policy(SET CMP0144 NEW)\n")
+    endif()
+    # Without this function's own policies those of the lookup are in force, and the macro records
+    # them; the hook's are put back for what follows. They cannot be put back after the search
+    # instead: one that stops the configure would leave the function without a policy scope, which
+    # CMake reports as an error of its own.
+    cmake_policy(POP)
+    macro(_mud_as_caller)
+      cmake_language(EVAL CODE "${_mud_code}")
+    endmacro()
+    cmake_policy(PUSH)
+    cmake_policy(VERSION 3.28...4.5)
+    _mud_as_caller()
   endif()
   _mud_searched()
   _mud_find_end("${_mud_name}")

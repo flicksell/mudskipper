@@ -1,0 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/show.cmake")
+find_path(Stored_INCLUDE_DIR stored.h)
+if(Stored_INCLUDE_DIR)
+  set(Stored_FOUND TRUE)
+endif()

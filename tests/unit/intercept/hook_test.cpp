@@ -1998,3 +1998,21 @@ TEST_CASE("a find command gives what plain CMake gives for a variable the projec
           itest::plain_results(temp.path / minimum, "find_preset", args));
   }
 }
+
+TEST_CASE("a Find module of the project's runs under the policies of the lookup, as without mud") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "stored";
+  test::put(prefix / "include" / "stored.h", "");
+  mud::HookState state;
+  state.known.push_back(known("stored", prefix, "Stored"));
+  SUBCASE("answered by the module") {}
+  SUBCASE("left to the machine") { state.machine = {"Widget"}; }
+  SUBCASE("in an open configure") { state.open = true; }
+  const itest::Run run = configure(temp.path, "module_policies", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(itest::results(run.output) ==
+        std::vector<std::string>{"Widget: CMP0121= CMP0153=", "Widget: CMP0121=NEW CMP0153=",
+                                 "Stored: CMP0121=NEW CMP0153=",
+                                 "stored=" + prefix.generic_string()});
+}
