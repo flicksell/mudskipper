@@ -49,6 +49,7 @@ ctest --test-dir build --output-on-failure
 Useful test options:
 
 - Run end-to-end tests in parallel: `python3 tests/e2e/run.py --mud build/mud --jobs 0`
+- Run the unit tests in parallel: `python3 tests/unit/run.py build/mud_unit`
 - Run one e2e file: `python3 tests/e2e/run.py --mud build/mud --file test_deps_cli.py`
 - Update golden test outputs after an intentional `gen` change: `MUD_UPDATE_GOLDEN=1 ./build/mud_unit`
 - Run the library corpus runner on selected entries (needs network): `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib`

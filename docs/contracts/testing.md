@@ -26,6 +26,10 @@ CTest runs two tests: `unit` (the `mud_unit` binary) and `e2e` (`python3 tests/e
 
 `tests/e2e/run.py` accepts `-j <n>` / `--jobs <n>` (default `1`; `0` uses the machine's CPU count) to run `test_*.py` modules in parallel subprocesses, scheduling larger files first; it also accepts `--file <name>` and `-k <pattern>`. CI runs the end-to-end suite with `--jobs 0` (and still runs it if unit tests fail).
 
+`tests/unit/run.py <mud_unit>` runs the unit tests a dozen at a time in as many processes as the machine has processors, checks that every test case ran, and lists the slowest. CI uses it: the tests mostly wait for programs they start.
+
+In CI, `.github/actions/build-mud` builds `mud` for every workflow but the release and the compiler matrix, through ccache with the cache kept between runs. ccache takes an object only when the compiler, its arguments and the content of the source and of each header are the same, so an old cache costs time and never a wrong binary. A push to `main` fills the caches that all branches start from; a branch adds its own, which only that branch reads, and a pull request adds none. Windows is built in one job, whose binaries the test jobs take.
+
 Both need `git` on the machine from milestone 1 on, as `mud` itself does for a git dependency.
 
 ## Unit tests that run CMake
