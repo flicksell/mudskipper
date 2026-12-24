@@ -2090,9 +2090,10 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
 // The platform's libraries its last configure looked for and this machine lacks.
 std::vector<std::string> Engine::lacks(const Build& build) const {
   if (!platform_) return {};
-  const fs::path log = layout_.build_dir(build.name, build.key) / "CMakeFiles" /
-                       "CMakeConfigureLog.yaml";
-  return deps::platform_lacks(read_file(log).value_or(""), platform_->libraries);
+  return deps::platform_lacks(
+      read_missing_finds(layout_.hook_dir(build.name, build.key)),
+      read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or(""),
+      platform_->libraries);
 }
 
 // Asked once in a run, so that a build and its record agree.

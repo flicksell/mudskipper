@@ -133,16 +133,79 @@ bool allowlisted(const std::vector<std::string>& names, const std::string& name)
                              [&](const std::string& n) { return lowered(n) == lowered(name); });
 }
 
+// The scalar of a `key: "value"` line of the configure log, or nothing when it is not a string.
+std::optional<std::string> quoted(std::string_view text) {
+  if (text.size() < 2 || !text.starts_with('"') || !text.ends_with('"')) return std::nullopt;
+  text = text.substr(1, text.size() - 2);
+  std::string out;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\\' && i + 1 < text.size()) ++i;
+    out += text[i];
+  }
+  return out;
+}
+
 } // namespace
 
 std::vector<LoggedFind> logged_finds(std::string_view configure_log) {
-  std::vector<LoggedFind> finds = find_events(configure_log);
-  // One on the way of a find_package is that lookup's business.
-  std::erase_if(finds, [](const LoggedFind& find) {
-    return !by_source(find) || std::ranges::any_of(find.frames, [](const std::string& frame) {
-      return frame.ends_with(" (find_package)");
-    });
-  });
+  std::vector<LoggedFind> finds;
+  LoggedFind find;
+  bool is_find = false;
+  std::vector<std::string> frames;
+  std::string section; // the list that is being read
+  const auto finish = [&] {
+    if (is_find && !find.variable.empty() && !frames.empty()) {
+      // The command stands in a file CMake names relative to the source folder: the project's.
+      // One on the way of a find_package is that lookup's business. The hook's own frames come
+      // first where it looks in the dependencies' folders before the rest.
+      const std::string own = *std::ranges::find_if(frames, [&](const std::string& frame) {
+        return frame.find("mud-hook") == std::string::npos || &frame == &frames.back();
+      });
+      const bool nested = std::ranges::any_of(
+          frames, [](const std::string& f) { return f.ends_with(" (find_package)"); });
+      if (!nested && !fs::path(own).has_root_directory() && !own.starts_with("..")) {
+        const auto same = std::ranges::find(finds, find.variable, &LoggedFind::variable);
+        if (same == finds.end()) {
+          finds.push_back(find);
+        } else {
+          *same = find; // looked up again: what it found then
+        }
+      }
+    }
+    find = {};
+    frames.clear();
+    section.clear();
+    is_find = false;
+  };
+  for (const std::string_view line : lines_of(configure_log)) {
+    if (line == "  -") {
+      finish();
+      continue;
+    }
+    if (line.starts_with("      - ")) {
+      if (section != "backtrace" && section != "names") continue;
+      if (auto item = quoted(line.substr(8))) {
+        (section == "backtrace" ? frames : find.names).push_back(std::move(*item));
+      }
+      continue;
+    }
+    if (!line.starts_with("    ") || line.starts_with("     ")) continue;
+    const std::size_t colon = line.find(':');
+    if (colon == std::string_view::npos) continue;
+    section = line.substr(4, colon - 4);
+    std::string_view value = line.substr(colon + 1);
+    while (value.starts_with(' ')) value.remove_prefix(1);
+    if (section == "kind") {
+      is_find = value == "\"find-v1\"";
+    } else if (section == "mode") {
+      find.kind = quoted(value).value_or("");
+    } else if (section == "variable") {
+      find.variable = quoted(value).value_or("");
+    } else if (section == "found") {
+      find.found = quoted(value).value_or("");
+    }
+  }
+  finish();
   return finds;
 }
 

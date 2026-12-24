@@ -217,23 +217,6 @@ struct PlatformContents {
 // Libs.private), the folders they name in -I, and the headers of the allowlist's table.
 PlatformContents linux_platform_contents(const std::filesystem::path& system_pc_dir);
 
-// One find_library, find_path, find_file or find_program of a configure, as CMake's configure log
-// has it ("find-v1", CMake 4.1 and newer).
-struct LoggedFind {
-  std::string kind; // "library", "path", "file" or "program"
-  std::string variable;
-  std::vector<std::string> names;
-  std::string found; // empty: not found
-  // Where the command stands and what led there, innermost first: "cmake/FindFoo.cmake:3
-  // (find_library)". CMake writes a file of the source folder relative to it.
-  std::vector<std::string> frames;
-};
-// Each variable once, with its last result; once more when a file outside the source asked too.
-std::vector<LoggedFind> find_events(std::string_view configure_log);
-// Whether a file of the source folder makes the call, and not a module of CMake's or of another
-// package.
-bool by_source(const LoggedFind& find);
-
 // The folders a dependency build may take files from.
 struct Roots {
   // mud's own folders and files (the store, the sources, this build, the toolchain file, the
