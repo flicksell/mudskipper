@@ -418,10 +418,13 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
 // The whole environment of a CMake process for the project (toolchain.md, "Build
 // environment"): the build environment, what a nested CMake needs to configure as the project's
 // does, PKG_CONFIG_LIBDIR for the graph's .pc folders, and the offline variables that keep
-// project configures and reconfigures off the network.
+// project configures and reconfigures off the network. Of an open build the user's, with the
+// store's folders first: `prefixes`, those of the graph, on CMAKE_PREFIX_PATH, because in the
+// cache they would take the place of the default a project gives that variable.
 Result<std::map<std::string, std::string>>
 cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgconfig_dirs,
-                  const fs::path& toolchain, const Tools& tools, const Manifest& manifest) {
+                  const std::vector<std::string>& prefixes, const fs::path& toolchain,
+                  const Tools& tools, const Manifest& manifest) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -434,17 +437,23 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   if (is_open(manifest)) {
     // The user's own, with the store's .pc folders first where the build has some.
     std::map<std::string, std::string> open = open_environment(compiler, tools);
-    if (!pkgconfig_dirs.empty()) {
+    const auto put_first = [&](const char* variable, const std::vector<std::string>& dirs) {
 #ifdef _WIN32
       constexpr char separator = ';';
 #else
       constexpr char separator = ':';
 #endif
       std::string path;
-      for (const std::string& dir : pkgconfig_dirs) {
+      for (const std::string& dir : dirs) {
         path += dir + separator;
       }
-      open["PKG_CONFIG_PATH"] = path + open["PKG_CONFIG_PATH"];
+      open[variable] = path + open[variable];
+    };
+    if (!prefixes.empty()) {
+      put_first("CMAKE_PREFIX_PATH", prefixes);
+    }
+    if (!pkgconfig_dirs.empty()) {
+      put_first("PKG_CONFIG_PATH", pkgconfig_dirs);
       // A machine without a pkg-config: mud's reads those folders.
       if (open["PKG_CONFIG"].empty() && machine_pkg_config_program(open).empty()) {
         auto own = own_pkg_config(*home);
@@ -1156,7 +1165,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       !machine) {
     return machine;
   }
-  auto env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
+  auto env = cmake_environment(compiler, graph_pkgconfig, graph_prefixes, toolchain_path, tools,
+                               package.manifest);
   if (!env) {
     return std::unexpected(env.error());
   }
@@ -1188,7 +1198,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
     if (*made) {
       graph_pkgconfig.push_back(modules.string());
-      env = cmake_environment(compiler, graph_pkgconfig, toolchain_path, tools, package.manifest);
+      env = cmake_environment(compiler, graph_pkgconfig, graph_prefixes, toolchain_path, tools,
+                               package.manifest);
       if (!env) {
         return std::unexpected(env.error());
       }
@@ -1214,7 +1225,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
                         {"-DCMAKE_BUILD_TYPE=" + profile.build_type,
                          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                          "-DMUD_PROFILE=" + profile_name});
-  for (std::string& argument : hook_arguments(*hook_file, hook_dir, prefixes(graph))) {
+  for (std::string& argument : hook_arguments(
+           *hook_file, hook_dir, open ? std::vector<fs::path>() : prefixes(graph))) {
     configure.args.push_back(std::move(argument));
   }
   if (!open && !tools.python.empty()) {
@@ -1940,7 +1952,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
     status("Building", title);
-    auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
+    auto env = cmake_environment(compiler, state.pkgconfig[profile_name], state.prefixes[profile_name],
                                  dir / "toolchain" / (profile_name + ".cmake"), tools,
                                  package.manifest);
     if (!env) {
@@ -2278,6 +2290,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
+  const auto store = state.prefixes.find(std::string(to_string(options.profile)));
   auto compiler = compiler_for(false);
   if (!compiler) {
     return std::unexpected(compiler.error());
@@ -2285,6 +2298,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   auto env = cmake_environment(
       *compiler,
       pkgconfig == state.pkgconfig.end() ? std::vector<std::string>() : pkgconfig->second,
+      store == state.prefixes.end() ? std::vector<std::string>() : store->second,
       options.project_root / names::project_dir / "toolchain" /
           (std::string(to_string(options.profile)) + ".cmake"),
       tools, built.package.manifest);

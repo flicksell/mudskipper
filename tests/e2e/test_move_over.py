@@ -161,6 +161,26 @@ class MoveOver(MudTestCase):
                 self.assertIn("gadgets", rows["Gadget"], msg=rows)
         self.assertIn("mud store 1.3.18, isolated", rows["tern"])
 
+    def test_a_default_for_the_prefix_path_still_works(self):
+        env = self.gadget()
+        default = f'set(CMAKE_PREFIX_PATH "{self.gadgets.as_posix()}" CACHE PATH "Gadget is there")\n'
+        head, project_call = HEAD.splitlines(keepends=True)
+        rest = ("find_package(Gadget REQUIRED)\nfind_package(tern CONFIG REQUIRED)\n" + APP +
+                "target_link_libraries(app PRIVATE tern::tern)\n")
+        for name, cmake in (("after", head + project_call + default + rest),
+                            ("before", head + default + project_call + rest)):
+            with self.subTest(name):
+                project = self.make_project(f"default-{name}", {"CMakeLists.txt": cmake,
+                                                                "main.cpp": MAIN})
+                ran = self.mud("run", cwd=project, env=env)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "7\n", msg=repr(ran))
+                self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+                ran = self.mud("run", cwd=project, env=env)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "66\n", msg=repr(ran))
+                self.assertEqual(said(ran, "warning"), [], msg=repr(ran))
+
     def test_find_commands(self):
         env = self.machine()
         # CMake logs what these commands find since 4.1.

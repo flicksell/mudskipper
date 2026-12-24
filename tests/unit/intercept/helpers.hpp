@@ -89,11 +89,21 @@ inline Run configure_source(const fs::path& temp, const fs::path& source,
   command.args = {"-S", source.string(), "-B", run.build.string(), "-G", "Ninja",
                   std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA,
                   "-DDECOY=" + (temp / "decoy").generic_string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"};
+  command.env = mud::offline_environment(temp / "home");
+  if (state.open) { // as the driver does: the store's folders in the environment
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    for (const fs::path& prefix : std::exchange(prefixes, {})) {
+      command.env["CMAKE_PREFIX_PATH"] += prefix.string() + separator;
+    }
+  }
   for (const std::string& arg : mud::hook_arguments(*hook, hook_dir, prefixes)) {
     command.args.push_back(arg);
   }
   command.args.insert(command.args.end(), extra.begin(), extra.end());
-  command.env = mud::offline_environment(temp / "home");
 
   const auto captured = mud::capture(command);
   REQUIRE(captured.has_value());

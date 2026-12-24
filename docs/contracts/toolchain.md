@@ -225,6 +225,7 @@ The configure, build, tests and nested CMake of a project built as CMake builds 
 - Windows: `INCLUDE`, `LIB` and `LIBPATH` of the captured `vcvarsall.bat` environment, its folders first on `PATH`, its other variables where the user has none, and `CC` and `CXX` naming `cl` when the user names no compiler: what a Visual Studio prompt with `CC=cl` has, from any prompt.
 - The folders of `mud`'s Ninja and CMake last on `PATH`, for a nested build that looks for them. A Ninja or CMake of the user's comes first.
 - `CMAKE_POLICY_VERSION_MINIMUM=3.5`, when the user has none.
+- With dependencies, the store's folders before the user's own in `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH` ([interception.md](interception.md), "An open configure").
 
 No toolchain file of `mud`'s is passed, so no search restriction applies. Dependencies are built as always, with the environment above and `mud`'s toolchain file.
 
@@ -259,7 +260,7 @@ For the project:
 - The three Python variables are passed only when an interpreter was chosen ("Build environment").
 - The hook folder is inside the build folder, so that everything a configure writes stays in the build folder: a project that sets `CMAKE_DISABLE_SOURCE_CHANGES ON` (civetweb, upx) makes CMake refuse any write inside its source folder that is not inside its build folder, and in wrapped mode the source folder is the project root, `.mud/` included.
 - The hook is on every project configure, with or without dependencies, so that a `find_package` in `build.cmake` is answered by the same rules as one inside a library: from the project's dependencies, from the allowlists, or "not found".
-- `CMAKE_PREFIX_PATH` holds the store prefixes of every package in the project's dependency graph, dependencies first. It is left out when there are none.
+- `CMAKE_PREFIX_PATH` holds the store prefixes of every package in the project's dependency graph, dependencies first. It is left out when there are none, and of an open build, which has them in its environment.
 - The command for a dependency is in [interception.md](interception.md).
 
 Paths on the real command line are absolute. `--no-warn-unused-cli` is there because a project that never reads `MUD_PROFILE` or one of its own `[cmake].options` would otherwise get a CMake warning the user cannot act on.

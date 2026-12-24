@@ -295,7 +295,8 @@ bool has_requests(const std::filesystem::path& hook_dir);
 //   -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook_file>
 //   -DMUD_HOOK_DIR=<hook_dir>
 //   -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...      (left out when there are no prefixes)
-// `prefixes` are the install prefixes of `state.known`, in the same order.
+// `prefixes` are the install prefixes of `state.known`, in the same order; none for an open
+// configure, whose environment names them instead.
 std::vector<std::string> hook_arguments(const std::filesystem::path& hook_file,
                                         const std::filesystem::path& hook_dir,
                                         const std::vector<std::filesystem::path>& prefixes);
