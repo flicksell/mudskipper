@@ -1,0 +1,15 @@
+name = "spirv-reflect"
+version = "1.4.370.0"
+
+git = "https://github.com/KhronosGroup/SPIRV-Reflect"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "add6af02277f4dbe88319e90612cdc1721bf9815"
+
+build = "sources"
+
+[sources]
+files = ["spirv_reflect.c"]
+include = ["."]
+headers = ["spirv_reflect.h"]
+defines = ["SPIRV_REFLECT_USE_SYSTEM_SPIRV_H"]
+deps = ["spirv-headers"]

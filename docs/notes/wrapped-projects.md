@@ -258,7 +258,7 @@ mud add zlib
 mud build
 ```
 
-No options. `drogon_ctl version` then reports PostgreSQL (pipeline mode), SQLite, OpenSSL, brotli, hiredis, c-ares and yaml-cpp on Linux and macOS, and all of them but PostgreSQL on Windows, where libpq's recipe is a Unix one ([50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955): hiredis's Debug build is `hiredisd.lib`, which the confined search now finds, and OpenSSL has a Windows recipe). MariaDB is not in the index.
+No options. `drogon_ctl version` then reports PostgreSQL (pipeline mode), SQLite, OpenSSL, brotli, hiredis, c-ares and yaml-cpp on Linux and macOS, and all of them but PostgreSQL on Windows, where libpq's recipe is a Unix one ([50787494955](https://github.com/flicksell/mudskipper/actions/runs/50787494955): hiredis's Debug build is `hiredisd.lib`, which the confined search now finds, and OpenSSL has a Windows recipe). Since then libpq has a Windows recipe, and `drogon_ctl version` reports PostgreSQL (pipeline mode) there too, after `mud add libpq` as elsewhere ([51466433131](https://github.com/flicksell/mudskipper/actions/runs/51466433131)). MariaDB is not in the index.
 
 | | Linux | macOS | Windows |
 |---|---:|---:|---:|

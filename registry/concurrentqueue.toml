@@ -1,0 +1,6 @@
+name = "concurrentqueue"
+version = "1.0.5"
+
+git = "https://github.com/cameron314/concurrentqueue"
+tag = "v1.0.5"
+rev = "9afb99746f0f5fc94ac8aef737053ae0481ba8d1"

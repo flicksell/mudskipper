@@ -1,0 +1,8 @@
+name = "parallel-hashmap"
+version = "2.1.0"
+
+git = "https://github.com/greg7mdp/parallel-hashmap"
+tag = "v2.1.0"
+rev = "2a6e2aca3b129b907d3a108ecc562ef9ddc478b4"
+
+find = ["phmap"]

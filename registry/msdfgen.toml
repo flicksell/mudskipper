@@ -1,0 +1,13 @@
+name = "msdfgen"
+version = "1.13.1"
+
+git = "https://github.com/Chlumsky/msdfgen"
+tag = "v1.13.1"
+rev = "ec84cd53590bb114c5a7fa4fe7be5adafec6276a"
+
+[options]
+MSDFGEN_BUILD_STANDALONE = false
+MSDFGEN_DYNAMIC_RUNTIME = true
+MSDFGEN_INSTALL = true
+MSDFGEN_USE_SKIA = false
+MSDFGEN_USE_VCPKG = false

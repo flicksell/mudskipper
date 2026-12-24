@@ -1,0 +1,12 @@
+# Single-file headers; a program defines DR_WAV_IMPLEMENTATION and the like in one of its files.
+name = "dr_libs"
+version = "2026.11.27"
+
+git = "https://github.com/mackron/dr_libs"
+rev = "dfbebc36e7a17a0f9511798c1bd77d96f0e74413"
+
+build = "sources"
+
+[sources]
+include = ["."]
+headers = ["dr_*.h"]

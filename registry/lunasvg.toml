@@ -1,0 +1,9 @@
+name = "lunasvg"
+version = "3.5.0"
+
+git = "https://github.com/sammycage/lunasvg"
+tag = "v3.5.0"
+rev = "83c58df8103dc7dca423dfd824992af94d49bed6"
+
+deps = ["plutovg"]
+options = { USE_SYSTEM_PLUTOVG = true }

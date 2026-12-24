@@ -1,0 +1,14 @@
+# The codec library only. Built for the baseline of the processor: SSE2 on x64, NEON on arm64.
+name = "astc-encoder"
+version = "5.7.1"
+
+git = "https://github.com/ARM-software/astc-encoder"
+tag = "5.7.1"
+rev = "0affb51aaf0e0de3a8b038fa32487d59754a1eed"
+
+build = "sources"
+
+[sources]
+files = ["Source/astcenc_*.cpp"]
+include = ["Source"]
+headers = ["Source/astcenc.h"]
