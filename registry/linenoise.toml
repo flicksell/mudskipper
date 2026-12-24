@@ -5,6 +5,7 @@ git = "https://github.com/antirez/linenoise"
 tag = "2.0"
 rev = "dc83cc373ac2058030eb3cf5e404959a26fef112"
 
+# Not on Windows: it reads the terminal through termios.
 systems = ["linux", "macos"]
 
 build = "sources"
