@@ -66,7 +66,9 @@ KNOWN_SECONDS = {
     "boost": 240, "abseil": 240, "harfbuzz": 150, "curl": 120, "openssl": 100,
     # Each builds qt first.
     "qtdeclarative": 6500, "qtmultimedia": 1800, "qt5compat": 1500, "qtimageformats": 1500,
-    "qtshadertools": 1500, "qtsvg": 1500, "qttools": 1500, "qtwebsockets": 1500, "armadillo": 260,
+    "qtshadertools": 1500, "qtsvg": 1500, "qttools": 1500, "qtwebsockets": 1500,
+    "qtnetworkauth": 1500, "qtwebchannel": 1500, "qtserialport": 1500, "qtcharts": 1600,
+    "qtconnectivity": 1500, "qtgraphs": 7000, "armadillo": 260,
 }
 DEFAULT_SECONDS = 60
 

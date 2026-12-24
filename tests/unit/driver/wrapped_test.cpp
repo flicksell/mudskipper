@@ -602,9 +602,75 @@ TEST_CASE("wrapped: a configure's errors about changing an imported target") {
   CHECK(changes[2].target == "GTest::gtest");
   CHECK(changes[3].line == 17);
   CHECK(changes[3].target == "gtest");
+  CHECK_FALSE(changes[2].absent);
   CHECK(imported_target_changes("CMake Error at x:y (z):\n  target_sources may only set "
                                 "INTERFACE properties on IMPORTED targets\n")
             .empty());
+}
+
+TEST_CASE("wrapped: a configure's errors about a target that does not exist") {
+  const std::string output =
+      "CMake Error at cmake/MiMalloc.cmake:116 (target_compile_options):\n"
+      "  Cannot specify compile options for target \"mimalloc\" which is not built by\n"
+      "  this project.\n"
+      "Call Stack (most recent call first):\n"
+      "  CMakeLists.txt:35 (include)\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:3 (set_target_properties):\n"
+      "  set_target_properties Can not find target to add properties to: a1\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:4 (add_executable):\n"
+      "  Error evaluating generator expression:\n"
+      "\n"
+      "    $<TARGET_OBJECTS:a2>\n"
+      "\n"
+      "  Objects of target \"a2\" referenced but no such target exists.\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:5 (add_custom_command):\n"
+      "  Error evaluating generator expression:\n"
+      "\n"
+      "    $<TARGET_FILE:a3>\n"
+      "\n"
+      "  No target \"a3\"\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:6 (target_link_libraries):\n"
+      "  Target \"app\" links to:\n"
+      "\n"
+      "    ns::a4\n"
+      "\n"
+      "  but the target was not found.  Possible reasons include:\n"
+      "\n"
+      "    * There is a typo in the target name.\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:7 (add_dependencies):\n"
+      "  The dependency target \"a5\" of target \"app\" does not exist.\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:8 (get_target_property):\n"
+      "  get_target_property() called with non-existent target \"a6\".\n"
+      "\n\n"
+      "CMake Error at CMakeLists.txt:9 (add_library):\n"
+      "  add_library cannot create ALIAS target \"ns::x\" because target \"a7\" does not\n"
+      "  already exist.\n"
+      "\n"
+      "-- Configuring incomplete, errors occurred!\n";
+  std::vector<std::string> targets;
+  for (const ImportedTargetChange& change : imported_target_changes(output)) {
+    CHECK(change.absent);
+    targets.push_back(change.target);
+  }
+  CHECK(targets == std::vector<std::string>{"mimalloc", "a1", "a2", "a3", "ns::a4", "a5", "a6",
+                                            "a7"});
+}
+
+TEST_CASE("wrapped: whether a CMake file makes a target") {
+  const std::string text = "if(MI_BUILD_SHARED)\n  add_library(mimalloc SHARED ${sources})\n"
+                           "endif()\nadd_library(ns::mi ALIAS mimalloc)\n"
+                           "# add_library(gone STATIC a.c)\nadd_executable(tool tool.c)\n";
+  CHECK(makes_target(text, "mimalloc"));
+  CHECK(makes_target(text, "ns::mi"));
+  CHECK(makes_target(text, "tool"));
+  CHECK_FALSE(makes_target(text, "gone"));
+  CHECK_FALSE(makes_target(text, "SHARED"));
 }
 
 TEST_CASE("wrapped: the first argument of the call at a line") {

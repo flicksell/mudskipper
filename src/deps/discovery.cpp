@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
 
 namespace mud::deps {
@@ -530,6 +531,61 @@ std::string system_install_help(std::string_view cmake_name, std::string_view os
   }
   return "install the development package that provides " + ticked(cmake_name) +
          " with your system's package manager, or switch the feature off with `options`";
+}
+
+std::vector<std::string> platform_lacks(const std::vector<MissingFind>& missing,
+                                        std::string_view cache_text,
+                                        const std::vector<std::string>& platform) {
+  std::set<std::string> lacks;
+  for (const MissingFind& find : missing) {
+    const std::size_t entry = cache_text.find("\n" + find.variable + ":");
+    if (entry != std::string_view::npos) {
+      std::string_view line = cache_text.substr(entry + 1);
+      line = line.substr(0, line.find_first_of("\r\n"));
+      if (!line.ends_with("-NOTFOUND") && !line.ends_with("=")) {
+        continue;
+      }
+    }
+    const auto name = std::ranges::find_if(
+        find.names, [](const std::string& word) { return !system_package_of(word).empty(); });
+    if (find.kind == "library" && name != find.names.end() &&
+        std::ranges::none_of(find.names, [&](const std::string& word) {
+          return std::ranges::find(platform, word) != platform.end();
+        })) {
+      lacks.insert(*name);
+    }
+  }
+  return {lacks.begin(), lacks.end()};
+}
+
+std::string platform_lacks_text(const std::vector<std::string>& libraries) {
+  constexpr std::size_t shown = 6;
+  std::string text;
+  for (std::size_t i = 0; i < std::min(shown, libraries.size()); ++i) {
+    text += (i == 0 ? "" : ", ") + ticked(libraries[i]);
+  }
+  if (libraries.size() > shown) {
+    text += " and " + std::to_string(libraries.size() - shown) + " more";
+  }
+  return text;
+}
+
+std::string platform_lacks_help(const std::vector<std::string>& libraries,
+                                std::string_view os_release) {
+  if (libraries.empty()) return {};
+  std::string name = libraries.front();
+  std::ranges::transform(name, name.begin(), [](char c) {
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  });
+  std::string example;
+  switch (linux_family(os_release)) {
+  case Family::debian: example = " (named like `lib" + name + "-dev`)"; break;
+  case Family::fedora: example = " (`sudo dnf install 'pkgconfig(" + name + ")'`)"; break;
+  case Family::arch:
+  case Family::other: break;
+  }
+  return "install the development packages of those it needs" + example +
+         ", and mud builds it again with them";
 }
 
 std::string resolutions_json(const std::vector<Resolution>& resolutions) {

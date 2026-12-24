@@ -10,6 +10,7 @@
 
 #include "test_support.hpp"
 #include "util/fs.hpp"
+#include "util/win32.hpp" // nothing elsewhere
 
 namespace fs = std::filesystem;
 
@@ -342,37 +343,37 @@ TEST_CASE("find_project_root passes over a manifest of another user above the st
   const fs::path mine = shared / "x" / "y";
   fs::create_directories(mine);
   test::put(shared / "mud.toml", "");
-  std::map<fs::path, unsigned long> owners;
-  const auto owner = [&](const fs::path& path) -> std::optional<unsigned long> {
+  std::map<fs::path, std::string> owners;
+  const auto owner = [&](const fs::path& path) -> std::optional<std::string> {
     if (!fs::exists(path)) {
       return std::nullopt;
     }
     const auto it = owners.find(path);
-    return it == owners.end() ? 1000 : it->second;
+    return it == owners.end() ? "1000" : it->second;
   };
-  const auto find = [&](const fs::path& start, unsigned long user, fs::path* refused = nullptr) {
+  const auto find = [&](const fs::path& start, const std::string& user, fs::path* refused = nullptr) {
     return mud::internal::find_project_root(start, user, owner, refused);
   };
-  CHECK(find(mine, 1000) == shared);
+  CHECK(find(mine, "1000") == shared);
 
   // The folder is root's and the manifest somebody's.
-  owners = {{shared, 0}, {shared / "mud.toml", 1001}};
+  owners = {{shared, "0"}, {shared / "mud.toml", "1001"}};
   fs::path refused;
-  CHECK(find(mine, 1000, &refused) == std::nullopt);
+  CHECK(find(mine, "1000", &refused) == std::nullopt);
   CHECK(refused == shared / "mud.toml");
-  CHECK(find(mine / "not" / "made", 1000) == std::nullopt);
+  CHECK(find(mine / "not" / "made", "1000") == std::nullopt);
   // In the folder itself the user chose it.
-  CHECK(find(shared, 1000) == shared);
+  CHECK(find(shared, "1000") == shared);
   // The user's own manifest in a folder of root's, and a stranger's in the user's own folder.
-  owners = {{shared, 0}, {shared / "mud.toml", 1000}};
-  CHECK(find(mine, 1000) == std::nullopt);
-  owners = {{shared / "mud.toml", 1001}};
-  CHECK(find(mine, 1000) == std::nullopt);
+  owners = {{shared, "0"}, {shared / "mud.toml", "1000"}};
+  CHECK(find(mine, "1000") == std::nullopt);
+  owners = {{shared / "mud.toml", "1001"}};
+  CHECK(find(mine, "1000") == std::nullopt);
   // Root in a container, on a project of a user of the host.
   owners.clear();
-  CHECK(find(mine, 0) == shared);
-  owners = {{shared / "mud.toml", 1001}};
-  CHECK(find(mine, 0) == std::nullopt);
+  CHECK(find(mine, "0") == shared);
+  owners = {{shared / "mud.toml", "1001"}};
+  CHECK(find(mine, "0") == std::nullopt);
 }
 
 TEST_CASE("find_project_root goes on past a folder that is not wanted") {
@@ -386,11 +387,27 @@ TEST_CASE("find_project_root goes on past a folder that is not wanted") {
   CHECK(mud::find_project_root(inner, nullptr, [](const fs::path&) { return false; }) ==
         std::nullopt);
   // The first folder is no longer where the project is, so what is above it is checked.
-  const auto owner = [&](const fs::path& path) -> std::optional<unsigned long> {
-    return path == outer / "mud.toml" ? 1001 : 1000;
+  const auto owner = [&](const fs::path& path) -> std::optional<std::string> {
+    return path == outer / "mud.toml" ? "1001" : "1000";
   };
-  CHECK(mud::internal::find_project_root(inner, 1000, owner, nullptr, above) == std::nullopt);
+  CHECK(mud::internal::find_project_root(inner, "1000", owner, nullptr, above) == std::nullopt);
 }
+
+#ifdef _WIN32
+TEST_CASE("what the system and the administrators own on Windows is the user's") {
+  const std::string user = mud::win32::current_user();
+  CHECK(user.starts_with("S-1-"));
+  const fs::path system = *mud::get_env("SystemRoot");
+  CHECK(mud::win32::owner_of(system, "me") == "me");
+  CHECK(mud::win32::owner_of(system.root_path(), "me") == "me");
+  test::TempDir temp;
+  test::put(temp.path / "file", "");
+  CHECK(mud::win32::owner_of(temp.path / "file", user) == user);
+  CHECK(mud::win32::owner_of(temp.path, user) == user);
+  CHECK(mud::win32::owner_of(temp.path / "missing", user) == std::nullopt);
+  CHECK(mud::win32::owner_of(temp.path / "missing" / "file", user) == std::nullopt);
+}
+#endif
 
 TEST_CASE("list_files lists regular files recursively, sorted, without hidden ones") {
   test::TempDir temp;

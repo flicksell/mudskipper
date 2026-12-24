@@ -19,6 +19,7 @@
 #include "toolchain/toolchain.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
+#include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
 
@@ -355,8 +356,7 @@ Result<int> doctor_command() {
     out += status + name + check.finding + (check.fix.empty() ? "" : "; fix: " + check.fix) +
            "\n";
   }
-  std::fwrite(out.data(), 1, out.size(), stdout);
-  std::fflush(stdout);
+  print(out);
   if (failed) {
     return fail("building is not possible until the checks marked `fail` are fixed");
   }

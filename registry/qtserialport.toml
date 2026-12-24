@@ -1,0 +1,11 @@
+name = "qtserialport"
+version = "6.12.1"
+
+git = "https://github.com/qt/qtserialport"
+tag = "v6.12.1"
+rev = "2f5b639dec585f26e47c83f969c6a870100e9b1d"
+
+repositories = ["https://code.qt.io/qt/qtserialport.git"]
+
+find = ["Qt6SerialPort"]
+targets = ["Qt6::SerialPort"]

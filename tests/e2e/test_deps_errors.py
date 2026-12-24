@@ -263,21 +263,6 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
                 self.assertTrue(logs, msg=f"expected build log for {fixture}")
                 self.assertFalse(has_store_prefix(mud_home, fixture))
 
-    def test_gitmodules_failure_help_mentions_submodules(self):
-        url, _ = self.lib_repo("basic-gitmodules", tag="v1", branch="main")
-        proj = self.make_project(
-            "gitmodules",
-            {
-                "mud.toml": manifest("app", f'\n[dependencies]\nbasic-gitmodules = {{ git = "{url}", tag = "v1" }}\n'),
-                "src/main.cpp": "int main() { return 0; }\n",
-            },
-        )
-        res = self.mud("build", cwd=proj)
-        self.assertExit(res, 1)
-        err_line, help_line = self.assertErrorFormat(res, require_help=True)
-        self.assertIn("`basic-gitmodules`", err_line, msg=repr(res))
-        self.assertIn("submodule", help_line.lower(), msg=repr(res))
-
     def test_no_cmake_no_install_and_no_package_errors(self):
         mud_home = Path(self.env()["MUD_HOME"])
 

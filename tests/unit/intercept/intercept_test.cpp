@@ -500,6 +500,22 @@ TEST_CASE("platform_file judges a library and a header by their names") {
   CHECK_FALSE(mud::platform_file("/usr/include/fmt/core.h", platform));
 }
 
+// Windows: links, which a user there may not make.
+TEST_CASE("a platform package installed since has another identity once its links are made anew" *
+          test::unix_only) {
+  test::TempDir temp;
+  const fs::path machine = temp.path / "machine";
+  const fs::path links = temp.path / "links";
+  test::put(machine / "x11.pc", "Name: X11\nVersion: 1.8.7\nLibs: -lX11\n");
+  REQUIRE(mud::link_pc_files(links, mud::system_pc_files({machine})).has_value());
+  const std::string before = mud::system_package_identity("X11", links);
+
+  test::put(machine / "xcb-cursor.pc", "Name: xcb-cursor\nVersion: 1\nLibs: -lxcb-cursor\n");
+  CHECK(mud::system_package_identity("X11", links) == before);
+  REQUIRE(mud::link_pc_files(links, mud::system_pc_files({machine})).has_value());
+  CHECK(mud::system_package_identity("X11", links) != before);
+}
+
 TEST_CASE("a platform package's identity: its .pc files and those they require") {
   test::TempDir temp;
   CHECK(mud::system_package_identity("X11", temp.path).empty()); // not installed
