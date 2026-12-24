@@ -27,6 +27,7 @@ Measured results on real libraries and open-source projects live in `docs/notes/
 
 - [Like CMake](notes/like-cmake.md) — open-by-default wrapped builds compared against plain CMake
 - [Held-out projects, second draw](notes/held-out-2.md) — 40 unseen CMake projects built with plain CMake and `mud build` across Linux, Windows, and macOS, plus `mud add` trials
+- [Held-out projects, third draw](notes/held-out-3.md) — 40 more unseen projects, plain CMake against `mud build`, and whether `mud add` really moves a library in them
 - [Held-out projects](notes/held-out-projects.md) — 40 unseen projects built strictly isolated, with findings and fixes
 - [Wrapped mode measurement](notes/wrapped-projects.md) — 75 open-source CMake projects in wrapped mode
 - [Recipe size and cross-platform index results](notes/recipe-size.md) — 144-entry table, bare-build measurements with and without trimming, and entry sizes
