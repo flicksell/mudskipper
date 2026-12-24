@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # A push runs it on the two branches that are merged from. On any other branch it is started
+  # by hand when the work is ready (`gh workflow run ci.yml --ref <branch>`), not at every push.
   push:
+    branches: [main, integration]
   pull_request:
   workflow_dispatch:
 
@@ -16,10 +19,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Which machines this run uses (.github/ci-matrix.json). GitHub runs few macOS jobs at a time,
-  # so only `main` uses every macOS machine; `integration` leaves the Intel ones out and splits
-  # its tests across two Apple Silicon jobs; any other branch uses one Apple Silicon job. Every
-  # branch uses all the others.
+  # Which machines this run uses (.github/ci-matrix.json). GitHub runs 20 jobs at a time and few
+  # macOS ones, so `main` uses every machine, `integration` leaves the Intel Macs out, and any
+  # other branch or pull request uses one Linux job and Windows: 6 jobs.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
