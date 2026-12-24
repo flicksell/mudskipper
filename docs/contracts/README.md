@@ -13,6 +13,7 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | File | Covers | Status |
 |---|---|---|
 | [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Implemented (M1) |
+| [workspace.md](workspace.md) | `[workspace]`: several packages as one build, its members, one graph, `-p` | Implemented (first version) |
 | [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in [wrapped.md](wrapped.md) |
 | [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1; the Windows parts in M2) |
 | [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Implemented (M1) |

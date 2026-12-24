@@ -34,6 +34,8 @@ sources = ["tools/*.cpp"]       optional: sources of this executable only
 [dependencies]                  linked into every target (mud help dependencies)
 [dev-dependencies]              linked into tests only
 [overrides]                     steers packages dependencies pull in
+[workspace]                     several packages, one build and one mud.lock:
+members = ["greet", "apps/*"]   their folders (exclude = [...] leaves some out)
 [dependencies.<name>.windows]   OS-only settings (.linux, .macos, .windows);
                                 options may use { unset = true }
 
@@ -69,7 +71,6 @@ Example:
 
   [build]
   warnings = "all"
-  defines = ["GAME_LOGGING"]
 
   [[bin]]
   name = "editor"

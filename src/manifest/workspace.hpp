@@ -51,6 +51,9 @@ std::filesystem::path member_folder(const std::filesystem::path& root, std::stri
 // use counts.
 Result<std::optional<std::filesystem::path>>
 workspace_root(const std::filesystem::path& project_root);
+// The first of the two alone: what is in `project_root` is not read.
+Result<std::optional<std::filesystem::path>>
+workspace_above(const std::filesystem::path& project_root);
 
 // The text a member's mud.toml is about to have, to be checked before it is written.
 struct EditedManifest {

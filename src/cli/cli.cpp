@@ -277,8 +277,8 @@ std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
                                   "  -j, --jobs <n>     Parallel build jobs, 1 or more\n";
   const std::string members_flag =
-      "  -p, --package <name>  In a workspace: that member; may be repeated\n";
-  const std::string member_flag = "  -p, --package <name>  In a workspace: that member\n";
+      "  -p, --package <m>  In a workspace: the member <m>; may be repeated\n";
+  const std::string member_flag = "  -p, --package <m>  In a workspace: the member <m>\n";
   if (command == "new") {
     return "Usage: " + tool + " new <name> [--lib] [--no-agents]\n\n"
            "Creates the folder <name> with " + manifest_name +
@@ -348,7 +348,7 @@ std::string usage(std::string_view command) {
            "      --url <url>        Archive source\n"
            "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
            "      --path <folder>    A folder on disk, relative to the current folder\n"
-           "  -p, --package <name>   In a workspace: the member that gets it\n";
+           "  -p, --package <m>      In a workspace: the member <m> gets it\n";
   }
   if (command == "remove") {
     return "Usage: " + tool + " remove <name>... [-p <member>]\n\n"
@@ -1031,8 +1031,16 @@ Result<int> execute(const Args& args) {
                            " or any folder above it",
                        help);
   }
+  if (command == "clean" && !wrapped_no_manifest) {
+    // Of a workspace, all of it. No manifest below its root is read: cleaning needs none.
+    auto above = workspace_above(*root);
+    if (!above) {
+      return std::unexpected(above.error());
+    }
+    root = above->value_or(*root);
+  }
   Scope scope;
-  if (!wrapped_no_manifest) {
+  if (!wrapped_no_manifest && command != "clean") {
     auto found = find_scope(*root, args);
     if (!found) {
       return std::unexpected(found.error());

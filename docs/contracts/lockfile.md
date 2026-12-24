@@ -2,7 +2,7 @@
 
 Status: Implemented (M1).
 
-The lockfile records exactly which source each package was resolved to, and the index entry its settings came from. It is committed. It holds nothing that depends on the compiler, the options or the operating system, so one lockfile serves every machine.
+The lockfile records exactly which source each package was resolved to, and the index entry its settings came from. It is committed. It holds nothing that depends on the compiler, the options or the operating system, so one lockfile serves every machine. A workspace has one, at its root, for all its members ([workspace.md](workspace.md)).
 
 ## Format
 

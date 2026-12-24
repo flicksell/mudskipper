@@ -33,6 +33,7 @@ Measured results on real libraries and open-source projects live in `docs/notes/
 - [Recipe size and cross-platform index results](notes/recipe-size.md) — 144-entry table, bare-build measurements with and without trimming, and entry sizes
 - [Windows port notes](notes/m2-windows.md) — MSVC detection, `vcvarsall.bat` capture, UTF-8, `commands` recipes, 193-entry sweep, and remaining Windows limits
 - [Corpus on Linux and macOS](notes/corpus-linux-macos.md) — top 50 C++ libraries across minimal Linux, loaded Linux, Linux arm64, and macOS arm64
+- [Workspaces](notes/workspaces.md) — why a workspace is one build, and what its first version leaves out
 - [Release packaging](notes/release.md) — release binary builds, installers, and verification
 - [Acceptance checks](notes/acceptance.md)
 - Milestone 1 corpus notes: [part A](notes/m1-corpus-a.md), [part B](notes/m1-corpus-b.md), [part C](notes/m1-corpus-c.md), [part D](notes/m1-corpus-d.md)

@@ -19,7 +19,7 @@
 
 ## `[package]` (required)
 
-Every `mud.toml` must contain `[package]`.
+Every `mud.toml` must contain `[package]`, but for the root of a [workspace](#workspace-optional), where it is optional.
 
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
@@ -204,6 +204,19 @@ openssl = "3.5.4"
 zlib    = { git = "https://github.com/me/zlib", rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90" }
 curl    = { options = { CURL_USE_LIBSSH2 = false } }
 ```
+
+---
+
+## `[workspace]` (optional)
+
+Makes this folder the root of a [workspace](workspaces.md): several packages built as one.
+
+| Key | Type | Meaning | Example |
+|---|---|---|---|
+| `members` | array of strings | Required. Folders below this one, each with its own `mud.toml`. `*` stands for one part of a path or a piece of it. | `members = ["greet", "apps/*"]` |
+| `exclude` | array of strings | Folders that `members` matches and that are not members. | `exclude = ["apps/old"]` |
+
+With `[package]` beside it the root is a member too. Without it, only `[workspace]` and `[overrides]` may be in the file.
 
 ---
 

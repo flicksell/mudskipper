@@ -366,7 +366,7 @@ fs::path member_folder(const fs::path& root, std::string_view member) {
   return member == "." ? root : root / fs::path(member);
 }
 
-Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
+Result<std::optional<fs::path>> workspace_above(const fs::path& project_root) {
   std::optional<Error> wrong;
   const auto includes = [&](const fs::path& folder) {
     if (folder == project_root) {
@@ -390,11 +390,16 @@ Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
                                  return fs::equivalent(folder / fs::path(member), project_root, error);
                                });
   };
-  const auto above = find_project_root(project_root, nullptr, includes);
+  auto above = find_project_root(project_root, nullptr, includes);
   if (wrong) {
     return std::unexpected(std::move(*wrong));
   }
-  if (above) {
+  return above;
+}
+
+Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
+  auto above = workspace_above(project_root);
+  if (!above || *above) {
     return above;
   }
   const auto text = read_file(project_root / names::manifest);

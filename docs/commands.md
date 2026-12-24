@@ -14,12 +14,12 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 |---|---|
 | `mud new <name> [--lib] [--no-agents]` | Create folder `<name>` with `mud.toml`, starter sources, `.gitignore`, and `AGENTS.md`. |
 | `mud init [--lib \| --isolated] [--name <name>] [--no-agents]` | Initialize the current folder; with a `CMakeLists.txt`, observe and list machine packages (or isolate with `--isolated`). |
-| `mud build [--release] [-j <n>]` | Fetch and build missing dependencies, configure when needed, and build every target. |
-| `mud run [--bin <name>] [--release] [-j <n>] [-- <args>...]` | Build, then run an executable from your current directory. |
-| `mud test [<name>...] [--release] [-j <n>]` | Build, then run all tests or only the named tests. |
+| `mud build [-p <member>]... [--release] [-j <n>]` | Fetch and build missing dependencies, configure when needed, and build every target. |
+| `mud run [-p <member>] [--bin <name>] [--release] [-j <n>] [-- <args>...]` | Build, then run an executable from your current directory. |
+| `mud test [<name>...] [-p <member>]... [--release] [-j <n>]` | Build, then run all tests or only the named tests. |
 | `mud clean` | Empty `.mud/` (keeping `.mud/lock` and `.mud/mud.lock`) and delete root `compile_commands.json`. |
-| `mud add <name> [source] [--dev]` | Add a dependency to `mud.toml` and pin it in `mud.lock`. |
-| `mud remove <name>...` | Remove dependencies from `mud.toml` and `mud.lock`. |
+| `mud add <name> [source] [--dev] [-p <member>]` | Add a dependency to `mud.toml` and pin it in `mud.lock`. |
+| `mud remove <name>... [-p <member>]` | Remove dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>...]` | Re-resolve dependencies and rewrite `mud.lock`. |
 | `mud status` | List every dependency and where it comes from. |
 | `mud tree [--why <name>]` | Show the dependency graph of the last build, or why a package is in it. |
@@ -49,6 +49,7 @@ Command-specific flags must follow the command name:
 |---|---|---|
 | `--release` | `build`, `run`, `test` | Use the `release` profile instead of `dev`. |
 | `-j <n>`, `--jobs <n>` | `build`, `run`, `test` | Parallel build jobs (`1` or more), applied to dependency builds too. Default: Ninja's default. |
+| `-p <member>`, `--package <member>` | `build`, `run`, `test`, `add`, `remove` | In a [workspace](workspaces.md): the member to work on. May be repeated for `build` and `test`. |
 | `--bin <name>` | `run` | Executable to run (target name or file name in wrapped mode). |
 | `--lib` | `new`, `init` | Create a library with a test instead of an application. |
 | `--isolated` | `init` | In a CMake project, write a strict `mud.toml` with no `from-machine` list and skip observing the machine. |

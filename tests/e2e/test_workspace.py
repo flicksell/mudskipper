@@ -145,6 +145,8 @@ class Builds(WorkspaceTestCase):
     def test_clean_from_a_member(self):
         root = self.workspace()
         self.assertOk(self.mud("build", cwd=root))
+        # Whatever the state of the manifests.
+        (root / "apps" / "app" / "mud.toml").write_text("not TOML\n", encoding="utf-8")
         self.assertOk(self.mud("clean", cwd=root / "greet"))
         self.assertFalse((root / ".mud" / "build").exists())
         self.assertFalse((root / "compile_commands.json").exists())
@@ -330,6 +332,57 @@ class Dependencies(WorkspaceTestCase):
         self.assertIn('"path+../near"', (root / "mud.lock").read_text(encoding="utf-8"))
         self.assertOk(self.mud("build", cwd=root))
         self.assertEqual(len(self.entries("near")), 1)
+
+    def test_a_member_used_from_another_repository(self):
+        self.workspace()
+        repo = self.tmp / "workspace"
+        self._git(repo, "init", "--quiet")
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", "one")
+        rev = self._git(repo, "rev-parse", "HEAD")
+        source = f'git = "{repo.as_uri()}", rev = "{rev}"'
+
+        def user(entry):
+            return self.make_project(
+                "user",
+                {
+                    "mud.toml": '[package]\nname = "user"\nversion = "0.1.0"\n\n'
+                    f"[dependencies]\ngreet = {{ {entry} }}\n",
+                    "src/main.cpp": '#include "greet/greet.hpp"\n#include <cstdio>\n'
+                    'int main() { std::printf("%d\\n", greet::value()); return 0; }\n',
+                },
+            )
+
+        whole = self.mud("build", cwd=user(source))
+        self.assertExit(whole, 1)
+        _, help_line = self.assertErrorFormat(whole, require_help=True)
+        self.assertIn("subdir", help_line)
+        self.assertRuns(self.mud("run", cwd=user(source + ', subdir = "greet"')), "1042\n")
+
+    def test_a_store_package_with_the_name_of_a_member(self):
+        leaf, leaf_rev = self.lib_repo("basic-leaf")
+        mid, mid_rev = self.lib_repo("basic-mid")
+        self.registry(
+            {
+                "basic-leaf": {"version": "1.0.0", "git": leaf, "tag": "v1", "rev": leaf_rev},
+                "basic-mid": {"version": "1.0.0", "git": mid, "tag": "v1", "rev": mid_rev},
+            }
+        )
+        root = self.make_project(
+            "names",
+            {
+                "mud.toml": '[workspace]\nmembers = ["*"]\n',
+                "basic-leaf/mud.toml": '[package]\nname = "basic-leaf"\nversion = "2.0.0"\n',
+                "basic-leaf/src/own.cpp": "int own() { return 1; }\n",
+                "app/mud.toml": '[package]\nname = "app"\nversion = "1.0.0"\n\n'
+                '[dependencies]\nbasic-mid = "1.0"\n',
+                "app/src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        failed = self.mud("build", cwd=root)
+        self.assertExit(failed, 1)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`basic-mid` needs a package called `basic-leaf`", message)
 
     def test_tree_and_status(self):
         root = self.workspace()
