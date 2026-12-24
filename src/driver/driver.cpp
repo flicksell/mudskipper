@@ -1469,8 +1469,14 @@ std::vector<StorePackage> store_packages(const Graph& graph) {
   return packages;
 }
 
-// Whether `text` says something, and nothing that is not in `shown`: no line of it is new.
+// Whether `text`, what CMake wrote to stderr, has messages and none that is not in `shown`: no
+// line of them is new. What it writes before the first is about its command line (a deprecated
+// option), which only mud's own configure has.
 bool says_only(std::string_view text, std::string_view shown) {
+  if (!text.starts_with("CMake ")) {
+    const std::size_t first = text.find("\nCMake ");
+    text.remove_prefix(first == std::string_view::npos ? text.size() : first + 1);
+  }
   const auto lines = [](std::string_view all) {
     std::set<std::string> out;
     std::istringstream in{std::string(all)};

@@ -221,24 +221,33 @@ class NinjaConfigures(ReconfigureCase):
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
 
     def test_an_error_of_ninjas_configure_is_shown_once(self):
+        # Also with a CMake that has something to say of an option mud gives it, as newer ones have.
+        env = self.env()
+        if os.name != "nt":
+            cmake = self.make_project("tools", {
+                "cmake": "#!/bin/sh\ncase \"$*\" in *--no-warn-unused-cli*)\n"
+                         "  echo 'The --no-warn-unused-cli option is deprecated.' >&2;;\nesac\n"
+                         f'exec "{env["MUD_CMAKE"]}" "$@"\n'}) / "cmake"
+            cmake.chmod(0o755)
+            env["MUD_CMAKE"] = str(cmake)
         for name, extra in (("open", None), ("isolated", "")):
             with self.subTest(name):
                 proj = self.cmake_project(name, "add_subdirectory(src)\n", extra,
                                           {"src/CMakeLists.txt": ""})
-                self.assertOk(self.mud("build", cwd=proj))
+                self.assertOk(self.mud("build", cwd=proj, env=env))
                 below = proj / "src" / "CMakeLists.txt"
                 for flags in ((), ("-v",)):
                     below.write_text(f'message(STATUS "{len(flags)}")\n'
                                      'message(FATAL_ERROR "no such luck")\n', encoding="utf-8")
                     # The first is Ninja's, the second one of mud's own alone.
                     for _ in range(2):
-                        failed = self.mud("build", *flags, cwd=proj)
+                        failed = self.mud("build", *flags, cwd=proj, env=env)
                         self.assertExit(failed, 1)
                         self.assertEqual((failed.out + failed.err).count("no such luck"), 1,
                                          msg=repr(failed))
                         self.assertErrorFormat(failed)
                     below.write_text("", encoding="utf-8")
-                    self.assertOk(self.mud("build", cwd=proj))
+                    self.assertOk(self.mud("build", cwd=proj, env=env))
 
     def test_what_ninjas_configure_found_is_counted_and_listed(self):
         machine = self.machine()
