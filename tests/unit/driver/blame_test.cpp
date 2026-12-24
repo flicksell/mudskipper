@@ -52,6 +52,8 @@ TEST_CASE("blame: the library a failure points at") {
   CHECK(store.pointed("a.c:2:10: fatal error: other.h: No such file or directory\n").empty());
   CHECK(store.pointed("CMake Error at macros.cmake:274 (message):\n"
                       "  \"libusb-1.0.a\" is not a .so shared library\n") == Names{"libusb"});
+  CHECK(store.pointed("LINK : fatal error LNK1120\nC:\\store\\libusb-0123456789abcdef\\lib\\x.lib(a.obj)\n") ==
+        Names{"libusb"});
   // What the configure said before it failed is no complaint.
   CHECK(store.pointed("-- Found LibUSB: " + store.failure.packages[0].prefix.generic_string() +
                       "/lib/libusb-1.0.a\nCMake Error at CMakeLists.txt:3 (message):\n  no\n")

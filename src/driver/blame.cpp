@@ -60,6 +60,7 @@ std::string complaints(std::string_view output) {
       text.append(line).append("\n");
     }
   }
+  std::ranges::replace(text, '\\', '/'); // the paths of Windows' tools
   return text;
 }
 
