@@ -480,10 +480,8 @@ class CommandsThatOnlyRead(LockEntryTestCase):
                 self.assertNotIn(evil, self.lock_text(proj))
                 self.assertFalse(mark.exists())
 
-    # What a project's files hold is printed as it is (util/log.cpp): an escape sequence in a URL
-    # can then change the title of a terminal, or hide a line. No contract says what is shown.
-    @unittest.expectedFailure
     def test_no_escape_sequence_of_a_lockfile_reaches_the_terminal(self):
+        """cli.md, "What reaches the terminal": it could change the title, or hide a line."""
         url, rev = self.lib_repo("basic-leaf")
         self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
         proj = self.app(

@@ -291,6 +291,18 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - `-q` hides status lines, and hides build-tool output unless the build fails.
 - Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
 
+### What reaches the terminal
+
+Names, versions, URLs, paths and messages come from files that others wrote (`mud.toml`, `mud.lock`, an index entry, a library's `mud-package.toml`) and from tools that read such files. None of it may move the cursor, change the title, hide text or rewrite a line that is already shown.
+
+- **What `mud` says itself**, on stderr and in its tables on stdout, is plain text. Every control character in it but the newline and the tab is written out: `\x1b`, `\x07`, `\u202e`. That is all of C0 and C1, DEL, Unicode's line separators and the marks that override the direction of text. A user name and password in a URL are left out, as before.
+- **The output of tools that `mud` runs** (CMake, Ninja, the compiler, the build of a `commands` recipe), when `mud` prints it, loses the same characters and every escape sequence, but for those that set colours (`ESC [ ... m`; not the one that conceals text). A carriage return alone ends the line. A colour that the output leaves on is switched off after it.
+- **With `-v` on a terminal** that output goes there as it is: the user asked to see what the tools print. Into a file or a pipe it is treated as without `-v`.
+- **The user's own programs** print what they like: `mud run`'s program, and CTest with the tests it runs, have stdout and stderr to themselves.
+- The log file of a dependency's build holds the output as it was.
+
+One module does this (`util/log.hpp`); a unit test finds any other place that prints.
+
 ### Errors
 
 ```

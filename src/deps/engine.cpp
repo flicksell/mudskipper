@@ -116,9 +116,7 @@ void print_output(const Captured& captured) {
   if (verbosity() == Verbosity::verbose) {
     return; // shown as it arrived
   }
-  std::fwrite(captured.out.data(), 1, captured.out.size(), stderr);
-  std::fwrite(captured.err.data(), 1, captured.err.size(), stderr);
-  std::fflush(stderr);
+  print_tool_output(captured);
 }
 
 // One step of a dependency build. Its output goes to the log, and with -v to stderr as well.
@@ -128,10 +126,8 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
   std::error_code ignored;
   fs::create_directories(log.parent_path(), ignored);
   std::ofstream(log, std::ios::app) << "$ " << display(command) << '\n';
-  const bool verbose = verbosity() == Verbosity::verbose;
-  Command step = command;
-  step.tee_to_stderr = verbose; // shown as it arrives
-  auto captured = capture(step);
+  auto captured =
+      verbosity() == Verbosity::verbose ? capture_and_print(command) : capture(command);
   if (!captured) {
     return std::unexpected(captured.error());
   }
