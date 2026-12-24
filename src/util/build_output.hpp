@@ -27,7 +27,8 @@ struct BuildOutputOptions {
 // Takes Ninja's output in pieces of any size and shows it: its steps, what they print, and of a
 // step that failed its name and its output, with its command only when it printed nothing. Left
 // out: that there was nothing to do, that the build stopped, and that CMake's own run failed when
-// Ninja started it: CMake has said why, and the step's name is every file that it would write. It prints through util/log.hpp:
+// Ninja started it: CMake has said why, and the step's name is every file that it would write. It
+// prints through util/log.hpp:
 // the steps and `FAILED:` as lines of mud's own, the rest as the output of a tool.
 class BuildOutput {
 public:
