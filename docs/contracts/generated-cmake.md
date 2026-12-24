@@ -251,6 +251,8 @@ install(FILES
 )
 ```
 
+CMake installs a symbolic link as a link, which leads nowhere from the store. So the engine puts what each link in a public include folder leads to in its place, a file or a folder with all below it, before the entry is checked; it does the same for a `sources` recipe ([backends.md](backends.md)). In a fetched library, a link that leads out of its source is an error.
+
 The entry so installed is an ordinary CMake package: target discovery finds `<name>::<name>`, which the default-target rule chooses ([interception.md](interception.md)). Golden cases with an `expected-dependency/` folder pin these files; `tests/golden/prove.py` builds and installs each and links a consumer against what it installed.
 
 ## Regeneration

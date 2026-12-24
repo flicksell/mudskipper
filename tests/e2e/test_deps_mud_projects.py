@@ -292,3 +292,136 @@ class MudProjectDependency(MudTestCase):
                     "error: `basic-leaf` asks for version 2.0 or higher, but the index has 1.0.0",
                     failed.err,
                 )
+
+
+class LibraryOnDisk(MudTestCase):
+    """Libraries used from a folder on this machine."""
+
+    def library(self, name, files, rest=""):
+        self.make_project(name, {"mud.toml": f'[package]\nname = "{name}"\nversion = "0.1.0"\n{rest}', **files})
+
+    def test_a_c_project_links_a_library_written_in_cpp(self):
+        self.library(
+            "words",
+            {
+                "include/words.h": (
+                    "#ifdef __cplusplus\nextern \"C\"\n#endif\nint words_total(int count);\n"
+                ),
+                "src/words.cpp": (
+                    '#include "words.h"\n#include <string>\n#include <vector>\n'
+                    "int words_total(int count) {\n"
+                    '  std::vector<std::string> words(count, "four");\n  int total = 0;\n'
+                    "  for (const auto& word : words) total += static_cast<int>(word.size());\n"
+                    "  return total;\n}\n"
+                ),
+            },
+        )
+        proj = self.make_project(
+            "app",
+            {
+                "mud.toml": app_manifest('words = { path = "../words" }'),
+                "src/main.c": (
+                    '#include <stdio.h>\n#include "words.h"\n'
+                    'int main(void) { printf("total=%d\\n", words_total(3)); return 0; }\n'
+                ),
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "total=12\n")
+
+    def test_the_script_of_a_library_sees_the_profile(self):
+        self.library(
+            "mode",
+            {
+                "include/mode.h": "const char* mode();\n",
+                "src/mode.cpp": '#include "mode.h"\nconst char* mode() { return MODE; }\n',
+                "build.cmake": (
+                    'target_compile_definitions(${MUD_LIB} PRIVATE "MODE=\\"${MUD_PROFILE}\\"")\n'
+                ),
+            },
+        )
+        proj = self.app_printing_mode()
+        for args, printed in (((), "mode=dev\n"), (("--release",), "mode=release\n")):
+            run = self.mud("run", *args, cwd=proj)
+            self.assertOk(run)
+            self.assertEqual(run.out, printed)
+
+    def app_printing_mode(self, settings=""):
+        return self.make_project(
+            "app",
+            {
+                "mud.toml": app_manifest(f'mode = {{ path = "../mode"{settings} }}'),
+                "src/main.cpp": (
+                    '#include <cstdio>\n#include "mode.h"\n'
+                    'int main() { std::printf("mode=%s\\n", mode()); return 0; }\n'
+                ),
+            },
+        )
+
+    def test_a_header_that_is_a_link_is_installed_as_what_it_leads_to(self):
+        self.library(
+            "mode",
+            {
+                "src/mode.h": '#include "sub/detail/value.h"\ninline const char* mode() { return VALUE; }\n',
+                "src/detail/inner.h": '#define VALUE "linked"\n',
+                "src/other.cpp": "int other() { return 0; }\n",
+                "include/sub/plain.h": "\n",
+            },
+        )
+        root = self.tmp / "mode"
+        try:
+            (root / "include" / "mode.h").symlink_to("../src/mode.h")
+            (root / "include" / "sub" / "detail").symlink_to("../../src/detail", target_is_directory=True)
+            (root / "src" / "detail" / "value.h").symlink_to("inner.h")
+            # Leads back to its own folder.
+            (root / "src" / "detail" / "again").symlink_to(".", target_is_directory=True)
+        except OSError:
+            self.skipTest("this user may not make symbolic links")
+        for settings in (
+            "",
+            ', build = "sources", sources = { files = ["src/other.cpp"], include = ["include", "src"], '
+            'headers = ["include/mode.h", "src/detail/value.h"] }',
+        ):
+            with self.subTest(settings=settings):
+                if settings:
+                    header = root / "src" / "mode.h"
+                    header.write_text(
+                        header.read_text(encoding="utf-8").replace("sub/detail", "detail"),
+                        encoding="utf-8",
+                    )
+                    self.assertOk(self.mud("clean", cwd=self.tmp / "app"))
+                run = self.mud("run", cwd=self.app_printing_mode(settings))
+                self.assertOk(run)
+                self.assertEqual(run.out, "mode=linked\n")
+        for entry in self.entries("mode"):
+            links = [path for path in (entry.path / "include").rglob("*") if path.is_symlink()]
+            self.assertEqual(links, [])
+
+    def test_an_option_the_generated_build_hides_is_refused_in_the_entry(self):
+        self.library("mode", {"include/mode.h": 'inline const char* mode() { return "x"; }\n'})
+        run = self.mud("build", cwd=self.app_printing_mode(", options = { CMAKE_CXX_EXTENSIONS = true }"))
+        self.assertExit(run, 1)
+        self.assertIn("the option `CMAKE_CXX_EXTENSIONS` of `mode` would have no effect", run.err)
+
+    def test_a_script_may_add_a_source_of_the_other_language(self):
+        for language, other in (("cpp", "c"), ("c", "cpp")):
+            proj = self.make_project(
+                f"adds-{other}",
+                {
+                    "mud.toml": f'[package]\nname = "adds-{other}"\nversion = "0.1.0"\n',
+                    f"src/main.{language}": (
+                        "#include <stdio.h>\n#ifdef __cplusplus\nextern \"C\"\n#endif\nint made(void);\n"
+                        'int main(void) { printf("made=%d\\n", made()); return 0; }\n'
+                    ),
+                    "build.cmake": (
+                        f'set(made "${{CMAKE_BINARY_DIR}}/made.{other}")\n'
+                        'file(WRITE "${made}" "#ifdef __cplusplus\\nextern \\"C\\"\\n#endif\\n'
+                        'int made(void) { return 7; }\\n")\n'
+                        'target_sources(${MUD_BINS} PRIVATE "${made}")\n'
+                    ),
+                },
+            )
+            run = self.mud("run", cwd=proj)
+            self.assertOk(run)
+            self.assertEqual(run.out, "made=7\n")

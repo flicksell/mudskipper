@@ -473,6 +473,80 @@ std::string unused_override(std::string_view name) {
 // ---------------------------------------------------------------------------- mud projects
 
 // A dependency whose source holds a mud.toml (manifest.md, "A mud project as a dependency").
+// Copies `from`, a file or a folder without its hidden files, with what links lead to in place of
+// the links. `open` holds the folders being copied: a link back to one of them is left out.
+std::error_code copy_followed(const fs::path& from, const fs::path& to,
+                              std::vector<fs::path>& open) {
+  std::error_code error;
+  if (!fs::is_directory(from, error)) {
+    if (fs::copy_file(from, to, fs::copy_options::overwrite_existing, error)) {
+      fs::permissions(to, fs::perms::owner_write, fs::perm_options::add, error);
+    }
+    return error;
+  }
+  const fs::path real = fs::canonical(from, error);
+  if (error || std::ranges::find(open, real) != open.end()) {
+    return error;
+  }
+  open.push_back(real);
+  fs::create_directories(to, error);
+  for (fs::directory_iterator it(from, error), end; !error && it != end; it.increment(error)) {
+    std::error_code dangling;
+    if (it->path().filename().string().starts_with('.') || !fs::exists(it->path(), dangling)) {
+      continue;
+    }
+    if (const std::error_code failed = copy_followed(it->path(), to / it->path().filename(), open)) {
+      return failed;
+    }
+  }
+  open.pop_back();
+  return error;
+}
+
+// generated-cmake.md, "A package built as a dependency": puts what a link in one of the public
+// include folders `sources` leads to in its place in `include`, where CMake installed the link,
+// which leads nowhere from there. With `inside`, a link may not lead out of that folder.
+Result<void> replace_header_links(std::string_view name, const fs::path& include,
+                                  const std::vector<fs::path>& sources, const fs::path& inside) {
+  std::vector<fs::path> links;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(include, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->is_symlink()) {
+      links.push_back(it->path());
+    }
+  }
+  for (const fs::path& link : links) {
+    const fs::path relative = link.lexically_relative(include);
+    const auto source = std::ranges::find_if(sources, [&](const fs::path& folder) {
+      std::error_code missing;
+      return fs::is_symlink(fs::symlink_status(folder / relative, missing));
+    });
+    if (source == sources.end()) {
+      continue;
+    }
+    const std::string shown = ticked("include/" + relative.generic_string());
+    const fs::path real = fs::canonical(*source / relative, error);
+    if (error) {
+      return fail(ticked(name) + " installs the header " + shown + ", a link that leads nowhere",
+                  "it is " + (*source / relative).string());
+    }
+    if (!inside.empty()) {
+      const fs::path within = real.lexically_relative(fs::weakly_canonical(inside, error));
+      if (within.empty() || *within.begin() == "..") {
+        return fail(ticked(name) + " installs the header " + shown +
+                        ", a link that leads out of its source, to " + real.string(),
+                    "a library's headers must come from its own source");
+      }
+    }
+    std::vector<fs::path> open;
+    if (!fs::remove(link, error) || (error = copy_followed(real, link, open))) {
+      return fail("cannot write " + link.string() + ": " + os_message(error));
+    }
+  }
+  return {};
+}
+
 struct MudProject {
   Manifest manifest;
   // Native mode: the package, whose library mud generates a build for. Wrapped mode: none; the
@@ -626,6 +700,8 @@ private:
     std::vector<std::string> own_lookups;
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
+    // Whose install rules mud writes: the public include folders, relative to `work_dir`.
+    std::vector<std::string> include_folders;
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
     std::string recipe_from; // the library's file the `commands` recipe is from, for messages
     // Built in a private copy of its source, because the build writes into its source, which
@@ -1256,6 +1332,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     options[key] = std::move(value);
   }
   for (const auto& [key, value] : settings.options) {
+    if (project && project->package) {
+      if (const std::string help = generated_variable_help(project->manifest, key); !help.empty()) {
+        return fail("the option " + ticked(key) + " of " + ticked(name) +
+                        " would have no effect: it is a mud project, whose generated build sets "
+                        "this variable itself",
+                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
+                                                : "remove the option");
+      }
+    }
     options[key] = value;
   }
   KeyInput input;
@@ -1332,15 +1417,6 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
   for (const std::string& dep : settings.deps) {
-    if (project && project->package) {
-      if (const std::string help = generated_variable_help(project->manifest, key); !help.empty()) {
-        return fail("the option " + ticked(key) + " of " + ticked(name) +
-                        " would have no effect: it is a mud project, whose generated build sets "
-                        "this variable itself",
-                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
-                                                : "remove the option");
-      }
-    }
     if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
       return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
     }
@@ -1376,6 +1452,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     plan = link_plan(closure);
   }
   if (sources_layout) {
+    build.include_folders = sources_layout->include;
+    for (const deps::SourcesLayout& library : sources_layout->libraries) {
+      build.include_folders.insert(build.include_folders.end(), library.include.begin(),
+                                   library.include.end());
+    }
     sources_layout->finds = plan.finds;
     sources_layout->dep_targets = plan.targets;
     generated["CMakeLists.txt"] = deps::sources_cmakelists(*sources_layout);
@@ -1389,6 +1470,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     links.targets = plan.targets;
     Package package = *project->package;
+    build.include_folders = package.library->public_includes;
     package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
     generated = generate_installable(package, links).files;
     for (const auto& [file, text] : generated) {
@@ -2209,6 +2291,20 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(adopted.error());
   }
 #endif
+
+  std::vector<fs::path> include_folders;
+  for (const std::string& folder : build.include_folders) {
+    include_folders.push_back((build.work_dir / folder).lexically_normal());
+  }
+  if (auto replaced = replace_header_links(
+          name, layout_.entry_dir(name, build.key) / "include", include_folders,
+          build.pin.kind == Pin::Kind::path ? fs::path()
+          : build.private_source            ? private_source_dir(build)
+                                            : build.source_dir);
+      !replaced) {
+    (void)discard_entry(layout_, name, build.key);
+    return std::unexpected(replaced.error());
+  }
 
   return inspect_entry(build, *env, roots, std::move(findings), std::move(nested_machine));
 }
