@@ -1,0 +1,1 @@
+- **Include it as** `<moodycamel/concurrentqueue.h>`.

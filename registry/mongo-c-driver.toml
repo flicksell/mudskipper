@@ -1,0 +1,16 @@
+name = "mongo-c-driver"
+version = "2.6.1"
+
+git = "https://github.com/mongodb/mongo-c-driver"
+tag = "2.6.1"
+rev = "278b25d8387b3d8454098dde4f27152b81961d1e"
+
+find = ["mongoc", "bson"]
+targets = ["mongoc::static"]
+options = { ENABLE_SHARED = false, ENABLE_ZLIB = "SYSTEM", Utf8Proc_FOUND = true }
+
+[linux]
+options = { ENABLE_SSL = "OPENSSL" }
+
+[windows]
+options = { CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true }
