@@ -7,7 +7,7 @@ A window with a ball that bounces, drawn with `sdl3`. The ball moves in steps of
 ```mud
 $ mud run -- --headless
 ...
-driver dummy: 300 frames, @@@
+driver dummy: 300 frames, ball at 104,267 after 4 bounces
 ```
 
 On Linux, SDL needs the headers of the window system to build. On Debian and Ubuntu:
