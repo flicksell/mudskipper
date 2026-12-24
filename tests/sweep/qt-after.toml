@@ -1,0 +1,69 @@
+# The "after" measurement of the Qt projects, on the systems whose answer is not known.
+
+[[project]]
+name = "flameshot"
+repo = "https://github.com/flameshot-org/flameshot"
+tag = "v15.0.0"
+systems = ["linux", "macos", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qt6-base-dev qt6-tools-dev-tools qt6-svg-dev qt6-tools-dev qt6-l10n-tools extra-cmake-modules openssl > /dev/null',
+], macos = [
+  'brew install -q qt6',
+] }
+from = "gui"
+
+[[project]]
+name = "notepadnext"
+repo = "https://github.com/dail8859/NotepadNext"
+tag = "v0.15"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor-dev libcups2-dev libglib2.0-dev libproxy-dev qmake6 qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-wayland qt6-wayland-dev libqt6core5compat6-dev qt6-base-private-dev > /dev/null',
+  "printf '%s\\n' \"QMAKE=/usr/bin/qmake6\" >> \"$SWEEP_ENV\"",
+], macos = [
+  'brew install -q qt',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 -m qt5compat -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.5.3/msvc2019_64\" \"PATH+=C:/Qt/6.5.3/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+name = "qtscrcpy"
+repo = "https://github.com/barry-ran/QtScrcpy"
+tag = "v4.2.1"
+systems = ["linux", "macos"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends qtbase5-dev qtbase5-private-dev qtmultimedia5-dev libqt5x11extras5-dev qttools5-dev > /dev/null',
+], macos = [
+  'brew install -q qt@5',
+  "printf 'CMAKE_PREFIX_PATH=%s\\n' \"$(brew --prefix qt@5)\" >> \"$SWEEP_ENV\"",
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/5.15.2/msvc2019_64\" \"PATH+=C:/Qt/5.15.2/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+name = "dolphin"
+repo = "https://github.com/dolphin-emu/dolphin"
+tag = "2609b"
+systems = ["macos"]
+size = "large"
+tests = false
+# The packages of its wiki that Ubuntu 24.04 has; the rest come from its submodules.
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgl1-mesa-dev libxrandr-dev libxi-dev libegl1-mesa-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libudev-dev libevdev-dev libfmt-dev glslang-dev glslang-tools libpugixml-dev libenet-dev libxxhash-dev libbz2-dev liblzma-dev libzstd-dev zlib1g-dev liblzo2-dev liblz4-dev libspng-dev libcubeb-dev libusb-1.0-0-dev libsfml-dev libminiupnpc-dev libcurl4-openssl-dev libhidapi-dev libsystemd-dev libgtest-dev libasound2-dev libpulse-dev llvm-dev libbluetooth-dev qt6-base-dev qt6-base-private-dev qt6-svg-dev gettext > /dev/null',
+], macos = [
+  'brew install -q qt@6 ffmpeg',
+] }
+from = "emulator"
+
