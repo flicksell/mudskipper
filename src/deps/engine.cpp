@@ -533,6 +533,7 @@ private:
     const auto it = urls_of_.find(name);
     return it == urls_of_.end() ? std::vector<KnownUrl>() : it->second;
   }
+
   struct Build {
     std::string name;
     std::string label;

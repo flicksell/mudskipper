@@ -121,7 +121,10 @@ if(_mud_count GREATER_EQUAL 0 AND NOT MUD_OPEN AND NOT CMAKE_HOST_WIN32)
       set(_mud_i "${MUD_PKG_${_mud_p}_PREFIX}/${_mud_name}")
       if(NOT "${MUD_PKG_${_mud_p}_PREFIX}" STREQUAL "" AND IS_DIRECTORY "${_mud_i}")
         add_link_options("-L${_mud_i}")
-        string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " \"-L${_mud_i}\"")
+        if(_mud_i MATCHES " ")
+          set(_mud_i "\"${_mud_i}\"") # the flags are a command line
+        endif()
+        string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -L${_mud_i}")
       endif()
     endforeach()
   endforeach()
@@ -1722,7 +1725,8 @@ endfunction()
 # Ends CMake's search for `name` after a Find module that left <Name>_FOUND not true, as the module
 # left it: CMake goes on with its own search then, and would run the module a second time. That
 # search finds a module of the hook's first, which only gives CMAKE_MODULE_PATH the value `path`
-# again and notes that the search has ended (_mud_continued). For _mud_find_end, whose caller's scope it sets.
+# again and notes that the search has ended (_mud_continued). For _mud_find_end, whose caller's
+# scope it sets.
 macro(_mud_end_search name path)
   set(_mud_text "unset(CMAKE_MODULE_PATH)\n")
   if(NOT "${path}" STREQUAL "")
