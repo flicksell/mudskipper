@@ -1,0 +1,6 @@
+name = "plog"
+version = "1.1.11"
+
+git = "https://github.com/SergiusTheBest/plog"
+tag = "1.1.11"
+rev = "e5c033e317a01b2703d13aab42288d09b2efdafc"

@@ -1,0 +1,11 @@
+name = "outcome"
+version = "2.2.15"
+
+git = "https://github.com/ned14/outcome"
+tag = "v2.2.15"
+rev = "2db94be7aa1c65115d1942042238317d53ab601c"
+
+build = "sources"
+
+[sources]
+include = ["single-header"]

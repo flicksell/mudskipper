@@ -1,0 +1,10 @@
+name = "utfcpp"
+version = "5.0.1"
+
+git = "https://github.com/nemtrif/utfcpp"
+tag = "v5.0.1"
+rev = "e8d9f678e249b8553a168c5b3656231745428a33"
+
+repositories = ["https://github.com/ledger/utfcpp"]
+
+find = ["utf8cpp"]

@@ -1,0 +1,22 @@
+name = "usockets"
+version = "0.8.8"
+
+git = "https://github.com/uNetworking/uSockets"
+tag = "v0.8.8"
+rev = "833497e8e0988f7fd8d33cd4f6f36056c68d225d"
+
+build = "sources"
+
+[sources]
+files = ["src/*.c", "src/crypto/*.c", "src/eventing/*.c", "src/io_uring/*.c"]
+include = ["src"]
+headers = ["src/libusockets.h"]
+defines = ["LIBUS_NO_SSL"]
+
+# Its event loop on Windows is libuv.
+[windows.sources]
+files = ["src/*.c", "src/crypto/*.c", "src/eventing/*.c", "src/io_uring/*.c"]
+include = ["src"]
+headers = ["src/libusockets.h"]
+defines = ["LIBUS_NO_SSL", "LIBUS_USE_LIBUV"]
+deps = ["libuv"]

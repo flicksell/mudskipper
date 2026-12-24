@@ -1,0 +1,1 @@
+- **SQLite only.** The other backends (PostgreSQL, MySQL, ODBC and the rest) are off; SQLite is `SOCI::SQLite3`.
