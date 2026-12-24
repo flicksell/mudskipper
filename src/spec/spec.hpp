@@ -100,7 +100,9 @@ struct SourcesLibrary {
 // `build = "sources"`: mud writes the CMake build (backends.md, "sources").
 struct SourcesRecipe {
   SourcesPart all;
-  std::vector<std::string> include; // public include folders, relative to the source folder
+  // Public include folders, relative to the source folder. Empty = `include`, or the source
+  // folder itself when it has none.
+  std::vector<std::string> include;
   std::vector<std::string> headers; // globs; empty = every header under `include`
   std::map<std::string, SourcesPart> platform; // "linux" | "macos" | "windows"
   std::map<std::string, SourcesLibrary> libraries; // by library name, as written
@@ -157,7 +159,8 @@ struct Settings {
   // (interception.md, "Trimming"). Not set = yes.
   std::optional<bool> trim;
   // How it is built: "cmake", "sources" or "commands"; empty = "cmake". `sources` or
-  // `commands` holds the recipe of that name (backends.md).
+  // `commands` holds the recipe of that name (backends.md). An entry's "autotools" or "meson" is
+  // read as "commands" with that build system's recipe.
   std::string build;
   // For a library built with its CMake build: the packages it needs that its configure does not
   // look up by a name `mud` knows. Built first and in its dependency set (backends.md, "cmake").

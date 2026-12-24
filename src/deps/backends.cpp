@@ -363,8 +363,24 @@ Result<SourcesLayout> expand_sources(std::string_view name, std::string_view ver
     part.defines.insert(part.defines.end(), extra.defines.begin(), extra.defines.end());
     part.links.insert(part.links.end(), extra.links.begin(), extra.links.end());
   }
-  if (auto expanded = expand_library(name, part, recipe.include, recipe.headers, root,
-                                     files_on_disk, layout);
+  // The libraries every Linux program may need and other systems have in their C library. Naming
+  // one that is not needed costs nothing, and leaving out one that is fails on Linux only.
+  if (os == Os::linux_os) {
+    for (const std::string_view system : {"m", "pthread", "dl"}) {
+      if (std::ranges::find(part.links, system) == part.links.end()) {
+        part.links.emplace_back(system);
+      }
+    }
+  }
+  // Where nearly every library has its public headers.
+  std::vector<std::string> include = recipe.include;
+  if (include.empty()) {
+    const bool folder = std::ranges::any_of(
+        files_on_disk, [](const std::string& file) { return under(file, "include"); });
+    include.emplace_back(folder ? "include" : ".");
+  }
+  if (auto expanded = expand_library(name, part, include, recipe.headers, root, files_on_disk,
+                                     layout);
       !expanded) {
     return std::unexpected(expanded.error());
   }
