@@ -126,7 +126,7 @@ setup = { linux = [
   'brew install -q asio glew icu4c jpeg libogg libpng libvorbis sdl2 sdl2_image sdl2_mixer sdl2_ttf zlib gettext',
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'd=$(tr -d "\r" < utils/windows/vcpkg_deps | tr "\n" " ") && cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows $d',
+  'd=$(tr -d "\r" < utils/windows/vcpkg_deps | tr "\n" " ") && cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows $d glew',
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "game"
@@ -156,21 +156,21 @@ setup = { linux = [
 ], macos = [
   'brew install -q sfml@2 && brew link sfml@2',
 ], windows = [
-  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
-  'cd C:/vcpkg && ./vcpkg install --triplet x64-windows sfml',
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+  'cd /c && curl -sfLO https://www.sfml-dev.org/files/SFML-2.6.2-windows-vc17-64-bit.zip && 7z x -y SFML-2.6.2-windows-vc17-64-bit.zip > /dev/null',
+  "printf '%s\\n' \"SFML_ROOT=C:/SFML-2.6.2\" \"PATH+=C:/SFML-2.6.2/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "emulator"
 
 [[project]]
 # libsdl3-dev of its list is not in Ubuntu 24.04. On Windows its instructions build with MSYS2's
-# GCC, not with Visual Studio: no setup there.
+# GCC, not with Visual Studio: no setup there. Its page builds with Qt 6; v6.0 asks for Qt 5 unless told.
 name = "86box"
 repo = "https://github.com/86Box/86Box"
 tag = "v6.0"
 systems = ["linux", "macos", "windows"]
 size = "large"
 tests = false
+options = { USE_QT6 = true }
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends build-essential cmake pkg-config ninja-build libfreetype-dev libzstd-dev libpng-dev libopenal-dev librtmidi-dev libfluidsynth-dev libsndfile1-dev libserialport-dev qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-translations-l10n libevdev-dev libxkbcommon-dev libxkbcommon-x11-dev libslirp-dev libarchive-dev libvdeplug-dev libvulkan-dev > /dev/null',
 ], macos = [
@@ -362,7 +362,7 @@ setup = { linux = [
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
   'cd C:/vcpkg && ./vcpkg install --triplet x64-windows-static-md sentencepiece',
-  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/vcpkg/installed/x64-windows-static-md\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/vcpkg/installed/x64-windows-static-md/debug;C:/vcpkg/installed/x64-windows-static-md\" >> \"$SWEEP_ENV\"",
 ] }
 from = "server"
 
@@ -400,8 +400,8 @@ rev = "cb6dac549f2fa36c9838b5cb183ba010d56978e3"
 systems = ["linux", "windows"]
 size = "medium"
 setup = { linux = [
-  "mkdir -p /opt/ACE_wrappers && curl -sfL https://github.com/DOCGroup/ACE_TAO/releases/download/ACE%2BTAO-8_0_2/ACE-8.0.2.tar.gz | tar xz -C /opt/ACE_wrappers --strip-components=1 && cd /opt/ACE_wrappers && echo '#include \"ace/config-linux.h\"' > ace/config.h && echo 'include $(ACE_ROOT)/include/makeinclude/platform_linux.GNU' > include/makeinclude/platform_macros.GNU && export ACE_ROOT=$PWD && make -C ace -j 4 > /tmp/ace.log 2>&1 && make -C ace install INSTALL_PREFIX=/usr/local >> /tmp/ace.log 2>&1 || { tail -20 /tmp/ace.log; exit 1; }",
-  "printf '%s\\n' \"ACE_ROOT=/opt/ACE_wrappers\" \"LD_LIBRARY_PATH=/opt/ACE_wrappers/ace\" >> \"$SWEEP_ENV\"",
+  "mkdir -p /opt/ACE_wrappers && curl -sfL https://github.com/DOCGroup/ACE_TAO/releases/download/ACE%2BTAO-8_0_2/ACE-8.0.2.tar.gz | tar xz -C /opt/ACE_wrappers --strip-components=1 && cd /opt/ACE_wrappers && echo '#include \"ace/config-linux.h\"' > ace/config.h && echo 'include $(ACE_ROOT)/include/makeinclude/platform_linux.GNU' > include/makeinclude/platform_macros.GNU && export ACE_ROOT=$PWD && make -C ace -j 4 > /tmp/ace.log 2>&1 && test -e lib/libACE.so || { tail -20 /tmp/ace.log; exit 1; }",
+  "printf '%s\\n' \"ACE_ROOT=/opt/ACE_wrappers\" \"LD_LIBRARY_PATH=/opt/ACE_wrappers/lib\" >> \"$SWEEP_ENV\"",
 ] }
 from = "server"
 
@@ -511,11 +511,15 @@ from = "scientific"
 # ---------------------------------------------------------------------------------------------
 # Libraries built as projects with their own examples (topic `library`)
 [[project]]
+# libatomic_ops is needed where the compiler has no atomic intrinsics.
 name = "bdwgc"
 repo = "https://github.com/bdwgc/bdwgc"
 tag = "v8.2.12"
 systems = ["linux", "macos", "windows"]
 size = "small"
+setup = { windows = [
+  'git clone -q --depth 1 https://github.com/bdwgc/libatomic_ops',
+] }
 from = "library"
 
 [[project]]

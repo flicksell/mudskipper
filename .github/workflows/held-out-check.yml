@@ -16,7 +16,8 @@ permissions:
 
 env:
   # Those that `mud build` built on Linux in the sweep, all of them, in parts as the sweep got to them.
-  PROJECTS: amgcl cli fineftp-server libvncserver nemo-speech porla sogen triton
+  # Not those that take nothing from the machine: there is nothing to move.
+  PROJECTS: amrex apkstudio datoviz fluentui furnace hotspot julius odas qgroundcontrol simplenes slop supertux vexcl widelands
   # Tools the errors of the first round name to install, for the second.
   TOOLS: ""
 
@@ -46,6 +47,7 @@ jobs:
     timeout-minutes: 340
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         project: ${{ fromJSON(needs.mud.outputs.projects) }}
     steps:
