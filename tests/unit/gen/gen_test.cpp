@@ -156,3 +156,60 @@ TEST_CASE("names in mud-deps.cmake are escaped for CMake") {
   CHECK(contains(text, R"(set(MUD_DEP_TARGETS "x\;y" "\${z}"))"));
   CHECK(contains(text, R"(set(MUD_DEV_DEP_TARGETS "t\\u"))"));
 }
+
+TEST_CASE("a workspace: one project(), and a part for each member") {
+  mud::GeneratedMember lib{"libs/hdr", header_only_package(), {"fmt::fmt"}, {}};
+  mud::Package app;
+  app.manifest.name = "app";
+  app.manifest.version = "0.2.0";
+  app.manifest.cpp = 17;
+  mud::Target bin;
+  bin.name = "app";
+  bin.cmake_name = "bin_app";
+  bin.sources = {"src/main.c"};
+  app.executables = {bin};
+  mud::Target test;
+  test.kind = mud::TargetKind::test;
+  test.name = "t";
+  test.cmake_name = "test_t";
+  test.sources = {"tests/t.c"};
+  app.tests = {test};
+  app.script = "build.cmake";
+  const mud::Generated generated =
+      mud::generate_workspace({lib, {".", app, {"hdr::hdr"}, {"check::check"}}}, {{"fmt"}});
+  REQUIRE(generated.files.size() == 4);
+
+  const std::string& root = generated.files.at("CMakeLists.txt");
+  CHECK(contains(root, "project(workspace LANGUAGES CXX C)\n"));
+  CHECK(contains(root, "set(MUD_MEMBER_DIR_hdr \"${MUD_WORKSPACE_DIR}/libs/hdr\")\n"
+                       "set(MUD_MEMBER_DIR_app \"${MUD_WORKSPACE_DIR}\")\n"));
+  CHECK(contains(root, "enable_testing()\n"));
+  CHECK(contains(root, "add_subdirectory(member-hdr)\nadd_subdirectory(member-app)\n"));
+
+  const std::string& deps = generated.files.at("mud-deps.cmake");
+  CHECK(contains(deps, "find_package(\"fmt\" CONFIG REQUIRED)\n"));
+  CHECK_FALSE(contains(deps, "MUD_DEP_TARGETS"));
+
+  const std::string& library = generated.files.at("member-hdr/CMakeLists.txt");
+  CHECK_FALSE(contains(library, "project("));
+  CHECK(contains(library, "add_library(hdr::hdr ALIAS hdr)\n"));
+  CHECK(contains(library, "set(MUD_DEP_TARGETS \"fmt::fmt\")\n"));
+  // A user of the library is compiled with at least its standard, as with an installed one.
+  CHECK(contains(library, "target_compile_features(hdr INTERFACE cxx_std_20)\n"));
+  CHECK_FALSE(contains(library, "INSTALL_INTERFACE"));
+
+  const std::string& part = generated.files.at("member-app/CMakeLists.txt");
+  CHECK(contains(part, "set(MUD_PROJECT_DIR \"${MUD_MEMBER_DIR_app}\")\n"));
+  CHECK(contains(part, "set(CMAKE_CXX_STANDARD 17)\n"));
+  CHECK(contains(part, "set(MUD_DEP_TARGETS \"hdr::hdr\")\n"
+                       "set(MUD_DEV_DEP_TARGETS \"check::check\")\n"));
+  CHECK(contains(part, "include(\"${MUD_PROJECT_DIR}/build.cmake\")\n"));
+}
+
+TEST_CASE("a workspace without dependencies looks nothing up") {
+  const mud::Generated generated =
+      mud::generate_workspace({{"hdr", header_only_package(), {}, {}}}, {});
+  CHECK_FALSE(generated.files.contains("mud-deps.cmake"));
+  CHECK_FALSE(contains(generated.files.at("CMakeLists.txt"), "include("));
+  CHECK_FALSE(contains(generated.files.at("member-hdr/CMakeLists.txt"), "MUD_DEP_TARGETS"));
+}

@@ -246,7 +246,7 @@ Result<std::filesystem::path> home_dir() {
 std::optional<std::filesystem::path> internal::find_project_root(
     const std::filesystem::path& start, const std::string& user,
     const std::function<std::optional<std::string>(const std::filesystem::path&)>& owner,
-    std::filesystem::path* refused) {
+    std::filesystem::path* refused, const WantedFolder& wanted) {
   std::error_code error;
   std::filesystem::path folder = std::filesystem::absolute(start, error).lexically_normal();
   if (!folder.has_filename() && folder.has_relative_path()) {
@@ -268,7 +268,7 @@ std::optional<std::filesystem::path> internal::find_project_root(
       }
       return std::nullopt;
     }
-    if (found) {
+    if (found && (!wanted || wanted(folder))) {
       return folder;
     }
     if (!above) {
@@ -284,7 +284,8 @@ std::optional<std::filesystem::path> internal::find_project_root(
 }
 
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
-                                                       std::filesystem::path* refused) {
+                                                       std::filesystem::path* refused,
+                                                       const WantedFolder& wanted) {
 #ifdef _WIN32
   const std::string user = win32::current_user();
   const auto owner = [&](const std::filesystem::path& path) { return win32::owner_of(path, user); };
@@ -298,7 +299,7 @@ std::optional<std::filesystem::path> find_project_root(const std::filesystem::pa
     return std::to_string(info.st_uid);
   };
 #endif
-  return internal::find_project_root(start, user, owner, refused);
+  return internal::find_project_root(start, user, owner, refused, wanted);
 }
 
 std::vector<std::string> list_files(const std::filesystem::path& root) {

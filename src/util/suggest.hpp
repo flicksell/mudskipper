@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -36,6 +37,15 @@ template <class Names> std::string_view closest(std::string_view name, const Nam
     }
   }
   return best;
+}
+
+// "did you mean `build`? If not, " when one of `known` is close to `name`; else empty. Of a short
+// name less may differ, as `x` is no typo of `-v`.
+template <class Names> std::string did_you_mean(std::string_view name, const Names& known) {
+  const std::string_view near = closest(name, known);
+  return near.empty() || 2 * edit_distance(name, near) > name.size()
+             ? std::string()
+             : "did you mean `" + std::string(near) + "`? If not, ";
 }
 
 } // namespace mud

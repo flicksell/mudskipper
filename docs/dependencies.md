@@ -142,7 +142,7 @@ Every fetch checks the SHA-256 hash. An archive that would unpack to more than 2
 
 ## From a folder (`path`)
 
-While developing a library and application side by side, depend on the library's folder:
+While developing a library and application side by side, depend on the library's folder (when both are in one repository, a [workspace](workspaces.md) also builds them together):
 
 ```mud
 $ mud add greet --path ../greet

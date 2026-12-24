@@ -92,7 +92,7 @@ A second run skips dependency resolution and CMake configure, and any other proj
 - **Shared library dependencies:** every dependency is built and linked statically. A dependency that installs a shared library (`.dylib`, `.so`, `.dll`, or `.framework`) is rejected. A project's own `[lib]` may set `type = "shared"`, though symbol exports are not generated automatically on Windows.
 - **Unix-only `commands` recipes on Windows:** `commands` recipes run on Windows in Visual Studio's environment with no shell (`openssl` uses Strawberry Perl and `nmake`; `luajit` and `libsodium` use `cmd`; `icu` uses its Windows recipe). Libraries with no Visual C++ build (14 entries, including `ffmpeg`, `gmp`, `libffi`, `ncurses`, `readline`) are marked `systems = ["linux", "macos"]`, and 9 entries in the 193-entry sweep still fail on Windows (see [Platform notes](docs/platforms.md#current-windows-limits)).
 - **No prebuilt release binaries yet:** build `mud` from source using the commands below.
-- **Not yet implemented:** workspaces, version ranges, library `features`, `[profile.*]` tables, and full MinGW store/runtime support.
+- **Not yet implemented:** version ranges, library `features`, `[profile.*]` tables, and full MinGW store/runtime support.
 
 ## Install
 
@@ -150,6 +150,7 @@ Put `build/mud` (or `build\mud.exe`) on your `PATH`, then check `mud --version` 
 - [Getting started](docs/getting-started.md) — installing, new projects, layout conventions, `build.cmake`, editor setup, completions
 - [Existing CMake projects](docs/adopting.md) — building without `mud.toml`, moving libraries one at a time, `mud status`, `mud init`, `FetchContent`, and wrapped errors
 - [Dependencies](docs/dependencies.md) — index, `mud index update`, git, archive, and `path` dependencies, per-system tables, trimming, `[overrides]`, `mud.lock`, `mud update`
+- [Workspaces](docs/workspaces.md) — several packages of one repository as one build
 - [Adding a library not in the index](docs/adding-libraries.md) — CMake options and targets, `deps`, `sources` and `commands` recipes, `mud-package.toml`
 - [Contributing an entry to the index](docs/contributing-to-index.md) — writing and testing files in `registry/`
 - [Manifest reference (`mud.toml`)](docs/manifest.md) — every table and key with examples

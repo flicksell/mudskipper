@@ -10,12 +10,15 @@ namespace mud {
 Result<Manifest> load_manifest(const std::filesystem::path& path) {
   auto text = read_file(path);
   if (!text) return std::unexpected(text.error());
-  // Named in errors as the user would: from the current folder, when it is in it.
+  return parse_manifest(*text, as_named(path).string());
+}
+
+std::filesystem::path as_named(const std::filesystem::path& path) {
   std::error_code error;
   const std::filesystem::path here = std::filesystem::current_path(error);
   const std::filesystem::path relative = error ? std::filesystem::path() : path.lexically_relative(here);
   const bool below = !relative.empty() && *relative.begin() != "..";
-  return parse_manifest(*text, (below ? relative : path).string());
+  return below ? relative : path;
 }
 
 Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& project_root,

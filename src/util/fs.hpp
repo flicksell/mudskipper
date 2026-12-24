@@ -48,14 +48,17 @@ Result<std::filesystem::path> home_dir();
 // the one who runs mud or owns `start`: /tmp/mud.toml is not the project of whoever builds in
 // /tmp/x. On Windows what belongs to the administrators or the system is the user's too. A
 // manifest passed over for that is put in `refused`.
+// With `wanted`, the walk goes on past a folder whose manifest it answers false for.
+using WantedFolder = std::function<bool(const std::filesystem::path& folder)>;
 std::optional<std::filesystem::path> find_project_root(const std::filesystem::path& start,
-                                                       std::filesystem::path* refused = nullptr);
+                                                       std::filesystem::path* refused = nullptr,
+                                                       const WantedFolder& wanted = {});
 namespace internal {
 // The walk for `user`, with the owner of a path as `owner` gives it (nothing: it is not there).
 std::optional<std::filesystem::path> find_project_root(
     const std::filesystem::path& start, const std::string& user,
     const std::function<std::optional<std::string>(const std::filesystem::path&)>& owner,
-    std::filesystem::path* refused);
+    std::filesystem::path* refused, const WantedFolder& wanted = {});
 } // namespace internal
 
 // Regular files under `root`, recursively, as paths relative to `root` using '/',

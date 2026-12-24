@@ -32,6 +32,7 @@
 #include "intercept/intercept.hpp"
 #include "intercept/system_pkgconfig.hpp"
 #include "lockfile/lockfile.hpp"
+#include "manifest/workspace.hpp"
 #include "model/package.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
@@ -488,6 +489,11 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) 
   auto manifest = load_manifest(dir / names::manifest);
   if (!manifest) {
     return as_failure(manifest.error());
+  }
+  if (manifest->name.empty()) {
+    return fail(ticked(name) + " is a workspace of several mud packages, not a package",
+                "name the folder of the one to use in the entry of " + ticked(name) +
+                    ": `subdir = \"<folder>\"`");
   }
   if (manifest->name != name) {
     return fail(ticked(name) + " is the mud package " + ticked(manifest->name),
@@ -3208,6 +3214,7 @@ struct ProjectFiles {
   fs::path manifest_path;
   std::string text;
   std::vector<ManifestDep> entries;
+  bool workspace = false; // it has [workspace]: `entries` are the root's own
 };
 
 Result<ProjectFiles> read_project(const fs::path& project_root) {
@@ -3223,6 +3230,7 @@ Result<ProjectFiles> read_project(const fs::path& project_root) {
     return std::unexpected(manifest.error());
   }
   files.entries = manifest_deps(*manifest);
+  files.workspace = manifest->workspace.has_value();
   return files;
 }
 
@@ -3413,17 +3421,21 @@ Result<Added> add_dependency(const AddRequest& request) {
   bool created_manifest = false;
   Result<ProjectFiles> files = fail("not loaded");
   std::error_code exists_error;
-  const fs::path manifest_path = request.project_root / names::manifest;
+  // The folder whose mud.toml is edited, and which its paths are relative to.
+  const fs::path folder_edited =
+      request.member.empty() ? request.project_root
+                             : member_folder(request.project_root, request.member);
+  const fs::path manifest_path = folder_edited / names::manifest;
   if (!request.initial_manifest.empty() && !fs::exists(manifest_path, exists_error) &&
       !exists_error) {
     auto manifest = parse_manifest(request.initial_manifest, names::manifest);
     if (!manifest) {
       return std::unexpected(manifest.error());
     }
-    files = ProjectFiles{manifest_path, request.initial_manifest, manifest_deps(*manifest)};
+    files = ProjectFiles{manifest_path, request.initial_manifest, manifest_deps(*manifest), false};
     created_manifest = true;
   } else {
-    files = read_project(request.project_root);
+    files = read_project(folder_edited);
   }
   if (!files) {
     return std::unexpected(files.error());
@@ -3445,14 +3457,16 @@ Result<Added> add_dependency(const AddRequest& request) {
     url_owner = index_names->package_for_url(request.git.empty() ? request.url : request.git,
                                              request.ref, request.name);
   }
-  auto dep = deps::plan_add(request, files->entries, *index, url_owner);
+  AddRequest from_folder = request;
+  from_folder.project_root = folder_edited;
+  auto dep = deps::plan_add(from_folder, files->entries, *index, url_owner);
   if (!dep) {
     return std::unexpected(dep.error());
   }
   std::optional<std::string> outside;
   if (dep->source && dep->source->kind == Pin::Kind::path) {
     Pin folder = *dep->source;
-    folder.dir = path_folder(request.project_root, folder.url);
+    folder.dir = path_folder(folder_edited, folder.url);
     std::error_code error;
     if (!fs::is_directory(folder.dir, error)) {
       return fail("`--path` names " + request.path.string() + ", which is not a folder", {},
@@ -3488,11 +3502,29 @@ Result<Added> add_dependency(const AddRequest& request) {
     }
     text = std::move(*edited);
   }
-  auto locked = pin_afresh(&*dep, dep->name, *index);
-  if (!locked) {
-    return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
+  // In a workspace the entry is one of several for its package, or means a member, which is not
+  // pinned: what holds is what the manifests say together once this line is in.
+  std::optional<ManifestDep> pinned_entry = *dep;
+  if (!request.member.empty()) {
+    auto workspace = load_workspace(request.project_root, EditedManifest{request.member, text});
+    if (!workspace) {
+      return std::unexpected(workspace.error());
+    }
+    const std::vector<ManifestDep> combined = manifest_deps(workspace->manifest);
+    const ManifestDep* entry = deps::manifest_entry(combined, dep->name);
+    pinned_entry = entry != nullptr ? std::optional(*entry) : std::nullopt;
   }
-  lockfile->set(*locked);
+  std::string label = dep->name + (dep->source ? " (" + dep->source->url + ")" : "");
+  if (pinned_entry) {
+    auto locked = pin_afresh(&*pinned_entry, dep->name, *index);
+    if (!locked) {
+      return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
+    }
+    lockfile->set(*locked);
+    label = deps::label(*locked);
+  } else {
+    outside.reset();
+  }
   // Adoption: the names the package answers to leave [cmake] from-machine in the same step, so
   // that the dependency, not the machine, answers them now (docs/adopting.md). The lists are
   // read from the manifest as it was: with the new line, a name both listed and a dependency
@@ -3539,8 +3571,10 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
   }
-  if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
-    return std::unexpected(saved.error());
+  if (pinned_entry) {
+    if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
+      return std::unexpected(saved.error());
+    }
   }
   if (old_lockfile != request.project_root / names::lockfile) {
     std::error_code ignored;
@@ -3549,17 +3583,19 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (outside) {
     warning(*outside);
   }
-  return Added{deps::label(*locked), dep->dev ? "dev-dependencies" : "dependencies",
+  return Added{std::move(label), dep->dev ? "dev-dependencies" : "dependencies",
                created_manifest, std::move(moved)};
 }
 
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
-                                                 const std::vector<std::string>& names) {
+                                                 const std::vector<std::string>& names,
+                                                 const std::string& member) {
   auto project_lock = lock_project(project_root);
   if (!project_lock) {
     return std::unexpected(project_lock.error());
   }
-  auto files = read_project(project_root);
+  auto files =
+      read_project(member.empty() ? project_root : member_folder(project_root, member));
   if (!files) {
     return std::unexpected(files.error());
   }
@@ -3578,7 +3614,21 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
       return std::unexpected(edited.error());
     }
     text = std::move(*edited);
-    lockfile->erase(entry.name);
+  }
+  // What another member of a workspace still depends on stays pinned.
+  std::vector<ManifestDep> kept;
+  if (!member.empty()) {
+    auto workspace = load_workspace(project_root, EditedManifest{member, text});
+    if (!workspace) {
+      return std::unexpected(workspace.error());
+    }
+    kept = manifest_deps(workspace->manifest);
+  }
+  for (const Removed& entry : *removed) {
+    const ManifestDep* still = deps::manifest_entry(kept, entry.name);
+    if (still == nullptr || still->is_override) {
+      lockfile->erase(entry.name);
+    }
   }
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
@@ -3598,6 +3648,13 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   auto files = read_project(project_root);
   if (!files) {
     return std::unexpected(files.error());
+  }
+  if (files->workspace) {
+    auto workspace = load_workspace(project_root);
+    if (!workspace) {
+      return std::unexpected(workspace.error());
+    }
+    files->entries = manifest_deps(workspace->manifest);
   }
   auto lockfile = load_lockfile(project_root);
   if (!lockfile) {

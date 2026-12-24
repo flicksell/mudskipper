@@ -82,11 +82,11 @@ std::string header_line() {
          std::string(names::default_script) + ".\n";
 }
 
-// mud-deps.cmake: the lookups, then the two target lists. Names come from files a library
-// installed, so they are quoted like any free-form value.
-std::string deps_text(const DependencyLinks& links) {
-  std::string out = header_line();
-  for (const auto& find : links.finds) {
+// The lookups of mud-deps.cmake. Names come from files a library installed, so they are quoted
+// like any free-form value.
+std::string finds_text(const std::vector<DependencyLinks::Find>& finds) {
+  std::string out;
+  for (const auto& find : finds) {
     out += "find_package(\"" + escape(find.name, false) + "\"" +
            (find.module_mode ? " MODULE" : " CONFIG") + " REQUIRED";
     if (!find.components.empty()) {
@@ -94,13 +94,24 @@ std::string deps_text(const DependencyLinks& links) {
     }
     out += ")\n";
   }
+  return out;
+}
+
+// What each target links of the dependencies, and what tests link besides.
+std::string dep_targets_text(const std::vector<std::string>& targets,
+                             const std::vector<std::string>& dev_targets) {
   auto list = [](const std::vector<std::string>& targets) {
     const std::string items = joined(targets, cmake_quoted);
     return items.empty() ? std::string(" \"\"") : items;
   };
-  out += "set(MUD_DEP_TARGETS" + list(links.targets) + ")\n";
-  out += "set(MUD_DEV_DEP_TARGETS" + list(links.dev_targets) + ")\n";
-  return out;
+  return "set(MUD_DEP_TARGETS" + list(targets) + ")\n" + "set(MUD_DEV_DEP_TARGETS" +
+         list(dev_targets) + ")\n";
+}
+
+// mud-deps.cmake: the lookups, then the two target lists.
+std::string deps_text(const DependencyLinks& links) {
+  return header_line() + finds_text(links.finds) +
+         dep_targets_text(links.targets, links.dev_targets);
 }
 
 WarningFlags warning_flags(Warnings warnings) {
@@ -158,10 +169,14 @@ std::string installable_path(std::string_view relative) {
   return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + escape(relative, true) + ">\"";
 }
 
-// The library, executables and tests, the tests' registration, and the MUD_* target lists.
-// `installable`: the library is installed and exported, so its public include folders and its
-// language standard are written for its users.
-std::string targets_text(const Package& package, const Shape& shape, bool installable = false) {
+// How the package is built: on its own, as an installed dependency, or as a member of a workspace.
+enum class Form { project, installable, member };
+
+// The library, executables and tests, the tests' registration, and the MUD_* target lists. A
+// library with users outside its package (installable, member) gives them its language standard;
+// an installable one's public include folders are written for its installed form too.
+std::string targets_text(const Package& package, const Shape& shape, Form form = Form::project) {
+  const bool installable = form == Form::installable;
   std::string out;
   const Target* library = shape.library;
   const bool header_only = shape.header_only;
@@ -203,7 +218,7 @@ std::string targets_text(const Package& package, const Shape& shape, bool instal
       out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
              " ${MUD_DEP_TARGETS})\n";
     }
-    if (installable) {
+    if (form != Form::project) {
       // The package's language standards travel with its target to the projects that use it.
       const Manifest& manifest = package.manifest;
       std::string features;
@@ -412,36 +427,24 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
 
 namespace {
 
-// The root CMakeLists.txt of native mode; `installable` writes the form of a package built as a
-// dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
-std::string native_text(const Package& package, const Shape& shape, bool installable) {
-  const Manifest& manifest = package.manifest;
-  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
-  std::string languages = enable_cxx ? "CXX" : "";
-  if (shape.has_c) {
-    languages += enable_cxx ? " C" : "C";
-  }
+std::string languages_of(bool cxx, bool c) {
+  return std::string(cxx ? "CXX" : "") + (cxx && c ? " " : "") + (c ? "C" : "");
+}
 
-  const std::string version = manifest.version.substr(0, manifest.version.find_first_of("-+"));
+// The first lines of a root CMakeLists.txt.
+std::string root_head() {
+  return header_line() + "cmake_minimum_required(VERSION 3.28)\n"
+                         "if(POLICY CMP0156)\n"
+                         "  cmake_policy(SET CMP0156 NEW)\n"
+                         "endif()\n";
+}
 
+// What a package says about itself and its language standards.
+std::string package_settings(const Manifest& manifest, bool as_dependency) {
   std::string out;
-  out += header_line();
-  out += "cmake_minimum_required(VERSION 3.28)\n";
-  out += "if(POLICY CMP0156)\n";
-  out += "  cmake_policy(SET CMP0156 NEW)\n";
-  out += "endif()\n";
-  if (installable) {
-    out += "if(NOT IS_DIRECTORY \"${MUD_PROJECT_DIR}\")\n";
-    out += "  message(FATAL_ERROR \"MUD_PROJECT_DIR must name the package's folder\")\n";
-    out += "endif()\n";
-  } else {
-    out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
-  }
-  out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
-  out += '\n';
   out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
   out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
-  if (installable) {
+  if (as_dependency) {
     // For build.cmake: its executables and tests do not exist here.
     out += "set(MUD_AS_DEPENDENCY TRUE)\n";
   }
@@ -456,13 +459,43 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += "set(CMAKE_C_STANDARD_REQUIRED ON)\n";
     out += "set(CMAKE_C_EXTENSIONS OFF)\n";
   }
-  out += "set(CMAKE_RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n";
-  out += "set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
-  out += "set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
+  return out;
+}
+
+const std::string output_folders =
+    "set(CMAKE_RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n"
+    "set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n"
+    "set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
+
+std::string script_text(const Package& package) {
+  return package.script
+             ? "\ninclude(\"${MUD_PROJECT_DIR}/" + escape(*package.script, false) + "\")\n"
+             : std::string();
+}
+
+// The root CMakeLists.txt of native mode; `installable` writes the form of a package built as a
+// dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
+std::string native_text(const Package& package, const Shape& shape, bool installable) {
+  const Manifest& manifest = package.manifest;
+  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
+  const std::string languages = languages_of(enable_cxx, shape.has_c);
+
+  const std::string version = manifest.version.substr(0, manifest.version.find_first_of("-+"));
+
+  std::string out = root_head();
+  if (installable) {
+    out += "if(NOT IS_DIRECTORY \"${MUD_PROJECT_DIR}\")\n";
+    out += "  message(FATAL_ERROR \"MUD_PROJECT_DIR must name the package's folder\")\n";
+    out += "endif()\n";
+  } else {
+    out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  }
+  out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
+  out += '\n' + package_settings(manifest, installable) + output_folders;
   if (shape.has_deps) {
     out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
   }
-  out += targets_text(package, shape, installable);
+  out += targets_text(package, shape, installable ? Form::installable : Form::project);
   out += settings_text(package, shape, enable_cxx, "");
 
   if (installable) {
@@ -493,10 +526,23 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += ")\n";
   }
 
-  if (package.script) {
-    out += "\ninclude(\"${MUD_PROJECT_DIR}/" + escape(*package.script, false) + "\")\n";
+  return out + script_text(package);
+}
+
+// docs/contracts/workspace.md, "The generated build": a member's own CMakeLists.txt.
+std::string member_text(const GeneratedMember& member) {
+  Shape shape = shape_of(member.package);
+  shape.has_deps = !member.targets.empty() || !member.dev_targets.empty();
+  const Manifest& manifest = member.package.manifest;
+  std::string out = header_line();
+  out += "set(MUD_PROJECT_DIR \"${MUD_MEMBER_DIR_" + manifest.name + "}\")\n\n";
+  out += package_settings(manifest, false) + output_folders;
+  if (shape.has_deps) {
+    out += '\n' + dep_targets_text(member.targets, member.dev_targets);
   }
-  return out;
+  out += targets_text(member.package, shape, Form::member);
+  out += settings_text(member.package, shape, shape.has_cxx || !shape.has_sources, "");
+  return out + script_text(member.package);
 }
 
 // <name>-config.cmake: the package's dependencies, looked up as its own build looked them up,
@@ -585,6 +631,45 @@ Generated generate(const Package& package, const DependencyLinks& links) {
     return generated;
   }
   generated.files["CMakeLists.txt"] = native_text(package, shape, false);
+  return generated;
+}
+
+std::string member_part(std::string_view name) {
+  // Never the bare name: `aux` and `con` are no folder names on Windows.
+  return "member-" + std::string(name);
+}
+
+Generated generate_workspace(const std::vector<GeneratedMember>& members,
+                             const std::vector<DependencyLinks::Find>& finds) {
+  Generated generated;
+  bool cxx = false;
+  bool c = false;
+  bool tests = false;
+  std::string folders;
+  std::string parts;
+  for (const GeneratedMember& member : members) {
+    const Shape shape = shape_of(member.package);
+    cxx = cxx || shape.has_cxx || !shape.has_sources;
+    c = c || shape.has_c;
+    tests = tests || !member.package.tests.empty();
+    const std::string& name = member.package.manifest.name;
+    folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
+               (member.dir == "." ? "" : "/" + escape(member.dir, false)) + "\")\n";
+    parts += "add_subdirectory(" + member_part(name) + ")\n";
+    generated.files[member_part(name) + "/CMakeLists.txt"] = member_text(member);
+  }
+  std::string out = root_head();
+  out += "get_filename_component(MUD_WORKSPACE_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n\n";
+  out += folders;
+  if (!finds.empty()) {
+    generated.files[std::string(deps_file)] = header_line() + finds_text(finds);
+    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+  }
+  if (tests) {
+    out += "\nenable_testing()\n";
+  }
+  generated.files["CMakeLists.txt"] = out + '\n' + parts;
   return generated;
 }
 

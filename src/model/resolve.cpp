@@ -4,11 +4,15 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "util/glob.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -56,29 +60,6 @@ bool is_hidden(std::string_view path) {
   const auto parts = segments(path);
   return std::any_of(parts.begin(), parts.end(),
                      [](std::string_view part) { return part.starts_with('.'); });
-}
-
-// `*` is any run of characters and `?` is any one character, within one path segment.
-bool segment_matches(std::string_view pattern, std::string_view text) {
-  constexpr std::size_t none = std::string_view::npos;
-  std::size_t p = 0, t = 0, star = none, star_text = 0;
-  while (t < text.size()) {
-    if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      star_text = t;
-    } else if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-      ++p;
-      ++t;
-    } else if (star != none) {
-      // Let the last `*` take one more character and try again from there.
-      p = star + 1;
-      t = ++star_text;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.size() && pattern[p] == '*') ++p;
-  return p == pattern.size();
 }
 
 // A `**` segment stands for any number of segments, none included. One pass over the pattern
@@ -361,6 +342,63 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
     package.script = std::string(names::default_script);
   }
   return package;
+}
+
+Result<void> check_members(const Workspace& workspace, const std::vector<Package>& packages) {
+  // What each target is called, as a CMake target and as the file it makes, without regard to
+  // case: `Tool` and `tool` are one file on macOS and Windows.
+  struct Owner {
+    const Member* member;
+    const Target* target;
+  };
+  std::map<std::string, Owner> owners;
+  const auto described = [](const Target& target) {
+    return target.kind == TargetKind::library      ? "library `" + target.name + "`"
+           : target.kind == TargetKind::executable ? "executable `" + target.name + "`"
+                                                   : "test `" + target.name + "`";
+  };
+  for (std::size_t i = 0; i < packages.size(); ++i) {
+    const Package& package = packages[i];
+    const Member& member = workspace.members[i];
+    std::vector<const Target*> targets;
+    if (package.library) targets.push_back(&*package.library);
+    for (const Target& target : package.executables) targets.push_back(&target);
+    for (const Target& target : package.tests) targets.push_back(&target);
+    for (const Target* target : targets) {
+      std::vector<std::string> names = {"target " + target->cmake_name};
+      if (target->kind != TargetKind::library) {
+        const bool test = target->kind == TargetKind::test;
+        names.push_back("program " + (test ? target->cmake_name : target->name));
+      }
+      for (std::string& name : names) {
+        for (char& c : name) {
+          if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        const auto [it, added] = owners.emplace(name, Owner{&member, target});
+        if (added || it->second.member == &member) continue;
+        return fail("members `" + it->second.member->manifest.name + "` and `" +
+                        member.manifest.name + "` have targets of the same name: " +
+                        described(*it->second.target) + " and " + described(*target),
+                    "the members are one build, where each name means one target: rename one of "
+                    "them",
+                    exit_usage);
+      }
+    }
+  }
+  for (const Member& member : workspace.members) {
+    for (const std::vector<std::string>* uses : {&member.uses, &member.dev_uses}) {
+      for (const std::string& name : *uses) {
+        const auto index = static_cast<std::size_t>(workspace.find(name) - workspace.members.data());
+        if (packages[index].library) continue;
+        return fail("`" + member.manifest.name + "` depends on `" + name +
+                        "`, a member without a library",
+                    "only a library can be a dependency; give it one (`include/`, sources under "
+                    "`src/`, or a [lib] table)",
+                    exit_usage);
+      }
+    }
+  }
+  return {};
 }
 
 } // namespace mud

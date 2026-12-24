@@ -12,6 +12,7 @@
 #include "index/index.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
+#include "manifest/workspace.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -137,7 +138,12 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
       }
     }
   }
-  const auto lockfile = load_project_lockfile(*root);
+  // A member of a workspace is pinned in the workspace's lockfile.
+  std::filesystem::path pinned_in = *root;
+  if (const auto workspace = workspace_root(*root); workspace && *workspace) {
+    pinned_in = **workspace;
+  }
+  const auto lockfile = load_project_lockfile(pinned_in);
   const LockedPackage* locked = lockfile ? lockfile->find(name) : nullptr;
   if (table.empty() && locked == nullptr) {
     return {};
@@ -151,7 +157,7 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
     return out;
   }
   line(out, "pinned", (locked->version.empty() ? "" : locked->version + ", ") + "in " +
-                          generic_relative(lockfile_path(*root), *root) +
+                          generic_relative(lockfile_path(pinned_in), *root) +
                           (locked->declared ? ", for a FetchContent declaration" : "") +
                           (locked->in_tree ? ", built with the project" : ""));
   source_lines(out, locked->source);

@@ -20,6 +20,7 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "manifest/workspace.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
@@ -60,15 +61,6 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
   return fail(std::move(message), std::move(help), exit_usage);
 }
 
-// "did you mean `build`? If not, " when one of `known` is close to `name`; else empty. Of a short
-// name less may differ, as `x` is no typo of `-v`.
-template <class Names> std::string did_you_mean(std::string_view name, const Names& known) {
-  const std::string_view near = closest(name, known);
-  return near.empty() || 2 * edit_distance(name, near) > name.size()
-             ? std::string()
-             : "did you mean " + ticked(near) + "? If not, ";
-}
-
 // --- Arguments ----------------------------------------------------------------------------
 
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
@@ -95,6 +87,8 @@ const std::vector<Flag>& flags() {
       {"--release", false, {"build", "run", "test"}},
       {"-j", true, {"build", "run", "test"}},
       {"--jobs", true, {"build", "run", "test"}},
+      {"-p", true, {"build", "run", "test", "add", "remove"}},
+      {"--package", true, {"build", "run", "test", "add", "remove"}},
       {"--bin", true, {"run"}},
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
@@ -123,6 +117,7 @@ struct Args {
   std::optional<std::string> dir; // -C
   bool release = false;
   std::optional<int> jobs;
+  std::vector<std::string> packages; // -p, as given
   std::string bin;
   bool lib = false;
   std::optional<std::string> name;
@@ -242,6 +237,8 @@ Result<Args> parse(int argc, char** argv) {
                            ticked(name) + " takes a whole number, 1 or more");
       }
       args.jobs = jobs;
+    } else if (name == "-p" || name == "--package") {
+      args.packages.push_back(value);
     } else if (name == "--bin") {
       args.bin = value;
     } else if (name == "--lib") {
@@ -289,6 +286,9 @@ Result<Args> parse(int argc, char** argv) {
 std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
                                   "  -j, --jobs <n>     Parallel build jobs, 1 or more\n";
+  const std::string members_flag =
+      "  -p, --package <m>  In a workspace: the member <m>; may be repeated\n";
+  const std::string member_flag = "  -p, --package <m>  In a workspace: the member <m>\n";
   if (command == "new") {
     return "Usage: " + tool + " new <name> [--lib] [--no-agents]\n\n"
            "Creates the folder <name> with " + manifest_name +
@@ -313,28 +313,32 @@ std::string usage(std::string_view command) {
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
-    return "Usage: " + tool + " build [--release] [-j <n>]\n\n"
+    return "Usage: " + tool + " build [-p <member>]... [--release] [-j <n>]\n\n"
            "Builds every target of the project. A CMake project with no " + manifest_name + " is built as\n"
-           "CMake builds it on this machine, and what it takes from the machine is said.\n\n"
-           "Options:\n" + build_flags;
+           "CMake builds it on this machine, and what it takes from the machine is said.\n"
+           "In a workspace: every member at its root, and in a member's folder that member and\n"
+           "what it needs.\n\n"
+           "Options:\n" + build_flags + members_flag;
   }
   if (command == "run") {
-    return "Usage: " + tool + " run [--bin <name>] [--release] [-j <n>] [-- <args>...]\n\n"
+    return "Usage: " + tool +
+           " run [-p <member>] [--bin <name>] [--release] [-j <n>] [-- <args>...]\n\n"
            "Builds, then runs an executable in the current folder. What follows `--` is\n"
            "passed to the program, and " + tool + " exits with the program's exit code.\n\n"
            "Options:\n"
            "      --bin <name>   The executable to run, when the project has several\n" +
-           build_flags;
+           build_flags + member_flag;
   }
   if (command == "test") {
-    return "Usage: " + tool + " test [<name>...] [--release] [-j <n>]\n\n"
-           "Builds, then runs the tests: all of them, or only the ones named.\n\n"
-           "Options:\n" + build_flags;
+    return "Usage: " + tool + " test [<name>...] [-p <member>]... [--release] [-j <n>]\n\n"
+           "Builds, then runs the tests: all of them, or only the ones named.\n"
+           "In a workspace: every member's at its root, and in a member's folder its own.\n\n"
+           "Options:\n" + build_flags + members_flag;
   }
   if (command == "clean") {
     return "Usage: " + tool + " clean\n\n"
            "Deletes " + std::string(names::project_dir) +
-           "/ and compile_commands.json from the project.\n";
+           "/ and compile_commands.json from the project, or from the workspace it is in.\n";
   }
   if (command == "add") {
     return "Usage: " + tool + " add <name> [--dev]\n"
@@ -353,11 +357,13 @@ std::string usage(std::string_view command) {
            "      --rev <commit>     Full 40-character git commit (with --git)\n"
            "      --url <url>        Archive source\n"
            "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
-           "      --path <folder>    A folder on disk, relative to the current folder\n";
+           "      --path <folder>    A folder on disk, relative to the current folder\n"
+           "  -p, --package <m>      In a workspace: the member <m> gets it\n";
   }
   if (command == "remove") {
-    return "Usage: " + tool + " remove <name>...\n\n"
-           "Removes dependencies from " + manifest_name + " and " + lockfile_name + ".\n";
+    return "Usage: " + tool + " remove <name>... [-p <member>]\n\n"
+           "Removes dependencies from " + manifest_name + " and " + lockfile_name + ".\n\n"
+           "Options:\n" + member_flag;
   }
   if (command == "update") {
     return "Usage: " + tool + " update [<name>...]\n\n"
@@ -733,6 +739,76 @@ cli::CompletionTable completion_table() {
   return table;
 }
 
+// The workspace a command runs in, and the members it is about.
+struct Scope {
+  std::optional<Workspace> workspace; // none: a project of one package
+  std::vector<std::string> members;   // selected with -p, or by the folder; empty: all of them
+};
+
+// Finds the workspace of the project in `root`, which then becomes the workspace's root
+// (docs/contracts/workspace.md, "Commands").
+Result<Scope> find_scope(fs::path& root, const Args& args) {
+  Scope scope;
+  auto found = workspace_root(root);
+  if (!found) {
+    return std::unexpected(found.error());
+  }
+  if (!*found) {
+    if (!args.packages.empty()) {
+      return usage_error("`-p` selects a member of a workspace, and " + ticked(root.string()) +
+                             " is in none",
+                         "a workspace is a folder whose " + manifest_name + " has [workspace], with "
+                         "this one among its `members`");
+    }
+    return scope;
+  }
+  auto workspace = load_workspace(**found);
+  if (!workspace) {
+    return std::unexpected(workspace.error());
+  }
+  for (const std::string& name : args.packages) {
+    if (auto member = workspace->member(name); !member) {
+      return std::unexpected(member.error());
+    }
+    if (std::ranges::find(scope.members, name) == scope.members.end()) {
+      scope.members.push_back(name);
+    }
+  }
+  if (scope.members.empty() && root != **found) {
+    std::error_code error;
+    for (const Member& member : workspace->members) {
+      if (fs::equivalent(member_folder(**found, member.dir), root, error)) {
+        scope.members.push_back(member.manifest.name);
+      }
+    }
+  }
+  root = **found;
+  scope.workspace = std::move(*workspace);
+  return scope;
+}
+
+// The one member that `run`, `add` and `remove` are about: at the root, the root's package.
+Result<const Member*> one_member(const Scope& scope, const std::string& command) {
+  const Workspace& workspace = *scope.workspace;
+  if (scope.members.size() > 1) {
+    return usage_error(ticked(tool + " " + command) + " takes one member, and `-p` names " +
+                       std::to_string(scope.members.size()));
+  }
+  if (scope.members.size() == 1) {
+    return workspace.member(scope.members.front());
+  }
+  if (const Member* package = workspace.at(".")) {
+    return package;
+  }
+  std::string names;
+  for (const Member& member : workspace.members) {
+    names += (names.empty() ? "" : ", ") + member.manifest.name;
+  }
+  return usage_error("this workspace has no package at its root, so " +
+                         ticked(tool + " " + command) + " needs a member",
+                     "choose one with `-p <member>`: " + names);
+}
+
 // Whether `new` and `init` write AGENTS.md: not with `--no-agents`, nor with MUD_NO_AGENTS set.
 bool write_agents(const Args& args) {
   const std::optional<std::string> variable = get_env(names::env_no_agents);
@@ -983,8 +1059,37 @@ Result<int> execute(const Args& args) {
                            " or any folder above it",
                        help);
   }
+  if (command == "clean" && !wrapped_no_manifest) {
+    // Of a workspace, all of it. No manifest below its root is read: cleaning needs none.
+    auto above = workspace_above(*root);
+    if (!above) {
+      return std::unexpected(above.error());
+    }
+    root = above->value_or(*root);
+  }
+  Scope scope;
+  if (!wrapped_no_manifest && command != "clean") {
+    auto found = find_scope(*root, args);
+    if (!found) {
+      return std::unexpected(found.error());
+    }
+    scope = std::move(*found);
+  } else if (!args.packages.empty()) {
+    return usage_error("`-p` selects a member of a workspace, and this is a CMake project with no " +
+                       manifest_name);
+  }
+  const Workspace* const workspace = scope.workspace ? &*scope.workspace : nullptr;
+  const Member* member = nullptr; // the one that `run`, `add` and `remove` are about
+  if (workspace != nullptr && (command == "run" || command == "add" || command == "remove")) {
+    auto one = one_member(scope, command);
+    if (!one) {
+      return std::unexpected(one.error());
+    }
+    member = *one;
+    scope.members = {member->manifest.name};
+  }
   if (command == "tree") {
-    return cli::tree_command(*root, !wrapped_no_manifest, args.why);
+    return cli::tree_command(*root, !wrapped_no_manifest, args.why, workspace, scope.members);
   }
   if (command == "clean") {
     if (auto cleaned = clean(*root); !cleaned) {
@@ -997,6 +1102,9 @@ Result<int> execute(const Args& args) {
     request.project_root = *root;
     request.name = args.positional.front();
     request.dev = args.dev;
+    if (member != nullptr) {
+      request.member = member->dir;
+    }
     WrappedName wrapped_name;
     if (wrapped_no_manifest) {
       wrapped_name = wrapped_init_name(*root, std::nullopt);
@@ -1029,6 +1137,11 @@ Result<int> execute(const Args& args) {
         return usage_error("`--path` needs a folder");
       }
       request.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
+    } else if (workspace != nullptr) {
+      // The name of a member means that member, as in Cargo.
+      if (const Member* named = workspace->find(request.name); named != nullptr && named != member) {
+        request.path = member_folder(*root, named->dir);
+      }
     }
     auto added = add_dependency(request);
     if (!added) {
@@ -1044,10 +1157,11 @@ Result<int> execute(const Args& args) {
     return 0;
   }
   if (command == "status") {
-    return adopt::status(*root);
+    return adopt::status(*root, workspace, scope.members);
   }
   if (command == "remove") {
-    auto removed = remove_dependencies(*root, args.positional);
+    auto removed =
+        remove_dependencies(*root, args.positional, member != nullptr ? member->dir : "");
     if (!removed) {
       return std::unexpected(removed.error());
     }
@@ -1084,6 +1198,7 @@ Result<int> execute(const Args& args) {
   options.project_root = *root;
   options.profile = args.release ? ProfileName::release : ProfileName::dev;
   options.jobs = args.jobs;
+  options.members = scope.members;
   if (command == "run") {
     return run(options, args.bin, args.program_args, cwd);
   }

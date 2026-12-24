@@ -131,6 +131,10 @@ TEST_CASE("the short name of a step") {
   CHECK(mud::short_step(
             "Building CXX object CMakeFiles\\bin_app.dir\\C_\\work\\app\\src\\a.cpp.obj",
             "C:/work/app") == "Building CXX object src\\a.cpp.obj");
+  // A member of a workspace, built in a folder of its own from sources elsewhere.
+  CHECK(mud::short_step(
+            "[2/9] Building CXX object member-app/CMakeFiles/bin_app.dir/work/ws/apps/app/a.cpp.o",
+            "/work/ws") == "[2/9] Building CXX object apps/app/a.cpp.o");
   CHECK(mud::short_step("Building CXX object lib/CMakeFiles/x.dir/a.cpp.o", "") ==
         "Building CXX object lib/a.cpp.o");
   CHECK(mud::short_step("Linking CXX executable app", "/work") == "Linking CXX executable app");

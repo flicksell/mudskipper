@@ -72,6 +72,7 @@ std::string short_step(std::string_view text, std::string_view root) {
     return out;
   }
   std::size_t end = dir + std::string_view(".dir/").size();
+  std::size_t start = files;
   // CMake names the object of a source outside its folder by the whole path: /home/me/app/a.cpp
   // gives home/me/app/a.cpp.o, C:/app/a.cpp gives C_/app/a.cpp.obj.
   std::string folder(root);
@@ -82,8 +83,11 @@ std::string short_step(std::string_view text, std::string_view root) {
   folder.erase(0, folder.find_first_not_of('/'));
   if (!folder.empty() && slashed.compare(end, folder.size() + 1, folder + "/") == 0) {
     end += folder.size() + 1;
+    // The path says where the source is; the folder of the build before it, where its object goes.
+    const std::size_t word = slashed.rfind(' ', files);
+    start = word == std::string::npos ? 0 : word + 1;
   }
-  return out.erase(files, end - files);
+  return out.erase(start, end - start);
 }
 
 void BuildOutput::start() {

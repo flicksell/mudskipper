@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "manifest/workspace.hpp"
 #include "util/result.hpp"
 
 namespace mud::adopt {
@@ -34,7 +35,9 @@ std::string open_manifest(const std::filesystem::path& folder, std::string manif
 // The table of `rows` on stdout, when there are any.
 void print_rows(const std::vector<Row>& rows);
 
-// `mud status` for the project at `project_root`.
-Result<int> status(const std::filesystem::path& project_root);
+// `mud status` for the project at `project_root`; for `workspace`, when it is one, of the
+// dependencies of `members`, or of every member when that is empty.
+Result<int> status(const std::filesystem::path& project_root, const Workspace* workspace = nullptr,
+                   const std::vector<std::string>& members = {});
 
 } // namespace mud::adopt

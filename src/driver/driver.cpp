@@ -29,6 +29,7 @@
 #include "index/index.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
+#include "manifest/workspace.hpp"
 #include "nlohmann/json.hpp"
 #include "source/source.hpp"
 #include "util/build_output.hpp"
@@ -58,6 +59,14 @@ std::string names_of(const std::vector<Target>& targets) {
   return list;
 }
 
+std::string listed(const std::vector<std::string>& names) {
+  std::string list;
+  for (const std::string& name : names) {
+    list += (list.empty() ? "" : ", ") + name;
+  }
+  return list;
+}
+
 bool has_target(const std::vector<Target>& targets, std::string_view name) {
   return std::any_of(targets.begin(), targets.end(),
                      [&](const Target& target) { return target.name == name; });
@@ -70,7 +79,77 @@ bool has_manifest(const fs::path& project_root) {
   return fs::exists(project_root / names::manifest, error);
 }
 
-Result<Package> load(const BuildOptions& options) {
+// What one build works on: a project of one package, or a workspace.
+struct Project {
+  Package package; // as BuildResult::package
+  // What messages call what is built: the package, or the selected members.
+  std::string name;
+  std::string built;      // `name`, with the version when it is one package
+  std::string configured; // what is configured: the same, or the whole workspace
+  std::optional<Workspace> workspace;
+  std::vector<Package> members;  // as in `workspace->members`
+  std::vector<std::string> selected; // the names of the members to build; empty: every one
+};
+
+// "game v0.1.0", or "game" without a version (wrapped mode without a manifest).
+std::string versioned(const Manifest& manifest) {
+  return manifest.name + (manifest.version.empty() ? "" : " v" + manifest.version);
+}
+
+Result<Project> load_workspace_project(const BuildOptions& options) {
+  auto workspace = load_workspace(options.project_root);
+  if (!workspace) {
+    return std::unexpected(workspace.error());
+  }
+  auto members = load_members(*workspace);
+  if (!members) {
+    return std::unexpected(members.error());
+  }
+  Project project;
+  project.package.manifest = workspace->manifest;
+  project.configured = "workspace";
+  if (const Member* root = workspace->at(".")) {
+    project.configured += " " + root->manifest.name;
+  }
+  for (const std::string& name : options.members) {
+    auto member = workspace->member(name);
+    if (!member) {
+      return std::unexpected(member.error());
+    }
+    if (std::ranges::find(project.selected, name) == project.selected.end()) {
+      project.selected.push_back(name);
+      project.name += (project.name.empty() ? "" : ", ") + name;
+      project.built = project.selected.size() == 1 ? versioned((*member)->manifest) : project.name;
+    }
+  }
+  if (project.selected.empty()) {
+    project.name = project.built = project.configured;
+  }
+  for (const Package& member : *members) {
+    if (!project.selected.empty() &&
+        std::ranges::find(project.selected, member.manifest.name) == project.selected.end()) {
+      continue;
+    }
+    std::vector<Target>& executables = project.package.executables;
+    std::vector<Target>& tests = project.package.tests;
+    executables.insert(executables.end(), member.executables.begin(), member.executables.end());
+    tests.insert(tests.end(), member.tests.begin(), member.tests.end());
+  }
+  std::ranges::sort(project.package.executables, {}, &Target::name);
+  std::ranges::sort(project.package.tests, {}, &Target::name);
+  project.workspace = std::move(*workspace);
+  project.members = std::move(*members);
+  return project;
+}
+
+Result<Project> load(const BuildOptions& options) {
+  if (const auto text = read_file(options.project_root / names::manifest)) {
+    // An error in the table is one of the workspace's, which says it.
+    const auto own = parse_workspace(*text, names::manifest);
+    if (!own || *own) {
+      return load_workspace_project(options);
+    }
+  }
   auto package = load_package(options.project_root);
   if (package && !has_manifest(options.project_root)) {
     // The toolchain file its package manager needs, which a mud.toml would name.
@@ -78,7 +157,14 @@ Result<Package> load(const BuildOptions& options) {
       package->manifest.toolchain = std::move(toolchain->entry);
     }
   }
-  return package;
+  if (!package) {
+    return std::unexpected(package.error());
+  }
+  Project project;
+  project.package = std::move(*package);
+  project.name = project.package.manifest.name;
+  project.built = project.configured = versioned(project.package.manifest);
+  return project;
 }
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
@@ -437,7 +523,8 @@ std::string configure_environment(const Manifest& manifest) {
 // are in it, because they choose the compiler the toolchain file names, the project root
 // is in it, so that moving or renaming the folder triggers a fresh configure, and so is mud's
 // home folder, which holds the store the dependencies come from.
-std::string input_hash(const BuildOptions& options, const Package& package, const Tools& tools) {
+std::string input_hash(const BuildOptions& options, const Project& project, const Tools& tools) {
+  const Package& package = project.package;
   std::string input;
   const auto add = [&](std::string_view field) {
     input += std::to_string(field.size()) + ':';
@@ -455,12 +542,25 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
       }
     }
   };
-  if (package.library) {
-    add_target(*package.library);
+  const auto add_package = [&](const Package& one) {
+    if (one.library) {
+      add_target(*one.library);
+    }
+    std::for_each(one.executables.begin(), one.executables.end(), add_target);
+    std::for_each(one.tests.begin(), one.tests.end(), add_target);
+    add(one.script ? "script" : "");
+  };
+  if (project.workspace) {
+    // Every member, whichever are selected: they are configured together.
+    for (std::size_t i = 0; i < project.members.size(); ++i) {
+      const std::string& dir = project.workspace->members[i].dir;
+      add(dir);
+      add(read_file(member_folder(options.project_root, dir) / names::manifest).value_or(""));
+      add_package(project.members[i]);
+    }
+  } else {
+    add_package(package);
   }
-  std::for_each(package.executables.begin(), package.executables.end(), add_target);
-  std::for_each(package.tests.begin(), package.tests.end(), add_target);
-  add(package.script ? "script" : "");
   add(to_string(options.profile));
   add(MUD_VERSION);
   add(program_identity());
@@ -731,17 +831,65 @@ DependencyLinks dependency_links(const Graph& graph) {
   return links;
 }
 
+// What a member links of the members in `uses`: their libraries.
+void link_members(std::vector<std::string>& targets, const std::vector<std::string>& uses) {
+  for (const std::string& name : uses) {
+    targets.push_back(name + "::" + name);
+  }
+}
+
+std::vector<std::string> names_in(const std::vector<Dependency>& dependencies) {
+  std::vector<std::string> names;
+  for (const Dependency& dep : dependencies) {
+    names.push_back(dep.name);
+  }
+  return names;
+}
+
+Generated generate_project(const Project& project, const Graph& graph) {
+  if (!project.workspace) {
+    return generate(project.package, dependency_links(graph));
+  }
+  std::vector<GeneratedMember> members;
+  for (const std::size_t i : project.workspace->dependencies_first()) {
+    const Member& member = project.workspace->members[i];
+    GeneratedMember out{member.dir, project.members[i], {}, {}};
+    link_members(out.targets, member.uses);
+    link_members(out.dev_targets, member.dev_uses);
+    const LinkPlan plan = link_plan(graph, names_in(member.manifest.dependencies),
+                                    names_in(member.manifest.dev_dependencies));
+    out.targets.insert(out.targets.end(), plan.targets.begin(), plan.targets.end());
+    out.dev_targets.insert(out.dev_targets.end(), plan.dev_targets.begin(),
+                           plan.dev_targets.end());
+    members.push_back(std::move(out));
+  }
+  return generate_workspace(members, dependency_links(graph).finds);
+}
+
+// A member's library and a package of the store with one name would be one target.
+Result<void> check_member_names(const Project& project, const Graph& graph) {
+  for (const Package& member : project.members) {
+    const std::string& name = member.manifest.name;
+    if (!member.library || graph.find(name) == nullptr) {
+      continue;
+    }
+    std::string by;
+    for (const ResolvedPackage& package : graph.packages) {
+      if (std::ranges::find(package.deps, name) != package.deps.end()) {
+        by = package.name;
+        break;
+      }
+    }
+    return fail((by.empty() ? "the dependency graph" : ticked(by)) + " needs a package called " +
+                    ticked(name) + ", which is also a member of this workspace",
+                "the two would be one CMake target: rename the member");
+  }
+  return {};
+}
+
 // Wrapped mode: the folder of the project's own top-level CMakeLists.txt.
 fs::path source_folder(const fs::path& project_root, const Package& package) {
   return (project_root / *package.manifest.root).parent_path();
-}
-
-// What status lines call the project: "game v0.1.0 (dev)", or "game (dev)" without a version
-// (wrapped mode without a manifest).
-std::string title_of(const Package& package, const std::string& profile_name) {
-  const Manifest& manifest = package.manifest;
-  return manifest.name + (manifest.version.empty() ? "" : " v" + manifest.version) + " (" +
-         profile_name + ")";
 }
 
 // The system this program runs on.
@@ -924,10 +1072,44 @@ std::string declined_declaration_help(const Declaration& declaration) {
          "declaration";
 }
 
+// The packages of the store that what is built names, and those that come with the members it uses.
+std::set<std::string> linked_names(const Project& project) {
+  std::set<std::string> names;
+  const auto add = [&](const std::vector<Dependency>& deps) {
+    for (const Dependency& dep : deps) {
+      names.insert(dep.name);
+    }
+  };
+  if (project.selected.empty()) {
+    add(project.package.manifest.dependencies);
+    add(project.package.manifest.dev_dependencies);
+    return names;
+  }
+  std::set<std::string> seen;
+  std::vector<std::string> todo = project.selected;
+  while (!todo.empty()) {
+    const std::string name = std::move(todo.back());
+    todo.pop_back();
+    if (!seen.insert(name).second) {
+      continue;
+    }
+    const Member& member = *project.workspace->find(name);
+    add(member.manifest.dependencies);
+    todo.insert(todo.end(), member.uses.begin(), member.uses.end());
+    // The tests of a member that is only used are not built.
+    if (std::ranges::find(project.selected, name) != project.selected.end()) {
+      add(member.manifest.dev_dependencies);
+      todo.insert(todo.end(), member.dev_uses.begin(), member.dev_uses.end());
+    }
+  }
+  return names;
+}
+
 // The help for a build of a native package that failed: which library of the index has a header or
 // a library it did not find, when that is none of its `dependencies`. Else empty.
 std::string missing_dependency_help(const std::vector<MissingFile>& files,
-                                    const std::set<std::string>& dependencies) {
+                                    const std::set<std::string>& dependencies,
+                                    const Project& project) {
   if (files.empty()) {
     return {};
   }
@@ -938,19 +1120,22 @@ std::string missing_dependency_help(const std::vector<MissingFile>& files,
                                                           : MissingLookup::Kind::include_file);
     if (package && !dependencies.contains(*package)) {
       return ticked(file.name) + " is of " + ticked(*package) + ": " + std::string(names::tool) +
-             " add " + *package;
+             " add " + *package +
+             (!project.workspace              ? std::string()
+              : project.selected.size() == 1 ? " -p " + project.selected.front()
+                                             : " -p <member>");
     }
   }
   return {};
 }
 
-// Runs Ninja in `build_dir`, as `cmake --build` would, on `target` or on all there is to build, and
+// Runs Ninja in `build_dir`, as `cmake --build` would, on `targets` or on all there is to build, and
 // shows what the user is to see of it. `title` is announced once there is something to do. What it
 // printed is returned, for what a failure says it could not find.
 Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
                            std::map<std::string, std::string> environment,
-                           const BuildOptions& options, const std::string& target,
-                           const std::string& title) {
+                           const BuildOptions& options,
+                           const std::vector<std::string>& targets, const std::string& title) {
   Command command;
   command.program = tools.ninja;
   command.cwd = build_dir; // with -C Ninja would say that it goes there
@@ -966,9 +1151,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   if (verbose) {
     command.args.push_back("-v");
   }
-  if (!target.empty()) {
-    command.args.push_back(target);
-  }
+  command.args.insert(command.args.end(), targets.begin(), targets.end());
   command.env["NINJA_STATUS"] = "[%f/%t] "; // the form BuildOutput reads
   detail(display(command));
   if (verbosity() == Verbosity::quiet) {
@@ -1274,9 +1457,10 @@ std::vector<StorePackage> store_packages(const Graph& graph) {
 // put in `unanswered`, with the FetchContent_Populate calls of declared content that no source was
 // given to yet and the packages to build in the project's tree, and the result is success: the
 // caller answers them and comes back.
-Result<void> regenerate(const BuildOptions& options, const Package& package, const Tools& tools,
-                        const Compiler& compiler, const Graph& graph, const std::string& title,
-                        const std::string& hash, State state, Unanswered& unanswered) {
+Result<void> regenerate(const BuildOptions& options, const Project& project, const Tools& tools,
+                        const Compiler& compiler, const Graph& graph, const std::string& hash,
+                        State state, Unanswered& unanswered) {
+  const Package& package = project.package;
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
@@ -1308,7 +1492,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
                  (first_environment.empty() ? "" : "# " + sha256_hex(first_environment) + "\n")
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
-  Generated generated = generate(package, dependency_links(graph));
+  Generated generated = generate_project(project, graph);
   if (open && wrapped) {
     std::vector<fs::path> prefixes;
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
@@ -1621,7 +1805,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return std::unexpected(written.error());
       }
     }
-    status("Configuring", title + (open ? " as CMake does on this machine" : ""));
+    status("Configuring", project.configured + " (" + profile_name + ")" +
+                              (open ? " as CMake does on this machine" : ""));
     if (open && !chained.empty()) {
       status("Using", "the toolchain file " + ticked(*package.manifest.toolchain));
     }
@@ -1979,21 +2164,21 @@ bool ninja_configured(const fs::path& build_dir) {
 }
 
 // `failure` is filled as far as the build gets.
-Result<BuildResult> build_package(const BuildOptions& options, Package package,
+Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                   const Tools& tools,
                                   std::chrono::steady_clock::time_point started,
                                   Failure& failure) {
+  const Package& package = project.package;
   const HeldWarnings held; // a long build would scroll them away
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
   const fs::path build_dir = dir / "build" / profile_name;
-  const std::string title = title_of(package, profile_name);
   // Built as CMake builds it on this machine, less what [dependencies] answers.
   const bool open = is_open(package.manifest);
 
   // Unchanged input, a configured build directory and every store entry it used: straight to
   // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
-  std::string hash = input_hash(options, package, tools);
+  std::string hash = input_hash(options, project, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
   bool current = state.hash == hash &&
@@ -2186,8 +2371,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(graph.error());
       }
       failure.packages = store_packages(*graph);
+      if (auto checked = check_member_names(project, *graph); !checked) {
+        return std::unexpected(checked.error());
+      }
       source_dirs = source_folders(*graph);
-      hash = input_hash(options, package, tools);
+      hash = input_hash(options, project, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
       state.msvc_environment.erase(profile_name);
@@ -2199,8 +2387,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       // What the last configure printed, which stays there when this one does not come to run.
       const fs::path printed = configure_output_file(hook_dir);
       const auto before = fs::last_write_time(printed, ignored);
-      auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
-                             unanswered);
+      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered);
       if (!done) {
         if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
           failure.output = read_file(printed).value_or("");
@@ -2236,6 +2423,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       for (const std::string& message : graph->warnings) {
         warning(message);
       }
+      if (project.workspace && !project.workspace->ignored_lockfiles.empty()) {
+        warning(listed(project.workspace->ignored_lockfiles) +
+                (project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
+                " not used: the " + std::string(names::lockfile) +
+                " of the workspace, at its root, pins every member's dependencies");
+      }
     }
 
     // The root copy follows the profile that was built last.
@@ -2254,7 +2447,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (!env) {
       return std::unexpected(env.error());
     }
-    auto ran = run_ninja(tools, build_dir, std::move(*env), options, {}, title);
+    std::vector<std::string> wanted;
+    for (const std::string& member : project.selected) {
+      // Everything in its folder of the build, and through Ninja what that needs.
+      wanted.push_back(member_part(member) + "/all");
+    }
+    auto ran = run_ninja(tools, build_dir, std::move(*env), options, wanted,
+                         project.built + " (" + profile_name + ")");
     if (!ran) {
       return std::unexpected(ran.error());
     }
@@ -2384,7 +2583,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         help += (help.empty() ? "" : "; ") + lacking;
       }
       if (help.empty() && !is_wrapped(package)) {
-        help = missing_dependency_help(files, dependency_names(package.manifest));
+        help = missing_dependency_help(files, linked_names(project), project);
       }
       failure.output = built->out + built->err;
       if (failure.packages.empty()) { // configured by an earlier run
@@ -2396,7 +2595,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           failure.packages.push_back(std::move(used));
         }
       }
-      return fail("building " + ticked(package.manifest.name) + " failed", help);
+      return fail("building " + ticked(project.name) + " failed", help);
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
     // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
@@ -2469,7 +2668,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       return std::unexpected(kept.error());
     }
     if (*kept && state.hash == hash) {
-      state.hash = input_hash(options, package, tools);
+      state.hash = input_hash(options, project, tools);
       if (auto written = write_state(dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
@@ -2551,7 +2750,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   }
   say_held_warnings();
   status("Finished", profile_name + " in " + seconds + kind);
-  return BuildResult{std::move(package), build_dir};
+  return BuildResult{std::move(project.package), build_dir};
 }
 
 // A CTest regular expression that matches exactly the given test names.
@@ -2585,14 +2784,6 @@ Result<std::vector<wrapped::Test>> list_tests(const Tools& tools, const fs::path
     return fail("cannot list the tests of " + build_dir.string() + ": " + listed->err);
   }
   return wrapped::parse_tests(listed->out);
-}
-
-std::string listed(const std::vector<std::string>& names) {
-  std::string list;
-  for (const std::string& name : names) {
-    list += (list.empty() ? "" : ", ") + name;
-  }
-  return list;
 }
 
 // Whether `name` is the file name of `program`. On Windows it may leave out the .exe.
@@ -2695,8 +2886,9 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   }
   std::error_code ignored;
   fs::remove(built.build_dir / wrapped_error_file, ignored);
-  auto ran = run_ninja(tools, built.build_dir, std::move(*env), options, target,
-                       title_of(built.package, std::string(to_string(options.profile))));
+  auto ran = run_ninja(tools, built.build_dir, std::move(*env), options, {target},
+                       versioned(built.package.manifest) + " (" +
+                           std::string(to_string(options.profile)) + ")");
   if (!ran) {
     return std::unexpected(ran.error());
   }
@@ -2717,13 +2909,13 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
 
 // build_package, whose error also says how to go back when a library that mud.toml moved to mud
 // may be why.
-Result<BuildResult> build_project(const BuildOptions& options, Package package,
+Result<BuildResult> build_project(const BuildOptions& options, Project project,
                                   const Tools& tools,
                                   std::chrono::steady_clock::time_point started) {
-  const Manifest manifest = package.manifest;
-  const bool wrapped = is_wrapped(package);
+  const Manifest manifest = project.package.manifest;
+  const bool wrapped = is_wrapped(project.package);
   Failure failure;
-  auto built = build_package(options, std::move(package), tools, started, failure);
+  auto built = build_package(options, std::move(project), tools, started, failure);
   if (built || !wrapped) {
     return built;
   }
@@ -2752,16 +2944,16 @@ Result<BuildResult> build(const BuildOptions& options) {
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  auto package = load(options);
-  if (!package) {
-    return std::unexpected(package.error());
+  auto project = load(options);
+  if (!project) {
+    return std::unexpected(project.error());
   }
   const auto started = std::chrono::steady_clock::now();
   auto tools = ensure_tools();
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  return build_project(options, std::move(*package), *tools, started);
+  return build_project(options, std::move(*project), *tools, started);
 }
 
 Result<int> run(const BuildOptions& options, const std::string& bin,
@@ -2770,17 +2962,17 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  auto package = load(options);
-  if (!package) {
-    return std::unexpected(package.error());
+  auto project = load(options);
+  if (!project) {
+    return std::unexpected(project.error());
   }
-  if (is_wrapped(*package)) {
+  if (is_wrapped(project->package)) {
     const auto started = std::chrono::steady_clock::now();
     auto tools = ensure_tools();
     if (!tools) {
       return std::unexpected(tools.error());
     }
-    auto built = build_project(options, std::move(*package), *tools, started);
+    auto built = build_project(options, std::move(*project), *tools, started);
     if (!built) {
       return std::unexpected(built.error());
     }
@@ -2802,8 +2994,8 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   }
 
   // The choice is checked before anything is built.
-  const std::vector<Target>& executables = package->executables;
-  const std::string package_name = ticked(package->manifest.name);
+  const std::vector<Target>& executables = project->package.executables;
+  const std::string package_name = ticked(project->name);
   std::string name = bin;
   if (executables.empty()) {
     return fail("package " + package_name + " has no executable to run",
@@ -2826,7 +3018,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_project(options, std::move(*package), *tools, started);
+  auto built = build_project(options, std::move(*project), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }
@@ -2847,18 +3039,27 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  auto package = load(options);
-  if (!package) {
-    return std::unexpected(package.error());
+  auto project = load(options);
+  if (!project) {
+    return std::unexpected(project.error());
   }
-  const std::set<std::string> selected(names.begin(), names.end());
-  for (const std::string& name : is_wrapped(*package) ? std::set<std::string>() : selected) {
-    if (!has_target(package->tests, name)) {
-      return fail("package " + ticked(package->manifest.name) + " has no test named " +
-                      ticked(name),
-                  package->tests.empty() ? "it has no tests"
-                                         : "its tests: " + names_of(package->tests),
+  const Package& package = project->package;
+  std::set<std::string> selected(names.begin(), names.end());
+  for (const std::string& name : is_wrapped(package) ? std::set<std::string>() : selected) {
+    if (!has_target(package.tests, name)) {
+      return fail((project->workspace && project->selected.size() != 1
+                       ? project->name
+                       : "package " + ticked(project->name)) +
+                      " has no test named " + ticked(name),
+                  package.tests.empty() ? "it has no tests"
+                                        : "its tests: " + names_of(package.tests),
                   exit_usage);
+    }
+  }
+  // CTest knows the tests of every member: those of the selected ones are named to it.
+  if (selected.empty() && !project->selected.empty()) {
+    for (const Target& target : package.tests) {
+      selected.insert(target.name);
     }
   }
 
@@ -2867,7 +3068,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_project(options, std::move(*package), *tools, started);
+  auto built = build_project(options, std::move(*project), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }

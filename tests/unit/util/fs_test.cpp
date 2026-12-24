@@ -376,6 +376,23 @@ TEST_CASE("find_project_root passes over a manifest of another user above the st
   CHECK(find(mine, "0") == std::nullopt);
 }
 
+TEST_CASE("find_project_root goes on past a folder that is not wanted") {
+  test::TempDir temp;
+  const fs::path outer = temp.path / "outer";
+  const fs::path inner = outer / "inner";
+  test::put(outer / "mud.toml", "");
+  test::put(inner / "mud.toml", "");
+  const auto above = [&](const fs::path& folder) { return folder != inner; };
+  CHECK(mud::find_project_root(inner, nullptr, above) == outer);
+  CHECK(mud::find_project_root(inner, nullptr, [](const fs::path&) { return false; }) ==
+        std::nullopt);
+  // The first folder is no longer where the project is, so what is above it is checked.
+  const auto owner = [&](const fs::path& path) -> std::optional<std::string> {
+    return path == outer / "mud.toml" ? "1001" : "1000";
+  };
+  CHECK(mud::internal::find_project_root(inner, "1000", owner, nullptr, above) == std::nullopt);
+}
+
 #ifdef _WIN32
 TEST_CASE("what the system and the administrators own on Windows is the user's") {
   const std::string user = mud::win32::current_user();

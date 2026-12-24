@@ -2,7 +2,7 @@
 
 Status: Implemented (M1); `[cmake] root` and `conventions` in M2, specified in [wrapped.md](wrapped.md). Keys marked *reserved* are parsed and rejected with "not supported yet" until their milestone.
 
-The manifest lives at the project root. `mud` finds it by walking up from the current directory.
+The manifest lives at the project root. `mud` finds it by walking up from the current directory. Several packages of one repository, each with a manifest, can be one build: [workspace.md](workspace.md).
 
 ## Parsing rules
 
@@ -70,6 +70,8 @@ toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode:
 
 The last five are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
 
+`[workspace]`, with `members` and `exclude`, makes the manifest the root of a workspace, specified in [workspace.md](workspace.md). In such a manifest `[package]` is optional; without it only `[workspace]` and `[overrides]` may be there.
+
 `[profile.*]` is *reserved*.
 
 ### Dependencies
@@ -95,7 +97,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | A string, or a table with none of `git`, `url` and `path` | The package of that name in the built-in index ([index.md](index.md)). The string, or the table's optional `version`, is the lowest version accepted: one to four numbers separated by dots, or `"*"` for any. Milestone 1's index has one version of each library; ranges and a choice of versions are milestone 3 |
 | `git` | A git repository. At most one of `tag`, `rev`, `branch`; with none, the default branch. `rev` is the full 40-character commit |
 | `url` | An archive: zip (`.zip`, a NuGet `.nupkg`) or tar, plain or compressed with gzip, bzip2, xz or zstd, known by its content, whatever the URL's name. `sha256` is required |
-| `path` | A folder on this machine, relative to the folder of the `mud.toml` that names it; it may lie outside the project (`../mylib`). It is built where it is, never copied, and rebuilt when a file in it changes ([store.md](store.md), "Path sources"). It is not reproducible: `mud.lock` records only the path ([lockfile.md](lockfile.md)) |
+| `path` | A folder on this machine, relative to the folder of the `mud.toml` that names it; it may lie outside the project (`../mylib`). In a workspace, the folder of a member means that member ([workspace.md](workspace.md)). Any other is built where it is, never copied, and rebuilt when a file in it changes ([store.md](store.md), "Path sources"). It is not reproducible: `mud.lock` records only the path ([lockfile.md](lockfile.md)) |
 
 - More than one of `git`, `url` and `path` (``takes only one of `git`, `url` and `path` ``), `version` together with any of them, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
 - A `path` is written with `/`, like every path in the manifest: a `\` is an error, and so is `$<`. An absolute path is allowed. A folder that does not exist is an error (exit 1) found when the project is built, whose help says what the path is relative to.
@@ -168,7 +170,7 @@ curl    = { options = { CURL_USE_LIBSSH2 = false } }          # settings only
 - **What it does.** Wherever the graph needs the package of that name, however it got there, the override is the package's manifest entry: it is laid over the index entry and the library's own file, or replaces its source, exactly as a `[dependencies]` entry of that name would be. The package is pinned in `mud.lock` and built into the store like any other; its build key, and through the dependency keys the key of everything built against it, follow from the result ([store.md](store.md)), so changing or removing an override builds new entries and leaves the old ones in place. Its CMake package names (own name and `find`) are claimed as a dependency's are, and two entries of any of the three tables that claim the same name is an error.
 - **It adds nothing.** An overridden package is not a dependency: it is not linked into the project's targets other than as part of what a dependency was built against ([What links what](#what-links-what)), it does not offer itself to optional lookups (a root does), and it is neither pinned, fetched nor built unless something in the graph needs it. A `FetchContent` declaration of the project's own CMake for that package counts as a use ([wrapped.md](wrapped.md), "FetchContent declarations"): the override wins over the declared source. An override that nothing in the graph uses is a warning that names it, printed once the project's configure has settled, at every build that configures: ``warning: `<name>` is in [overrides], but nothing in the dependency graph uses it``. The rules of an entry are still checked (a name with no source that the index lacks is an error).
 - **Not with a dependency.** A name in `[overrides]` and in `[dependencies]` or `[dev-dependencies]` is an error (exit 2): ``mud.toml:<line>: `<name>` is in both [overrides] and [dependencies]``, whose help says to put the settings on the dependency itself.
-- **Root only, permanently.** Only the project's own `[overrides]` counts. The `[overrides]` table of a dependency's own manifest (a library that is a `mud` project, [below](#a-mud-project-as-a-dependency)) is ignored without a message. This does not change in a later version: a library cannot steer the graph of the project that uses it.
+- **Root only, permanently.** Only the project's own `[overrides]` counts; in a workspace, its root's, which also takes the place of the members' own entries ([workspace.md](workspace.md)). The `[overrides]` table of a dependency's own manifest (a library that is a `mud` project, [below](#a-mud-project-as-a-dependency)) is ignored without a message. This does not change in a later version: a library cannot steer the graph of the project that uses it.
 - `mud add` never writes `[overrides]`; `mud add` of an overridden name is an error whose help says to move the entry. `mud remove` and `mud update` treat an overridden package as one the graph needs, not as a dependency ([cli.md](cli.md), [lockfile.md](lockfile.md)).
 
 ### A mud project as a dependency

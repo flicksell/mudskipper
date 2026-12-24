@@ -48,6 +48,23 @@ inline constexpr std::string_view wrapped_toolchain_help =
 // (everything that can be wrong with a package is rejected by resolve_package).
 Generated generate(const Package& package, const DependencyLinks& links = {});
 
+// One member of a workspace (docs/contracts/workspace.md, "The generated build").
+struct GeneratedMember {
+  std::string dir; // its folder, relative to the workspace's root; "." for the root itself
+  Package package;
+  // What its targets link: the libraries of the members it uses, then packages of the store.
+  std::vector<std::string> targets;
+  std::vector<std::string> dev_targets; // what its tests link in addition
+};
+// The folder below .mud/gen, and below the build folder, that holds the member's part.
+std::string member_part(std::string_view name);
+
+// The members of a workspace as one CMake project: "CMakeLists.txt" with the project() and what
+// the members share, "mud-deps.cmake" with the lookups in `finds` when there are any, and
+// "<member_part>/CMakeLists.txt" for each member. In the order given.
+Generated generate_workspace(const std::vector<GeneratedMember>& members,
+                             const std::vector<DependencyLinks::Find>& finds);
+
 // A native package built as another project's dependency (generated-cmake.md, "A package built
 // as a dependency"): its library alone, static unless header-only, with install rules and an
 // exported CMake package `<name>` whose config file looks up `links.finds` with

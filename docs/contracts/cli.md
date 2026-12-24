@@ -1,6 +1,6 @@
 # Command line
 
-Status: Implemented (M1). What changes in wrapped mode, a project with its own `CMakeLists.txt`, is in [wrapped.md](wrapped.md), "Commands".
+Status: Implemented (M1). What changes in wrapped mode, a project with its own `CMakeLists.txt`, is in [wrapped.md](wrapped.md), "Commands"; what each command does in a workspace is in [workspace.md](workspace.md), "Commands".
 
 ## Commands
 
@@ -30,6 +30,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | Flag | Applies to | Meaning |
 |---|---|---|
 | `--release` | `build`, `run`, `test` | Use the release profile. |
+| `-p <member>`, `--package <member>` | `build`, `run`, `test`, `add`, `remove` | In a workspace: the member it is about ([workspace.md](workspace.md), "Commands"). May be repeated for `build` and `test`. |
 | `-j <n>`, `--jobs <n>` | `build`, `run`, `test` | Parallel build jobs, 1 or more. Default: Ninja's default. |
 | `-v`, `--verbose` | all | Show the commands `mud` runs and full compiler command lines. |
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
@@ -87,7 +88,7 @@ They write:
 - Names are matched exactly. A name that matches no test is a usage error whose help lists the tests.
 - Exits 0 when every selected test passes, 1 otherwise.
 - A package with no tests is not an error: it prints the status line `Testing no tests` and exits 0.
-- Each test runs with the project root as its current directory.
+- Each test runs with the project root as its current directory; in a workspace, with its member's folder.
 
 ### `mud clean`
 
@@ -384,7 +385,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 
 ## The project's folder
 
-A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards. On Windows the starting folder is taken in the case it has on disk, as CMake takes it, so a project is the same one from `d:\app` and `D:\App`; links and short names stay as they are given.
+A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards, and works on the workspace that project is a member of, when there is one ([workspace.md](workspace.md)). On Windows the starting folder is taken in the case it has on disk, as CMake takes it, so a project is the same one from `d:\app` and `D:\App`; links and short names stay as they are given.
 
 - The `mud.toml` in the starting folder is used whoever it belongs to: that folder was chosen.
 - Above it, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.

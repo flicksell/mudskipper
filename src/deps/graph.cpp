@@ -403,14 +403,17 @@ std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage
 
 } // namespace deps
 
-LinkPlan link_plan(const Graph& graph) {
+LinkPlan link_plan(const Graph& graph) { return link_plan(graph, graph.roots, graph.dev_roots); }
+
+LinkPlan link_plan(const Graph& graph, const std::vector<std::string>& roots,
+                   const std::vector<std::string>& dev_roots) {
   std::map<std::string, std::vector<std::string>> deps_of;
   for (const ResolvedPackage& package : graph.packages) {
     deps_of[package.name] = package.deps;
   }
   LinkPlan plan;
   std::set<std::string> linked;
-  for (const std::string& name : deps::link_order(deps_of, graph.roots)) {
+  for (const std::string& name : deps::link_order(deps_of, roots)) {
     if (const ResolvedPackage* package = graph.find(name)) {
       for (const std::string& target : package->link_targets) {
         if (linked.insert(target).second) {
@@ -419,7 +422,7 @@ LinkPlan link_plan(const Graph& graph) {
       }
     }
   }
-  for (const std::string& name : deps::link_order(deps_of, graph.dev_roots)) {
+  for (const std::string& name : deps::link_order(deps_of, dev_roots)) {
     if (const ResolvedPackage* package = graph.find(name)) {
       for (const std::string& target : package->link_targets) {
         if (linked.insert(target).second) {

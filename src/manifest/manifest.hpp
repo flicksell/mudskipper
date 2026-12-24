@@ -22,14 +22,17 @@ struct GitSource {
   std::string tag;    // at most one of tag, rev, branch is non-empty
   std::string rev;
   std::string branch;
+  bool operator==(const GitSource&) const = default;
 };
 struct UrlSource {
   std::string url;
   std::string sha256;
+  bool operator==(const UrlSource&) const = default;
 };
 // A folder on disk: relative to the manifest's folder, or absolute; `/` separators.
 struct PathSource {
   std::string path;
+  bool operator==(const PathSource&) const = default;
 };
 
 struct Dependency {
@@ -59,7 +62,18 @@ struct ExeSpec {
   std::vector<std::string> sources; // globs
 };
 
+// [workspace]: which folders are its members (docs/contracts/workspace.md). Normalised paths below
+// the manifest's folder; a part may hold `*` and `?`.
+struct WorkspaceSpec {
+  std::vector<std::string> members;
+  std::vector<std::string> exclude;
+};
+
 struct Manifest {
+  // Set in the root manifest of a workspace. With [workspace] and no [package] (a virtual
+  // workspace) `name` is empty, and only `overrides` may be set beside it.
+  std::optional<WorkspaceSpec> workspace;
+
   // [package]
   std::string name;
   std::string version;
@@ -129,6 +143,14 @@ Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& pro
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
                                 std::string_view system = host_system());
 Result<Manifest> load_manifest(const std::filesystem::path& path);
+// `path`, of a file of the project, as messages name it: from the current folder when it is in it
+// or below, else whole.
+std::filesystem::path as_named(const std::filesystem::path& path);
+
+// Only the [workspace] table of a mud.toml, for a file that need not concern the project at hand:
+// nothing when it is not valid TOML or has no such table. An error when the table is wrong.
+Result<std::optional<WorkspaceSpec>> parse_workspace(std::string_view toml_text,
+                                                     std::string_view file_name);
 
 // The manifest text with one entry added to [dependencies] ([dev-dependencies] when `dev`),
 // or with the entry `name` removed from whichever table holds it. Every other byte is
