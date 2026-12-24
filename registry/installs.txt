@@ -239,6 +239,7 @@ librdkafka 2.16.0 pc=rdkafka++-static,rdkafka-static include=librdkafka
 libssh 0.12.2 pc=libssh include=libssh
 libssh2 1.11.1 pc=libssh2 include=libssh2.h,libssh2_publickey.h,libssh2_sftp.h
 libtommath 1.3.0 include=tommath.h
+libwebsockets 4.5.8 pc=libwebsockets,libwebsockets_static include=libwebsockets,libwebsockets.h,lws_config.h
 linenoise 2.0 include=linenoise.h
 llhttp 9.5.0 pc=libllhttp include=llhttp.h
 lmdb 1.0.2 include=lmdb.h

@@ -11,7 +11,8 @@
     "51337168761": {"date": "2026-12-23T12:54:02Z", "commit": "d56011c2f59f92f00c8095a9fa9843021c927b3e"},
     "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"},
     "51440878671": {"date": "2026-12-23T21:20:55Z", "commit": "4cfee298c0b580bf40cd8b09f6b26c9cf5df7830"},
-    "51463578734": {"date": "2026-12-23T23:27:57Z", "commit": "4bca87130894019dc791f7586cf8c26222338077"}
+    "51463578734": {"date": "2026-12-23T23:27:57Z", "commit": "4bca87130894019dc791f7586cf8c26222338077"},
+    "51566695040": {"date": "2026-12-24T10:34:24Z", "commit": "b573646b2b3863063698da4475bba63dfeca3a6e"}
   },
   "libraries": {
     "abseil": {
@@ -321,8 +322,8 @@
     },
     "date": {
       "3.0.6": {
-        "linux": {"result": "pass", "run": "51440878671", "of": "28bbced8e150"},
-        "windows": {"result": "fail", "run": "51440878671", "of": "776c5245e23b", "reason": "timed out after 600s"}
+        "linux": {"result": "pass", "run": "51566695040", "of": "4364d31275ba"},
+        "windows": {"result": "pass", "run": "51566695040", "of": "3b51e2521489"}
       }
     },
     "doctest": {
@@ -742,16 +743,16 @@
     },
     "lexy": {
       "2025.05.0": {
-        "linux": {"result": "fail", "run": "51463578734", "of": "a385d51036d6", "reason": "the library builds, but its example program does not: main.cpp:6:43: error: local class ‘struct main()::number’ shall not have static data member ‘constexpr const auto main()::number::rule’ [-fpermissive]"},
+        "linux": {"result": "pass", "run": "51566695040", "of": "333c172a1990"},
         "macos": {"result": "fail", "run": "51440878671", "of": "e0ff91856158", "reason": "`lexy` has no default target to link; it exports foonathan::_lexy_base, foonathan::lexy, foonathan::lexy::core, foonathan::lexy::dev, foonathan::lexy::ext, foonathan::lexy::file, foonathan::lexy::unicode"},
-        "windows": {"result": "fail", "run": "51463578734", "of": "a385d51036d6", "reason": "the library builds, but its example program does not: main.cpp(6): error C2246: 'main::number::rule': illegal static data member in locally defined class"}
+        "windows": {"result": "pass", "run": "51566695040", "of": "333c172a1990"}
       }
     },
     "libarchive": {
       "3.8.12": {
-        "linux": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: collect2: error: ld returned 1 exit status", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]},
+        "linux": {"result": "pass", "run": "51566695040", "of": "717092dad963", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]},
         "macos": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: clang++: error: linker command failed with exit code 1 (use -v to see invocation)", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]},
-        "windows": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: archive.lib(archive_read_support_format_xar.c.obj) : error LNK2019: unresolved external symbol CreateXmlReader referenced in function xmllite_read_toc", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]}
+        "windows": {"result": "pass", "run": "51566695040", "of": "9ab8b81dbede", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]}
       }
     },
     "libavif": {
@@ -842,9 +843,9 @@
     },
     "libgit2": {
       "2.0.0": {
-        "linux": {"result": "pass", "run": "51463578734", "of": "9e73cfe886bd", "deps": ["openssl"]},
+        "linux": {"result": "pass", "run": "51566695040", "of": "57be5385a391", "deps": ["openssl"]},
         "macos": {"result": "pass", "run": "51440878671", "of": "70652998102e"},
-        "windows": {"result": "fail", "run": "51463578734", "of": "e5ff389041ca", "reason": "the library builds, but its example program does not: main.cpp.obj : error LNK2019: unresolved external symbol __imp_git_oid_fromstr referenced in function main"}
+        "windows": {"result": "pass", "run": "51566695040", "of": "fac03a34765e"}
       }
     },
     "libgpg-error": {
@@ -1009,6 +1010,12 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "270fa332a462"}
       }
     },
+    "libwebsockets": {
+      "4.5.8": {
+        "linux": {"result": "pass", "run": "51566695040", "of": "606ef581871c", "deps": ["openssl"]},
+        "windows": {"result": "pass", "run": "51566695040", "of": "606ef581871c", "deps": ["openssl"]}
+      }
+    },
     "libxml2": {
       "2.15.4": {
         "linux": {"result": "pass", "run": "50779358931", "of": "103d85f4a2e0"},
@@ -1148,16 +1155,16 @@
     },
     "mongo-c-driver": {
       "2.6.1": {
-        "linux": {"result": "pass", "run": "51463578734", "of": "c779eb816544", "deps": ["openssl", "utf8proc", "zlib"]},
+        "linux": {"result": "pass", "run": "51566695040", "of": "c779eb816544", "deps": ["openssl", "utf8proc", "zlib"]},
         "macos": {"result": "fail", "run": "51440878671", "of": "d005533508d1", "reason": "`mongo-c-driver` requires `Utf8Proc`, which the built `utf8proc` does not satisfy: mud: the store's copy of utf8proc does not satisfy find_package(Utf8Proc REQUIRED)"},
-        "windows": {"result": "fail", "run": "51463578734", "of": "99eb3f928a9b", "reason": "`mongo-c-driver` installs a shared library: bin/concrt140.dll"}
+        "windows": {"result": "pass", "run": "51566695040", "of": "079b982565c6", "deps": ["utf8proc", "zlib"]}
       }
     },
     "mongo-cxx-driver": {
       "4.6.2": {
-        "linux": {"result": "pass", "run": "51463578734", "of": "174c7ebe4cb6", "deps": ["mongo-c-driver"]},
+        "linux": {"result": "pass", "run": "51566695040", "of": "174c7ebe4cb6", "deps": ["mongo-c-driver"]},
         "macos": {"result": "pass", "run": "51463578734", "of": "174c7ebe4cb6", "deps": ["mongo-c-driver"]},
-        "windows": {"result": "fail", "run": "51463578734", "of": "174c7ebe4cb6", "reason": "`mongo-c-driver` installs a shared library: bin/concrt140.dll"}
+        "windows": {"result": "fail", "run": "51566695040", "of": "174c7ebe4cb6", "reason": "`mongo-cxx-driver` installs a shared library: bin/concrt140.dll"}
       }
     },
     "ms-gsl": {
@@ -1684,9 +1691,9 @@
     },
     "soci": {
       "4.1.4": {
-        "linux": {"result": "pass", "run": "51440878671", "of": "fa3157c24ac3", "deps": ["fmt", "sqlite3"]},
+        "linux": {"result": "pass", "run": "51566695040", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"]},
         "macos": {"result": "pass", "run": "51440878671", "of": "fa3157c24ac3", "deps": ["fmt", "sqlite3"]},
-        "windows": {"result": "fail", "run": "51440878671", "of": "fa3157c24ac3", "reason": "`soci` picked up C:/Program FilesMySQL Server 8.4/include from the machine (MySQL_INCLUDE_DIRS)"}
+        "windows": {"result": "pass", "run": "51566695040", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"]}
       }
     },
     "sockpp": {
