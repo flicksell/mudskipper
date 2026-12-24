@@ -84,8 +84,8 @@ They write:
 
 ### `mud test`
 
-- Runs CTest in the build directory with output shown for failing tests.
-- Names are matched exactly. A name that matches no test is a usage error whose help lists the tests.
+- Runs CTest in the build directory with output shown for failing tests: the tests of the package, and those its `build.cmake` adds with `add_test`.
+- Names are matched exactly. A name that matches no test is a usage error whose help lists the tests. It is found before anything is built, or after building where only CTest knows the tests: with a `build.cmake`, and in wrapped mode.
 - Exits 0 when every selected test passes, 1 otherwise.
 - A package with no tests is not an error: it prints the status line `Testing no tests` and exits 0.
 - Each test runs with the project root as its current directory; in a workspace, with its member's folder.

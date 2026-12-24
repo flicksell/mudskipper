@@ -3045,22 +3045,54 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     return std::unexpected(project.error());
   }
   const Package& package = project->package;
-  std::set<std::string> selected(names.begin(), names.end());
-  for (const std::string& name : is_wrapped(package) ? std::set<std::string>() : selected) {
-    if (!has_target(package.tests, name)) {
-      return fail((project->workspace && project->selected.size() != 1
-                       ? project->name
-                       : "package " + ticked(project->name)) +
-                      " has no test named " + ticked(name),
-                  package.tests.empty() ? "it has no tests"
-                                        : "its tests: " + names_of(package.tests),
-                  exit_usage);
+  const std::set<std::string> chosen(names.begin(), names.end());
+  // CTest reads the tests of a folder of the build and those below it: the whole build's, or each
+  // selected member's.
+  struct TestFolder {
+    std::string dir;                // relative to the build folder; empty for that itself
+    std::vector<std::string> tests; // their names
+  };
+  std::vector<TestFolder> folders;
+  // The tests of a project's own CMake, or that a script adds, are what CTest lists, known only
+  // once they are built (wrapped.md, "Commands").
+  bool listed_by_ctest = is_wrapped(package) || package.script;
+  const auto names_in = [](const std::vector<Target>& tests) {
+    std::vector<std::string> out;
+    for (const Target& test : tests) {
+      out.push_back(test.name);
     }
   }
-  // CTest knows the tests of every member: those of the selected ones are named to it.
-  if (selected.empty() && !project->selected.empty()) {
-    for (const Target& target : package.tests) {
-      selected.insert(target.name);
+  for (const Package& member : project->members) {
+    const std::string& name = member.manifest.name;
+    if (!project->selected.empty()) {
+      if (std::ranges::find(project->selected, name) == project->selected.end()) {
+        continue;
+      }
+      folders.push_back({member_part(name), names_in(member.tests)});
+    }
+    listed_by_ctest = listed_by_ctest || member.script;
+  }
+  const std::string subject = project->workspace && project->selected.size() != 1
+                                  ? project->name
+                                  : "package " + ticked(project->name);
+  const auto check_chosen = [&]() -> Result<void> {
+    std::set<std::string> known;
+    for (const TestFolder& folder : folders) {
+      known.insert(folder.tests.begin(), folder.tests.end());
+    }
+    for (const std::string& name : chosen) {
+      if (!known.contains(name)) {
+        return fail(subject + " has no test named " + ticked(name),
+                    known.empty() ? "it has no tests"
+                                  : "its tests: " + listed({known.begin(), known.end()}),
+                    exit_usage);
+      }
+    }
+    return {};
+  };
+  if (!listed_by_ctest) {
+    if (auto checked = check_chosen(); !checked) {
+      return std::unexpected(checked.error());
     }
   }
 
@@ -3073,63 +3105,75 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!built) {
     return std::unexpected(built.error());
   }
-  std::size_t total = built->package.tests.size();
-  if (is_wrapped(built->package)) {
-    // The tests are what CTest lists, known only now (wrapped.md, "Commands").
-    auto tests = list_tests(*tools, built->build_dir);
-    if (!tests) {
-      return std::unexpected(tests.error());
-    }
-    std::vector<std::string> known;
-    for (const wrapped::Test& test : *tests) {
-      known.push_back(test.name);
-    }
-    std::sort(known.begin(), known.end());
-    known.erase(std::unique(known.begin(), known.end()), known.end());
-    for (const std::string& name : selected) {
-      if (!std::binary_search(known.begin(), known.end(), name)) {
-        return fail("package " + ticked(built->package.manifest.name) + " has no test named " +
-                        ticked(name),
-                    known.empty() ? "it has no tests" : "its tests: " + listed(known),
-                    exit_usage);
+    return out;
+  };
+  if (project->selected.empty()) {
+    folders.push_back({"", names_in(package.tests)});
+  if (listed_by_ctest) {
+    for (TestFolder& folder : folders) {
+      auto tests = list_tests(*tools, built->build_dir / fs::path(folder.dir));
+      if (!tests) {
+        return std::unexpected(tests.error());
+      }
+      folder.tests.clear();
+      for (const wrapped::Test& test : *tests) {
+        folder.tests.push_back(test.name);
       }
     }
-    total = known.size();
+    if (auto checked = check_chosen(); !checked) {
+      return std::unexpected(checked.error());
+    }
   }
-  if (total == 0) {
+  std::size_t count = 0;
+  for (TestFolder& folder : folders) {
+    if (!chosen.empty()) {
+      std::erase_if(folder.tests, [&](const std::string& name) { return !chosen.contains(name); });
+    }
+    count += folder.tests.size();
+  }
+  if (count == 0) {
     status("Testing", "no tests");
     return 0;
   }
-  const std::size_t count = selected.empty() ? total : selected.size();
   status("Testing", count == 1 ? "1 test" : std::to_string(count) + " tests");
 
-  Command ctest;
-  // CTest is installed beside CMake.
-  ctest.program = tools->cmake.parent_path() / "ctest";
-  ctest.args = {"--test-dir", built->build_dir.generic_string(), "--output-on-failure"};
-  if (!selected.empty()) {
-    ctest.args.insert(ctest.args.end(), {"-R", exact_names(selected)});
-  }
-  detail(display(ctest));
-  // The results are what the user asked for, so they go to stdout untouched; when quiet,
-  // only those of a failing run.
-  Result<int> code = 0;
-  if (verbosity() == Verbosity::quiet) {
-    auto captured = capture(ctest);
-    if (!captured) {
-      return std::unexpected(captured.error());
+  bool passed = true;
+  for (const TestFolder& folder : folders) {
+    if (folder.tests.empty()) {
+      continue;
     }
-    code = captured->exit_code;
-    if (*code != 0) {
-      print_tool_output(*captured, stdout);
+    Command ctest;
+    // CTest is installed beside CMake.
+    ctest.program = tools->cmake.parent_path() / "ctest";
+    ctest.args = {"--test-dir",
+                  (folder.dir.empty() ? built->build_dir : built->build_dir / folder.dir)
+                      .generic_string(),
+                  "--output-on-failure"};
+    if (!chosen.empty()) {
+      ctest.args.insert(ctest.args.end(), {"-R", exact_names(chosen)});
     }
-  } else {
-    code = run(ctest);
+    detail(display(ctest));
+    // The results are what the user asked for, so they go to stdout untouched; when quiet,
+    // only those of a failing run.
+    Result<int> code = 0;
+    if (verbosity() == Verbosity::quiet) {
+      auto captured = capture(ctest);
+      if (!captured) {
+        return std::unexpected(captured.error());
+      }
+      code = captured->exit_code;
+      if (*code != 0) {
+        print_tool_output(*captured, stdout);
+      }
+    } else {
+      code = run(ctest);
+    }
+    if (!code) {
+      return std::unexpected(code.error());
+    }
+    passed = passed && *code == 0;
   }
-  if (!code) {
-    return std::unexpected(code.error());
-  }
-  return *code == 0 ? 0 : 1;
+  return passed ? 0 : 1;
 }
 
 std::string isolation_obstacle(const fs::path& project_root) {
