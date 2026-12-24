@@ -150,3 +150,49 @@ class Reconfigure(ReconfigureCase):
         again = self.mud("build", cwd=proj, env=env)
         self.assertOk(again)
         self.assertNotIn("Configuring", again.err, msg=repr(again))
+
+
+class NinjaConfigures(ReconfigureCase):
+    """An edit of a CMakeLists.txt below the top one is noticed by Ninja, which configures."""
+
+    def test_a_lookup_added_in_a_subdirectory_gets_the_help(self):
+        url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry({"basic-find": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                                      "find": ["custompkg"]}})
+        proj = self.cmake_project("below", "add_subdirectory(src)\n", "", {"src/CMakeLists.txt": ""})
+        self.assertOk(self.mud("build", cwd=proj))
+        (proj / "src" / "CMakeLists.txt").write_text("find_package(custompkg REQUIRED)\n",
+                                                     encoding="utf-8")
+        for _ in range(2):
+            failed = self.mud("build", cwd=proj)
+            self.assertExit(failed, 1)
+            message, help_line = self.assertErrorFormat(failed, require_help=True)
+            self.assertIn("requires the CMake package `custompkg`", message, msg=repr(failed))
+            self.assertIn("mud add basic-find", help_line, msg=repr(failed))
+        self.assertOk(self.mud("add", "basic-find", cwd=proj))
+        self.assertOk(self.mud("build", cwd=proj))
+
+    def test_a_mistake_in_a_built_project_leaves_its_libraries_in_the_store(self):
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.make_project("mistake", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(mistake CXX)\n"
+                              "include(FetchContent)\n"
+                              f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)\n"
+                              "FetchContent_MakeAvailable(mybase)\nadd_subdirectory(src)\n",
+            "src/CMakeLists.txt": "add_executable(app main.cpp)\n"
+                                  "target_link_libraries(app PRIVATE ix-base)\n",
+            "src/main.cpp": '#include "ix_base.hpp"\nint main() { return ix_base_value() - 101; }\n'})
+        self.assertOk(self.mud("run", cwd=proj))
+        below = proj / "src" / "CMakeLists.txt"
+        right = below.read_text(encoding="utf-8")
+        below.write_text(right + "no_such_command()\n", encoding="utf-8")
+        for _ in range(2):
+            failed = self.mud("build", cwd=proj)
+            self.assertExit(failed, 1)
+            self.assertIn("no_such_command", failed.err, msg=repr(failed))
+            self.assertNotIn("Using FetchContent", failed.err, msg=repr(failed))
+        below.write_text(right, encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))

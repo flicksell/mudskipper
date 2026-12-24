@@ -99,9 +99,10 @@ struct State {
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
   // The profiles whose declared libraries are left to FetchContent, because mud's copies did not
-  // fit; and those that have been built to the end. Open builds only.
+  // fit; and those that have been built to the end, each with the stamp of the configure
+  // (`configured`) it was last built with. Open builds only.
   std::set<std::string> plain_fetch;
-  std::set<std::string> built;
+  std::map<std::string, std::string> built;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -185,13 +186,17 @@ State read_state(const fs::path& path) {
       }
     }
   }
-  for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
-                                 std::pair{"built", &state.built}}) {
-    if (const auto all = json.find(key); all != json.end() && all->is_array()) {
-      for (const auto& profile : *all) {
-        if (profile.is_string()) {
-          set->insert(profile.get<std::string>());
-        }
+  if (const auto all = json.find("plain_fetch"); all != json.end() && all->is_array()) {
+    for (const auto& profile : *all) {
+      if (profile.is_string()) {
+        state.plain_fetch.insert(profile.get<std::string>());
+      }
+    }
+  }
+  if (const auto all = json.find("built"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, stamp] : all->items()) {
+      if (stamp.is_string()) {
+        state.built[profile] = stamp.get<std::string>();
       }
     }
   }
@@ -1593,7 +1598,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         if (unanswered.any()) {
           return {};
         }
-        if (open && std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
+        // Not after a build that went through with the same libraries: then it is what was edited
+        // since that fails.
+        const auto built = state.built.find(profile_name);
+        if (open && (built == state.built.end() || built->second != stamp) &&
+            std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
           unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
@@ -1914,6 +1923,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const auto leave_declared = [&](const std::string& why) -> Result<bool> {
     if (!open || state.plain_fetch.contains(profile_name)) {
       return false;
+  bool configured_for_ninja = false; // mud's own configure followed a failed one of Ninja's
     }
     state.plain_fetch.insert(profile_name);
     state.configured.erase(profile_name);
@@ -2113,7 +2123,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(std::move(*wrapped_error));
       }
     }
-    if (open && state.built.insert(profile_name).second) {
+    if (open && state.built[profile_name] != state.configured[profile_name]) {
+      state.built[profile_name] = state.configured[profile_name];
       if (auto written = write_state(dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
@@ -2140,6 +2151,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
     }
     auto requests = read_requests(hook_dir);
+      // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
+      // or gives it what it lacks.
+      if (!configured_for_ninja && (built->out + built->err)
+                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+                                       std::string::npos) {
+        configured_for_ninja = true;
+        state.configured[profile_name].clear();
+        current = false;
+        continue;
+      }
     if (!requests) {
       return std::unexpected(requests.error());
     }
