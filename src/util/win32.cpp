@@ -1,9 +1,27 @@
 #ifdef _WIN32
 #include "util/win32.hpp"
 
+#include <vector>
+
 #include <windows.h>
 
+#include <aclapi.h>
+#include <sddl.h>
+
 namespace mud::win32 {
+namespace {
+
+std::string sid_text(PSID sid) {
+  wchar_t* text = nullptr;
+  if (sid == nullptr || !ConvertSidToStringSidW(sid, &text)) {
+    return {};
+  }
+  std::string result = utf8(text);
+  LocalFree(text);
+  return result;
+}
+
+} // namespace
 
 std::wstring wide(std::string_view utf8) {
   if (utf8.empty()) {
@@ -49,6 +67,54 @@ std::string error_text(unsigned long code) {
     text[0] = static_cast<char>(text[0] - 'A' + 'a');
   }
   return text;
+}
+
+std::string current_user() {
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    return {};
+  }
+  DWORD size = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+  std::vector<unsigned char> buffer(size);
+  const bool read = size != 0 && GetTokenInformation(token, TokenUser, buffer.data(), size, &size);
+  CloseHandle(token);
+  return read ? sid_text(reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid)
+              : std::string();
+}
+
+std::optional<std::string> owner_of(const std::filesystem::path& path, const std::string& user) {
+  const HANDLE file = CreateFileW(path.c_str(), READ_CONTROL,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING,
+                                  FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  const std::string hidden = "hidden: " + path.string(); // equal to no other
+  if (file == INVALID_HANDLE_VALUE) {
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+               ? std::nullopt
+               : std::optional<std::string>(hidden);
+  }
+  PSID sid = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &sid,
+                                      nullptr, nullptr, nullptr, &descriptor);
+  CloseHandle(file);
+  if (error != ERROR_SUCCESS) {
+    return hidden;
+  }
+  const std::string owner = sid_text(sid); // empty on a file system that keeps no owners
+  LocalFree(descriptor);
+  for (const char* trusted :
+       {"S-1-5-32-544", // the Administrators group
+        "S-1-5-18",     // the system
+        // The Windows installer, which owns the folder of the system's drive.
+        "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"}) {
+    if (owner == trusted) {
+      return user;
+    }
+  }
+  return owner;
 }
 
 } // namespace mud::win32

@@ -113,8 +113,8 @@ describe(const std::vector<const ResolvedPackage*>& packages, const ModuleReques
   Command configure;
   configure.program = request.cmake;
   configure.base_env = request.environment;
-  configure.args = {"-S", work.string(), "-B", build.string(), "-G", "Ninja",
-                    "-DCMAKE_MAKE_PROGRAM=" + request.ninja.string()};
+  configure.args = {"-S", work.generic_string(), "-B", build.generic_string(), "-G", "Ninja",
+                    "-DCMAKE_MAKE_PROGRAM=" + request.ninja.generic_string()};
   configure.args.insert(configure.args.end(), request.arguments.begin(), request.arguments.end());
   std::vector<fs::path> prefixes;
   for (const KnownPackage& known : request.hook.known) {

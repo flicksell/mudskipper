@@ -1365,9 +1365,18 @@ std::vector<fs::path> build_inputs(std::string_view build_ninja, const fs::path&
   return files;
 }
 
-std::vector<Leak> check_headers(std::string_view ninja_deps_text,
-                                const std::filesystem::path& build_dir, const Roots& roots) {
-  std::vector<Leak> leaks;
+namespace {
+
+bool is_object_name(std::string_view output) {
+  const std::string name = ascii_lower(output);
+  return name.ends_with(".o") || name.ends_with(".obj");
+}
+
+} // namespace
+
+HeaderFindings check_headers(std::string_view ninja_deps_text,
+                             const std::filesystem::path& build_dir, const Roots& roots) {
+  HeaderFindings findings;
   const RootMatcher matcher(roots);
   const PlatformJudge judge(roots, matcher);
   std::unordered_set<std::string> seen_headers;
@@ -1409,7 +1418,13 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
           (kind == RootKind::platform && !judge.dependency_allowed(full_path))) {
         const std::string norm_key = normalize_path(full_path).generic_string();
         if (seen_headers.insert(norm_key).second) {
-          leaks.push_back(Leak{current_object, std::move(reported_path)});
+          // A header may lie in a framework, whose every file is_library_path takes for one.
+          if (is_library_path(full_path.filename()) && !is_object_name(current_object)) {
+            findings.programs_link.push_back(
+                PathNote{current_object, reported_path.generic_string()});
+          } else {
+            findings.leaks.push_back(Leak{current_object, std::move(reported_path)});
+          }
         }
       }
       continue;
@@ -1433,7 +1448,7 @@ std::vector<Leak> check_headers(std::string_view ninja_deps_text,
     }
   }
 
-  return leaks;
+  return findings;
 }
 
 Result<InstalledFindings> check_installed_files(const std::filesystem::path& prefix,

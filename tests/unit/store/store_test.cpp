@@ -62,6 +62,7 @@ EntryMeta libpng_meta(const std::string& key) {
   meta.vendored = {"fmt"};
   meta.tools_used = {{"AWK", "/usr/bin/awk"}};
   meta.system_paths = {{"ZLIB_LIBRARY", "/usr/lib/libz.so"}};
+  meta.programs_link = {{"tools/pngview", "/usr/lib/libsndfile.so.1"}};
   meta.pkgconfig_dirs = {"lib/pkgconfig"};
   return meta;
 }

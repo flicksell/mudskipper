@@ -67,6 +67,7 @@ TEST_CASE("git_command names the repository, or that there is none") {
     CHECK(has(*command, "core.fsmonitor=false"));
     CHECK(has(*command, "safe.bareRepository=explicit"));
     CHECK(command->env.at("GIT_TERMINAL_PROMPT") == "0");
+    CHECK(command->env.at("GIT_ATTR_NOSYSTEM") == "1");
     CHECK(command->env.at("GIT_INDEX_FILE").empty());
   }
 }

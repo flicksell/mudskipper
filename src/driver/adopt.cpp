@@ -863,9 +863,10 @@ Result<Observation> observe(const fs::path& project_root,
   Command configure;
   configure.program = tools->cmake;
   configure.base_env = env;
-  configure.args = {"-S", project_root.string(), "-B", build_dir.string(), "-G", "Ninja",
-                    "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.string(),
-                    "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.string(),
+  configure.args = {"-S", project_root.generic_string(), "-B", build_dir.generic_string(),
+                    "-G", "Ninja",
+                    "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
+                    "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.generic_string(),
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
                     "-DMUD_PROFILE=dev"};
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, {})) {
@@ -873,7 +874,7 @@ Result<Observation> observe(const fs::path& project_root,
   }
   if (!tools->python.empty()) {
     for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-      configure.args.push_back("-D" + std::string(name) + "=" + tools->python.string());
+      configure.args.push_back("-D" + std::string(name) + "=" + tools->python.generic_string());
     }
   }
   configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
@@ -916,12 +917,13 @@ Result<Observation> observe(const fs::path& project_root,
 #ifdef _WIN32
   plain.base_env = compiler->environment;
 #endif
-  plain.args = {"-S", project_root.string(), "-B", plain_dir.string(), "-G", "Ninja",
-                "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.string(),
-                "-DCMAKE_C_COMPILER=" + compiler->cc.string(),
-                "-DCMAKE_CXX_COMPILER=" + compiler->cxx.string(),
+  plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
+                "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
+                "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
+                "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
                 "-DCMAKE_BUILD_TYPE=" + profile.build_type};
-  if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.string());
+  if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
   detail(display(plain));
   auto plain_result = capture(plain);
   if (!plain_result) return std::unexpected(plain_result.error());

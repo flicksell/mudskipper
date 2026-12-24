@@ -64,6 +64,12 @@ struct CompilerFlags {
 // The flags of backends.md, "Flags", for a GNU-style compiler.
 CompilerFlags profile_flags(const Profile& profile);
 
+// `path` as a placeholder gives it to a command that runs `program`, the command's first word. With
+// `/` on Windows too, because a path may end up in CMake code or a C string, where `\` starts an
+// escape. But with `\` for cmd and the batch files it runs, whose own commands (`copy`, `md`)
+// take a `/` for the start of an option.
+std::string command_path(std::string path, std::string_view program, Os os);
+
 // Each argument of `command` with its placeholders replaced by `values`.
 Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
                                                 const std::map<std::string, std::string>& values);

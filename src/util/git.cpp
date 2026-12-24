@@ -34,8 +34,9 @@ std::optional<Command> git_command(std::vector<std::string> args,
         std::string("core.pager=cat"), std::string("diff.external="),
         std::string("init.templateDir="), std::string("safe.bareRepository=explicit"),
         std::string("submodule.recurse=false"), std::string("advice.detachedHead=false"),
-        // The files as they are committed, whatever the user or the system sets. What a source's
-        // own .gitattributes asks for is switched off where it is checked out (source.cpp).
+        // Files are checked out the same whatever the user or the system sets: with the line ends
+        // they are committed with, but where the repository's own .gitattributes asks for others.
+        // The rest of what it asks for is switched off where it is checked out (source.cpp).
         std::string("core.autocrlf=false"), std::string("core.eol=lf"),
         "core.attributesFile=" + null, std::string("core.longpaths=true"),
 #ifdef _WIN32
@@ -55,10 +56,12 @@ std::optional<Command> git_command(std::vector<std::string> args,
   // What a git that runs mud (a hook, an alias) says about its own repository.
   for (const char* name :
        {"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_EXTERNAL_DIFF"}) {
+        "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_EXTERNAL_DIFF",
+        "GIT_ATTR_SOURCE"}) {
     command.env[name] = "";
   }
   command.env["GIT_TERMINAL_PROMPT"] = "0";
+  command.env["GIT_ATTR_NOSYSTEM"] = "1";
   if (repository) {
     command.cwd = repository->cwd.empty() ? repository->work_tree : repository->cwd;
     std::error_code ignored;

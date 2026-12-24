@@ -17,7 +17,7 @@ error: no mud.toml found in `/path/to/dir` or any folder above it
 
 Run `mud init` or `mud new <name>`, or run `mud` from the folder holding the top-level `CMakeLists.txt` (without `mud.toml`, `mud` does not walk upward).
 
-On Linux and macOS a `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder. The error names one passed over: `mud -C <its folder> build` uses it all the same.
+A `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder (on Windows, also to the administrators or the system). The error names one passed over: `mud -C <its folder> build` uses it all the same.
 
 ### `git tracks files in .mud/ of this project`
 

@@ -67,7 +67,7 @@ struct Layout {
 
 // Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
 // of every key, so every dependency is built anew once.
-inline constexpr int mud_abi = 3;
+inline constexpr int mud_abi = 4;
 
 // Everything that can change what one build of one dependency produces (store.md, "Build key",
 // lists it all, and what is left out). The engine builds from these values and from nothing else;
@@ -189,8 +189,11 @@ struct EntryMeta {
   std::vector<std::string> vendored;        // FetchContent names it built from pinned sources
   std::vector<PathNote> tools_used;         // programs its configure located on the machine
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
-  // Those a CMake build that its build started (ExternalProject) took, with their file_identity:
-  // known only once it is built, so checked when the entry is used instead of being in its key.
+  // Libraries of the machine that programs of its build link: nothing its consumers are given.
+  std::vector<PathNote> programs_link = {};
+  // What a CMake build that its build started (ExternalProject) took from the platform, with their
+  // file_identity: known only once it is built, so checked when the entry is used instead of being
+  // in its key.
   std::map<std::string, std::string> nested_machine = {};
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
   std::vector<UnresolvedRequire> unresolved_requires; // modules its .pc files name that nothing provides

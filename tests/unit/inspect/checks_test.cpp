@@ -278,7 +278,7 @@ TEST_CASE("check_headers rejects ignored prefixes even under broader allowed roo
       "    /usr/local/mud-no-such-store/include/ok.h\n"
       "    /usr/include/mud-no-such-sys.h\n";
 
-  const std::vector<Leak> leaks = mud::check_headers(deps, "/mud-no-such/build", roots);
+  const std::vector<Leak> leaks = mud::check_headers(deps, "/mud-no-such/build", roots).leaks;
   REQUIRE(leaks.size() == 4);
   CHECK(leaks[0].path == "/usr/local/include/mud-no-such.h");
   CHECK(leaks[1].path == "/opt/homebrew/include/mud-no-such.h");
@@ -329,7 +329,7 @@ TEST_CASE("check_headers validates ninja -t deps output against roots and ignore
       "\n"
       "CMakeFiles/mylib.dir/src/c.cpp.o: deps not found\n";
 
-  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots);
+  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots).leaks;
 
   REQUIRE(leaks.size() == 8);
   CHECK(leaks[0].where == "CMakeFiles/mylib.dir/src/a.cpp.o");
@@ -675,7 +675,7 @@ TEST_CASE("a link inside an allowed folder that points outside is classified whe
   Roots roots;
   roots.allowed = {build_dir};
   const std::string deps = "a.o: #deps 1, deps mtime 1 (VALID)\n    gen/secret.h\n";
-  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots);
+  const std::vector<Leak> leaks = mud::check_headers(deps, build_dir, roots).leaks;
   REQUIRE(leaks.size() == 1);
   CHECK(leaks[0].path == build_dir / "gen/secret.h");
 
@@ -745,7 +745,7 @@ TEST_CASE("an SDK the build was let look in is the platform's, whole") {
                            (sdk / "include/vulkan/vulkan.h").generic_string() + "\n    " +
                            (temp.path / "VulkanSDK/1.3/include/vulkan/vulkan.h").generic_string() +
                            "\n";
-  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", roots);
+  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", roots).leaks;
   REQUIRE(leaks.size() == 1);
   CHECK(leaks[0].path.generic_string().find("1.3") != std::string::npos);
 

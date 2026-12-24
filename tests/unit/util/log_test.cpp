@@ -188,3 +188,37 @@ TEST_CASE("colour is used only on a terminal without NO_COLOR") {
           "    Building game\r\nwarning: it is a guess\r\nerror: it failed\r\n  help: fix it\r\n");
   }
 }
+
+TEST_CASE("what comes from a project's files or a tool does nothing to the terminal") {
+  const std::string evil = "x\x1b[2K\x1b]0;title\x07";
+  const std::string shown = "x\\x1b[2K\\x1b]0;title\\x07";
+  CHECK(stderr_of([&] {
+          mud::status("Fetching", evil);
+          mud::warning(evil);
+          mud::print_error(mud::Error{evil, evil, 1});
+        }) == "    Fetching " + shown + "\nwarning: " + shown + "\nerror: " + shown + "\n  help: " +
+                  shown + "\n");
+  CHECK(test::capture_fd(STDOUT_FILENO, [&] { mud::print(evil + "\n"); }) == shown + "\n");
+  CHECK(stderr_of([&] {
+          mud::print_tool_output(mud::Captured{1, evil + " \x1b[31mred\x1b[0m\n", evil + "\n"});
+        }) == "x \x1b[31mred\x1b[0m\nx\n");
+  {
+    // With --verbose too, where it is not a terminal.
+    const ScopedVerbosity verbose(mud::Verbosity::verbose);
+    CHECK(stderr_of([&] {
+            mud::detail(evil);
+            mud::print_tool_output(mud::Captured{1, evil + "\n", ""});
+          }) == shown + "\nx\n");
+    // On one the output of a tool is what the user asked to see.
+    const auto seen = terminal_stderr_of(
+        1, [&] { mud::print_tool_output(mud::Captured{1, evil + "\n", ""}); });
+    if (seen) {
+      CHECK(seen->starts_with(evil));
+    }
+  }
+  const auto seen =
+      terminal_stderr_of(1, [&] { mud::print_tool_output(mud::Captured{1, evil + "\n", ""}); });
+  if (seen) {
+    CHECK(seen->starts_with("x\r\n"));
+  }
+}
