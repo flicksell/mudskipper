@@ -65,9 +65,11 @@ Overrides automatic library discovery. In native mode, omitting `[lib]` still cr
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
 | `type` | string | `"static"` (or `"header-only"` with no sources) | `"static"`, `"shared"`, or `"header-only"`. `"header-only"` with sources, or `"static"`/`"shared"` without sources, is an error. | `type = "static"` |
-| `sources` | array of strings | all `src/**` not claimed by binaries or tests | [Source patterns](#source-patterns). Replaces default discovery; files claimed by `[[bin]]`/`[[test]]` stay excluded. `[]` makes the library header-only. | `sources = ["core/**/*.cpp"]` |
+| `sources` | array of strings | all source files under `src/`, except `src/main.*`, everything in `src/bin/`, and files claimed by `[[bin]]`/`[[test]]` | [Source patterns](#source-patterns). Replaces default discovery; files claimed by `[[bin]]`/`[[test]]` stay excluded. `[]` makes the library header-only. | `sources = ["core/**/*.cpp"]` |
 | `include` | array of strings | `["include"]` (when non-empty) | Public (`INTERFACE` when header-only) include directories, which must exist. Replaces the default. | `include = ["include", "public"]` |
 | `defines` | array of strings | `[]` | Public (`INTERFACE` when header-only) compile definitions seen by users of the library. | `defines = ["MYLIB_API_V2=1"]` |
+
+`src/main.*` and `src/bin/*` are never default library sources, even when a `[[bin]]` table switches off their discovery and nothing else claims them. To compile them into the library, name them in `sources`.
 
 ### Source patterns
 
