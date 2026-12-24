@@ -159,6 +159,29 @@ Result<std::vector<std::string>> split_arguments(std::string_view text) {
   return args;
 }
 
+// A library writes its prefix into its `.pc` file as it is, also one with a space in it, of which
+// the split made several words: a path (bare, or of -I and -L) that does not exist takes in the
+// words after it when with them it does.
+void join_paths(std::vector<std::string>& args) {
+  std::error_code error;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const std::size_t start = args[i].starts_with("-I") || args[i].starts_with("-L") ? 2 : 0;
+    if (!fs::path(args[i].substr(start)).is_absolute() || fs::exists(args[i].substr(start), error)) {
+      continue;
+    }
+    std::string joined = args[i];
+    for (std::size_t next = i + 1; next < args.size() && !args[next].starts_with('-'); ++next) {
+      joined += " " + args[next];
+      if (fs::exists(joined.substr(start), error)) {
+        args[i] = std::move(joined);
+        args.erase(args.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                   args.begin() + static_cast<std::ptrdiff_t>(next) + 1);
+        break;
+      }
+    }
+  }
+}
+
 bool is_operator_char(char ch) { return ch == '<' || ch == '>' || ch == '=' || ch == '!'; }
 
 // The modules of a `Requires` or `Conflicts` field: separated by commas or spaces, each optionally
@@ -250,6 +273,7 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
       if (!split) {
         return std::unexpected(split.error());
       }
+      join_paths(*split);
       field.insert(field.end(), split->begin(), split->end());
       return {};
     };

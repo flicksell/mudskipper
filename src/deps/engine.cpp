@@ -952,8 +952,29 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   // The library may point pkg-config at the machine's folders itself, as some do for Homebrew's.
   env[std::string(names::env_pkg_config_roots)] =
       layout_.home.string() + separator + build.source_dir.string();
+#ifdef __linux__
+  // So mud's pkg-config stands before the machine's own program, which would read them.
+  if (const fs::path machine = machine_pkg_config_program(env); !machine.empty()) {
+    auto own = own_pkg_config(layout_.home);
+    if (!own) {
+      return std::unexpected(own.error());
+    }
+    env["PKG_CONFIG"] = pkg_config_value(*own);
+    env[std::string(names::env_pkg_config)] = machine.string();
+  }
+#endif
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
+  }
+  // What the hook does for this configure, for a build that it starts itself.
+  std::vector<fs::path> prefixes;
+  for (const ResolvedPackage* package : closure) {
+    if (!package->in_tree) {
+      prefixes.push_back(package->prefix);
+    }
+  }
+  if (std::string flags = link_flags(prefixes); !flags.empty()) {
+    env["LDFLAGS"] = std::move(flags);
   }
   return env;
 }
@@ -1730,7 +1751,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       continue;
     }
     // A FetchContent_Populate that found no source is a warning only under an old policy, and
-    // the configure goes on without the content.
+    // the configure goes on without the content. An entry is used again by every project that
+    // asks for the same key, which says nothing of what it lacks: so that is an error here.
     const bool unsatisfied = configured->exit_code == 0 &&
                              populate_unsatisfied(configured->out + configured->err);
     if (decision->configure_error || unsatisfied) {
@@ -1801,16 +1823,26 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       if (decision->configure_error) {
         print_output(*configured);
-        if (downloads->error) {
-          Error stopped = std::move(*downloads->error);
-          stopped.help += "; see " + log.string();
-          return std::unexpected(std::move(stopped));
+      }
+      if (downloads->error) {
+        Error stopped = std::move(*downloads->error);
+        if (!decision->configure_error) {
+          stopped.message = ticked(name) + " is configured without a download mud stopped: " +
+                            downloads->stopped;
         }
+        stopped.help += "; see " + log.string();
+        return std::unexpected(std::move(stopped));
+      }
+      if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
                                  build.pin));
       }
-      // Nothing mud can give it: configured as it is.
+      return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
+                                 "found no source for",
+                  "configures run offline; CMake's warning in " + log.string() +
+                      " says which: pin a source for it with `vendor` in " + ticked(name) +
+                      "'s entry in mud.toml");
     }
 
     // The dependency set is final, and what this pass took from the machine is known only now:
@@ -2375,7 +2407,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   if (!pkg_config) {
     return std::unexpected(pkg_config.error());
   }
-  (*env)["PKG_CONFIG"] = pkg_config->string();
+  (*env)["PKG_CONFIG"] = pkg_config_value(*pkg_config);
 #else
   for (const auto& [tool, path] : build.tools) {
     fs::create_symlink(path, bin / tool, error);
@@ -2386,7 +2418,10 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
 #endif
-  const deps::CompilerFlags flags = deps::profile_flags(build.profile);
+  deps::CompilerFlags flags = deps::profile_flags(build.profile);
+  if (const auto folders = env->find("LDFLAGS"); folders != env->end()) {
+    flags.ldflags = folders->second + (flags.ldflags.empty() ? "" : " ") + flags.ldflags;
+  }
   (*env)["CC"] = compiler_.cc.string();
   (*env)["CXX"] = compiler_.cxx.string();
   (*env)["CFLAGS"] = flags.cflags;
@@ -2597,7 +2632,14 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
     }
     if (!made) {
       remove_quietly(probe.work_dir);
-      return discard(about(name, made.error()));
+      Error error = about(name, made.error());
+      if (!discovery->not_found.empty()) {
+        const BrokenConfig own = deps::named_config(discovery->not_found, name,
+                                                    build.spec.settings.find);
+        error.message += "; its CMake package " + ticked(own.find) + " cannot be used: " +
+                         deps::config_error(own);
+      }
+      return discard(std::move(error));
     }
     generated = std::move(*made);
     discovery = discover_targets(probe);

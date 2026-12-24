@@ -64,8 +64,8 @@ std::optional<std::string> minimum_version(std::string_view id) {
   return found->second;
 }
 
-// `arguments`: CC or CXX holds some, so that only an open build takes them.
-Check compiler_check(const Result<Compiler>& compiler, bool arguments) {
+// With `command`, CC or CXX is a command that only an open build takes.
+Check compiler_check(const Result<Compiler>& compiler, bool command) {
   if (!compiler) {
     return {Status::fail, "compiler", compiler.error().message, compiler.error().help};
   }
@@ -82,12 +82,13 @@ Check compiler_check(const Result<Compiler>& compiler, bool arguments) {
       check.finding += "; C++20 needs " + *minimum + " or newer";
     }
   }
-  if (arguments) {
+  if (command) {
     check.status = Status::warn;
-    check.finding += "; CC or CXX has arguments, which only a project that builds as CMake does on "
-                     "this machine takes";
-    check.fix += (check.fix.empty() ? "" : "; ") +
-                 std::string("for another project, set CC and CXX to the compiler alone");
+    check.finding += "; CC or CXX holds a command, not only a compiler: a build of a CMake project "
+                     "as CMake does it takes that, any other build does not";
+    if (check.fix.empty()) {
+      check.fix = "for the others, set CC and CXX to the compiler alone";
+    }
   }
   return check;
 }
@@ -337,15 +338,15 @@ Result<int> doctor_command() {
   // the per-user folder, and the check reports the folder as the user left it.
   Check home = home_check();
   Result<Compiler> compiler = detect_compiler();
-  bool arguments = false;
+  bool command = false;
   if (!compiler) {
-    if (auto open = detect_compiler(true)) {
+    if (auto open = detect_compiler(/*arguments=*/true)) {
       compiler = std::move(open);
-      arguments = true;
+      command = true;
     }
   }
   std::vector<Check> checks;
-  checks.push_back(compiler_check(compiler, arguments));
+  checks.push_back(compiler_check(compiler, command));
 #if defined(__APPLE__)
   checks.push_back(xcode_check(compiler));
 #elif defined(_WIN32)

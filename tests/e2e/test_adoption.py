@@ -191,6 +191,22 @@ class AdoptionTest(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=7\n", msg=repr(ran))
 
+    def test_init_leaves_a_declaration_of_a_folder_to_fetchcontent(self):
+        proj = self.make_project("folder", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(folder CXX)\n"
+                              "include(FetchContent)\n"
+                              "FetchContent_Declare(bar SOURCE_DIR ${CMAKE_SOURCE_DIR}/bar)\n"
+                              "FetchContent_MakeAvailable(bar)\n"
+                              "add_executable(folder main.cpp)\n",
+            "bar/CMakeLists.txt": "add_library(bar INTERFACE)\n",
+            "main.cpp": "int main() { return 0; }\n",
+        })
+        res = self.mud("init", cwd=proj)
+        self.assertOk(res)
+        [row] = [line for line in res.out.splitlines() if line.startswith("bar ")]
+        self.assertEqual(row.split(maxsplit=1)[1], "a folder of the project's, through FetchContent")
+        self.assertOk(self.mud("build", cwd=proj))
+
     def test_init_and_status_refuse_a_linked_mud_folder(self):
         if os.name == "nt":
             self.skipTest("symbolic links need privileges on Windows")

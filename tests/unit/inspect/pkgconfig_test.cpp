@@ -47,6 +47,18 @@ TEST_CASE("parse_pkgconfig splits arguments as a shell does") {
   CHECK_FALSE(mud::parse_pkgconfig("Cflags: -I'/unclosed\n"));
 }
 
+TEST_CASE("parse_pkgconfig keeps a path with a space whole when it is there") {
+  test::TempDir temp;
+  const std::string prefix = (temp.path / "my home").generic_string();
+  test::put(temp.path / "my home" / "lib" / "libx.a", "");
+  const auto pc = mud::parse_pkgconfig("prefix=" + prefix +
+                                       "\nLibs: -L${prefix}/lib -lx ${prefix}/lib/libx.a -lm\n"
+                                       "Cflags: -I${prefix}/none\n");
+  REQUIRE(pc);
+  CHECK(pc->libs == Strings{"-L" + prefix + "/lib", "-lx", prefix + "/lib/libx.a", "-lm"});
+  CHECK(pc->cflags.size() == 2);
+}
+
 TEST_CASE("parse_pkgconfig reads Requires and Conflicts with their version constraints") {
   const auto pc = mud::parse_pkgconfig("Requires: zlib >= 1.2, libpng16,glib-2.0>2.0 foo = 3\n"
                                        "Requires.private: libbrotlicommon >= 1.1.0 bar!=2\n"

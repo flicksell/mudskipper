@@ -7,11 +7,15 @@ include(CheckIncludeFileCXX)
 
 foreach(_var IN ITEMS
     CPATH LIBRARY_PATH PKG_CONFIG_PATH CMAKE_PREFIX_PATH
-    IxBase_ROOT IxBase_DIR CFLAGS CXXFLAGS LDFLAGS)
+    IxBase_ROOT IxBase_DIR CFLAGS CXXFLAGS)
     if(DEFINED ENV{${_var}})
         message(FATAL_ERROR "forbidden environment variable ${_var} leaked into configure: $ENV{${_var}}")
     endif()
 endforeach()
+# mud's own, which names the store's folders and nothing else.
+if(DEFINED ENV{LDFLAGS} AND NOT "$ENV{LDFLAGS}" MATCHES "^-L[^ ]*/mud-home/store/ix-base-[0-9a-f]+/lib$")
+    message(FATAL_ERROR "LDFLAGS leaked into configure: $ENV{LDFLAGS}")
+endif()
 
 check_include_file_cxx("ix_decoy_only.hpp" IX_FOUND_DECOY_HEADER)
 if(IX_FOUND_DECOY_HEADER)

@@ -148,6 +148,60 @@ class DependencyLookups(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
+    @unittest.skipIf(os.name == "nt", "its linker has no folders of the machine's libraries")
+    def test_a_library_linked_by_its_name_where_no_hook_is(self):
+        """A CMake build that the library's build starts itself, and a `commands` recipe."""
+        nested = self.user("nested", "", "tern")
+        inner = Path(self.tmp) / "libs" / "nested"
+        files = {f"inner/{file.name}": file.read_text(encoding="utf-8")
+                 for file in inner.iterdir() if file.is_file()}
+        outer = HEAD.format(name="outer") + (
+            "include(ExternalProject)\n"
+            'ExternalProject_Add(inner SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/inner"\n'
+            '  CMAKE_ARGS "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"\n'
+            '  "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"\n'
+            '  INSTALL_COMMAND "")\n'
+            'install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/inner-prefix/src/inner-build/'
+            'cmake_install.cmake")\n')
+        # What autotools make of LDFLAGS, and a check of configure's.
+        made = {
+            "configure": "set -e\n"
+                         "echo 'int tern_of_the_store(void); int main(void) { return !"
+                         "tern_of_the_store(); }' > check.c\n"
+                         "$CC $CFLAGS $LDFLAGS check.c -ltern -o check\n./check\n"
+                         'echo "CC = $CC" > Makefile\necho "CFLAGS = $CFLAGS" >> Makefile\n'
+                         'echo "LDFLAGS = $LDFLAGS" >> Makefile\necho "S = $1" >> Makefile\n'
+                         'cat "$1/Makefile.in" >> Makefile\n',
+            "Makefile.in":
+                "libmade.a:\n"
+                "\t$(CC) $(CFLAGS) $(LDFLAGS) $(S)/ask.c -o ask -ltern\n\t./ask > asked.h\n"
+                "\t$(CC) $(CFLAGS) -I. -c $(S)/made.c -o made.o\n\tar rcs libmade.a made.o\n"
+                "install:\n\tmkdir -p $(DESTDIR)$(P)/lib $(DESTDIR)$(P)/include\n"
+                "\tcp libmade.a $(DESTDIR)$(P)/lib/\n\tcp $(S)/made.h $(DESTDIR)$(P)/include/\n",
+            "ask.c": files["inner/ask.c"],
+            "made.h": "int made(void);\n",
+            "made.c": '#include "asked.h"\nint made(void) { return ASKED; }\n',
+        }
+        recipe = {
+            "tools": ["sh", "make"], "deps": ["tern"],
+            "configure": [["sh", "{source}/configure", "{source}"]],
+            "build": [["make", "libmade.a"]],
+            "install": [["make", "install", "P={prefix}"]],
+        }
+        self.registry({
+            "tern": self.repo("tern", TERN),
+            "nested": {**self.repo("outer", {"CMakeLists.txt": outer, **files}),
+                       "deps": ["tern"], "find": ["nested"]},
+            "made": {**self.repo("made", made), "build": "commands", "commands": recipe},
+        })
+        self.assertEqual(nested["version"], "1.0")
+        env = self.machine()
+        for name, said in (("nested", "6666\n"), ("made", "66\n")):
+            with self.subTest(name):
+                ran = self.mud("run", cwd=self.app(f"app-{name}", name), env=env)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, said, msg=repr(ran))
+
     @unittest.skipUnless(HAS_PKG_CONFIG, "needs pkg-config")
     def test_a_library_that_points_pkg_config_at_the_machine(self):
         """As libwebsockets does, which puts Homebrew's folder first on CMAKE_PREFIX_PATH."""
@@ -161,9 +215,11 @@ class DependencyLookups(MudTestCase):
             'if(NOT TERN_VERSION STREQUAL "1.0" OR GULL_FOUND)\n'
             '  message(FATAL_ERROR "tern ${TERN_VERSION}, gull ${GULL_VERSION} of the machine")\n'
             "endif()\n")
-        users = {"prefixed": f'list(PREPEND CMAKE_PREFIX_PATH "{machine}")\n'}
-        if sys.platform == "darwin":  # where the pkg-config is mud's own
-            users["exported"] = f'set(ENV{{PKG_CONFIG_PATH}} "{pc.as_posix()}")\n'
+        users = {
+            "prefixed": f'list(PREPEND CMAKE_PREFIX_PATH "{machine}")\n',
+            "exported": f'set(ENV{{PKG_CONFIG_PATH}} "{pc.as_posix()}")\n',
+            "replaced": f'set(ENV{{PKG_CONFIG_LIBDIR}} "$ENV{{PKG_CONFIG_LIBDIR}}:{pc.as_posix()}")\n',
+        }
         entries = {"tern": self.repo("tern", TERN)}
         for name, cmake in users.items():
             entries[name] = {
@@ -175,6 +231,60 @@ class DependencyLookups(MudTestCase):
                 ran = self.mud("run", cwd=self.app(f"app-{name}", name), env=env)
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "6666\n", msg=repr(ran))
+
+    def test_a_populate_that_got_nothing_builds_no_entry(self):
+        """Its source is a command, which mud cannot run for it. CMake only warns, and an entry
+        without the content would be used by every project from then on."""
+        part = self.repo("part", {"part.h": "#define PART 8\n"})
+        self.registry({"whole": self.repo("whole", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(whole C)\n"
+            "include(FetchContent)\n"
+            "FetchContent_Declare(part DOWNLOAD_COMMAND\n"
+            '  "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/data" <SOURCE_DIR>)\n'
+            "FetchContent_Populate(part)\n"
+            "add_library(whole STATIC whole.c)\n"
+            'if(EXISTS "${part_SOURCE_DIR}/part.h")\n'
+            "  target_compile_definitions(whole PRIVATE HAVE_PART)\n"
+            '  target_include_directories(whole PRIVATE "${part_SOURCE_DIR}")\nendif()\n'
+            + INSTALL.format(name="whole", targets="whole"),
+            "whole.c": "#ifdef HAVE_PART\n#include <part.h>\n#else\n#define PART 0\n#endif\n"
+                       "int whole(void) { return PART; }\n",
+        })})
+        app = self.app("app-whole", "whole")
+        built = self.mud("build", cwd=app)
+        self.assertFailed(built)
+        self.assertErrorFormat(built, require_help=True)
+        self.assertIn("error: `whole` is configured without a download mud stopped: `part` with "
+                      "FetchContent_Populate, at CMakeLists.txt:6", built.err, msg=repr(built))
+        self.assertIn("pin a source for `part` with `vendor`", built.err, msg=repr(built))
+        self.assertEqual(self.entries("whole"), [])
+
+        # What the help says.
+        manifest = app / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            'whole = "1.0"', 'whole = { version = "1.0", vendor = { part = { git = "%s", rev = "%s" '
+            "} } }" % (part["git"], part["rev"])), encoding="utf-8")
+        ran = self.mud("run", cwd=app)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "8\n", msg=repr(ran))
+
+    def test_a_package_that_gives_no_reason(self):
+        """Its config file says it is not found and nothing else, and what is installed besides
+        makes no package."""
+        self.registry({"mute": self.repo("mute", {
+            "CMakeLists.txt": HEAD.format(name="mute")
+            + "add_library(one STATIC mute.c)\nadd_library(two STATIC mute.c)\n"
+            "install(TARGETS one two DESTINATION lib)\ninstall(FILES mute.h DESTINATION include)\n"
+            "install(FILES MuteConfig.cmake DESTINATION lib/cmake/Mute)\n",
+            "mute.c": "int mute(void) { return 0; }\n",
+            "mute.h": "int mute(void);\n",
+            "MuteConfig.cmake": "set(Mute_FOUND FALSE)\n",
+        })})
+        built = self.mud("build", cwd=self.app("app-mute", "mute"))
+        self.assertFailed(built)
+        self.assertErrorFormat(built, require_help=True)
+        self.assertIn("its CMake package `Mute` cannot be used: find_package does not find it, "
+                      "and its config file does not say why", built.err, msg=repr(built))
 
     def test_git_by_a_bare_find_program(self):
         """As rapidyaml does. The git mud itself runs, and no other program of the user's PATH."""
@@ -200,6 +310,33 @@ class DependencyLookups(MudTestCase):
         self.assertEqual(ran.out, "5\n")
         [entry] = self.entries("asks")
         self.assertIn("GIT", [tool["entry"] for tool in entry.meta["tools_used"]])
+
+
+class AHomeWithASpace(MudTestCase):
+    """Every folder of the store has a space in its path."""
+
+    repo = DependencyLookups.repo
+    user = DependencyLookups.user
+    app = DependencyLookups.app
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "mud home"
+        self.home.mkdir()
+
+    def test_a_library_that_links_another_of_the_store(self):
+        """Its own program too: GNU's linker names the files it read for Ninja without a sign for
+        the space."""
+        # pkg-config's program, whose path is a command line in PKG_CONFIG.
+        lookup = ("find_package(PkgConfig REQUIRED)\n"
+                  "pkg_check_modules(TERN REQUIRED tern)\n",
+                  "${TERN_LINK_LIBRARIES}") if HAS_PKG_CONFIG else ("find_package(tern REQUIRED)\n",
+                                                             "tern::wing")
+        self.registry({"tern": self.repo("tern", TERN),
+                       "asks": {**self.user("asks", *lookup), "deps": ["tern"]}})
+        ran = self.mud("run", cwd=self.app("app", "asks"))
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
 
 if __name__ == "__main__":

@@ -1202,14 +1202,15 @@ endfunction()
 
 # The paths in the list `values`, with the generator expressions that only select where a value
 # applies unwrapped ($<LINK_ONLY:...>, $<BUILD_INTERFACE:...>, $<INSTALL_INTERFACE:...>). Any
-# other generator expression is left out.
+# other generator expression is left out, and so is a target `B::b`, which CMake on Windows takes for
+# a path on the drive `B:`.
 function(_mud_plain_paths out values)
   set(paths "")
   foreach(value IN LISTS values)
     while(value MATCHES "^\\$<(LINK_ONLY|BUILD_INTERFACE|INSTALL_INTERFACE):(.*)>$")
       set(value "${CMAKE_MATCH_2}")
     endwhile()
-    if(NOT value MATCHES "\\$<" AND IS_ABSOLUTE "${value}")
+    if(NOT value MATCHES "\\$<|^[A-Za-z]::" AND IS_ABSOLUTE "${value}")
       list(APPEND paths "${value}")
     endif()
   endforeach()
@@ -1336,7 +1337,7 @@ function(_mud_forget_outside out roots)
     foreach(ending IN ITEMS INCLUDE_DIR INCLUDE_DIRS LIBRARY LIBRARIES LIBRARY_RELEASE LIBRARY_DEBUG)
       set(values "${${n}_${ending}}" "$CACHE{${n}_${ending}}")
       foreach(value IN LISTS values)
-        if(IS_ABSOLUTE "${value}")
+        if(IS_ABSOLUTE "${value}" AND NOT value MATCHES "^[A-Za-z]::")
           _mud_path_under(inside "${value}" ${roots})
           if(NOT inside)
             list(APPEND forgotten ${n}_${ending})

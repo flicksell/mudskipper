@@ -60,6 +60,19 @@ TEST_CASE("Ninja's output: a failed step by its name, without its command") {
   CHECK(shown(text, 1) == expected);
 }
 
+TEST_CASE("Ninja's output: a run of CMake that failed has said why itself") {
+  const std::string_view text =
+      "[0/1] Re-running CMake...\n"
+      "CMake Error at CMakeLists.txt:3 (message):\n  no\n"
+      "FAILED: [code=1] build.ninja CMakeFiles/a.txt /work/app/cmake_install.cmake \n"
+      "/usr/bin/cmake --regenerate-during-build -S/work/app -B/work/app/build\n"
+      "ninja: error: rebuilding 'build.ninja': subcommand failed\n";
+  const std::string expected = "BUILDING\n[0/1] Re-running CMake...\n"
+                               "CMake Error at CMakeLists.txt:3 (message):\n  no\n";
+  CHECK(shown(text) == expected);
+  CHECK(shown(text, 1) == expected);
+}
+
 TEST_CASE("Ninja's output: the command of a step that failed without a word") {
   CHECK(shown("[1/1] Generating x\nFAILED: [code=1] x \n/bin/false\n"
               "ninja: build stopped: subcommand failed.\n") ==

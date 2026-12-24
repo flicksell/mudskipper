@@ -667,7 +667,7 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
         if (!own) {
           return std::unexpected(own.error());
         }
-        open["PKG_CONFIG"] = own->string();
+        open["PKG_CONFIG"] = pkg_config_value(*own);
       }
     }
     return open;
@@ -690,7 +690,7 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
       if (!own) {
         return std::unexpected(own.error());
       }
-      env["PKG_CONFIG"] = own->string();
+      env["PKG_CONFIG"] = pkg_config_value(*own);
     }
   }
   // A project that keeps its own toolchain file keeps the package manager behind it, which
@@ -3222,6 +3222,12 @@ recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile
     return std::nullopt;
   }
   return std::vector<fs::path>(recorded->second.begin(), recorded->second.end());
+}
+
+bool leaves_declared(const std::filesystem::path& project_root, ProfileName profile) {
+  return own_project_dir(project_root).value_or(false) &&
+         read_state(project_root / names::project_dir / "state.json")
+             .plain_fetch.contains(std::string(to_string(profile)));
 }
 
 Result<void> clean(const std::filesystem::path& project_root) {
