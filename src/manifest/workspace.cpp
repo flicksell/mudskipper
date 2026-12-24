@@ -458,9 +458,9 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
   for (const std::string& dir : dirs) {
     if (dir != ".") {
       if (auto checked = check_no_links(root, fs::path(dir), PathKind::folder); !checked) {
-        Error error = checked.error();
-        error.exit_code = exit_usage;
-        return std::unexpected(std::move(error));
+        return refuse(file + ": `workspace.members` names " + ticked(dir) +
+                          ", which is, or is below, a symbolic link",
+                      "name the folder itself");
       }
     }
     auto text = text_of(dir);

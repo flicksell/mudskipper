@@ -128,6 +128,15 @@ TEST_CASE("workspace: a pattern with no member is an error, as is a workspace wi
   CHECK(dirs(tree.load()) == Strings{"."});
 }
 
+TEST_CASE("workspace: a member is a folder and no link to one") {
+  Tree tree("[workspace]\nmembers = [\"a\", \"links/*\"]\n");
+  tree.member("a").member("links/real");
+  fs::create_directory_symlink(tree.root / "a", tree.root / "links" / "a");
+  CHECK(dirs(tree.load()) == Strings{"a", "links/real"});
+  tree.write("mud.toml", "[workspace]\nmembers = [\"links/a\"]\n");
+  CHECK(has(tree.error().message, "`links/a`, which is, or is below, a symbolic link"));
+}
+
 TEST_CASE("workspace: what a member may not have") {
   Tree tree(both);
   tree.member("a").member("b", "[workspace]\nmembers = []\n");
