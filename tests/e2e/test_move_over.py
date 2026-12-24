@@ -125,6 +125,42 @@ class MoveOver(MudTestCase):
                    "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
                    {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
 
+    def gadget(self):
+        """The environment of the machine, which has a Gadget too, in a place of its own."""
+        env = self.machine()
+        self.gadgets = self.make_project("gadgets", {
+            "lib/cmake/Gadget/GadgetConfig.cmake": "set(Gadget_FOUND TRUE)\n"
+                                                   "set(GADGET_WAY config)\n",
+            "include/gadget.h": "#define GADGET 1\n"})
+        return env
+
+    def test_an_own_module_still_reaches_the_rest_of_the_machine(self):
+        env = self.gadget()
+        env["CMAKE_PREFIX_PATH"] += os.pathsep + str(self.gadgets)
+        project = self.make_project("own-needs", {
+            "CMakeLists.txt": HEAD + "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(Tern REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
+                              "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
+            "FindTern.cmake": "find_package(Gadget REQUIRED)\n"
+                              "find_path(GADGET_INCLUDE_DIR gadget.h)\n"
+                              "if(NOT GADGET_INCLUDE_DIR)\n"
+                              '  message(FATAL_ERROR "no gadget.h")\nendif()\n' +
+                              FIND_MODULE.format(name="TERN", find="Tern") +
+                              "list(APPEND TERN_INCLUDE_DIRS ${GADGET_INCLUDE_DIR})\n",
+            "main.cpp": "#include <gadget.h>\n" + MAIN})
+        for added, value in ((False, "7\n"), (True, "66\n")):
+            with self.subTest(added=added):
+                if added:
+                    self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+                ran = self.mud("run", cwd=project, env=env)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, value, msg=repr(ran))
+                self.assertEqual(said(ran, "warning"), [], msg=repr(ran))
+                rows = self.rows(project, env)
+                self.assertIn("gadgets", rows["Gadget"], msg=rows)
+        self.assertIn("mud store 1.3.18, isolated", rows["tern"])
+
     def test_find_commands(self):
         env = self.machine()
         # CMake logs what these commands find since 4.1.

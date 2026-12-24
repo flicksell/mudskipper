@@ -799,6 +799,7 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CHILDREN "")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${name}")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES FALSE)
+  set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_OPENS FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PROGRAMS FALSE)
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_STUB_UNFOUND FALSE)
@@ -1139,6 +1140,21 @@ macro(_mud_vars_load key list)
     endif()
   endforeach()
 endmacro()
+
+# Whether the innermost lookup in progress is one of an open configure that a Find module of the
+# project's own answers from the store. Such a module may look up more than the store's library
+# (its FindFoo.cmake, for what foo needs), and that comes from where it came from before: the
+# search is not confined, and find_library and kin look in the store's folders first
+# (_mud_store_call).
+function(_mud_in_free_lookup out)
+  set(free FALSE)
+  get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
+  if(depth GREATER 0)
+    math(EXPR depth "${depth} - 1")
+    get_property(free GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE)
+  endif()
+  set(${out} ${free} PARENT_SCOPE)
+endfunction()
 
 # Enters a confined search. The variables the library had outside every confined search are kept
 # for the lookups nested in it that are not answered from the store.
@@ -1645,12 +1661,20 @@ function(_mud_find_begin name)
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${lookup}")
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE ${module})
     _mud_roots_save(_MUD_FRAME_SAVED_${depth})
-    _mud_confine_enter()
-    set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES TRUE)
-    set(CMAKE_FIND_ROOT_PATH "${MUD_PKG_${pkg}_ROOTS}" PARENT_SCOPE)
-    foreach(kind INCLUDE LIBRARY PACKAGE)
-      set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY PARENT_SCOPE)
-    endforeach()
+    if(MUD_OPEN AND own_module)
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE TRUE)
+      get_property(confined GLOBAL PROPERTY _MUD_CONFINED)
+      if(confined GREATER 0)
+        _mud_roots_load(_MUD_LIBRARY_ROOTS)
+      endif()
+    else()
+      _mud_confine_enter()
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES TRUE)
+      set(CMAKE_FIND_ROOT_PATH "${MUD_PKG_${pkg}_ROOTS}" PARENT_SCOPE)
+      foreach(kind INCLUDE LIBRARY PACKAGE)
+        set(CMAKE_FIND_ROOT_PATH_MODE_${kind} ONLY PARENT_SCOPE)
+      endforeach()
+    endif()
     _mud_store_suffixes(suffixes)
     set(CMAKE_FIND_LIBRARY_SUFFIXES "${suffixes}" PARENT_SCOPE)
     if(module)
@@ -1833,7 +1857,14 @@ function(_mud_find_end name)
     if(found)
       _mud_frame_targets(own created ${depth})
       get_property(module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE)
-      _mud_outside(outside "${MUD_PKG_${pkg}_ROOTS}" "${name}" "${module}" ${own})
+      get_property(free GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE)
+      if(free)
+        # What else the module found is the machine's to give; mud tells after the build when the
+        # library itself is the machine's.
+        set(outside "")
+      else()
+        _mud_outside(outside "${MUD_PKG_${pkg}_ROOTS}" "${name}" "${module}" ${own})
+      endif()
       if(outside STREQUAL "")
         set(answer "store")
         if(NOT DEFINED ${name}_FOUND)
@@ -2850,7 +2881,8 @@ endfunction()
 # A project with no mud.toml, or whose from-machine is "*" (MUD_OPEN), is configured as CMake
 # configures it without mud: a find_package that no package of the build answers is logged, and
 # CMake's own search goes on in the caller's scope, as if there were no provider. `out` is true
-# for such a lookup. One nested in a store package's own files stays that package's business.
+# for such a lookup. One nested in a store package's own files stays that package's business; one
+# that a Find module of the project's makes does not, whatever the module answers.
 function(_mud_open_lookup out name)
   _mud_state()
   set(${out} FALSE PARENT_SCOPE)
@@ -2864,7 +2896,10 @@ function(_mud_open_lookup out name)
   endif()
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   if(depth GREATER 0)
-    return()
+    _mud_in_free_lookup(free)
+    if(NOT free)
+      return()
+    endif()
   endif()
   set(${out} TRUE PARENT_SCOPE)
   if(NOT name MATCHES "^[A-Za-z0-9_.+-]+$")
@@ -3298,13 +3333,20 @@ endif()
 # "An open configure"): CMake itself looks for the first name everywhere before the second, and a
 # project that sets CMAKE_PREFIX_PATH loses mud's. Before them come the folders of the project's
 # own that the call names: a copy the project brings along is not replaced. `out` is the code of
-# those first calls, empty for a call that names the only folders it wants, or is CMake's own.
+# those first calls, empty for a call that names the only folders it wants, unless a Find module of
+# the project's makes it for a library of the store, or is CMake's own.
 get_property(_mud_store GLOBAL PROPERTY _MUD_STATE_MUD_STORE_PREFIXES)
 if(_mud_store)
   function(_mud_store_call out kind var)
     set(${out} "" PARENT_SCOPE)
-    if(ARGC LESS 4 OR "NO_DEFAULT_PATH" IN_LIST ARGN OR var MATCHES "^_?CMAKE_")
+    if(ARGC LESS 4 OR var MATCHES "^_?CMAKE_")
       return()
+    endif()
+    if("NO_DEFAULT_PATH" IN_LIST ARGN)
+      _mud_in_free_lookup(free)
+      if(NOT free)
+        return()
+      endif()
     endif()
     set(items ${ARGN})
     list(GET items 0 first)

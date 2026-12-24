@@ -2084,3 +2084,37 @@ TEST_CASE("FetchContent of a folder of the project's own is left to FetchContent
     CHECK(run.requests[0].answer == Answer::not_found);
   }
 }
+
+TEST_CASE("the project's Find module for a dependency still looks up the machine when open") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Gadget", "1.0",
+                 "find_package(Inner QUIET)\nset(GADGET_SAW_INNER \"${Inner_FOUND}\")\n" +
+                     defines("Gadget::Gadget"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  test::put(decoy / "include" / "beta.h", "");
+  test::put(decoy / "include" / "extra.h", "");
+  const fs::path prefix = temp.path / "store" / "beta";
+  test::put(prefix / "include" / "beta.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(known("beta", prefix, "Beta"));
+  const itest::Run run =
+      configure(temp.path, "open_own_module", state,
+                {"-DCMAKE_PREFIX_PATH=" + decoy.generic_string(),
+                 "-DSTORE=" + prefix.generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Beta_INCLUDE_DIR=store:/include"));
+  // Also where the module names the only folders it wants.
+  CHECK(printed(run, "Beta_PLACE=store:/include"));
+  CHECK(printed(run, "EXTRA_INCLUDE_DIR=machine:/include"));
+  CHECK(printed(run, "Gadget_FOUND=1 inner=1"));
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].name == "Beta");
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[1].name == "Gadget");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[2].name == "Inner");
+  CHECK(run.requests[2].answer == Answer::machine);
+}
