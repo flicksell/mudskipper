@@ -7,10 +7,4 @@ rev = "0b9b49cf4a2c9229fc052d6716e1528b2f23e91a"
 # Not on Windows: its configure script and make need a Unix shell.
 systems = ["linux", "macos"]
 
-build = "commands"
-
-[commands]
-tools = ["sh", "make"]
-configure = [["sh", "{source}/configure", "--prefix={prefix}", "--disable-shared", "--with-pic"]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install"]]
+build = "autotools"

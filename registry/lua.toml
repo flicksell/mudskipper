@@ -15,41 +15,11 @@ subdir = "src"
 build = "sources"
 
 [sources]
+# Every file but the two programs, lua.c and luac.c.
 files = [
-  "lapi.c",
-  "lauxlib.c",
-  "lbaselib.c",
-  "lcode.c",
-  "lcorolib.c",
-  "lctype.c",
-  "ldblib.c",
-  "ldebug.c",
-  "ldo.c",
-  "ldump.c",
-  "lfunc.c",
-  "lgc.c",
-  "linit.c",
-  "liolib.c",
-  "llex.c",
-  "lmathlib.c",
-  "lmem.c",
-  "loadlib.c",
-  "lobject.c",
-  "lopcodes.c",
-  "loslib.c",
-  "lparser.c",
-  "lstate.c",
-  "lstring.c",
-  "lstrlib.c",
-  "ltable.c",
-  "ltablib.c",
-  "ltm.c",
-  "lundump.c",
-  "lutf8lib.c",
-  "lvm.c",
-  "lzio.c",
+  "la*.c", "lb*.c", "lc*.c", "ld*.c", "lf*.c", "lg*.c", "li*.c", "ll*.c", "lm*.c", "lo*.c", "lp*.c",
+  "ls*.c", "lt*.c", "lun*.c", "lut*.c", "lv*.c", "lz*.c",
 ]
-include = ["."]
 headers = ["lua.h", "luaconf.h", "lualib.h", "lauxlib.h", "lua.hpp"]
 
 [sources.macos]
@@ -57,4 +27,3 @@ defines = ["LUA_USE_MACOSX"]
 
 [sources.linux]
 defines = ["LUA_USE_LINUX"]
-links = ["m", "dl"]

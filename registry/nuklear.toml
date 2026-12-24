@@ -9,5 +9,4 @@ rev = "f101764f7a2ec99e0db7895d148069eda96cce2b"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["nuklear.h"]

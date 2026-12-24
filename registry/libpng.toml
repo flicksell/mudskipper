@@ -13,6 +13,4 @@ repositories = [
 find = ["PNG"]
 aliases = { png = "PNG::PNG" }
 
-[options]
-PNG_FRAMEWORK = false
-PNG_SHARED = false
+options = { PNG_FRAMEWORK = false }

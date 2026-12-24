@@ -8,5 +8,4 @@ rev = "476d688d8cdcaf1c3890a106a6421849a29ed988"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["cute_*.h"]

@@ -7,15 +7,4 @@ sha256 = "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
 # Not on Windows: no build for Visual C++.
 systems = ["linux", "macos"]
 
-build = "commands"
-
-[commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--enable-pic",
-  "--disable-dependency-tracking", "--disable-docs", "--disable-nls",
-  "--disable-rpath", "--without-libiconv-prefix", "--without-libintl-prefix",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+build = "autotools"

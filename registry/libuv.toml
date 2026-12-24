@@ -7,4 +7,4 @@ rev = "840404ce8ba7cc0204be52389a6cfff9f2c90fb6"
 
 find = ["UV"]
 aliases = { uv = "libuv::uv_a", "libuv::libuv" = "libuv::uv_a" }
-options = { ENABLE_CLANG_TIDY = false, LIBUV_BUILD_SHARED = false }
+options = { ENABLE_CLANG_TIDY = false }

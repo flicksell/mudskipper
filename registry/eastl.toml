@@ -12,6 +12,5 @@ build = "sources"
 
 [sources]
 files = ["source/*.cpp"]
-include = ["include"]
 defines = ["EASTL_OPENSOURCE=1"]
 deps = ["eabase"]

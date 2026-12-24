@@ -8,16 +8,4 @@ rev = "62358ba2123abd17fccf2a108a301d4b52c01a7c"
 build = "sources"
 
 [sources]
-files = [
-  "src/argon2.c",
-  "src/blake2/blake2b.c",
-  "src/core.c",
-  "src/encoding.c",
-  "src/ref.c",
-  "src/thread.c",
-]
-include = ["include"]
-headers = ["include/argon2.h"]
-
-[sources.linux]
-links = ["pthread"]
+files = ["src/argon2.c", "src/blake2/*.c", "src/core.c", "src/encoding.c", "src/ref.c", "src/thread.c"]

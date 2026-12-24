@@ -4,17 +4,10 @@ version = "0.9.0"
 url = "https://github.com/laurikari/tre/releases/download/v0.9.0/tre-0.9.0.tar.gz"
 sha256 = "f57f5698cafdfe516d11fb0b71705916fe1162f14b08cf69d7cf86923b5a2477"
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-agrep", "--disable-nls",
-  "--disable-rpath", "--without-libiconv-prefix", "--without-libintl-prefix",
-]]
-build = [["make", "-j{jobs}"]]
+args = ["--disable-agrep"]
 install = [
   ["make", "install", "DESTDIR={destdir}"],
   [

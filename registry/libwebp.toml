@@ -8,13 +8,3 @@ rev = "4fa21912338357f89e4fd51cf2368325b59e9bd9"
 repositories = ["https://github.com/webmproject/libwebp"]
 
 find = ["WebP"]
-
-[options]
-WEBP_BUILD_CWEBP = false
-WEBP_BUILD_DWEBP = false
-WEBP_BUILD_EXTRAS = false
-WEBP_BUILD_GIF2WEBP = false
-WEBP_BUILD_IMG2WEBP = false
-WEBP_BUILD_VWEBP = false
-WEBP_BUILD_WEBPINFO = false
-WEBP_BUILD_WEBPMUX = false

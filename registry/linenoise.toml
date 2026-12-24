@@ -12,5 +12,4 @@ build = "sources"
 
 [sources]
 files = ["linenoise.c"]
-include = ["."]
 headers = ["linenoise.h"]

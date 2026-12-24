@@ -9,6 +9,5 @@ build = "sources"
 
 [sources]
 files = ["imnodes.cpp"]
-include = ["."]
 headers = ["imnodes*.h"]
 deps = ["imgui"]

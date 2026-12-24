@@ -13,7 +13,6 @@ find = [
   "Qt6PrintSupport", "Qt6Test", "Qt6DBus",
   "Qt6CoreTools", "Qt6GuiTools", "Qt6WidgetsTools",
 ]
-targets = ["Qt6::Core"]
 # On Apple platforms Qt builds its modules as frameworks, static ones included, which a
 # dependency may not install.
 options = { FEATURE_framework = false }

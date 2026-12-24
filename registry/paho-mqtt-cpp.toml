@@ -7,4 +7,3 @@ rev = "7bca7e0a16852d8ae819bf5bf3f0314c8c8ba6e8"
 
 find = ["PahoMqttCpp"]
 targets = ["PahoMqttCpp::paho-mqttpp3-static"]
-options = { PAHO_BUILD_SHARED = false, PAHO_BUILD_STATIC = true }

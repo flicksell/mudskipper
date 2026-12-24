@@ -11,7 +11,6 @@ build = "sources"
 # uses it. exiv2's Findinih.cmake looks for both.
 [sources]
 files = ["ini.c"]
-include = ["."]
 headers = ["ini.h"]
 
 [sources.libraries.INIReader]

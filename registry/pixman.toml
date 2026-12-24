@@ -5,18 +5,11 @@ git = "https://gitlab.freedesktop.org/pixman/pixman"
 tag = "pixman-0.46.4"
 rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
 
-find = ["Pixman"]
-
-build = "commands"
+build = "meson"
 
 [commands]
-tools = ["meson", "ninja"]
-configure = [[
-  "meson", "setup", ".", "{source}",
-  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--wrap-mode=nodownload",
-  "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
+# Its processor code is chosen by options that `auto` leaves on.
+args = [
+  "--auto-features=auto", "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
   "-Dlibpng=disabled", "-Dopenmp=disabled",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install", "--destdir={destdir}"]]
+]

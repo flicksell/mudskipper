@@ -8,4 +8,3 @@ rev = "42c75e91e760ef8d4011da41f4dc870b367d31d2"
 repositories = ["https://code.qt.io/qt/qtcharts.git"]
 
 find = ["Qt6Charts", "Qt6ChartsQml"]
-targets = ["Qt6::Charts"]

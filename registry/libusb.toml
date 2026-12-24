@@ -6,20 +6,10 @@ sha256 = "fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf"
 
 repositories = ["https://github.com/libusb/libusb"]
 
-find = ["LibUSB"]
-
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-examples-build", "--disable-tests-build",
-  "--disable-udev",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+args = ["--disable-udev"]
 
 # The files and the hand-written config.h of libusb's own Visual Studio project.
 [windows]

@@ -11,8 +11,4 @@ build = "sources"
 
 [sources]
 files = ["sqlite3.c"]
-include = ["."]
 headers = ["sqlite3.h", "sqlite3ext.h"]
-
-[sources.linux]
-links = ["m", "dl", "pthread"]

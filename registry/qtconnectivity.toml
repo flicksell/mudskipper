@@ -8,4 +8,3 @@ rev = "3f835b0c868101a78be3b1c14bc98d9aa5e1a48b"
 repositories = ["https://code.qt.io/qt/qtconnectivity.git"]
 
 find = ["Qt6Bluetooth", "Qt6Nfc"]
-targets = ["Qt6::Bluetooth"]

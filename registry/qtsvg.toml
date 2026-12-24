@@ -8,4 +8,3 @@ rev = "ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00"
 repositories = ["https://code.qt.io/qt/qtsvg.git"]
 
 find = ["Qt6Svg", "Qt6SvgWidgets"]
-targets = ["Qt6::Svg"]

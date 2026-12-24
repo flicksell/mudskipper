@@ -5,25 +5,14 @@ git = "https://gitlab.freedesktop.org/cairo/cairo"
 tag = "1.18.6"
 rev = "018b3424a10ecd37450360f21454ecf0f3007e17"
 
-find = ["Cairo"]
-
-build = "commands"
+build = "meson"
 
 [commands]
-tools = ["meson", "ninja"]
 deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
-configure = [[
-  "meson", "setup", ".", "{source}",
-  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--prefer-static", "--wrap-mode=nodownload",
-  "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled", "-Dzlib=enabled",
-  "-Dtests=disabled", "-Dgtk_doc=false", "-Dglib=disabled", "-Dlzo=disabled",
-  "-Dspectre=disabled", "-Dsymbol-lookup=disabled", "-Dtee=disabled",
-  "-Dxlib=disabled", "-Dxcb=disabled", "-Dxlib-xcb=disabled",
-  "-Dquartz=disabled", "-Ddwrite=disabled",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install", "--destdir={destdir}"]]
+args = [
+  "--prefer-static", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled",
+  "-Dzlib=enabled",
+]
 
 # libpng installs no .pc file on Windows, where cairo asks pkg-config for it, and cairo does not
 # compile there without its DirectWrite fonts.

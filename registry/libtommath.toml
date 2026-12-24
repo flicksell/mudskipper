@@ -9,5 +9,4 @@ build = "sources"
 
 [sources]
 files = ["*.c"]
-include = ["."]
 headers = ["tommath.h"]

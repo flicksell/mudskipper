@@ -9,5 +9,4 @@ rev = "b25a31c1a152915cd7dd6796e6592273e5a10aac"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["clay.h"]
