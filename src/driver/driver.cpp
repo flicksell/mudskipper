@@ -3126,9 +3126,12 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!built) {
     return std::unexpected(built.error());
   }
+  const auto path_of = [&](const TestFolder& folder) {
+    return folder.dir.empty() ? built->build_dir : built->build_dir / folder.dir;
+  };
   if (listed_by_ctest) {
     for (TestFolder& folder : folders) {
-      auto tests = list_tests(*tools, built->build_dir / fs::path(folder.dir));
+      auto tests = list_tests(*tools, path_of(folder));
       if (!tests) {
         return std::unexpected(tests.error());
       }
@@ -3162,10 +3165,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     Command ctest;
     // CTest is installed beside CMake.
     ctest.program = tools->cmake.parent_path() / "ctest";
-    ctest.args = {"--test-dir",
-                  (folder.dir.empty() ? built->build_dir : built->build_dir / folder.dir)
-                      .generic_string(),
-                  "--output-on-failure"};
+    ctest.args = {"--test-dir", path_of(folder).generic_string(), "--output-on-failure"};
     if (!chosen.empty()) {
       ctest.args.insert(ctest.args.end(), {"-R", exact_names(chosen)});
     }
