@@ -148,6 +148,60 @@ class DependencyLookups(MudTestCase):
         self.assertOk(ran)
         self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
+    @unittest.skipIf(os.name == "nt", "its linker has no folders of the machine's libraries")
+    def test_a_library_linked_by_its_name_where_no_hook_is(self):
+        """A CMake build that the library's build starts itself, and a `commands` recipe."""
+        nested = self.user("nested", "", "tern")
+        inner = Path(self.tmp) / "libs" / "nested"
+        files = {f"inner/{file.name}": file.read_text(encoding="utf-8")
+                 for file in inner.iterdir() if file.is_file()}
+        outer = HEAD.format(name="outer") + (
+            "include(ExternalProject)\n"
+            'ExternalProject_Add(inner SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/inner"\n'
+            '  CMAKE_ARGS "-DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"\n'
+            '  "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"\n'
+            '  INSTALL_COMMAND "")\n'
+            'install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/inner-prefix/src/inner-build/'
+            'cmake_install.cmake")\n')
+        # What autotools make of LDFLAGS, and a check of configure's.
+        made = {
+            "configure": "set -e\n"
+                         "echo 'int tern_of_the_store(void); int main(void) { return !"
+                         "tern_of_the_store(); }' > check.c\n"
+                         "$CC $CFLAGS $LDFLAGS check.c -ltern -o check\n./check\n"
+                         'echo "CC = $CC" > Makefile\necho "CFLAGS = $CFLAGS" >> Makefile\n'
+                         'echo "LDFLAGS = $LDFLAGS" >> Makefile\necho "S = $1" >> Makefile\n'
+                         'cat "$1/Makefile.in" >> Makefile\n',
+            "Makefile.in":
+                "libmade.a:\n"
+                "\t$(CC) $(CFLAGS) $(LDFLAGS) $(S)/ask.c -o ask -ltern\n\t./ask > asked.h\n"
+                "\t$(CC) $(CFLAGS) -I. -c $(S)/made.c -o made.o\n\tar rcs libmade.a made.o\n"
+                "install:\n\tmkdir -p $(DESTDIR)$(P)/lib $(DESTDIR)$(P)/include\n"
+                "\tcp libmade.a $(DESTDIR)$(P)/lib/\n\tcp $(S)/made.h $(DESTDIR)$(P)/include/\n",
+            "ask.c": files["inner/ask.c"],
+            "made.h": "int made(void);\n",
+            "made.c": '#include "asked.h"\nint made(void) { return ASKED; }\n',
+        }
+        recipe = {
+            "tools": ["sh", "make"], "deps": ["tern"],
+            "configure": [["sh", "{source}/configure", "{source}"]],
+            "build": [["make", "libmade.a"]],
+            "install": [["make", "install", "P={prefix}"]],
+        }
+        self.registry({
+            "tern": self.repo("tern", TERN),
+            "nested": {**self.repo("outer", {"CMakeLists.txt": outer, **files}),
+                       "deps": ["tern"], "find": ["nested"]},
+            "made": {**self.repo("made", made), "build": "commands", "commands": recipe},
+        })
+        self.assertEqual(nested["version"], "1.0")
+        env = self.machine()
+        for name, said in (("nested", "6666\n"), ("made", "66\n")):
+            with self.subTest(name):
+                ran = self.mud("run", cwd=self.app(f"app-{name}", name), env=env)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, said, msg=repr(ran))
+
     @unittest.skipUnless(HAS_PKG_CONFIG, "needs pkg-config")
     def test_a_library_that_points_pkg_config_at_the_machine(self):
         """As libwebsockets does, which puts Homebrew's folder first on CMAKE_PREFIX_PATH."""

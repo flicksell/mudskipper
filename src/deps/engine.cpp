@@ -955,6 +955,16 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
   }
+  // What the hook does for this configure, for a build that it starts itself.
+  std::vector<fs::path> prefixes;
+  for (const ResolvedPackage* package : closure) {
+    if (!package->in_tree) {
+      prefixes.push_back(package->prefix);
+    }
+  }
+  if (std::string flags = link_flags(prefixes); !flags.empty()) {
+    env["LDFLAGS"] = std::move(flags);
+  }
   return env;
 }
 
@@ -2397,7 +2407,10 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
 #endif
-  const deps::CompilerFlags flags = deps::profile_flags(build.profile);
+  deps::CompilerFlags flags = deps::profile_flags(build.profile);
+  if (const auto folders = env->find("LDFLAGS"); folders != env->end()) {
+    flags.ldflags = folders->second + (flags.ldflags.empty() ? "" : " ") + flags.ldflags;
+  }
   (*env)["CC"] = compiler_.cc.string();
   (*env)["CXX"] = compiler_.cxx.string();
   (*env)["CFLAGS"] = flags.cflags;

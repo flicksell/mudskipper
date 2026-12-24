@@ -322,6 +322,12 @@ Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
                  const std::vector<std::filesystem::path>& pkgconfig_dirs);
 
+// `-L<folder>` for each lib folder of `prefixes`, quoted for a command line: as LDFLAGS, which
+// CMake, Meson and autotools read when they configure, it has a build that the hook does not reach
+// take a library named alone (`-lz`) from there before the machine's (interception.md, "Libraries
+// linked by name"). Empty on Windows, whose linker searches no folder of the machine's by itself.
+std::string link_flags(const std::vector<std::filesystem::path>& prefixes);
+
 // The system .pc folder under `home` that hook_environment keeps on Linux.
 std::filesystem::path system_pc_dir(const std::filesystem::path& home);
 

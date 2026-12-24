@@ -992,6 +992,24 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   return env;
 }
 
+std::string link_flags([[maybe_unused]] const std::vector<fs::path>& prefixes) {
+  std::string flags;
+#ifndef _WIN32
+  for (const fs::path& prefix : prefixes) {
+    for (const char* name : {"lib", "lib64"}) {
+      const std::string folder = (prefix / name).string();
+      std::error_code error;
+      if (!fs::is_directory(folder, error)) {
+        continue;
+      }
+      const std::string quote = folder.find_first_of(" '()&;") == std::string::npos ? "" : "\"";
+      flags += (flags.empty() ? "-L" : " -L") + quote + folder + quote;
+    }
+  }
+#endif
+  return flags;
+}
+
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
 
 std::string system_package_identity(std::string_view name, const fs::path& pc_dir) {
