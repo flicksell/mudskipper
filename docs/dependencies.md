@@ -84,7 +84,7 @@ curl = { version = "8", options = { CURL_ENABLE_SSL = false } }
 
 If a dependency calls `find_package` or `FetchContent_MakeAvailable` for another library in the index (for example `libpng` looking up `ZLIB`), `mud` resolves, builds, and links that transitive dependency automatically and records it in `mud.lock`.
 
-Some index entries set `systems` because the library builds only on certain operating systems (for example `pthreads4w` sets `systems = ["windows"]`, `liburing` sets `systems = ["linux"]`, and 14 Unix-only recipes set `systems = ["linux", "macos"]`). On other systems, a dependency listed in `mud.toml` is skipped (`Skipping <name>`) and your project builds without it.
+Some index entries set `systems` because the library builds only on certain operating systems (for example `pthreads4w` sets `systems = ["windows"]`, `liburing` sets `systems = ["linux"]`, and 13 Unix-only recipes set `systems = ["linux", "macos"]`). On other systems, a dependency listed in `mud.toml` is skipped (`Skipping <name>`) and your project builds without it.
 
 ### When `mud` fetches the index
 

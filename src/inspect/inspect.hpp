@@ -147,6 +147,12 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
                                       const std::map<std::string, std::string>& predefined = {},
                                       const std::map<std::string, std::string>& overrides = {});
 
+// Gives each `-l<name>` of `pc` the name the library was installed under, where the folders of its
+// `-L` hold no library of that name and exactly one `.lib` file that is `<name>` with the endings
+// CMake projects give a static or debug library with Visual C++: zlib.pc says `-lz` for
+// `libzsd.lib`, tidy.pc `-ltidy` for `tidy_staticd.lib`.
+void use_installed_names(PkgConfigFile& pc);
+
 // What the `pkg-config` program mud provides prints and returns.
 struct PkgConfigOutput {
   int exit_code = 0;
@@ -234,6 +240,8 @@ struct Roots {
   // tool's, recorded as tool use by the cache check and accepted by the header check. A folder
   // that holds a platform root, an ignored prefix or the root folder is not one.
   std::vector<std::filesystem::path> tools = {};
+  // Set on Windows: the folders the linker searches (LIB), where a system library's file is.
+  std::vector<std::filesystem::path> linker_dirs = {};
   // The folders of an SDK outside the platform that the build was let look in (Vulkan's, which
   // VULKAN_SDK names): what lies under one is the platform's, all of it on every system. A folder
   // that holds more, as for `tools`, is not one.

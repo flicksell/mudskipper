@@ -242,7 +242,9 @@ jobs:
           Get-Command perl, python, python3, py, meson, ninja, nasm -ErrorAction SilentlyContinue | Format-Table Name, Source -AutoSize | Out-String -Width 200
           # The Meson entries (pixman, libepoxy) need Meson, which a Windows user installs with pip.
           if (-not (Get-Command meson -ErrorAction SilentlyContinue)) { python -m pip install --disable-pip-version-check --quiet meson }
-          Get-Command meson | Format-Table Name, Source -AutoSize | Out-String -Width 200
+          # fontconfig's own build runs gperf.
+          if (-not (Get-Command gperf -ErrorAction SilentlyContinue)) { choco install gperf --no-progress -y }
+          Get-Command meson, gperf | Format-Table Name, Source -AutoSize | Out-String -Width 200
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
