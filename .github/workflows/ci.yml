@@ -88,6 +88,12 @@ jobs:
         shell: bash
         run: bash tests/probe/mac.sh
 
+      - name: Probe (Linux)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
+        run: bash tests/probe/linux.sh
+
       - name: Unit tests
         if: (success() || failure()) && steps.build.outcome == 'success' && matrix.units != 'no'
         run: python3 tests/unit/run.py build/mud_unit

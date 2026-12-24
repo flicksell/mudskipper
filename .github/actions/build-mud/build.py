@@ -59,9 +59,10 @@ def ccache(folder):
 def developer_prompt(env):
     """`env` with what a Visual Studio developer prompt adds, for this build alone: mud finds the
     compiler by itself, and some of its tests are of that."""
-    if "VCToolsInstallDir" in env:
+    # Names in upper case, as Python reads them there: Windows gives them no case.
+    if "VCTOOLSINSTALLDIR" in env:
         return env
-    finder = Path(env["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    finder = Path(env["PROGRAMFILES(X86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
     studio = subprocess.run(
         [str(finder), "-latest", "-products", "*", "-requires",
          "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
@@ -69,7 +70,8 @@ def developer_prompt(env):
     script = Path(studio) / "VC/Auxiliary/Build/vcvarsall.bat"
     printed = subprocess.run(f'cmd /d /c ""{script}" x64 >nul && set"', env=env, check=True,
                              capture_output=True, text=True, errors="replace").stdout
-    return dict(line.split("=", 1) for line in printed.splitlines() if "=" in line[1:])
+    pairs = (line.split("=", 1) for line in printed.splitlines() if "=" in line[1:])
+    return {name.upper(): value for name, value in pairs}
 
 
 def ninja():
@@ -112,7 +114,7 @@ def main():
             configure.append("-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug>:Embedded>")
         subprocess.run([str(cache), "--zero-stats"], env=env, check=True)
     # Looked up here: on Windows a program is not searched for in the PATH it is given.
-    cmake = shutil.which("cmake", path=env.get("PATH") or env.get("Path"))
+    cmake = shutil.which("cmake", path=env["PATH"])
     subprocess.run([cmake, *configure[1:]], env=env, check=True)
     # Keeps going after an error, so that one run reports every file that does not compile.
     built = subprocess.run([cmake, "--build", given.folder, "--target", *given.targets.split(), "--", "-k", "0"], env=env)
