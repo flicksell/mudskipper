@@ -36,32 +36,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build (Linux, macOS)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v ninja >/dev/null || { if [[ "${RUNNER_OS}" == Linux ]]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi; }
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target mud
-          mkdir dist && cp build/mud dist/
-
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build/mud.exe dist/
+      - uses: ./.github/actions/build-mud
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mud-${{ inputs.system }}
-          path: dist
+          path: |
+            build/mud
+            build/mud.exe
           retention-days: 7
 
   sweep:
@@ -83,8 +65,11 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /usr/share/swift
+          # Removing them takes two to three minutes. The largest project so far has used 30 GB.
+          if [[ $(df --output=avail -BG / | tail -1 | tr -dc 0-9) -lt 60 ]]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+              /usr/local/share/boost /usr/share/swift
+          fi
           df -h /
 
       - name: Prepare the machine (macOS)

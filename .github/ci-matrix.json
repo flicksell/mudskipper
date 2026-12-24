@@ -5,7 +5,8 @@
     "cc": "clang",
     "cxx": "clang++",
     "shard": "1/2",
-    "scope": "main"
+    "scope": "main",
+    "release": "yes"
   },
   {
     "name": "macOS arm64 (Apple Clang) 2/2",
@@ -46,7 +47,8 @@
     "name": "Ubuntu (GCC)",
     "os": "ubuntu-24.04",
     "cc": "gcc",
-    "cxx": "g++"
+    "cxx": "g++",
+    "release": "yes"
   },
   {
     "name": "Ubuntu (Clang)",
@@ -60,45 +62,7 @@
     "os": "ubuntu-24.04-arm",
     "cc": "gcc",
     "cxx": "g++",
-    "scope": "main"
-  },
-  {
-    "name": "Windows (MSVC) unit tests",
-    "os": "windows-latest",
-    "cc": "cl",
-    "cxx": "cl",
-    "e2e": "no"
-  },
-  {
-    "name": "Windows (MSVC) 1/4",
-    "os": "windows-latest",
-    "cc": "cl",
-    "cxx": "cl",
-    "shard": "1/4",
-    "units": "no"
-  },
-  {
-    "name": "Windows (MSVC) 2/4",
-    "os": "windows-latest",
-    "cc": "cl",
-    "cxx": "cl",
-    "shard": "2/4",
-    "units": "no"
-  },
-  {
-    "name": "Windows (MSVC) 3/4",
-    "os": "windows-latest",
-    "cc": "cl",
-    "cxx": "cl",
-    "shard": "3/4",
-    "units": "no"
-  },
-  {
-    "name": "Windows (MSVC) 4/4",
-    "os": "windows-latest",
-    "cc": "cl",
-    "cxx": "cl",
-    "shard": "4/4",
-    "units": "no"
+    "scope": "main",
+    "release": "yes"
   }
 ]

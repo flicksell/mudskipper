@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "deps/trim.hpp"
+#include "../util/test_support.hpp"
 
 namespace {
 
@@ -256,4 +257,43 @@ TEST_CASE("trim: CRLF line endings, an empty cache, and the rule's own options g
 
   // Once its options are on the command line, the next pass finds nothing more: the loop ends.
   CHECK(mud::deps::trim_options(cache, found).empty());
+}
+
+TEST_CASE("trim: a first guess from the library's CMake files") {
+  test::TempDir temp;
+  test::put(temp.path / "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.10)\n"
+            "project(foo)\n"
+            "option(FOO_TESTS \"Build the tests\" ${FOO_IS_TOP})\n"
+            "option(FOO_DOCS \"Build the docs\" ON)\n"
+            "option(FOO_EXAMPLES \"Build the examples\" OFF)\n" // as the rule wants it
+            "option(FOO_DEMOS \"Build the demos\")\n"            // OFF, as option() has it
+            "option(FOO_BENCHMARKS \"Build the benchmarks\" ON)\n" // given
+            "option(FOO_FAST \"Be fast\" ON)\n"
+            "option(${P}_TESTS \"Build the tests\" ON)\n"
+            "# option(FOO_FUZZERS \"Build the fuzzers\" ON)\n"
+            "include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/options.cmake)\n"
+            "include(GNUInstallDirs)\n"
+            "include(cmake/missing.cmake)\n");
+  test::put(temp.path / "cmake/options.cmake",
+            "option(FOO_DISABLE_SAMPLES \"Leave out the samples\" OFF)\n"
+            "include(cmake/deeper.cmake)\n");
+  test::put(temp.path / "cmake/deeper.cmake", "option(FOO_FUZZERS \"Build the fuzzers\" ON)\n");
+  const std::map<std::string, std::string> guessed =
+      mud::deps::trim_guess(temp.path, {{"FOO_BENCHMARKS", "ON"}});
+  CHECK(guessed == std::map<std::string, std::string>{
+                       {"FOO_DISABLE_SAMPLES", "ON"}, {"FOO_DOCS", "OFF"}, {"FOO_TESTS", "OFF"}});
+  CHECK(mud::deps::trim_guess(temp.path / "nowhere", {}).empty());
+}
+
+TEST_CASE("trim: of a guess, only what the library declared is kept") {
+  // QUX_ is not there, GLFW_INSTALL is no guess, BAR_ came from the command line only, and an
+  // option at the value it was given is one all the same.
+  const std::map<std::string, std::string> guessed = {{"GLFW_BUILD_EXAMPLES", "OFF"},
+                                                      {"GLFW_BUILD_TESTS", "OFF"},
+                                                      {"BAR_BUILD_TESTS", "OFF"},
+                                                      {"NOT_THERE_TESTS", "OFF"}};
+  CHECK(mud::deps::trim_declared(cache, guessed) ==
+        std::map<std::string, std::string>{{"GLFW_BUILD_EXAMPLES", "OFF"},
+                                           {"GLFW_BUILD_TESTS", "OFF"}});
 }

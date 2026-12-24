@@ -185,7 +185,7 @@ class WrappedNoManifest(MudTestCase):
         self.assertOk(updated)
         self.assertEqual(updated.out, "extra-v2\n", msg=repr(updated))
         self.assertIn("-j 2", updated.err, msg=repr(updated))
-        self.assertIn("--verbose", updated.err, msg=repr(updated))
+        self.assertRegex(updated.err, r"(?m)ninja\S* -j 2 -v extra$", msg=repr(updated))
 
     def test_reconfigure_during_build_refreshes_compile_commands(self):
         proj = self.make_project(

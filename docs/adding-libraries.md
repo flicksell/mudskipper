@@ -25,7 +25,7 @@ Include its header and run `mud run`. If the library installs a static library a
 
 ## Case 2: A CMake library that needs `options` and `targets`
 
-`mud` automatically switches off a dependency's tests, examples, benchmarks, docs, fuzzers, and CLI tools (`Trimming`). Libraries can still enable optional features that require unindexed packages, ignore `BUILD_SHARED_LIBS=OFF`, or export multiple targets with no obvious default. Work through each error in turn:
+`mud` automatically switches off a dependency's tests, examples, benchmarks, docs, fuzzers, and CLI tools (`mud build -v` shows which on its `Trimming` line). Libraries can still enable optional features that require unindexed packages, ignore `BUILD_SHARED_LIBS=OFF`, or export multiple targets with no obvious default. Work through each error in turn:
 
 **1. Turn off an unwanted optional feature** when configure fails:
 

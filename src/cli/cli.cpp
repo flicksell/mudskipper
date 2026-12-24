@@ -20,10 +20,12 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/result.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -56,6 +58,15 @@ std::string_view label_detail(std::string_view name, std::string_view label) {
 
 std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
   return fail(std::move(message), std::move(help), exit_usage);
+}
+
+// "did you mean `build`? If not, " when one of `known` is close to `name`; else empty. Of a short
+// name less may differ, as `x` is no typo of `-v`.
+template <class Names> std::string did_you_mean(std::string_view name, const Names& known) {
+  const std::string_view near = closest(name, known);
+  return near.empty() || 2 * edit_distance(name, near) > name.size()
+             ? std::string()
+             : "did you mean " + ticked(near) + "? If not, ";
 }
 
 // --- Arguments ----------------------------------------------------------------------------
@@ -147,7 +158,8 @@ Result<Args> parse(int argc, char** argv) {
         args.command = arg;
       } else {
         return usage_error("unknown command " + ticked(arg),
-                           "run " + ticked(tool + " help") + " to see the commands");
+                           did_you_mean(arg, commands) + "run " + ticked(tool + " help") +
+                               " to see the commands");
       }
       continue;
     }
@@ -168,8 +180,15 @@ Result<Args> parse(int argc, char** argv) {
     const auto flag = std::find_if(flags().begin(), flags().end(),
                                    [&](const Flag& known) { return known.name == name; });
     if (flag == flags().end()) {
+      std::vector<std::string_view> known;
+      for (const Flag& one : flags()) {
+        if (one.name.starts_with("--") && name.starts_with("--")) {
+          known.push_back(one.name);
+        }
+      }
       return usage_error("unknown flag " + ticked(name),
-                         "run " + ticked(tool + " help") + " to see what is accepted");
+                         did_you_mean(name, known) + "run " + ticked(tool + " help") +
+                             " to see what is accepted");
     }
     if (!flag->commands.empty()) {
       if (args.command.empty()) {
@@ -428,20 +447,20 @@ std::string usage(std::string_view command) {
          "      --version       Print the version\n\n"
          "Environment:\n"
          "  " + std::string(names::env_home) +
-         "              Location of the per-user folder\n"
+         "                 Location of the per-user folder\n"
          "  " + std::string(names::env_cmake) + ", " + std::string(names::env_ninja) +
-         "  Use these executables instead of the managed ones\n"
+         "     Use these executables instead of the managed ones\n"
          "  " + std::string(names::env_registry) +
-         "          Folder of index files to use instead of the index\n"
+         "             Folder of index files to use instead of the index\n"
          "  " + std::string(names::env_index) +
-         "             Where the index is fetched from, or `" + std::string(names::builtin_index) +
+         "                Where the index is fetched from, or `" + std::string(names::builtin_index) +
          "`\n"
          "  " + std::string(names::env_no_package_commands) +
-         " Refuse `commands` recipes that come from libraries' own files\n"
-         "  CC, CXX               Choose the compiler\n"
-         "  NO_COLOR              Disable colour\n"
+         "  Refuse `commands` recipes that come from libraries' own files\n"
+         "  CC, CXX                  Choose the compiler\n"
+         "  NO_COLOR                 Disable colour\n"
          "  " + std::string(names::env_no_agents) +
-         "         Do not write AGENTS.md in new projects\n\n"
+         "            Do not write AGENTS.md in new projects\n\n"
          "Help topics (" + tool + " help <topic>, or " + tool + " help --all for every one):\n" +
          cli::help_topic_list();
 }
@@ -580,6 +599,15 @@ std::string wrapped_manifest_text(std::string_view name) {
          "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
 }
 
+// The first line of `new` and `init`. A mud.toml that is there already is kept as it is.
+void say_creating(const fs::path& folder, const std::string& what) {
+  if (present(folder / manifest_name)) {
+    status("Keeping", manifest_name + ", which is there already");
+  } else {
+    status("Creating", what);
+  }
+}
+
 // Writes the wrapped manifest `manifest` (and .gitignore and AGENTS.md if absent) into
 // `folder`, with no starter source files. Files that are already there are left alone.
 Result<int> create_wrapped(const fs::path& folder, const WrappedName& name,
@@ -591,7 +619,7 @@ Result<int> create_wrapped(const fs::path& folder, const WrappedName& name,
   if (agents) {
     files.emplace_back("AGENTS.md", cli::agents_text(name.name, true));
   }
-  status("Creating", wrapped_manifest_label(name));
+  say_creating(folder, wrapped_manifest_label(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
@@ -639,7 +667,7 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib, bo
     files.emplace_back("AGENTS.md", cli::agents_text(name, false));
   }
 
-  status("Creating", (lib ? "library " : "application ") + ticked(name));
+  say_creating(folder, (lib ? "library " : "application ") + ticked(name));
   for (const auto& [path, content] : files) {
     if (present(folder / path)) {
       continue;
@@ -734,7 +762,8 @@ Result<int> execute(const Args& args) {
                 : 0;
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
-                       command == "run" ? "arguments for the program go after `--`"
+                       command == "run" ? "arguments for the program go after `--`; --bin names the "
+                                          "executable to run"
                                         : "run " + ticked(tool + " help " + command) +
                                               " to see what it accepts");
   }
@@ -754,8 +783,13 @@ Result<int> execute(const Args& args) {
     if (const std::optional<std::string_view> page = cli::help_page(topic)) {
       return show(std::string(*page));
     }
+    std::vector<std::string_view> known(std::begin(commands), std::end(commands));
+    for (const cli::HelpTopic& page : cli::help_topics()) {
+      known.push_back(page.name);
+    }
     return usage_error("unknown command or help topic " + ticked(topic),
-                       "run " + ticked(tool + " help") + " to see the commands and topics");
+                       did_you_mean(topic, known) + "run " + ticked(tool + " help") +
+                           " to see the commands and topics");
   }
   if (command == "index") {
     if (args.positional.empty() || args.positional.front() != "update") {
@@ -827,6 +861,10 @@ Result<int> execute(const Args& args) {
       // manifest, so that it builds as before (docs/adopting.md).
       if (args.lib && args.isolated) {
         return usage_error("`--lib` and `--isolated` cannot be used together");
+      }
+      if (present(cwd / manifest_name) && args.isolated) {
+        return usage_error("there is a " + manifest_name + " already",
+                           "for an isolated build, take the `from-machine` line out of its [cmake]");
       }
       if (present(cwd / manifest_name) || args.isolated) {
         return create_wrapped(cwd, name, wrapped_manifest_text(name.name), write_agents(args));
@@ -1062,24 +1100,36 @@ Result<int> execute(const Args& args) {
 
 // Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
 // use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
-// then those of PKG_CONFIG_LIBDIR, and none of its own.
+// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build PKG_CONFIG_PATH is
+// what the library itself set, and only folders inside MUD_PKG_CONFIG_ROOTS count.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
 #else
   constexpr char separator = ':';
 #endif
-  std::vector<fs::path> dirs;
-  for (const std::string_view variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
+  const auto folders = [](std::string_view variable) {
+    std::vector<fs::path> out;
     const std::string value = get_env(variable).value_or("");
     std::size_t start = 0;
     while (start <= value.size()) {
       const std::size_t end = std::min(value.find(separator, start), value.size());
       if (end > start) {
-        dirs.emplace_back(value.substr(start, end - start));
+        out.emplace_back(value.substr(start, end - start));
       }
       start = end + 1;
     }
+    return out;
+  };
+  std::vector<fs::path> dirs = folders("PKG_CONFIG_PATH");
+  if (const std::vector<fs::path> roots = folders(names::env_pkg_config_roots); !roots.empty()) {
+    std::erase_if(dirs, [&](const fs::path& dir) {
+      return std::ranges::none_of(
+          roots, [&](const fs::path& root) { return resolves_inside(dir, root); });
+    });
+  }
+  for (fs::path& dir : folders("PKG_CONFIG_LIBDIR")) {
+    dirs.push_back(std::move(dir));
   }
   const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
   std::fwrite(output.out.data(), 1, output.out.size(), stdout);
@@ -1094,7 +1144,11 @@ int run_cli(int argc, char** argv) {
   auto args = parse(argc, argv);
   const Result<int> code = args ? execute(*args) : std::unexpected(args.error());
   if (!code) {
-    print_error(code.error());
+    Error error = code.error();
+    if (error.help.empty()) {
+      error.help = network_help(error.message);
+    }
+    print_error(error);
     return code.error().exit_code;
   }
   return *code;

@@ -54,7 +54,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `<name>` must be a valid package name (see [manifest.md](manifest.md)). It is a name, not a path.
 - `mud new` fails if the folder exists.
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
-- `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included.
+- `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included. When `mud.toml` is one, the line is `Keeping mud.toml, which is there already`; with `--isolated` that is a usage error, whose help says which line of it to take out.
 - In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`), `.gitignore` and the wrapped form of `AGENTS.md`, and no starter source files. Without a `mud.toml` there, it first observes the project's configure and writes what reproduces today's build: the packages and pkg-config modules found on the machine, the project's own toolchain file, and a table of where each package came from ([wrapped.md](wrapped.md), "What `mud init` writes"). When that configure fails, nothing is written (exit 1), unless plain CMake's passes: then the manifest leaves everything to the machine. With `--isolated` it observes nothing and lists nothing.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
@@ -91,7 +91,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds and prints nothing, else one line: `Removing .mud/ and compile_commands.json`, or the one of them that is there. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one more line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
 
 ### Dependencies in `build`, `run` and `test`
 
@@ -132,7 +132,7 @@ Each form takes `--dev`.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
-- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or (without a source) a `find` name of its index entry, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
+- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
 
@@ -263,7 +263,14 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 - **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`, and the tables of `mud status` and of `mud init` in a CMake project.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
-- **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program. The project's build (`cmake --build`) is also kept, for what a failure says it could not find ([wrapped.md](wrapped.md), "Lookups answered not found"), so Ninja's output is not a terminal; on a terminal `mud` writes each of Ninja's status lines (`[3/10] ...`) over the one before, shortened in the middle to its width, as Ninja does there, and passes `CLICOLOR_FORCE=1` when colour is on.
+- **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program. The project is built by Ninja, which `mud` runs itself in the build folder; what it prints is also kept, for what a failure says it could not find ([wrapped.md](wrapped.md), "Lookups answered not found"). `mud` shows of it:
+  - The steps (`[3/10] Building CXX object src/a.cpp.o`), without the `CMakeFiles/<target>.dir/` and the project's path that CMake puts before a source's name. On a terminal each is written over the one before, shortened in the middle to its width. `CLICOLOR_FORCE=1` is set when colour is on.
+  - What a step prints, as it comes.
+  - Of a step that fails, `FAILED: <name>` and its output. Its command is shown only when it printed nothing, and with `-v`.
+  - Neither `ninja: no work to do.` nor `ninja: build stopped`. The `Building` line comes with the first step, or once Ninja has been at work for 0.3 seconds: a build with nothing to do prints `Finished` alone.
+  - With `-v`, everything Ninja prints, with each full command.
+- **A terminal.** On Linux and macOS, when stderr is a terminal, Ninja is given one of its own, so that a step is shown when it starts and not when it ends. On Windows it is not, and the step shown is the last that ended.
+- **Input.** Ninja has `mud`'s standard input, for a step that asks something (one with `USES_TERMINAL`). A question without a line end is shown at once. Every other program `mud` runs for itself has none.
 
 Status lines are a verb right-aligned to 12 columns, a space, then text:
 
@@ -278,15 +285,18 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
      Running .mud/build/dev/bin/game
 ```
 
-- Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
+- **Progress.** On a terminal, and with neither `-q` nor `-v`, one more line is written over and gone before the next: how much of a download has arrived (`cmake-4.5.1-linux-x86_64.tar.gz: 21 of 64 MB`), that an archive is unpacked, which step a dependency's build is at, and that a pin is checked with its repository ([lockfile.md](lockfile.md), "What the repository is asked"). Elsewhere nothing of it is written.
+- **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there.
+- Verbs in use: `Creating`, `Keeping`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
-- Of a project with its own CMake, `Using ...` before `Finished` for what comes from this machine, and `, isolated`, `, isolated but for <N>` or `, not isolated` at the end of `Finished` ([wrapped.md](wrapped.md), "Open and isolated builds"). An open build's `Configuring` line ends in `as CMake does on this machine`.
+- Of a project with its own CMake, `Using ...` before `Finished` for what comes from this machine, when the project was configured since that was last said, and `, isolated`, `, isolated but for <N>` or `, not isolated` at the end of `Finished` ([wrapped.md](wrapped.md), "Open and isolated builds"). An open build's `Configuring` line ends in `as CMake does on this machine`.
 - `Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (<why>)`: once, when an open build leaves them to it.
 - `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
 - `Using <label> in the project's build (<why>)`: once, when a declared package is first built in the project's own build because the store's copy cannot stand in for it (`it installs a shared library`, ``CMakeLists.txt:12 changes its target `gtest` ``; [wrapped.md](wrapped.md), "Built with the project").
 - ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file"). ``Using the `commands` recipe of `<library>`'s mud.toml for `<name>` `` when it comes from the `[dependencies]` of a library that is a `mud` project.
-- `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. `Trimming <label>: <option>=<value>, ...`: after `Resolving`, when trimming switched options of that package ([interception.md](interception.md), "Trimming"). `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
+- `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. With `-v`, `Trimming <label>: <option>=<value>, ...`: after `Resolving`, when trimming switched options of that package ([interception.md](interception.md), "Trimming"). `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
+- `Finished <profile> in <time>`: the time includes downloading CMake and Ninja and everything done for dependencies, and not the wait for another `mud` process.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
 - `-q` hides status lines, and hides build-tool output unless the build fails.
 - Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
@@ -296,6 +306,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 Names, versions, URLs, paths and messages come from files that others wrote (`mud.toml`, `mud.lock`, an index entry, a library's `mud-package.toml`) and from tools that read such files. None of it may move the cursor, change the title, hide text or rewrite a line that is already shown.
 
 - **What `mud` says itself**, on stderr and in its tables on stdout, is plain text. Every control character in it but the newline and the tab is written out: `\x1b`, `\x07`, `\u202e`. That is all of C0 and C1, DEL, Unicode's line separators and the marks that override the direction of text. A user name and password in a URL are left out, as before.
+- **The steps of a build and `FAILED: <name>`**, and the progress line, are lines of `mud`'s own that hold the name of a file or a target: the rule above is theirs. What a step prints is a tool's, below.
 - **The output of tools that `mud` runs** (CMake, Ninja, the compiler, the build of a `commands` recipe), when `mud` prints it, loses the same characters and every escape sequence, but for those that set colours (`ESC [ ... m`; not the one that conceals text). A carriage return alone ends the line. A colour that the output leaves on is switched off after it.
 - **With `-v` on a terminal** that output goes there as it is: the user asked to see what the tools print. Into a file or a pipe it is treated as without `-v`.
 - **The user's own programs** print what they like: `mud run`'s program, and CTest with the tests it runs, have stdout and stderr to themselves.
@@ -310,7 +321,11 @@ error: <message>
   help: <what to do>
 ```
 
-The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line.
+The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line: for a mistyped key, command, flag, help topic or dependency, the known name within two edits of it.
+
+- `mud.toml` is named from the current folder when it is in it or below (`mud.toml:7: ...`), else by its whole path.
+- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection, or the proxy in HTTPS_PROXY`, unless the error has another.
+- When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` is of `fmt`: mud add fmt ```.
 
 ### Warnings
 
@@ -318,7 +333,7 @@ The message is one line, starts lower-case and has no trailing full stop. The he
 warning: <message>
 ```
 
-On stderr, one line, same style as an error message. Hidden by `-q`. A warning never changes the exit code. They are:
+On stderr, one line, same style as an error message. Hidden by `-q`. A warning never changes the exit code. Those of `build`, `run` and `test` are said together, before `Finished` or the error, so that a long build does not scroll them away; with `-v`, when they arise. They are:
 
 | When | The message names |
 |---|---|
@@ -336,7 +351,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 
 | Situation | The message also contains | The help | Exit |
 |---|---|---|---|
-| No source given and not in the index | `not in the index` | The `git` form | 2 |
+| No source given and not in the index | `not in the index` | The name in the index it is near, and the `git` form | 2 |
 | The manifest asks for a higher version than the index has | Both versions | | 2 |
 | A URL that belongs to an index package of another name | That package's name | | 2 |
 | `mud.lock` is invalid or too new | `mud.lock` | Delete it, or upgrade `mud` | 2 |
@@ -414,6 +429,6 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
 
-A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
+A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable. In an open build `CC` and `CXX` may hold arguments too ([toolchain.md](toolchain.md), "Compiler detection").
 
-No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").
+No other variable of the user's environment reaches CMake or the compiler, except in an open build ([wrapped.md](wrapped.md), "Open and isolated builds") ([toolchain.md](toolchain.md), "Build environment").

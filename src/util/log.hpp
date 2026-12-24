@@ -22,6 +22,9 @@ Verbosity verbosity();
 // "   Compiling game v0.1.0": verb right-aligned to 12 columns. Hidden when quiet.
 void status(std::string_view verb, std::string_view text);
 
+// A line about what a tool does, such as the step a build is at. Its caller asks for the verbosity.
+void say(std::string_view text);
+
 // Shown only with --verbose.
 void detail(std::string_view text);
 
@@ -36,33 +39,47 @@ void print(std::string_view text);
 // the text (ToolText); with --verbose on a terminal, as it is.
 class ToolPrinter {
 public:
-  // `ninja`: a build whose output mud keeps, so that it is not Ninja's terminal. Ninja then prints
-  // a line per step ("[3/10] Building C object a.o"), and on a terminal each is written over the
-  // one before, as Ninja does there itself, shortened in the middle to the terminal's width.
-  explicit ToolPrinter(std::FILE* to = stderr, bool ninja = false);
+  explicit ToolPrinter(std::FILE* to = stderr);
   void write(std::string_view text);
-  void finish(); // once, after the last piece
+  // After the last piece, and before a line of mud's own in between: ends a colour left on.
+  void finish();
 
 private:
-  void show(std::string_view text);
-  void line(std::string_view text);
+  void show(const std::string& text);
 
   std::FILE* to_;
   bool as_it_is_;
   ToolText text_;
-  std::optional<std::size_t> columns_; // set for Ninja on a terminal
-  std::string partial_;
-  std::size_t status_width_ = 0; // of the status line on the screen; 0 when there is none
 };
 
 // The same for output that was kept: its stdout, which goes to `out`, then its stderr.
 void print_tool_output(const Captured& output, std::FILE* out = stderr);
 
-// Captures `command` and prints its output on stderr as it arrives; `ninja` as for ToolPrinter.
-Result<Captured> capture_and_print(Command command, bool ninja = false);
+// Captures `command` and prints its output on stderr as it arrives. The build of a project is
+// shown by BuildOutput instead (util/build_output.hpp).
+Result<Captured> capture_and_print(Command command);
 
 // The width of the terminal stderr is, in columns; nothing when stderr is not a terminal.
 std::optional<std::size_t> terminal_columns();
+
+// A line that is written over by the next one, and gone before anything else mud says: how far a
+// long step is. Shortened in the middle to the terminal's width; empty text takes it away. Only on
+// a terminal, and neither when quiet nor when verbose. Its control characters are written out too.
+void progress(std::string_view text);
+// Whether progress() shows anything.
+bool shows_progress();
+
+// While one exists, warnings are kept, and said when it goes, or before an error: what is said
+// before a long build has scrolled away when it ends. With --verbose they are said at once.
+class HeldWarnings {
+public:
+  HeldWarnings();
+  ~HeldWarnings();
+  HeldWarnings(const HeldWarnings&) = delete;
+  HeldWarnings& operator=(const HeldWarnings&) = delete;
+};
+// Says those kept so far.
+void say_held_warnings();
 
 // Whether what mud writes to stderr may be coloured: a terminal, and NO_COLOR unset.
 bool colour_allowed();

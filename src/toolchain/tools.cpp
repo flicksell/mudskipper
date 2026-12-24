@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -136,7 +137,10 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
                     ", got " + *sha256,
                 "the download is damaged or has been tampered with; try again");
   }
-  if (auto extracted = extract(file, unpacked); !extracted) {
+  progress("Unpacking " + archive.tool + " " + archive.version);
+  auto extracted = extract(file, unpacked);
+  progress({});
+  if (!extracted) {
     return std::unexpected(extracted.error());
   }
   if (!is_executable_file(unpacked / archive.executable)) {
@@ -359,17 +363,24 @@ fs::path internal::find_python(std::string_view path_list) {
 }
 
 Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja) {
+  // Ninja is there long before CMake is unpacked.
+  auto getting_ninja =
+      std::async(std::launch::async, [&] { return provide(names::env_ninja, ninja); });
   auto cmake_path = provide(names::env_cmake, cmake);
+  auto ninja_path = getting_ninja.get();
   if (!cmake_path) {
     return std::unexpected(cmake_path.error());
   }
-  auto ninja_path = provide(names::env_ninja, ninja);
   if (!ninja_path) {
     return std::unexpected(ninja_path.error());
   }
-  auto version = read_cmake_version(*cmake_path);
-  if (!version) {
-    return std::unexpected(version.error());
+  // The managed one is the archive's: its folder is only ever made whole from checked bytes.
+  Result<std::string> version = cmake.version;
+  if (const auto own = get_env(names::env_cmake); own && !own->empty()) {
+    version = read_cmake_version(*cmake_path);
+    if (!version) {
+      return std::unexpected(version.error());
+    }
   }
   // On Linux and macOS the system's python3, from the build environment's PATH. Windows has no
   // system Python, and the build environment's PATH holds none: the user's PATH says which.

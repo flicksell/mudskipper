@@ -73,7 +73,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential bzip2 ca-certificates cmake curl git ninja-build pkg-config \
-            python3 xz-utils \
+            python3 xz-utils zstd \
             libasound2-dev libdbus-1-dev libdrm-dev libegl-dev libgbm-dev libgl-dev \
             libglx-dev libpulse-dev libudev-dev libwayland-dev libx11-dev libxcursor-dev \
             libxext-dev libxfixes-dev libxi-dev libxinerama-dev libxkbcommon-dev \
@@ -100,21 +100,7 @@ jobs:
           persist-credentials: false
 
       - name: Build mud
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target mud
-
-      - name: Build mud (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        uses: ./.github/actions/build-mud
 
       - name: Build each entry with its consumer
         shell: bash

@@ -27,6 +27,10 @@ struct ProbeRequest {
   std::map<std::string, std::string> environment; // the whole environment of the configure
   std::filesystem::path hook_file;
   std::filesystem::path work_dir; // emptied, then used for the probe project and its build
+  // A folder the same CMake configured with the same toolchain file and environment, or empty. What
+  // CMake found out about the compilers there, by compiling with them, it need not find out again
+  // for each probe: only a probe takes it, whose build is thrown away.
+  std::filesystem::path checked_build = {};
 
   // The entry being looked at. `names` holds the package's own name and its `find` names,
   // with `module_only` set where the settings say so; `config_dir` is ignored, because

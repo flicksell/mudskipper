@@ -28,6 +28,8 @@ STEP_KEYS = {"name", "if", "env", "timeout-minutes", "continue-on-error"}
 INPUTS = {
     "actions/upload-artifact": {"name", "path"},
     "actions/download-artifact": {"name", "path", "pattern"},
+    "actions/cache/restore": {"key", "restore-keys"},
+    "actions/cache/save": {"key"},
     "./.github/actions/adoption-setup": {"vcpkg"},
 }
 

@@ -125,16 +125,6 @@ TEST_CHILD(fake_cmake) {
     return 0;
   }
   record(log, call);
-  if (!call.empty() && call[0] == "--build") {
-    std::printf("BUILD-OUT\n");
-    std::fprintf(stderr, "BUILD-ERR\n");
-    if (fs::exists(dir / "fail-build")) {
-      return 1;
-    }
-    fs::create_directories(fs::path(call.at(1)) / "bin");
-    copy_stand_in(dir / "program.exe", fs::path(call.at(1)) / "bin" / "app.exe");
-    return 0;
-  }
   std::printf("CONFIGURE-OUT\n");
   std::fprintf(stderr, "CONFIGURE-ERR\n");
   if (fs::exists(dir / "fail-configure")) {
@@ -144,6 +134,22 @@ TEST_CHILD(fake_cmake) {
   fs::create_directories(build);
   test::put(build / "build.ninja", "");
   test::put(build / "compile_commands.json", "[\"" + build.generic_string() + "\"]\n");
+  return 0;
+}
+
+TEST_CHILD(fake_ninja) {
+  const fs::path log = args.at(0);
+  const fs::path dir = args.at(1);
+  std::vector<std::string> call = {"ninja", fs::current_path().string()};
+  call.insert(call.end(), args.begin() + 2, args.end());
+  record(log, call);
+  std::printf("BUILD-OUT\n");
+  std::fprintf(stderr, "BUILD-ERR\n");
+  if (fs::exists(dir / "fail-build")) {
+    return 1;
+  }
+  fs::create_directories("bin");
+  copy_stand_in(dir / "program.exe", fs::path("bin") / "app.exe");
   return 0;
 }
 
@@ -173,7 +179,7 @@ TEST_CHILD(fake_program) {
 // A project in a temporary folder, and tools that do nothing but leave a trace:
 //   - every call is appended to `log`, one argument a line, closed by a line "--";
 //   - configure creates build.ninja and compile_commands.json, as CMake would;
-//   - the build copies `program` to bin/app;
+//   - Ninja, whose calls begin with `ninja` and its folder, copies `program` to bin/app;
 //   - a file named fail-configure, fail-build or fail-ctest makes that step exit with 1.
 struct Fixture {
   test::TempDir temp;
@@ -192,7 +198,7 @@ struct Fixture {
     const std::vector<std::string> trace = {log.string(), temp.path.string()};
     cmake = test::stand_in(tools / "cmake.exe", "fake_cmake", trace);
     test::stand_in(tools / "ctest.exe", "fake_ctest", trace);
-    ninja = test::stand_in(tools / "ninja.exe", "run_actions", {"exit=0"});
+    ninja = test::stand_in(tools / "ninja.exe", "fake_ninja", trace);
     test::stand_in(temp.path / "program.exe", "fake_program", {temp.path.string()});
     SetEnvironmentVariableW(L"MUD_CMAKE", cmake.wstring().c_str());
     SetEnvironmentVariableW(L"MUD_NINJA", ninja.wstring().c_str());
@@ -204,12 +210,6 @@ struct Fixture {
     cmake = script(tools / "cmake",
                    "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n" +
                        record +
-                       "if [ \"$1\" = --build ]; then\n"
-                       "  echo BUILD-OUT; echo BUILD-ERR >&2\n"
-                       "  if [ -f '" + dir + "/fail-build' ]; then exit 1; fi\n"
-                       "  mkdir -p \"$2/bin\" && cp '" + dir + "/program' \"$2/bin/app\"\n"
-                       "  exit 0\n"
-                       "fi\n"
                        "echo CONFIGURE-OUT; echo CONFIGURE-ERR >&2\n"
                        "if [ -f '" + dir + "/fail-configure' ]; then exit 1; fi\n"
                        "mkdir -p \"$4\" && : > \"$4/build.ninja\" &&\n"
@@ -217,7 +217,11 @@ struct Fixture {
     script(tools / "ctest", "echo ctest >> '" + log.string() + "'\n" + record +
                                 "echo CTEST-OUT; echo CTEST-ERR >&2\n"
                                 "if [ -f '" + dir + "/fail-ctest' ]; then exit 1; fi\n");
-    ninja = script(tools / "ninja", "exit 0\n");
+    ninja = script(tools / "ninja", "echo ninja >> '" + log.string() + "'\npwd >> '" +
+                                        log.string() + "'\n" + record +
+                                        "echo BUILD-OUT; echo BUILD-ERR >&2\n"
+                                        "if [ -f '" + dir + "/fail-build' ]; then exit 1; fi\n"
+                                        "mkdir -p bin && cp '" + dir + "/program' bin/app\n");
     // The program `run` starts: it leaves its folder and its arguments behind.
     script(temp.path / "program", "pwd > '" + dir + "/ran'\n"
                                   "for arg in \"$@\"; do echo \"$arg\" >> '" + dir + "/ran'; done\n"
@@ -296,7 +300,7 @@ struct Fixture {
     return *hook;
   }
   Call build_call(const std::string& profile = "dev") const {
-    return {"--build", build_dir(profile).generic_string()};
+    return {"ninja", build_dir(profile).string()};
   }
 };
 
@@ -672,7 +676,7 @@ TEST_CASE("build tools write to stderr, never to stdout") {
     cmake.program = f.cmake;
     CHECK(contains(err, mud::display(cmake) + " -S "));
     Call verbose_build = f.build_call();
-    verbose_build.push_back("--verbose");
+    verbose_build.push_back("-v");
     CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), verbose_build});
   }
   SUBCASE("quiet: nothing at all") {
@@ -692,6 +696,21 @@ TEST_CASE("build tools write to stderr, never to stdout") {
     CHECK(contains(err, "BUILD-ERR"));
     CHECK_FALSE(contains(err, "CONFIGURE-"));
   }
+}
+
+TEST_CASE("a build that did not find a header or a library says which package has it") {
+  Fixture f;
+#ifdef _WIN32
+  test::stand_in(f.ninja, "run_actions",
+                 {"out=a.cpp: fatal error C1083: Cannot open include file: 'fmt/format.h': "
+                  "No such file or directory\n",
+                  "exit=1"});
+#else
+  script(f.ninja, "echo \"a.cpp:1:10: fatal error: 'fmt/format.h' file not found\"; exit 1\n");
+#endif
+  auto built = mud::build(f.options());
+  REQUIRE_FALSE(built.has_value());
+  CHECK(built.error().help == "`fmt/format.h` is of `fmt`: mud add fmt");
 }
 
 TEST_CASE("a failed build is an error with the failure exit code") {
@@ -881,11 +900,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   const auto [out, err] = output_of([&] { cleaned = mud::clean(f.root); });
   REQUIRE(cleaned.has_value());
   CHECK(out == "");
-  CHECK(err == "    Removing .mud/build\n"
-               "    Removing .mud/gen\n"
-               "    Removing .mud/state.json\n"
-               "    Removing .mud/toolchain\n"
-               "    Removing compile_commands.json\n");
+  CHECK(err == "    Removing .mud/ and compile_commands.json\n");
   CHECK(test::names_in(f.root) == std::vector<std::string>{".mud", "mud.toml", "src"});
   CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
@@ -897,6 +912,12 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   CHECK(cleaned.has_value());
   CHECK(err2 == "");
   CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
+
+  // The one file outside .mud/ alone is named once.
+  test::put(f.root / "compile_commands.json", "[]\n");
+  const auto [out4, err4] = output_of([&] { cleaned = mud::clean(f.root); });
+  CHECK(cleaned.has_value());
+  CHECK(err4 == "    Removing compile_commands.json\n");
 
   // Cleaning a project that has never been built creates nothing.
   Fixture fresh;
@@ -1028,7 +1049,6 @@ TEST_CASE("configure passes offline environment variables and puts mud's own arg
   const fs::path recording_cmake = script(
       f.tools / "cmake-env",
       "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n"
-      "if [ \"$1\" = --build ]; then exit 0; fi\n"
       "env > '" + env_dump.string() + "'\n"
       "for arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '" + f.log.string() + "'; done\n"
       "echo -- >> '" + f.log.string() + "'\n"
@@ -1038,7 +1058,7 @@ TEST_CASE("configure passes offline environment variables and puts mud's own arg
 
   REQUIRE(mud::build(f.options()).has_value());
   const std::vector<Call> recorded = f.calls();
-  REQUIRE(recorded.size() == 1);
+  REQUIRE(recorded.size() == 2); // and Ninja's
   const Call& args = recorded.front();
   const auto index_of = [&](const std::string& prefix) -> std::size_t {
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1059,9 +1079,9 @@ TEST_CASE("configure passes offline environment variables and puts mud's own arg
   CHECK(cpm_idx < args.size());
 
   const std::string env_text = test::get(env_dump);
-  CHECK(contains(env_text, "HTTP_PROXY=http://mud-offline.invalid:9"));
-  CHECK(contains(env_text, "HTTPS_PROXY=http://mud-offline.invalid:9"));
-  CHECK(contains(env_text, "ALL_PROXY=http://mud-offline.invalid:9"));
+  CHECK(contains(env_text, "HTTP_PROXY=http://mud-offline.invalid:99999"));
+  CHECK(contains(env_text, "HTTPS_PROXY=http://mud-offline.invalid:99999"));
+  CHECK(contains(env_text, "ALL_PROXY=http://mud-offline.invalid:99999"));
   CHECK(contains(env_text, "GIT_ALLOW_PROTOCOL=file"));
 }
 
@@ -1071,7 +1091,6 @@ TEST_CASE("a failed configure forgets recorded prefixes and drops CMakeCache.txt
   const fs::path cache_cmake = script(
       f.tools / "cmake-cache",
       "if [ \"$1\" = --version ]; then echo 'cmake version 9.9.9'; exit 0; fi\n"
-      "if [ \"$1\" = --build ]; then exit 0; fi\n"
       "mkdir -p \"$4\"\n"
       "if [ -f \"$4/CMakeCache.txt\" ]; then echo yes > '" + saw_cache.string() + "'; fi\n"
       "echo 'STALE=1' > \"$4/CMakeCache.txt\"\n"
@@ -1139,7 +1158,8 @@ TEST_CASE("changing MUD_CMAKE or MUD_NINJA changes the input hash and re-runs wr
   }
 
   // Different Ninja path -> different hash and reconfigures.
-  const fs::path ninja2 = script(f.tools / "ninja2", "exit 0\n");
+  const fs::path ninja2 = f.tools / "ninja2";
+  fs::copy_file(f.ninja, ninja2);
   {
     ScopedEnv set_ninja("MUD_NINJA", ninja2.string());
     REQUIRE(mud::build(f.options()).has_value());

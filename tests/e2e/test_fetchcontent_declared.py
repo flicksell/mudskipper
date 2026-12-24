@@ -1374,6 +1374,37 @@ class FetchContentPopulate(DeclaredTestCase):
         self.isolate(proj)
         self.assertPopulated(proj, self.mud("run", cwd=proj))
 
+    def test_a_populate_that_got_nothing_is_said_when_the_configure_goes_on(self):
+        # Its source is a command, which mud cannot run for it: the project is built without the
+        # content, where plain CMake builds it with it.
+        proj = self.make_project(
+            "populate-command",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.24)",
+                    "project(populate_command C)",
+                    "include(FetchContent)",
+                    "FetchContent_Declare(pp DOWNLOAD_COMMAND",
+                    "  ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data <SOURCE_DIR>)",
+                    "FetchContent_Populate(pp)",
+                    "add_executable(app main.c)",
+                    "if(EXISTS ${pp_SOURCE_DIR}/feature.h)",
+                    "  target_compile_definitions(app PRIVATE HAVE_FEATURE)",
+                    "endif()",
+                ),
+                "main.c": "int main(void) { return 0; }\n",
+                "data/feature.h": "",
+            },
+        )
+        self.isolate(proj)
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        warnings = [line for line in built.err.splitlines() if line.startswith("warning: ")]
+        self.assertEqual(len(warnings), 1, msg=repr(built))
+        self.assertIn("`populate-command` is configured without a download mud stopped: "
+                      "`pp` with FetchContent_Populate, at CMakeLists.txt:6",
+                      warnings[0], msg=repr(built))
+
     def test_the_populated_source_of_an_index_package_takes_no_place(self):
         # tracy populates imgui from the index's repository: what is populated answers to no
         # URL, and the index's package stays the index's.

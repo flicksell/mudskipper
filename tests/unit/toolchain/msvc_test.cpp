@@ -304,6 +304,25 @@ TEST_CASE("build_environment on Windows holds the system folders and none of the
   CHECK(programs.find("System32") < programs.find("C:/hostile/bin"));
 }
 
+TEST_CASE("add_git lets find_program find the user's git, and nothing else of their PATH") {
+  test::TempDir temp;
+  test::put(temp.path / "Git" / "usr" / "bin" / "msys-2.0.dll", "");
+  for (const char* folder : {"usr/bin", "bin", "ucrt64/bin", "cmd"}) {
+    test::put(temp.path / "Git" / folder / "git.exe", "");
+  }
+  test::put(temp.path / "tools" / "other.exe", "");
+  const std::string base = temp.path.string();
+  // As its installer sets PATH, and as in its own shell, whose folder with git holds more.
+  for (const char* folder : {"cmd", "ucrt64\\bin"}) {
+    test::ScopedEnv path("PATH", base + "\\tools;" + base + "\\Git\\usr\\bin;" + base +
+                                     "\\Git\\bin;" + base + "\\Git\\" + folder);
+    std::map<std::string, std::string> env = {{"MUD_PROGRAM_PATH", "C:/VS/bin"}};
+    mud::add_git(env);
+    CHECK(env.at("MUD_PROGRAM_PATH") ==
+          "C:/VS/bin;" + (temp.path / "Git" / "cmd").generic_string());
+  }
+}
+
 TEST_CASE("detect_compiler finds Visual Studio and captures its environment once") {
   test::TempDir temp;
   test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
@@ -347,8 +366,21 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   CHECK(again->environment == compiler->environment);
   CHECK(again->version == compiler->version);
 
+  // A configured build folder needs no more than its name.
+  REQUIRE(cached[0] == "msvc-" + compiler->environment_id + ".json");
+  const auto known = mud::compiler_in_environment(compiler->environment_id);
+  REQUIRE(known.has_value());
+  CHECK(known->environment == compiler->environment);
+  CHECK(known->cxx == compiler->cxx);
+  CHECK(known->cc == compiler->cc);
+  CHECK(known->stdlib == "msvc");
+  CHECK_FALSE(mud::compiler_in_environment("").has_value());
+  CHECK_FALSE(mud::compiler_in_environment("0123456789abcdef").has_value());
+  CHECK_FALSE(mud::compiler_in_environment("..\\msvc-" + compiler->environment_id).has_value());
+
   // A cache whose compiler folder is gone is captured again.
   test::put(cache, R"({"VCToolsInstallDir": "C:\\nowhere\\"})");
+  CHECK_FALSE(mud::compiler_in_environment(compiler->environment_id).has_value());
   const auto recaptured = mud::detect_compiler();
   REQUIRE(recaptured.has_value());
   CHECK(recaptured->environment == compiler->environment);

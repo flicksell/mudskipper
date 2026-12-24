@@ -1169,6 +1169,23 @@ Command probe_command(const ProbeRequest& request, const fs::path& pass_dir,
     cmd.args.push_back("-DPython_EXECUTABLE=" + py);
     cmd.args.push_back("-DPYTHON_EXECUTABLE=" + py);
   }
+  if (!request.checked_build.empty()) {
+    // CMake reads these instead of trying the compilers, when the cache says that it has. An error
+    // here only leaves it to try them.
+    const fs::path checks = fs::path("CMakeFiles") / request.tools.cmake_version;
+    std::error_code error;
+    fs::create_directories(pass_dir / "build" / checks, error);
+    bool copied = false;
+    for (const char* file : {"CMakeSystem.cmake", "CMakeCCompiler.cmake", "CMakeCXXCompiler.cmake"}) {
+      copied = fs::copy_file(request.checked_build / checks / file,
+                             pass_dir / "build" / checks / file,
+                             fs::copy_options::overwrite_existing, error) ||
+               copied;
+    }
+    if (copied) {
+      cmd.args.push_back("-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1");
+    }
+  }
   cmd.args.push_back("--no-warn-unused-cli");
   if (!request.environment.empty()) {
     cmd.base_env = request.environment;

@@ -31,7 +31,7 @@ Take a CMake project `cmakeapp` that calls `find_package(ZLIB REQUIRED)` on a ma
 $ mud build
  Configuring cmakeapp (dev) as CMake does on this machine
     Building cmakeapp (dev)
-[1/2] Building CXX object CMakeFiles/cmakeapp.dir/main.cpp.o
+[1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable cmakeapp
        Using 1 package from this machine: mud status lists it, mud init records it
     Finished dev in 0.82s, not isolated
@@ -85,6 +85,8 @@ It does not matter how the project looks a library up: `find_package`, `pkg_chec
 ```text
 warning: `zlib` is in mud.toml, but the project still takes it from this machine through its own find of `MY_ZLIB`
 ```
+
+**A package you install later** is not noticed by itself: after `brew install` or `apt install` of an optional library the project did not find, run `mud clean` and build again. A changed `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `CFLAGS` or `PATH` is noticed.
 
 **4. Close the door.** Replace `"*"` with only the machine package names you still need (`from-machine = ["OpenSSL"]`), or remove `from-machine` when none remain. From then on, any package not in `[dependencies]`, `from-machine`, or the platform is an error that says how to add it.
 
@@ -214,9 +216,9 @@ $ mud run
        Using fclib v1.0.0 in the project's build (it installs nothing)
  Configuring fcapp v0.1.0 (dev)
     Building fcapp v0.1.0 (dev)
-[1/4] Building CXX object _deps/fclib-build/CMakeFiles/fclib.dir/lib.cpp.o
+[1/4] Building CXX object _deps/fclib-build/lib.cpp.o
 [2/4] Linking CXX static library _deps/fclib-build/libfclib.a
-[3/4] Building CXX object CMakeFiles/fcapp.dir/main.cpp.o
+[3/4] Building CXX object main.cpp.o
 [4/4] Linking CXX executable fcapp
     Finished dev in 1.42s, isolated
      Running .mud/build/dev/fcapp

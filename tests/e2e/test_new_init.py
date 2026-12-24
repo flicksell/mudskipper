@@ -140,6 +140,18 @@ class NewInitTest(MudTestCase):
         self.assertEqual(
             (proj / "mud.toml").read_text(encoding="utf-8"), custom_manifest
         )
+        self.assertEqual(res2.err, "     Keeping mud.toml, which is there already\n", msg=repr(res2))
+
+    def test_init_isolated_refuses_a_manifest_that_is_there(self):
+        proj = self.make_project("there", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(there)\n",
+            "mud.toml": '[package]\nname = "there"\nversion = "0.1.0"\n'
+                        '[cmake]\nroot = "CMakeLists.txt"\nfrom-machine = ["*"]\n',
+        })
+        res = self.mud("init", "--isolated", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertErrorFormat(res)
+        self.assertIn("from-machine", res.err, msg=repr(res))
 
     def test_agents_md_is_written_unless_switched_off_and_never_replaced(self):
         env = self.env()

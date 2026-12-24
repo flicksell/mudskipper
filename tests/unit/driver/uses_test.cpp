@@ -264,3 +264,31 @@ TEST_CASE("uses: what the build links decides when no lookup tells") {
   // An entry the last build did not have: nothing is known.
   CHECK_FALSE(mud::taken("gull", world.store, world.used()).has_value());
 }
+
+TEST_CASE("uses: a header in a folder with a library's name is that library's") {
+  test::TempDir temp;
+  const auto entry = [&](const std::string& name) {
+    test::put(temp.path / (name + ".toml"),
+              "name = \"" + name + "\"\nversion = \"1.0\"\ngit = \"https://example.org/x/" + name +
+                  "\"\nrev = \"0123456789012345678901234567890123456789\"\n" +
+                  (name == "googletest" ? "find = [\"GTest\"]\n" : ""));
+  };
+  for (const char* name : {"asio", "boost", "googletest", "trompeloeil"}) entry(name);
+  // trompeloeil puts an adapter for each test framework into a folder with that one's name.
+  test::put(temp.path / "installs.txt",
+            "asio 1.0 include=asio,asio.hpp\n"
+            "boost 1.0 include=boost\n"
+            "googletest 1.0 include=gmock\n"
+            "trompeloeil 1.0 include=boost,gtest,trompeloeil,trompeloeil.hpp\n");
+  test::ScopedEnv registry("MUD_REGISTRY", temp.path.string());
+  const mud::PackageNamer namer;
+  const auto named = [&](const char* header) {
+    return namer.package_for(header, mud::MissingLookup::Kind::include_file).value_or("");
+  };
+  CHECK(named("boost/asio.hpp") == "boost"); // not `asio`, whose header has that name
+  CHECK(named("gtest/gtest.h") == "googletest");
+  CHECK(named("asio/ip/tcp.hpp") == "asio");
+  CHECK(named("asio.hpp") == "asio");
+  CHECK(named("trompeloeil/mock.hpp") == "trompeloeil");
+  CHECK(named("gmock/gmock.h") == "googletest"); // a folder with no library's name: the table
+}

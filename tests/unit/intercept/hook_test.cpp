@@ -956,6 +956,67 @@ TEST_CASE("the library's own Find module answers for an entry with dependencies,
   CHECK(run.requests[2].found);
 }
 
+TEST_CASE("a Find module of the library's that sets no <Name>_FOUND found the package") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store";
+  test::put(temp.path / "decoy" / "include" / "barb.h", "");
+  mud::HookState state;
+  for (const char* name : {"Quill", "Vane", "Barb"}) {
+    fs::create_directories(store / name);
+    state.known.push_back(known(itest::lower(name), store / name, name));
+  }
+
+  const itest::Run run = configure(temp.path, "store_silent_module", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  // REQUIRED and not stopped, run once, and nothing set that the module did not set.
+  CHECK(printed(run, "Quill=[] ran 1"));
+  CHECK(printed(run, "Quill is as the module left it"));
+  CHECK(printed(run, "Plume=[] ran 1"));
+  CHECK(printed(run, "Vane=[0]"));
+  CHECK(printed(run, "Barb=[0]"));
+  REQUIRE(run.requests.size() == 4);
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(targets(run.requests[0]) == std::vector<std::string>{"Quill::quill"});
+  CHECK(run.requests[1].answer == Answer::library);
+  CHECK(run.requests[1].found);
+  CHECK(run.requests[2].answer == Answer::store_rejected);
+  CHECK_FALSE(run.requests[2].found);
+  CHECK(run.requests[3].answer == Answer::store_rejected);
+  CHECK(contains(run.requests[3].reason, "which is outside the store"));
+}
+
+TEST_CASE("the linker looks in the lib folders of the store before the machine's") {
+  test::TempDir temp;
+  const fs::path plain = temp.path / "store" / "plain";
+  const fs::path spaced = temp.path / "a store" / "spaced";
+  fs::create_directories(plain / "lib");
+  fs::create_directories(spaced / "lib64");
+  fs::create_directories(temp.path / "store" / "headers" / "include");
+  mud::HookState state;
+  state.known = {known("plain", plain, "Plain"), known("spaced", spaced, "Spaced"),
+                 known("headers", temp.path / "store" / "headers", "Headers")};
+  const std::string first = "-L" + (plain / "lib").generic_string();
+  const std::string second = (spaced / "lib64").generic_string();
+  const std::string options = first + ";-L" + second;
+  const std::string flags = " " + first + " -L\"" + second + "\"";
+  {
+    const itest::Run run = configure(temp.path / "isolated", "link_folders", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    // Windows' linker searches no folder of the machine's by itself.
+    CHECK(printed(run, "options=" + (test::on_windows ? "" : options)));
+    CHECK(printed(run, "flags=" + (test::on_windows ? "" : flags)));
+  }
+  state.open = true; // mud-targets.cmake has the flags of an open build
+  const itest::Run run = configure(temp.path / "open", "link_folders", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "options="));
+  CHECK(printed(run, "flags="));
+}
+
 // On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
 // A Find module that looks for zstd and hiredis finds them there.
 TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
@@ -1921,7 +1982,7 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
   freetype_files(temp.path / "decoy", "1");
   mud::HookState state;
   state.tool_allowlist = {"PkgConfig"};
-  state.system_allowlist = {"Pike"};
+  state.system_allowlist = {"Pike", "Icotool"};
   const fs::path cases = itest::case_dir("include_find") / "CMakeLists.txt";
 
   SUBCASE("a package of this build, from the store") {
@@ -1946,11 +2007,12 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
     CHECK(printed(run, "pkg-config module=yes"));
     CHECK(printed(run, "PIKE_FOUND="));
     CHECK(printed(run, "PIKE_FOUND after include="));
-    REQUIRE(run.requests.size() == 4);
-    for (std::size_t i : {2, 3}) {
-      CHECK(run.requests[i].name == "Pike");
+    REQUIRE(run.requests.size() == 6);
+    const bool silent = printed(run, "Pike says nothing");
+    for (std::size_t i : {2, 3, 4, 5}) {
+      CHECK(run.requests[i].name == (i < 4 ? "Pike" : "Icotool"));
       CHECK(run.requests[i].answer == Answer::system);
-      CHECK_FALSE(run.requests[i].found);
+      CHECK(run.requests[i].found == (i < 4 && silent));
     }
     CHECK(run.requests[0].name == "Freetype");
     CHECK(run.requests[0].answer == Answer::store);
@@ -1970,7 +2032,7 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
     CHECK_FALSE(contains(run.output, "decoy"));
     CHECK(printed(run, "helper=yes"));
     CHECK(printed(run, "pkg-config module=yes"));
-    REQUIRE(run.requests.size() == 4);
+    REQUIRE(run.requests.size() == 6);
     CHECK(run.requests[0].name == "Freetype");
     CHECK(run.requests[0].answer == Answer::not_found);
     CHECK_FALSE(run.requests[0].required);

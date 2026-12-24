@@ -1,17 +1,24 @@
 #include "util/fetch.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "miniz/miniz.h"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 #include "util/process.hpp"
 #include "util/untar.hpp"
 
@@ -329,6 +336,96 @@ std::string archive_entry_problem(std::string_view entry_name, bool for_windows)
   return {};
 }
 
+namespace {
+
+// How much of a download has arrived, on a terminal, while one exists.
+class DownloadProgress {
+public:
+  // Adds what makes curl write the headers it got to `curl`, for the size.
+  DownloadProgress(const std::string& url, const fs::path& file, Command& curl) {
+    if (!shows_progress()) {
+      return;
+    }
+    headers_ = file;
+    headers_ += ".headers";
+    curl.args.insert(curl.args.end(), {"--dump-header", headers_.string()});
+    std::string name = url.substr(0, url.find_first_of("?#"));
+    name.erase(0, name.find_last_of('/') + 1);
+    watcher_ = std::thread([this, file, name] {
+      std::unique_lock lock(mutex_);
+      while (!ended_.wait_for(lock, std::chrono::milliseconds(250), [&] { return done_; })) {
+        std::error_code error;
+        const auto got = fs::file_size(file, error);
+        if (error) {
+          continue;
+        }
+        constexpr std::uintmax_t megabyte = 1'000'000;
+        const std::uintmax_t all = content_length(read_file(headers_).value_or(""));
+        progress(name + ": " + std::to_string(got / megabyte) +
+                 (all >= got && all > 0 ? " of " + std::to_string(all / megabyte) : "") + " MB");
+      }
+    });
+  }
+  ~DownloadProgress() {
+    if (!watcher_.joinable()) {
+      return;
+    }
+    {
+      const std::lock_guard lock(mutex_);
+      done_ = true;
+    }
+    ended_.notify_one();
+    watcher_.join();
+    progress({});
+    std::error_code error;
+    fs::remove(headers_, error);
+  }
+  DownloadProgress(const DownloadProgress&) = delete;
+  DownloadProgress& operator=(const DownloadProgress&) = delete;
+
+private:
+  fs::path headers_;
+  std::thread watcher_;
+  std::mutex mutex_;
+  std::condition_variable ended_;
+  bool done_ = false;
+};
+
+} // namespace
+
+std::uintmax_t content_length(std::string_view headers) {
+  std::uintmax_t length = 0;
+  while (!headers.empty()) {
+    std::string line(headers.substr(0, headers.find('\n')));
+    headers.remove_prefix(std::min(line.size() + 1, headers.size()));
+    std::ranges::transform(line, line.begin(), [](unsigned char c) {
+      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    });
+    constexpr std::string_view name = "content-length:";
+    if (line.starts_with("http/")) {
+      length = 0; // of the answer a redirect led to
+    } else if (line.starts_with(name)) {
+      const std::size_t begin = line.find_first_not_of(' ', name.size());
+      if (begin != std::string::npos) {
+        std::from_chars(line.data() + begin, line.data() + line.size(), length);
+      }
+    }
+  }
+  return length;
+}
+
+std::string network_help(std::string_view reason) {
+  for (const std::string_view sign :
+       {"Could not resolve host", "Couldn't resolve host", "Failed to connect", "Couldn't connect",
+        "Could not connect", "Connection timed out", "Operation timed out", "Connection refused",
+        "Network is unreachable", "Could not resolve proxy"}) {
+    if (reason.find(sign) != std::string_view::npos) {
+      return "check the network connection, or the proxy in HTTPS_PROXY";
+    }
+  }
+  return {};
+}
+
 Result<void> download(const std::string& url, const std::filesystem::path& dest) {
   std::error_code error;
   if (dest.has_parent_path()) {
@@ -359,7 +456,10 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   curl.program = "curl";
   // Fail on HTTP errors, print nothing but errors, follow redirects.
   curl.args = {"-fsSL", "--output", temporary.string(), "--url", url};
-  auto fetched = capture(curl);
+  auto fetched = [&] {
+    const DownloadProgress shown(url, temporary, curl);
+    return capture(curl);
+  }();
 
   std::string reason;
   std::string help;

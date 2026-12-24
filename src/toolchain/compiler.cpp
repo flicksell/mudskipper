@@ -84,10 +84,53 @@ struct Language {
   std::string_view program;    // looked up on PATH on Linux
 };
 
+// The compiler that `value`, of CC or CXX, names. With `arguments` it may be a command, as CMake
+// takes it: a compiler and its arguments, behind a compiler cache or not (`gcc -m32`,
+// `ccache cc`). A word that holds blanks is in quotes.
+std::optional<fs::path> named_compiler(const std::string& value, bool arguments) {
+  if (auto found = find_program(value); found || !arguments) {
+    return found;
+  }
+  std::vector<std::string> words;
+  char quote = 0;
+  bool in_word = false;
+  for (const char c : value) {
+    const bool blank = c == ' ' || c == '\t';
+    if (quote == 0 && blank) {
+      in_word = false;
+      continue;
+    }
+    if (!in_word) {
+      words.emplace_back();
+      in_word = true;
+    }
+    if (c == quote) {
+      quote = 0;
+    } else if (quote == 0 && (c == '"' || c == '\'')) {
+      quote = c;
+    } else {
+      words.back() += c;
+    }
+  }
+  std::optional<fs::path> found;
+  for (const std::string& word : words) {
+    if (auto program = find_program(word)) {
+      found = std::move(program);
+    } else {
+      return found;
+    }
+    const std::string name = found->stem().string();
+    if (name != "ccache" && name != "sccache") {
+      return found;
+    }
+  }
+  return found;
+}
+
 // The compiler for `language`: from the environment when set, else the system's.
-Result<fs::path> locate(const Language& language) {
+Result<fs::path> locate(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
-    if (auto found = find_program(*value)) {
+    if (auto found = named_compiler(*value, arguments)) {
       // On macOS the programs in /usr/bin are small launchers for the selected toolchain. The
       // real compiler is what builds, and its folder is what the leak checks have to allow.
       if (internal::host_os() == Os::macos && found->parent_path() == "/usr/bin") {
@@ -382,43 +425,65 @@ Result<std::map<std::string, std::string>> capture_vcvars(const internal::Visual
   return environment;
 }
 
-// The environment of `studio` (with `toolset`, when not empty), from
-// <home>/toolchain/msvc-<key>.json when an earlier run captured it, else captured now and saved
-// there. A Visual Studio update changes the key.
-Result<std::map<std::string, std::string>> msvc_environment(const internal::VisualStudio& studio,
-                                                            const std::string& toolset) {
+// The file an environment of Visual Studio is kept in.
+Result<fs::path> msvc_environment_file(const std::string& id) {
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
   }
-  const std::string key = sha256_hex(studio.path.string() + '\n' + studio.version + '\n' +
-                                     std::string(msvc_arch()) +
-                                     (toolset.empty() ? "" : '\n' + toolset))
-                              .substr(0, 16);
-  const fs::path cache = *home / "toolchain" / ("msvc-" + key + ".json");
-  if (auto text = read_file(cache)) {
-    const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
-    if (json.is_object()) {
-      std::map<std::string, std::string> environment;
-      for (const auto& [name, value] : json.items()) {
-        if (value.is_string()) {
-          environment[name] = value.get<std::string>();
-        }
-      }
-      // A copy whose compiler is gone (Visual Studio repaired or moved) is captured again.
-      const auto tools = environment.find("VCToolsInstallDir");
-      std::error_code ignored;
-      if (tools != environment.end() && fs::is_directory(tools->second, ignored)) {
-        return environment;
-      }
+  return *home / "toolchain" / ("msvc-" + id + ".json");
+}
+
+// What an earlier run kept there. Nothing when that is gone, or its compiler is (Visual Studio
+// repaired or moved).
+std::optional<std::map<std::string, std::string>> read_msvc_environment(const fs::path& file) {
+  const auto text = read_file(file);
+  if (!text) {
+    return std::nullopt;
+  }
+  const nlohmann::json json = nlohmann::json::parse(*text, nullptr, false);
+  if (!json.is_object()) {
+    return std::nullopt;
+  }
+  std::map<std::string, std::string> environment;
+  for (const auto& [name, value] : json.items()) {
+    if (value.is_string()) {
+      environment[name] = value.get<std::string>();
     }
+  }
+  const auto tools = environment.find("VCToolsInstallDir");
+  std::error_code ignored;
+  if (tools == environment.end() || !fs::is_directory(tools->second, ignored)) {
+    return std::nullopt;
+  }
+  return environment;
+}
+
+// Names the environment of `studio` with `toolset`. A Visual Studio update changes it.
+std::string msvc_environment_id(const internal::VisualStudio& studio, const std::string& toolset) {
+  return sha256_hex(studio.path.string() + '\n' + studio.version + '\n' + std::string(msvc_arch()) +
+                    (toolset.empty() ? "" : '\n' + toolset))
+      .substr(0, 16);
+}
+
+// The environment of `studio` (with `toolset`, when not empty), from
+// <home>/toolchain/msvc-<id>.json when an earlier run captured it, else captured now and saved
+// there.
+Result<std::map<std::string, std::string>> msvc_environment(const internal::VisualStudio& studio,
+                                                            const std::string& toolset) {
+  const auto cache = msvc_environment_file(msvc_environment_id(studio, toolset));
+  if (!cache) {
+    return std::unexpected(cache.error());
+  }
+  if (auto kept = read_msvc_environment(*cache)) {
+    return std::move(*kept);
   }
   auto environment = capture_vcvars(studio, toolset);
   if (!environment) {
     return std::unexpected(environment.error());
   }
   const nlohmann::json json(*environment);
-  if (auto written = write_file(cache, json.dump(2, ' ', false,
+  if (auto written = write_file(*cache, json.dump(2, ' ', false,
                                                   nlohmann::json::error_handler_t::replace) +
                                            "\n");
       !written) {
@@ -526,9 +591,9 @@ Result<Compiler> identify_windows(const fs::path& compiler, bool cxx,
 }
 
 // CC or CXX when set: the compiler it names. Nothing when unset.
-Result<std::optional<fs::path>> named_windows_compiler(const Language& language) {
+Result<std::optional<fs::path>> named_windows_compiler(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
-    if (auto found = find_program(*value)) {
+    if (auto found = named_compiler(*value, arguments)) {
       return std::optional<fs::path>(*found);
     }
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
@@ -555,14 +620,14 @@ Result<fs::path> visual_studio_cl(const Language& language,
   return cl;
 }
 
-Result<Compiler> detect_windows_compiler() {
+Result<Compiler> detect_windows_compiler(bool arguments) {
   const Language cxx_language{"C++", "CXX", "", ""};
   const Language c_language{"C", "CC", "", ""};
-  auto named_cxx = named_windows_compiler(cxx_language);
+  auto named_cxx = named_windows_compiler(cxx_language, arguments);
   if (!named_cxx) {
     return std::unexpected(named_cxx.error());
   }
-  auto named_cc = named_windows_compiler(c_language);
+  auto named_cc = named_windows_compiler(c_language, arguments);
   if (!named_cc) {
     return std::unexpected(named_cc.error());
   }
@@ -649,6 +714,10 @@ Result<Compiler> detect_windows_compiler() {
   compiler->c_frontend = std::move(c_info->frontend);
   compiler->c_macros = std::move(c_info->macros);
   if (uses_msvc) {
+    if (compiler->frontend == "msvc" && compiler->c_frontend == "msvc") {
+      compiler->environment_id =
+          msvc_environment_id(*studio, toolset ? toolset->version : std::string());
+    }
     if (const auto sdk = environment.find("WindowsSDKVersion"); sdk != environment.end()) {
       std::string version = sdk->second;
       while (!version.empty() && (version.back() == '\\' || version.back() == '/')) {
@@ -938,12 +1007,12 @@ void hash_compiler_files(Compiler& compiler) {
   compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
 }
 
-Result<Compiler> detect_posix_compiler() {
-  auto cxx = locate({"C++", "CXX", "clang++", "c++"});
+Result<Compiler> detect_posix_compiler(bool arguments) {
+  auto cxx = locate({"C++", "CXX", "clang++", "c++"}, arguments);
   if (!cxx) {
     return std::unexpected(cxx.error());
   }
-  auto cc = locate({"C", "CC", "clang", "cc"});
+  auto cc = locate({"C", "CC", "clang", "cc"}, arguments);
   if (!cc) {
     return std::unexpected(cc.error());
   }
@@ -1062,9 +1131,34 @@ std::string internal::describe(const Compiler& compiler) {
   return text;
 }
 
-Result<Compiler> detect_compiler() {
-  auto compiler =
-      internal::host_os() == Os::windows ? detect_windows_compiler() : detect_posix_compiler();
+std::optional<Compiler> compiler_in_environment(const std::string& environment_id) {
+  if (internal::host_os() != Os::windows || environment_id.empty() ||
+      environment_id.find_first_not_of("0123456789abcdef") != std::string::npos) {
+    return std::nullopt;
+  }
+  const auto file = msvc_environment_file(environment_id);
+  if (!file) {
+    return std::nullopt;
+  }
+  auto environment = read_msvc_environment(*file);
+  if (!environment) {
+    return std::nullopt;
+  }
+  auto cl = visual_studio_cl(Language{"C++", "CXX", "", ""}, *environment);
+  if (!cl) {
+    return std::nullopt;
+  }
+  Compiler compiler;
+  compiler.cc = *cl;
+  compiler.cxx = std::move(*cl);
+  compiler.stdlib = "msvc";
+  compiler.environment = std::move(*environment);
+  return compiler;
+}
+
+Result<Compiler> detect_compiler(bool arguments) {
+  auto compiler = internal::host_os() == Os::windows ? detect_windows_compiler(arguments)
+                                                     : detect_posix_compiler(arguments);
   if (compiler) {
     hash_compiler_files(*compiler);
     detail(internal::describe(*compiler));
