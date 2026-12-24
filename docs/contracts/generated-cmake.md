@@ -226,7 +226,7 @@ When a project depends on a native `mud` project ([manifest.md](manifest.md), "A
 
 Differences from the native file:
 
-1. `MUD_PROJECT_DIR` is not computed: the configure passes `-DMUD_PROJECT_DIR=<the package's folder>`, and the file stops with an error when it does not name a folder.
+1. `MUD_PROJECT_DIR` is not computed: the configure passes `-DMUD_PROJECT_DIR=<the package's folder>`, and the file stops with an error when it does not name a folder. It passes `-DMUD_PROFILE=<profile>` as a project's own does, with the profile of the project that uses the library; a wrapped `mud` project built as a dependency gets that too.
 2. `set(MUD_AS_DEPENDENCY TRUE)` after `MUD_PACKAGE_VERSION`.
 3. Only the library: no executables, no tests, no `enable_testing()`; `MUD_BINS` and `MUD_TESTS` are `""`; `[dev-dependencies]` are left out. A `shared` library is `STATIC`.
 4. Public include folders are `"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/<folder>>"`, followed by `"$<INSTALL_INTERFACE:include>"`.

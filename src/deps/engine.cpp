@@ -1607,8 +1607,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (short_names) {
       configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
     }
-    if (project && project->package) {
-      configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+    if (project) { // as its own configure gives them
+      configure.args.push_back("-DMUD_PROFILE=" + std::string(to_string(request_.profile)));
+      if (project->package) {
+        configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+      }
     }
     std::map<std::string, std::string> passed = options;
     passed.insert(trimmed.begin(), trimmed.end());
