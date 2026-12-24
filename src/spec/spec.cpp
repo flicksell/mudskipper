@@ -132,9 +132,6 @@ std::string check_part(const SourcesPart& part, std::string_view where) {
 }
 
 std::string check_sources(const SourcesRecipe& recipe) {
-  if (recipe.include.empty()) {
-    return "`sources.include` must name at least one folder";
-  }
   for (const std::string& folder : recipe.include) {
     if (std::string problem = path_problem(folder); !problem.empty()) {
       return "`sources.include`: " + ticked(folder) + " " + problem;
@@ -300,7 +297,8 @@ std::string check_build_settings(const Settings& settings) {
   }
   const std::string& build = settings.build;
   if (!build.empty() && build != "cmake" && build != "sources" && build != "commands") {
-    return "`build` must be \"cmake\", \"sources\" or \"commands\", found " + ticked(build);
+    return "`build` must be \"cmake\", \"sources\", \"autotools\", \"meson\" or \"commands\", found " +
+           ticked(build);
   }
   if (settings.sources && build != "sources") {
     return "`sources` needs `build = \"sources\"`";
