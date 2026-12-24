@@ -138,7 +138,9 @@ void BuildOutput::line(std::string_view text) {
   const bool failed = plain.starts_with("FAILED: ");
   if (command_next_) {
     command_next_ = false;
-    command_ = text;
+    if (!std::exchange(configure_, false)) {
+      command_ = text;
+    }
     return;
   }
   if (!command_.empty()) {
@@ -147,7 +149,8 @@ void BuildOutput::line(std::string_view text) {
     }
     command_.clear();
   }
-  if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ")) {
+  if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ") ||
+      text == "ninja: error: rebuilding 'build.ninja': subcommand failed") {
     return;
   }
   if (step) {
@@ -172,6 +175,10 @@ void BuildOutput::line(std::string_view text) {
     }
     step_.clear();
     start();
+    if (what == "build.ninja" || what.starts_with("build.ninja ")) {
+      command_next_ = configure_ = true;
+      return;
+    }
     own("FAILED: " + short_step(what, options_.root));
     command_next_ = true;
     return;

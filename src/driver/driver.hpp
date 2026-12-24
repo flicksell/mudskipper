@@ -271,4 +271,8 @@ std::optional<Lookups> last_configure(const std::filesystem::path& project_root)
 std::optional<std::vector<std::filesystem::path>>
 recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile);
 
+// Whether the builds of `profile` leave the libraries the project declares to FetchContent, since
+// mud's copies do not fit it (wrapped.md, "Open and isolated builds"). Reads only.
+bool leaves_declared(const std::filesystem::path& project_root, ProfileName profile);
+
 } // namespace mud

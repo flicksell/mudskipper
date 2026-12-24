@@ -151,6 +151,15 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   std::vector<std::string> machine;
   for (const Request& request : observed->lookups.requests) {
     if (!own_lookup(request)) continue;
+    if (request.kind == Request::Kind::fetch_content && request.url.empty()) {
+      // Nothing for mud to fetch and build: a folder that is there, or a command of its own.
+      const bool local = request.answer == Request::Answer::library;
+      add_row(adoption.rows, seen,
+              {request.name, local ? "a folder of the project's, through FetchContent"
+                                   : "FetchContent, with no URL",
+               local ? "" : "an isolated build stops at it"});
+      continue;
+    }
     if (request.kind == Request::Kind::fetch_content) {
       std::optional<std::string> package;
       if (map) package = map->package_for_url(request.url, request.ref, request.name);

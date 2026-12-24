@@ -1,5 +1,7 @@
 """End-to-end tests for `mud doctor` (cli.md, `mud doctor`)."""
 
+import shutil
+
 from mudtest import MudTestCase
 
 
@@ -15,6 +17,16 @@ class DoctorTest(MudTestCase):
         for line in lines:
             self.assertIn(line[:6], ("ok    ", "warn  "), msg=repr(res))
         self.assertNoAnsi(res)
+
+    def test_a_compiler_command_is_a_warning(self):
+        # What an open build does with `CC="ccache cc"`: it takes it (toolchain.md).
+        env = self.env()
+        env["CC"] = '"%s" -DX' % (shutil.which(env.get("CC") or "cc") or shutil.which("cl"))
+        res = self.mud("doctor", env=env)
+        self.assertOk(res)
+        [line] = [line for line in res.out.splitlines() if line[6:].startswith("compiler")]
+        self.assertTrue(line.startswith("warn"), msg=repr(res))
+        self.assertIn("set CC and CXX to the compiler alone", line)
 
     def test_a_broken_override_fails_with_exit_1(self):
         env = self.env()

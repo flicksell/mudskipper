@@ -3163,6 +3163,12 @@ recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile
   return std::vector<fs::path>(recorded->second.begin(), recorded->second.end());
 }
 
+bool leaves_declared(const std::filesystem::path& project_root, ProfileName profile) {
+  return own_project_dir(project_root).value_or(false) &&
+         read_state(project_root / names::project_dir / "state.json")
+             .plain_fetch.contains(std::string(to_string(profile)));
+}
+
 Result<void> clean(const std::filesystem::path& project_root) {
   // Taken only when .mud/ exists, so that cleaning an unbuilt project creates nothing.
   // The lock file itself is never deleted (store.md, "Locks"), so .mud/ and .mud/lock remain.

@@ -434,6 +434,22 @@ class OpenFetchContent(MudTestCase):
         self.assertFellBack(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
 
+    def test_the_tree_of_a_profile_left_to_fetchcontent(self):
+        """Its release build has the pin, which the dev build does not use."""
+        url, rev = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring(
+            "leaves", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)",
+            uses='if(CMAKE_BUILD_TYPE STREQUAL "Debug")\n'
+                 "  get_target_property(imported ix-base IMPORTED)\n  if(imported)\n"
+                 '    message(FATAL_ERROR "needs the target built here")\n  endif()\nendif()\n')
+        self.assertOk(self.mud("build", "--release", cwd=proj))
+        self.assertFellBack(self.mud("build", cwd=proj))
+        tree = self.mud("tree", cwd=proj)
+        self.assertOk(tree)
+        self.assertEqual(tree.out, f"leaves\n  mybase {rev[:10]} (FetchContent, not mud's copy)\n")
+        self.assertEqual(tree.err, "")
+
     def test_when_fetchcontent_fails_too_cmake_says_why(self):
         url, _ = self.lib_repo("ix-base", tag="v1")
         self.registry({})

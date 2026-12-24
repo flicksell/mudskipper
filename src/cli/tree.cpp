@@ -45,6 +45,7 @@ struct Graph {
   std::map<std::string, std::string> labels;     // name -> "<name> <version or commit>"
   std::set<std::string> declared_all;            // every package pinned for a declaration
   std::set<std::string> in_tree;                 // declared, built in the project's own build
+  std::set<std::string> left;                    // declared, and left to FetchContent
   bool recorded = false;                         // a build recorded its entries
 };
 
@@ -122,10 +123,13 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
   }
 
   // The dev profile's record, else the release profile's: the edges are each entry's `deps`.
-  std::optional<std::vector<fs::path>> prefixes = recorded_prefixes(root, ProfileName::dev);
+  ProfileName profile = ProfileName::dev;
+  std::optional<std::vector<fs::path>> prefixes = recorded_prefixes(root, profile);
   if (!prefixes) {
-    prefixes = recorded_prefixes(root, ProfileName::release);
+    profile = ProfileName::release;
+    prefixes = recorded_prefixes(root, profile);
   }
+  const bool leaves = prefixes && leaves_declared(root, profile);
   std::map<std::string, EntryMeta> metas;
   if (prefixes) {
     graph.recorded = true;
@@ -157,6 +161,8 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
       graph.declared_all.insert(locked.name);
       if (locked.in_tree || !locked.populate.empty()) {
         graph.in_tree.insert(locked.name);
+      } else if (leaves && !metas.contains(locked.name)) {
+        graph.left.insert(locked.name);
       }
       if (!named.contains(locked.name)) {
         declared.push_back(locked.name);
@@ -186,9 +192,10 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
   return graph;
 }
 
-// Whether the last build had `name`. One built with the project has no store entry to record.
+// Whether the last build had `name`. One built with the project, by mud's hand or FetchContent's,
+// has no store entry to record.
 bool built(const Graph& graph, const std::string& name) {
-  return graph.edges.contains(name) || graph.in_tree.contains(name);
+  return graph.edges.contains(name) || graph.in_tree.contains(name) || graph.left.contains(name);
 }
 
 // The label with the marks of cli.md: (override), (FetchContent), (not built).
@@ -202,6 +209,8 @@ std::string marked(const Graph& graph, const std::string& name) {
   }
   if (graph.in_tree.contains(name)) {
     text += " (FetchContent, built with the project)";
+  } else if (graph.left.contains(name)) {
+    text += " (FetchContent, not mud's copy)";
   } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
   }
