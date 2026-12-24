@@ -193,10 +193,12 @@ State read_state(const fs::path& path) {
       }
     }
   }
-  if (const auto all = json.find("built"); all != json.end() && all->is_object()) {
-    for (const auto& [profile, stamp] : all->items()) {
-      if (stamp.is_string()) {
-        state.built[profile] = stamp.get<std::string>();
+  if (const auto all = json.find("built"); all != json.end()) {
+    // An older mud wrote the names of the profiles alone.
+    for (const auto& [key, value] : all->items()) {
+      if (value.is_string()) {
+        const std::string held = value.get<std::string>();
+        state.built[all->is_array() ? held : key] = all->is_array() ? std::string() : held;
       }
     }
   }

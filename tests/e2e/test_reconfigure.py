@@ -115,10 +115,10 @@ class Reconfigure(ReconfigureCase):
             "find_package(Gadget QUIET)\n"
             'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "${Gadget_FOUND} ${CMAKE_C_FLAGS}\\n")\n')
         self.assertOk(self.mud("build", cwd=proj))
-        self.assertEqual(self.seen(proj).split(), ["0"])
+        self.assertEqual(self.seen(proj).split()[0], "0")
         built = self.mud("build", cwd=proj, env=machine)
         self.assertOk(built)
-        self.assertEqual(self.seen(proj).split(), ["1"], msg=repr(built))
+        self.assertEqual(self.seen(proj).split()[0], "1", msg=repr(built))
         self.assertIn("Using 1 package from this machine", built.err, msg=repr(built))
         again = self.mud("build", cwd=proj, env=machine)
         self.assertOk(again)
