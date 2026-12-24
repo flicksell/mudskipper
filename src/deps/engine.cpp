@@ -3358,7 +3358,7 @@ Result<Added> add_dependency(const AddRequest& request) {
   if (auto manifest = parse_manifest(files->text, names::manifest); manifest) {
     std::vector<std::string> claims = {dep->name};
     claims.insert(claims.end(), dep->settings.find.begin(), dep->settings.find.end());
-    if (const IndexEntry* entry = index->find(dep->name); entry && !dep->source) {
+    if (const IndexEntry* entry = index->find(dep->name)) {
       claims.insert(claims.end(), entry->settings.find.begin(), entry->settings.find.end());
     }
     const auto same = [](std::string_view a, std::string_view b) {
