@@ -55,8 +55,8 @@ private:
   std::size_t status_width_ = 0; // of the status line on the screen; 0 when there is none
 };
 
-// The same for output that was kept: its stdout, then its stderr.
-void print_tool_output(const Captured& output, std::FILE* to = stderr);
+// The same for output that was kept: its stdout, which goes to `out`, then its stderr.
+void print_tool_output(const Captured& output, std::FILE* out = stderr);
 
 // Captures `command` and prints its output on stderr as it arrives; `ninja` as for ToolPrinter.
 Result<Captured> capture_and_print(Command command, bool ninja = false);

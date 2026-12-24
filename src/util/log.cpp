@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
 #include <io.h>
@@ -191,8 +192,8 @@ void ToolPrinter::finish() {
   }
 }
 
-void print_tool_output(const Captured& output, std::FILE* to) {
-  for (const std::string* text : {&output.out, &output.err}) {
+void print_tool_output(const Captured& output, std::FILE* out) {
+  for (const auto& [text, to] : {std::pair{&output.out, out}, std::pair{&output.err, stderr}}) {
     ToolPrinter printer(to);
     printer.write(*text);
     printer.finish();
