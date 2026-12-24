@@ -282,17 +282,25 @@ struct CacheFindings {
   std::vector<Leak> leaks;
   std::vector<PathNote> tools_used;
   std::vector<PathNote> system_paths;
+  std::vector<PathNote> programs_link = {}; // the header check's, added by the engine
 };
 
 // The cache check, on the text of a CMakeCache.txt. Looks paths up on disk to see whether
 // they exist and what they are, and reads nothing else.
 CacheFindings check_cache(std::string_view cache_text, const Roots& roots);
 
+struct HeaderFindings {
+  std::vector<Leak> leaks;
+  std::vector<PathNote> programs_link; // `entry` is the program, `path` the library's file
+};
+
 // The header check, on what `ninja -t deps` printed for `build_dir`. Relative paths are resolved
 // against `build_dir` before classifying. One Leak per header outside `roots.allowed` and
-// `roots.platform`; `where` is the first object file that read it.
-std::vector<Leak> check_headers(std::string_view ninja_deps_text,
-                                const std::filesystem::path& build_dir, const Roots& roots);
+// `roots.platform`; `where` is the first object file that read it. A library file read for
+// anything but an object is an input of a linker, so what was made is a program (or a shared
+// library, which no entry may install) and nothing a consumer links: it is noted, not refused.
+HeaderFindings check_headers(std::string_view ninja_deps_text,
+                             const std::filesystem::path& build_dir, const Roots& roots);
 
 // A flag of a `.pc` file that holds a `;`: a CMake list the library wrote where pkg-config wants
 // words (assimp's `-loptimized;<zlib>;debug;<zlib>`).

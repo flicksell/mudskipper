@@ -1148,15 +1148,15 @@ Command probe_command(const ProbeRequest& request, const fs::path& pass_dir,
   cmd.program = request.tools.cmake;
   cmd.args = {
       "-S",
-      (pass_dir / "src").string(),
+      (pass_dir / "src").generic_string(),
       "-B",
-      (pass_dir / "build").string(),
+      (pass_dir / "build").generic_string(),
       "-G",
       "Ninja",
-      "-DCMAKE_MAKE_PROGRAM=" + request.tools.ninja.string(),
+      "-DCMAKE_MAKE_PROGRAM=" + request.tools.ninja.generic_string(),
   };
   if (!request.toolchain_file.empty()) {
-    cmd.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.toolchain_file.string());
+    cmd.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + request.toolchain_file.generic_string());
   }
   if (!request.build_type.empty()) {
     cmd.args.push_back("-DCMAKE_BUILD_TYPE=" + request.build_type);

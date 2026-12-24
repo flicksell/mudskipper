@@ -488,8 +488,7 @@ class FoldersAbove(MudTestCase):
                      "the system and gives a file away: the Windows machines of the CI only")
 class FolderAboveOnWindows(MudTestCase):
     """The same rule where a user's folder lies in one that others may write in, as every folder
-    made directly on the drive of the system is. What the test needs is checked in setUp, whose
-    errors an expected failure does not hide."""
+    made directly on the drive of the system is, which setUp checks."""
 
     def setUp(self):
         super().setUp()
@@ -501,6 +500,8 @@ class FolderAboveOnWindows(MudTestCase):
                    and "(IO)" not in line and re.search(r"\((F|M|W|WD)\)", line)]
         self.assertTrue(writers, self._system("icacls", self.shared))
         (self.shared / "x").mkdir()
+        (self.shared / "src").mkdir()
+        (self.shared / "src" / "main.c").write_text("int main(void) { return 0; }\n")
         self.manifest = self.shared / "mud.toml"
         self.manifest.write_text('[package]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
         own_by_another(self.manifest)
@@ -512,10 +513,15 @@ class FolderAboveOnWindows(MudTestCase):
         self.assertEqual(ran.returncode, 0, msg=ran.stdout + ran.stderr)
         return ran.stdout
 
-    # mud reads no owners on Windows (cli.md, "The project's folder"). GetNamedSecurityInfoW gives
-    # the owner of a file there.
-    @unittest.expectedFailure
     def test_a_manifest_of_another_user_above_the_folder_is_not_used(self):
+        res = self.mud("status", cwd=self.shared / "x")
+        self.assertExit(res, 2)
+        self.assertIn("belongs to another user", res.err)
+
+    def test_a_manifest_in_a_folder_of_another_user_is_not_used(self):
+        self._system("icacls", self.manifest, "/setowner", "*S-1-5-32-544")
+        self.assertOk(self.mud("status", cwd=self.shared / "x"))  # the Administrators'
+        own_by_another(self.shared)
         res = self.mud("status", cwd=self.shared / "x")
         self.assertExit(res, 2)
         self.assertIn("belongs to another user", res.err)

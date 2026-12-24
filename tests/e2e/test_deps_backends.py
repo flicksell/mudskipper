@@ -341,6 +341,31 @@ class DepsBackends(MudTestCase):
         self.assertOk(run)
         self.assertEqual(run.out.strip(), "32", msg=repr(run))
 
+    def test_commands_get_paths_that_cmake_code_can_hold(self):
+        places = ("prefix", "source", "build", "cc", "cxx", "deps.be-sources")
+        write = "import sys; open('eval.cmake', 'w').write(sys.argv[1])"
+        code = "cmake_language(EVAL CODE \"set(path \\\"${X}\\\")\")\nif(NOT path STREQUAL X)\n  message(FATAL_ERROR \"${X}\")\nendif()\n"
+        # On Windows cmd's own commands take `/` for the start of an option.
+        copy = [["cmd", "/d", "/c", "copy {build}\\eval.cmake {build}\\copied.cmake"]] if WINDOWS else []
+        python = ["python"] if WINDOWS else ["python3"]
+        recipe = commands(
+            tools=TOOLS + ["cmake"] + (["cmd"] if WINDOWS else python),
+            deps=["be-sources"],
+            configure=[python + ["-c", write, code.replace("{", "{{").replace("}", "}}")]]
+            + [["cmake", f"-DX={{{place}}}", "-P", "{build}/eval.cmake"] for place in places]
+            + copy
+            + [CONFIGURE],
+        )
+        self.registry(
+            {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
+        )
+        proj = self.project(
+            "paths",
+            'be-commands = "1"',
+            '#include <iostream>\n#include "becommands.h"\nint main() { std::cout << be_commands_value() << \'\\n\'; }\n',
+        )
+        self.assertOk(self.mud("run", cwd=proj))
+
     def test_manifest_recipe_over_a_git_source(self):
         url, rev = self.repo("be-sources")
         self.registry({})

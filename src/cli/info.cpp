@@ -2,7 +2,6 @@
 // Rules: docs/contracts/cli.md, `mud search` and `mud info`.
 #include "cli/commands.hpp"
 
-#include <cstdio>
 #include <map>
 #include <optional>
 #include <string>
@@ -14,6 +13,7 @@
 #include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 #include "util/names.hpp"
 
 namespace mud::cli {
@@ -206,8 +206,7 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
     settings_lines(out, entry->settings);
   }
   out += project;
-  std::fwrite(out.data(), 1, out.size(), stdout);
-  std::fflush(stdout);
+  print(out);
   return 0;
 }
 

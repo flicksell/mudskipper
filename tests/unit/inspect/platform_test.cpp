@@ -78,6 +78,23 @@ struct FakeUsr {
 
 } // namespace
 
+TEST_CASE("the header check notes what a program links of the machine and refuses no header of it") {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  // CMake lets the linker write the dependencies of what it links.
+  const fs::path library = usr.lib / "libbrotlidec.so";
+  const std::string deps =
+      "src/player: #deps 2, deps mtime 1 (VALID)\n    " +
+      (usr.lib / "libstdc++.so.6").string() + "\n    " + library.string() +
+      "\n\nsrc/player.o: #deps 1, deps mtime 1 (VALID)\n    " +
+      (usr.include / "brotli/decode.h").string() + "\n";
+  const mud::HeaderFindings findings = mud::check_headers(deps, temp.path / "build", usr.roots);
+  CHECK(findings.programs_link ==
+        std::vector<mud::PathNote>{{"src/player", library.generic_string()}});
+  REQUIRE(findings.leaks.size() == 1);
+  CHECK(findings.leaks[0].where == "src/player.o");
+}
+
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
 TEST_CASE("the platform's libraries and headers come from the system .pc folder" *
           test::unix_only) {
@@ -175,7 +192,7 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
         usr.lib / "cmake/PulseAudio/PulseAudioConfig.cmake"}) {
     deps += "    " + header.string() + "\n";
   }
-  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path / "build", usr.roots);
+  const auto leaks = mud::check_headers(deps, temp.path / "build", usr.roots).leaks;
   REQUIRE(leaks.size() == 4);
   CHECK(leaks[0].path == usr.include / "brotli/decode.h");
   CHECK(leaks[1].path == usr.include / "zlib.h");
