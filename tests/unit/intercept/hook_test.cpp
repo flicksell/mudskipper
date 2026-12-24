@@ -985,6 +985,36 @@ TEST_CASE("a Find module of the library's that sets no <Name>_FOUND found the pa
   CHECK(contains(run.requests[3].reason, "which is outside the store"));
 }
 
+TEST_CASE("the linker looks in the lib folders of the store before the machine's") {
+  test::TempDir temp;
+  const fs::path plain = temp.path / "store" / "plain";
+  const fs::path spaced = temp.path / "a store" / "spaced";
+  fs::create_directories(plain / "lib");
+  fs::create_directories(spaced / "lib64");
+  fs::create_directories(temp.path / "store" / "headers" / "include");
+  mud::HookState state;
+  state.known = {known("plain", plain, "Plain"), known("spaced", spaced, "Spaced"),
+                 known("headers", temp.path / "store" / "headers", "Headers")};
+  const std::string first = "-L" + (plain / "lib").generic_string();
+  const std::string second = (spaced / "lib64").generic_string();
+  const std::string options = first + ";-L" + second;
+  const std::string flags = " " + first + " -L\"" + second + "\"";
+  {
+    const itest::Run run = configure(temp.path / "isolated", "link_folders", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    // Windows' linker searches no folder of the machine's by itself.
+    CHECK(printed(run, "options=" + (test::on_windows ? "" : options)));
+    CHECK(printed(run, "flags=" + (test::on_windows ? "" : flags)));
+  }
+  state.open = true; // mud-targets.cmake has the flags of an open build
+  const itest::Run run = configure(temp.path / "open", "link_folders", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "options="));
+  CHECK(printed(run, "flags="));
+}
+
 // On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
 // A Find module that looks for zstd and hiredis finds them there.
 TEST_CASE("a search confined to the store finds a static library by its name on other systems") {

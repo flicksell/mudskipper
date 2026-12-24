@@ -144,11 +144,9 @@ class DependencyLookups(MudTestCase):
             "mud.toml": '[package]\nname = "wrapped"\nversion = "0.1.0"\n\n'
                         '[cmake]\nroot = "CMakeLists.txt"\n\n[dependencies]\nnamed = "1.0"\n',
         })
-        for home in (self.home, self.tmp / "mud home"):  # the linker's flags are a command line
-            with self.subTest(home=home.name):
-                ran = self.mud("run", cwd=project, env={**env, "MUD_HOME": str(home)})
-                self.assertOk(ran)
-                self.assertEqual(ran.out, "6666\n", msg=repr(ran))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
     @unittest.skipUnless(HAS_PKG_CONFIG, "needs pkg-config")
     def test_a_library_that_points_pkg_config_at_the_machine(self):
