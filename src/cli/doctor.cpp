@@ -277,7 +277,8 @@ Check index_check() {
                 count + (newest ? ", last changed " + age_text(*newest) : ""),
             ""};
   }
-  if (const IndexOrigin origin = index_origin(); origin.kind == IndexOrigin::Kind::fetched) {
+  const IndexOrigin origin = index_origin(*index);
+  if (origin.kind == IndexOrigin::Kind::fetched) {
     return {Status::ok, "index",
             "fetched from " + origin.where + " at " + origin.commit.substr(0, 10) + ", " + count +
                 (origin.fetched_at ? ", fetched " + age_text(*origin.fetched_at) : "") +
@@ -299,6 +300,11 @@ Check index_check() {
 Check network_check() {
   const std::optional<fs::path> curl = find_program("curl");
   if (!curl) {
+  if (origin.passed_over) {
+    return {Status::warn, "index",
+            "built into " + tool() + ", " + count + age + "; the fetched index does not load",
+            "upgrade " + tool() + ", or `" + tool() + " index update` when the copy is damaged"};
+  }
     return {Status::warn, "network", "curl is not installed: " + tool() +
                                          " downloads with it",
             "install curl"};

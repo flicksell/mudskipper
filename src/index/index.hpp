@@ -30,6 +30,7 @@ struct IndexEntry {
 
 struct Index {
   std::vector<IndexEntry> entries; // sorted by name
+  bool fetched = false; // load_index: these are the copy fetched from the index source
 
   const IndexEntry* find(std::string_view name) const; // null when absent
 };
@@ -137,15 +138,16 @@ std::string trusted_index();
 // The folder of the copy fetched from `source` that is in use; nullopt when none was fetched.
 std::optional<std::filesystem::path> fetched_index_dir(const IndexSource& source);
 
-// Which copy of the index load_index reads, for what `mud doctor` and `mud info` say.
+// Where `index`, which load_index gave, is from, for what `mud doctor` and `mud info` say.
 struct IndexOrigin {
   enum class Kind { registry, fetched, builtin };
   Kind kind = Kind::builtin;
   std::string where;  // registry: the folder; fetched: the source, as status lines show it
   std::string commit; // fetched only
   std::optional<std::filesystem::file_time_type> fetched_at; // fetched only: when it was put in place
+  bool passed_over = false; // builtin only: there is a fetched copy, which does not load
 };
-IndexOrigin index_origin();
+IndexOrigin index_origin(const Index& index);
 
 // When a refresh is asked for: when the copy is older than the interval, or regardless.
 enum class IndexRefresh { if_stale, always };

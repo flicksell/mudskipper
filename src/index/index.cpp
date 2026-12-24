@@ -351,6 +351,9 @@ Result<Index> load_index() {
             index.error().message);
     return index_of(embedded_index_files());
   }
+  if (index) {
+    index->fetched = fetched;
+  }
   return index;
 }
 

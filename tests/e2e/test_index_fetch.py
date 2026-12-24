@@ -202,6 +202,24 @@ class IndexFetchTest(MudTestCase):
             self.assertExit(res, 2)
             self.assertErrorFormat(res, require_help=True)
 
+    def test_a_copy_that_does_not_load_is_not_said_to_be_in_use(self):
+        env = self.env_with(self.index_repo({"basic-leaf": self.leaf_entry()}))
+        self.assertOk(self.mud("index", "update", env=env))
+        used = self.mud("doctor", env=env)
+        self.assertRegex(used.out, r"(?m)^ok    index     fetched from .*, 1 libraries, ")
+        # As a mud older than the index finds it.
+        (copy,) = (self.home / "index").glob("*/*/basic-leaf.toml")
+        copy.chmod(0o644)
+        copy.write_text(
+            copy.read_text(encoding="utf-8") + "from-the-future = 1\n", encoding="utf-8"
+        )
+        doctor = self.mud("doctor", env=env)
+        self.assertIn("the fetched index does not load", doctor.err)
+        self.assertRegex(doctor.out, r"(?m)^warn  index     built into mud, .*; fix: ")
+        info = self.mud("info", "zlib", env=env)
+        self.assertOk(info)
+        self.assertRegex(info.out, r"(?m)^  from +the index built into mud$")
+
     def test_a_lockfile_without_entries_still_builds_and_records_them(self):
         url, rev = self.lib_repo("basic-leaf")
         entry = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}
