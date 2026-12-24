@@ -1888,6 +1888,7 @@ return file == nullptr && error != 0 ? 0 : 1;
 """
 
 [consumers.fluidsynth]
+target = "FluidSynth::libfluidsynth"
 timeout = 3600
 includes = ["<fluidsynth.h>"]
 use = "return fluid_version_str() != nullptr && !fluid_is_soundfont(\"none.sf2\") ? 0 : 1;"
@@ -3128,3 +3129,9 @@ int ok = mysql_options(client, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
 mysql_close(client);
 return ok;
 """
+
+[consumers.hdf5]
+target = "hdf5-static"
+
+[consumers.lexy]
+target = "foonathan::lexy"

@@ -89,7 +89,8 @@ def measure(registry: Path) -> list[dict]:
 
 
 def summary(values: list[int]) -> str:
-    return f"{statistics.mean(values):.1f} / {statistics.median(values):g} / {max(values)}"
+    ninety = sorted(values)[int(len(values) * 0.9)]
+    return f"{statistics.mean(values):.1f} / {statistics.median(values):g} / {ninety} / {max(values)}"
 
 
 def render(rows: list[dict]) -> str:
@@ -98,7 +99,7 @@ def render(rows: list[dict]) -> str:
         "Settings (without `repositories`) | Of those, none |",
         "|---|---:|---|---|---:|---|---:|",
     ]
-    for kind in ["cmake", "sources", "commands", "all"]:
+    for kind in ["cmake", "sources", "autotools", "meson", "commands", "all"]:
         group = [r for r in rows if kind == "all" or r["build"] == kind]
         if not group:
             continue
@@ -110,7 +111,7 @@ def render(rows: list[dict]) -> str:
             f"{summary(settings)} | {sum(1 for v in settings if v == 0)} |"
         )
     out.append("")
-    out.append("Lines are mean / median / max per entry.")
+    out.append("Lines are mean / median / 90th percentile / max per entry.")
     out.append("")
     keys: dict[str, list[int]] = {}
     for r in rows:
