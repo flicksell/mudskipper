@@ -236,3 +236,36 @@ class MudProjectDependency(MudTestCase):
         err, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("ask for `basic-leaf` in different ways", err)
         self.assertIn("[overrides]", help_line)
+
+    def test_a_lowest_version_holds_for_a_package_that_is_built_already(self):
+        # The index has basic-leaf 1.0.0. What was built before the library that asks for 2.0
+        # does not decide: here another library had the package built.
+        mid_url, mid_rev = self.lib_repo("basic-mid")
+        entry = {"git": self.leaf_url, "tag": "v1", "rev": self.leaf_rev}
+        self.registry(
+            {
+                "basic-leaf": {"version": "1.0.0", **entry},
+                "basic-mid": {"version": "1.0.0", "git": mid_url, "rev": mid_rev},
+            }
+        )
+        libraries = {}
+        for name, version in (("asks-one", "1.0"), ("asks-two", "2.0")):
+            url, rev = self.repo(
+                name,
+                {
+                    "mud.toml": f'[package]\nname = "{name}"\nversion = "1.0.0"\n\n'
+                    f'[dependencies]\nbasic-leaf = "{version}"\n',
+                    f"include/{name}.hpp": "#pragma once\n",
+                },
+            )
+            libraries[name] = f'{name} = {{ git = "{url}", rev = "{rev}" }}'
+        two = libraries["asks-two"]
+        for first in ("", 'basic-mid = "1.0"\n', libraries["asks-one"] + "\n"):
+            with self.subTest(first=first):
+                proj = self.app(first + two, main="int main() {}\n")
+                failed = self.mud("build", cwd=proj)
+                self.assertExit(failed, 2)
+                self.assertIn(
+                    "error: `basic-leaf` asks for version 2.0 or higher, but the index has 1.0.0",
+                    failed.err,
+                )

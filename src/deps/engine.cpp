@@ -747,6 +747,15 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
 // (manifest.md, "A mud project as a dependency"). Its [dev-dependencies] and [overrides] do not.
 Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest,
                                          const Pin& library_pin, const fs::path& library_dir) {
+  // ensure() does not look again at a package that is built: whether it has the lowest version
+  // asked for now is found here, whichever library came first.
+  const auto check_built = [&](const std::string& package) -> Result<void> {
+    if (!built_.contains(package)) {
+      return {};
+    }
+    auto spec = spec_for(package);
+    return spec ? Result<void>() : std::unexpected(spec.error());
+  };
   for (const Dependency& dependency : manifest.dependencies) {
     ManifestDep dep = to_manifest_dep(dependency, false);
     if (entry(dep.name) != nullptr) {
@@ -778,6 +787,9 @@ Result<void> Engine::add_library_entries(const std::string& library, const Manif
           (!is_version(other.version) || compare_versions(dep.version, other.version) > 0)) {
         other.version = dep.version;
       }
+      if (auto checked = check_built(dep.name); !checked) {
+        return checked;
+      }
       continue;
     }
     if (built_.contains(dep.name) && (dep.source || dep.settings != Settings{})) {
@@ -787,6 +799,9 @@ Result<void> Engine::add_library_entries(const std::string& library, const Manif
     }
     const std::string package = dep.name;
     library_entries_.emplace(package, LibraryEntry{std::move(dep), library});
+    if (auto checked = check_built(package); !checked) {
+      return checked;
+    }
   }
   return {};
 }
