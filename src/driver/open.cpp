@@ -20,6 +20,7 @@
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
+#include "util/text.hpp"
 #include "util/process.hpp"
 
 namespace mud {
@@ -41,19 +42,6 @@ std::string lowered(std::string_view text) {
   std::string out(text);
   for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return out;
-}
-
-std::vector<std::string_view> lines_of(std::string_view text) {
-  std::vector<std::string_view> lines;
-  while (!text.empty()) {
-    const std::size_t end = text.find('\n');
-    std::string_view line = text.substr(0, end);
-    if (line.ends_with('\r')) line.remove_suffix(1);
-    lines.push_back(line);
-    if (end == std::string_view::npos) break;
-    text.remove_prefix(end + 1);
-  }
-  return lines;
 }
 
 fs::path real_path(const fs::path& path) {
@@ -124,6 +112,26 @@ std::string found_at(const std::map<std::string, std::string, std::less<>>& cach
     item = item.substr(0, item.find(';'));
     if (fs::path(item).is_absolute()) return std::string(item);
     rest.remove_prefix(close + 1);
+  }
+  return {};
+}
+
+// The Find<name>.cmake in the project at `source` that answers a lookup without searching for
+// anything, or empty: a project that builds a library itself has one, for its own
+// find_package(<name>) calls (fineftp-server's only sets fineftp_FOUND). What it found is the
+// project's.
+std::string module_that_looks_for_nothing(const fs::path& source, const std::string& name) {
+  for (const fs::path& file : project_cmake_files(source)) {
+    if (lowered(file.filename().string()) != "find" + lowered(name) + ".cmake") continue;
+    const std::string written = read_file(file).value_or("");
+    std::string text; // without its comments
+    for (const std::string_view line : lines_of(written)) {
+      text += lowered(line.substr(0, line.find('#'))) + '\n';
+    }
+    const auto calls = [&](std::string_view what) { return text.find(what) != std::string::npos; };
+    if (!calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process")) {
+      return file.generic_string();
+    }
   }
   return {};
 }
@@ -236,6 +244,28 @@ Place place_of(const fs::path& root, const std::string& where) {
   return {false, "the project: " + *relative};
 }
 
+std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
+  std::vector<fs::path> out;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::path& path = it->path();
+    std::error_code ignored;
+    if (it->is_directory(ignored)) {
+      const std::string folder = path.filename().string();
+      if (folder == names::project_dir || folder == ".git" ||
+          fs::exists(path / "CMakeCache.txt", ignored)) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (path.filename() == "CMakeLists.txt" || path.extension() == ".cmake") {
+      out.push_back(path);
+    }
+  }
+  return out;
+}
+
 bool own_lookup(const Request& request) {
   return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
 }
@@ -293,6 +323,9 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
               std::string::npos;
     }
     if (!request.found) request.where.clear();
+    if (request.found && request.where.empty() && !source.empty()) {
+      request.where = module_that_looks_for_nothing(source, request.name);
+    }
     // A file outside the source asked: a package's own, and so nested in the lookup that loaded
     // it, but for the wrapper vcpkg has its find_package run. A file of the project's own asks for
     // the project, also from a Find module that the store answers another lookup by.

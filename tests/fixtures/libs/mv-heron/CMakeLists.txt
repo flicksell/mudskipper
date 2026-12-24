@@ -1,0 +1,12 @@
+# As GLEW: a static library whose exported target names a library of the platform by its path.
+cmake_minimum_required(VERSION 3.20)
+project(heron VERSION 1.0.0 LANGUAGES C)
+add_library(heron STATIC heron.c)
+if(NOT WIN32)
+  find_library(HERON_PLATFORM_LIBRARY m REQUIRED)
+  target_link_libraries(heron PUBLIC "${HERON_PLATFORM_LIBRARY}")
+endif()
+target_include_directories(heron PUBLIC "$<INSTALL_INTERFACE:include>")
+install(TARGETS heron EXPORT HeronConfig DESTINATION lib)
+install(FILES heron.h DESTINATION include)
+install(EXPORT HeronConfig NAMESPACE Heron:: DESTINATION lib/cmake/Heron)

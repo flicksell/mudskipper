@@ -1,6 +1,7 @@
 // Runs the pipeline: load -> generate -> configure -> build, then run or test.
 // Rules: docs/contracts/generated-cmake.md ("Files in the project", "Regeneration"),
 // toolchain.md ("Configure command") and cli.md.
+#include "driver/blame.hpp"
 #include "driver/driver.hpp"
 
 #include <algorithm>
@@ -110,6 +111,9 @@ struct State {
   // (`configured`) it was last built with. Open builds only.
   std::set<std::string> plain_fetch;
   std::map<std::string, std::string> built;
+  // profile -> the names of mud.toml's dependencies in the last build that worked: what was added
+  // since is what can have broken it (wrapped.md, "When a library that was moved does not fit").
+  std::map<std::string, std::vector<std::string>> built_with;
   // profile -> the configure (configure_id) that was last looked at to its end: what it took from
   // this machine and which declarations it made stay as they were until the next one.
   std::map<std::string, std::string> seen;
@@ -178,6 +182,7 @@ State read_state(const fs::path& path) {
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
+  read_lists(json, "built_with", state.built_with);
   read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
@@ -233,6 +238,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.built.empty()) {
     json["built"] = state.built;
+  }
+  if (!state.built_with.empty()) {
+    json["built_with"] = state.built_with;
   }
   if (!state.machine_lists.empty()) {
     json["machine_lists"] = state.machine_lists;
@@ -609,11 +617,9 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
                          const fs::path& project_root, const Manifest& manifest,
                          const Graph& graph) {
   if (is_open(manifest)) {
-    // Nothing is refused, so nothing has to be judged or put back.
+    // Nothing the project finds is refused, so nothing has to be put back. What the platform is
+    // stays known: a store library made against it is no mixture (interception.md).
     hook.open = true;
-    hook.platform_roots.clear();
-    hook.platform_libraries.clear();
-    hook.platform_headers.clear();
     return {};
   }
   if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty() &&
@@ -841,30 +847,6 @@ std::vector<Request> pending_declarations(const fs::path& hook_dir) {
 // root: looked for in the CMakeLists.txt of the directory that made the request, then in the
 // project's other CMake files outside .mud/, .git/ and CMake build folders. Empty when none
 // is found.
-// The project's own CMake files: every CMakeLists.txt and .cmake file under its root, outside
-// .mud, .git and build folders.
-std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
-  std::vector<fs::path> out;
-  std::error_code error;
-  for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
-       it.increment(error)) {
-    const fs::path& path = it->path();
-    std::error_code ignored;
-    if (it->is_directory(ignored)) {
-      const std::string folder = path.filename().string();
-      if (folder == names::project_dir || folder == ".git" ||
-          fs::exists(path / "CMakeCache.txt", ignored)) {
-        it.disable_recursion_pending();
-      }
-      continue;
-    }
-    if (path.filename() == "CMakeLists.txt" || path.extension() == ".cmake") {
-      out.push_back(path);
-    }
-  }
-  return out;
-}
-
 // Every FetchContent_Declare the project's own CMake files write, as written.
 std::vector<Declaration> written_declarations_of(const fs::path& project_root) {
   std::vector<Declaration> out;
@@ -1257,6 +1239,33 @@ std::map<std::string, fs::path> source_folders(const Graph& graph) {
     out.emplace(package.name, package.source_dir);
   }
   return out;
+}
+
+// The names of [dependencies] and [dev-dependencies].
+std::set<std::string> dependency_names(const Manifest& manifest) {
+  std::set<std::string> names;
+  for (const auto* list : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *list) {
+      names.insert(dep.name);
+    }
+  }
+  return names;
+}
+
+// The packages of the store that `graph` holds, for `way_back`.
+std::vector<StorePackage> store_packages(const Graph& graph) {
+  std::vector<StorePackage> packages;
+  for (const ResolvedPackage& dep : graph.packages) {
+    if (dep.in_tree) {
+      continue;
+    }
+    StorePackage package{dep.name, dep.prefix, {}};
+    for (const auto& [name, key] : dep.meta.deps) {
+      package.deps.push_back(name);
+    }
+    packages.push_back(std::move(package));
+  }
+  return packages;
 }
 
 // Writes the generated files and the toolchain file, and configures the build directory:
@@ -1683,6 +1692,17 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         std::erase_if(missing, [&](const MissingLookup& lookup) {
           return error != nullptr && names_missing(error->message, lookup, this_os());
         });
+        // An open build refused nothing. With an earlier build that worked, or an error about a
+        // library that was moved, an optional lookup that finds nothing on this machine is no
+        // news: it is left out unless CMake's error names it.
+        const bool moved =
+            open && (state.built_with.contains(profile_name) ||
+                     !pointed_at(dependency_names(package.manifest), Error{},
+                                 {result->out + result->err, store_packages(graph)})
+                          .empty());
+        std::erase_if(missing, [&](const MissingLookup& lookup) {
+          return moved && !lookup.required && !lookup.mentioned;
+        });
         for (const MissingLookup& lookup : missing) {
           status("Missing", missing_text(lookup));
         }
@@ -1958,9 +1978,11 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
+// `failure` is filled as far as the build gets.
 Result<BuildResult> build_package(const BuildOptions& options, Package package,
                                   const Tools& tools,
-                                  std::chrono::steady_clock::time_point started) {
+                                  std::chrono::steady_clock::time_point started,
+                                  Failure& failure) {
   const HeldWarnings held; // a long build would scroll them away
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
@@ -2163,6 +2185,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         }
         return std::unexpected(graph.error());
       }
+      failure.packages = store_packages(*graph);
       source_dirs = source_folders(*graph);
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
@@ -2173,9 +2196,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       }
       std::vector<Request> pending;
       Unanswered unanswered;
+      // What the last configure printed, which stays there when this one does not come to run.
+      const fs::path printed = configure_output_file(hook_dir);
+      const auto before = fs::last_write_time(printed, ignored);
       auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
                              unanswered);
       if (!done) {
+        if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
+          failure.output = read_file(printed).value_or("");
+        }
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
@@ -2339,14 +2368,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       (void)refresh_compile_commands(options.project_root, build_dir);
       // Lookups the configure answered "not found" whose headers or libraries the failed
       // commands could not find (wrapped.md, "Lookups answered not found").
-      std::set<std::string> dependencies;
-      for (const auto* list : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
-        for (const Dependency& dep : *list) {
-          dependencies.insert(dep.name);
-        }
-      }
       const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, dependencies), files);
+          explaining_lookups(missing_lookups(build_dir, dependency_names(package.manifest)), files);
       for (const MissingLookup& lookup : explained) {
         status("Missing", missing_text(lookup));
       }
@@ -2361,7 +2384,17 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         help += (help.empty() ? "" : "; ") + lacking;
       }
       if (help.empty() && !is_wrapped(package)) {
-        help = missing_dependency_help(files, dependencies);
+        help = missing_dependency_help(files, dependency_names(package.manifest));
+      }
+      failure.output = built->out + built->err;
+      if (failure.packages.empty()) { // configured by an earlier run
+        for (const StoreLibrary& library : store_libraries(options.project_root, build_dir)) {
+          StorePackage used{library.meta.name, library.prefix, {}};
+          for (const auto& [name, key] : library.meta.deps) {
+            used.deps.push_back(name);
+          }
+          failure.packages.push_back(std::move(used));
+        }
       }
       return fail("building " + ticked(package.manifest.name) + " failed", help);
     }
@@ -2372,8 +2405,20 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(std::move(*wrapped_error));
       }
     }
-    if (open && state.built[profile_name] != state.configured[profile_name]) {
+    const std::set<std::string> dependencies = dependency_names(package.manifest);
+    std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
+    const auto last = state.built_with.find(profile_name);
+    const bool other = is_wrapped(package) &&
+                       (last == state.built_with.end() || last->second != built_with);
+    if (other) {
+      state.built_with[profile_name] = std::move(built_with);
+    }
+    const bool configured_anew =
+        open && state.built[profile_name] != state.configured[profile_name];
+    if (configured_anew) {
       state.built[profile_name] = state.configured[profile_name];
+    }
+    if (configured_anew || other) {
       if (auto written = write_state(dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
@@ -2670,6 +2715,36 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
+// build_package, whose error also says how to go back when a library that mud.toml moved to mud
+// may be why.
+Result<BuildResult> build_project(const BuildOptions& options, Package package,
+                                  const Tools& tools,
+                                  std::chrono::steady_clock::time_point started) {
+  const Manifest manifest = package.manifest;
+  const bool wrapped = is_wrapped(package);
+  Failure failure;
+  auto built = build_package(options, std::move(package), tools, started, failure);
+  if (built || !wrapped) {
+    return built;
+  }
+  // Whatever stopped it, a project that a library was just moved into has a way back.
+  std::optional<std::set<std::string>> before;
+  const State state = read_state(options.project_root / names::project_dir / "state.json");
+  if (const auto last = state.built_with.find(std::string(to_string(options.profile)));
+      last != state.built_with.end()) {
+    before.emplace(last->second.begin(), last->second.end());
+  }
+  if (!before && !is_open(manifest)) {
+    return built; // nothing says that it ever built without
+  }
+  Error error = std::move(built.error());
+  if (const std::string back = way_back(dependency_names(manifest), before, error, failure);
+      !back.empty()) {
+    error.help += (error.help.empty() ? "" : "; ") + back;
+  }
+  return std::unexpected(std::move(error));
+}
+
 } // namespace
 
 Result<BuildResult> build(const BuildOptions& options) {
@@ -2686,7 +2761,7 @@ Result<BuildResult> build(const BuildOptions& options) {
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  return build_package(options, std::move(*package), *tools, started);
+  return build_project(options, std::move(*package), *tools, started);
 }
 
 Result<int> run(const BuildOptions& options, const std::string& bin,
@@ -2705,7 +2780,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
     if (!tools) {
       return std::unexpected(tools.error());
     }
-    auto built = build_package(options, std::move(*package), *tools, started);
+    auto built = build_project(options, std::move(*package), *tools, started);
     if (!built) {
       return std::unexpected(built.error());
     }
@@ -2751,7 +2826,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_package(options, std::move(*package), *tools, started);
+  auto built = build_project(options, std::move(*package), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }
@@ -2792,7 +2867,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  auto built = build_package(options, std::move(*package), *tools, started);
+  auto built = build_project(options, std::move(*package), *tools, started);
   if (!built) {
     return std::unexpected(built.error());
   }

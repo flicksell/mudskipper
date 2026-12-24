@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "util/fs.hpp"
+#include "util/text.hpp"
 
 namespace mud::deps {
 namespace {
@@ -602,6 +603,28 @@ constexpr std::string_view xcode_tools[] = {"bison", "flex", "gperf", "m4",    "
                                             "git",   "perl", "patch", "tclsh", "wish"};
 
 } // namespace
+
+std::string meson_needed(std::string_view meson_build) {
+  // A comment's text is not read: "# meson_version: ..." of a file being changed.
+  std::string text;
+  for (const std::string_view line : lines_of(meson_build)) {
+    text.append(line.substr(0, line.find('#'))).append("\n");
+  }
+  const std::size_t key = text.find("meson_version");
+  const std::size_t least = key == std::string::npos ? key : text.find(">=", key);
+  // In the value itself, which is a string or a list of them.
+  if (least == std::string::npos || text.find('\n', key) < least) return {};
+  const std::size_t begin = text.find_first_not_of(' ', least + 2);
+  if (begin == std::string::npos) return {};
+  return text.substr(begin, text.find_first_not_of("0123456789.", begin) - begin);
+}
+
+std::string new_meson_help(std::string_view at_least, Os os) {
+  if (os == Os::macos) return "brew install meson, or brew upgrade meson";
+  return "install Meson " + std::string(at_least) + " or newer, for example with pipx install "
+         "meson" + (os == Os::windows ? "" : " (a distribution's package may be older)") +
+         ", then open a new terminal so that it is on PATH";
+}
 
 std::string tool_install_help(std::string_view tool, Os os, std::string_view os_release,
                               std::string_view from_machine) {

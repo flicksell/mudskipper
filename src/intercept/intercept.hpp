@@ -97,6 +97,8 @@ struct HookState {
   std::vector<std::filesystem::path> platform_roots;
   std::vector<std::string> platform_libraries;
   std::vector<std::string> platform_headers;
+  // macOS: the compiler's SDK, whose libraries a store entry may name.
+  std::vector<std::filesystem::path> platform_sdk;
   // The folders of an SDK of the machine that a known package may name (Roots::sdks): a target of
   // the store's with a path under one does not reach outside the store.
   std::vector<std::filesystem::path> sdks;

@@ -137,6 +137,41 @@ Smaller still: `mud status` says "its headers, the build links no library of it"
 - **A version the index does not have**: SimpleNES asks for SFML 2, and the message says that `mud` has one version of each package ([moving-over.md](moving-over.md), "What is left").
 - **`fontconfig` needs `gperf`**, known from Sapphire. With it datoviz builds. Nothing links fontconfig there.
 
+### After the fixes
+
+The same 27 trials with the branch `move-over-2`, by the same rule and the same check of what is linked: run 51586125709, and for slop and Widelands run 51599285548: in the first a mistake in the change still refused GLEW. The numbers above stay as they were measured.
+
+| | Before | After |
+|---|---:|---:|
+| Build | 18 | 21 |
+| of those, link the store's copy or use its headers | 14 | 17 |
+| of those, nothing to link | 4 | 4 |
+| Stop | 9 | 6 |
+| of those, name the library as the cause and `mud remove <name>` | 0 | 6 |
+| of those, build again after `mud remove <name>` | not tried | 6 |
+
+The nine that stopped:
+
+| Trial | Now | What the user gets |
+|---|---|---|
+| slop, `glew` | builds, links the store's copy | a build that works |
+| widelands, `glew` | builds, links the store's copy | a build that works |
+| julius, `sdl2_mixer` | builds, links the store's copy | a build that works |
+| libvncserver, `glib` | stops | `` `glib` needs `meson` 1.4.0 or newer, and /usr/bin/meson is 1.3.2 ``, how to get one, and the way back |
+| qgroundcontrol, `libusb` | stops | `` `libusb` cannot come from mud, which builds static libraries, while this project needs it as a shared one ``, and the way back. No word of liburing |
+| datoviz, `fontconfig` | stops | `sudo apt install gperf`, and the way back |
+| simplenes, `sfml` | stops | that the index has another version than the SFML 2 it asks for, and the way back |
+| apkstudio, `qt` | stops | `mud add qtsvg`, and the way back |
+| fluentui, `qt` | stops | `mud add qtdeclarative`, and the way back |
+
+The causes, and what was changed:
+
+- **GLEW.** An open build did not know what the platform is: the lists of its libraries were dropped, since it refuses nothing the project finds. They now stay for judging what a store library names, which is the judgement the library was installed by. The same stopped any library whose CMake package names a platform library by its path, on macOS too with CMake 4, which leaves `CMAKE_OSX_SYSROOT` empty. All 195 entries for Linux but the 14 largest (Qt, OpenCV, gRPC and others) were then moved into an empty project ([platform_pairs.py](../../tests/sweep/platform_pairs.py), run 51599285548): nine name a library of the platform (abseil, glew, glfw, lcms2, libtiff, nativefiledialog-extended, physfs, portaudio, raylib), and none is refused. 194 build; pybind11 wants Python's development files, as before.
+- **SDL2_mixer.** The project's own Find module never ran. SDL2_mixer's config file sets `CMAKE_FIND_PACKAGE_PREFER_CONFIG`, and `mud` loads every dependency in the project before its own CMake starts. What a package loaded so sets of CMake's own variables no longer reaches the project.
+- **libusb and liburing.** Every optional lookup that had found nothing was listed under a configure that failed. Now, when a library was moved, only those CMake's error names are.
+- **glib.** The least Meson is read from the library's own `meson.build`. Of the index's libraries that Meson builds on Linux only glib asks for more than Ubuntu 24.04 has.
+- **The project's own library.** A Find module of the project that looks for nothing found nothing on the machine. Shown by a test with such a module; fineftp-server itself was not run again.
+
 ## The projects
 
 The number is how many packages the build took from the machine, by `mud`'s own count at its end; 0 is "nothing from this machine but its platform". "-" is a system the project's instructions rule out, "no runner" a macOS job that had not run when this was written, "neither" a project that plain CMake does not build there, and `mud` neither.

@@ -1235,12 +1235,17 @@ endfunction()
 
 # Whether the library file `path` is the platform's: under the SDK on macOS, and on Linux under a
 # platform root and one of the platform's libraries. A store entry may link those by path, as the
-# leak checks let it install.
+# leak checks let it install, and is no mixture for that in an open configure either. There
+# CMAKE_OSX_SYSROOT may be empty: the SDK is then the compiler's own.
 function(_mud_platform_library out path)
   set(${out} FALSE PARENT_SCOPE)
+  set(sdks ${MUD_PLATFORM_SDK})
   if(IS_ABSOLUTE "${CMAKE_OSX_SYSROOT}" AND EXISTS "${CMAKE_OSX_SYSROOT}")
     file(REAL_PATH "${CMAKE_OSX_SYSROOT}" sdk)
-    _mud_path_under(under "${path}" "${CMAKE_OSX_SYSROOT}" "${sdk}")
+    list(APPEND sdks "${CMAKE_OSX_SYSROOT}" "${sdk}")
+  endif()
+  if(sdks)
+    _mud_path_under(under "${path}" ${sdks})
     if(under)
       set(${out} TRUE PARENT_SCOPE)
     endif()
@@ -1306,6 +1311,9 @@ function(_mud_outside out roots name module)
       _mud_plain_paths(paths "${${variable}}")
       foreach(path IN LISTS paths)
         _mud_path_under(inside "${path}" ${roots} ${real_roots})
+        if(NOT inside AND variable MATCHES "_LIBRARIES$")
+          _mud_platform_library(inside "${path}")
+        endif()
         if(NOT inside)
           set(${out} "${variable} names ${path}, which is outside the store" PARENT_SCOPE)
           return()
@@ -3034,10 +3042,24 @@ endmacro()
 # Gives the caller what the lookup left in the provider's scope: every variable it set or
 # changed, and none it unset. A variable whose value is now its cache entry's is unset in the
 # caller rather than set, so that the caller reads the cache entry, as it would have.
+#
+# But nothing named CMAKE_* of the lookups mud makes itself before a project's own CMake runs
+# (mud-deps.cmake, included from mud-targets.cmake): they set how the commands after them work,
+# and the project has not asked for the package. SDL2_mixer's config file leaves
+# CMAKE_FIND_PACKAGE_PREFER_CONFIG on, and no Find module of the project would run any more.
 macro(_mud_propagate)
   _mud_record(_mud_after _mud_now)
   list(REMOVE_ITEM _mud_now "" ${_mud_was})
   list(TRANSFORM _mud_now REPLACE "${_mud_is}.*$" "")
+  get_filename_component(_mud_file "${CMAKE_CURRENT_LIST_FILE}" NAME)
+  get_filename_component(_mud_parent "${CMAKE_PARENT_LIST_FILE}" NAME)
+  get_property(_mud_depth GLOBAL PROPERTY _MUD_DEPTH) # above 0: a package's own lookup
+  if(NOT _mud_depth GREATER 0 AND
+     ("${_mud_file} ${_mud_parent}" STREQUAL "mud-deps.cmake mud-targets.cmake" OR
+      _mud_parent STREQUAL "mud-deps.cmake")) # through a file of vcpkg's
+    list(FILTER _mud_now EXCLUDE REGEX "^CMAKE_")
+    list(FILTER _mud_before EXCLUDE REGEX "^CMAKE_")
+  endif()
   foreach(_mud_v IN LISTS _mud_now)
     if(DEFINED "CACHE{${_mud_v}}" AND "${${_mud_v}}" STREQUAL "$CACHE{${_mud_v}}")
       if("${_mud_v}" IN_LIST _mud_before)
@@ -3170,7 +3192,8 @@ set_property(GLOBAL PROPERTY MUD_HOOK_LOADED TRUE)
 # On Linux /usr holds every installed development package beside the platform. A find_library,
 # find_path or find_file that finds there a library or header that is not the platform's gets
 # "not found", so that an optional feature is off, as on a machine without the package. What
-# the commands cannot see (a bare -l, a check_include_file) is left to the leak checks.
+# the commands cannot see (a bare -l, a check_include_file) is left to the leak checks. An open
+# configure refuses none of that: there the lists only judge what a store entry names.
 get_property(_mud_platform GLOBAL PROPERTY _MUD_STATE_MUD_PLATFORM_ROOTS)
 if(_mud_platform)
   # Whether `name` is one of the names in the list `list`; '*' at the end of one stands for any
@@ -3323,6 +3346,9 @@ if(_mud_platform)
     endforeach()
   endfunction()
 
+endif()
+if(_mud_open)
+  set(_mud_platform "")
 endif()
 
 # --- The project's own find_library and kin, left to the machine --------------------------------

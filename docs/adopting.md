@@ -86,6 +86,15 @@ It does not matter how the project looks a library up: `find_package`, `pkg_chec
 warning: `zlib` is in mud.toml, but the project still takes it from this machine through its own find of `MY_ZLIB`
 ```
 
+**When a library does not fit,** the build stops and says which one and how to go back:
+
+```text
+error: configuring `app` failed
+  help: `libusb` cannot come from mud, which builds static libraries, while this project needs it as a shared one: `mud remove libusb` undoes the add
+```
+
+`mud remove <name>` takes it from this machine again, and the project builds as before. Move the next one instead.
+
 **A package you install later** is not noticed by itself: after `brew install` or `apt install` of an optional library the project did not find, run `mud clean` and build again. A changed `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `CFLAGS` or `PATH` is noticed.
 
 **4. Close the door.** Replace `"*"` with only the machine package names you still need (`from-machine = ["OpenSSL"]`), or remove `from-machine` when none remain. From then on, any package not in `[dependencies]`, `from-machine`, or the platform is an error that says how to add it.

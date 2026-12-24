@@ -183,6 +183,10 @@ struct Place {
 // `root` is the project's folder, its links resolved.
 Place place_of(const std::filesystem::path& root, const std::string& where);
 
+// The project's own CMake files: every CMakeLists.txt and .cmake file under its root, outside
+// .mud, .git and build folders.
+std::vector<std::filesystem::path> project_cmake_files(const std::filesystem::path& project_root);
+
 // A lookup of the project's own CMake: not one nested in another lookup, nor one of a
 // FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart.
 bool own_lookup(const Request& request);

@@ -32,6 +32,7 @@
 #include "util/names.hpp"
 #include "util/process.hpp"
 #include "util/project_dir.hpp"
+#include "util/text.hpp"
 
 namespace mud {
 namespace {
@@ -146,20 +147,6 @@ std::string lowered(std::string_view text) {
   std::string out(text);
   for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return out;
-}
-
-// The lines of `text`, without a final '\r'.
-std::vector<std::string_view> lines_of(std::string_view text) {
-  std::vector<std::string_view> lines;
-  while (!text.empty()) {
-    const std::size_t end = text.find('\n');
-    std::string_view line = text.substr(0, end);
-    if (line.ends_with('\r')) line.remove_suffix(1);
-    lines.push_back(line);
-    if (end == std::string_view::npos) break;
-    text.remove_prefix(end + 1);
-  }
-  return lines;
 }
 
 // A pkg-config module of a `<module> [<op> <version>]` spec.
@@ -340,7 +327,10 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
            words.push_back(lookup.name);
            return words;
          }()) {
-      if (word.size() >= 3 && errors.find(lowered(word)) != std::string::npos) {
+      // As a word of its own: `ssl` is not what an error about openssl names. A library's file
+      // starts with "lib".
+      if (const std::string name = lowered(word);
+          name.size() >= 3 && (has_word(errors, name) || has_word(errors, "lib" + name))) {
         lookup.mentioned = true;
       }
     }
