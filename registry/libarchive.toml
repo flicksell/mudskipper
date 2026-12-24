@@ -5,4 +5,12 @@ git = "https://github.com/libarchive/libarchive"
 tag = "v3.8.12"
 rev = "68acf70c1fb6e490e45bbd0c29590945c29a069d"
 
+find = ["LibArchive"]
 deps = ["bzip2", "lz4", "xz", "zlib", "zstd"]
+
+# CMake's FindLibArchive, which answers for it, links neither iconv nor xmllite.
+[macos]
+options = { ENABLE_ICONV = false }
+
+[windows]
+options = { ENABLE_WIN32_XMLLITE = false }

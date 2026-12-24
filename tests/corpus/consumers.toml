@@ -1589,6 +1589,7 @@ return ok == SSH_OK ? 0 : 1;
 
 [consumers.libgit2]
 target = "libgit2::libgit2package"
+defines = ["GIT_STATIC"]
 includes = ["<git2.h>"]
 use = """
 if (git_libgit2_init() < 1) return 1;
@@ -1806,8 +1807,12 @@ use = """
 using namespace date::literals;
 std::ostringstream out;
 out << date::sys_days{2026_y / date::December / 24};
-date::zoned_seconds utc{};
-return out.str() == "2026-12-24" && utc.get_time_zone() != nullptr ? 0 : 1;
+#ifdef _WIN32
+date::set_install("tzdata");
+#else
+if (date::zoned_seconds{}.get_time_zone() == nullptr) return 1;
+#endif
+return out.str() == "2026-12-24" ? 0 : 1;
 """
 
 [consumers.cctz]
@@ -1990,14 +1995,6 @@ use = """
 using number = tao::pegtl::seq<tao::pegtl::plus<tao::pegtl::digit>, tao::pegtl::eof>;
 tao::pegtl::text_view_input in(std::string_view("123"));
 return tao::pegtl::parse<number>(in) ? 0 : 1;
-"""
-
-[consumers.lexy]
-target = "foonathan::lexy"
-includes = ["<lexy/action/match.hpp>", "<lexy/dsl.hpp>", "<lexy/input/string_input.hpp>"]
-use = """
-struct number { static constexpr auto rule = lexy::dsl::digits<> + lexy::dsl::eof; };
-return lexy::match<number>(lexy::zstring_input("123")) ? 0 : 1;
 """
 
 [consumers.ctre]

@@ -9,7 +9,9 @@
     "51122880171": {"date": "2026-12-22T17:26:53Z", "commit": "f322a1689dae7b4720507dd72fc1a6a518202886"},
     "51180660225": {"date": "2026-12-22T21:59:09Z", "commit": "67a9a79ad6f2e95c4f3cefaeaa055434ef3d475e"},
     "51337168761": {"date": "2026-12-23T12:54:02Z", "commit": "d56011c2f59f92f00c8095a9fa9843021c927b3e"},
-    "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"}
+    "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"},
+    "51440878671": {"date": "2026-12-23T21:20:55Z", "commit": "4cfee298c0b580bf40cd8b09f6b26c9cf5df7830"},
+    "51463578734": {"date": "2026-12-23T23:27:57Z", "commit": "4bca87130894019dc791f7586cf8c26222338077"}
   },
   "libraries": {
     "abseil": {
@@ -68,6 +70,13 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "4213c7a9f362"}
       }
     },
+    "backward-cpp": {
+      "1.6": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "dd293fc8077c"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "dd293fc8077c"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "dd293fc8077c"}
+      }
+    },
     "base64": {
       "0.6.0": {
         "linux": {"result": "pass", "run": "50779358931", "of": "86d1ac10c245"},
@@ -89,6 +98,19 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "faa7797db3af"}
       }
     },
+    "bitsery": {
+      "5.2.5": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "3c535ca03caf"},
+        "macos": {"result": "fail", "run": "51440878671", "of": "c910b549febd", "reason": "the library builds, but its example program does not: buffer.h:207:5: error: static assertion failed due to requirement 'details::IsDefined<bitsery::details::NotDefinedType>::value': Please define BufferAdapterTraits or include from <bitsery...>"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "3c535ca03caf"}
+      }
+    },
+    "blake3": {
+      "1.8.9": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b9ae0f8f3d0e"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b9ae0f8f3d0e"}
+      }
+    },
     "boost": {
       "1.93.0": {
         "linux": {"result": "pass", "run": "51363167030", "of": "ad14fe7b8cf5"},
@@ -108,6 +130,12 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"},
         "macos": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"},
         "windows": {"result": "pass", "run": "50779358931", "of": "fb09beb839a8"}
+      }
+    },
+    "bs-thread-pool": {
+      "5.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d768efe6afce"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d768efe6afce"}
       }
     },
     "bullet3": {
@@ -159,6 +187,13 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "ba5b1505887c"}
       }
     },
+    "cctz": {
+      "2.5": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d93409fc0668"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d93409fc0668"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d93409fc0668"}
+      }
+    },
     "cereal": {
       "1.3.2": {
         "linux": {"result": "pass", "run": "50779358931", "of": "50855eb2f846"},
@@ -201,6 +236,13 @@
         "windows": {"result": "pass", "run": "51102052083", "of": "9df0805e11fd"}
       }
     },
+    "concurrentqueue": {
+      "1.0.5": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "2009d22ce947"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "2009d22ce947"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "2009d22ce947"}
+      }
+    },
     "cpp-httplib": {
       "0.72.0": {
         "linux": {"result": "pass", "run": "50779358931", "of": "08066c6a8f2e"},
@@ -220,6 +262,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4", "deps": ["zstd"]},
         "macos": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4", "deps": ["zstd"]},
         "windows": {"result": "pass", "run": "50779358931", "of": "654cc2a4bfc4"}
+      }
+    },
+    "cppzmq": {
+      "4.11.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "542ee03391f2", "deps": ["zeromq"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "542ee03391f2", "deps": ["zeromq"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "542ee03391f2", "deps": ["zeromq"]}
       }
     },
     "cpr": {
@@ -243,6 +292,12 @@
         "windows": {"result": "pass", "run": "50818692680", "of": "958327436e04"}
       }
     },
+    "ctre": {
+      "3.11.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "5cec8fdf2708"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "5cec8fdf2708"}
+      }
+    },
     "cunit": {
       "3.5.5": {
         "linux": {"result": "pass", "run": "50779358931", "of": "0ccc5bd48a07"},
@@ -264,6 +319,12 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "bdc6b3f6e51e"}
       }
     },
+    "date": {
+      "3.0.6": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "28bbced8e150"},
+        "windows": {"result": "fail", "run": "51440878671", "of": "776c5245e23b", "reason": "timed out after 600s"}
+      }
+    },
     "doctest": {
       "2.5.3": {
         "linux": {"result": "pass", "run": "50779358931", "of": "40d0c9f9f67e"},
@@ -271,11 +332,25 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "40d0c9f9f67e"}
       }
     },
+    "double-conversion": {
+      "3.4.0": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "2e14df32eaf1"},
+        "macos": {"result": "fail", "run": "51440878671", "of": "4af882f38711", "reason": "the library builds, but its example program does not: main.cpp:7:17: error: no member named 'string' in namespace 'std'"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "2e14df32eaf1"}
+      }
+    },
     "drogon": {
       "1.9.14": {
         "linux": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]},
         "macos": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]},
         "windows": {"result": "pass", "run": "50779358931", "of": "59b5e05a88ed", "deps": ["jsoncpp", "trantor", "zlib"]}
+      }
+    },
+    "easyloggingpp": {
+      "9.97.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "dbd56aa07456"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "dbd56aa07456"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "dbd56aa07456"}
       }
     },
     "eigen": {
@@ -311,6 +386,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"},
         "macos": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"},
         "windows": {"result": "pass", "run": "50779358931", "of": "23975ee53a3f"}
+      }
+    },
+    "expected-lite": {
+      "0.10.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "693f01ae155e"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "693f01ae155e"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "693f01ae155e"}
       }
     },
     "extra-cmake-modules": {
@@ -396,6 +478,13 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "82d1dc43ec11"}
       }
     },
+    "frozen": {
+      "1.2.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d9d3a04144dc"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d9d3a04144dc"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d9d3a04144dc"}
+      }
+    },
     "ftxui": {
       "7.0.3": {
         "linux": {"result": "pass", "run": "50779358931", "of": "b4c96fed5dcb"},
@@ -415,6 +504,12 @@
         "linux": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"},
         "macos": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"},
         "windows": {"result": "pass", "run": "50818692680", "of": "1bd17483db1d"}
+      }
+    },
+    "glaze": {
+      "9.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b0e629a6ab6d"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b0e629a6ab6d"}
       }
     },
     "glew": {
@@ -494,6 +589,12 @@
         "windows": {"result": "pass", "run": "51102052083", "of": "9755e1e80af0"}
       }
     },
+    "highway": {
+      "1.4.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "97707b20fecd"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "97707b20fecd"}
+      }
+    },
     "hiredis": {
       "1.5.1": {
         "linux": {"result": "pass", "run": "50779358931", "of": "196f051e6a3f"},
@@ -543,11 +644,32 @@
         "windows": {"result": "pass", "run": "51363167030", "of": "a39bd603ec5c", "deps": ["imgui"]}
       }
     },
+    "indicators": {
+      "2.3": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "e7c3caa71ae4"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "e7c3caa71ae4"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "e7c3caa71ae4"}
+      }
+    },
     "inih": {
       "63": {
         "linux": {"result": "pass", "run": "51363167030", "of": "50104589d499"},
         "macos": {"result": "pass", "run": "50779358931", "of": "50104589d499"},
         "windows": {"result": "pass", "run": "51363167030", "of": "50104589d499"}
+      }
+    },
+    "inja": {
+      "3.5.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "2a7e6c4667a1", "deps": ["nlohmann-json"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "2a7e6c4667a1", "deps": ["nlohmann-json"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "2a7e6c4667a1", "deps": ["nlohmann-json"]}
+      }
+    },
+    "ixwebsocket": {
+      "13.0.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "fed2d4eb41c9", "deps": ["openssl", "zlib"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "fed2d4eb41c9", "deps": ["zlib"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "fed2d4eb41c9", "deps": ["mbedtls", "zlib"]}
       }
     },
     "jemalloc": {
@@ -571,11 +693,24 @@
         "windows": {"result": "pass", "run": "51102052083", "of": "4500070fb673"}
       }
     },
+    "jsoncons": {
+      "1.10.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b056c4db5261"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "b056c4db5261"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b056c4db5261"}
+      }
+    },
     "jsoncpp": {
       "1.9.8": {
         "linux": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"},
         "macos": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"},
         "windows": {"result": "pass", "run": "50779358931", "of": "caf5d265185f"}
+      }
+    },
+    "jwt-cpp": {
+      "0.7.3": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "c9cc412aa9f9", "deps": ["openssl"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "c9cc412aa9f9", "deps": ["openssl"]}
       }
     },
     "ktx": {
@@ -599,6 +734,26 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "13e6d6b65159"}
       }
     },
+    "leveldb": {
+      "1.23": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "8b4ad7166b89"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "8b4ad7166b89"}
+      }
+    },
+    "lexy": {
+      "2025.05.0": {
+        "linux": {"result": "fail", "run": "51463578734", "of": "a385d51036d6", "reason": "the library builds, but its example program does not: main.cpp:6:43: error: local class ‘struct main()::number’ shall not have static data member ‘constexpr const auto main()::number::rule’ [-fpermissive]"},
+        "macos": {"result": "fail", "run": "51440878671", "of": "e0ff91856158", "reason": "`lexy` has no default target to link; it exports foonathan::_lexy_base, foonathan::lexy, foonathan::lexy::core, foonathan::lexy::dev, foonathan::lexy::ext, foonathan::lexy::file, foonathan::lexy::unicode"},
+        "windows": {"result": "fail", "run": "51463578734", "of": "a385d51036d6", "reason": "the library builds, but its example program does not: main.cpp(6): error C2246: 'main::number::rule': illegal static data member in locally defined class"}
+      }
+    },
+    "libarchive": {
+      "3.8.12": {
+        "linux": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: collect2: error: ld returned 1 exit status", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]},
+        "macos": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: clang++: error: linker command failed with exit code 1 (use -v to see invocation)", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]},
+        "windows": {"result": "fail", "run": "51463578734", "of": "64cef3d8ed8e", "reason": "the library builds, but its example program does not: archive.lib(archive_read_support_format_xar.c.obj) : error LNK2019: unresolved external symbol CreateXmlReader referenced in function xmllite_read_toc", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"]}
+      }
+    },
     "libavif": {
       "1.4.2": {
         "linux": {"result": "pass", "run": "50779358931", "of": "7b284b1c055f"},
@@ -606,11 +761,36 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "7b284b1c055f"}
       }
     },
+    "libbacktrace": {
+      "2026.9.3": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "5f7e66729621"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "5f7e66729621"}
+      }
+    },
+    "libcbor": {
+      "0.15.2": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "3e1d4c92d4ea"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "3e1d4c92d4ea"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "3e1d4c92d4ea"}
+      }
+    },
+    "libcoro": {
+      "0.17.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b66b53906474", "deps": ["c-ares", "openssl"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b66b53906474"}
+      }
+    },
     "libdeflate": {
       "1.27": {
         "linux": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"},
         "macos": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"},
         "windows": {"result": "pass", "run": "50779358931", "of": "4e000ead1e8c"}
+      }
+    },
+    "libdivide": {
+      "5.4.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "1c565a2a7c4a"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "1c565a2a7c4a"}
       }
     },
     "libepoxy": {
@@ -660,6 +840,13 @@
         "windows": {"result": "fail", "run": "50779358931", "of": "dd48c3e55fc4", "reason": "`libgcrypt` needs `sh`, which is not installed; its recipe is not one for Windows"}
       }
     },
+    "libgit2": {
+      "2.0.0": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "9e73cfe886bd", "deps": ["openssl"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "70652998102e"},
+        "windows": {"result": "fail", "run": "51463578734", "of": "e5ff389041ca", "reason": "the library builds, but its example program does not: main.cpp.obj : error LNK2019: unresolved external symbol __imp_git_oid_fromstr referenced in function main"}
+      }
+    },
     "libgpg-error": {
       "1.62": {
         "linux": {"result": "pass", "run": "50818692680", "of": "864462627393"},
@@ -677,6 +864,13 @@
     "libmagic": {
       "5.48": {
         "linux": {"result": "pass", "run": "51033615538", "of": "15a3d574c6af"}
+      }
+    },
+    "libmaxminddb": {
+      "1.14.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "38173ba7f4cf"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "38173ba7f4cf"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "38173ba7f4cf"}
       }
     },
     "libmicrohttpd": {
@@ -707,6 +901,19 @@
         "windows": {"result": "fail", "run": "50779358931", "of": "6f9ffc20981a", "reason": "`libpq` needs `sh`, which is not installed; its recipe is not one for Windows"}
       }
     },
+    "libpqxx": {
+      "8.0.2": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b027726fbdd0", "deps": ["libpq"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "b027726fbdd0", "deps": ["libpq"]}
+      }
+    },
+    "librdkafka": {
+      "2.16.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "c642cf71f232", "deps": ["openssl", "zlib"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "c642cf71f232", "deps": ["openssl", "zlib"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "c642cf71f232", "deps": ["openssl", "zlib"]}
+      }
+    },
     "libsixel": {
       "1.10.5": {
         "linux": {"result": "pass", "run": "50818692680", "of": "c94c48851381"},
@@ -728,6 +935,19 @@
         "windows": {"result": "pass", "run": "51363167030", "of": "02d308d662f7"}
       }
     },
+    "libssh": {
+      "0.12.2": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "bfa7c4490626", "deps": ["openssl", "zlib"]},
+        "macos": {"result": "pass", "run": "51463578734", "of": "bfa7c4490626", "deps": ["openssl", "zlib"]},
+        "windows": {"result": "pass", "run": "51463578734", "of": "bfa7c4490626", "deps": ["openssl", "zlib"]}
+      }
+    },
+    "libssh2": {
+      "1.11.1": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "71c3d8489e16", "deps": ["openssl"]},
+        "windows": {"result": "pass", "run": "51463578734", "of": "ae077ab5447a"}
+      }
+    },
     "libtermkey": {
       "0.22": {
         "linux": {"result": "pass", "run": "50818692680", "of": "a1bbeea36f2f", "deps": ["unibilium"]},
@@ -740,6 +960,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "764fe706e946"},
         "macos": {"result": "pass", "run": "50779358931", "of": "764fe706e946"},
         "windows": {"result": "pass", "run": "51102052083", "of": "764fe706e946"}
+      }
+    },
+    "libtommath": {
+      "1.3.0": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "ede8ccba34e3"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "ede8ccba34e3"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "ede8ccba34e3"}
       }
     },
     "libunistring": {
@@ -796,6 +1023,25 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "07ad918d58b3", "deps": ["zlib"]}
       }
     },
+    "linenoise": {
+      "2.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "a6f7c264658f"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "a6f7c264658f"}
+      }
+    },
+    "llhttp": {
+      "9.5.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "9d6f22dd0b98"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "9d6f22dd0b98"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "9d6f22dd0b98"}
+      }
+    },
+    "lmdb": {
+      "1.0.2": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "293c0a4df0bc"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "5b6746291f03"}
+      }
+    },
     "lpeg": {
       "1.1.0": {
         "linux": {"result": "pass", "run": "51363167030", "of": "9c16a70e5e6b", "deps": ["lua"]},
@@ -845,6 +1091,13 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "72eec3f32308"}
       }
     },
+    "mariadb-connector-c": {
+      "3.4.12": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "1b1311ff7816", "deps": ["openssl", "zlib"]},
+        "macos": {"result": "pass", "run": "51463578734", "of": "1b1311ff7816", "deps": ["openssl", "zlib"]},
+        "windows": {"result": "fail", "run": "51463578734", "of": "205e7e19cbda", "reason": "the library builds, but its example program does not: main.cpp(1): fatal error C1083: Cannot open include file: 'mariadb/mysql.h': No such file or directory", "deps": ["zlib"]}
+      }
+    },
     "mbedtls": {
       "4.3.0": {
         "linux": {"result": "pass", "run": "51363167030", "of": "7b0fb4d79ad3"},
@@ -880,11 +1133,31 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "a6ff1be61d4e"}
       }
     },
+    "miniz": {
+      "3.1.2": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "ef1ff8cb2de3"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "ef1ff8cb2de3"}
+      }
+    },
     "minizip": {
       "4.2.2": {
         "linux": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"},
         "macos": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"},
         "windows": {"result": "pass", "run": "50779358931", "of": "738968fa96ee"}
+      }
+    },
+    "mongo-c-driver": {
+      "2.6.1": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "c779eb816544", "deps": ["openssl", "utf8proc", "zlib"]},
+        "macos": {"result": "fail", "run": "51440878671", "of": "d005533508d1", "reason": "`mongo-c-driver` requires `Utf8Proc`, which the built `utf8proc` does not satisfy: mud: the store's copy of utf8proc does not satisfy find_package(Utf8Proc REQUIRED)"},
+        "windows": {"result": "fail", "run": "51463578734", "of": "99eb3f928a9b", "reason": "`mongo-c-driver` installs a shared library: bin/concrt140.dll"}
+      }
+    },
+    "mongo-cxx-driver": {
+      "4.6.2": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "174c7ebe4cb6", "deps": ["mongo-c-driver"]},
+        "macos": {"result": "pass", "run": "51463578734", "of": "174c7ebe4cb6", "deps": ["mongo-c-driver"]},
+        "windows": {"result": "fail", "run": "51463578734", "of": "174c7ebe4cb6", "reason": "`mongo-c-driver` installs a shared library: bin/concrt140.dll"}
       }
     },
     "ms-gsl": {
@@ -906,6 +1179,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"},
         "macos": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"},
         "windows": {"result": "pass", "run": "50779358931", "of": "f953c765c41c"}
+      }
+    },
+    "mustache": {
+      "4.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "928921955c2b"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "928921955c2b"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "928921955c2b"}
       }
     },
     "nanobench": {
@@ -943,11 +1223,30 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "ca15f78646bb"}
       }
     },
+    "nlopt": {
+      "2.11.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "ffcf73fd438d"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "ffcf73fd438d"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "ffcf73fd438d"}
+      }
+    },
+    "nng": {
+      "1.12.5": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "4fd864ff1126"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4fd864ff1126"}
+      }
+    },
     "nuklear": {
       "4.13.4": {
         "linux": {"result": "pass", "run": "50779358931", "of": "277775f2e647"},
         "macos": {"result": "pass", "run": "50779358931", "of": "277775f2e647"},
         "windows": {"result": "pass", "run": "50779358931", "of": "277775f2e647"}
+      }
+    },
+    "oatpp": {
+      "1.3.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "66faf87ccbbc"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "66faf87ccbbc"}
       }
     },
     "onetbb": {
@@ -1005,11 +1304,45 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "0eb723d64dd5"}
       }
     },
+    "outcome": {
+      "2.2.15": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b49cf72ca227"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "b49cf72ca227"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b49cf72ca227"}
+      }
+    },
+    "paho-mqtt-c": {
+      "1.3.17": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d3e4aa3c4e94", "deps": ["openssl"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d3e4aa3c4e94", "deps": ["openssl"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d3e4aa3c4e94", "deps": ["openssl"]}
+      }
+    },
+    "paho-mqtt-cpp": {
+      "1.7.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d560dce00625", "deps": ["openssl", "paho-mqtt-c"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d560dce00625", "deps": ["openssl", "paho-mqtt-c"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d560dce00625", "deps": ["paho-mqtt-c"]}
+      }
+    },
+    "parallel-hashmap": {
+      "2.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "4ad2c594740d"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "4ad2c594740d"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4ad2c594740d"}
+      }
+    },
     "pcre2": {
       "10.50": {
         "linux": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"},
         "macos": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"},
         "windows": {"result": "pass", "run": "50779358931", "of": "d34cb64686fc"}
+      }
+    },
+    "pegtl": {
+      "4.0.2": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "21550d966aad"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "21550d966aad"}
       }
     },
     "physfs": {
@@ -1019,11 +1352,24 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "bf11fd97177d"}
       }
     },
+    "picohttpparser": {
+      "2026.10.27": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b9b4090ffe32"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "b9b4090ffe32"}
+      }
+    },
     "pixman": {
       "0.46.4": {
         "linux": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"},
         "macos": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"},
         "windows": {"result": "pass", "run": "50818692680", "of": "375dbd1230af"}
+      }
+    },
+    "plog": {
+      "1.1.11": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "099dbc7c2b5b"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "099dbc7c2b5b"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "099dbc7c2b5b"}
       }
     },
     "plutovg": {
@@ -1038,6 +1384,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"},
         "macos": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"},
         "windows": {"result": "pass", "run": "50779358931", "of": "c31477bd3be1"}
+      }
+    },
+    "prometheus-cpp": {
+      "1.3.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "7bc117425136", "deps": ["curl", "zlib"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "7bc117425136", "deps": ["curl", "zlib"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "7bc117425136", "deps": ["curl", "zlib"]}
       }
     },
     "protobuf": {
@@ -1131,6 +1484,19 @@
         "windows": {"result": "pass", "run": "51105433000", "of": "39536126de34", "deps": ["qt"]}
       }
     },
+    "quickjs-ng": {
+      "0.18.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d8271b4194f6"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d8271b4194f6"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d8271b4194f6"}
+      }
+    },
+    "quill": {
+      "14.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "60f18caf402a"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "60f18caf402a"}
+      }
+    },
     "range-v3": {
       "0.12.0": {
         "linux": {"result": "pass", "run": "50779358931", "of": "044960706883"},
@@ -1138,11 +1504,24 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "044960706883"}
       }
     },
+    "rapidcsv": {
+      "9.09": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "0219b76c3778"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "0219b76c3778"}
+      }
+    },
     "rapidjson": {
       "1.1.0": {
         "linux": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"},
         "macos": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"},
         "windows": {"result": "pass", "run": "50779358931", "of": "9e1adf85c653"}
+      }
+    },
+    "rapidyaml": {
+      "0.16.0": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "2d363f3a7c0b"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "2d363f3a7c0b"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "ac9ce896086e"}
       }
     },
     "raylib": {
@@ -1159,6 +1538,13 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "277a06ac319b", "deps": ["abseil"]}
       }
     },
+    "readerwriterqueue": {
+      "1.0.7": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "c3dea50938fe"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "c3dea50938fe"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "c3dea50938fe"}
+      }
+    },
     "readline": {
       "8.3": {
         "linux": {"result": "pass", "run": "51033615538", "of": "f6c802fc86cd", "deps": ["ncurses"]}
@@ -1169,6 +1555,47 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"},
         "macos": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"},
         "windows": {"result": "pass", "run": "50779358931", "of": "a981fad034d8"}
+      }
+    },
+    "redis-plus-plus": {
+      "1.3.15": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "b9398a969c24", "deps": ["hiredis"]},
+        "macos": {"result": "fail", "run": "51440878671", "of": "a34d7f58effb", "reason": "the library builds, but its example program does not: main.cpp:4:34: error: no matching constructor for initialization of 'sw::redis::ConnectionOptions'", "deps": ["hiredis"]},
+        "windows": {"result": "pass", "run": "51463578734", "of": "b9398a969c24", "deps": ["hiredis"]}
+      }
+    },
+    "reflect-cpp": {
+      "0.27.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "59487c54c6d8"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "59487c54c6d8"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "59487c54c6d8"}
+      }
+    },
+    "replxx": {
+      "0.0.4": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d86f4ed0a4a2"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d86f4ed0a4a2"}
+      }
+    },
+    "restinio": {
+      "0.7.10": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"]},
+        "macos": {"result": "pass", "run": "51463578734", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"]},
+        "windows": {"result": "pass", "run": "51463578734", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"]}
+      }
+    },
+    "robin-hood-hashing": {
+      "3.11.5": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "222464e99827"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "222464e99827"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "222464e99827"}
+      }
+    },
+    "scnlib": {
+      "4.0.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "24f00977ec13", "deps": ["scnlib-fast_float"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "24f00977ec13", "deps": ["scnlib-fast_float"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "24f00977ec13", "deps": ["scnlib-fast_float"]}
       }
     },
     "sdl2": {
@@ -1255,6 +1682,26 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "482e542cf677"}
       }
     },
+    "soci": {
+      "4.1.4": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "fa3157c24ac3", "deps": ["fmt", "sqlite3"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "fa3157c24ac3", "deps": ["fmt", "sqlite3"]},
+        "windows": {"result": "fail", "run": "51440878671", "of": "fa3157c24ac3", "reason": "`soci` picked up C:/Program FilesMySQL Server 8.4/include from the machine (MySQL_INCLUDE_DIRS)"}
+      }
+    },
+    "sockpp": {
+      "1.0.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "74273f2aac3b"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "74273f2aac3b"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "74273f2aac3b"}
+      }
+    },
+    "sol2": {
+      "3.5.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "f0d87ed2fc68", "deps": ["lua"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "f0d87ed2fc68", "deps": ["lua"]}
+      }
+    },
     "soloud": {
       "2020.2.7": {
         "linux": {"result": "pass", "run": "50779358931", "of": "b5b5cabbde10"},
@@ -1283,6 +1730,12 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "49c0406e24e1"}
       }
     },
+    "sqlite-orm": {
+      "1.10": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "4d25ce08fcdb", "deps": ["sqlite3"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4d25ce08fcdb", "deps": ["sqlite3"]}
+      }
+    },
     "sqlite3": {
       "3.55.0": {
         "linux": {"result": "pass", "run": "51363167030", "of": "72b4a677b2c7"},
@@ -1290,11 +1743,45 @@
         "windows": {"result": "pass", "run": "51363167030", "of": "98255545cf9a"}
       }
     },
+    "sqlitecpp": {
+      "3.4.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "0a5a73028e8e", "deps": ["sqlite3"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "0a5a73028e8e", "deps": ["sqlite3"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "0a5a73028e8e", "deps": ["sqlite3"]}
+      }
+    },
     "stb": {
       "2026.12.11": {
         "linux": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"},
         "macos": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"},
         "windows": {"result": "pass", "run": "50779358931", "of": "7d5dacdf24ed"}
+      }
+    },
+    "stduuid": {
+      "1.2.3": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "d9de3dfb19c4"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "d9de3dfb19c4"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "d9de3dfb19c4"}
+      }
+    },
+    "tabulate": {
+      "2.2": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "50af532f37f0"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "50af532f37f0"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "50af532f37f0"}
+      }
+    },
+    "taskflow": {
+      "4.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "036d027e292c"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "036d027e292c"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "036d027e292c"}
+      }
+    },
+    "termcolor": {
+      "2.1.0": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "d5b3113916d4"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "d5b3113916d4"}
       }
     },
     "tesseract": {
@@ -1309,6 +1796,13 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "85dd32f39d03"},
         "macos": {"result": "pass", "run": "50779358931", "of": "85dd32f39d03"},
         "windows": {"result": "fail", "run": "50779358931", "of": "85dd32f39d03", "reason": "installing `tidy-html5` failed"}
+      }
+    },
+    "tinycbor": {
+      "7.1": {
+        "linux": {"result": "pass", "run": "51463578734", "of": "19c354559732"},
+        "macos": {"result": "pass", "run": "51463578734", "of": "19c354559732"},
+        "windows": {"result": "pass", "run": "51463578734", "of": "19c354559732"}
       }
     },
     "tinygltf": {
@@ -1337,6 +1831,20 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"},
         "macos": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"},
         "windows": {"result": "pass", "run": "50779358931", "of": "0e91119ab8aa"}
+      }
+    },
+    "tl-optional": {
+      "1.1.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "2b49ec0cf5a0"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "2b49ec0cf5a0"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "2b49ec0cf5a0"}
+      }
+    },
+    "toml11": {
+      "4.4.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "410b4136636f"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "410b4136636f"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "410b4136636f"}
       }
     },
     "tomlplusplus": {
@@ -1374,11 +1882,37 @@
         "windows": {"result": "pass", "run": "51033615538", "of": "ca76850b89b6"}
       }
     },
+    "trompeloeil": {
+      "50": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "846b34084875"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "846b34084875"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "846b34084875"}
+      }
+    },
+    "tsl-robin-map": {
+      "1.4.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "ad64ac95dd97"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "ad64ac95dd97"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "ad64ac95dd97"}
+      }
+    },
+    "uni-algo": {
+      "1.2.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "0ec3a01c6cb7"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "0ec3a01c6cb7"}
+      }
+    },
     "unibilium": {
       "2.1.4": {
         "linux": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"},
         "macos": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"},
         "windows": {"result": "pass", "run": "50779358931", "of": "2d44ed35644f"}
+      }
+    },
+    "unordered-dense": {
+      "5.5.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "ee5f73b58774"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "ee5f73b58774"}
       }
     },
     "uriparser": {
@@ -1388,11 +1922,39 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "f5fda78c15e3"}
       }
     },
+    "usockets": {
+      "0.8.8": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "b871997d8e19"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "b871997d8e19"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4f48d8e8c418", "deps": ["libuv"]}
+      }
+    },
     "utf8proc": {
       "2.12.0": {
         "linux": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"},
         "macos": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"},
         "windows": {"result": "pass", "run": "50779358931", "of": "e8cfed68bfd0"}
+      }
+    },
+    "utfcpp": {
+      "5.0.1": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "7aef71b750c9"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "7aef71b750c9"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "7aef71b750c9"}
+      }
+    },
+    "uthash": {
+      "2.4.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "4bbe75237d77"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "4bbe75237d77"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4bbe75237d77"}
+      }
+    },
+    "uwebsockets": {
+      "20.81.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "6411cf086c06", "deps": ["usockets", "zlib"]},
+        "macos": {"result": "pass", "run": "51440878671", "of": "6411cf086c06", "deps": ["usockets", "zlib"]},
+        "windows": {"result": "pass", "run": "51440878671", "of": "6411cf086c06", "deps": ["usockets", "zlib"]}
       }
     },
     "volk": {
@@ -1414,6 +1976,12 @@
         "linux": {"result": "pass", "run": "51363167030", "of": "3ccc45f36957"},
         "macos": {"result": "pass", "run": "50779358931", "of": "3ccc45f36957"},
         "windows": {"result": "pass", "run": "51363167030", "of": "3ccc45f36957"}
+      }
+    },
+    "wolfssl": {
+      "5.9.6": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "6917478aa1a5"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "6917478aa1a5"}
       }
     },
     "xsimd": {
@@ -1444,6 +2012,12 @@
         "windows": {"result": "pass", "run": "50779358931", "of": "e88df785e359"}
       }
     },
+    "yyjson": {
+      "0.13.0": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "f1b32cc9f11f"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "f1b32cc9f11f"}
+      }
+    },
     "zeromq": {
       "4.3.5": {
         "linux": {"result": "pass", "run": "50779358931", "of": "edfb5209da6d"},
@@ -1456,6 +2030,20 @@
         "linux": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"},
         "macos": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"},
         "windows": {"result": "pass", "run": "50779358931", "of": "9fc51290aa6d"}
+      }
+    },
+    "zlib-ng": {
+      "2.3.3": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "411e18a334e9"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "411e18a334e9"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "411e18a334e9"}
+      }
+    },
+    "zpp-bits": {
+      "4.7.7": {
+        "linux": {"result": "pass", "run": "51440878671", "of": "4db6e67f72a1"},
+        "macos": {"result": "pass", "run": "51440878671", "of": "4db6e67f72a1"},
+        "windows": {"result": "pass", "run": "51440878671", "of": "4db6e67f72a1"}
       }
     },
     "zstd": {

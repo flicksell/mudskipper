@@ -11,3 +11,6 @@ options = { ENABLE_SHARED = false, ENABLE_ZLIB = "SYSTEM", Utf8Proc_FOUND = true
 
 [linux]
 options = { ENABLE_SSL = "OPENSSL" }
+
+[windows]
+options = { CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true }

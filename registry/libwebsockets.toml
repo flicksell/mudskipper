@@ -1,8 +1,10 @@
+# Version 5 names OpenSSL as -lssl in its CMake package, which on Linux finds no library.
 name = "libwebsockets"
-version = "5.1.0"
+version = "4.5.8"
 
 git = "https://github.com/warmcat/libwebsockets"
-tag = "v5.1.0"
-rev = "5f39aa483715b813f4d85a692fcb361b5d8d0c1b"
+tag = "v4.5.8"
+rev = "fbb0baf6af9c4324f0f1591734c78b0089b599d4"
 
-options = { LWS_WITH_SHARED = false, LWS_WITHOUT_TESTAPPS = true, LWS_WITH_HTTP3 = false }
+options = { LWS_WITH_SHARED = false, LWS_WITHOUT_TESTAPPS = true }
+deps = ["openssl"]
