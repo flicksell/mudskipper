@@ -665,7 +665,8 @@ private:
   NameMap names_;
   std::map<std::string, std::vector<KnownUrl>> urls_of_; // package -> normalised URLs
   std::set<std::string> roots_;
-  // Manifest entries the index builds on other systems only: pinned, never built here.
+  // Entries of the manifest, and of those of libraries that are mud projects, that the index
+  // builds on other systems only: pinned, never built here.
   std::set<std::string> elsewhere_;
   Lockfile lockfile_;
   fs::path lock_path_;
@@ -1194,6 +1195,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     linked = settings.sources->deps;
   } else if (project) {
     for (const Dependency& dependency : project->manifest.dependencies) {
+      // Left out here and pinned, as one of the project's own manifest is (index.md, "Systems").
+      auto wanted = spec_for(dependency.name);
+      if (!wanted) {
+        return std::unexpected(wanted.error());
+      }
+      if (const std::string systems = built_elsewhere(*wanted); !systems.empty()) {
+        if (auto pinned_only = pin(*wanted); !pinned_only) {
+          return std::unexpected(pinned_only.error());
+        }
+        if (elsewhere_.insert(dependency.name).second) {
+          status("Skipping", ticked(dependency.name) + " (for " + name +
+                                 "), which the index builds on " + systems + " only");
+        }
+        continue;
+      }
       linked.push_back(dependency.name);
     }
   }

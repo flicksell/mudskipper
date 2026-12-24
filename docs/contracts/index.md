@@ -167,7 +167,7 @@ build = "sources"
 On a system it leaves out:
 
 - **Its names still mean it.** The name map holds its names and URLs as on any system, so what asks for it is told why it is missing rather than that the index lacks it.
-- **A manifest entry that names it is left out**, with the status line ``Skipping `pthreads4w`, which the index builds on windows only``. It is pinned in `mud.lock` as on any system, so the lockfile is the same on every machine, but it is not built, linked or offered to any lookup. The manifest has no dependencies by system, so a project that needs the library on one system names it, and looks it up only there (`if(WIN32)`).
+- **A manifest entry that names it is left out**, with the status line ``Skipping `pthreads4w`, which the index builds on windows only``. It is pinned in `mud.lock` as on any system, so the lockfile is the same on every machine, but it is not built, linked or offered to any lookup. So it is too when the manifest is that of a library that is a `mud` project, which is then built without it, with ``Skipping `pthreads4w` (for greet), which the index builds on windows only``. The manifest has no dependencies by system, so a project that needs the library on one system names it, and looks it up only there (`if(WIN32)`).
 - **An optional lookup is not found**, as for any package that is not a dependency of the build: the library or project goes on without it.
 - **A required lookup is an error** (exit 1) that says where it is built: ``error: `<library>` requires `PThreads4W`, and the index builds `pthreads4w` on windows only``, whose help says to switch off what needs it on this system. The same holds for a `deps` entry of a recipe ([backends.md](backends.md)).
 
