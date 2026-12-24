@@ -6,5 +6,8 @@ git = "https://github.com/warmcat/libwebsockets"
 tag = "v4.5.8"
 rev = "fbb0baf6af9c4324f0f1591734c78b0089b599d4"
 
+# Not on macOS, where its pkg-config lookup takes the OpenSSL of Homebrew.
+systems = ["linux", "windows"]
+
 options = { LWS_WITH_SHARED = false, LWS_WITHOUT_TESTAPPS = true }
 deps = ["openssl"]
