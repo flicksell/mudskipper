@@ -68,6 +68,13 @@ CompilerFlags profile_flags(const Profile& profile);
 Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
                                                 const std::map<std::string, std::string>& values);
 
+// The oldest Meson that a library's meson.build says it can be built with (`meson_version :
+// '>= 1.4.0'` of its project()), or empty.
+std::string meson_needed(std::string_view meson_build);
+
+// Where to get a Meson of version `at_least` on `os`, whose own package may be older.
+std::string new_meson_help(std::string_view at_least, Os os);
+
 // The help for a missing tool: the command that installs it on `os` (on Linux by the
 // distribution `os_release` names). `from_machine` is the [cmake] line that leaves the lookup to
 // the machine (`from-machine = ["BISON"]`), for a configure's lookup, which on macOS and Linux

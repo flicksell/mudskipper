@@ -242,8 +242,16 @@ void set_platform(HookState& state, const std::optional<PlatformContents>& platf
     state.platform_roots = platform_roots(compiler);
     state.platform_libraries = platform->libraries;
     state.platform_headers = platform->headers;
+  } else {
+    state.platform_sdk = platform_roots(compiler);
   }
 }
+
+#ifdef _WIN32
+constexpr char path_separator = ';'; // of PATH
+#else
+constexpr char path_separator = ':'; // of PATH
+#endif
 
 // The text of /etc/os-release on Linux, for install hints; empty elsewhere.
 std::string os_release() {
@@ -252,19 +260,60 @@ std::string os_release() {
 
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
 // environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's.
+// A Meson older than the library's own meson.build asks for is passed over; `source` is where
+// that file is.
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                                    const std::vector<std::string>& tools,
-                                                   const Compiler& compiler) {
+                                                   const Compiler& compiler,
+                                                   const fs::path& source) {
   const std::string paths[] = {build_environment(compiler)["PATH"],
                                get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
   for (const std::string& tool : tools) {
     fs::path passed_over; // Windows: an MSYS or Cygwin program of that name
-    for (const std::string& path : paths) {
+    const std::string needed =
+        tool == "meson" ? deps::meson_needed(read_file(source / "meson.build").value_or(""))
+                        : std::string();
+    std::string old; // "/usr/bin/meson is 1.3.2"
+    // With a version to look for, each folder by itself: a newer one may stand behind an older.
+    std::vector<std::string> places(std::begin(paths), std::end(paths));
+    if (!needed.empty()) {
+      places.clear();
+      for (const std::string& path : paths) {
+        for (std::size_t begin = 0; begin <= path.size();) {
+          const std::size_t end = std::min(path.find(path_separator, begin), path.size());
+          places.push_back(path.substr(begin, end - begin));
+          begin = end + 1;
+        }
+      }
+      std::erase(places, "");
+    }
+    for (const std::string& path : places) {
       if (auto program = find_program(tool, path, &passed_over)) {
+        if (!needed.empty()) {
+          Command ask;
+          ask.program = *program;
+          ask.args = {"--version"};
+          const auto answer = capture(ask);
+          const std::string version =
+              answer && answer->exit_code == 0
+                  ? answer->out.substr(0, answer->out.find_first_not_of("0123456789."))
+                  : std::string();
+          if (!version.empty() && compare_versions(version, needed) < 0) {
+            if (old.empty()) {
+              old = program->string() + " is " + version;
+            }
+            continue;
+          }
+        }
         found[tool] = std::move(*program);
         break;
       }
+    }
+    if (!found.contains(tool) && !needed.empty()) {
+      return fail(ticked(name) + " needs " + ticked(tool) + " " + needed + " or newer" +
+                      (old.empty() ? ", which is not installed" : ", and " + old),
+                  deps::new_meson_help(needed, current_os()));
     }
     if (!found.contains(tool)) {
       std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
@@ -1074,7 +1123,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
-    auto tools = find_tools(name, settings.commands->tools, compiler_);
+    auto tools = find_tools(name, settings.commands->tools, compiler_, build.work_dir);
     if (!tools) {
       return std::unexpected(tools.error());
     }

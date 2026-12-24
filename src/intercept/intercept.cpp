@@ -264,6 +264,7 @@ Result<std::string> state_text(const HookState& state) {
   }
   for (const auto& [variable, folders, what] :
        {std::tuple{"MUD_PLATFORM_ROOTS", &state.platform_roots, "platform root"},
+        std::tuple{"MUD_PLATFORM_SDK", &state.platform_sdk, "platform SDK"},
         std::tuple{"MUD_SDKS", &state.sdks, "SDK folder"}}) {
     std::vector<std::string> paths;
     for (const fs::path& folder : *folders) {

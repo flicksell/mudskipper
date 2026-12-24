@@ -1,0 +1,165 @@
+#include "driver/blame.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <map>
+#include <system_error>
+
+#include "driver/driver.hpp"
+#include "util/fs.hpp"
+#include "util/names.hpp"
+#include "util/text.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+// The library files of an entry, by name.
+std::vector<std::string> library_files(const fs::path& prefix) {
+  std::vector<std::string> names;
+  std::error_code error;
+  for (fs::directory_iterator it(prefix / "lib", error), end; !error && it != end;
+       it.increment(error)) {
+    const std::string extension = it->path().extension().string();
+    if (extension == ".a" || extension == ".lib") names.push_back(it->path().filename().string());
+  }
+  return names;
+}
+
+// Whether the entry has the header `name` ("SDL_mixer.h", "openssl/ssl.h") in some folder of its
+// include/.
+bool installs_header(const fs::path& prefix, const std::string& name) {
+  const fs::path wanted = fs::path(name).lexically_normal();
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(prefix / "include", error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().filename() == wanted.filename() &&
+        ("/" + it->path().generic_string()).ends_with("/" + wanted.generic_string())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A file's name in `text`, not as the end or the start of a longer one.
+bool names_file(std::string_view text, std::string_view name) {
+  return has_word(text, name, "_-.+");
+}
+
+// What the output says went wrong, less the commands it shows: those name every dependency. From
+// the first error of CMake's or a tool's on.
+std::string complaints(std::string_view output) {
+  std::string text;
+  bool begun = false;
+  for (const std::string_view line : lines_of(output)) {
+    begun = begun || line.find("rror") != std::string_view::npos ||
+            line.starts_with("FAILED: ") || line.find("undefined ") != std::string_view::npos;
+    if (begun && line.find(" -o ") == std::string_view::npos &&
+        line.find(" /Fo") == std::string_view::npos && line.find(" /out:") == std::string_view::npos) {
+      text.append(line).append("\n");
+    }
+  }
+  return text;
+}
+
+bool points_at(const StorePackage& package, const std::string& text,
+               const std::vector<MissingFile>& missing) {
+  if (text.find("/" + package.prefix.filename().generic_string() + "/") != std::string::npos) {
+    return true;
+  }
+  return std::ranges::any_of(library_files(package.prefix),
+                             [&](const std::string& file) { return names_file(text, file); }) ||
+         std::ranges::any_of(missing, [&](const MissingFile& file) {
+           return !file.library && installs_header(package.prefix, file.name);
+         });
+}
+
+} // namespace
+
+std::set<std::string> pointed_at(const std::set<std::string>& names, const Error& error,
+                                 const Failure& failure) {
+  std::set<std::string> out;
+  for (const std::string& name : names) {
+    if (error.message.find("`" + name + "`") != std::string::npos) out.insert(name);
+  }
+  if (!out.empty()) return out;
+  const std::string text = complaints(failure.output);
+  const std::vector<MissingFile> missing = missing_files(failure.output);
+  std::map<std::string, const StorePackage*> packages;
+  for (const StorePackage& package : failure.packages) packages[package.name] = &package;
+  // The packages the output shows, and up from each to those of `names` that brought it.
+  std::set<std::string> shown;
+  for (const auto& [name, package] : packages) {
+    if (points_at(*package, text, missing)) shown.insert(name);
+  }
+  for (const std::string& name : names) {
+    if (shown.contains(name)) out.insert(name);
+  }
+  if (!out.empty()) return out;
+  for (const std::string& name : names) {
+    std::vector<std::string> open = {name};
+    std::set<std::string> seen;
+    while (!open.empty()) {
+      const std::string next = std::move(open.back());
+      open.pop_back();
+      if (!seen.insert(next).second) continue;
+      if (shown.contains(next)) out.insert(name);
+      if (const auto known = packages.find(next); known != packages.end()) {
+        open.insert(open.end(), known->second->deps.begin(), known->second->deps.end());
+      }
+    }
+  }
+  return out;
+}
+
+std::string wanted_shared(const StorePackage& package, std::string_view output) {
+  const std::vector<std::string> files = library_files(package.prefix);
+  for (const std::string_view line : lines_of(output)) {
+    if (line.find(" -o ") != std::string_view::npos ||
+        line.find("shared") == std::string_view::npos || line.starts_with("-- ")) {
+      continue;
+    }
+    for (const std::string& file : files) {
+      if (names_file(line, file)) return file;
+    }
+  }
+  return {};
+}
+
+std::string way_back(const std::set<std::string>& dependencies,
+                     const std::optional<std::set<std::string>>& built_with, const Error& error,
+                     const Failure& failure) {
+  std::set<std::string> added;
+  std::ranges::set_difference(dependencies, built_with.value_or(std::set<std::string>()),
+                              std::inserter(added, added.end()));
+  if (added.empty()) return {};
+  const auto undo = [](const std::string& name) {
+    return "`" + std::string(names::tool) + " remove " + name + "` undoes the add";
+  };
+  const std::set<std::string> pointed = pointed_at(added, error, failure);
+  const std::set<std::string>& suspects = pointed.empty() ? added : pointed;
+  if (suspects.size() > 1) {
+    std::string list;
+    for (const std::string& name : suspects) list += (list.empty() ? "`" : ", `") + name + "`";
+    return list + " come from mud, not from this machine; if one of them is the cause, " +
+           undo("<name>");
+  }
+  const std::string& name = *suspects.begin();
+  const auto package = std::ranges::find(failure.packages, name, &StorePackage::name);
+  if (package != failure.packages.end() &&
+      !wanted_shared(*package, complaints(failure.output)).empty()) {
+    return "`" + name + "` cannot come from mud, which builds static libraries, while this project "
+           "needs it as a shared one: " + undo(name);
+  }
+  if (built_with) {
+    return "the last build that worked was without `" + name + "`: " + undo(name);
+  }
+  if (!pointed.empty()) {
+    return "`" + name + "` from mud is the likely cause: " + undo(name);
+  }
+  return "`" + name + "` comes from mud, not from this machine; if that is the cause, " +
+         undo(name);
+}
+
+} // namespace mud
