@@ -1975,10 +1975,11 @@ TEST_CASE("a Find module included by name is answered as find_package would be")
     CHECK(printed(run, "PIKE_FOUND="));
     CHECK(printed(run, "PIKE_FOUND after include="));
     REQUIRE(run.requests.size() == 6);
+    const bool silent = printed(run, "Pike says nothing");
     for (std::size_t i : {2, 3, 4, 5}) {
       CHECK(run.requests[i].name == (i < 4 ? "Pike" : "Icotool"));
       CHECK(run.requests[i].answer == Answer::system);
-      CHECK(run.requests[i].found == (i < 4));
+      CHECK(run.requests[i].found == (i < 4 && silent));
     }
     CHECK(run.requests[0].name == "Freetype");
     CHECK(run.requests[0].answer == Answer::store);

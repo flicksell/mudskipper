@@ -82,7 +82,20 @@ std::optional<Command> git_command(std::vector<std::string> args,
 
 std::filesystem::path git_folder() {
   const auto git = find_program("git", get_env("PATH").value_or(""));
-  return git ? git->parent_path() : std::filesystem::path();
+  if (!git) {
+    return {};
+  }
+  const std::filesystem::path folder = git->parent_path();
+  // Git for Windows' mingw64\bin or ucrt64\bin, first on PATH in its own shell, holds curl, openssl
+  // and more. Its cmd holds git.
+  for (const std::filesystem::path& root :
+       {folder.parent_path(), folder.parent_path().parent_path()}) {
+    std::error_code error;
+    if (std::filesystem::is_regular_file(root / "cmd" / "git.exe", error)) {
+      return root / "cmd";
+    }
+  }
+  return folder;
 }
 
 } // namespace mud
