@@ -1730,7 +1730,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       continue;
     }
     // A FetchContent_Populate that found no source is a warning only under an old policy, and
-    // the configure goes on without the content.
+    // the configure goes on without the content. An entry is used again by every project that
+    // asks for the same key, which says nothing of what it lacks: so that is an error here.
     const bool unsatisfied = configured->exit_code == 0 &&
                              populate_unsatisfied(configured->out + configured->err);
     if (decision->configure_error || unsatisfied) {
@@ -1801,16 +1802,26 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       if (decision->configure_error) {
         print_output(*configured);
-        if (downloads->error) {
-          Error stopped = std::move(*downloads->error);
-          stopped.help += "; see " + log.string();
-          return std::unexpected(std::move(stopped));
+      }
+      if (downloads->error) {
+        Error stopped = std::move(*downloads->error);
+        if (!decision->configure_error) {
+          stopped.message = ticked(name) + " is configured without a download mud stopped: " +
+                            downloads->stopped;
         }
+        stopped.help += "; see " + log.string();
+        return std::unexpected(std::move(stopped));
+      }
+      if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
                                  build.pin));
       }
-      // Nothing mud can give it: configured as it is.
+      return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
+                                 "found no source for",
+                  "configures run offline; CMake's warning in " + log.string() +
+                      " says which: pin a source for it with `vendor` in " + ticked(name) +
+                      "'s entry in mud.toml");
     }
 
     // The dependency set is final, and what this pass took from the machine is known only now:

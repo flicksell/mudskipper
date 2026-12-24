@@ -176,6 +176,42 @@ class DependencyLookups(MudTestCase):
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
+    def test_a_populate_that_got_nothing_builds_no_entry(self):
+        """Its source is a command, which mud cannot run for it. CMake only warns, and an entry
+        without the content would be used by every project from then on."""
+        part = self.repo("part", {"part.h": "#define PART 8\n"})
+        self.registry({"whole": self.repo("whole", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(whole C)\n"
+            "include(FetchContent)\n"
+            "FetchContent_Declare(part DOWNLOAD_COMMAND\n"
+            '  "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/data" <SOURCE_DIR>)\n'
+            "FetchContent_Populate(part)\n"
+            "add_library(whole STATIC whole.c)\n"
+            'if(EXISTS "${part_SOURCE_DIR}/part.h")\n'
+            "  target_compile_definitions(whole PRIVATE HAVE_PART)\n"
+            '  target_include_directories(whole PRIVATE "${part_SOURCE_DIR}")\nendif()\n'
+            + INSTALL.format(name="whole", targets="whole"),
+            "whole.c": "#ifdef HAVE_PART\n#include <part.h>\n#else\n#define PART 0\n#endif\n"
+                       "int whole(void) { return PART; }\n",
+        })})
+        app = self.app("app-whole", "whole")
+        built = self.mud("build", cwd=app)
+        self.assertFailed(built)
+        self.assertErrorFormat(built, require_help=True)
+        self.assertIn("error: `whole` is configured without a download mud stopped: `part` with "
+                      "FetchContent_Populate, at CMakeLists.txt:6", built.err, msg=repr(built))
+        self.assertIn("pin a source for `part` with `vendor`", built.err, msg=repr(built))
+        self.assertEqual(self.entries("whole"), [])
+
+        # What the help says.
+        manifest = app / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            'whole = "1.0"', 'whole = { version = "1.0", vendor = { part = { git = "%s", rev = "%s" '
+            "} } }" % (part["git"], part["rev"])), encoding="utf-8")
+        ran = self.mud("run", cwd=app)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "8\n", msg=repr(ran))
+
     def test_git_by_a_bare_find_program(self):
         """As rapidyaml does. The git mud itself runs, and no other program of the user's PATH."""
         suffix = ".exe" if os.name == "nt" else ""
