@@ -6,3 +6,4 @@ tag = "v1.721.2"
 rev = "6064ae312901a77e8700e84a2341470d050fcbca"
 
 systems = ["windows"]
+targets = ["Microsoft::DirectX-Headers", "Microsoft::DirectX-Guids"]

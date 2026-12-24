@@ -4,3 +4,6 @@ version = "1.31"
 git = "https://github.com/SpartanJ/SOIL2"
 tag = "1.31"
 rev = "0823470d7fbddca4c2b130264d14b6294227be2c"
+
+# On macOS it does not link: its CMake build leaves out the CoreFoundation framework.
+systems = ["linux", "windows"]

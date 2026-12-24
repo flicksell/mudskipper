@@ -21,7 +21,7 @@ configure = [[
   "-DCMAKE_BUILD_TYPE=None", "-DCMAKE_MSVC_RUNTIME_LIBRARY=",
   "-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_INSTALL_LIBDIR=lib",
   "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY={build}/lib",
-  "-DSPIRV-Headers_SOURCE_DIR={deps.spirv-headers}",
+  "-DSPIRV-Headers_SOURCE_DIR:PATH={deps.spirv-headers}",
   "-DSPIRV_SKIP_EXECUTABLES=ON", "-DSPIRV_WERROR=OFF",
 ]]
 build = [["ninja", "-j{jobs}", "SPIRV-Tools-static", "SPIRV-Tools-link", "spirv-tools-pkg-config"]]

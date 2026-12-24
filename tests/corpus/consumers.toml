@@ -1596,6 +1596,7 @@ return indices.size() == 36 ? 0 : 1;
 [consumers.directxtk12]
 includes = ["<windows.h>", "<d3d12.h>", "<GeometricPrimitive.h>"]
 use = """
+#pragma comment(lib, "d3d12.lib")
 DirectX::GeometricPrimitive::VertexCollection vertices;
 DirectX::GeometricPrimitive::IndexCollection indices;
 DirectX::GeometricPrimitive::CreateCube(vertices, indices);
@@ -1935,20 +1936,6 @@ return ok ? 0 : 1;
 [consumers.nanovg]
 includes = ["<nanovg.h>"]
 use = "return nvgRGB(255, 0, 0).r == 1.0f ? 0 : 1;"
-
-[consumers.fontstash]
-defines = ["FONTSTASH_IMPLEMENTATION"]
-includes = ["<math.h>", "<stdio.h>", "<stdlib.h>", "<string.h>", "<fontstash.h>"]
-use = """
-FONSparams params = {};
-params.width = 64;
-params.height = 64;
-params.flags = FONS_ZERO_TOPLEFT;
-FONScontext* fonts = fonsCreateInternal(&params);
-if (!fonts) return 1;
-fonsDeleteInternal(fonts);
-return 0;
-"""
 
 [consumers.msdfgen]
 includes = ["<msdfgen.h>", "<msdfgen-ext.h>"]

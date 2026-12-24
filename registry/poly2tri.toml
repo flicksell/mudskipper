@@ -10,3 +10,4 @@ build = "sources"
 files = ["poly2tri/**/*.cc"]
 include = ["."]
 headers = ["poly2tri/**/*.h"]
+defines = ["P2T_STATIC_EXPORTS"]

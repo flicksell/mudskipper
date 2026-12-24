@@ -1,3 +1,4 @@
+# A program links d3d12.lib itself.
 # GitHub's archive, not git: it has the CRLF line ends without which cmd misreads the script that
 # compiles the shaders.
 name = "directxtk12"
