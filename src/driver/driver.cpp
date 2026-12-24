@@ -1791,6 +1791,14 @@ bool paths_unchanged(const State& state) {
 // Whether all that the last build's dependencies took from this machine is still what it was
 // (store.md, "Libraries of the machine").
 bool machine_unchanged(const State& state, const fs::path& home) {
+  // A package of the platform is known by the links to its .pc files under the home, which are
+  // made anew first: one installed since the last build has none yet.
+  if (std::ranges::any_of(state.machine, [](const auto& recorded) {
+        return recorded.first.starts_with("package ");
+      }) &&
+      !hook_environment(home, {})) {
+    return false;
+  }
   return std::all_of(state.machine.begin(), state.machine.end(), [&](const auto& recorded) {
     return machine_identity(recorded.first, home) == recorded.second;
   });
