@@ -194,8 +194,8 @@ TEST_CASE("build key: every input is in it; the resolution id leaves out what co
 TEST_CASE("build key: what a build is told about a package it sees") {
   using mud::ResolvedPackage;
   [[maybe_unused]] const auto& [name, label, pin, settings, key, prefix, source_dir, urls, meta,
-                                deps, link_targets, declared, url_hash, in_tree, populate] =
-      ResolvedPackage{};
+                                deps, link_targets, declared, url_hash, in_tree, populate,
+                                vulkan_sdk] = ResolvedPackage{};
   const ResolvedPackage base;
   const std::string text = mud::deps::given_json(base);
   const std::vector<Field<ResolvedPackage>> fields = {
@@ -215,8 +215,9 @@ TEST_CASE("build key: what a build is told about a package it sees") {
       {"url_hash", [](ResolvedPackage& p) { p.url_hash = "md5=0"; }, "told to the project only"},
       {"in_tree", [](ResolvedPackage& p) { p.in_tree = true; }},
       {"populate", [](ResolvedPackage& p) { p.populate = "zlib"; }},
+      {"vulkan_sdk", [](ResolvedPackage& p) { p.vulkan_sdk = true; }, "in its key"},
   };
-  CHECK(fields.size() == 15);
+  CHECK(fields.size() == 16);
   for (const Field<ResolvedPackage>& field : fields) {
     const std::string field_name = field.name;
     CAPTURE(field_name);

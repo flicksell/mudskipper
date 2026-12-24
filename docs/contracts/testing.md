@@ -12,7 +12,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Golden | `tests/golden/<case>/` | Data files, run by a unit test | `gen` output, byte for byte |
 | End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
-| Project corpus | M2 | | Real CMake projects in wrapped mode |
+| Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
 
 ## Running
 
@@ -112,6 +112,23 @@ Each line is at least one end-to-end test. Together they are the offline form of
 | `submodules`: a listed path, `true`, a path that is not a submodule | Only the listed one at its gitlink; all, recursively, as another source and entry; an error naming the path |
 
 Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`): downloading the managed tools; one smoke test that adds a real library from the built-in index by name, builds it and runs a program that uses it; one that resolves a tag on a real remote. Everything else that touches real libraries is the corpus runner.
+
+### What may not be trusted
+
+What a cloned project, an archive, a lockfile, a library or another user may make `mud` do is stated in the contracts named below, and each rule has a test that breaks it as an attacker would. One file holds the tests of one thing that comes from outside:
+
+| What comes from outside | Tests |
+|---|---|
+| `mud.lock` ([lockfile.md](lockfile.md), "What an entry may do") | `test_lock_entries.py` |
+| The project's folder: a `.mud/` and links in it, the repository around it, a `mud.toml` above it ([generated-cmake.md](generated-cmake.md), "The `.mud` folder") | `test_project_dir.py` |
+| An archive, and the files of a git source ([store.md](store.md), "Unpacking") | `test_archives.py`, `tests/unit/util/fetch_test.cpp` |
+| Programs with the name of one `mud` starts, and the settings of git ([store.md](store.md), "Running git") | `test_programs.py` |
+| The per-user folder: other builds, root, other users, containers, read-only and `noexec` disks ([store.md](store.md)) | `test_deps_trust.py` |
+| A library's own `mud-package.toml` ([index.md](index.md), "Trust") | `test_deps_own_file.py` |
+| What a build depends on and its key does not say ([store.md](store.md), "Build key") | `test_build_key.py` |
+| A pull request, for this repository's own workflows | `test_workflows.py` |
+
+A test that needs what only one system has (junctions, device names, containers) is skipped elsewhere with the reason beside it. A test that needs to change the machine (another user's file, a container, a library in `/usr`) runs only on the CI's machines. A rule that does not hold yet is an expected failure with the cause in a comment.
 
 ## Library corpus runner
 

@@ -44,11 +44,16 @@ void line(std::string& out, std::string_view label, std::string_view value) {
   out += text + std::string(value) + "\n";
 }
 
-// What a pin is: "git <url>, tag <tag>" and its commit, or "url <url>" and its hash.
+// What a pin is: "git <url>, tag <tag>" and its commit, "url <url>" and its hash, or
+// "folder <path>", which is used as it is.
 void source_lines(std::string& out, const Pin& pin) {
   if (pin.kind == Pin::Kind::url) {
     line(out, "source", "url " + pin.url);
     line(out, "sha256", pin.sha256);
+    return;
+  }
+  if (pin.kind == Pin::Kind::path) {
+    line(out, "source", "folder " + pin.url);
     return;
   }
   line(out, "source", "git " + pin.url + (pin.ref_kind.empty() || pin.ref_kind == "rev"

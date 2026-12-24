@@ -177,6 +177,36 @@ bool resolves_inside(const std::filesystem::path& path, const std::filesystem::p
   return !relative.empty() && *relative.begin() != "..";
 }
 
+std::filesystem::path case_on_disk(const std::filesystem::path& path) {
+#ifdef _WIN32
+  std::wstring root = path.root_name().native();
+  if (root.size() == 2 && root[1] == L':' && root[0] >= L'a' && root[0] <= L'z') {
+    root[0] = static_cast<wchar_t>(root[0] - L'a' + L'A');
+  }
+  std::filesystem::path real = root + path.root_directory().native();
+  for (const std::filesystem::path& part : path.relative_path()) {
+    const std::filesystem::path given = real / part;
+    std::wstring name = part.native();
+    WIN32_FIND_DATAW found;
+    // `*` and `?` are in no name, but would find another one here.
+    if (name.find_first_of(L"*?") == std::wstring::npos) {
+      if (const HANDLE handle = FindFirstFileW(given.c_str(), &found);
+          handle != INVALID_HANDLE_VALUE) {
+        FindClose(handle);
+        // Not so for `.`, `..` and a short name, which find a name of another kind.
+        if (CompareStringOrdinal(name.c_str(), -1, found.cFileName, -1, TRUE) == CSTR_EQUAL) {
+          name = found.cFileName;
+        }
+      }
+    }
+    real /= name;
+  }
+  return real;
+#else
+  return path;
+#endif
+}
+
 Result<std::filesystem::path> home_dir() {
 #ifdef _WIN32
   const std::string_view parent_variable = "LOCALAPPDATA";
