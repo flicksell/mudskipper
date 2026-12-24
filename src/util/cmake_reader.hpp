@@ -16,6 +16,8 @@ struct CMakeCommand {
   std::string name; // lower case
   std::vector<std::string> args;
   std::size_t line = 1;
+  std::size_t open = 0;                       // the position of its '('
+  std::size_t close = std::string_view::npos; // of the matching ')'; npos when there is none
 };
 
 // Reads CMake's language just far enough to list its commands and their arguments.
@@ -38,8 +40,9 @@ public:
         CMakeCommand command{lower(text_.substr(start, pos_ - start)), {}, cmd_line};
         while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t')) advance();
         if (pos_ < text_.size() && text_[pos_] == '(') {
+          command.open = pos_;
           advance();
-          read_arguments(command.args);
+          if (read_arguments(command.args)) command.close = pos_ - 1;
           return command;
         }
       } else {
@@ -107,7 +110,8 @@ private:
     while (pos_ < text_.size() && text_[pos_] != '\n') advance();
   }
 
-  void read_arguments(std::vector<std::string>& args) {
+  // Past the ')' that ends the arguments; false when the text ends first.
+  bool read_arguments(std::vector<std::string>& args) {
     int depth = 0;
     while (pos_ < text_.size()) {
       const char c = text_[pos_];
@@ -121,7 +125,7 @@ private:
         advance();
       } else if (c == ')') {
         advance();
-        if (depth-- == 0) return;
+        if (depth-- == 0) return true;
       } else if (c == '"') {
         std::string value;
         advance();
@@ -143,6 +147,7 @@ private:
         args.push_back(std::move(value));
       }
     }
+    return false;
   }
 
   std::string_view text_;
