@@ -6,7 +6,8 @@ tag = "2.6.1"
 rev = "278b25d8387b3d8454098dde4f27152b81961d1e"
 
 find = ["mongoc", "bson"]
-options = { ENABLE_ZLIB = "SYSTEM" }
+targets = ["mongoc::static"]
+options = { ENABLE_SHARED = false, ENABLE_ZLIB = "SYSTEM" }
 
 [linux]
 options = { ENABLE_SSL = "OPENSSL" }

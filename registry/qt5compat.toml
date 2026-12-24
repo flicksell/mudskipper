@@ -8,3 +8,4 @@ rev = "c196c3ea1a6ad4b5851fb18f6033880ee60e0475"
 repositories = ["https://code.qt.io/qt/qt5compat.git"]
 
 find = ["Qt6Core5Compat"]
+targets = ["Qt6::Core5Compat"]

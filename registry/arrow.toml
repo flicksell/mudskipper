@@ -5,6 +5,15 @@ git = "https://github.com/apache/arrow"
 tag = "apache-arrow-26.0.1"
 rev = "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
 
+find = ["Arrow"]
+targets = ["Arrow::arrow_static"]
 subdir = "cpp"
 
-options = { ARROW_DEPENDENCY_SOURCE = "SYSTEM", ARROW_MIMALLOC = false }
+[options]
+ARROW_BUILD_SHARED = false
+ARROW_BUILD_UTILITIES = false
+ARROW_DEPENDENCY_SOURCE = "SYSTEM"
+ARROW_DEPENDENCY_USE_SHARED = false
+ARROW_MIMALLOC = false
+ARROW_USE_CCACHE = false
+ARROW_USE_SCCACHE = false

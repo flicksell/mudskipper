@@ -3,3 +3,5 @@ version = "3.2.0"
 
 url = "https://www.libsdl.org/projects/SDL_net/release/SDL3_net-3.2.0.tar.gz"
 sha256 = "098522fc26d4e302ef9348aee6e76e67fe504dfefd7f596236568f8330570c41"
+
+find = ["SDL3_net"]

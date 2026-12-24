@@ -8,3 +8,4 @@ rev = "0553d50c83f3862d5100518110f83ff7f7fe3e49"
 repositories = ["https://github.com/PhilipHazel/pcre2"]
 
 targets = ["pcre2::pcre2-8-static"]
+options = { PCRE2_BUILD_PCRE2GREP = false }

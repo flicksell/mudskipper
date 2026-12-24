@@ -11,5 +11,7 @@ build = "sources"
 
 [sources]
 files = ["src/*.cpp"]
+include = ["include"]
+headers = ["include/**/*.hpp", "include/**/*.inl"]
 defines = ["TMXLITE_STATIC", "USE_EXTLIBS"]
 deps = ["pugixml", "zlib", "zstd"]

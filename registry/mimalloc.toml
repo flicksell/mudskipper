@@ -4,3 +4,7 @@ version = "3.7.2"
 git = "https://github.com/microsoft/mimalloc"
 tag = "v3.7.2"
 rev = "d152301e379fd5040408a9a1f60b4b0db9811ab4"
+
+[options]
+MI_BUILD_OBJECT = false
+MI_BUILD_SHARED = false

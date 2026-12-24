@@ -492,7 +492,7 @@ Rules 2 to 5 give the entry's *default targets* (`default_targets` in `inspect`)
 
 A **root or dev dependency** that ends with no target is an error that lists its exported library targets (up to 20, then a count) and shows the `targets = [...]` line to add. Any other package with no target is linked through whatever depends on it.
 
-In the spike rules 1 to 3 chose correctly for 27 of 35 libraries. Rule 4 came later, when 31 entries of the index named a target that it finds. abseil and boost, which are many libraries, need `targets`, and so does libzmq, whose target is not named after the package. *To be proven in milestone 1: rule 3 as worded here was checked against the spike's recorded target lists, not run.*
+In the spike rules 1 to 3 chose correctly for 27 of 35 libraries. Rule 4 came later, for the entries of the index that named a target which it finds. abseil and boost, which are many libraries, need `targets`, and so does libzmq, whose target is not named after the package. *To be proven in milestone 1: rule 3 as worded here was checked against the spike's recorded target lists, not run.*
 
 ## What the project links
 

@@ -8,3 +8,4 @@ rev = "6439e335f47fea1599bde3a3e883304669fa80d6"
 repositories = ["https://code.qt.io/qt/qtwebchannel.git"]
 
 find = ["Qt6WebChannel", "Qt6WebChannelQuick"]
+targets = ["Qt6::WebChannel"]

@@ -8,3 +8,4 @@ rev = "130f50637124ac4c490185bbc44ebed358cb36c0"
 repositories = ["https://code.qt.io/qt/qtwebsockets.git"]
 
 find = ["Qt6WebSockets"]
+targets = ["Qt6::WebSockets"]

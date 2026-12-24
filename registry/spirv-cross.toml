@@ -6,5 +6,5 @@ tag = "vulkan-sdk-1.4.370.0"
 rev = "9386697ee5848b5244ebd39009568822a9d915bb"
 
 find = ["SPIRV-Cross", "spirv_cross_core", "spirv_cross_glsl", "spirv_cross_hlsl", "spirv_cross_msl", "spirv_cross_cpp", "spirv_cross_reflect", "spirv_cross_util", "spirv_cross_c"]
-
+options = { SPIRV_CROSS_SHARED = false, SPIRV_CROSS_STATIC = true }
 targets = ["spirv-cross-core"]

@@ -5,4 +5,5 @@ git = "https://github.com/SRombauts/SQLiteCpp"
 tag = "3.4.0"
 rev = "df0a28ca9733f687ab7ce77f070c0df84368a45e"
 
+find = ["SQLiteCpp"]
 options = { SQLITECPP_INTERNAL_SQLITE = false, SQLITE_ENABLE_COLUMN_METADATA = false }

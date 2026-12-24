@@ -11,3 +11,4 @@ find = [
   "Qt6ImageFormats",
   "Qt6QTgaPlugin", "Qt6QWbmpPlugin", "Qt6QICNSPlugin", "Qt6QTiffPlugin", "Qt6QWebpPlugin",
 ]
+targets = ["Qt6::QTgaPlugin"]

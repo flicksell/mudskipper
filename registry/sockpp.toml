@@ -4,3 +4,5 @@ version = "1.0.0"
 git = "https://github.com/fpagliughi/sockpp"
 tag = "v1.0.0"
 rev = "e6c4688a576d95f42dd7628cefe68092f6c5cd0f"
+
+options = { SOCKPP_BUILD_SHARED = false, SOCKPP_BUILD_STATIC = true }

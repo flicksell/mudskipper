@@ -11,6 +11,9 @@ rev = "7b2387161c542fa9f427352dcdef76097d0d692b"
 # minizip with MINIZIP::minizip, which is what projects look for (endless-sky's pkg-config
 # minizip). Without it the names are minizip-ng's. Its headers include zlib.h when they can find
 # one, so zlib is required: built from the store, never the machine's.
+MZ_COMPAT = true
 CMAKE_REQUIRE_FIND_PACKAGE_ZLIB = true
 MZ_FETCH_LIBS = false
+MZ_FORCE_FETCH_LIBS = false
+MZ_LIBBSD = false
 MZ_PPMD = false

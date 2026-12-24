@@ -6,4 +6,4 @@ tag = "release-3.4.10"
 rev = "9c8724d8d375b5576571ab1da7dd4ae384406308"
 
 # With MSVC it builds its own copies of the image libraries by default.
-options = { SDLIMAGE_VENDORED = false }
+options = { SDLIMAGE_INSTALL_CPACK = false, SDLIMAGE_VENDORED = false }

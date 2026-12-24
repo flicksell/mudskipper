@@ -4,3 +4,5 @@ version = "4.28"
 git = "https://github.com/brofield/simpleini"
 tag = "v4.28"
 rev = "2b09bcb4fe08e8677b023f31bed1259ee076ee05"
+
+find = ["SimpleIni"]

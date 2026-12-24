@@ -15,6 +15,7 @@ find = [
   "Qt6QuickWidgets", "Qt6QuickLayouts", "Qt6QuickShapes", "Qt6QuickDialogs2",
   "Qt6QuickParticles", "Qt6QuickEffects", "Qt6QuickTest", "Qt6QuickVectorImage",
 ]
+targets = ["Qt6::Qml"]
 # Qt Quick is left out unless qsb, qtshadertools's program, is found; its vector images need Qt6Svg.
 deps = ["qtshadertools", "qtsvg"]
 # With a precompiled header for each of its hundred modules the build filled the disk of a CI
