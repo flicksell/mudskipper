@@ -242,7 +242,10 @@ libtommath 1.3.0 include=tommath.h
 linenoise 2.0 include=linenoise.h
 llhttp 9.5.0 pc=libllhttp include=llhttp.h
 lmdb 1.0.2 include=lmdb.h
+mariadb-connector-c 3.4.12 pc=libmariadb include=mariadb
 miniz 3.1.2 pc=miniz include=miniz
+mongo-c-driver 2.6.1 pc=bson2-static,mongoc2-static include=bson-2.6.1,mongoc-2.6.1
+mongo-cxx-driver 4.6.2 pc=libbsoncxx1-static,libmongocxx1-static include=bsoncxx,mongocxx
 mustache 4.1 include=mustache.hpp
 nlopt 2.11.0 pc=nlopt include=nlopt.h,nlopt.hpp
 nng 1.12.5 include=nng
@@ -263,6 +266,7 @@ readerwriterqueue 1.0.7 include=readerwriterqueue
 redis-plus-plus 1.3.15 pc=redis++ include=sw
 reflect-cpp 0.27.1 include=rfl,rfl.hpp
 replxx 0.0.4 include=replxx.h,replxx.hxx
+restinio 0.7.10 include=restinio
 robin-hood-hashing 3.11.5 include=robin_hood.h
 scnlib 4.0.1 include=scn
 soci 4.1.4 include=soci
