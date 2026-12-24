@@ -158,7 +158,12 @@ def load_libraries() -> list[dict[str, Any]]:
                 "program": program,
                 "program_deps": {n: str(tree[n][0]["version"]) for n in [name, *consumer.get("deps", [])]},
                 "systems": systems,
-                "deps": {s: measured[s].get("deps", []) for s in SYSTEMS if systems[s]["state"] == "pass"},
+                # A build can also use a library its own project fetches, which has no page here.
+                "deps": {
+                    s: [d for d in measured[s].get("deps", []) if d in tree]
+                    for s in SYSTEMS
+                    if systems[s]["state"] == "pass"
+                },
                 "note": note.read_text(encoding="utf-8").strip() if note.is_file() else "",
             }
         )
