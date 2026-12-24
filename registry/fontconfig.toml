@@ -26,3 +26,13 @@ install = [
   ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
   ["make", "-C", "src", "install", "DESTDIR={destdir}"],
 ]
+
+[windows.commands]
+tools = ["meson", "ninja", "gperf"]
+deps = ["freetype", "expat"]
+configure = [[
+  "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+  "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
+]]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [["meson", "install"]]

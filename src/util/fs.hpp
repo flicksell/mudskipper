@@ -36,6 +36,10 @@ Result<void> check_no_links(const std::filesystem::path& root,
 // too). A path that cannot be resolved is not inside.
 bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder);
 
+// `path`, absolute, with each part in the case it has on disk and the drive's letter in upper case,
+// on Windows; elsewhere, and for parts that do not exist, as it is. Links and short names stay.
+std::filesystem::path case_on_disk(const std::filesystem::path& path);
+
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 

@@ -782,9 +782,18 @@ Result<int> execute(const Args& args) {
                          "`-C` takes a folder that exists");
     }
   }
-  const fs::path cwd = fs::current_path(error);
+  const fs::path given = fs::current_path(error);
   if (error) {
     return fail("cannot find the current folder: " + os_message(error));
+  }
+  // CMake takes its folders in the case they have on disk, so `d:\app` for `D:\App` would give
+  // one build two names for each of its files.
+  const fs::path cwd = case_on_disk(given);
+  if (cwd.native() != given.native()) {
+    fs::current_path(cwd, error);
+    if (error) {
+      return fail("cannot use the folder " + cwd.string() + ": " + os_message(error));
+    }
   }
 
   if (command == "new") {

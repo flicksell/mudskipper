@@ -20,6 +20,13 @@ FIXTURES = REPO / "tests" / "fixtures"
 # Set by run.py before tests are loaded.
 MUD_BINARY = None
 
+# No permission stops root, and only root can give a file to somebody else.
+AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
+# The machines of the CI, which a test may change: they are thrown away.
+IN_CI = os.environ.get("GITHUB_ACTIONS") == "true"
+# Whether a test may do as root what the user may not: on the Linux machines of the CI alone.
+CAN_SUDO = IN_CI and sys.platform == "linux"
+
 
 def remove_tree(path):
     """shutil.rmtree for a folder that may hold what mud makes read-only: the store's sources
@@ -31,6 +38,71 @@ def remove_tree(path):
                 os.chmod(full, os.stat(full).st_mode | stat.S_IWUSR)
     os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)
     shutil.rmtree(path)
+
+
+def folder_links():
+    """How a link to a folder can be made on this system, as {kind: make(target, link)}. A
+    junction is Windows' own, which no user needs a right to make and no is_symlink() names."""
+
+    def symbolic(target, link):
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError as error:
+            raise unittest.SkipTest(f"cannot make symbolic links here: {error}")
+
+    kinds = {"symbolic link": symbolic}
+    if sys.platform == "win32":
+        import _winapi
+
+        kinds["junction"] = lambda target, link: _winapi.CreateJunction(str(target), str(link))
+    return kinds
+
+
+def is_link(path):
+    """Whether `path` is a symbolic link or a junction."""
+    if os.path.islink(path):
+        return True
+    try:
+        return bool(getattr(os.lstat(path), "st_reparse_tag", 0))
+    except FileNotFoundError:
+        return False
+
+
+def contents(root):
+    """What is under `root`, links not followed: {relative path: bytes, or None for a folder}."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(Path(root).rglob("*"))
+    }
+
+
+def own_by_another(*paths):
+    """Gives files and folders to a user who is neither the one running the tests nor root.
+    Skips the test where nobody may."""
+    paths = [str(path) for path in paths]
+    if sys.platform == "win32":
+        if not IN_CI:
+            raise unittest.SkipTest("needs an administrator, to give a file to another user")
+        for path in paths:
+            guests = "*S-1-5-32-546"
+            subprocess.run(["icacls", path, "/setowner", guests], check=True, capture_output=True)
+    elif AS_ROOT:
+        for path in paths:
+            os.chown(path, 12345, -1, follow_symlinks=False)
+    elif CAN_SUDO:
+        subprocess.run(["sudo", "-n", "chown", "-h", "12345", *paths], check=True)
+    else:
+        raise unittest.SkipTest("needs root, to give a file to another user")
+
+
+def short_path(path):
+    """The path in Windows' short names (`PROGRA~1`), or None when the disk keeps none."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(1024)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    short = buffer.value if 0 < length < len(buffer) else ""
+    return Path(short) if "~" in Path(short).name else None
 
 
 class Completed:
@@ -155,7 +227,8 @@ class MudTestCase(unittest.TestCase):
             env=env or self.env(),
             input=stdin,
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # what mud writes, on Windows too; a compiler may write another
+            errors="replace",
             timeout=600,
         )
         return Completed(result.returncode, result.stdout, result.stderr)
