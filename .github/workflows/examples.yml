@@ -9,8 +9,6 @@ on:
       - .github/workflows/examples.yml
       - examples/**
       - tests/examples/**
-      - src/**
-      - registry/**
   workflow_dispatch:
 
 permissions:
