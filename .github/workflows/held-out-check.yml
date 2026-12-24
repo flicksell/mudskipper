@@ -1,23 +1,20 @@
 name: Held-out checks
 
 # Follow-up jobs of the held-out sweeps. Each round replaced the jobs of the one before (runs
-# 51223958655 and 51225061404 for docs/notes/held-out-2.md, 51240801240 for moving-over.md). This
-# one, for docs/notes/held-out-3.md: `mud add` in the projects of held-out-3.toml that `mud build`
-# builds on Linux, by the rule in that file, each checked for what it links (tests/sweep/moved.py).
-# Nothing fails the jobs: the table is the result.
+# 51223958655 and 51225061404 for docs/notes/held-out-2.md, 51240801240 for moving-over.md,
+# 51454011111, 51559661275 and 51570713912 for held-out-3.md). This one: the 27 `mud add` trials of
+# held-out-3.md again (tests/sweep/moved.py), and every entry of the index moved into an open
+# project (tests/sweep/platform_pairs.py). Started by hand. Nothing fails the jobs: the tables are
+# the result.
 on:
   workflow_dispatch:
-  push:
-    branches: [held-out-3]
-    paths: [.github/workflows/held-out-check.yml]
 
 permissions:
   contents: read
 
 env:
-  # The trials so far: runs 51454011111 and 51559661275. Now 86Box, whose setup was corrected, and
-  # the two where the error of an add named a tool to install, with that tool.
-  PROJECTS: 86box libvncserver datoviz
+  # The 16 projects that `mud build` builds on Linux and `mud status` then offers a library for.
+  PROJECTS: 86box amgcl apkstudio datoviz fluentui hotspot julius libvncserver porla qgroundcontrol simplenes slop supertux triton vexcl widelands
 
 jobs:
   mud:
@@ -56,9 +53,9 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
       - shell: bash
         env: { PROJECT: "${{ matrix.project }}" }
-        # The container of sweep-system.yml, and the tool an add asked for.
+        # The container of sweep-system.yml. libvncserver has Ubuntu's Meson, which glib finds old.
         run: |
-          case "$PROJECT" in libvncserver) TOOLS=meson ;; datoviz) TOOLS=gperf ;; *) TOOLS= ;; esac
+          case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
           export TOOLS
           chmod +x mud-bin/mud
           docker run --rm -i -e PROJECT -e TOOLS -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
@@ -81,77 +78,44 @@ jobs:
         if: ${{ !cancelled() }}
         with: { name: "moved-${{ matrix.project }}", path: moved, retention-days: 90 }
 
-  # The smallest projects that show what stopped an add in run 51559661275.
-  reproduce:
-    name: Reproductions
+  platform:
+    name: Index entries and the platform (${{ matrix.shard }}/3)
     needs: mud
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: mud-check, path: mud-bin }
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
       - shell: bash
+        env: { SHARD: "${{ matrix.shard }}/3" }
         run: |
           chmod +x mud-bin/mud
-          docker run --rm -i -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
+          docker run --rm -i -e SHARD -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
             -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+          set -euo pipefail
           apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ca-certificates curl git \
-            pkg-config libgl-dev libegl-dev libglx-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev \
-            libxss-dev libxtst-dev libxkbcommon-dev libudev-dev \
-            libglew-dev libsdl2-mixer-dev libusb-1.0-0-dev > /dev/null
-          export MUD_HOME=/s/h; mkdir -p /s/h
-          # try <title> [package to add]: from a fresh state, in the current folder
-          try() {
-            echo; echo "######## $1"; rm -rf .mud mud.toml mud.lock
-            if [ -n "$2" ]; then /w/mud-bin/mud add "$2"; fi
-            /w/mud-bin/mud build 2>&1 | tail -n 40; echo "exit ${PIPESTATUS[0]}"; /w/mud-bin/mud status
-          }
-
-          mkdir -p /r/glew && cd /r/glew
-          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(g C)' 'find_package(GLEW REQUIRED)' \
-            'add_executable(g main.c)' 'target_link_libraries(g PRIVATE GLEW::GLEW)' > CMakeLists.txt
-          printf '%s\n' '#include <GL/glew.h>' 'int main(void) { return glewInit() == 12345; }' > main.c
-          dpkg -l libopengl-dev | tail -1
-          try "glew, the machine's"
-          try "glew, added, with libopengl-dev" glew
-          apt-get remove -y -q libopengl-dev > /dev/null 2>&1; ls /usr/lib/x86_64-linux-gnu/libOpenGL.so
-          rm -rf /s/h/store
-          try "glew, added, without libopengl-dev" glew
-          apt-get install -y -q libopengl-dev libglew-dev > /dev/null
-
-          mkdir -p /r/mixer/cmake && cd /r/mixer
-          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(m C)' \
-            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")' 'find_package(SDL2 REQUIRED)' \
-            'find_package(SDL2_mixer REQUIRED)' \
-            'message(WARNING "include ${SDL2_MIXER_INCLUDE_DIR} library ${SDL2_MIXER_LIBRARY}")' \
-            'add_executable(m main.c)' \
-            'target_include_directories(m PRIVATE ${SDL2_INCLUDE_DIRS} ${SDL2_MIXER_INCLUDE_DIR})' \
-            'target_link_libraries(m PRIVATE ${SDL2_MIXER_LIBRARY} ${SDL2_LIBRARIES})' > CMakeLists.txt
-          printf '%s\n' 'find_path(SDL2_MIXER_INCLUDE_DIR SDL_mixer.h PATH_SUFFIXES include include/SDL2)' \
-            'find_library(SDL2_MIXER_LIBRARY NAMES SDL2_mixer)' 'set(SDL2_MIXER_LIBRARIES ${SDL2_MIXER_LIBRARY})' \
-            'include(FindPackageHandleStandardArgs)' \
-            'find_package_handle_standard_args(SDL2_mixer REQUIRED_VARS SDL2_MIXER_LIBRARIES)' > cmake/FindSDL2_mixer.cmake
-          printf '%s\n' '#include "SDL.h"' '#include "SDL_mixer.h"' \
-            'int main(int c, char **v) { (void)c; (void)v; return Mix_Init(0) == 12345; }' > main.c
-          try "sdl2_mixer by a module of the project, the machine's"
-          try "sdl2_mixer by a module of the project, added" sdl2_mixer
-
-          mkdir -p /r/usb && cd /r/usb
-          printf '%s\n' 'cmake_minimum_required(VERSION 3.24)' 'project(u C)' 'include(FetchContent)' \
-            'FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.0 GIT_SHALLOW TRUE)' \
-            'FetchContent_MakeAvailable(SDL3)' 'add_executable(u EXCLUDE_FROM_ALL main.c)' > CMakeLists.txt
-          echo 'int main(void) { return 0; }' > main.c
-          try "libusb looked up by an SDL3 in the build, added" libusb
-
-          mkdir -p /r/own/cmake /r/own/lib && cd /r/own
-          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(o C)' 'add_library(own lib/own.c)' \
-            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")' 'find_package(own REQUIRED)' > CMakeLists.txt
-          echo 'int own(void) { return 0; }' > lib/own.c; echo 'set(own_FOUND TRUE)' > cmake/Findown.cmake
-          try "the project's own library, by an empty module of the project"
-          exit 0
+          apt-get install -y -q --no-install-recommends \
+            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
+            bison flex gperf nasm perl m4 autoconf automake libtool pkg-config pipx \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev libglu1-mesa-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev libvulkan-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
+          pipx install meson > /dev/null
+          export PATH="${HOME}/.local/bin:${PATH}" MUD_HOME=/s/h; mkdir -p /s/h /s/p
+          python3 -u tests/sweep/platform_pairs.py --mud mud-bin/mud --work /s/p --out pairs --shard "$SHARD"
+          chmod -R a+rwX pairs
           SH
+          cat pairs/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with: { name: "pairs-${{ matrix.shard }}", path: pairs, retention-days: 90 }
 
   table:
     name: Table

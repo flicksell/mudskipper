@@ -1066,6 +1066,33 @@ std::map<std::string, std::string> changed_declared_targets(std::string_view out
   return out;
 }
 
+// The names of [dependencies] and [dev-dependencies].
+std::set<std::string> dependency_names(const Manifest& manifest) {
+  std::set<std::string> names;
+  for (const auto* list : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *list) {
+      names.insert(dep.name);
+    }
+  }
+  return names;
+}
+
+// The packages of the store that `graph` holds, for `way_back`.
+std::vector<StorePackage> store_packages(const Graph& graph) {
+  std::vector<StorePackage> packages;
+  for (const ResolvedPackage& dep : graph.packages) {
+    if (dep.in_tree) {
+      continue;
+    }
+    StorePackage package{dep.name, dep.prefix, {}};
+    for (const auto& [name, key] : dep.meta.deps) {
+      package.deps.push_back(name);
+    }
+    packages.push_back(std::move(package));
+  }
+  return packages;
+}
+
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
@@ -1485,10 +1512,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         std::erase_if(missing, [&](const MissingLookup& lookup) {
           return error != nullptr && names_missing(error->message, lookup, this_os());
         });
-        // An open build refused nothing: an optional lookup that finds nothing on this machine is
-        // no news, and explains nothing unless CMake's error names it.
-        std::erase_if(missing, [](const MissingLookup& lookup) {
-          return lookup.open && !lookup.required && !lookup.mentioned;
+        // An open build refused nothing. With an earlier build that worked, or an error about a
+        // library that was moved, an optional lookup that finds nothing on this machine is no
+        // news: it is left out unless CMake's error names it.
+        const bool moved =
+            open && (state.built_with.contains(profile_name) ||
+                     !pointed_at(dependency_names(package.manifest), Error{},
+                                 {result->out + result->err, store_packages(graph)})
+                          .empty());
+        std::erase_if(missing, [&](const MissingLookup& lookup) {
+          return moved && !lookup.required && !lookup.mentioned;
         });
         for (const MissingLookup& lookup : missing) {
           status("Missing", missing_text(lookup));
@@ -1684,33 +1717,6 @@ bool prefixes_exist(const State& state, const std::string& profile) {
                      [&](const std::string& prefix) {
                        return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
                      });
-}
-
-// The names of [dependencies] and [dev-dependencies].
-std::set<std::string> dependency_names(const Manifest& manifest) {
-  std::set<std::string> names;
-  for (const auto* list : {&manifest.dependencies, &manifest.dev_dependencies}) {
-    for (const Dependency& dep : *list) {
-      names.insert(dep.name);
-    }
-  }
-  return names;
-}
-
-// The packages of the store that `graph` holds, for `way_back`.
-std::vector<StorePackage> store_packages(const Graph& graph) {
-  std::vector<StorePackage> packages;
-  for (const ResolvedPackage& dep : graph.packages) {
-    if (dep.in_tree) {
-      continue;
-    }
-    StorePackage package{dep.name, dep.prefix, {}};
-    for (const auto& [name, key] : dep.meta.deps) {
-      package.deps.push_back(name);
-    }
-    packages.push_back(std::move(package));
-  }
-  return packages;
 }
 
 // `failure` is filled as far as the build gets.

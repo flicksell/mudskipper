@@ -506,6 +506,20 @@ TEST_CASE("backends: sources.libraries is read from an index file and a manifest
   CHECK(unknown.error().message.find("sources.libraries.INIReader.linux") != std::string::npos);
 }
 
+TEST_CASE("the Meson a library asks for is read from its own meson.build") {
+  using mud::deps::meson_needed;
+  CHECK(meson_needed("project('glib', 'c',\n  version : '2.90.3',\n  meson_version : '>= 1.4.0',\n"
+                     "  default_options : ['b_ndebug=if-release'])\n") == "1.4.0");
+  CHECK(meson_needed("project('x', 'c', meson_version: '>=0.54.0')") == "0.54.0");
+  CHECK(meson_needed("project('x', 'c', meson_version: ['>= 1.3', '< 2'])") == "1.3");
+  CHECK(meson_needed("# meson_version : '>= 9.0'\nproject('x', 'c')\n").empty());
+  CHECK(meson_needed("project('x', 'c', meson_version: '< 2')\nif v.version_compare('>= 3')\n")
+            .empty());
+  CHECK(meson_needed("").empty());
+  CHECK(mud::deps::new_meson_help("1.4.0", mud::Os::linux_os).find("1.4.0 or newer") !=
+        std::string::npos);
+}
+
 TEST_CASE("backends: the help for a missing tool names an install that the search reaches") {
   using mud::Os;
   using mud::deps::tool_install_help;

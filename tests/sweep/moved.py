@@ -9,6 +9,9 @@ machine, build again, and look at what the build then links. Linux only.
 Which libraries: of those `mud status` offers a `mud add` for after the first build, the first and
 the last by name. Each is tried on its own, in the clone without the other's mud.toml.
 
+After an add whose build stops, what the message leaves the user: whether its help names `mud
+remove` of the added library, and whether the project builds again after that.
+
 What the program links is read here from the link lines of build.ninja and from the ELF files,
 and not taken from mud's own report, which is shown beside it.
 """
@@ -150,7 +153,7 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
     result["offered"] = sorted(set(OFFERED.findall(shown)))
     for package in dict.fromkeys(result["offered"][:1] + result["offered"][-1:]):
         trial = {"package": package, "builds": False, "count": None, "warnings": [], "row": "",
-                 "error": "", "links": None}
+                 "error": "", "links": None, "way_back": None, "back": None}
         result["trials"].append(trial)
         fresh()
         say(f"mud add {package}")
@@ -164,8 +167,13 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
         if not ok:
             trial["error"] = " | ".join(
                 l.strip() for l in text.splitlines()
-                if re.match(r"\s*(error|help|Missing)\b", l))[:600] or sweep.first_error(text)[:300]
+                if re.match(r"\s*(error|help|Missing)\b", l))[:900] or sweep.first_error(text)[:300]
             say(f"failed: {trial['error']}\n" + "\n".join(text.splitlines()[-60:]))
+            trial["way_back"] = f"mud remove {package}`" in trial["error"]
+            if trial["way_back"]:
+                say(f"mud remove {package}")
+                removed = sweep.run([mud, "remove", package], folder, log, 600, env)
+                trial["back"] = removed["exit"] == 0 and built()[0]
             continue
         counted = COUNT.search(text)
         trial["count"] = int(counted.group(1)) if counted else 0
@@ -182,18 +190,27 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
     return result
 
 
+def returned(trial: dict) -> str:
+    if trial["builds"]:
+        return "-"
+    if not trial.get("way_back"):
+        return "no way back named"
+    return "yes" if trial["back"] else "no"
+
+
 def table(results: list[dict]) -> str:
     lines = ["| Project | From the machine | Added | Builds | Links the store's copy | Then from the "
-             "machine | mud says |", "|---|---:|---|---|---|---:|---|"]
+             "machine | Builds after `mud remove` | mud says |", "|---|---:|---|---|---|---:|---|---|"]
     for r in results:
         if not r["trials"]:
             lines.append(f"| {r['name']} | {r['count'] if r['count'] is not None else '-'} | - | - "
-                         f"| - | - | {sweep.cell(r['note'] or 'no index library in its rows')} |")
+                         f"| - | - | - | {sweep.cell(r['note'] or 'no index library in its rows')} |")
         for t in r["trials"]:
             says = "; ".join(t["warnings"]) or t["error"] or " ".join(t["row"].split())
             lines.append(f"| {r['name']} | {r['count']} | `{t['package']}` | "
                          f"{'yes' if t['builds'] else 'no'} | {verdict(t)} | "
-                         f"{t['count'] if t['count'] is not None else '-'} | {sweep.cell(says)} |")
+                         f"{t['count'] if t['count'] is not None else '-'} | {returned(t)} | "
+                         f"{sweep.cell(says)} |")
     return "\n".join(lines) + "\n"
 
 
