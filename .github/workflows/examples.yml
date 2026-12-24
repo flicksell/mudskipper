@@ -1,7 +1,7 @@
 name: Examples
 
-# Builds, runs and tests every project of examples/ on each system in both profiles, each from an
-# empty per-user folder (tests/examples/run.py).
+# Builds, runs and tests every project of examples/ on each system in both profiles, starting from
+# an empty per-user folder (tests/examples/run.py).
 on:
   push:
     branches: [main, examples]
@@ -28,14 +28,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The examples with large dependencies are jobs of their own, but on macOS, of which
-        # GitHub gives out few machines.
+        # As few jobs as will do: the repository's workflows share the machines. The examples with
+        # large dependencies are a job of their own, but on macOS, whose machines are fewest.
         include:
           - { system: Linux, os: ubuntu-24.04, part: Small, choose: "--except http-client,drogon-api,game-loop,protobuf-messages" }
           - { system: Linux, os: ubuntu-24.04, part: Large, choose: "--only http-client,drogon-api,game-loop,protobuf-messages" }
           - { system: Windows, os: windows-latest, part: Small, choose: "--except http-client,drogon-api,game-loop,protobuf-messages" }
-          - { system: Windows, os: windows-latest, part: Large, choose: "--only http-client,drogon-api,game-loop" }
-          - { system: Windows, os: windows-latest, part: protobuf, choose: "--only protobuf-messages" }
+          - { system: Windows, os: windows-latest, part: Large, choose: "--only http-client,drogon-api,game-loop,protobuf-messages" }
           - { system: macOS, os: macos-15, part: All, choose: "" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

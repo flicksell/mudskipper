@@ -3,8 +3,9 @@
     python3 tests/examples/run.py --mud build/mud --out results [--only a,b | --except a,b]
     python3 tests/examples/run.py --table results
 
-Each example is copied to a scratch folder and given a per-user folder of its own, so that its
-first build fetches and builds every dependency. The dev profile uses the committed mud.lock; the
+Each example is copied to a scratch folder. All of them use one per-user folder, empty at the start,
+as on a machine of somebody who tries them in turn: a library that two of them need is built for the
+first, so the time of a first build depends on what ran before. The dev profile uses the committed mud.lock; the
 release profile comes after `mud update`, so it uses the newest index entries instead. No step
 opens a window, and a server answers itself on a port the system chooses and stops.
 
@@ -77,14 +78,16 @@ def remove_tree(path):
 class Session:
     """`mud` in one copy of an example, with a log of all it printed."""
 
-    def __init__(self, mud, home, folder, log):
-        self.mud, self.folder, self.log = mud, folder, log
+    def __init__(self, mud, home, folder, log, jobs):
+        self.mud, self.folder, self.log, self.jobs = mud, folder, log, jobs
         self.environment = {k: v for k, v in os.environ.items() if not k.startswith("MUD_")}
         # The index of this checkout, which is compiled into `mud`.
         self.environment |= {"MUD_HOME": str(home), "MUD_INDEX": "builtin", "NO_COLOR": "1"}
 
     def mud_command(self, *arguments, ok=(0,), timeout=BUILD_TIMEOUT):
         """The output of `mud <arguments>`, and the seconds it took."""
+        if self.jobs and arguments[0] in ("build", "run", "test"):
+            arguments = (arguments[0], "-j", self.jobs, *arguments[1:])
         self._write(f"$ mud {' '.join(arguments)}\n")
         started = time.monotonic()
         # A process group of its own, so that a program that does not end can be stopped with it.
@@ -215,19 +218,15 @@ def check_existing(session, example, profile, row):
     _, row["rebuild"] = session.mud_command("build", *flags)
 
 
-def check(example, mud, tools, work, out):
+def check(example, mud, home, work, out, jobs):
     """The rows of `example`, one for each profile."""
-    home = work / "home"
-    if tools.exists():
-        home.mkdir(parents=True)
-        tools.rename(home / "tools")
     rows = []
     for profile in ("dev", "release"):
         print(f"\n===== {example.name}, {profile} =====", flush=True)
         root = work / profile / example.name
         shutil.copytree(EXAMPLES / example.name, root,
                         ignore=shutil.ignore_patterns(".mud", "compile_commands.json", "notes.db"))
-        session = Session(mud, home, root / example.project, out / f"{example.name}-{SYSTEM}-{profile}.log")
+        session = Session(mud, home, root / example.project, out / f"{example.name}-{SYSTEM}-{profile}.log", jobs)
         session.root = root
         row = {"example": example.name, "system": SYSTEM, "profile": profile}
         try:
@@ -241,8 +240,6 @@ def check(example, mud, tools, work, out):
                 (locks / lock.relative_to(root)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(lock, locks / lock.relative_to(root))
         rows.append(row)
-    if (home / "tools").exists():
-        (home / "tools").rename(tools)
     return rows
 
 
@@ -265,6 +262,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("results"))
     parser.add_argument("--only", default="", help="names, separated by commas")
     parser.add_argument("--except", dest="without", default="", help="names, separated by commas")
+    parser.add_argument("--jobs", help="parallel jobs of each build (default: Ninja's)")
     parser.add_argument("--table", type=Path, help="print the table of the results in this folder")
     options = parser.parse_args()
     if options.table:
@@ -287,11 +285,10 @@ def main():
     out = options.out.resolve()
     rows = []
     base = Path(tempfile.mkdtemp(prefix="mud-examples-"))
-    tools = base / "tools"  # CMake and Ninja, downloaded once and handed on
     try:
         for example in chosen:
-            work = base / example.name
-            rows += check(example, mud, tools, work, out)
+            work = base / "work"
+            rows += check(example, mud, base / "home", work, out, options.jobs)
             (out / f"{SYSTEM}-{chosen[0].name}.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
             remove_tree(work)
     finally:
