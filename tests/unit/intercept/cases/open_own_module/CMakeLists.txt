@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.28)
+project(open_own_module LANGUAGES NONE)
+# An open configure whose Find module for a package of the store looks other things up too.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(Beta REQUIRED)
+foreach(result Beta_INCLUDE_DIR Beta_PLACE EXTRA_INCLUDE_DIR)
+  string(REPLACE "${DECOY}" "machine:" value "${${result}}")
+  string(REPLACE "${STORE}" "store:" value "${value}")
+  message(STATUS "R ${result}=${value}")
+endforeach()
+message(STATUS "R Gadget_FOUND=${Gadget_FOUND} inner=${GADGET_SAW_INNER}")
+find_package(Gadget REQUIRED)

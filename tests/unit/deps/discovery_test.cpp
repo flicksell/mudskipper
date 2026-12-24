@@ -74,6 +74,29 @@ TEST_CASE("package_for: find_package by name, ignoring case") {
   CHECK_FALSE(mud::deps::package_for(request, "", name_map()));
 }
 
+TEST_CASE("package_for: a lookup with NAMES by the first of them that means a package") {
+  Request request;
+  request.name = "Image";
+  request.names = {"PNGStatic", "PNG", "ZLIB"};
+  CHECK(mud::deps::package_for(request, "", name_map()) == "libpng");
+
+  // And a recorded one, so that the record stays valid.
+  mud::deps::Resolution resolution;
+  resolution.deps = {"libpng"};
+  Lookup lookup;
+  lookup.request = request;
+  lookup.request.required = true;
+  lookup.package = "libpng";
+  const auto decision = mud::deps::decide_pass(pass("viewer", {lookup}, true));
+  REQUIRE(decision);
+  CHECK(added(*decision) == std::vector<std::string>{"libpng"});
+  resolution.lookups = decision->record;
+  const auto back = mud::deps::parse_resolutions(mud::deps::resolutions_json({resolution}));
+  REQUIRE(back.size() == 1);
+  CHECK(back[0] == resolution);
+  CHECK(mud::deps::resolution_valid(back[0], name_map(), {}));
+}
+
 TEST_CASE("package_for: FetchContent by its URL, by name only when it declares none") {
   CHECK(fetch("whatever", "github.com/madler/zlib").package == "zlib");
   // cpr declares zlib-ng under the name `zlib`: the URL decides, and it matches nothing.

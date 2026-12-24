@@ -381,6 +381,9 @@ public:
     }
     if ((!own_lookup(request) && !part_of_outer(request)) || tool_from_platform(request)) return;
     const StoreLibrary* known = library_named(request.package, request.name);
+    for (const std::string& name : request.names) {
+      if (!known) known = library_named({}, name);
+    }
     if (request.answer == Request::Answer::store) {
       if (known) row(known->meta.name, request.name).store.push_back({Way::Kind::find_package, request.name, {}});
       return;
@@ -393,7 +396,7 @@ public:
     if (known) {
       package = known->meta.name;
     } else if (namer.index && namer.map) {
-      if (auto mapped = namer.map->package_for_find(request.name)) {
+      if (auto mapped = namer.map->package_for_find(request.name, request.names)) {
         package = *mapped;
       } else if (namer.index->find(lowered(request.name))) {
         package = lowered(request.name);
@@ -509,7 +512,10 @@ private:
            request.kind == Request::Kind::find_package &&
            outer->kind == Request::Kind::find_package &&
            outer->answer == Request::Answer::store && request.answer == Request::Answer::store &&
-           lowered(request.name).starts_with(lowered(outer->name));
+           (lowered(request.name).starts_with(lowered(outer->name)) ||
+            std::ranges::any_of(outer->names, [&](const std::string& name) {
+              return lowered(request.name).starts_with(lowered(name));
+            }));
   }
 
   const StoreLibrary* library_at(const fs::path& path) const {

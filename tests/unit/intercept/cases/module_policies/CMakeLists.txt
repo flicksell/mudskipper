@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.10)
+project(module_policies LANGUAGES NONE)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(Widget REQUIRED)
+# The policies where the lookup is made, not those of the project() call.
+cmake_policy(SET CMP0121 NEW)
+find_package(Widget REQUIRED)
+find_package(Stored REQUIRED)
+get_filename_component(stored "${Stored_INCLUDE_DIR}" DIRECTORY)
+message(STATUS "R stored=${stored}")

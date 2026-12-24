@@ -778,9 +778,14 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   test::TempDir temp;
   test::put(temp.path / "decoy" / "cmake" / "FindOutside.cmake", "set(Outside_FOUND TRUE)\n");
 
-  const itest::Run run = configure(temp.path, "library_module", mud::HookState{});
+  std::vector<std::string> args;
+  SUBCASE("a module that says it found its package") { args = {"-DEXTENDS_FOUND=TRUE"}; }
+  SUBCASE("a module that does not") {}
+  const itest::Run run = configure(temp.path, "library_module", mud::HookState{}, args);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "module path=cmake/first;before;cmake/extra"));
+  CHECK(printed(run, "extra module read"));
   CHECK(printed(run, "CMathX_FOUND=TRUE"));
   CHECK(printed(run, "OwnMissing_FOUND=FALSE"));
   CHECK(printed(run, "Outside_FOUND=0"));
@@ -791,7 +796,7 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(contains(log, R"("name":"CMathX","required":true)"));
   CHECK(contains(log, R"("answer":"library","found":true,"targets":["CMathX::CMathX"])"));
   CHECK(contains(log, R"("answer":"library","found":false)"));
-  REQUIRE(run.requests.size() == 4);
+  REQUIRE(run.requests.size() == 5);
   CHECK(run.requests[0].answer == Answer::library);
   CHECK(run.requests[0].found);
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"CMathX::CMathX"});
@@ -1114,10 +1119,11 @@ TEST_CASE("a find command that finds what is not the platform's under a platform
                                     "-DOTHER=" + (temp.path / "other").string()});
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  for (const char* var : {"M_LIB", "X11_LIB", "OTHER_LIB", "X11_DIR", "BITS_DIR"}) {
+  for (const char* var : {"PRESET_m", "M_LIB", "X11_LIB", "OTHER_LIB", "X11_DIR", "BITS_DIR"}) {
     CHECK(printed(run, std::string(var) + "=found"));
   }
-  for (const char* var : {"BROTLI_LIB", "GL_LIB", "NOCACHE_LIB", "BROTLI_DIR", "ZLIB_H"}) {
+  for (const char* var :
+       {"PRESET_brotlidec", "BROTLI_LIB", "GL_LIB", "NOCACHE_LIB", "BROTLI_DIR", "ZLIB_H"}) {
     CHECK(printed(run, std::string(var) + "=not found"));
   }
   CHECK(printed(run, "doc=with; a semicolon"));
@@ -1649,6 +1655,8 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(printed(run, "again from the config file=1"));
   CHECK(printed(run, "Cached is found twice"));
   CHECK(printed(run, "Guarded is found twice"));
+  CHECK(printed(run, "Cached has a true value"));
+  CHECK(printed(run, "Guarded has a true value"));
   CHECK(printed(run, "alpha=" + state.known[0].prefix.generic_string()));
   CHECK(printed(run, "Absent_FOUND=0"));
   CHECK(printed(run, "library found"));
@@ -1718,6 +1726,10 @@ TEST_CASE("an open configure's own finds look in the dependencies' folders first
   CHECK(printed(run, "ELSEWHERE=machine:/lib/" + only));
   CHECK(printed(run, "NOWHERE=NOWHERE-NOTFOUND"));
   CHECK(printed(run, "doc=one; [two"));
+  CHECK(printed(run, "BROUGHT=project:/vendor"));
+  CHECK(printed(run, "BROUGHT_RELATIVE=project:/vendor"));
+  CHECK(printed(run, "BROUGHT_LAST=project:/vendor/shared.h"));
+  CHECK(printed(run, "NOT_BROUGHT=store:/lib/" + shared));
 
   // Without a dependency no command is replaced.
   test::TempDir plain;
@@ -2059,4 +2071,143 @@ TEST_CASE("a platform package whose library is the machine's driver or SDK searc
   CHECK(run.requests[0].found);
   CHECK(run.requests[1].answer == Answer::system);
   CHECK_FALSE(run.requests[1].found);
+}
+
+TEST_CASE("a find command gives what plain CMake gives for a variable the project has set") {
+  test::TempDir temp;
+  mud::HookState state;
+  SUBCASE("in the project's own configure") { state.project = true; }
+  SUBCASE("with variables left to the machine") {
+    state.project = true;
+    state.machine_variables = {"NOTHING_OF_THESE"};
+  }
+  SUBCASE("in an open one with a dependency") {
+    state.open = true;
+    state.known.push_back(alpha(temp.path / "store"));
+  }
+  SUBCASE("in a dependency's configure on Linux") { state.platform_roots = {temp.path / "usr"}; }
+  for (const std::string minimum : {"3.10", "3.28"}) {
+    const std::vector<std::string> args = {"-DMIN=" + minimum};
+    const itest::Run run = configure(temp.path / minimum, "find_preset", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(itest::results(run.output) ==
+          itest::plain_results(temp.path / minimum, "find_preset", args));
+  }
+}
+
+TEST_CASE("a Find module of the project's runs under the policies of the lookup, as without mud") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store" / "stored";
+  test::put(prefix / "include" / "stored.h", "");
+  mud::HookState state;
+  state.known.push_back(known("stored", prefix, "Stored"));
+  SUBCASE("answered by the module") {}
+  SUBCASE("left to the machine") { state.machine = {"Widget"}; }
+  SUBCASE("in an open configure") { state.open = true; }
+  const itest::Run run = configure(temp.path, "module_policies", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(itest::results(run.output) ==
+        std::vector<std::string>{"Widget: CMP0121= CMP0153=", "Widget: CMP0121=NEW CMP0153=",
+                                 "Stored: CMP0121=NEW CMP0153=",
+                                 "stored=" + prefix.generic_string()});
+}
+
+TEST_CASE("a lookup by NAMES is answered by the known package one of them names") {
+  test::TempDir temp;
+  mud::HookState state;
+  state.known.push_back(alpha(temp.path / "store"));
+  SUBCASE("isolated") { state.project = true; }
+  SUBCASE("open") {
+    state.open = true;
+    config_package(temp.path / "decoy", "Alpha", "9.0",
+                   "message(FATAL_ERROR \"the machine's Alpha\")\n");
+  }
+  const itest::Run run = configure(temp.path, "store_names", state);
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "AL_FOUND=1 1.2.0"));
+  CHECK(printed(run, "target=yes"));
+  CHECK(printed(run, "Other_FOUND=0"));
+  REQUIRE(run.requests.size() == 2);
+  CHECK(run.requests[0].name == "AL");
+  CHECK(run.requests[0].names == std::vector<std::string>{"Omega", "Alpha"});
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[0].found);
+  CHECK(run.requests[1].names == std::vector<std::string>{"Omega", "Psi"});
+  CHECK_FALSE(run.requests[1].found);
+}
+
+TEST_CASE("FetchContent of a folder of the project's own is left to FetchContent") {
+  test::TempDir temp;
+  mud::HookState state;
+  std::vector<std::string> args;
+  const fs::path outside = temp.path / "outside";
+  test::put(outside / "CMakeLists.txt",
+            "set_property(GLOBAL PROPERTY BAR_ADDED \"added\")\n");
+  bool left = true;
+  SUBCASE("isolated") { state.project = true; }
+  SUBCASE("a dependency's") {}
+  SUBCASE("open") {
+    state.project = state.open = true;
+    args = {"-DWHERE=" + outside.generic_string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=OFF"};
+  }
+  SUBCASE("not of a folder of the machine's") {
+    state.project = true;
+    args = {"-DWHERE=" + outside.generic_string()};
+    left = false;
+  }
+  SUBCASE("not of a mud package's name in a dependency") {
+    state.package_names = {"bar"};
+    left = false;
+  }
+  const itest::Run run = configure(temp.path, "fetch_local", state, args);
+  INFO(run.output);
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].name == "bar");
+  if (left) {
+    CHECK(run.exit_code == 0);
+    CHECK(contains(run.output, "-- R bar "));
+    CHECK(contains(run.output, " added\n"));
+    CHECK(run.requests[0].answer == Answer::library);
+    CHECK(run.requests[0].found);
+  } else {
+    CHECK(run.exit_code != 0);
+    CHECK(run.requests[0].answer == Answer::not_found);
+  }
+}
+
+TEST_CASE("the project's Find module for a dependency still looks up the machine when open") {
+  test::TempDir temp;
+  const fs::path decoy = temp.path / "decoy";
+  config_package(decoy, "Gadget", "1.0",
+                 "find_package(Inner QUIET)\nset(GADGET_SAW_INNER \"${Inner_FOUND}\")\n" +
+                     defines("Gadget::Gadget"));
+  config_package(decoy, "Inner", "1.0", defines("Inner::Inner"));
+  test::put(decoy / "include" / "beta.h", "");
+  test::put(decoy / "include" / "extra.h", "");
+  const fs::path prefix = temp.path / "store" / "beta";
+  test::put(prefix / "include" / "beta.h", "");
+  mud::HookState state;
+  state.open = true;
+  state.known.push_back(known("beta", prefix, "Beta"));
+  const itest::Run run =
+      configure(temp.path, "open_own_module", state,
+                {"-DCMAKE_PREFIX_PATH=" + decoy.generic_string(),
+                 "-DSTORE=" + prefix.generic_string()});
+  INFO(run.output);
+  REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "Beta_INCLUDE_DIR=store:/include"));
+  // Also where the module names the only folders it wants.
+  CHECK(printed(run, "Beta_PLACE=store:/include"));
+  CHECK(printed(run, "EXTRA_INCLUDE_DIR=machine:/include"));
+  CHECK(printed(run, "Gadget_FOUND=1 inner=1"));
+  REQUIRE(run.requests.size() == 5);
+  CHECK(run.requests[0].name == "Beta");
+  CHECK(run.requests[0].answer == Answer::store);
+  CHECK(run.requests[1].name == "Gadget");
+  CHECK(run.requests[1].answer == Answer::machine);
+  CHECK(run.requests[2].name == "Inner");
+  CHECK(run.requests[2].answer == Answer::machine);
 }

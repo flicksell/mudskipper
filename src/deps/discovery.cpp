@@ -163,11 +163,7 @@ std::optional<std::string> package_for(const Request& request, std::string_view 
     // Never by name alone: that could substitute a different project.
     return map.package_for_url(url_key, request.ref, request.name);
   }
-  const auto it = map.by_find.find(lower(request.name));
-  if (it == map.by_find.end()) {
-    return std::nullopt;
-  }
-  return it->second;
+  return map.package_for_find(request.name, request.names);
 }
 
 std::vector<MissingPart> missing_parts(const std::vector<const Request*>& requests, std::size_t at,
@@ -178,7 +174,7 @@ std::vector<MissingPart> missing_parts(const std::vector<const Request*>& reques
       outer.answer != Request::Answer::store_rejected) {
     return parts;
   }
-  const std::optional<std::string> own = map.package_for_find(outer.name);
+  const std::optional<std::string> own = map.package_for_find(outer.name, outer.names);
   const auto part = [&](const std::string& name) -> std::optional<MissingPart> {
     const auto package = map.package_for_find(name);
     if (!package || package == own) {
@@ -205,7 +201,14 @@ std::vector<MissingPart> missing_parts(const std::vector<const Request*>& reques
     }
   }
   // The config file stops at the first component it lacks (Qt's), or looks for all of them.
-  const auto named = [&](const std::string& component) { return outer.name + component; };
+  // Its parts are named after the package that answered: Qt6Core for QT NAMES Qt6 Qt5.
+  std::string stem = outer.name;
+  for (const std::string& name : outer.names) {
+    if (own && !map.package_for_find(stem)) {
+      stem = name;
+    }
+  }
+  const auto named = [&](const std::string& component) { return stem + component; };
   if (std::any_of(outer.components.begin(), outer.components.end(), [&](const std::string& c) {
         return refused.contains(lower(named(c)));
       })) {
@@ -247,7 +250,8 @@ Result<PassDecision> decide_pass(const PassInput& input) {
                           request.required,
                           request.answer,
                           lookup.package,
-                          "refused"};
+                          "refused",
+                          request.names};
     if (request.required && !request.found) {
       required_failed = true;
     }
@@ -255,7 +259,8 @@ Result<PassDecision> decide_pass(const PassInput& input) {
         !decision.missing_system) {
       decision.missing_system = request.name;
     }
-    if (request.answer == Request::Answer::library && request.found) {
+    if (request.answer == Request::Answer::library && request.found &&
+        request.kind == Request::Kind::find_package) {
       own_lookups.insert(request.name);
     }
     if (request.answer == Request::Answer::tool && request.required && !request.found &&
@@ -421,6 +426,7 @@ bool resolution_valid(const Resolution& resolution, const NameMap& map,
     request.kind = lookup.fetch_content ? Request::Kind::fetch_content
                                         : Request::Kind::find_package;
     request.name = lookup.name;
+    request.names = lookup.names;
     if (lookup.answer == Request::Answer::system || lookup.answer == Request::Answer::library) {
       // Answered on the machine or by the library itself because the name meant no package
       // then; a name that means one now is the store's to answer.
@@ -593,7 +599,7 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
   for (const Resolution& resolution : resolutions) {
     nlohmann::json lookups = nlohmann::json::array();
     for (const RecordedLookup& lookup : resolution.lookups) {
-      lookups.push_back({
+      nlohmann::json item = {
           {"kind", lookup.fetch_content ? "FetchContent" : "find_package"},
           {"name", lookup.name},
           {"url", lookup.url_key},
@@ -601,7 +607,11 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
           {"answer", answer_text(lookup.answer)},
           {"package", lookup.package ? nlohmann::json(*lookup.package) : nlohmann::json()},
           {"decision", lookup.decision},
-      });
+      };
+      if (!lookup.names.empty()) {
+        item["names"] = lookup.names;
+      }
+      lookups.push_back(std::move(item));
     }
     nlohmann::json populated = nlohmann::json::array();
     for (const Populated& content : resolution.populated) {
@@ -662,6 +672,7 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
           lookup.package = entry.at("package").get<std::string>();
         }
         lookup.decision = entry.at("decision").get<std::string>();
+        lookup.names = entry.value("names", std::vector<std::string>{});
         resolution.lookups.push_back(std::move(lookup));
       }
       resolutions.push_back(std::move(resolution));

@@ -294,11 +294,14 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
     }
     if (!request.found) request.where.clear();
     // A file outside the source asked: a package's own, and so nested in the lookup that loaded
-    // it, but for the wrapper vcpkg has its find_package run.
+    // it, but for the wrapper vcpkg has its find_package run. A file of the project's own asks for
+    // the project, also from a Find module that the store answers another lookup by.
     const fs::path from(request.from);
-    if (!source.empty() && from.filename() != "vcpkg-cmake-wrapper.cmake" &&
-        !under(source, real_path(from))) {
-      request.depth = 1;
+    if (!source.empty()) {
+      request.depth = from.filename() == "vcpkg-cmake-wrapper.cmake" ||
+                              under(source, real_path(from))
+                          ? 0
+                          : 1;
     }
     // The words of an isolated build's log: the platform's packages, and build tools that are
     // missing or where every build finds them.

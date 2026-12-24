@@ -11,7 +11,12 @@ find_path(X11_DIR X11/Xlib.h PATHS "${ROOT}/include" NO_DEFAULT_PATH)
 find_path(BROTLI_DIR NAMES brotli/decode.h PATHS "${ROOT}/include" NO_DEFAULT_PATH)
 find_path(BITS_DIR NAMES bits/types.h PATHS "${ROOT}/include/x86_64-linux-gnu" NO_DEFAULT_PATH)
 find_file(ZLIB_H zlib.h PATHS "${ROOT}/include" NO_DEFAULT_PATH)
-foreach(var IN ITEMS M_LIB X11_LIB BROTLI_LIB GL_LIB OTHER_LIB NOCACHE_LIB X11_DIR BROTLI_DIR
+# With the result variable set by the library first.
+foreach(name m brotlidec)
+  set(PRESET_${name} "PRESET_${name}-NOTFOUND")
+  find_library(PRESET_${name} NAMES ${name} PATHS "${ROOT}/lib" NO_DEFAULT_PATH)
+endforeach()
+foreach(var IN ITEMS PRESET_m PRESET_brotlidec M_LIB X11_LIB BROTLI_LIB GL_LIB OTHER_LIB NOCACHE_LIB X11_DIR BROTLI_DIR
     BITS_DIR ZLIB_H)
   if(${var})
     message(STATUS "R ${var}=found")
