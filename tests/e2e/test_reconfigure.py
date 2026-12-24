@@ -3,8 +3,10 @@ configure that Ninja runs by itself leaves for mud to say (docs/contracts/wrappe
 again"; docs/contracts/generated-cmake.md, "Regeneration")."""
 
 import http.server
+import os
 import sys
 import threading
+from pathlib import Path
 
 from mudtest import MudTestCase
 
@@ -128,6 +130,25 @@ class Reconfigure(ReconfigureCase):
         self.assertOk(built)
         self.assertIn("-DFROM_CFLAGS", self.seen(proj), msg=repr(built))
 
+    def test_a_changed_path_ends_a_build_with_nothing_to_do(self):
+        # CMake looks for packages beside the folders of PATH.
+        prefix = Path(self.machine()["CMAKE_PREFIX_PATH"])
+        (prefix / "bin").mkdir()
+        proj = self.cmake_project("paths", "find_package(Gadget QUIET)\n"
+                                  'file(WRITE ${CMAKE_BINARY_DIR}/seen.txt "${Gadget_FOUND}\\n")\n')
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(self.seen(proj), "0\n")
+        env = self.env()
+        idle = self.mud("build", cwd=proj, env=env)
+        self.assertOk(idle)
+        self.assertEqual([line.split()[0] for line in idle.err.splitlines()], ["Finished"], msg=repr(idle))
+        env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
+        built = self.mud("build", cwd=proj, env=env)
+        self.assertOk(built)
+        self.assertTrue(_said(built, "Configuring"), msg=repr(built))
+        self.assertEqual(self.seen(proj), "1\n", msg=repr(built))
+        self.assertIn("Using 1 package from this machine", built.err, msg=repr(built))
+
     def test_a_package_left_to_the_machine_is_looked_up_in_a_changed_environment(self):
         proj = self.cmake_project(
             "listed", "find_package(Gadget)\n"
@@ -212,6 +233,10 @@ class NinjaConfigures(ReconfigureCase):
         built = self.mud("build", cwd=proj, env=machine)
         self.assertOk(built)
         said = [line.split(":")[0] for line in _said(built, "Using")]
+        # Once for that configure, as for one of mud's.
+        again = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(again)
+        self.assertEqual(_said(again, "Using"), [], msg=repr(again))
         self.mud("clean", cwd=proj)
         fresh = self.mud("build", cwd=proj, env=machine)
         self.assertOk(fresh)
@@ -266,4 +291,8 @@ class NinjaConfigures(ReconfigureCase):
             again = self.mud("build", cwd=proj, env=env)
             self.assertOk(again)
             self.assertNotIn("Configuring", again.err, msg=repr(again))
-            self.assertEqual(said in again.err, there, msg=repr(again))
+            # Said once for each configure; the status always has it.
+            self.assertNotIn(said, again.err, msg=repr(again))
+            status = self.mud("status", cwd=proj, env=env)
+            self.assertOk(status)
+            self.assertEqual("answer.cmake" in status.out, there, msg=repr(status))

@@ -227,7 +227,7 @@ TEST_CASE("offline_environment points every proxy at a closed port and git at lo
   const auto env = mud::offline_environment(temp.path);
   for (const char* name :
        {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"}) {
-    CHECK(env.at(name) == "http://mud-offline.invalid:9");
+    CHECK(env.at(name) == "http://mud-offline.invalid:99999");
   }
   CHECK(env.at("GIT_ALLOW_PROTOCOL") == "file");
   CHECK(env.at("GIT_CEILING_DIRECTORIES") == temp.path.string());

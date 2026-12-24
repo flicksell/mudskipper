@@ -239,8 +239,9 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"add", "one", "two"}), "unexpected argument `two`"));
     CHECK(contains(usage_error(project, {"help", "build", "run"}), "unexpected argument `run`"));
     CHECK(contains(usage_error(project, {"build", "--", "x"}), "unexpected argument `--`"));
-    // For `run` the help says where the program's arguments go.
+    // For `run` the help says where the program's arguments and its name go.
     CHECK(contains(usage_error(project, {"run", "extra"}), "after `--`"));
+    CHECK(contains(usage_error(project, {"run", "extra"}), "--bin names the executable"));
     CHECK(fs::exists(project / "mud.toml"));
     CHECK_FALSE(fs::exists(project / "one"));
   }
@@ -309,7 +310,7 @@ TEST_CASE("cli: -C names the folder to work in, before or after the command") {
     test::put(project / ".mud/state.json", "{}");
     const Outcome outcome = mud_in(elsewhere, args);
     CHECK(outcome.code == 0);
-    CHECK(outcome.err == "    Removing .mud/state.json\n");
+    CHECK(outcome.err == "    Removing .mud/\n");
     CHECK(test::names_in(project / ".mud") == std::vector<std::string>{"lock"});
   }
   // The process is not left in that folder by mistake of the test, and new works there too.

@@ -127,29 +127,27 @@ Build and run:
 $ mud run
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
-    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
-[1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
+[1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
     Finished dev in 4.38s
      Running .mud/build/dev/bin/hello
 hello from fmt 120201
 ```
 
-`mud` fetched `fmt` into `~/.mud/src/`, switched off its tests and docs automatically (`Trimming`), built it statically into `~/.mud/store/`, generated `.mud/gen/CMakeLists.txt`, compiled `src/main.cpp`, and ran `.mud/build/dev/bin/hello`.
+`mud` fetched `fmt` into `~/.mud/src/`, switched off its tests and docs automatically (`-v` shows which), built it statically into `~/.mud/store/`, generated `.mud/gen/CMakeLists.txt`, compiled `src/main.cpp`, and ran `.mud/build/dev/bin/hello`.
 
 A second run skips dependency resolution and configure. Pass `--release` for an optimised build in `.mud/build/release/`:
 
 ```mud
 $ mud build --release
    Resolving fmt 12.2.1
-    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring hello v0.1.0 (release)
     Building hello v0.1.0 (release)
-[1/2] Building CXX object CMakeFiles/bin_hello.dir/.../hello/src/main.cpp.o
+[1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
     Finished release in 3.26s
 ```
@@ -158,11 +156,7 @@ Run `mud clean` to delete generated files and build output inside `.mud/` and ro
 
 ```mud
 $ mud clean
-    Removing .mud/build
-    Removing .mud/gen
-    Removing .mud/state.json
-    Removing .mud/toolchain
-    Removing compile_commands.json
+    Removing .mud/ and compile_commands.json
 ```
 
 ## Create a library with tests
@@ -183,8 +177,8 @@ Run all tests, or name specific tests:
 $ mud test
  Configuring calc v0.1.0 (dev)
     Building calc v0.1.0 (dev)
-[1/4] Building CXX object CMakeFiles/calc.dir/.../calc/src/calc.cpp.o
-[2/4] Building CXX object CMakeFiles/test_add.dir/.../calc/tests/add.cpp.o
+[1/4] Building CXX object src/calc.cpp.o
+[2/4] Building CXX object tests/add.cpp.o
 [3/4] Linking CXX static library lib/libcalc.a
 [4/4] Linking CXX executable bin/test_add
     Finished dev in 0.34s

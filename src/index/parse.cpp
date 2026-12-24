@@ -20,6 +20,7 @@
 #include "tomlplusplus/toml.hpp"
 #include "util/credentials.hpp"
 #include "util/names.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -141,36 +142,6 @@ bool is_reserved_find_variable(std::string_view name) {
     }
   }
   return false;
-}
-
-std::size_t edit_distance(std::string_view a, std::string_view b) {
-  std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
-  for (std::size_t i = 0; i <= a.size(); ++i) {
-    cost[i][0] = i;
-  }
-  for (std::size_t j = 0; j <= b.size(); ++j) {
-    cost[0][j] = j;
-  }
-  for (std::size_t i = 1; i <= a.size(); ++i) {
-    for (std::size_t j = 1; j <= b.size(); ++j) {
-      const std::size_t replace = cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
-      cost[i][j] = std::min({cost[i - 1][j] + 1, cost[i][j - 1] + 1, replace});
-    }
-  }
-  return cost[a.size()][b.size()];
-}
-
-std::string_view closest(std::string_view key, Keys known) {
-  std::string_view best;
-  std::size_t best_distance = 3;
-  for (const std::string_view candidate : known) {
-    const std::size_t distance = edit_distance(key, candidate);
-    if (distance < best_distance) {
-      best = candidate;
-      best_distance = distance;
-    }
-  }
-  return best;
 }
 
 std::string_view describe(const toml::node& node) {

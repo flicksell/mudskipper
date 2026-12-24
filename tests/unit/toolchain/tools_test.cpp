@@ -281,7 +281,7 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
   REQUIRE(tools.has_value());
   CHECK(tools->cmake == fixture.tools / "cmake-9.8.7/cmake-9.8.7-test/bin" / exe("cmake"));
   CHECK(tools->ninja == fixture.tools / "ninja-1.2.3" / exe("ninja"));
-  CHECK(tools->cmake_version == "9.8.7"); // read by running what was unpacked
+  CHECK(tools->cmake_version == "9.8.7"); // the archive's
   CHECK(fs::is_regular_file(fixture.tools /
                             "cmake-9.8.7/cmake-9.8.7-test/share/Modules/CMake.cmake"));
   // Only the two tools: no archive and no temporary folder is left.
@@ -349,9 +349,11 @@ TEST_CASE("ensure_tools deletes a download whose hash does not match") {
   CHECK(contains(tools.error().message, "expected " + zeros));
   CHECK(contains(tools.error().message, "got " + real_hash));
   CHECK_FALSE(tools.error().help.empty());
-  CHECK(names_in(fixture.tools).empty()); // neither the archive nor anything unpacked from it
+  // Neither the archive nor anything unpacked from it; Ninja's, which was good, is there.
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"ninja-1.2.3"});
 
-  // The same goes for the second tool, and the first stays installed.
+  // The same goes for the other way round.
+  fs::remove_all(fixture.tools / "ninja-1.2.3");
   fixture.cmake.sha256 = real_hash;
   fixture.ninja.sha256 = zeros;
   const auto second = ensure_tools_from(fixture.cmake, fixture.ninja);
@@ -384,7 +386,7 @@ TEST_CASE("ensure_tools leaves nothing behind when a download or an archive is b
     REQUIRE_FALSE(tools.has_value());
     CHECK(contains(tools.error().message, "cannot unpack"));
   }
-  CHECK(names_in(fixture.tools).empty());
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"ninja-1.2.3"});
 }
 
 #ifndef _WIN32 // Windows has no executable bit
@@ -420,7 +422,7 @@ TEST_CASE("ensure_tools does not build on a damaged tool folder") {
   REQUIRE_FALSE(tools.has_value());
   CHECK(contains(tools.error().message, "cannot install cmake-9.8.7"));
   CHECK(contains(tools.error().help, "delete " + (fixture.tools / "cmake-9.8.7").string()));
-  CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7"});
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"leftover"});
 }
 

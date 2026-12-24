@@ -36,6 +36,13 @@ struct Command {
   // capture() only, in place of tee_to_stderr: called with each piece of the child's stdout and
   // stderr as it arrives, one call at a time, while they are still captured.
   std::function<void(std::string_view)> on_output;
+  // capture() only: the child reads this process's stdin, for a build step that asks something,
+  // instead of nothing.
+  bool share_stdin = false;
+  // capture() only, not on Windows: the child's stdout and stderr are one terminal, wide enough
+  // for any line, and all it writes is in Captured::out. Ninja then says which step it starts,
+  // not only which one it finished.
+  bool terminal = false;
 };
 
 struct Captured {
@@ -46,10 +53,19 @@ struct Captured {
 
 // Runs with the parent's stdin, stdout and stderr. Returns the exit code.
 // Fails only when the process could not be started.
+//
+// An interrupt (Ctrl-C) while a child runs is the child's to act on, which it gets as well: Ninja
+// takes away what its steps left half-written, and a program may end in its own way. run() then
+// returns as always.
 Result<int> run(const Command& command);
 
-// Runs with stdout and stderr captured and stdin closed.
+// Runs with stdout and stderr captured and stdin closed. When this process was interrupted
+// meanwhile it ends here, once the child has; with `on_output` the caller first says what it has
+// to and then calls end_if_interrupted().
 Result<Captured> capture(const Command& command);
+
+// Ends this process as the interrupt would have, when one came while a child ran.
+void end_if_interrupted();
 
 // Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path. A name with a
 // folder is checked, not looked up. On Windows a program is a file named .exe or .com.

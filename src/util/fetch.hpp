@@ -1,5 +1,6 @@
 // Downloading and unpacking archives. See docs/contracts/toolchain.md, "Managed tools".
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -12,6 +13,14 @@ namespace mud {
 // Downloads `url` to `dest` with the system `curl`. Follows redirects, fails on HTTP errors,
 // writes to a temporary file beside `dest` and renames it into place on success.
 Result<void> download(const std::string& url, const std::filesystem::path& dest);
+
+// The size of what curl downloads, from the headers of its answers: the last one's, after the
+// redirects. 0 when it does not say.
+std::uintmax_t content_length(std::string_view headers);
+
+// What to do about `reason`, a failure curl or git gives, when it is that the network cannot be
+// reached; else empty.
+std::string network_help(std::string_view reason);
 
 // What an archive is, by its first bytes, whatever its name: a NuGet package (.nupkg) is a zip
 // archive, and a download's URL often names no file at all.

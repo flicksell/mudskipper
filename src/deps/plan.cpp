@@ -129,6 +129,20 @@ const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::
   return it == entries.end() ? nullptr : &*it;
 }
 
+Error with_guess(Error error, std::string_view name, const ManifestDep* manifest,
+                 const Index& index) {
+  if (manifest == nullptr || manifest->source || manifest->unindexed ||
+      find_entry(index, name) != nullptr) {
+    return error;
+  }
+  if (const std::optional<PackageGuess> guess = guess_package(index, name)) {
+    error.help = (guess->by_find ? "the package is called " + ticked(guess->name) + "; if you mean another, "
+                                 : "did you mean " + ticked(guess->name) + "? If not, ") +
+                 error.help;
+  }
+  return error;
+}
+
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index, const Settings* own) {
   PackageSpec spec;

@@ -1,0 +1,246 @@
+#include "util/build_output.hpp"
+
+#include <algorithm>
+#include <utility>
+
+#include "util/log.hpp"
+
+namespace mud {
+namespace {
+
+constexpr std::string_view clear_to_end = "\x1b[K"; // ends each step Ninja writes on a terminal
+
+bool digits(std::string_view text) {
+  return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+// "[3/10] Building C object a.o"
+bool is_step(std::string_view line) {
+  if (!line.starts_with('[')) {
+    return false;
+  }
+  const std::size_t slash = line.find('/');
+  const std::size_t close = line.find("] ");
+  return slash != std::string_view::npos && close != std::string_view::npos && slash < close &&
+         digits(line.substr(1, slash - 1)) && digits(line.substr(slash + 1, close - slash - 1));
+}
+
+// Whether the start of a line may still become one of Ninja's own, which is shown whole or not at
+// all.
+bool may_be_ninjas(std::string_view text) {
+  if (text.starts_with('\r')) {
+    text.remove_prefix(1);
+  }
+  const auto begins = [&](std::string_view head) {
+    return head.starts_with(text.substr(0, head.size()));
+  };
+  return text.starts_with('[') || text.starts_with('\x1b') || begins("FAILED: ") || begins("ninja: ");
+}
+
+} // namespace
+
+std::string without_colour(std::string_view text) {
+  std::string out;
+  while (!text.empty()) {
+    const std::size_t escape = std::min(text.find("\x1b["), text.size());
+    out += text.substr(0, escape);
+    text.remove_prefix(escape);
+    if (text.empty()) {
+      break;
+    }
+    const std::size_t end = text.find_first_not_of("0123456789;:", 2);
+    if (end == std::string_view::npos) {
+      break; // cut off
+    }
+    if (text[end] != 'm' && !text.starts_with(clear_to_end)) {
+      out += text.substr(0, end); // another sequence
+      text.remove_prefix(end);
+      continue;
+    }
+    text.remove_prefix(end + 1);
+  }
+  return out;
+}
+
+std::string short_step(std::string_view text, std::string_view root) {
+  std::string out(text);
+  std::string slashed(text);
+  std::ranges::replace(slashed, '\\', '/');
+  const std::size_t files = slashed.find("CMakeFiles/");
+  const std::size_t dir = files == std::string::npos ? files : slashed.find(".dir/", files);
+  if (dir == std::string::npos || slashed.substr(files, dir - files).find(' ') != std::string::npos) {
+    return out;
+  }
+  std::size_t end = dir + std::string_view(".dir/").size();
+  // CMake names the object of a source outside its folder by the whole path: /home/me/app/a.cpp
+  // gives home/me/app/a.cpp.o, C:/app/a.cpp gives C_/app/a.cpp.obj.
+  std::string folder(root);
+  std::ranges::replace(folder, '\\', '/');
+  if (const std::size_t colon = folder.find(':'); colon != std::string::npos) {
+    folder[colon] = '_';
+  }
+  folder.erase(0, folder.find_first_not_of('/'));
+  if (!folder.empty() && slashed.compare(end, folder.size() + 1, folder + "/") == 0) {
+    end += folder.size() + 1;
+  }
+  return out.erase(files, end - files);
+}
+
+void BuildOutput::start() {
+  const std::lock_guard lock(starting_);
+  if (!started_) {
+    started_ = true;
+    if (options_.started) {
+      options_.started();
+    }
+  }
+}
+
+// What follows is the output of the step shown last, which stays above it.
+void BuildOutput::begin_output() {
+  start();
+  if (!step_.empty()) {
+    own(std::exchange(step_, {}));
+  }
+}
+
+// A line that mud makes of what Ninja says, with the name of a file or a target in it: such a
+// name colours nothing and is written out like any other in what mud says.
+void BuildOutput::own(std::string_view text) {
+  printer_.finish();
+  say(text);
+}
+
+void BuildOutput::show(std::string_view text) {
+  begin_output();
+  printer_.write(std::string(text) + "\n");
+}
+
+void BuildOutput::line(std::string_view text) {
+  if (options_.everything) {
+    start();
+    printer_.write(std::string(text) + "\n");
+    return;
+  }
+  const bool step = is_step(text);
+  if (options_.steps_only) {
+    if (step) {
+      progress(short_step(without_colour(text), options_.root));
+    }
+    return;
+  }
+  const std::string plain = without_colour(text); // Ninja writes FAILED in red
+  const bool of_ninja = plain.starts_with("ninja: ");
+  const bool failed = plain.starts_with("FAILED: ");
+  if (command_next_) {
+    command_next_ = false;
+    command_ = text;
+    return;
+  }
+  if (!command_.empty()) {
+    if (step || of_ninja || failed) {
+      show(command_); // the step failed without a word
+    }
+    command_.clear();
+  }
+  if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ")) {
+    return;
+  }
+  if (step) {
+    start();
+    const std::string name = short_step(plain, options_.root);
+    if (options_.terminal) {
+      printer_.finish();
+      step_ = name;
+      progress(step_);
+    } else {
+      own(name);
+    }
+    return;
+  }
+  if (failed) {
+    std::string_view what = std::string_view(plain).substr(std::string_view("FAILED: ").size());
+    if (what.starts_with("[code=")) { // since Ninja 1.13
+      what.remove_prefix(std::min(what.find("] ") + 2, what.size()));
+    }
+    while (what.ends_with(' ')) {
+      what.remove_suffix(1);
+    }
+    step_.clear();
+    start();
+    own("FAILED: " + short_step(what, options_.root));
+    command_next_ = true;
+    return;
+  }
+  show(text);
+}
+
+void BuildOutput::write(std::string_view text) {
+  for (const char c : text) {
+    if (c == '\n') {
+      if (partial_.ends_with('\r')) {
+        partial_.pop_back();
+      }
+      const std::string ended = std::exchange(partial_, {});
+      if (open_line_) {
+        printer_.write(ended + "\n");
+        open_line_ = false;
+      } else if (!ended.empty() || !after_step_) { // else the end of the step's own line
+        after_step_ = false;
+        line(ended);
+      }
+      after_step_ = false;
+      continue;
+    }
+    if (c == '\r' && partial_.empty() && !open_line_) {
+      continue; // on a terminal Ninja starts each step with one
+    }
+    partial_ += c;
+    if (partial_.ends_with(clear_to_end)) {
+      std::string_view step = std::string_view(partial_).substr(0, partial_.size() - clear_to_end.size());
+      step.remove_prefix(step.starts_with('\r') ? 1 : 0);
+      if (is_step(step)) {
+        if (open_line_) {
+          printer_.write("\n");
+          open_line_ = false;
+        }
+        line(step);
+        partial_.clear();
+        after_step_ = true;
+      }
+    }
+  }
+  // A step that asks something does not end its line.
+  if (options_.terminal && !options_.steps_only && !partial_.empty() && !command_next_ &&
+      command_.empty() && !may_be_ninjas(partial_)) {
+    if (!open_line_) {
+      begin_output();
+    }
+    printer_.write(std::exchange(partial_, {}));
+    open_line_ = true;
+  }
+}
+
+void BuildOutput::finish() {
+  if (!partial_.empty()) {
+    const std::string last = std::exchange(partial_, {});
+    if (open_line_) {
+      printer_.write(last);
+    } else {
+      line(last);
+    }
+  }
+  if (open_line_) {
+    printer_.write("\n");
+    open_line_ = false;
+  }
+  if (!command_.empty()) {
+    show(command_);
+    command_.clear();
+  }
+  printer_.finish();
+  progress({});
+  step_.clear();
+}
+
+} // namespace mud

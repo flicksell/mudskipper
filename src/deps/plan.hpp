@@ -74,6 +74,11 @@ const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index, const Settings* own = nullptr);
 
+// `error` of combine for the manifest entry `name` with a guess at what it was meant to be, when
+// it has no source and `index` no such package.
+Error with_guess(Error error, std::string_view name, const ManifestDep* manifest,
+                 const Index& index);
+
 // ---------------------------------------------------------------------------- the lockfile
 
 // Who asks for a package, and so says what its lockfile entry has to be: exactly one of `spec`

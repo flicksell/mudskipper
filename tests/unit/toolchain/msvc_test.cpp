@@ -347,8 +347,21 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   CHECK(again->environment == compiler->environment);
   CHECK(again->version == compiler->version);
 
+  // A configured build folder needs no more than its name.
+  REQUIRE(cached[0] == "msvc-" + compiler->environment_id + ".json");
+  const auto known = mud::compiler_in_environment(compiler->environment_id);
+  REQUIRE(known.has_value());
+  CHECK(known->environment == compiler->environment);
+  CHECK(known->cxx == compiler->cxx);
+  CHECK(known->cc == compiler->cc);
+  CHECK(known->stdlib == "msvc");
+  CHECK_FALSE(mud::compiler_in_environment("").has_value());
+  CHECK_FALSE(mud::compiler_in_environment("0123456789abcdef").has_value());
+  CHECK_FALSE(mud::compiler_in_environment("..\\msvc-" + compiler->environment_id).has_value());
+
   // A cache whose compiler folder is gone is captured again.
   test::put(cache, R"({"VCToolsInstallDir": "C:\\nowhere\\"})");
+  CHECK_FALSE(mud::compiler_in_environment(compiler->environment_id).has_value());
   const auto recaptured = mud::detect_compiler();
   REQUIRE(recaptured.has_value());
   CHECK(recaptured->environment == compiler->environment);

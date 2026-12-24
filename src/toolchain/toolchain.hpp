@@ -48,6 +48,9 @@ struct Compiler {
   std::vector<std::filesystem::path> include_dirs = {};
   std::filesystem::path ar = {};
   std::filesystem::path ranlib = {};
+  // Windows: names mud's copy of `environment` when that is just Visual Studio's
+  // (compiler_in_environment). Empty otherwise.
+  std::string environment_id = {};
 };
 
 struct Tools {
@@ -114,6 +117,11 @@ Result<std::vector<ToolChoice>> tool_choices();
 // CC and CXX may hold a command as CMake takes them (`gcc -m32`, `ccache cc`): the compiler is
 // its program, and the arguments reach only the project, whose CMake reads the variables itself.
 Result<Compiler> detect_compiler(bool arguments = false);
+
+// For a build folder that is configured, and so has its compiler: what runs it, without asking
+// Visual Studio or a compiler anything. Only `environment`, `stdlib`, `cc` and `cxx` (Visual
+// Studio's cl.exe) are set. Nothing when mud has no such copy, or its toolset is gone.
+std::optional<Compiler> compiler_in_environment(const std::string& environment_id);
 
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
 // MSVC runtime library, read only when the compiler uses that runtime.

@@ -204,7 +204,7 @@ When a library needs settings beyond defaults, write it as a table:
 
 Every CMake dependency receives default options (`BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`), all overridable in `options`. Variables owned by `mud` (`CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, `FETCHCONTENT_SOURCE_DIR_*`) cannot be set in `options`.
 
-**Automatic trimming:** after a CMake dependency's first configure, `mud` reads its cache and switches off non-advanced boolean options for its tests, examples, benchmarks, docs, fuzzers, and CLI tools, printing what it switched:
+**Automatic trimming:** `mud` switches off a CMake dependency's non-advanced boolean options for its tests, examples, benchmarks, docs, fuzzers, and CLI tools. `mud build -v` prints what it switched:
 
 ```text
     Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF

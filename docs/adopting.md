@@ -31,7 +31,7 @@ Take a CMake project `cmakeapp` that calls `find_package(ZLIB REQUIRED)` on a ma
 $ mud build
  Configuring cmakeapp (dev) as CMake does on this machine
     Building cmakeapp (dev)
-[1/2] Building CXX object CMakeFiles/cmakeapp.dir/main.cpp.o
+[1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable cmakeapp
        Using 1 package from this machine: mud status lists it, mud init records it
     Finished dev in 0.82s, not isolated
@@ -225,9 +225,9 @@ $ mud run
        Using fclib v1.0.0 in the project's build (it installs nothing)
  Configuring fcapp v0.1.0 (dev)
     Building fcapp v0.1.0 (dev)
-[1/4] Building CXX object _deps/fclib-build/CMakeFiles/fclib.dir/lib.cpp.o
+[1/4] Building CXX object _deps/fclib-build/lib.cpp.o
 [2/4] Linking CXX static library _deps/fclib-build/libfclib.a
-[3/4] Building CXX object CMakeFiles/fcapp.dir/main.cpp.o
+[3/4] Building CXX object main.cpp.o
 [4/4] Linking CXX executable fcapp
     Finished dev in 1.42s, isolated
      Running .mud/build/dev/fcapp
