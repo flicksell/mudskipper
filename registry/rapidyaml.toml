@@ -7,6 +7,3 @@ rev = "f8ac8dd50f4f7916579d55a05ebf9c6488e52670"
 
 find = ["ryml"]
 submodules = true
-
-[windows]
-options = { GIT = "git" }
