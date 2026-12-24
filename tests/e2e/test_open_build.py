@@ -3,6 +3,8 @@ this machine, `mud build` builds, and says what is not isolated. docs/contracts/
 and isolated builds"."""
 
 import http.server
+import shutil
+import sys
 import threading
 
 from mudtest import MudTestCase
@@ -236,6 +238,33 @@ class OpenBuild(MudTestCase):
         env["READER_SETTING"] = "from the user"
         env["CXXFLAGS"] = "-DFROM_CXXFLAGS"
         self.assertOk(self.mud("build", cwd=proj, env=env))
+
+    def test_a_compiler_variable_may_hold_arguments(self):
+        # CMake takes the first word as the compiler and the rest as its arguments.
+        compiler = "cl" if sys.platform == "win32" else "cc"
+        if shutil.which(compiler) is None:
+            self.skipTest(f"no {compiler} on the PATH")
+        proj = self.make_project(
+            "arguments",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(arguments C)\n"
+                                  "add_executable(arguments main.c)\n",
+                "main.c": "#include <stdio.h>\n"
+                          'int main(void) { printf("%d\\n", FROM_CC); return 0; }\n',
+            },
+        )
+        env = self.env()
+        for value in ("1", "2"):
+            env["CC"] = f"{compiler} -DFROM_CC={value}"
+            ran = self.mud("run", cwd=proj, env=env)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, value + "\n", msg=repr(ran))
+        # An isolated build has no place for them: mud's toolchain file names a compiler alone.
+        self.isolate(proj)
+        refused = self.mud("build", cwd=proj, env=env)
+        self.assertExit(refused, 1)
+        message, _ = self.assertErrorFormat(refused, require_help=True)
+        self.assertIn("environment variable CC is set to", message, msg=repr(refused))
 
     def test_a_download_without_a_hash_goes_through_and_is_counted(self):
         class Handler(http.server.BaseHTTPRequestHandler):

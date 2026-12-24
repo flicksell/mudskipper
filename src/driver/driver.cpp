@@ -1722,14 +1722,15 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
 // The compiler for a CMake run: detected when `needed`, and always on Windows, where
 // `cmake --build` needs it too because the compiler runs only in the environment it was
-// found with. Otherwise an empty Compiler, which CMake does not use.
-Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
+// found with. Otherwise an empty Compiler, which CMake does not use. In an `open` build CC and CXX
+// may hold arguments.
+Result<Compiler> compiler_for([[maybe_unused]] bool needed, bool open) {
 #ifndef _WIN32
   if (!needed) {
     return Compiler{};
   }
 #endif
-  return detect_compiler();
+  return detect_compiler(open);
 }
 
 // The path sources of the graph, as the build used them.
@@ -1811,7 +1812,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       return std::unexpected(checked.error());
     }
   }
-  auto detected = compiler_for(!current);
+  auto detected = compiler_for(!current, open);
   if (!detected) {
     return std::unexpected(detected.error());
   }
@@ -1937,7 +1938,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   for (;;) {
     if (!current) {
       if (!have_compiler) {
-        auto found = compiler_for(true);
+        auto found = compiler_for(true, open);
         if (!found) {
           return std::unexpected(found.error());
         }
@@ -2358,7 +2359,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
-  auto compiler = compiler_for(false);
+  auto compiler = compiler_for(false, is_open(built.package.manifest));
   if (!compiler) {
     return std::unexpected(compiler.error());
   }

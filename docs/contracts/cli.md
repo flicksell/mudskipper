@@ -402,6 +402,6 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
 
-A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
+A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable. In an open build `CC` and `CXX` may hold arguments too ([toolchain.md](toolchain.md), "Compiler detection").
 
-No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").
+No other variable of the user's environment reaches CMake or the compiler, except in an open build ([wrapped.md](wrapped.md), "Open and isolated builds") ([toolchain.md](toolchain.md), "Build environment").
