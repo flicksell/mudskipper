@@ -10,3 +10,4 @@ build = "sources"
 [sources]
 files = ["ikcp.c"]
 include = ["."]
+headers = ["ikcp.h"]

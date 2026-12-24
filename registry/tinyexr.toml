@@ -11,4 +11,4 @@ build = "sources"
 [sources]
 files = ["tinyexr.cc", "deps/miniz/miniz.c"]
 include = [".", "deps/miniz"]
-headers = ["tinyexr.h", "deps/miniz/miniz.h"]
+headers = ["tinyexr.h"]
