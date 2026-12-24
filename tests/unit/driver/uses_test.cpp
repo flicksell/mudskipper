@@ -250,13 +250,16 @@ TEST_CASE("uses: what the build links decides when no lookup tells") {
             "# ninjadeps\n" + (world.entry / "include" / "tern.h").generic_string());
   const auto read = mud::taken("tern", world.store, world.used());
   CHECK(read->store);
-  CHECK(read->headers_only);
+  CHECK(read->unlinked);
+  CHECK(read->headers);
   fs::remove(world.lookups.build_dir / ".ninja_deps");
   test::put(world.lookups.build_dir / "build.ninja",
             "build a.o: CXX a.cpp\n  INCLUDES = -I" + (world.entry / "include").generic_string() +
                 "\n");
 #ifndef _WIN32
-  CHECK(mud::taken("tern", world.store, world.used())->headers_only);
+  const auto compiled = mud::taken("tern", world.store, world.used());
+  CHECK(compiled->unlinked);
+  CHECK(compiled->headers);
 #endif
   // An entry the last build did not have: nothing is known.
   CHECK_FALSE(mud::taken("gull", world.store, world.used()).has_value());

@@ -269,6 +269,6 @@ Every project configure (both native and wrapped mode, including `build.cmake`) 
 
 What a project's own configure is **not** protected from: the three dependency leak checks of [interception.md](interception.md) (cache check, header check, and installed-files check) do not run on the project itself and stay out of scope; the offline environment is not a network sandbox (a script or tool that opens a connection directly without using proxy or git settings is not stopped); and Linux bare `find_library` / `-l` platform-root limits are those of [interception.md](interception.md).
 
-## Known issue, to solve in M2
+## Long object paths
 
-The generated `CMakeLists.txt` lives in `.mud/gen/` while the sources live outside it, so CMake names each object file after the source's full absolute path. Object paths are therefore about twice as long as usual. That is harmless on macOS and Linux and will hit the 260-character path limit on Windows. Candidate fix: CMake's short intermediate-directory strategy. To be verified on Windows before M2 is called done.
+The generated `CMakeLists.txt` lives in `.mud/gen/` while the sources live outside it, so CMake names each object file after the source's full absolute path. Object paths are therefore about twice as long as usual, which matters only on Windows and its 260-character limit. For a dependency, `mud` configures again with CMake's short names when CMake warns that a path is too long ([store.md](store.md), "Building an entry"). A project's own build keeps the long names: there CMake replaces the part of a name that would pass its limit (`CMAKE_OBJECT_PATH_MAX`, 250 characters) with a hash, and warns when the folder alone is too long.

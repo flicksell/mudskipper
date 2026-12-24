@@ -1,8 +1,10 @@
 """End-to-end tests: a library's own file, `mud-package.toml` at the root of its source
 (docs/contracts/index.md, "The library's own file")."""
 
+import os
 import sys
 import unittest
+from pathlib import Path
 
 from mudtest import MudTestCase
 
@@ -180,6 +182,88 @@ class DepsOwnFile(MudTestCase):
         allowed = self.mud("build", cwd=proj)
         self.assertIn("Using the `commands` recipe of `gives-recipe`'s mud.toml for `leaf`", allowed.err)
         self.assertTrue(ran.exists())
+
+    def _python(self):
+        return "python" if sys.platform == "win32" else "python3"
+
+    def test_a_recipe_of_a_library_in_a_folder_can_be_refused(self):
+        ran = self.tmp / "ran"
+        code = f"open({str(ran)!r}, 'w').close()".replace("\\", "/")
+        command = f'[["{self._python()}", "-c", "{code}"]]'
+        self.make_project("in-folder", {
+            "mud-package.toml": f'build = "commands"\n\n[commands]\ntools = ["{self._python()}"]\n'
+                                f"build = {command}\ninstall = {command}\n",
+            "in_folder.h": "int in_folder(void);\n",
+        })
+        proj = self.project("takes-folder", 'in-folder = { path = "../in-folder" }',
+                            "int main() { return 0; }\n")
+        failed = self.mud("build", cwd=proj, env=dict(self.env(), MUD_NO_PACKAGE_COMMANDS="1"))
+        self.assertExit(failed, 1)
+        self.assertIn("the `commands` recipe of its own mud-package.toml", failed.err)
+        self.assertFalse(ran.exists())
+        # Without the refusal it runs, so the test would see it.
+        self.mud("build", cwd=proj)
+        self.assertTrue(ran.exists())
+
+    def test_a_recipe_starts_only_its_tools_and_the_librarys_own_scripts(self):
+        """Whether the library itself or the index gives the recipe."""
+        ran = self.tmp / "ran"
+        code = f"open({str(ran)!r}, 'w').close()".replace("\\", "/")
+        python = Path(sys.executable).resolve().as_posix()
+        starts = {
+            "a program it does not list": self._python(),
+            "a program by its path": python,
+            "a program beside the library": "../program",
+            "a way out of the source": "{source}/../program",
+            "a way out of the build folder": "{build}/../../program",
+        }
+        if sys.platform != "win32":
+            # On Windows git checks a link out as a file that holds its text.
+            starts["a link of the library to a program"] = "{source}/linked"
+        self.lib_repo("basic-leaf")
+        if "{source}/linked" in starts.values():
+            os.symlink(python, self.tmp / "libs" / "basic-leaf" / "linked")
+        proj = self.project("starts", "", "int main() { return 0; }\n")
+        for what, first in starts.items():
+            command = f'[["{first}", "-c", "{code}"]]'
+            recipe = ('build = "commands"\n\n[commands]\ntools = ["cmake"]\n'
+                      f"build = {command}\ninstall = {command}\n")
+            rev = self.lib_commit("basic-leaf", {"mud-package.toml": recipe})
+            url = (self.tmp / "libs" / "basic-leaf").as_uri()
+            index = self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "rev": rev}})
+            entry = (index / "basic-leaf.toml").read_text(encoding="utf-8")
+            for giver in ("the library", "the index"):
+                if giver == "the index":
+                    self.lib_commit("basic-leaf", {"mud-package.toml": ""})
+                    (index / "basic-leaf.toml").write_text(entry + recipe, encoding="utf-8")
+                with self.subTest(start=what, given_by=giver):
+                    (proj / "mud.toml").write_text(
+                        '[package]\nname = "starts"\nversion = "0.1.0"\n\n'
+                        '[dependencies]\nbasic-leaf = "1"\n', encoding="utf-8")
+                    (proj / "mud.lock").unlink(missing_ok=True)
+                    failed = self.mud("build", cwd=proj)
+                    self.assertIn(failed.code, (1, 2), failed.err)
+                    self.assertIn(f"`{first}`", failed.err)
+                    self.assertFalse(ran.exists())
+
+    def test_a_sources_recipe_takes_no_file_from_outside_the_library(self):
+        self.make_project("beside", {"secret.c": "int secret(void) { return 1; }\n"})
+        proj = self.project("takes-sources", 'near = { path = "../near" }',
+                            "int main() { return 0; }\n")
+        outside = (self.tmp / "beside").as_posix()
+        for line in ('files = ["../beside/*.c"]\ninclude = ["."]',
+                     f'files = ["{outside}/secret.c"]\ninclude = ["."]',
+                     'files = ["near.c"]\ninclude = ["../beside"]',
+                     f'files = ["near.c"]\ninclude = ["{outside}"]'):
+            with self.subTest(line=line):
+                self.make_project("near", {
+                    "mud-package.toml": f'build = "sources"\n\n[sources]\n{line}\n',
+                    "near.c": "int near_(void) { return 1; }\n",
+                })
+                failed = self.mud("build", cwd=proj)
+                self.assertExit(failed, 1)
+                self.assertIn("mud-package.toml", failed.err)
+                self.assertIn("beside", failed.err)
 
 
 if __name__ == "__main__":

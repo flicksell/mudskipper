@@ -1,6 +1,6 @@
 # Store: the per-user folder
 
-Status: Implemented (M1, macOS and Linux). The Windows parts are noted here and settled in M2.
+Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
 
 ## Location
 

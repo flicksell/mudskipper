@@ -155,7 +155,7 @@ void add_root_variants(std::vector<fs::path>& out, const fs::path& raw) {
   }
 }
 
-enum class RootKind { outside, allowed, platform, tool };
+enum class RootKind { outside, allowed, platform, tool, sdk };
 
 // Matches paths against allowed and platform roots, applying symlink resolution and
 // subtracting the ignored prefixes from platform roots.
@@ -171,18 +171,21 @@ public:
     for (const std::string_view ignored : kIgnoredPrefixes) {
       add_root_variants(ignored_, fs::path(ignored));
     }
-    // A tool's folder that holds the root folder, a platform root or an ignored prefix would
-    // take in the machine.
-    for (const fs::path& raw : roots.tools) {
-      std::vector<fs::path> variants;
-      add_root_variants(variants, raw);
-      const bool broad = std::ranges::any_of(variants, [&](const fs::path& dir) {
-        const auto holds = [&](const fs::path& root) { return is_within(root, dir); };
-        return !dir.has_relative_path() || std::ranges::any_of(platform_, holds) ||
-               std::ranges::any_of(ignored_, holds);
-      });
-      if (!broad) {
-        tools_.insert(tools_.end(), variants.begin(), variants.end());
+    // A tool's or an SDK's folder that holds the root folder, a platform root or an ignored
+    // prefix would take in the machine.
+    for (const auto& [folders, list] :
+         {std::pair{&roots.tools, &tools_}, std::pair{&roots.sdks, &sdks_}}) {
+      for (const fs::path& raw : *folders) {
+        std::vector<fs::path> variants;
+        add_root_variants(variants, raw);
+        const bool broad = std::ranges::any_of(variants, [&](const fs::path& dir) {
+          const auto holds = [&](const fs::path& root) { return is_within(root, dir); };
+          return !dir.has_relative_path() || std::ranges::any_of(platform_, holds) ||
+                 std::ranges::any_of(ignored_, holds);
+        });
+        if (!broad) {
+          list->insert(list->end(), variants.begin(), variants.end());
+        }
       }
     }
   }
@@ -212,7 +215,7 @@ public:
         }
         matched_ignored = true;
         bool covered_by_specific_allowed = false;
-        for (const std::vector<fs::path>* list : {&allowed_, &tools_}) {
+        for (const std::vector<fs::path>* list : {&allowed_, &tools_, &sdks_}) {
           for (const fs::path& allowed : *list) {
             if (is_within(*candidate, allowed) && is_within(allowed, ignored) &&
                 allowed != ignored) {
@@ -238,6 +241,8 @@ public:
       result = RootKind::allowed;
     } else if (matches_any(tools_)) {
       result = RootKind::tool;
+    } else if (matches_any(sdks_)) {
+      result = RootKind::sdk;
     } else if (matches_any(platform_)) {
       result = RootKind::platform;
     }
@@ -262,6 +267,7 @@ private:
   std::vector<fs::path> platform_;
   std::vector<fs::path> ignored_;
   std::vector<fs::path> tools_;
+  std::vector<fs::path> sdks_;
   mutable std::unordered_map<std::string, RootKind> cache_;
 };
 
@@ -1131,6 +1137,7 @@ bool allowed_path(const fs::path& path, const Roots& roots) {
     return !(judge.restricted() && is_library_path(path) &&
              matcher.resolves_into_platform(path) && !judge.allowed(path));
   case RootKind::platform: return judge.allowed(path);
+  case RootKind::sdk: return true;
   case RootKind::outside:
   case RootKind::tool: break;
   }
@@ -1270,7 +1277,7 @@ CacheFindings check_cache(std::string_view cache_text, const Roots& roots) {
             if (seen_tools.emplace(entry, path_str).second) {
               findings.tools_used.push_back(PathNote{entry, path_str});
             }
-          } else if (kind == RootKind::platform) {
+          } else if (kind == RootKind::platform || kind == RootKind::sdk) {
             const std::string entry(key);
             const std::string path_str(item);
             if (seen_system.emplace(entry, path_str).second) {

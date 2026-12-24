@@ -10,6 +10,10 @@ no mud.toml found in `<folder>` or any folder above it
 git tracks files in .mud/ of this project
   mud uses only a .mud it made itself: git rm -r --cached .mud, and commit.
 
+mud.lock pins `<lib>` to <source>, which cannot be used
+  The tag or branch was changed since, or mud.lock was edited. Look why; then
+  mud update <lib> pins what the repository has now.
+
 no C++ compiler found
   Install a compiler (help gives the command) or set CC and CXX. Run mud doctor.
 

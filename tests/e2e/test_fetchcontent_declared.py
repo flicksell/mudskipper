@@ -615,6 +615,7 @@ class FetchContentInTree(DeclaredTestCase):
         self.assertOk(tree)
         self.assertIn(f"{package}", tree.out, msg=repr(tree))
         self.assertIn("(FetchContent, built with the project)", tree.out, msg=repr(tree))
+        self.assertEqual(tree.err, "")
         self.assertNotIn("(not built)", tree.out, msg=repr(tree))
         # The decision stands: after `mud clean` nothing is tried in the store again.
         self.assertOk(self.mud("clean", cwd=proj))
