@@ -18,6 +18,7 @@ install = [[
   "mkdir -p \"{destdir}{prefix}/include\" \"{destdir}{prefix}/lib/pkgconfig\"; cp \"{source}/libintl.h\" \"{destdir}{prefix}/include/libintl.h\"; cp libintl.a \"{destdir}{prefix}/lib/libintl.a\"; printf 'prefix=%s\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\n\\nName: proxy-libintl\\nDescription: Stub libintl implementation\\nVersion: 0.5\\nLibs: -L${{libdir}} -lintl\\nCflags: -I${{includedir}}\\n' \"{prefix}\" > \"{destdir}{prefix}/lib/pkgconfig/proxy-libintl.pc\"",
 ]]
 
-[windows]
-build = "sources"
-sources = { files = ["libintl.c"], include = ["."], defines = ["STUB_ONLY", "G_INTL_STATIC_COMPILATION"] }
+[windows.commands]
+tools = ["cmd"]
+build = [["cmd", "/d", "/c", 'cl /nologo /c {cflags} /DSTUB_ONLY /DG_INTL_STATIC_COMPILATION "{source}\libintl.c" && lib /nologo /out:intl.lib libintl.obj']]
+install = [["cmd", "/d", "/c", 'md "{prefix}\include" "{prefix}\lib\pkgconfig" && copy "{source}\libintl.h" "{prefix}\include" && copy intl.lib "{prefix}\lib" && (echo Name: proxy-libintl& echo Version: 0.5& echo Cflags: -I${{pcfiledir}}/../../include -DG_INTL_STATIC_COMPILATION& echo Libs: -L${{pcfiledir}}/.. -lintl)>"{prefix}\lib\pkgconfig\proxy-libintl.pc"']]

@@ -251,20 +251,31 @@ std::string os_release() {
 }
 
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
-// environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's.
+// environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
+// `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose.
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                                    const std::vector<std::string>& tools,
-                                                   const Compiler& compiler) {
+                                                   const Compiler& compiler, const Tools& own) {
   const std::string paths[] = {build_environment(compiler)["PATH"],
                                get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
   for (const std::string& tool : tools) {
+#ifdef _WIN32
+    // python.org's Python has no python3.exe there, and the Microsoft Store's stub is one.
+    if (tool == "python3" && !own.python.empty()) {
+      found[tool] = own.python;
+      continue;
+    }
+#endif
     fs::path passed_over; // Windows: an MSYS or Cygwin program of that name
     for (const std::string& path : paths) {
       if (auto program = find_program(tool, path, &passed_over)) {
         found[tool] = std::move(*program);
         break;
       }
+    }
+    if (!found.contains(tool) && (tool == "cmake" || tool == "ninja")) {
+      found[tool] = tool == "cmake" ? own.cmake : own.ninja;
     }
     if (!found.contains(tool)) {
       std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
@@ -1074,7 +1085,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
-    auto tools = find_tools(name, settings.commands->tools, compiler_);
+    auto tools = find_tools(name, settings.commands->tools, compiler_, tools_);
     if (!tools) {
       return std::unexpected(tools.error());
     }
@@ -2122,6 +2133,16 @@ Roots Engine::leak_roots(const Build& build) const {
   roots.platform = platform_roots(compiler_);
   roots.platform_contents = platform_;
   roots.tools = interpreter_dirs(tools_.python);
+#ifdef _WIN32
+  const std::string folders = build_environment(compiler_)["LIB"];
+  for (std::size_t begin = 0; begin < folders.size();) {
+    const std::size_t end = std::min(folders.find(';', begin), folders.size());
+    if (end > begin) {
+      roots.linker_dirs.emplace_back(folders.substr(begin, end - begin));
+    }
+    begin = end + 1;
+  }
+#endif
   if (uses_vulkan_sdk(build)) {
     roots.sdks = vulkan_sdk_folders();
   }
@@ -2162,15 +2183,34 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   if (!env) {
     return std::unexpected(env.error());
   }
-#ifndef _WIN32
-  // The tools, linked into one folder put first on PATH. Windows makes links only with a
-  // privilege, and a program there finds its DLLs beside itself: each tool runs from where it
-  // was found, and PATH stays the build environment's (backends.md, "Running").
+  // The tools, in one folder put first on PATH (backends.md, "Running").
   const fs::path bin = tools_dir(build);
   fs::create_directories(bin, error);
   if (error) {
-    return fail("cannot create " + bin.string() + ": " + error.message());
+    return fail("cannot create " + bin.string() + ": " + os_message(error));
   }
+#ifdef _WIN32
+  // Windows makes links only with a privilege, and a program there finds its DLLs beside itself:
+  // a batch file runs each tool that Visual Studio's PATH does not hold from where it was found.
+  // The path is in a variable, because cmd reads a batch file in the machine's old code page.
+  for (const auto& [tool, path] : build.tools) {
+    if (find_program(tool, (*env)["PATH"])) {
+      continue;
+    }
+    (*env)["MUD_TOOL_" + tool] = path.string();
+    if (auto written = write_file(bin / (tool + ".bat"), "@\"%MUD_TOOL_" + tool + "%\" %*\r\n");
+        !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  (*env)["PATH"] = bin.string() + ";" + (*env)["PATH"];
+  // Meson looks its dependencies up with pkg-config, which most Windows machines lack.
+  auto pkg_config = own_pkg_config(layout_.home);
+  if (!pkg_config) {
+    return std::unexpected(pkg_config.error());
+  }
+  (*env)["PKG_CONFIG"] = pkg_config->string();
+#else
   for (const auto& [tool, path] : build.tools) {
     fs::create_symlink(path, bin / tool, error);
     if (error) {
