@@ -220,10 +220,10 @@ ok    network   github.com answers
 
 | Check | What it looks at | `fail` when |
 |---|---|---|
-| `compiler` | The compiler detection of [toolchain.md](toolchain.md) (`CC` and `CXX` included): its identity, version and path, against the oldest version with C++20, `mud`'s default standard (Apple Clang 12, Clang 10, GCC 10, MSVC 19.29; older is `warn`) | No compiler is found; the fix is the detection error's help |
+| `compiler` | The compiler detection of [toolchain.md](toolchain.md) (`CC` and `CXX` included): its identity, version and path, against the oldest version with C++20, `mud`'s default standard (Apple Clang 12, Clang 10, GCC 10, MSVC 19.29; older is `warn`) | No compiler is found; the fix is the detection error's help. `CC` or `CXX` with arguments, which only an open build takes, is `warn` |
 | `xcode` (macOS) | `xcode-select -p`, and the SDK version | The command line tools are not installed; fix `xcode-select --install` |
 | `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Visual Studio with the C++ tools, or no Windows SDK |
-| `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file; a `MUD_CMAKE` older than 3.28 |
+| `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file, or a program whose `--version` does not answer like the tool; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
 | `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
 | `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | It exists and a file cannot be written in it |

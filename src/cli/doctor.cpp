@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -39,26 +40,17 @@ struct Check {
 
 std::string tool() { return std::string(names::tool); }
 
-// The first line of what a `<program> --version` prints, or empty.
-std::string version_line(const Command& command) {
+// The first line of what a `<program> --version` prints, without `prefix`, or empty.
+std::string version_line(const Command& command, std::string_view prefix) {
   auto printed = capture(command);
   if (!printed || printed->exit_code != 0) {
     return {};
   }
   std::string line = printed->out.substr(0, printed->out.find_first_of("\r\n"));
-  for (const std::string_view prefix : {"cmake version ", "git version "}) {
-    if (line.starts_with(prefix)) {
-      line.erase(0, prefix.size());
-    }
+  if (line.starts_with(prefix)) {
+    line.erase(0, prefix.size());
   }
   return line;
-}
-
-std::string version_line(const fs::path& program) {
-  Command command;
-  command.program = program;
-  command.args = {"--version"};
-  return version_line(command);
 }
 
 // The oldest version of each compiler that supports C++20, mud's default standard.
@@ -72,7 +64,8 @@ std::optional<std::string> minimum_version(std::string_view id) {
   return found->second;
 }
 
-Check compiler_check(const Result<Compiler>& compiler) {
+// `arguments`: CC or CXX holds some, so that only an open build takes them.
+Check compiler_check(const Result<Compiler>& compiler, bool arguments) {
   if (!compiler) {
     return {Status::fail, "compiler", compiler.error().message, compiler.error().help};
   }
@@ -88,6 +81,13 @@ Check compiler_check(const Result<Compiler>& compiler) {
     } else {
       check.finding += "; C++20 needs " + *minimum + " or newer";
     }
+  }
+  if (arguments) {
+    check.status = Status::warn;
+    check.finding += "; CC or CXX has arguments, which only a project that builds as CMake does on "
+                     "this machine takes";
+    check.fix += (check.fix.empty() ? "" : "; ") +
+                 std::string("for another project, set CC and CXX to the compiler alone");
   }
   return check;
 }
@@ -141,11 +141,19 @@ Check tool_check(const ToolChoice& choice) {
               choice.variable + " is set to " + choice.value + ", which is not an executable file",
               "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
     }
-    const std::string version = version_line(choice.path);
+    Command command;
+    command.program = choice.path;
+    command.args = {"--version"};
+    const std::string version =
+        version_line(command, choice.tool == "cmake" ? "cmake version " : "");
+    if (version.empty() || version.front() < '0' || version.front() > '9') {
+      return {Status::fail, choice.tool,
+              choice.variable + " is set to " + choice.value + ", which does not answer " +
+                  "`--version` like " + (choice.tool == "cmake" ? "CMake" : "Ninja"),
+              "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
+    }
     Check check{Status::ok, choice.tool,
-                (version.empty() ? "" : version + ", ") + "from " + choice.variable + ", " +
-                    choice.path.string(),
-                ""};
+                version + ", from " + choice.variable + ", " + choice.path.string(), ""};
     // The generated project, the hook and wrapped mode need CMake 3.28 (interception.md).
     if (choice.tool == "cmake" && is_version(version) && compare_versions(version, "3.28") < 0) {
       check.status = Status::fail;
@@ -168,7 +176,7 @@ Check git_check() {
     return {Status::warn, "git", "not found: needed for libraries with a git source",
             git_install_help()};
   }
-  const std::string version = version_line(*command);
+  const std::string version = version_line(*command, "git version ");
   return {Status::ok, "git",
           (version.empty() ? "" : version + ", ") + command->program.string(), ""};
 }
@@ -328,9 +336,16 @@ Result<int> doctor_command() {
   // Looked at first: on Windows, compiler detection caches the Visual Studio environment in
   // the per-user folder, and the check reports the folder as the user left it.
   Check home = home_check();
-  const Result<Compiler> compiler = detect_compiler();
+  Result<Compiler> compiler = detect_compiler();
+  bool arguments = false;
+  if (!compiler) {
+    if (auto open = detect_compiler(true)) {
+      compiler = std::move(open);
+      arguments = true;
+    }
+  }
   std::vector<Check> checks;
-  checks.push_back(compiler_check(compiler));
+  checks.push_back(compiler_check(compiler, arguments));
 #if defined(__APPLE__)
   checks.push_back(xcode_check(compiler));
 #elif defined(_WIN32)
