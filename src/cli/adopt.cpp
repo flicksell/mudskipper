@@ -298,7 +298,8 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
         manifest.dependencies.insert(manifest.dependencies.end(), theirs.dependencies.begin(),
                                      theirs.dependencies.end());
         manifest.dev_dependencies.insert(manifest.dev_dependencies.end(),
-                                         theirs.dev_dependencies.begin(), theirs.dev_dependencies.end());
+                                         theirs.dev_dependencies.begin(),
+                                         theirs.dev_dependencies.end());
       }
     }
   } else if (fs::is_regular_file(project_root / names::manifest, error)) {
