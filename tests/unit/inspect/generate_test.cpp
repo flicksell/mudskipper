@@ -157,3 +157,22 @@ TEST_CASE("generate_package links what a package of headers was built against") 
   // A package of mud's that find_dependency() loads sets and unsets _mud_prefix in this scope.
   CHECK(config.find("find_dependency(") < config.find("get_filename_component(_mud_prefix"));
 }
+
+TEST_CASE("generate_package names a system library as Visual C++'s linker takes it") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  test::put(prefix / "include/e.h", "// e\n");
+  test::put(prefix / "lib/e_staticd.lib", "!<arch>\n");
+  test::put(prefix / "lib/pkgconfig/e.pc", "Name: e\nVersion: 1\nLibs: -L" +
+                                               (prefix / "lib").generic_string() +
+                                               " -le -lopengl32 -lm\n");
+  test::put(temp.path / "sdk/opengl32.lib", "!<arch>\n");
+  mud::Roots roots;
+  roots.linker_dirs = {temp.path / "sdk"};
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("e", prefix, {}, {}, roots, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  const std::string config = config_of(prefix, "e");
+  CHECK(contains(config, "IMPORTED_LOCATION \"${_mud_prefix}/lib/e_staticd.lib\""));
+  CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"opengl32.lib;-lm\""));
+}

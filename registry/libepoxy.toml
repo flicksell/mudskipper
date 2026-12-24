@@ -11,11 +11,18 @@ build = "commands"
 
 [commands]
 tools = ["meson", "ninja", "python3"]
-configure = [[
-  "meson", "setup", ".", "{source}",
-  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--wrap-mode=nodownload",
-  "-Dtests=false", "-Ddocs=false",
-]]
+configure = [
+  [
+    "meson", "setup", ".", "{source}",
+    "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+    "--default-library=static", "--wrap-mode=nodownload",
+    "-Dtests=false", "-Ddocs=false",
+  ],
+  # Its headers import every function from a DLL with Visual C++ unless this is defined.
+  ["python3", "-c", "open('src/config.h', 'a').write('#define EPOXY_PUBLIC extern\\n')"],
+]
 build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install", "--destdir={destdir}"]]
+install = [
+  ["meson", "install", "--destdir={destdir}"],
+  ["python3", "-c", "import sys; f = open(sys.argv[1], 'r+'); t = f.read(); f.seek(0); f.write('#define EPOXY_PUBLIC extern\\n' + t)", "{destdir}{prefix}/include/epoxy/common.h"],
+]

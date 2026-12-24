@@ -3,15 +3,20 @@
 #include "inspect/inspect.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "util/result.hpp"
 
 namespace mud {
 namespace {
+
+namespace fs = std::filesystem;
 
 bool is_space(char ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n'; }
 
@@ -246,7 +251,8 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
       pc.name = *value;
     } else if (key == "Version") {
       pc.version = *value;
-    } else if (key == "Cflags" || key == "CFlags") {
+    } else if (key == "Cflags" || key == "CFlags" || key == "Cflags.private") {
+      // The private ones are for static libraries, which mud's are: expat's -DXML_STATIC.
       parsed = arguments(pc.cflags);
     } else if (key == "Libs") {
       parsed = arguments(pc.libs);
@@ -266,6 +272,61 @@ Result<PkgConfigFile> parse_pkgconfig(std::string_view text,
     }
   }
   return pc;
+}
+
+void use_installed_names(PkgConfigFile& pc) {
+  std::set<std::string> files;
+  for (const std::vector<std::string>* list : {&pc.libs, &pc.libs_private}) {
+    for (const std::string& arg : *list) {
+      std::error_code error;
+      if (!arg.starts_with("-L") || arg.size() == 2) {
+        continue;
+      }
+      for (fs::directory_iterator it(arg.substr(2), error), end; !error && it != end;
+           it.increment(error)) {
+        files.insert(it->path().filename().string());
+      }
+    }
+  }
+  // Whether `rest` is an ending: `_static`, `s`, `sd`, `_staticd`, `-static`, `d`.
+  const auto is_ending = [](std::string_view rest) {
+    const auto skip = [&](std::string_view part) {
+      const bool found = rest.starts_with(part);
+      rest.remove_prefix(found ? part.size() : 0);
+      return found;
+    };
+    (void)(skip("_") || skip("-"));
+    (void)(skip("static") || skip("s"));
+    (void)(skip("_") || skip("-"));
+    (void)skip("d");
+    return rest.empty();
+  };
+  for (std::vector<std::string>* list : {&pc.libs, &pc.libs_private}) {
+    for (std::string& arg : *list) {
+      if (!arg.starts_with("-l") || arg.size() == 2) {
+        continue;
+      }
+      const std::string name = arg.substr(2);
+      std::vector<std::string> named;
+      bool exact = false;
+      for (const std::string& file : files) {
+        if (!file.ends_with(".lib")) {
+          exact = exact || file.starts_with("lib" + name + ".");
+          continue;
+        }
+        exact = exact || file == name + ".lib";
+        const std::string_view stem = std::string_view(file).substr(0, file.size() - 4);
+        for (const std::string& start : {name, "lib" + name}) {
+          if (stem.starts_with(start) && is_ending(stem.substr(start.size()))) {
+            named.emplace_back(stem);
+          }
+        }
+      }
+      if (!exact && named.size() == 1) {
+        arg = "-l" + named.front();
+      }
+    }
+  }
 }
 
 } // namespace mud

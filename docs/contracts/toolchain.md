@@ -204,7 +204,7 @@ Every configure, build and install of the project or of a dependency also gets w
 
 So a nested configure has the same compiler, search restrictions, generator and Ninja. It does not get the hook or `CMAKE_PREFIX_PATH` unless the project passes them; its lookups are seen by the leak checks only ([interception.md](interception.md), "What the hook cannot see"). The offline variables still stop a nested build that downloads.
 
-[interception.md](interception.md) adds `PKG_CONFIG_LIBDIR` to every one of them (and `PKG_CONFIG`, `mud`'s own pkg-config, on macOS and where a project's machine has none), and the variables that keep dependency builds off the network.
+[interception.md](interception.md) adds `PKG_CONFIG_LIBDIR` to every one of them (and `PKG_CONFIG`, `mud`'s own pkg-config, on macOS, in a `commands` recipe on Windows, and where a project's machine has none), and the variables that keep dependency builds off the network.
 
 Why nothing else: no CMake setting covers what Find modules and compilers read from the environment by themselves. In the spike `OPENSSL_ROOT_DIR` found Homebrew's OpenSSL with every search restriction on, and `CPATH` and `LIBRARY_PATH` made `check_include_file(png.h)` succeed. The same goes for `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `PKG_CONFIG_PATH`, `CMAKE_*`, `<Name>_ROOT` and `<Name>_DIR`. A list of variables to remove would always miss one.
 

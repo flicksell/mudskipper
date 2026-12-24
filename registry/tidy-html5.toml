@@ -1,9 +1,10 @@
 name = "tidy-html5"
 version = "5.8.0"
 
+# 27 commits past 5.8.0: the last one stops installing a .pdb file that only Visual Studio's
+# generators write.
 git = "https://github.com/htacg/tidy-html5"
-tag = "5.8.0"
-rev = "1ca37471b48a3498f985509828cb3cf85ea129f8"
+rev = "1da5d8ddded861c8b8a88f7aa2215111fc1640be"
 
 find = ["Tidy", "libtidy"]
 

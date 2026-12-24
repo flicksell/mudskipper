@@ -269,6 +269,7 @@ const PkgConfigFile* Program::load(const std::string& name, std::string& message
       message = file.generic_string() + ": " + parsed.error().message;
       return nullptr;
     }
+    use_installed_names(*parsed);
     return &loaded_.emplace(name, std::move(*parsed)).first->second;
   }
   message = "Package '" + name + "' was not found: mud's pkg-config sees only the .pc files of " +
