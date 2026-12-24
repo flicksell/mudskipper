@@ -778,9 +778,14 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   test::TempDir temp;
   test::put(temp.path / "decoy" / "cmake" / "FindOutside.cmake", "set(Outside_FOUND TRUE)\n");
 
-  const itest::Run run = configure(temp.path, "library_module", mud::HookState{});
+  std::vector<std::string> args;
+  SUBCASE("a module that says it found its package") { args = {"-DEXTENDS_FOUND=TRUE"}; }
+  SUBCASE("a module that does not") {}
+  const itest::Run run = configure(temp.path, "library_module", mud::HookState{}, args);
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
+  CHECK(printed(run, "module path=cmake/first;before;cmake/extra"));
+  CHECK(printed(run, "extra module read"));
   CHECK(printed(run, "CMathX_FOUND=TRUE"));
   CHECK(printed(run, "OwnMissing_FOUND=FALSE"));
   CHECK(printed(run, "Outside_FOUND=0"));
@@ -791,7 +796,7 @@ TEST_CASE("an unknown name the library ships its own Find module for goes to tha
   CHECK(contains(log, R"("name":"CMathX","required":true)"));
   CHECK(contains(log, R"("answer":"library","found":true,"targets":["CMathX::CMathX"])"));
   CHECK(contains(log, R"("answer":"library","found":false)"));
-  REQUIRE(run.requests.size() == 4);
+  REQUIRE(run.requests.size() == 5);
   CHECK(run.requests[0].answer == Answer::library);
   CHECK(run.requests[0].found);
   CHECK(targets(run.requests[0]) == std::vector<std::string>{"CMathX::CMathX"});
