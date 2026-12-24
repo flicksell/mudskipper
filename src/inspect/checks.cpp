@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -1730,6 +1731,27 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
       }
     }
   }
+  return leaks;
+}
+
+std::vector<Leak> check_variables(const std::vector<LinkItem>& variables, const Roots& roots,
+                                  const std::vector<fs::path>& library_prefixes) {
+  std::vector<LinkItem> libraries;
+  std::vector<Leak> leaks;
+  for (const LinkItem& item : variables) {
+    const std::string lower = ascii_lower(item.target);
+    if (lower.ends_with("_library") || lower.ends_with("_libraries") || lower.ends_with("_libs")) {
+      libraries.push_back(item);
+      continue;
+    }
+    const fs::path folder(link_item_value(item.item).value_or(""));
+    if (exists_non_root_absolute(folder) && !allowed_path(folder, roots)) {
+      leaks.push_back(Leak{item.target, folder});
+    }
+  }
+  std::vector<Leak> linked = check_links(libraries, roots, library_prefixes);
+  leaks.insert(leaks.end(), std::make_move_iterator(linked.begin()),
+               std::make_move_iterator(linked.end()));
   return leaks;
 }
 

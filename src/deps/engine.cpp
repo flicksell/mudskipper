@@ -2671,6 +2671,10 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (auto leaks = check_links(discovery->links, roots, library_prefixes); !leaks.empty()) {
     return discard(leak_error(leaks));
   }
+  if (auto leaks = check_variables(discovery->variables, roots, library_prefixes);
+      !leaks.empty()) {
+    return discard(leak_error(leaks));
+  }
   // A package that is not found for want of its own dependency is recorded with the broken
   // ones: whoever needs a target of it is told why it is not there.
   discovery->broken.insert(discovery->broken.end(), discovery->not_found.begin(),

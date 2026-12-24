@@ -74,6 +74,9 @@ struct Discovery {
   // What the imported targets of the probe link, for check_links: their library files and the
   // items of their link interfaces, followed through the targets they name.
   std::vector<LinkItem> links = {};
+  // What the packages' files set, once loaded, in the variables their users read (FOO_LIBRARIES,
+  // FOO_INCLUDE_DIRS), one item each, for check_variables: `target` is the variable.
+  std::vector<LinkItem> variables = {};
   // Config files that stop with an error or reach outside the store, whole packages, with no
   // targets. And targets that cannot be used: an include folder or library file that does not
   // exist, or a linked `A::B` that neither their package nor what it loads defines; one entry
@@ -356,6 +359,12 @@ Result<InstalledFindings> check_installed_files(
 // Nothing is refused while `roots.platform_contents` is unset. `where` is the target.
 std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& roots,
                               const std::vector<std::filesystem::path>& library_prefixes);
+
+// The same for what a package gives in variables: the libraries as check_links judges them, and
+// the folders that the machine has and that are neither mud's nor the platform's. `where` is the
+// variable.
+std::vector<Leak> check_variables(const std::vector<LinkItem>& variables, const Roots& roots,
+                                  const std::vector<std::filesystem::path>& library_prefixes);
 
 // Shared libraries under `prefix`, as paths relative to it, sorted: files named `*.dylib`,
 // `*.so`, `*.so.*` or `*.dll`, and folders named `*.framework`. Symbolic links are not listed.

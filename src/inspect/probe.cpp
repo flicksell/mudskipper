@@ -804,6 +804,22 @@ foreach(_mud_t IN LISTS _mud_imported)
 endforeach()
 get_property(_mud_walk_out GLOBAL PROPERTY _MUD_WALK_OUT)
 file(WRITE "${CMAKE_BINARY_DIR}/link_items.tsv" "${_mud_walk_out}")
+# What the packages set for their users to read, as CMake has it: `variable<TAB>item` per line, by
+# the endings of is_result_variable (checks.cpp). A target is judged as one.
+get_cmake_property(_mud_all VARIABLES)
+list(FILTER _mud_all EXCLUDE REGEX "^_*([Mm][Uu][Dd]|CMAKE)_")
+set(_mud_results_out "")
+foreach(_mud_v IN LISTS _mud_all)
+  string(TOLOWER "${_mud_v}" _mud_lower)
+  if(_mud_lower MATCHES "_(library|libraries|libs|library_dirs?|include_dirs?|includes)$")
+    foreach(_mud_item IN LISTS "${_mud_v}")
+      if(NOT _mud_item STREQUAL "" AND NOT TARGET "${_mud_item}" AND NOT _mud_item MATCHES "[\t\n]")
+        string(APPEND _mud_results_out "${_mud_v}\t${_mud_item}\n")
+      endif()
+    endforeach()
+  endif()
+endforeach()
+file(WRITE "${CMAKE_BINARY_DIR}/results.tsv" "${_mud_results_out}")
 )";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/target_paths.tsv\" \"${_mud_paths_out}\")\n";
   text += "set(_mud_alias_candidates";
@@ -1042,6 +1058,7 @@ struct PassResult {
   std::vector<BrokenConfig> broken;
   std::vector<BrokenConfig> not_found;
   std::vector<LinkItem> links; // of the targets of `packages` and `broken`
+  std::vector<LinkItem> variables;
   std::vector<TargetIncludes> target_includes;
 };
 
@@ -1472,6 +1489,13 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto ctsv = read_file(build_dir / "components.tsv")) {
     component_targets = parse_link_items_tsv(*ctsv);
   }
+  if (auto rtsv = read_file(build_dir / "results.tsv")) {
+    for (const auto& [variable, items] : parse_link_items_tsv(*rtsv)) {
+      for (const std::string& item : items) {
+        result.variables.push_back(LinkItem{variable, item});
+      }
+    }
+  }
   const auto add_links = [&](const std::set<std::string>& targets) {
     for (const std::string& target : targets) {
       if (const auto it = link_items.find(target); it != link_items.end()) {
@@ -1548,8 +1572,13 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     }
     // A package loaded by an earlier lookup is not asked for again (Qt's config files skip a
     // package already found), so what a file of this package's config folder asked for in any
-    // lookup is loaded by it too.
-    if (!lk.config_dir_abs.empty()) {
+    // lookup is loaded by it too. Not of a folder that several packages share: there the file may
+    // be another's, and CMake is asked below.
+    const bool own_folder =
+        !lk.config_dir_abs.empty() &&
+        std::ranges::count(all_config_packages, lk.config_dir_abs,
+                           &DiscoveredConfig::config_dir_abs) == 1;
+    if (own_folder) {
       const fs::path own_dir = resolve_path(lk.config_dir_abs);
       for (const Request& req : *requests) {
         if (req.kind == Request::Kind::find_package && !req.from.empty() &&
@@ -1573,7 +1602,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
           const auto own = owner.find(link);
           if (own != owner.end() && ascii_lower(own->second) != wanted_lower &&
               !loaded.contains(ascii_lower(own->second)) &&
-              !names_dependency(lk.config_dir_abs, own->second)) {
+              !(own_folder && names_dependency(lk.config_dir_abs, own->second))) {
             not_loaded.emplace(std::pair{wanted_lower, target}, link);
             doubts.insert(link);
           }
@@ -1803,9 +1832,12 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
 }
 
 void append_findings(Discovery& discovery, const PassResult& pass) {
-  for (const LinkItem& link : pass.links) {
-    if (std::find(discovery.links.begin(), discovery.links.end(), link) == discovery.links.end()) {
-      discovery.links.push_back(link);
+  for (const auto& [found, all] : {std::pair{&pass.links, &discovery.links},
+                                   std::pair{&pass.variables, &discovery.variables}}) {
+    for (const LinkItem& link : *found) {
+      if (std::find(all->begin(), all->end(), link) == all->end()) {
+        all->push_back(link);
+      }
     }
   }
   for (const BrokenConfig& unfound : pass.not_found) {

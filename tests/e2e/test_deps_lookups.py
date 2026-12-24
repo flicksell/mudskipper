@@ -296,6 +296,27 @@ class DependencyLookups(MudTestCase):
         self.assertIn("its CMake package `Mute` cannot be used: find_package does not find it, "
                       "and its config file does not say why", built.err, msg=repr(built))
 
+    def test_a_config_that_computes_a_folder_of_the_machine(self):
+        """No text of the file holds the path, and its users get it all the same."""
+        machine = self.make_project("machine", {"include/tern.h": ""})
+        hidden = (machine / "include").as_posix().replace("/", "@")
+        self.registry({"sly": self.repo("sly", {
+            "CMakeLists.txt": HEAD.format(name="sly") + "add_library(sly STATIC sly.c)\n"
+            "install(TARGETS sly EXPORT slyTargets DESTINATION lib)\n"
+            "install(EXPORT slyTargets NAMESPACE sly:: DESTINATION lib/cmake/sly)\n"
+            'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/slyConfig.cmake"\n'
+            f'  "string(REPLACE \\"@\\" \\"/\\" dir \\"{hidden}\\")\\n"\n'
+            '  "set(SLY_INCLUDE_DIRS \\"\\${dir}\\")\\n"\n'
+            '  "include(\\"\\${CMAKE_CURRENT_LIST_DIR}/slyTargets.cmake\\")\\n")\n'
+            'install(FILES "${CMAKE_CURRENT_BINARY_DIR}/slyConfig.cmake" DESTINATION lib/cmake/sly)\n',
+            "sly.c": "int sly(void) { return 0; }\n"})})
+        failed = self.mud("build", cwd=self.app("app-sly", "sly"))
+        self.assertFailed(failed)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`sly` picked up", message)
+        self.assertIn("from the machine (SLY_INCLUDE_DIRS)", message)
+        self.assertEqual(self.entries("sly"), [])
+
     def test_git_by_a_bare_find_program(self):
         """As rapidyaml does. The git mud itself runs, and no other program of the user's PATH."""
         suffix = ".exe" if os.name == "nt" else ""
