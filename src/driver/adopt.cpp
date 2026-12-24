@@ -848,7 +848,9 @@ Result<Observation> observe(const fs::path& project_root,
   for (const char* name : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR"}) {
     if (const auto it = user.find(name); it != user.end()) env[name] = it->second;
   }
-  if (!hook->machine_pkg_config.empty()) env["PKG_CONFIG"] = hook->machine_pkg_config.string();
+  if (!hook->machine_pkg_config.empty()) {
+    env["PKG_CONFIG"] = pkg_config_value(hook->machine_pkg_config);
+  }
 
   Command configure;
   configure.program = tools->cmake;

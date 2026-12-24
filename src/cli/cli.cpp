@@ -1215,8 +1215,9 @@ Result<int> execute(const Args& args) {
 
 // Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
 // use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
-// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build PKG_CONFIG_PATH is
-// what the library itself set, and only folders inside MUD_PKG_CONFIG_ROOTS count.
+// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build the library itself
+// may set either, and only folders inside MUD_PKG_CONFIG_ROOTS count. On Linux it is there for
+// that alone: the machine's pkg-config, MUD_PKG_CONFIG, then answers with the folders left.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
@@ -1236,15 +1237,34 @@ int run_pkg_config(int argc, char** argv) {
     }
     return out;
   };
-  std::vector<fs::path> dirs = folders("PKG_CONFIG_PATH");
-  if (const std::vector<fs::path> roots = folders(names::env_pkg_config_roots); !roots.empty()) {
-    std::erase_if(dirs, [&](const fs::path& dir) {
-      return std::ranges::none_of(
-          roots, [&](const fs::path& root) { return resolves_inside(dir, root); });
-    });
+  const std::vector<fs::path> roots = folders(names::env_pkg_config_roots);
+  std::vector<fs::path> dirs;
+  for (const char* variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
+    for (fs::path& dir : folders(variable)) {
+      if (roots.empty() || std::ranges::any_of(roots, [&](const fs::path& root) {
+            return resolves_inside(dir, root);
+          })) {
+        dirs.push_back(std::move(dir));
+      }
+    }
   }
-  for (fs::path& dir : folders("PKG_CONFIG_LIBDIR")) {
-    dirs.push_back(std::move(dir));
+  if (const auto machine = get_env(names::env_pkg_config); machine && !machine->empty()) {
+    std::string path;
+    for (const fs::path& dir : dirs) {
+      path += (path.empty() ? "" : std::string(1, separator)) + dir.string();
+    }
+    Command command;
+    command.program = *machine;
+    command.args.assign(argv + 1, argv + argc);
+    // Set, as without it the program has folders of its own: with none left, to one that is not
+    // there.
+    command.env = {{"PKG_CONFIG_PATH", ""}, {"PKG_CONFIG_LIBDIR", path.empty() ? "/dev/null" : path}};
+    const Result<int> code = run(command);
+    if (!code) {
+      print_error(code.error());
+      return exit_failure;
+    }
+    return *code;
   }
   const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
   std::fwrite(output.out.data(), 1, output.out.size(), stdout);

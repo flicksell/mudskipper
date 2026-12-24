@@ -667,7 +667,7 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
         if (!own) {
           return std::unexpected(own.error());
         }
-        open["PKG_CONFIG"] = own->string();
+        open["PKG_CONFIG"] = pkg_config_value(*own);
       }
     }
     return open;
@@ -690,7 +690,7 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
       if (!own) {
         return std::unexpected(own.error());
       }
-      env["PKG_CONFIG"] = own->string();
+      env["PKG_CONFIG"] = pkg_config_value(*own);
     }
   }
   // A project that keeps its own toolchain file keeps the package manager behind it, which

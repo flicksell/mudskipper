@@ -312,6 +312,10 @@ inline constexpr std::string_view pkg_config_program_name = "pkg-config";
 // mud's: a link to the running mud program, which acts as pkg-config under that name.
 Result<std::filesystem::path> own_pkg_config(const std::filesystem::path& home);
 
+// The value of PKG_CONFIG that names `program`. CMake's FindPkgConfig and Meson read a command
+// line there, so a path with a space in it is quoted.
+std::string pkg_config_value(const std::filesystem::path& program);
+
 // PKG_CONFIG_LIBDIR for a configure that sees `pkgconfig_dirs` (absolute folders of the
 // visible entries that hold .pc files). On Linux they are followed by `<home>/pkgconfig/system`,
 // refreshed here: links to the machine's .pc files of the system allowlist and of what those

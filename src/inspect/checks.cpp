@@ -1373,6 +1373,40 @@ bool is_object_name(std::string_view output) {
   return name.ends_with(".o") || name.ends_with(".obj");
 }
 
+// Takes the first line off `text`.
+std::string_view take_line(std::string_view& text) {
+  const std::size_t end = std::min(text.find('\n'), text.size());
+  const std::string_view line = strip_cr(text.substr(0, end));
+  text.remove_prefix(std::min(end + 1, text.size()));
+  return line;
+}
+
+// The path of an indented line of `ninja -t deps`, or empty for any other line.
+std::string_view listed_file(std::string_view line) {
+  const std::size_t start = line.find_first_not_of(" \t");
+  return start == 0 || start == std::string_view::npos ? std::string_view() : line.substr(start);
+}
+
+// GNU's linker writes a path with spaces into its dependency file as it is, and Ninja reads the
+// words as files. The file whose first word is `word`, when joined with the lines at the start of
+// `rest` it is one that exists; those lines are then taken off.
+std::optional<fs::path> joined_file(std::string_view word, std::string_view& rest) {
+  std::string joined(word);
+  std::string_view ahead = rest;
+  std::error_code error;
+  while (true) {
+    const std::string_view next = listed_file(take_line(ahead));
+    if (next.empty() || fs::path(next).is_absolute()) {
+      return std::nullopt;
+    }
+    joined.append(" ").append(next);
+    if (fs::is_regular_file(joined, error)) {
+      rest = ahead;
+      return fs::path(joined);
+    }
+  }
+}
+
 } // namespace
 
 HeaderFindings check_headers(std::string_view ninja_deps_text,
@@ -1384,11 +1418,7 @@ HeaderFindings check_headers(std::string_view ninja_deps_text,
   std::string current_object;
 
   while (!ninja_deps_text.empty()) {
-    const std::size_t nl = ninja_deps_text.find('\n');
-    const std::string_view line = strip_cr(
-        nl == std::string_view::npos ? ninja_deps_text : ninja_deps_text.substr(0, nl));
-    ninja_deps_text.remove_prefix(
-        nl == std::string_view::npos ? ninja_deps_text.size() : nl + 1);
+    const std::string_view line = take_line(ninja_deps_text);
 
     if (line.empty()) {
       current_object.clear();
@@ -1396,11 +1426,10 @@ HeaderFindings check_headers(std::string_view ninja_deps_text,
     }
 
     if (line[0] == ' ' || line[0] == '\t') {
-      const std::size_t start = line.find_first_not_of(" \t");
-      if (start == std::string_view::npos) {
+      const std::string_view dep = listed_file(line);
+      if (dep.empty()) {
         continue;
       }
-      const std::string_view dep = line.substr(start);
       const fs::path raw_path(dep);
       fs::path full_path;
       fs::path reported_path;
@@ -1414,7 +1443,14 @@ HeaderFindings check_headers(std::string_view ninja_deps_text,
         full_path = build_dir / raw_path;
         reported_path = normalize_path(full_path);
       }
-      const RootKind kind = matcher.classify(full_path);
+      RootKind kind = matcher.classify(full_path);
+      if (kind == RootKind::outside && raw_path.is_absolute() && !is_object_name(current_object)) {
+        if (auto joined = joined_file(dep, ninja_deps_text)) {
+          full_path = std::move(*joined);
+          reported_path = full_path;
+          kind = matcher.classify(full_path);
+        }
+      }
       if (kind == RootKind::outside ||
           (kind == RootKind::platform && !judge.dependency_allowed(full_path))) {
         const std::string norm_key = normalize_path(full_path).generic_string();

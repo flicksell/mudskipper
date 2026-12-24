@@ -952,6 +952,17 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   // The library may point pkg-config at the machine's folders itself, as some do for Homebrew's.
   env[std::string(names::env_pkg_config_roots)] =
       layout_.home.string() + separator + build.source_dir.string();
+#ifdef __linux__
+  // So mud's pkg-config stands before the machine's own program, which would read them.
+  if (const fs::path machine = machine_pkg_config_program(env); !machine.empty()) {
+    auto own = own_pkg_config(layout_.home);
+    if (!own) {
+      return std::unexpected(own.error());
+    }
+    env["PKG_CONFIG"] = pkg_config_value(*own);
+    env[std::string(names::env_pkg_config)] = machine.string();
+  }
+#endif
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
   }
@@ -2396,7 +2407,7 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   if (!pkg_config) {
     return std::unexpected(pkg_config.error());
   }
-  (*env)["PKG_CONFIG"] = pkg_config->string();
+  (*env)["PKG_CONFIG"] = pkg_config_value(*pkg_config);
 #else
   for (const auto& [tool, path] : build.tools) {
     fs::create_symlink(path, bin / tool, error);

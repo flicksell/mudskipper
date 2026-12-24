@@ -952,6 +952,11 @@ Result<fs::path> own_pkg_config(const fs::path& home) {
   return link;
 }
 
+std::string pkg_config_value(const fs::path& program) {
+  const std::string path = program.string();
+  return path.find(' ') == std::string::npos ? path : '"' + path + '"';
+}
+
 Result<std::map<std::string, std::string>>
 hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_dirs) {
 #ifdef _WIN32
@@ -987,7 +992,7 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   if (!program) {
     return std::unexpected(program.error());
   }
-  env["PKG_CONFIG"] = program->string();
+  env["PKG_CONFIG"] = pkg_config_value(*program);
 #endif
   return env;
 }

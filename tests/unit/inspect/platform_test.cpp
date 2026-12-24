@@ -95,6 +95,27 @@ TEST_CASE("the header check notes what a program links of the machine and refuse
   CHECK(findings.leaks[0].where == "src/player.o");
 }
 
+// Ninja has each word of such a path once, however many paths begin with it.
+TEST_CASE("the header check reads a path with a space that the linker wrote as it is") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "my home" / "store";
+  const fs::path other = temp.path / "my own files" / "libother.a";
+  for (const fs::path& file : {store / "a/lib/liba.a", store / "b/lib/libb.a", other}) {
+    test::put(file, "");
+  }
+  mud::Roots roots;
+  roots.allowed = {store, temp.path / "build"};
+  const std::string deps = "ask: #deps 5, deps mtime 1 (VALID)\n    " +
+                           (temp.path / "my").generic_string() +
+                           "\n    home/store/a/lib/liba.a\n    home/store/b/lib/libb.a\n\n"
+                           "other: #deps 3, deps mtime 1 (VALID)\n    " +
+                           (temp.path / "my").generic_string() + "\n    own\n    files/libother.a\n";
+  const mud::HeaderFindings findings = mud::check_headers(deps, temp.path / "build", roots);
+  CHECK(findings.leaks.empty());
+  CHECK(findings.programs_link ==
+        std::vector<mud::PathNote>{{"other", other.generic_string()}});
+}
+
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
 TEST_CASE("the platform's libraries and headers come from the system .pc folder" *
           test::unix_only) {
