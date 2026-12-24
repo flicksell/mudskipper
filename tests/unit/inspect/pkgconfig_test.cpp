@@ -47,12 +47,18 @@ TEST_CASE("parse_pkgconfig splits arguments as a shell does") {
   CHECK_FALSE(mud::parse_pkgconfig("Cflags: -I'/unclosed\n"));
 }
 
-TEST_CASE("parse_pkgconfig reads Requires without their version constraints") {
+TEST_CASE("parse_pkgconfig reads Requires and Conflicts with their version constraints") {
   const auto pc = mud::parse_pkgconfig("Requires: zlib >= 1.2, libpng16,glib-2.0>2.0 foo = 3\n"
-                                       "Requires.private: libbrotlicommon >= 1.1.0 bar!=2\n");
+                                       "Requires.private: libbrotlicommon >= 1.1.0 bar!=2\n"
+                                       "Conflicts: old < 3, other\n");
   REQUIRE(pc);
-  CHECK(pc->requires_public == Strings{"zlib", "libpng16", "glib-2.0", "foo"});
-  CHECK(pc->requires_private == Strings{"libbrotlicommon", "bar"});
+  using Modules = std::vector<mud::PkgConfigModule>;
+  CHECK(pc->requires_public == Modules{{"zlib", ">=", "1.2"},
+                                       {"libpng16", "", ""},
+                                       {"glib-2.0", ">", "2.0"},
+                                       {"foo", "=", "3"}});
+  CHECK(pc->requires_private == Modules{{"libbrotlicommon", ">=", "1.1.0"}, {"bar", "!=", "2"}});
+  CHECK(pc->conflicts == Modules{{"old", "<", "3"}, {"other", "", ""}});
 }
 
 TEST_CASE("parse_pkgconfig keeps Libs.private apart from Libs") {

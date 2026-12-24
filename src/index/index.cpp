@@ -464,8 +464,14 @@ std::string ref_prefix(std::string_view ref) {
 }
 
 std::string normalize_url(std::string_view url) {
-  // 1. Lower-case everything.
+  // 1. Lower-case everything. An absolute path is its `file:` URL.
   std::string out = ascii_lower(url);
+  if (out.starts_with('/')) {
+    out.insert(0, "file://");
+  } else if (out.size() > 2 && out[0] >= 'a' && out[0] <= 'z' && out[1] == ':' &&
+             (out[2] == '/' || out[2] == '\\')) {
+    out.insert(0, "file:///");
+  }
 
   // 2. A `file:` URL: remove `file://`, a trailing `/` and a trailing `.git`;
   //    the key is `file:` followed by the whole path. Stop.

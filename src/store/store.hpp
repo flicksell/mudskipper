@@ -67,7 +67,7 @@ struct Layout {
 
 // Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
 // of every key, so every dependency is built anew once.
-inline constexpr int mud_abi = 5;
+inline constexpr int mud_abi = 6;
 
 // Everything that can change what one build of one dependency produces (store.md, "Build key",
 // lists it all, and what is left out). The engine builds from these values and from nothing else;
@@ -175,7 +175,9 @@ struct GeneratedPackage {
 // `.mud-meta.json` at the root of an entry. The file's presence is what makes the entry exist.
 struct EntryMeta {
   std::string name;
-  std::string version; // from the index; empty when unknown
+  // From the index; empty when unknown. In the file, what the build that made the entry called it:
+  // another project may name the same source another way (store.md, "Entry metadata").
+  std::string version;
   std::string key;     // the full build key
   std::string source;  // source_identity of what was built
   std::map<std::string, std::string> deps; // direct dependencies: package -> full build key

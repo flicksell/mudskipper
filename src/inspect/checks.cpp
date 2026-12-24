@@ -1022,8 +1022,9 @@ void unresolved_pc_requires(const PkgConfigFile& parsed, const std::string& wher
   const std::vector<std::string>& system_pc =
       roots.platform_contents ? roots.platform_contents->pc_names : none;
   std::set<std::string> seen;
-  for (const std::vector<std::string>* list : {&parsed.requires_public, &parsed.requires_private}) {
-    for (const std::string& module : *list) {
+  for (const std::vector<PkgConfigModule>* list :
+       {&parsed.requires_public, &parsed.requires_private}) {
+    for (const auto& [module, op, version] : *list) {
       if (!seen.insert(module).second ||
           std::ranges::find(system_pc, module) != system_pc.end()) {
         continue;

@@ -176,3 +176,35 @@ TEST_CASE("generate_package names a system library as Visual C++'s linker takes 
   CHECK(contains(config, "IMPORTED_LOCATION \"${_mud_prefix}/lib/e_staticd.lib\""));
   CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"opengl32.lib;-lm\""));
 }
+
+TEST_CASE("generate_package keeps libraries between the linker options a .pc file gives them") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  for (const char* name : {"reg", "a", "b", "x"}) {
+    test::put(prefix / ("lib/lib" + std::string(name) + ".a"), "!<arch>\n");
+  }
+  const std::string head = "Name: v\nVersion: 1\nLibs: -L${pcfiledir}/.. ";
+  test::put(prefix / "lib/pkgconfig/whole.pc",
+            head + "-Wl,--whole-archive -lreg -pthread -Wl,--no-whole-archive -lx -lm\n");
+  test::put(prefix / "lib/pkgconfig/group.pc",
+            head + "-lx -Xlinker --start-group -la -lb -lgone -Xlinker --end-group\n");
+  test::put(prefix / "lib/pkgconfig/one.pc",
+            head + "-Wl,--whole-archive,-lreg,--no-whole-archive\n");
+  test::put(prefix / "lib/pkgconfig/plain.pc", head + "-Wl,--as-needed -la -lb\n");
+
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("v", prefix, {}, {}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  CHECK(skipped.empty());
+  const std::string config = config_of(prefix, "v");
+  CHECK(contains(config, "add_library(\"v::whole\" INTERFACE IMPORTED)"));
+  CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"-Wl,--whole-archive,${_mud_prefix}/lib/libreg.a,"
+                         "--no-whole-archive;${_mud_prefix}/lib/libx.a;-lm\""));
+  CHECK(contains(config, "INTERFACE_LINK_OPTIONS \"-pthread\""));
+  CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"${_mud_prefix}/lib/libx.a;-Wl,--start-group,"
+                         "${_mud_prefix}/lib/liba.a,${_mud_prefix}/lib/libb.a,-lgone,--end-group\""));
+  CHECK(contains(config, "INTERFACE_LINK_LIBRARIES \"-Wl,--whole-archive,${_mud_prefix}/lib/"
+                         "libreg.a,--no-whole-archive\""));
+  CHECK(contains(config, "add_library(\"v::plain\" STATIC IMPORTED)"));
+  CHECK(load_config(temp.path / "load", prefix / "lib/cmake/mud-generated/vConfig.cmake") == 0);
+}

@@ -14,6 +14,8 @@ set(urls
   https://gitlab.xiph.org/xiph/ogg.git
   https://zlib.net/zlib-1.3.2.tar.gz
   file:///tmp/Libs/Alpha.git/
+  /tmp/Libs/Alpha
+  C:/Libs/Alpha
   https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2
   https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2
   https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz)

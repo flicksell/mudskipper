@@ -1,0 +1,9 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: gen-pc-whole
+Description: A registry and the parts that register themselves in it
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -Wl,--whole-archive -lgen_pc_parts -Wl,--no-whole-archive -lgen_pc_core
+Cflags: -I${includedir}

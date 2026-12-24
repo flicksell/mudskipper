@@ -87,6 +87,36 @@ class Systems(MudTestCase):
         )
         self.assertEqual(self.entries("basic-leaf"), [])
 
+    def test_a_mud_library_that_names_it_is_built_without_it(self):
+        # As in the library's own project: a manifest has no dependencies by system.
+        self.registry({"alpha": self.elsewhere()})
+        self.make_project(
+            "greet",
+            {
+                "mud.toml": '[package]\nname = "greet"\nversion = "0.1.0"\n'
+                '\n[dependencies]\nalpha = "1"\n',
+                "include/greet.hpp": "#pragma once\nint greet();\n",
+                "src/greet.cpp": '#include "greet.hpp"\nint greet() { return 7; }\n',
+            },
+        )
+        proj = self.make_project(
+            "uses-greet",
+            {
+                "mud.toml": '[package]\nname = "uses-greet"\nversion = "0.1.0"\n'
+                '\n[dependencies]\ngreet = { path = "../greet" }\n',
+                "src/main.cpp": '#include <cstdio>\n#include "greet.hpp"\n'
+                'int main() { std::printf("%d\\n", greet()); }\n',
+            },
+        )
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "7\n", msg=repr(res))
+        self.assertIn(
+            f"Skipping `alpha` (for greet), which the index builds on {OTHER} only", res.err
+        )
+        self.assertEqual(self.entries("alpha"), [])
+        self.assertIn('name = "alpha"', (proj / "mud.lock").read_text(encoding="utf-8"))
+
     def test_a_system_table_can_build_with_cmake_where_the_others_use_a_recipe(self):
         # hwloc: autotools on two systems, its CMake build on Windows.
         url, rev = self.lib_repo("alpha")

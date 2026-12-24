@@ -186,7 +186,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 ```json
 {
-  "mud_abi": 5,
+  "mud_abi": 6,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
   "settings": { "build": "cmake", "subdir": "", "find": ["PNG"], "module_only": [], "components": [],
@@ -207,7 +207,7 @@ An entry is used again when its key is the same, so whatever a build depends on 
 
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
-**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds; `4` with git sources that have the line ends their own `.gitattributes` asks for; `5` with the folders of the dependencies first for the linker and alone for pkg-config, since an entry built before may hold what a program linked with the machine's copy wrote, and with find commands that give their result to a variable that was set before them, since an entry built before may lack what such a lookup switches on.
+**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds; `4` with git sources that have the line ends their own `.gitattributes` asks for; `5` with the folders of the dependencies first for the linker and alone for pkg-config, since an entry built before may hold what a program linked with the machine's copy wrote, and with find commands that give their result to a variable that was set before them, since an entry built before may lack what such a lookup switches on; `6` with what `mud`'s own pkg-config answers (flags in the order of the files, versions of `Requires` and `Conflicts` checked), with linker options kept at their libraries in a package made from `.pc` files, and with what target discovery makes of a package (components of one that loads without a target, lists inside generator expressions), which an entry keeps.
 
 ### What the key holds
 
@@ -237,6 +237,7 @@ What is left out, and why that is safe:
 | What | Why |
 |---|---|
 | `targets` of the package itself | Says how the entry is used, not what is in it. A package built against it has it in `given`; the project reads it at each build |
+| The index's version of the package | No build reads it but one that writes it into a file (`sources`), whose text is in `generated`. What needs it takes it from the project's lockfile |
 | `trim` | `trimmed` says what it did. On with nothing to switch, it is the same build as off |
 | Which project asked, and what its own configure is told (`FetchContent` declarations) | The hook tells a dependency's configure none of it |
 | A package's names and URLs in the index that no lookup used | They decide the dependency set. A recorded resolution is used only while every lookup means the same ([interception.md](interception.md), "Recorded resolutions") |
@@ -354,7 +355,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 }
 ```
 
-- `version` is the index's version, or empty.
+- `version` is the index's version, or empty, as the project that built the entry named the package. It is not in the key: one project may take a commit from the index and another name it itself, and both share the entry. So nothing reads it from here to say what version a package is: that is what the project's lockfile says.
 - `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`. A target of a package that defines no target unless asked for components has `component`: the component that brings it ([interception.md](interception.md), "Target discovery").
 - `broken_configs`: config packages that failed to load, or packages whose targets are unusable. Each object has `find` and `error`; when the package loaded but had an unusable target, it also holds `targets` (omitted when empty).
 - `own_lookups`: present only when not empty. The names that the library's configure looked up and its own Find modules or config files answered, which its installed packages may look up again ([interception.md](interception.md), "What it was built against is found again"): qt's holds `XKB` on Linux.

@@ -496,7 +496,7 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
   const std::vector<std::pair<std::string, std::string>> packages = {
       {"fmt", "github.com/fmtlib/fmt"},      {"lib", "git.example.com/team/lib"},
       {"ogg", "gitlab.xiph.org/xiph/ogg"},   {"zlib", "zlib.net/zlib-1.3.2.tar.gz"},
-      {"alpha", "file:/tmp/libs/alpha"},
+      {"alpha", "file:/tmp/libs/alpha"},     {"drive", "file:/c:/libs/alpha"},
       {"gcrypt", "gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2"},
       {"gpgerror", "gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2"},
       {"xlib", "gitlab.freedesktop.org/xorg/lib"},
@@ -527,6 +527,8 @@ TEST_CASE("the hook normalises declared URLs as index.md's table does") {
       {"https://gitlab.xiph.org/xiph/ogg.git", "ogg"},
       {"https://zlib.net/zlib-1.3.2.tar.gz", "zlib"},
       {"file:///tmp/Libs/Alpha.git/", "alpha"},
+      {"/tmp/Libs/Alpha", "alpha"},
+      {"C:/Libs/Alpha", "drive"},
       {"https://gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.12.5.tar.bz2", "gcrypt"},
       {"https://gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.62.tar.bz2", "gpgerror"},
       {"https://gitlab.freedesktop.org/xorg/lib/libx11/-/archive/1.8/libx11-1.8.tar.gz", "xlib"},

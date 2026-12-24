@@ -493,6 +493,19 @@ TEST_CASE("resolution: a system or library answer is invalid once its name means
   }
 }
 
+TEST_CASE("resolution: a name the library answered itself stays valid while it means one package") {
+  // A library with its own config file for a package the index has.
+  const auto decision =
+      mud::deps::decide_pass(pass("own", {find("ZLIB", true, Answer::library),
+                                          find("CURL", false, Answer::system)}));
+  REQUIRE(decision);
+  const mud::deps::Resolution resolution{{}, decision->record};
+  CHECK(mud::deps::resolution_valid(resolution, name_map(), {"own"}));
+  mud::NameMap map = name_map();
+  map.by_find["zlib"] = "zlib-ng";
+  CHECK_FALSE(mud::deps::resolution_valid(resolution, map, {"own"}));
+}
+
 // ---------------------------------------------------------------------------- split libraries
 
 namespace {

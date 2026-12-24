@@ -266,7 +266,7 @@ Result<bool> write_modules(const Graph& graph, const ModuleRequest& request) {
     }
     if (!package.meta.pkgconfig_dirs.empty() || package.link_targets.empty()) continue;
     packages.push_back(&package);
-    input += '\n' + package.prefix.generic_string();
+    input += '\n' + package.prefix.generic_string() + ' ' + package.meta.version;
     for (const std::string& target : package.link_targets) input += ' ' + target;
     for (const std::string& name : module_names(package.name, package.meta.version, installs)) {
       input += ' ' + name;

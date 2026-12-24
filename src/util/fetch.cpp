@@ -438,6 +438,20 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   std::filesystem::path temporary = dest;
   temporary += ".part" + std::to_string(std::random_device{}());
 
+  // A path of this machine, which FetchContent's URL may be: curl knows a file by its URL only.
+  if (const std::filesystem::path local(url); local.is_absolute()) {
+    std::filesystem::copy_file(local, temporary, error);
+    if (!error) {
+      rename_path(temporary, dest, error);
+    }
+    if (!error) {
+      return {};
+    }
+    const std::string reason = os_message(error);
+    std::filesystem::remove(temporary, error);
+    return fail("cannot copy " + url + ": " + reason);
+  }
+
   Command curl;
   curl.program = "curl";
   // Fail on HTTP errors, print nothing but errors, follow redirects.
