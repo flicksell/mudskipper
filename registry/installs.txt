@@ -20,7 +20,7 @@ brotli 1.2.1 pc=libbrotlicommon,libbrotlidec,libbrotlienc include=brotli
 bullet3 3.25 pc=bullet include=bullet
 bzip2 1.0.8 include=bzlib.h
 c-ares 1.34.9 pc=libcares include=ares.h,ares_build.h,ares_dns.h,ares_dns_record.h,ares_nameser.h,ares_version.h
-cairo 1.18.6 pc=cairo,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg include=cairo
+cairo 1.18.6 pc=cairo,cairo-dwrite-font,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg,cairo-win32,cairo-win32-font include=cairo
 capnproto 1.6.1 pc=capnp,capnp-json,capnp-rpc,capnp-websocket,capnpc,kj,kj-async,kj-gzip,kj-http,kj-test include=capnp,kj
 capstone 5.0.9 pc=capstone include=capstone
 catch2 3.16.1 pc=catch2,catch2-with-main include=catch2
@@ -63,7 +63,7 @@ gflags 2.3.1 pc=gflags include=gflags
 glad 0.1.36 include=KHR,glad
 glew 2.3.1 pc=glew include=GL
 glfw 3.5.1 pc=glfw3 include=GLFW
-glib 2.90.3 pc=gio-2.0,gio-unix-2.0,girepository-2.0,glib-2.0,gmodule-2.0,gmodule-export-2.0,gmodule-no-export-2.0,gobject-2.0,gthread-2.0 include=gio-unix-2.0,glib-2.0
+glib 2.90.3 pc=gio-2.0,gio-unix-2.0,gio-windows-2.0,girepository-2.0,glib-2.0,gmodule-2.0,gmodule-export-2.0,gmodule-no-export-2.0,gobject-2.0,gthread-2.0 include=gio-unix-2.0,gio-win32-2.0,glib-2.0
 glm 1.0.3 include=glm
 glog 0.7.1 include=glog
 glslang 16.7.0 include=glslang

@@ -113,6 +113,23 @@ Each line is at least one end-to-end test. Together they are the offline form of
 
 Tests that are *network-marked* (`@network`, skipped unless `MUD_TEST_NETWORK=1`): downloading the managed tools; one smoke test that adds a real library from the built-in index by name, builds it and runs a program that uses it; one that resolves a tag on a real remote. Everything else that touches real libraries is the corpus runner.
 
+### What may not be trusted
+
+What a cloned project, an archive, a lockfile, a library or another user may make `mud` do is stated in the contracts named below, and each rule has a test that breaks it as an attacker would. One file holds the tests of one thing that comes from outside:
+
+| What comes from outside | Tests |
+|---|---|
+| `mud.lock` ([lockfile.md](lockfile.md), "What an entry may do") | `test_lock_entries.py` |
+| The project's folder: a `.mud/` and links in it, the repository around it, a `mud.toml` above it ([generated-cmake.md](generated-cmake.md), "The `.mud` folder") | `test_project_dir.py` |
+| An archive, and the files of a git source ([store.md](store.md), "Unpacking") | `test_archives.py`, `tests/unit/util/fetch_test.cpp` |
+| Programs with the name of one `mud` starts, and the settings of git ([store.md](store.md), "Running git") | `test_programs.py` |
+| The per-user folder: other builds, root, other users, containers, read-only and `noexec` disks ([store.md](store.md)) | `test_deps_trust.py` |
+| A library's own `mud-package.toml` ([index.md](index.md), "Trust") | `test_deps_own_file.py` |
+| What a build depends on and its key does not say ([store.md](store.md), "Build key") | `test_build_key.py` |
+| A pull request, for this repository's own workflows | `test_workflows.py` |
+
+A test that needs what only one system has (junctions, device names, containers) is skipped elsewhere with the reason beside it. A test that needs to change the machine (another user's file, a container, a library in `/usr`) runs only on the CI's machines. A rule that does not hold yet is an expected failure with the cause in a comment.
+
 ## Library corpus runner
 
 `tests/corpus/run.py` measures the promise the plan rests on: how many of the most-used libraries work. **Its count for ranks 1 to 50 of `corpus/libraries.toml` is milestone 1's exit measurement.** It is not part of `ctest` and does not gate a merge.
