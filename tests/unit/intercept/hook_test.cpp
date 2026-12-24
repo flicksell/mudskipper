@@ -1634,6 +1634,10 @@ TEST_CASE("an open configure's own finds look in the dependencies' folders first
   CHECK(printed(run, "ELSEWHERE=machine:/lib/" + only));
   CHECK(printed(run, "NOWHERE=NOWHERE-NOTFOUND"));
   CHECK(printed(run, "doc=one; [two"));
+  CHECK(printed(run, "BROUGHT=project:/vendor"));
+  CHECK(printed(run, "BROUGHT_RELATIVE=project:/vendor"));
+  CHECK(printed(run, "BROUGHT_LAST=project:/vendor/shared.h"));
+  CHECK(printed(run, "NOT_BROUGHT=store:/lib/" + shared));
 
   // Without a dependency no command is replaced.
   test::TempDir plain;

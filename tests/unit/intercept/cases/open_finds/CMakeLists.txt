@@ -11,7 +11,15 @@ find_library(PLAIN NAMES shared_name NO_CACHE)
 find_library(OWN NAMES shared_name PATHS "${MACHINE}/lib" NO_DEFAULT_PATH)
 find_library(ELSEWHERE NAMES machine_only)
 find_library(NOWHERE NAMES no_such_library)
-foreach(result SEVERAL SHORT FOLDER HEADER PLAIN OWN ELSEWHERE NOWHERE)
+# A copy in a folder of the project's that the call names is the project's to use; without one
+# there the store's is found.
+find_path(BROUGHT NAMES shared.h HINTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
+find_path(BROUGHT_RELATIVE shared.h vendor PATH_SUFFIXES sub)
+find_file(BROUGHT_LAST NAMES shared.h HINTS ENV HOME PATHS "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
+find_library(NOT_BROUGHT NAMES shared_name HINTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
+foreach(result SEVERAL SHORT FOLDER HEADER PLAIN OWN ELSEWHERE NOWHERE BROUGHT BROUGHT_RELATIVE
+    BROUGHT_LAST NOT_BROUGHT)
+  string(REPLACE "${CMAKE_CURRENT_SOURCE_DIR}" "project:" ${result} "${${result}}")
   string(REPLACE "${MACHINE}" "machine:" value "${${result}}")
   string(REPLACE "${STORE}" "store:" value "${value}")
   message(STATUS "R ${result}=${value}")
