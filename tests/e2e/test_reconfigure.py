@@ -220,6 +220,26 @@ class NinjaConfigures(ReconfigureCase):
         self.assertOk(ran)
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
 
+    def test_an_error_of_ninjas_configure_is_shown_once(self):
+        for name, extra in (("open", None), ("isolated", "")):
+            with self.subTest(name):
+                proj = self.cmake_project(name, "add_subdirectory(src)\n", extra,
+                                          {"src/CMakeLists.txt": ""})
+                self.assertOk(self.mud("build", cwd=proj))
+                below = proj / "src" / "CMakeLists.txt"
+                for flags in ((), ("-v",)):
+                    below.write_text(f'message(STATUS "{len(flags)}")\n'
+                                     'message(FATAL_ERROR "no such luck")\n', encoding="utf-8")
+                    # The first is Ninja's, the second one of mud's own alone.
+                    for _ in range(2):
+                        failed = self.mud("build", *flags, cwd=proj)
+                        self.assertExit(failed, 1)
+                        self.assertEqual((failed.out + failed.err).count("no such luck"), 1,
+                                         msg=repr(failed))
+                        self.assertErrorFormat(failed)
+                    below.write_text("", encoding="utf-8")
+                    self.assertOk(self.mud("build", cwd=proj))
+
     def test_what_ninjas_configure_found_is_counted_and_listed(self):
         machine = self.machine()
         proj = self.cmake_project("counted", "add_subdirectory(src)\n", None,

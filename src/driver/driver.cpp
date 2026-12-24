@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -1468,15 +1469,31 @@ std::vector<StorePackage> store_packages(const Graph& graph) {
   return packages;
 }
 
+// Whether `text` says something, and nothing that is not in `shown`: no line of it is new.
+bool says_only(std::string_view text, std::string_view shown) {
+  const auto lines = [](std::string_view all) {
+    std::set<std::string> out;
+    std::istringstream in{std::string(all)};
+    for (std::string line; std::getline(in, line);) {
+      line.erase(line.find_last_not_of(" \t\r") + 1);
+      if (!line.empty()) out.insert(std::move(line));
+    }
+    return out;
+  };
+  const std::set<std::string> said = lines(text);
+  return !said.empty() && std::ranges::includes(lines(shown), said);
+}
+
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
 // put in `unanswered`, with the FetchContent_Populate calls of declared content that no source was
 // given to yet and the packages to build in the project's tree, and the result is success: the
-// caller answers them and comes back.
+// caller answers them and comes back. `shown` is what a configure that Ninja ran just now, and
+// that failed, has said already: one that fails for the same is not shown again.
 Result<void> regenerate(const BuildOptions& options, const Project& project, const Tools& tools,
                         const Compiler& compiler, const Graph& graph, const std::string& hash,
-                        State state, Unanswered& unanswered) {
+                        State state, Unanswered& unanswered, const std::string& shown) {
   const Package& package = project.package;
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
@@ -1857,7 +1874,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       }
     }
     // CMake's own output is noise unless something is wrong or it was asked for.
-    const bool verbose = verbosity() == Verbosity::verbose;
+    const bool verbose = verbosity() == Verbosity::verbose && shown.empty();
     // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
     // during a configure"): each one found makes one more configure.
     std::vector<Download> given;
@@ -2017,7 +2034,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           return std::unexpected(std::move(*standard));
         }
       }
-      if (captured) {
+      if (captured && !says_only(captured->err, shown)) {
         print_tool_output(*captured);
       }
       if (downloads->error) {
@@ -2308,6 +2325,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
+  std::string shown_for_ninja;       // what that one said, when it failed
   // Every declaration taken so far in this build, not only the last configure's: what a project
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
@@ -2412,7 +2430,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       // What the last configure printed, which stays there when this one does not come to run.
       const fs::path printed = configure_output_file(hook_dir);
       const auto before = fs::last_write_time(printed, ignored);
-      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered);
+      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered,
+                             shown_for_ninja);
       if (!done) {
         if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
           failure.output = read_file(printed).value_or("");
@@ -2573,6 +2592,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                            .find("rebuilding 'build.ninja': subcommand failed") !=
                                        std::string::npos) {
         configured_for_ninja = true;
+        shown_for_ninja = without_colour(built->out + built->err);
         state.configured[profile_name].clear();
         current = false;
         continue;
