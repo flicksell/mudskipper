@@ -115,6 +115,12 @@ struct Shape {
   bool has_c = false;
   bool has_cxx = false;
   bool has_sources = false;
+
+  // The languages of the package's build (generated-cmake.md, rule 6). A dependency may be
+  // written in C++ whatever the package is, and a program linked with it needs the C++ runtime,
+  // which CMake adds only where the language is enabled. A script may add sources of either.
+  bool needs_cxx(bool script) const { return has_cxx || !has_sources || has_deps || script; }
+  bool needs_c(bool script) const { return has_c || script; }
 };
 
 Shape shape_of(const Package& package) {
@@ -307,7 +313,8 @@ std::string settings_text(const Package& package, const Shape& shape, bool enabl
 // docs/contracts/wrapped.md, "mud-targets.cmake".
 std::string wrapped_text(const Package& package, const Shape& shape) {
   const Manifest& manifest = package.manifest;
-  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
+  // The project's own CMakeLists.txt chooses the languages of what its script adds.
+  const bool enable_cxx = shape.needs_cxx(false);
   std::string out;
   out += header_line();
   out += "# Included after every project() call (CMAKE_PROJECT_INCLUDE); does its work once, after\n";
@@ -363,7 +370,7 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   }
   out += "set(MUD_PACKAGE_NAME " + cmake_quoted(manifest.name) + ")\n";
   out += "set(MUD_PACKAGE_VERSION " + cmake_quoted(manifest.version) + ")\n";
-  if (shape.has_cxx) {
+  if (shape.has_cxx || (shape.has_deps && shape.has_sources)) {
     out += "enable_language(CXX)\n";
   }
   if (shape.has_c) {
@@ -451,8 +458,9 @@ std::string script_text(const Package& package) {
 // dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
 std::string native_text(const Package& package, const Shape& shape, bool installable) {
   const Manifest& manifest = package.manifest;
-  const bool enable_cxx = shape.has_cxx || !shape.has_sources;
-  const std::string languages = languages_of(enable_cxx, shape.has_c);
+  const bool script = package.script.has_value();
+  const bool enable_cxx = shape.needs_cxx(script);
+  const std::string languages = languages_of(enable_cxx, shape.needs_c(script));
 
   const std::string version = manifest.version.substr(0, manifest.version.find_first_of("-+"));
 
@@ -503,10 +511,15 @@ std::string native_text(const Package& package, const Shape& shape, bool install
   return out + script_text(package);
 }
 
-// docs/contracts/workspace.md, "The generated build": a member's own CMakeLists.txt.
-std::string member_text(const GeneratedMember& member) {
+Shape member_shape(const GeneratedMember& member) {
   Shape shape = shape_of(member.package);
   shape.has_deps = !member.targets.empty() || !member.dev_targets.empty();
+  return shape;
+}
+
+// docs/contracts/workspace.md, "The generated build": a member's own CMakeLists.txt.
+std::string member_text(const GeneratedMember& member) {
+  const Shape shape = member_shape(member);
   const Manifest& manifest = member.package.manifest;
   std::string out = header_line();
   out += "set(MUD_PROJECT_DIR \"${MUD_MEMBER_DIR_" + manifest.name + "}\")\n\n";
@@ -515,7 +528,7 @@ std::string member_text(const GeneratedMember& member) {
     out += '\n' + dep_targets_text(member.targets, member.dev_targets);
   }
   out += targets_text(member.package, shape, Form::member);
-  out += settings_text(member.package, shape, shape.has_cxx || !shape.has_sources, "");
+  out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
   return out + script_text(member.package);
 }
 
@@ -622,9 +635,10 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
   std::string folders;
   std::string parts;
   for (const GeneratedMember& member : members) {
-    const Shape shape = shape_of(member.package);
-    cxx = cxx || shape.has_cxx || !shape.has_sources;
-    c = c || shape.has_c;
+    const Shape shape = member_shape(member);
+    const bool script = member.package.script.has_value();
+    cxx = cxx || shape.needs_cxx(script);
+    c = c || shape.needs_c(script);
     tests = tests || !member.package.tests.empty() || member.package.script;
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +

@@ -208,3 +208,26 @@ TEST_CASE("generate_package keeps libraries between the linker options a .pc fil
   CHECK(contains(config, "add_library(\"v::plain\" STATIC IMPORTED)"));
   CHECK(load_config(temp.path / "load", prefix / "lib/cmake/mud-generated/vConfig.cmake") == 0);
 }
+
+TEST_CASE("generate_package keeps a definition with a # and names C++ for a library that holds it") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  test::put(prefix / "lib/libcxx-part.a", "!<arch>\n__gxx_personality_v0\n");
+  test::put(prefix / "lib/libc-part.a", "!<arch>\nmalloc\n");
+  for (const std::string name : {"cxx-part", "c-part"}) {
+    test::put(prefix / ("lib/pkgconfig/" + name + ".pc"),
+              "libdir=${pcfiledir}/..\nName: x\nVersion: 1\nCflags: -DHUE=\\#1\nLibs: -L${libdir} -l" +
+                  name + "\n");
+  }
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("p", prefix, {}, {}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  const std::string config = config_of(prefix, "p");
+  // CMake drops such a definition from INTERFACE_COMPILE_DEFINITIONS.
+  CHECK(contains(config, "INTERFACE_COMPILE_OPTIONS \"-DHUE=#1\""));
+  const std::string language = "IMPORTED_LINK_INTERFACE_LANGUAGES \"CXX\"";
+  const std::size_t at = config.find(language);
+  CHECK(at != std::string::npos);
+  CHECK(config.find(language, at + 1) == std::string::npos);
+  CHECK(at > config.find("p::cxx-part"));
+}

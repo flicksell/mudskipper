@@ -6,7 +6,7 @@ endif()
 if(NOT IS_DIRECTORY "${MUD_PROJECT_DIR}")
   message(FATAL_ERROR "MUD_PROJECT_DIR must name the package's folder")
 endif()
-project(game VERSION 0.1.0 LANGUAGES CXX)
+project(game VERSION 0.1.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "game")
 set(MUD_PACKAGE_VERSION "0.1.0")

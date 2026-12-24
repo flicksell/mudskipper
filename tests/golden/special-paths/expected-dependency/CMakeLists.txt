@@ -6,7 +6,7 @@ endif()
 if(NOT IS_DIRECTORY "${MUD_PROJECT_DIR}")
   message(FATAL_ERROR "MUD_PROJECT_DIR must name the package's folder")
 endif()
-project(odd-paths VERSION 0.1.0 LANGUAGES CXX)
+project(odd-paths VERSION 0.1.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "odd-paths")
 set(MUD_PACKAGE_VERSION "0.1.0")

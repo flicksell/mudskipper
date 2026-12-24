@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -15,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "util/fs.hpp"
 #include "util/cmake_text.hpp"
+#include "util/fs.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -120,7 +121,20 @@ struct TargetDef {
   std::vector<std::string> compile_options;
   std::vector<std::string> link_libraries;
   std::vector<std::string> link_options;
+  bool cxx = false; // a static library of it holds C++
 };
+
+// Whether a static library uses the C++ runtime of GCC or Clang: it names one of the runtime's
+// functions, or anything in namespace std. (Visual C++'s objects name their runtime themselves.)
+bool holds_cxx(const fs::path& library) {
+  const auto bytes = read_file(library);
+  return bytes && std::ranges::any_of(
+                      std::initializer_list<std::string_view>{
+                          "__gxx_personality_", "__cxa_throw", "__cxa_guard_", "__cxa_pure_virtual",
+                          "__cxxabiv1", "_Znw", "_Zna", "_ZdlPv", "_ZdaPv", "_ZSt", "_ZNSt",
+                          "_ZNKSt"},
+                      [&](std::string_view name) { return bytes->find(name) != std::string::npos; });
+}
 
 class Writer {
 public:
@@ -170,6 +184,10 @@ public:
       };
       if (!target.location.empty()) {
         property("IMPORTED_LOCATION", {target.location});
+        if (target.cxx) {
+          // A program linked with it needs the C++ runtime, whatever it is written in itself.
+          property("IMPORTED_LINK_INTERFACE_LANGUAGES", {"CXX"});
+        }
       }
       property("INTERFACE_INCLUDE_DIRECTORIES", target.includes);
       property("INTERFACE_COMPILE_DEFINITIONS", target.definitions);
@@ -573,6 +591,7 @@ private:
         i += arg == "-L" ? 1 : 0;
       } else if (arg.starts_with("-l") && arg.size() > 2) {
         if (auto found = find_library(arg.substr(2))) {
+          target.cxx = target.cxx || holds_cxx(*found);
           add_unique(libraries, writer_.path(*found));
         } else if (const std::string system = arg.substr(2) + ".lib";
                    std::ranges::any_of(allowed_.linker_dirs, [&](const fs::path& dir) {
@@ -598,6 +617,7 @@ private:
         }
         if (*named) {
           const bool own = relative_inside(**named, root_) && is_static_library(**named);
+          target.cxx = target.cxx || (own && holds_cxx(**named));
           add_unique(own ? libraries : flags, writer_.path(**named));
         }
       } else {
@@ -696,6 +716,7 @@ Result<GeneratedPackage> generate_package(std::string_view name, const fs::path&
     generated.from = "headers";
     if (!contents.libraries.empty()) {
       target.location = writer.path(root / contents.libraries.front());
+      target.cxx = holds_cxx(root / contents.libraries.front());
       generated.from = "library";
       generated.files.push_back(contents.libraries.front());
     }

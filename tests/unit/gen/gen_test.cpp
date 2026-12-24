@@ -213,3 +213,26 @@ TEST_CASE("a workspace without dependencies looks nothing up") {
   CHECK_FALSE(contains(generated.files.at("CMakeLists.txt"), "include("));
   CHECK_FALSE(contains(generated.files.at("member-hdr/CMakeLists.txt"), "MUD_DEP_TARGETS"));
 }
+
+TEST_CASE("the languages follow the sources, the dependencies and the script") {
+  mud::Package package = header_only_package();
+  package.library->lib_type = mud::LibType::static_lib;
+  package.library->sources = {"src/a.c"};
+  CHECK(contains(cmake_lists(package), "LANGUAGES C)\n"));
+
+  mud::Package with_dependency = package;
+  with_dependency.manifest.dependencies = {dependency("snappy")};
+  // It may be written in C++, whose runtime CMake links only where the language is enabled.
+  CHECK(contains(cmake_lists(with_dependency), "LANGUAGES CXX C)\n"));
+  CHECK(contains(mud::generate_installable(with_dependency).files.at("CMakeLists.txt"),
+                 "LANGUAGES CXX C)\n"));
+  CHECK(contains(mud::generate_workspace({{".", with_dependency, {"snappy"}, {}}}, {})
+                     .files.at("CMakeLists.txt"),
+                 "LANGUAGES CXX C)\n"));
+
+  mud::Package with_script = package;
+  with_script.script = "build.cmake";
+  CHECK(contains(cmake_lists(with_script), "LANGUAGES CXX C)\n"));
+  with_script.library->sources = {"src/a.cpp"};
+  CHECK(contains(cmake_lists(with_script), "LANGUAGES CXX C)\n"));
+}
