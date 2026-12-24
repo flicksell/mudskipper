@@ -1,0 +1,11 @@
+name = "picohttpparser"
+version = "2026.10.27"
+
+git = "https://github.com/h2o/picohttpparser"
+rev = "dd573d8fa9264c646a400e96ce9f07dea6f156e4"
+
+build = "sources"
+
+[sources]
+files = ["picohttpparser.c"]
+include = ["."]
