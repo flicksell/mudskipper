@@ -1510,16 +1510,15 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate_project(project, graph);
+  // Whose folders the compiler and the linker of an open build search before the machine's.
+  std::vector<fs::path> searched_first;
   if (open && wrapped) {
-    std::vector<fs::path> prefixes;
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
       for (const Dependency& dep : *deps) {
         const ResolvedPackage* resolved = graph.find(dep.name);
-        if (resolved != nullptr && !resolved->in_tree) prefixes.push_back(resolved->prefix);
+        if (resolved != nullptr && !resolved->in_tree) searched_first.push_back(resolved->prefix);
       }
     }
-    std::string& included = generated.files[std::string(wrapped_file)];
-    included = search_first_text(prefixes) + included;
   }
 
   auto home = home_dir();
@@ -1553,10 +1552,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         return asks_pkg_config(read_file(file).value_or(""));
       })) {
     const fs::path modules = dir / "pc" / profile_name;
-    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}};
+    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}, {}};
     request.arguments = {"-DCMAKE_BUILD_TYPE=" + profile.build_type};
     request.inputs = compiler.cxx.generic_string() + '\n' + tools.cmake_version;
-    if (!open) {
+    if (open) {
+      request.searched = searched_first;
+    } else {
       const fs::path file = dir / "toolchain" / (profile_name + "-modules.cmake");
       const std::string text = toolchain_file(profile, false, {}, wrapped_error_file);
       if (auto written = write_file_if_changed(file, text); !written) {
@@ -1575,13 +1576,19 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       return std::unexpected(made.error());
     }
     if (*made) {
-      graph_pkgconfig.push_back(modules.string());
+      graph_pkgconfig.insert(graph_pkgconfig.begin(), modules.string());
+      if (open) searched_first.push_back(modules); // its `lib`, for the names its files use
       env = cmake_environment(compiler, graph_pkgconfig, graph_prefixes, toolchain_path, tools,
                                package.manifest);
       if (!env) {
         return std::unexpected(env.error());
       }
     }
+  }
+
+  if (open && wrapped) {
+    std::string& included = generated.files[std::string(wrapped_file)];
+    included = search_first_text(searched_first) + included;
   }
 
   Command configure;
