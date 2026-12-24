@@ -581,3 +581,31 @@ TEST_CASE("pass: what the library's own modules found on the machine is its own 
   REQUIRE(decision);
   CHECK(decision->own_lookups == std::vector<std::string>{"XKB"});
 }
+
+TEST_CASE("discovery: the platform's libraries a dependency looked for and the machine lacks") {
+  const std::vector<mud::MissingFind> missing = {
+      {"library", "XCB_ICCCM", {"xcb-icccm"}},
+      {"library", "XCB_CURSOR", {"cursor", "xcb-cursor"}},
+      {"library", "XI", {"Xi"}},
+      // Found by a later find, on the machine all the same, no library of the platform's, and a
+      // header.
+      {"library", "XCB", {"xcb"}},
+      {"library", "X11", {"X11"}},
+      {"library", "TERN", {"tern"}},
+      {"path", "SYNC", {"xcb-sync"}},
+  };
+  const std::string cache = "# x\nXCB:FILEPATH=/usr/lib/libxcb.so\nXI:FILEPATH=XI-NOTFOUND\n"
+                            "XCB_ICCCM:FILEPATH=XCB_ICCCM-NOTFOUND\r\n";
+  CHECK(mud::deps::platform_lacks(missing, cache, {"c", "X11"}) ==
+        std::vector<std::string>{"Xi", "xcb-cursor", "xcb-icccm"});
+  CHECK(mud::deps::platform_lacks({}, "", {}).empty());
+
+  CHECK(mud::deps::platform_lacks_text({"a", "b"}) == "`a`, `b`");
+  CHECK(mud::deps::platform_lacks_text({"a", "b", "c", "d", "e", "f", "g", "h"}) ==
+        "`a`, `b`, `c`, `d`, `e`, `f` and 2 more");
+  CHECK(mud::deps::platform_lacks_help({"xcb-cursor"}, "ID=ubuntu\nID_LIKE=debian\n") ==
+        "install the development packages of those it needs (named like `libxcb-cursor-dev`), and "
+        "mud builds it again with them");
+  CHECK(mud::deps::platform_lacks_help({"xcb-cursor"}, "ID=fedora\n").find(
+            "`sudo dnf install 'pkgconfig(xcb-cursor)'`") != std::string::npos);
+}

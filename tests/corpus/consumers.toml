@@ -1502,7 +1502,7 @@ QSvgRenderer r;
 return !r.isValid() ? 0 : 1;
 """
 
-# consumers/qttools: a Qt Widgets application with translations and an SVG.
+# consumers/qttools: a Qt Widgets application with a database, translations and an SVG.
 [consumers.qttools]
 timeout = 7200
 target = "Qt6::Tools"
@@ -1562,6 +1562,70 @@ includes = ["<QtPlugin>", "<QJsonObject>"]
 use = """
 extern const QStaticPlugin qt_static_plugin_QTgaPlugin();
 return qt_static_plugin_QTgaPlugin().metaData().isEmpty() ? 1 : 0;
+"""
+
+[consumers.qtnetworkauth]
+timeout = 7200
+target = "Qt6::NetworkAuth"
+includes = ["<QOAuth1Signature>", "<QUrl>"]
+use = """
+QOAuth1Signature signature(QUrl("https://example.org/"));
+return !signature.hmacSha1().isEmpty() ? 0 : 1;
+"""
+
+[consumers.qtwebchannel]
+timeout = 7200
+target = "Qt6::WebChannel"
+includes = ["<QCoreApplication>", "<QWebChannel>"]
+use = """
+int argc = 1;
+char name[] = "consumer";
+char *argv[] = {name, nullptr};
+QCoreApplication app(argc, argv);
+QWebChannel channel;
+return channel.registeredObjects().isEmpty() ? 0 : 1;
+"""
+
+[consumers.qtserialport]
+timeout = 7200
+target = "Qt6::SerialPort"
+includes = ["<QSerialPort>"]
+use = """
+QSerialPort port;
+return !port.isOpen() ? 0 : 1;
+"""
+
+[consumers.qtcharts]
+timeout = 7200
+target = "Qt6::Charts"
+includes = ["<QLineSeries>"]
+use = """
+QLineSeries series;
+series.append(1, 2);
+return series.count() == 1 ? 0 : 1;
+"""
+
+[consumers.qtconnectivity]
+timeout = 7200
+target = "Qt6::Bluetooth"
+includes = ["<QBluetoothAddress>"]
+use = """
+QBluetoothAddress address("11:22:33:44:55:66");
+return !address.isNull() ? 0 : 1;
+"""
+
+[consumers.qtgraphs]
+timeout = 14400
+target = "Qt6::Graphs"
+includes = ["<QCoreApplication>", "<QLineSeries>"]
+use = """
+int argc = 1;
+char name[] = "consumer";
+char *argv[] = {name, nullptr};
+QCoreApplication app(argc, argv);
+QLineSeries series;
+series.append(1, 2);
+return series.count() == 1 ? 0 : 1;
 """
 
 # Game, graphics and audio libraries. None of these programs opens a window or a device.

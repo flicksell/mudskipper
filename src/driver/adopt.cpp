@@ -650,6 +650,29 @@ std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& 
   return out;
 }
 
+std::string lacking_help(const std::vector<MissingFile>& files,
+                         const std::vector<std::string>& prefixes, std::string_view os_release) {
+  std::map<std::string, std::vector<std::string>> lacking; // by package
+  for (const std::string& prefix : prefixes) {
+    if (auto meta = parse_meta(read_file(fs::path(prefix) / names::entry_meta).value_or(""));
+        meta && !meta->platform_lacks.empty()) {
+      lacking[meta->name] = std::move(meta->platform_lacks);
+    }
+  }
+  if (lacking.empty()) return {};
+  const PackageNamer namer;
+  for (const MissingFile& file : files) {
+    const auto package = namer.package_for(
+        file.name, file.library ? MissingLookup::Kind::library : MissingLookup::Kind::include_file);
+    if (const auto entry = lacking.find(package.value_or("")); entry != lacking.end()) {
+      return "`" + entry->first + "` was built without what needs " +
+             deps::platform_lacks_text(entry->second) + ", which this machine does not have: " +
+             deps::platform_lacks_help(entry->second, os_release);
+    }
+  }
+  return {};
+}
+
 Lookups configured_lookups(const fs::path& build_dir) {
   Lookups lookups;
   lookups.build_dir = build_dir;

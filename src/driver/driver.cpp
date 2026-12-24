@@ -1042,16 +1042,16 @@ std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) 
 
 // The declared packages, answered from the store, whose targets a failed configure, printing
 // `output`, changed as the project's own (a PRIVATE setting on `gtest`, install(TARGETS fmt)),
-// which imported targets cannot take; each with why. Those are built in the project's tree, as
-// FetchContent builds them (wrapped.md, "Built with the project"). `source_dir` is the
-// configure's top-level folder, against which CMake prints the files of its errors.
-std::map<std::string, std::string> changed_declared_targets(std::string_view output,
-                                                            const fs::path& project_root,
-                                                            const fs::path& source_dir,
-                                                            const fs::path& hook_dir) {
+// which imported targets cannot take, or used one of that the store's build of the library does
+// not have and its CMake makes (mimalloc's shared library, which the project switched on); each
+// with why. Those are built in the project's tree, as FetchContent builds them (wrapped.md, "Built
+// with the project"). `source_dir` is the configure's top-level folder, against which CMake
+// prints the files of its errors, and `sources` the source folders of the packages.
+std::map<std::string, std::string>
+changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& changes,
+                         const fs::path& project_root, const fs::path& source_dir,
+                         const fs::path& hook_dir, const std::map<std::string, fs::path>& sources) {
   std::map<std::string, std::string> out;
-  const std::vector<wrapped::ImportedTargetChange> changes =
-      wrapped::imported_target_changes(output);
   if (changes.empty()) {
     return out;
   }
@@ -1089,6 +1089,99 @@ std::map<std::string, std::string> changed_declared_targets(std::string_view out
       out[*owner] = change.file + ":" + std::to_string(change.line) + " changes its target " +
                     ticked(target);
     }
+    if (!change.absent) {
+      continue;
+    }
+    for (const Request& request : *requests) {
+      const auto source = sources.find(request.package);
+      if (request.kind != Request::Kind::fetch_content ||
+          request.answer != Request::Answer::store || !declared.contains(request.package) ||
+          out.contains(request.package) || source == sources.end()) {
+        continue;
+      }
+      if (std::ranges::any_of(project_cmake_files(source->second), [&](const fs::path& file) {
+            return wrapped::makes_target(read_file(file).value_or(""), target);
+          })) {
+        out[request.package] = (change.file.empty()
+                                    ? "the project links"
+                                    : change.file + ":" + std::to_string(change.line) + " uses") +
+                               " its target " + ticked(target) +
+                               ", which it has only with the project's settings";
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+// The path below `folder` of the first file there whose path ends with `name` ("qsu/qsu.h" for
+// "qsu.h"); empty when there is none.
+std::string file_ending_with(const fs::path& folder, const std::string& name) {
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(folder, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().filename() == ".git") {
+      it.disable_recursion_pending();
+      continue;
+    }
+    const std::string path = it->path().lexically_relative(folder).generic_string();
+    if (path == name || path.ends_with("/" + name)) {
+      return path;
+    }
+  }
+  return {};
+}
+
+// The declared packages, answered from the store, that install one of the headers `files` a failed
+// build did not find in another folder than their own build has it in (QSimpleUpdater's
+// include/QSimpleUpdater.h goes to include/QSimpleUpdater/); each with why. In the project's tree
+// the header is where the project looks for it (wrapped.md, "Built with the project"). Without
+// `sources`, the source folders of the packages, those that may be such.
+std::map<std::string, std::string>
+moved_header_packages(const std::vector<MissingFile>& files, const fs::path& project_root,
+                      const std::vector<std::string>& prefixes,
+                      const std::optional<std::map<std::string, fs::path>>& sources) {
+  std::map<std::string, std::string> out;
+  if (std::ranges::all_of(files, &MissingFile::library)) {
+    return out;
+  }
+  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  if (!lockfile) {
+    return out;
+  }
+  for (const std::string& prefix : prefixes) {
+    const auto meta = parse_meta(read_file(fs::path(prefix) / names::entry_meta).value_or(""));
+    if (!meta || std::ranges::none_of(lockfile->packages, [&](const LockedPackage& package) {
+          return package.name == meta->name && package.declared && !package.in_tree &&
+                 package.populate.empty();
+        })) {
+      continue;
+    }
+    for (const MissingFile& file : files) {
+      const std::string installed =
+          file.library ? std::string()
+                       : file_ending_with(fs::path(prefix) / "include", file.name);
+      if (installed.empty() || out.contains(meta->name)) {
+        continue;
+      }
+      if (sources) {
+        const auto source = sources->find(meta->name);
+        if (source == sources->end() || !file_ending_with(source->second, installed).empty() ||
+            file_ending_with(source->second, file.name).empty()) {
+          continue;
+        }
+      }
+      out[meta->name] = "it installs " + ticked(file.name) + " in another folder than its own "
+                        "build has it in";
+    }
+  }
+  return out;
+}
+
+std::map<std::string, fs::path> source_folders(const Graph& graph) {
+  std::map<std::string, fs::path> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    out.emplace(package.name, package.source_dir);
   }
   return out;
 }
@@ -1532,8 +1625,9 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         if (!plain_fetch) { // else FetchContent itself was asked, and is what failed
           unanswered.pending = pending_declarations(hook_dir);
         }
-        unanswered.in_tree = changed_declared_targets(result->out + result->err,
-                                                      options.project_root, source_dir, hook_dir);
+        unanswered.in_tree = changed_declared_targets(
+            wrapped::imported_target_changes(result->out + result->err), options.project_root,
+            source_dir, hook_dir, source_folders(graph));
         if (unanswered.any()) {
           return {};
         }
@@ -1632,6 +1726,23 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     }
   }
 
+  // A target linked by its plain name that does not exist is no error to CMake, which leaves it
+  // to the linker, and what the target would have given (its include folders) is missing first.
+  if (std::ranges::any_of(graph.packages, [](const ResolvedPackage& dep) {
+        return dep.declared && !dep.in_tree && dep.populate.empty();
+      })) {
+    std::vector<wrapped::ImportedTargetChange> linked;
+    for (std::string& name :
+         linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
+      linked.push_back({{}, 0, std::move(name), true});
+    }
+    unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
+                                                  source_folders(graph));
+    if (unanswered.any()) {
+      return {};
+    }
+  }
+
   // The store's libraries are built with mud's compiler. A project that chose another one, in its
   // toolchain file or its own CMake, cannot link them.
   if (open && !graph.packages.empty()) {
@@ -1692,6 +1803,14 @@ bool paths_unchanged(const State& state) {
 // Whether all that the last build's dependencies took from this machine is still what it was
 // (store.md, "Libraries of the machine").
 bool machine_unchanged(const State& state, const fs::path& home) {
+  // A package of the platform is known by the links to its .pc files under the home, which are
+  // made anew first: one installed since the last build has none yet.
+  if (std::ranges::any_of(state.machine, [](const auto& recorded) {
+        return recorded.first.starts_with("package ");
+      }) &&
+      !hook_environment(home, {})) {
+    return false;
+  }
   return std::all_of(state.machine.begin(), state.machine.end(), [&](const auto& recorded) {
     return machine_identity(recorded.first, home) == recorded.second;
   });
@@ -1815,6 +1934,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::vector<Declaration> declared;
   // Declared packages a configure showed the store cannot stand in for, each with why.
   std::map<std::string, std::string> in_tree;
+  // The source folder of each package, once this build has resolved them.
+  std::optional<std::map<std::string, fs::path>> source_dirs;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   // Every declaration taken so far in this build, not only the last configure's: what a project
@@ -1901,6 +2022,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         }
         return std::unexpected(graph.error());
       }
+      source_dirs = source_folders(*graph);
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
@@ -1989,13 +2111,28 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         continue;
       }
       // Ninja ran the configure again, and it changed a declared library's targets.
+      const auto changes = wrapped::imported_target_changes(built->out + built->err);
+      if (!source_dirs && std::ranges::any_of(changes, &wrapped::ImportedTargetChange::absent)) {
+        current = false; // which library makes the target, its source says
+        continue;
+      }
       if (auto changed = changed_declared_targets(
-              built->out + built->err, options.project_root,
+              changes, options.project_root,
               is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
-              hook_dir);
+              hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
         in_tree.insert(changed.begin(), changed.end());
         current = false;
+        continue;
+      }
+      const std::vector<MissingFile> files = missing_files(built->out + built->err);
+      if (const auto moved = moved_header_packages(files, options.project_root,
+                                                   state.prefixes[profile_name], source_dirs);
+          !moved.empty()) {
+        if (source_dirs) {
+          in_tree.insert(moved.begin(), moved.end());
+        }
+        current = false; // without the source folders: they are known then
         continue;
       }
       // Ninja ran the configure again, and it chose another runtime.
@@ -2029,8 +2166,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         }
       }
       const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, dependencies),
-                             missing_files(built->out + built->err));
+          explaining_lookups(missing_lookups(build_dir, dependencies), files);
       for (const MissingLookup& lookup : explained) {
         status("Missing", missing_text(lookup));
       }
@@ -2038,6 +2174,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (const std::string old_tool = old_tool_help(built->out + built->err, this_os());
           !old_tool.empty()) {
         help += (help.empty() ? "" : "; ") + old_tool;
+      }
+      if (const std::string lacking =
+              lacking_help(files, state.prefixes[profile_name], os_release());
+          !lacking.empty()) {
+        help += (help.empty() ? "" : "; ") + lacking;
       }
       return fail("building " + ticked(package.manifest.name) + " failed", help);
     }
