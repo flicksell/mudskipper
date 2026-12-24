@@ -1081,7 +1081,7 @@ TEST_CASE("probe reads no list inside a generator expression as folders or targe
           "set_target_properties(Own::own PROPERTIES\n"
           "  INTERFACE_INCLUDE_DIRECTORIES\n"
           "    \"\\$<\\$<COMPILE_LANGUAGE:CXX>:${P}/include/a;${P}/include/b;${P}/include/c>\"\n"
-          "  INTERFACE_LINK_LIBRARIES \"\\$<\\$<PLATFORM_ID:Nowhere>:A::a;B::b;C::c>\")\n"
+          "  INTERFACE_LINK_LIBRARIES \"\\$<\\$<PLATFORM_ID:Nowhere>:One::a;Two::b;Three::c>\")\n"
           // One whose value is what it holds is still read.
           "set_target_properties(Own::gone PROPERTIES INTERFACE_INCLUDE_DIRECTORIES\n"
           "  \"\\$<INSTALL_INTERFACE:${P}/include/a;${P}/include/gone>\")\n");
