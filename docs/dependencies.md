@@ -236,7 +236,7 @@ Pass `--dev` to `mud add` or list entries under `[dev-dependencies]` for test-on
 
 ```mud
 $ mud add doctest --dev
-      Adding doctest 2.4.12 to dev-dependencies
+      Adding doctest 2.5.3 to dev-dependencies
 ```
 
 `[dependencies]` link into the library, executables, and tests; `[dev-dependencies]` link into tests only. A package cannot appear in both.
