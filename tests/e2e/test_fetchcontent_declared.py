@@ -9,6 +9,7 @@ import shutil
 import sys
 import tarfile
 import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -605,6 +606,10 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertOk(again)
         self.assertNotIn("Configuring", again.err, msg=repr(again))
         source = proj / "third_party" / "ix-base" / "src" / "ix_base.cpp"
+        if sys.platform == "win32":
+            # Object files carry the second they were made in, and MSVC's incremental link goes
+            # by it: one made again within that second, at the same size, is linked as it was.
+            time.sleep(1.1)
         source.write_text(source.read_text(encoding="utf-8").replace("101", "7"), encoding="utf-8")
         edited = self.mud("run", cwd=proj)
         self.assertOk(edited)
