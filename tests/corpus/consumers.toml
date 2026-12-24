@@ -1627,3 +1627,673 @@ QLineSeries series;
 series.append(1, 2);
 return series.count() == 1 ? 0 : 1;
 """
+
+# Game, graphics and audio libraries. None of these programs opens a window or a device.
+
+[consumers.directxmath]
+includes = ["<DirectXMath.h>"]
+use = """
+DirectX::XMVECTOR v = DirectX::XMVectorSet(3.0f, 4.0f, 0.0f, 0.0f);
+return DirectX::XMVectorGetX(DirectX::XMVector3Length(v)) == 5.0f ? 0 : 1;
+"""
+
+[consumers.directx-headers]
+includes = ["<directx/d3dx12.h>"]
+use = """
+CD3DX12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE_UPLOAD);
+return heap.Type == D3D12_HEAP_TYPE_UPLOAD ? 0 : 1;
+"""
+
+[consumers.directxtex]
+includes = ["<windows.h>", "<DirectXTex.h>"]
+use = "return DirectX::BitsPerPixel(DXGI_FORMAT_R8G8B8A8_UNORM) == 32 ? 0 : 1;"
+
+[consumers.directxtk]
+includes = ["<windows.h>", "<d3d11.h>", "<GeometricPrimitive.h>"]
+use = """
+DirectX::GeometricPrimitive::VertexCollection vertices;
+DirectX::GeometricPrimitive::IndexCollection indices;
+DirectX::GeometricPrimitive::CreateCube(vertices, indices);
+return indices.size() == 36 ? 0 : 1;
+"""
+
+[consumers.directxtk12]
+includes = ["<windows.h>", "<d3d12.h>", "<GeometricPrimitive.h>"]
+use = """
+#pragma comment(lib, "d3d12.lib")
+DirectX::GeometricPrimitive::VertexCollection vertices;
+DirectX::GeometricPrimitive::IndexCollection indices;
+DirectX::GeometricPrimitive::CreateCube(vertices, indices);
+return indices.size() == 36 ? 0 : 1;
+"""
+
+[consumers.xatlas]
+includes = ["<xatlas.h>"]
+use = """
+xatlas::Atlas* atlas = xatlas::Create();
+bool empty = atlas->meshCount == 0;
+xatlas::Destroy(atlas);
+return empty ? 0 : 1;
+"""
+
+[consumers.par]
+defines = ["PAR_SHAPES_IMPLEMENTATION"]
+includes = ["<par_shapes.h>"]
+use = """
+par_shapes_mesh* cube = par_shapes_create_cube();
+bool ok = cube->npoints == 8;
+par_shapes_free_mesh(cube);
+return ok ? 0 : 1;
+"""
+
+[consumers.tinyexr]
+includes = ["<tinyexr.h>"]
+use = """
+const unsigned char junk[16] = {};
+return IsEXRFromMemory(junk, sizeof junk) == TINYEXR_SUCCESS ? 1 : 0;
+"""
+
+[consumers.astc-encoder]
+includes = ["<astcenc.h>"]
+use = """
+astcenc_config config;
+if (astcenc_config_init(ASTCENC_PRF_LDR, 6, 6, 1, ASTCENC_PRE_MEDIUM, 0, &config) != ASTCENC_SUCCESS) return 1;
+astcenc_context* context = nullptr;
+if (astcenc_context_alloc(&config, 1, &context, nullptr) != ASTCENC_SUCCESS) return 2;
+astcenc_context_free(context);
+return 0;
+"""
+
+[consumers.mikktspace]
+includes = ["<mikktspace.h>"]
+use = """
+SMikkTSpaceInterface mesh = {};
+mesh.m_getNumFaces = [](const SMikkTSpaceContext*) { return 0; };
+mesh.m_getNumVerticesOfFace = [](const SMikkTSpaceContext*, const int) { return 3; };
+mesh.m_getPosition = [](const SMikkTSpaceContext*, float*, const int, const int) {};
+mesh.m_getNormal = [](const SMikkTSpaceContext*, float*, const int, const int) {};
+mesh.m_getTexCoord = [](const SMikkTSpaceContext*, float*, const int, const int) {};
+mesh.m_setTSpaceBasic = [](const SMikkTSpaceContext*, const float*, const float, const int, const int) {};
+SMikkTSpaceContext context = {&mesh, nullptr};
+return genTangSpaceDefault(&context) ? 1 : 0;
+"""
+
+[consumers.earcut]
+includes = ["<array>", "<cstdint>", "<vector>", "<mapbox/earcut.hpp>"]
+use = """
+std::vector<std::vector<std::array<double, 2>>> square{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+return mapbox::earcut<std::uint32_t>(square).size() == 6 ? 0 : 1;
+"""
+
+[consumers.clipper2]
+includes = ["<clipper2/clipper.h>"]
+use = """
+Clipper2Lib::Paths64 a{Clipper2Lib::MakePath({0, 0, 10, 0, 10, 10, 0, 10})};
+Clipper2Lib::Paths64 b{Clipper2Lib::MakePath({5, 0, 15, 0, 15, 10, 5, 10})};
+auto both = Clipper2Lib::Union(a, b, Clipper2Lib::FillRule::NonZero);
+return Clipper2Lib::Area(both) == 150.0 ? 0 : 1;
+"""
+
+[consumers.manifold]
+includes = ["<manifold/manifold.h>"]
+use = "return manifold::Manifold::Cube().NumTri() == 12 ? 0 : 1;"
+
+[consumers.opensubdiv]
+timeout = 3600
+includes = ["<opensubdiv/far/topologyDescriptor.h>", "<opensubdiv/osd/cpuVertexBuffer.h>"]
+use = """
+using namespace OpenSubdiv;
+int sizes[] = {4};
+int corners[] = {0, 1, 2, 3};
+Far::TopologyDescriptor quad;
+quad.numVertices = 4;
+quad.numFaces = 1;
+quad.numVertsPerFace = sizes;
+quad.vertIndicesPerFace = corners;
+using Factory = Far::TopologyRefinerFactory<Far::TopologyDescriptor>;
+Far::TopologyRefiner* refiner = Factory::Create(quad, Factory::Options(Sdc::SCHEME_CATMARK, Sdc::Options()));
+refiner->RefineUniform(Far::TopologyRefiner::UniformOptions(1));
+int faces = refiner->GetLevel(1).GetNumFaces();
+delete refiner;
+Osd::CpuVertexBuffer* buffer = Osd::CpuVertexBuffer::Create(3, 4);
+int vertices = buffer->GetNumVertices();
+delete buffer;
+return faces == 4 && vertices == 4 ? 0 : 1;
+"""
+
+[consumers.draco]
+includes = ["<draco/compression/encode.h>", "<draco/mesh/mesh.h>"]
+use = """
+draco::Mesh mesh;
+draco::EncoderBuffer buffer;
+draco::Encoder encoder;
+encoder.SetSpeedOptions(5, 5);
+encoder.EncodeMeshToBuffer(mesh, &buffer);
+return mesh.num_faces() == 0 ? 0 : 1;
+"""
+
+[consumers.poly2tri]
+includes = ["<vector>", "<poly2tri/poly2tri.h>"]
+use = """
+p2t::Point a(0, 0), b(1, 0), c(1, 1), d(0, 1);
+p2t::CDT cdt(std::vector<p2t::Point*>{&a, &b, &c, &d});
+cdt.Triangulate();
+return cdt.GetTriangles().size() == 2 ? 0 : 1;
+"""
+
+[consumers.handmade-math]
+includes = ["<HandmadeMath.h>"]
+use = "return HMM_DotV3(HMM_V3(1, 2, 3), HMM_V3(4, 5, 6)) == 32.0f ? 0 : 1;"
+
+[consumers.fastnoiselite]
+includes = ["<FastNoiseLite.h>"]
+use = """
+FastNoiseLite noise(1337);
+float value = noise.GetNoise(12.5f, 3.25f);
+return value >= -1.0f && value <= 1.0f ? 0 : 1;
+"""
+
+[consumers.eabase]
+includes = ["<EABase/eabase.h>"]
+use = "return sizeof(int64_t) * EA_PLATFORM_PTR_SIZE == 64 ? 0 : 1;"
+
+[consumers.sol2]
+deps = ["lua"]
+includes = ["<sol/sol.hpp>"]
+use = """
+sol::state lua;
+lua.script("x = 1 + 2");
+return lua.get<int>("x") == 3 ? 0 : 1;
+"""
+
+[consumers.wren]
+includes = ["<wren.hpp>"]
+use = """
+WrenConfiguration config;
+wrenInitConfiguration(&config);
+WrenVM* vm = wrenNewVM(&config);
+WrenInterpretResult result = wrenInterpret(vm, "main", "var x = 1 + 2");
+wrenFreeVM(vm);
+return result == WREN_RESULT_SUCCESS ? 0 : 1;
+"""
+
+[consumers.angelscript]
+includes = ["<angelscript.h>"]
+use = """
+asIScriptEngine* engine = asCreateScriptEngine();
+if (!engine) return 1;
+engine->ShutDownAndRelease();
+return 0;
+"""
+
+[consumers.quickjs-ng]
+includes = ["<quickjs.h>"]
+use = """
+JSRuntime* runtime = JS_NewRuntime();
+JSContext* context = JS_NewContext(runtime);
+JSValue value = JS_Eval(context, "1 + 2", 5, "main.js", JS_EVAL_TYPE_GLOBAL);
+int32_t sum = 0;
+JS_ToInt32(context, &sum, value);
+JS_FreeValue(context, value);
+JS_FreeContext(context);
+JS_FreeRuntime(runtime);
+return sum == 3 ? 0 : 1;
+"""
+
+[consumers.duktape]
+includes = ["<duktape.h>"]
+use = """
+duk_context* context = duk_create_heap_default();
+duk_eval_string(context, "1 + 2");
+int sum = duk_get_int(context, -1);
+duk_destroy_heap(context);
+return sum == 3 ? 0 : 1;
+"""
+
+[consumers.squirrel]
+includes = ["<squirrel.h>", "<sqstdmath.h>"]
+use = """
+HSQUIRRELVM vm = sq_open(1024);
+sq_pushroottable(vm);
+bool ok = SQ_SUCCEEDED(sqstd_register_mathlib(vm));
+sq_close(vm);
+return ok ? 0 : 1;
+"""
+
+[consumers.dr_libs]
+defines = ["DR_WAV_IMPLEMENTATION"]
+includes = ["<dr_wav.h>"]
+use = "return drwav_version_string() != nullptr ? 0 : 1;"
+
+[consumers.libxmp]
+includes = ["<xmp.h>"]
+use = """
+xmp_context context = xmp_create_context();
+if (!context) return 1;
+xmp_free_context(context);
+return 0;
+"""
+
+[consumers.wavpack]
+includes = ["<wavpack/wavpack.h>"]
+use = "return WavpackGetLibraryVersion() > 0 ? 0 : 1;"
+
+[consumers.opusfile]
+includes = ["<opusfile.h>"]
+use = """
+const unsigned char junk[64] = {};
+int error = 0;
+OggOpusFile* file = op_test_memory(junk, sizeof junk, &error);
+return file == nullptr && error != 0 ? 0 : 1;
+"""
+
+[consumers.fluidsynth]
+timeout = 3600
+includes = ["<fluidsynth.h>"]
+use = "return fluid_version_str() != nullptr && !fluid_is_soundfont(\"none.sf2\") ? 0 : 1;"
+
+[consumers.tinysoundfont]
+defines = ["TSF_IMPLEMENTATION"]
+includes = ["<tsf.h>"]
+use = """
+const char junk[64] = {};
+return tsf_load_memory(junk, sizeof junk) == nullptr ? 0 : 1;
+"""
+
+[consumers.libsamplerate]
+includes = ["<samplerate.h>"]
+use = """
+float in[64] = {};
+float out[256] = {};
+SRC_DATA data = {};
+data.data_in = in;
+data.data_out = out;
+data.input_frames = 64;
+data.output_frames = 256;
+data.src_ratio = 2.0;
+return src_simple(&data, SRC_LINEAR, 1);
+"""
+
+[consumers.rtaudio]
+includes = ["<vector>", "<rtaudio/RtAudio.h>"]
+use = """
+std::vector<RtAudio::Api> apis;
+RtAudio::getCompiledApi(apis);
+return apis.empty() ? 1 : 0;
+"""
+
+[consumers.rtmidi]
+includes = ["<vector>", "<rtmidi/RtMidi.h>"]
+use = """
+std::vector<RtMidi::Api> apis;
+RtMidi::getCompiledApi(apis);
+return apis.empty() ? 1 : 0;
+"""
+
+[consumers.minimp3]
+defines = ["MINIMP3_IMPLEMENTATION"]
+includes = ["<minimp3.h>"]
+use = """
+mp3dec_t decoder;
+mp3dec_init(&decoder);
+const unsigned char junk[64] = {};
+mp3d_sample_t samples[MINIMP3_MAX_SAMPLES_PER_FRAME];
+mp3dec_frame_info_t info;
+return mp3dec_decode_frame(&decoder, junk, sizeof junk, samples, &info);
+"""
+
+[consumers.spirv-tools]
+timeout = 3600
+includes = ["<cstdint>", "<string>", "<vector>", "<spirv-tools/libspirv.hpp>", "<spirv-tools/optimizer.hpp>"]
+use = """
+spvtools::SpirvTools tools(SPV_ENV_UNIVERSAL_1_3);
+std::vector<std::uint32_t> words;
+if (!tools.Assemble(std::string("OpCapability Shader\\nOpCapability Linkage\\nOpMemoryModel Logical GLSL450\\n"), &words)) return 1;
+spvtools::Optimizer optimizer(SPV_ENV_UNIVERSAL_1_3);
+optimizer.RegisterPerformancePasses();
+std::vector<std::uint32_t> smaller;
+return optimizer.Run(words.data(), words.size(), &smaller) ? 0 : 2;
+"""
+
+[consumers.vk-bootstrap]
+includes = ["<VkBootstrap.h>"]
+use = """
+auto system = vkb::SystemInfo::get_system_info();
+return system.has_value() || !system.error().message().empty() ? 0 : 1;
+"""
+
+[consumers.vulkan-utility-libraries]
+includes = ["<cstring>", "<vulkan/vulkan.h>", "<vulkan/utility/vk_format_utils.h>", "<vulkan/utility/vk_safe_struct.hpp>", "<vulkan/vk_enum_string_helper.h>"]
+use = """
+vku::safe_VkApplicationInfo info;
+bool ok = std::strcmp(string_VkResult(VK_SUCCESS), "VK_SUCCESS") == 0 && info.apiVersion == 0;
+return ok && vkuFormatIsColor(VK_FORMAT_R8G8B8A8_UNORM) ? 0 : 1;
+"""
+
+[consumers.bgfx]
+timeout = 3600
+includes = ["<bgfx/bgfx.h>"]
+use = """
+bgfx::RendererType::Enum types[bgfx::RendererType::Count];
+return bgfx::getSupportedRenderers(bgfx::RendererType::Count, types) > 0 ? 0 : 1;
+"""
+
+[consumers.lunasvg]
+includes = ["<lunasvg.h>"]
+use = """
+auto image = lunasvg::Document::loadFromData("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='20'/>");
+return image && image->width() == 10 && image->height() == 20 ? 0 : 1;
+"""
+
+[consumers.nanosvg]
+includes = ["<nanosvg.h>", "<nanosvgrast.h>"]
+use = """
+char text[] = "<svg width='10' height='20'></svg>";
+NSVGimage* image = nsvgParse(text, "px", 96);
+NSVGrasterizer* raster = nsvgCreateRasterizer();
+bool ok = image && raster && image->width == 10;
+nsvgDeleteRasterizer(raster);
+nsvgDelete(image);
+return ok ? 0 : 1;
+"""
+
+[consumers.nanovg]
+includes = ["<nanovg.h>"]
+use = "return nvgRGB(255, 0, 0).r == 1.0f ? 0 : 1;"
+
+[consumers.msdfgen]
+includes = ["<msdfgen.h>", "<msdfgen-ext.h>"]
+use = """
+msdfgen::Shape shape;
+shape.addContour().addEdge(msdfgen::EdgeHolder(msdfgen::Point2(0, 0), msdfgen::Point2(1, 1)));
+msdfgen::FreetypeHandle* freetype = msdfgen::initializeFreetype();
+if (!freetype) return 1;
+msdfgen::deinitializeFreetype(freetype);
+return shape.edgeCount() == 1 ? 0 : 1;
+"""
+
+[consumers.libtcod]
+includes = ["<libtcod.h>"]
+use = """
+TCOD_random_t random = TCOD_random_new_from_seed(TCOD_RNG_CMWC, 1);
+int value = TCOD_random_get_int(random, 1, 6);
+TCOD_random_delete(random);
+return value >= 1 && value <= 6 ? 0 : 1;
+"""
+
+[consumers.tmxlite]
+includes = ["<string>", "<tmxlite/Map.hpp>"]
+use = """
+tmx::Map map;
+return map.loadFromString(std::string("<nothing/>"), ".") ? 1 : 0;
+"""
+
+[consumers.sokol]
+defines = ["SOKOL_IMPL", "SOKOL_DUMMY_BACKEND"]
+includes = ["<sokol_gfx.h>", "<sokol_time.h>"]
+use = """
+sg_desc desc = {};
+sg_setup(&desc);
+bool ok = sg_isvalid();
+sg_shutdown();
+return ok ? 0 : 1;
+"""
+
+[consumers.rmlui]
+includes = ["<RmlUi/Core.h>"]
+use = "return Rml::GetVersion().empty() ? 1 : 0;"
+
+[consumers.microui]
+extern_c_includes = ["<microui.h>"]
+use = """
+static mu_Context context;
+mu_init(&context);
+return context.style != nullptr ? 0 : 1;
+"""
+
+[consumers.imgui-node-editor]
+includes = ["<imgui.h>", "<imgui_node_editor.h>"]
+use = """
+ImGui::CreateContext();
+ax::NodeEditor::Config config;
+config.SettingsFile = nullptr;
+ax::NodeEditor::EditorContext* editor = ax::NodeEditor::CreateEditor(&config);
+bool ok = editor != nullptr;
+ax::NodeEditor::DestroyEditor(editor);
+ImGui::DestroyContext();
+return ok ? 0 : 1;
+"""
+
+[consumers.implot3d]
+includes = ["<imgui.h>", "<implot3d.h>"]
+use = """
+ImGui::CreateContext();
+bool ok = ImPlot3D::CreateContext() != nullptr;
+ImPlot3D::DestroyContext();
+ImGui::DestroyContext();
+return ok ? 0 : 1;
+"""
+
+[consumers.imnodes]
+includes = ["<imgui.h>", "<imnodes.h>"]
+use = """
+ImGui::CreateContext();
+bool ok = ImNodes::CreateContext() != nullptr;
+ImNodes::DestroyContext();
+ImGui::DestroyContext();
+return ok ? 0 : 1;
+"""
+
+[consumers.chipmunk2d]
+includes = ["<chipmunk/chipmunk.h>"]
+use = """
+cpSpace* space = cpSpaceNew();
+cpSpaceSetGravity(space, cpv(0, -10));
+cpBody* ball = cpSpaceAddBody(space, cpBodyNew(1, 1));
+cpSpaceStep(space, 0.1);
+bool fell = cpBodyGetVelocity(ball).y < 0;
+cpSpaceRemoveBody(space, ball);
+cpBodyFree(ball);
+cpSpaceFree(space);
+return fell ? 0 : 1;
+"""
+
+[consumers.reactphysics3d]
+includes = ["<chrono>", "<reactphysics3d/reactphysics3d.h>"]
+use = """
+reactphysics3d::PhysicsCommon physics;
+reactphysics3d::PhysicsWorld* world = physics.createPhysicsWorld();
+world->update(0.1f);
+bool ok = world->getNbRigidBodies() == 0;
+physics.destroyPhysicsWorld(world);
+return ok ? 0 : 1;
+"""
+
+[consumers.v-hacd]
+defines = ["ENABLE_VHACD_IMPLEMENTATION 1"]
+includes = ["<VHACD.h>"]
+use = """
+VHACD::IVHACD* splitter = VHACD::CreateVHACD();
+bool ok = splitter->GetNConvexHulls() == 0;
+splitter->Release();
+return ok ? 0 : 1;
+"""
+
+[consumers.cute_headers]
+defines = ["CUTE_C2_IMPLEMENTATION"]
+includes = ["<cute_c2.h>"]
+use = """
+c2Circle a = {{0, 0}, 1};
+c2Circle b = {{1, 0}, 1};
+return c2CircletoCircle(a, b) ? 0 : 1;
+"""
+
+[consumers.yojimbo]
+includes = ["<yojimbo.h>"]
+use = """
+if (!InitializeYojimbo()) return 1;
+bool ok = yojimbo::Address(127, 0, 0, 1, 40000).IsValid();
+ShutdownYojimbo();
+return ok ? 0 : 1;
+"""
+
+[consumers.gamenetworkingsockets]
+timeout = 7200
+includes = ["<steam/steamnetworkingsockets.h>", "<steam/isteamnetworkingutils.h>"]
+use = """
+SteamNetworkingIPAddr address;
+address.Clear();
+return address.ParseString("127.0.0.1:27015") && address.m_port == 27015 ? 0 : 1;
+"""
+
+[consumers.kcp]
+includes = ["<ikcp.h>"]
+use = """
+ikcpcb* control = ikcp_create(1, nullptr);
+int waiting = ikcp_waitsnd(control);
+ikcp_release(control);
+return waiting;
+"""
+
+[consumers.ufbx]
+includes = ["<ufbx.h>"]
+use = """
+const char junk[64] = {};
+ufbx_error error;
+ufbx_scene* scene = ufbx_load_memory(junk, sizeof junk, nullptr, &error);
+return scene == nullptr && error.type != UFBX_ERROR_NONE ? 0 : 1;
+"""
+
+[consumers.tinyply]
+includes = ["<sstream>", "<tinyply.h>"]
+use = """
+std::istringstream text("ply\\nformat ascii 1.0\\nelement vertex 0\\nproperty float x\\nend_header\\n");
+tinyply::PlyFile file;
+return file.parse_header(text) && file.get_elements().size() == 1 ? 0 : 1;
+"""
+
+[consumers.libspng]
+includes = ["<spng.h>"]
+use = """
+spng_ctx* context = spng_ctx_new(0);
+if (!context) return 1;
+spng_ctx_free(context);
+return 0;
+"""
+
+[consumers.lodepng]
+includes = ["<vector>", "<lodepng.h>"]
+use = """
+std::vector<unsigned char> pixel{1, 2, 3, 255}, png, back;
+unsigned width = 0, height = 0;
+if (lodepng::encode(png, pixel, 1, 1) != 0) return 1;
+if (lodepng::decode(back, width, height, png) != 0) return 2;
+return back == pixel ? 0 : 3;
+"""
+
+[consumers.qoi]
+defines = ["QOI_IMPLEMENTATION"]
+includes = ["<qoi.h>"]
+use = """
+const unsigned char pixel[4] = {1, 2, 3, 255};
+qoi_desc desc = {1, 1, 4, QOI_SRGB};
+int size = 0;
+void* data = qoi_encode(pixel, &desc, &size);
+free(data);
+return size > 0 ? 0 : 1;
+"""
+
+[consumers.sdl3_mixer]
+timeout = 3600
+includes = ["<SDL3_mixer/SDL_mixer.h>"]
+use = "return MIX_Version() > 0 ? 0 : 1;"
+
+[consumers.sdl3_net]
+timeout = 3600
+includes = ["<SDL3_net/SDL_net.h>"]
+use = "return NET_Version() > 0 ? 0 : 1;"
+
+[consumers.openxr]
+includes = ["<openxr/openxr.h>"]
+use = """
+uint32_t count = 0;
+return xrEnumerateApiLayerProperties(0, &count, nullptr) == XR_SUCCESS ? 0 : 1;
+"""
+
+[consumers.ozz-animation]
+includes = ["<ozz/animation/offline/raw_skeleton.h>", "<ozz/animation/offline/skeleton_builder.h>", "<ozz/animation/runtime/skeleton.h>"]
+use = """
+ozz::animation::offline::RawSkeleton raw;
+raw.roots.resize(1);
+raw.roots[0].name = "root";
+auto skeleton = ozz::animation::offline::SkeletonBuilder()(raw);
+return skeleton && skeleton->num_joints() == 1 ? 0 : 1;
+"""
+
+[consumers.minicoro]
+defines = ["MINICORO_IMPL"]
+includes = ["<minicoro.h>"]
+use = """
+mco_desc desc = mco_desc_init([](mco_coro*) {}, 0);
+mco_coro* coroutine = nullptr;
+if (mco_create(&coroutine, &desc) != MCO_SUCCESS) return 1;
+if (mco_resume(coroutine) != MCO_SUCCESS) return 2;
+bool finished = mco_status(coroutine) == MCO_DEAD;
+mco_destroy(coroutine);
+return finished ? 0 : 3;
+"""
+
+[consumers.raygui]
+defines = ["RAYGUI_IMPLEMENTATION"]
+includes = ["<raylib.h>", "<raygui.h>"]
+use = """
+GuiLock();
+return GuiIsLocked() ? 0 : 1;
+"""
+
+[consumers.raylib-cpp]
+includes = ["<raylib-cpp.hpp>"]
+use = """
+raylib::Vector2 v(3.0f, 4.0f);
+raylib::Color red(255, 0, 0, 255);
+return v.Length() == 5.0f && red.ToInt() != 0 ? 0 : 1;
+"""
+
+[consumers.rlimgui]
+includes = ["<raylib.h>", "<imgui.h>", "<rlImGui.h>"]
+use = """
+rlImGuiBeginInitImGui();
+bool ok = ImGui::GetCurrentContext() != nullptr;
+ImGui::DestroyContext();
+return ok ? 0 : 1;
+"""
+
+[consumers.pl_mpeg]
+defines = ["PL_MPEG_IMPLEMENTATION"]
+includes = ["<stdio.h>", "<pl_mpeg.h>"]
+use = """
+unsigned char junk[64] = {};
+plm_buffer_t* buffer = plm_buffer_create_with_memory(junk, sizeof junk, 0);
+bool ok = plm_buffer_get_size(buffer) == sizeof junk;
+plm_buffer_destroy(buffer);
+return ok ? 0 : 1;
+"""
+
+[consumers.soil2]
+includes = ["<soil2/SOIL2.h>"]
+use = "return SOIL_last_result() != nullptr ? 0 : 1;"
+
+[consumers.ldtkloader]
+includes = ["<LDtkLoader/Project.hpp>"]
+use = """
+ldtk::Project project;
+return project.allWorlds().empty() ? 0 : 1;
+"""
+
+[consumers.spirv-reflect]
+includes = ["<spirv_reflect.h>"]
+use = """
+const unsigned int junk[8] = {};
+SpvReflectShaderModule module = {};
+return spvReflectCreateShaderModule(sizeof junk, junk, &module) == SPV_REFLECT_RESULT_SUCCESS ? 1 : 0;
+"""

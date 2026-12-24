@@ -1,0 +1,16 @@
+name = "duktape"
+version = "2.7.0"
+
+url = "https://duktape.org/duktape-2.7.0.tar.xz"
+sha256 = "90f8d2fa8b5567c6899830ddef2c03f3c27960b11aca222fa17aa7ac613c2890"
+
+repositories = ["https://github.com/svaarala/duktape", "https://github.com/svaarala/duktape-releases"]
+
+build = "sources"
+
+[sources]
+files = ["src/duktape.c"]
+include = ["src"]
+
+[sources.linux]
+links = ["m"]

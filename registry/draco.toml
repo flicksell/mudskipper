@@ -1,0 +1,8 @@
+name = "draco"
+version = "1.5.9"
+
+git = "https://github.com/google/draco"
+tag = "1.5.9"
+rev = "554628821c3448319d7d4ae48db170b8c63e1aaf"
+
+options = { DRACO_BUILD_EXECUTABLES = false }

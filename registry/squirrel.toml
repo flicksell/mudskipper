@@ -1,0 +1,9 @@
+# After 3.2, whose static build does not configure.
+name = "squirrel"
+version = "3.2"
+
+git = "https://github.com/albertodemichelis/squirrel"
+rev = "f9267f2f2a9afa1face89d8ea078c686331e30d1"
+
+options = { DISABLE_DYNAMIC = true }
+targets = ["squirrel::squirrel_static", "squirrel::sqstdlib_static"]

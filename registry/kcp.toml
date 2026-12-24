@@ -1,0 +1,13 @@
+name = "kcp"
+version = "2.1.1"
+
+git = "https://github.com/skywind3000/kcp"
+tag = "2.1.1"
+rev = "fbd716b257628036375b94061a38a188ea4ed0c8"
+
+build = "sources"
+
+[sources]
+files = ["ikcp.c"]
+include = ["."]
+headers = ["ikcp.h"]

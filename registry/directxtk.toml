@@ -1,0 +1,10 @@
+# GitHub's archive, not git: it has the CRLF line ends without which cmd misreads the script that
+# compiles the shaders.
+name = "directxtk"
+version = "2026.12"
+
+url = "https://github.com/microsoft/DirectXTK/archive/refs/tags/dec2026.tar.gz"
+sha256 = "eac0778abb7b5437c40c4ed65b80ef630d074f953f0601f295e85c515f744001"
+
+repositories = ["https://github.com/microsoft/DirectXTK"]
+systems = ["windows"]

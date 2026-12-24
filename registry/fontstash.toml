@@ -1,0 +1,14 @@
+# Single-file headers; a program defines FONTSTASH_IMPLEMENTATION in one of its files.
+# On Windows that file includes <windows.h> first.
+name = "fontstash"
+version = "2019.4.22"
+
+git = "https://github.com/memononen/fontstash"
+rev = "b5ddc9741061343740d85d636d782ed3e07cf7be"
+
+build = "sources"
+
+[sources]
+include = ["src"]
+headers = ["src/*fontstash.h"]
+deps = ["stb"]

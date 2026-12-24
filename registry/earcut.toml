@@ -1,0 +1,12 @@
+name = "earcut"
+version = "3.2.5"
+
+git = "https://github.com/mapbox/earcut.hpp"
+tag = "v3.2.5"
+rev = "90269656e5fddf8facd511d8bd6e77cbf2e492e7"
+
+build = "sources"
+
+[sources]
+include = ["include"]
+headers = ["include/**/*.hpp"]

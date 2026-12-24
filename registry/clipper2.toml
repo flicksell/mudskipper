@@ -1,0 +1,8 @@
+name = "clipper2"
+version = "2.2.0.1"
+
+git = "https://github.com/AngusJohnson/Clipper2"
+tag = "Clipper2_2.0.1"
+rev = "21ebba05db8894f0c7217ad35ea518080f324946"
+
+subdir = "CPP"
