@@ -404,4 +404,4 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 
 A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
 
-No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").
+No other variable of the user's environment reaches CMake or the compiler in the build of a dependency or in a native or isolated project ([toolchain.md](toolchain.md), "Build environment"), but for those that `[cmake] environment` names and those a lookup left to the machine reads ([wrapped.md](wrapped.md), "Adoption"). An open build gets the user's environment whole ([toolchain.md](toolchain.md), "The environment of an open build").
