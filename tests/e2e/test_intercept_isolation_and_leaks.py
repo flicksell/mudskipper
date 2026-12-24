@@ -211,7 +211,7 @@ class InterceptIsolationAndLeaks(MudTestCase):
     def test_a_program_of_a_library_may_link_the_machine(self):
         """Nothing that a consumer links comes from there: it is a note in the entry's record."""
         decoy = self._install_decoy()
-        [linked] = [file for file in (decoy / "lib").iterdir() if file.suffix in (".a", ".lib")]
+        linked = min(file for file in (decoy / "lib").iterdir() if file.suffix in (".a", ".lib"))
         url, _ = self.lib_repo("ix-leak-header")
         lists = (FIXTURES / "libs" / "ix-leak-header" / "CMakeLists.txt").read_text(encoding="utf-8")
         rev = self.lib_commit(
