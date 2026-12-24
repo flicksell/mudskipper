@@ -12,7 +12,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Golden | `tests/golden/<case>/` | Data files, run by a unit test | `gen` output, byte for byte |
 | End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
-| Project corpus | M2 | | Real CMake projects in wrapped mode |
+| Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
 
 ## Running
 

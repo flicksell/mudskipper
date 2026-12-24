@@ -101,7 +101,8 @@ std::string machine_places(const UsedPackage& used);
 // did not have it.
 struct Taken {
   bool store = false;        // the project takes the store's copy somewhere
-  bool headers_only = false; // ...but links none of the libraries the entry has
+  bool unlinked = false;     // ...but links none of the libraries the entry has
+  bool headers = false;      // the build compiles with the store's headers
   std::vector<Way> machine;  // and where it takes this machine's
 };
 std::optional<Taken> taken(const std::string& dependency, const std::vector<StoreLibrary>& store,

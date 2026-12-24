@@ -32,7 +32,8 @@ Collected from the milestone 0 work and its code review. Each item is a place wh
 ## Build output
 
 - **Shared libraries export nothing.** `add_library(<pkg> SHARED ...)` with no export annotations produces a DLL with no import library, so nothing can link it. Decide the policy (`WINDOWS_EXPORT_ALL_SYMBOLS`, or generated export macros) and write it into the generated-CMake contract.
-- **Object paths are about twice the usual length**, because sources live outside `.mud/gen/`. This will hit the 260-character limit. Candidate: CMake's short intermediate-directory strategy.
+- **[done for dependencies] Object paths are about twice the usual length**, because sources live outside `.mud/gen/`. This will hit the 260-character limit. Candidate: CMake's short intermediate-directory strategy.
+  - A dependency whose object paths CMake warns about is configured once more with `CMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT` (store.md, "Building an entry"). A project's own build keeps CMake's names (generated-cmake.md, "Long object paths").
 - **[done] The MSVC runtime setting is ignored by old libraries.** `CMAKE_MSVC_RUNTIME_LIBRARY` needs policy CMP0091, which a dependency with a pre-3.15 minimum does not enable. The toolchain file needs a policy default.
   - The toolchain file sets `CMAKE_POLICY_DEFAULT_CMP0091 NEW`. Not yet tested against such a dependency.
 

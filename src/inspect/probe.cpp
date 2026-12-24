@@ -1424,8 +1424,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     }
   };
 
-  // Prefixes an imported target's library and include paths may point into: the entry itself
-  // and its dependencies.
+  // Prefixes an imported target's library and include paths may point into: the entry itself,
+  // its dependencies and the machine's SDK that they were let use.
   std::vector<fs::path> allowed_prefixes;
   allowed_prefixes.push_back(resolve_path(abs_prefix));
   for (const KnownPackage& dep : request.visible.known) {
@@ -1437,6 +1437,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
         allowed_prefixes.push_back(resolved);
       }
     }
+  }
+  for (const fs::path& sdk : request.visible.sdks) {
+    allowed_prefixes.push_back(resolve_path(sdk));
   }
 
   auto requests = read_requests(hook_dir);
