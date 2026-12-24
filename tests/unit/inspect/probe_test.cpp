@@ -1037,3 +1037,99 @@ TEST_CASE("probe records include folders a config gives in variables for a targe
   REQUIRE(mud::write_target_includes(prefix, {}).has_value());
   CHECK_FALSE(fs::exists(prefix / "lib/cmake/mud-generated/mud-includes.cmake"));
 }
+
+TEST_CASE("probe asks a package that loads without a target for its components") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  // `GLOBAL` too: what a component's lookup alone made is there for the others.
+  for (const bool global : {false, true}) {
+    CAPTURE(global);
+    const fs::path root = temp.path / (global ? "global" : "local");
+    const fs::path prefix = root / "store" / "own";
+    const fs::path dir = write_config_package(
+        prefix, "Own", "1",
+        "foreach(c IN LISTS Own_FIND_COMPONENTS)\n"
+        "  include(\"${CMAKE_CURRENT_LIST_DIR}/Own${c}Targets.cmake\")\n"
+        "endforeach()\nset(Own_FOUND TRUE)\n");
+    test::put(dir / "OwnCoreTargets.cmake", define_imported("Own::Core", "STATIC", global));
+    test::put(dir / "OwnGuiTargets.cmake", define_imported("Own::Gui", "STATIC", global));
+    mud::KnownPackage entry;
+    entry.name = "own";
+    entry.prefix = prefix;
+    entry.names = {mud::KnownName{"own", {}, false}};
+    const auto result = mud::discover_targets(make_request(env, root / "work", entry));
+    REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+    CHECK(result->broken.empty());
+    REQUIRE(result->packages.size() == 1);
+    CHECK(result->packages[0].targets ==
+          std::vector<mud::ExportedTarget>{{"Own::Core", "STATIC_LIBRARY", "", "Core"},
+                                           {"Own::Gui", "STATIC_LIBRARY", "", "Gui"}});
+  }
+}
+
+TEST_CASE("probe reads no list inside a generator expression as folders or targets") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  const fs::path prefix = temp.path / "store" / "own";
+  for (const char* dir : {"include/a", "include/b", "include/c"}) {
+    fs::create_directories(prefix / dir);
+  }
+  write_config_package(
+      prefix, "Own", "1",
+      define_imported("Own::own") + define_imported("Own::gone") +
+          "get_filename_component(P \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n"
+          "set_target_properties(Own::own PROPERTIES\n"
+          "  INTERFACE_INCLUDE_DIRECTORIES\n"
+          "    \"\\$<\\$<COMPILE_LANGUAGE:CXX>:${P}/include/a;${P}/include/b;${P}/include/c>\"\n"
+          "  INTERFACE_LINK_LIBRARIES \"\\$<\\$<PLATFORM_ID:Nowhere>:A::a;B::b;C::c>\")\n"
+          // One whose value is what it holds is still read.
+          "set_target_properties(Own::gone PROPERTIES INTERFACE_INCLUDE_DIRECTORIES\n"
+          "  \"\\$<INSTALL_INTERFACE:${P}/include/a;${P}/include/gone>\")\n");
+  mud::KnownPackage entry;
+  entry.name = "own";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"own", {}, false}};
+  const auto result = mud::discover_targets(make_request(env, temp.path / "work", entry));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].targets ==
+        std::vector<mud::ExportedTarget>{{"Own::own", "STATIC_LIBRARY", ""}});
+  REQUIRE(result->broken.size() == 1);
+  CHECK(contains(result->broken[0].error, "include/gone, which does not exist"));
+}
+
+TEST_CASE("probe takes a package's config file from where CMake looks for it") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  const fs::path prefix = temp.path / "store" / "own";
+  write_config_package(prefix, "Own", "1", define_imported("Own::own"));
+  const std::string copy = "message(FATAL_ERROR \"a copy that is not the package\")\n";
+  test::put(prefix / "doc/examples/own/OwnConfig.cmake", copy);
+  test::put(prefix / "lib/Own/template/OwnConfig.cmake", copy);
+  mud::KnownPackage entry;
+  entry.name = "own";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"own", {}, false}};
+  const auto result = mud::discover_targets(make_request(env, temp.path / "work", entry));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  CHECK(result->broken.empty());
+  REQUIRE(result->packages.size() == 1);
+  CHECK(result->packages[0].config_dir == "lib/cmake/Own");
+}
+
+TEST_CASE("probe calls no package broken for a configure that was killed" * test::unix_only) {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+  const fs::path prefix = temp.path / "store" / "own";
+  write_config_package(prefix, "Own", "1", define_imported("Own::own"));
+  write_config_package(prefix, "OwnExtra", "1",
+                       define_imported("OwnExtra::x") +
+                           "execute_process(COMMAND sh -c \"kill -9 $PPID\")\n");
+  mud::KnownPackage entry;
+  entry.name = "own";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"own", {}, false}};
+  const auto result = mud::discover_targets(make_request(env, temp.path / "work", entry));
+  REQUIRE_FALSE(result.has_value());
+  CHECK(contains(result.error().message, "probe configure failed"));
+}

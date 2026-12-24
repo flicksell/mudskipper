@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -452,6 +453,37 @@ bool is_valid_package_name(std::string_view name) {
   });
 }
 
+// Whether CMake, searching a prefix for the package `find`, looks in its folder `dir` (`.` for the
+// prefix itself): `<name>*/`, `lib*/<arch>/` or `share/`, `cmake/`, `<name>*/` and `cmake/`, each
+// there or not, in that order.
+bool is_searched_for(const fs::path& dir, std::string_view find) {
+  std::vector<std::string> parts;
+  for (const fs::path& part : dir) {
+    if (part != ".") {
+      parts.push_back(ascii_lower(part.string()));
+    }
+  }
+  const std::string name = ascii_lower(find);
+  std::size_t at = 0;
+  const auto take = [&](const auto& matches) {
+    const bool taken = at < parts.size() && matches(parts[at]);
+    at += taken ? 1 : 0;
+    return taken;
+  };
+  const auto named = [&](const std::string& part) { return part.starts_with(name); };
+  const auto cmake = [](const std::string& part) { return part == "cmake"; };
+  take(named);
+  if (take([](const std::string& part) { return part.starts_with("lib"); })) {
+    take([&](const std::string& part) { return !cmake(part) && !named(part); });
+  } else {
+    take([](const std::string& part) { return part == "share"; });
+  }
+  take(cmake);
+  take(named);
+  take(cmake);
+  return at == parts.size();
+}
+
 // Step 1: find every *Config.cmake, *-config.cmake and .cps file under `prefix`. Those whose
 // package name is not a valid one go to `skipped`.
 Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefix,
@@ -495,14 +527,12 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
     return fail("cannot inspect " + root.string() + ": " + os_message(error));
   }
 
-  std::sort(found.begin(), found.end(), [](const DiscoveredConfig& a, const DiscoveredConfig& b) {
-    if (a.find != b.find) {
-      return a.find < b.find;
-    }
-    return a.config_dir_rel < b.config_dir_rel;
+  // Keep one config entry per case-insensitive package name: one where CMake finds it, before a
+  // copy elsewhere (an example's, a template).
+  std::ranges::sort(found, {}, [](const DiscoveredConfig& cfg) {
+    return std::tuple(!is_searched_for(cfg.config_dir_rel, cfg.find), cfg.find,
+                      cfg.config_dir_rel);
   });
-
-  // Keep one config entry per case-insensitive package name.
   std::vector<DiscoveredConfig> unique;
   std::unordered_set<std::string> seen;
   for (DiscoveredConfig& cfg : found) {
@@ -510,6 +540,7 @@ Result<std::vector<DiscoveredConfig>> find_config_packages(const fs::path& prefi
       unique.push_back(std::move(cfg));
     }
   }
+  std::ranges::sort(unique, {}, &DiscoveredConfig::find);
   return unique;
 }
 
@@ -611,6 +642,7 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
       sub += "foreach(_mud_t IN LISTS _mud_sub)\n";
       sub += "  set_property(GLOBAL APPEND_STRING PROPERTY _MUD_COMPONENT_TARGETS "
              "\"${_mud_c}\\t${_mud_t}\\n\")\n";
+      sub += "  set_property(GLOBAL APPEND PROPERTY _MUD_COMPONENT_NAMES \"${_mud_t}\")\n";
       sub += "endforeach()\n";
       files[dir + "/CMakeLists.txt"] = std::move(sub);
       text += "add_subdirectory(" + dir + ")\n";
@@ -644,6 +676,14 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/spans.tsv\" \"${_mud_spans_out}\")\n";
   text += "file(WRITE \"${CMAKE_BINARY_DIR}/include_vars.tsv\" \"${_mud_vars_out}\")\n";
   text += "get_directory_property(_mud_imported IMPORTED_TARGETS)\n";
+  // A component's lookup in its own directory may have made its targets for every directory.
+  text += "get_property(_mud_component_names GLOBAL PROPERTY _MUD_COMPONENT_NAMES)\n";
+  text += "foreach(_mud_t IN LISTS _mud_component_names)\n";
+  text += "  if(TARGET \"${_mud_t}\")\n";
+  text += "    list(APPEND _mud_imported \"${_mud_t}\")\n";
+  text += "  endif()\n";
+  text += "endforeach()\n";
+  text += "list(REMOVE_DUPLICATES _mud_imported)\n";
   text += "set(_mud_targets_out \"\")\n";
   text += "set(_mud_paths_out \"\")\n";
   text += "foreach(_mud_t IN LISTS _mud_imported)\n";
@@ -667,6 +707,10 @@ build_probe_files(const std::vector<ProbeLookup>& lookups,
           "INTERFACE_SYSTEM_INCLUDE_DIRECTORIES)\n";
   text += "    get_target_property(_mud_val \"${_mud_t}\" \"${_mud_p}\")\n";
   text += "    if(_mud_val)\n";
+  // Before the list is split: a generator expression may hold a list itself.
+  text += "      string(REGEX REPLACE \"[$]<INSTALL_INTERFACE:([^<>]*)>\" \"\\\\1\" _mud_val "
+          "\"${_mud_val}\")\n";
+  text += "      string(GENEX_STRIP \"${_mud_val}\" _mud_val)\n";
   text += "      foreach(_mud_item IN LISTS _mud_val)\n";
   text += "        if(_mud_item)\n";
   text += "          string(APPEND _mud_paths_out \"${_mud_t}\\t${_mud_p}\\t${_mud_item}\\n\")\n";
@@ -691,10 +735,9 @@ foreach(_mud_t IN LISTS _mud_imported)
   if(NOT _mud_links)
     continue()
   endif()
+  string(REGEX REPLACE "[$]<LINK_ONLY:([^<>]*)>" "\\1" _mud_links "${_mud_links}")
+  string(GENEX_STRIP "${_mud_links}" _mud_links)
   foreach(_mud_l IN LISTS _mud_links)
-    if(_mud_l MATCHES "^[$]<LINK_ONLY:(.+)>$")
-      set(_mud_l "${CMAKE_MATCH_1}")
-    endif()
     if(TARGET "${_mud_l}")
       string(APPEND _mud_defined_out "${_mud_t}\t${_mud_l}\n")
       continue()
@@ -1363,7 +1406,9 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       return std::unexpected(requests.error());
     }
     result.python_development = std::ranges::any_of(*requests, python_development);
-    if (requests->empty()) {
+    // One that ends with no error of CMake's (it was killed, or the machine had no memory left)
+    // says nothing of the package, and what is said of it here is kept with the entry.
+    if (requests->empty() || (ran->err + ran->out).find("CMake Error") == std::string::npos) {
       return fail("probe configure failed: " + excerpt);
     }
     result.error_excerpt = excerpt;
@@ -1925,8 +1970,8 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     }
   }
 
-  // Step 5: a config package that fails or is not found when looked up alone may need
-  // components (SFML stops without any): look it up with those the setting names, else those
+  // Step 5: a config package that fails, is not found or defines no target when looked up alone
+  // may need components (SFML stops without any): look it up with those the setting names, else those
   // its folder names.
   const auto merge_pass = [&](PassResult& pass) {
     append_findings(discovery, pass);
@@ -1941,10 +1986,9 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
     ProbeLookup lookup = config_lookups[i];
     const std::string lower = ascii_lower(lookup.find);
     const auto same = [&](const auto& item) { return ascii_lower(item.find) == lower; };
-    const bool loaded =
-        std::any_of(discovery.packages.begin(), discovery.packages.end(), same) ||
-        std::any_of(discovery.broken.begin(), discovery.broken.end(),
-                    [&](const BrokenConfig& b) { return same(b) && !b.targets.empty(); });
+    const auto with_targets = [&](const auto& item) { return same(item) && !item.targets.empty(); };
+    const bool loaded = std::ranges::any_of(discovery.packages, with_targets) ||
+                        std::ranges::any_of(discovery.broken, with_targets);
     lookup.components = request.components.empty()
                             ? component_candidates(lookup.config_dir_abs, lookup.find)
                             : request.components;
@@ -1984,12 +2028,12 @@ Result<Discovery> discover_targets(const ProbeRequest& request) {
         return std::unexpected(pass.error());
       }
     }
-    const auto with_targets = [&](const auto& item) { return same(item) && !item.targets.empty(); };
     const bool found =
         pass->exit_code == 0 &&
         (std::any_of(pass->packages.begin(), pass->packages.end(), with_targets) ||
          std::any_of(pass->broken.begin(), pass->broken.end(), with_targets));
     if (found) {
+      std::erase_if(discovery.packages, same);
       std::erase_if(discovery.broken, same);
       merge_pass(*pass);
     }
