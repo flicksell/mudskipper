@@ -9,7 +9,9 @@
     "51122880171": {"date": "2026-12-22T17:26:53Z", "commit": "f322a1689dae7b4720507dd72fc1a6a518202886"},
     "51180660225": {"date": "2026-12-22T21:59:09Z", "commit": "67a9a79ad6f2e95c4f3cefaeaa055434ef3d475e"},
     "51337168761": {"date": "2026-12-23T12:54:02Z", "commit": "d56011c2f59f92f00c8095a9fa9843021c927b3e"},
-    "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"}
+    "51363167030": {"date": "2026-12-23T15:01:34Z", "commit": "539979738f42808249c85d9b7ec91701a7e60848"},
+    "51441592053": {"date": "2026-12-23T21:24:42Z", "commit": "cb67e5b1bb0dc8b302596b633a7f28de999d58c9"},
+    "51458008178": {"date": "2026-12-23T22:54:56Z", "commit": "fa82e58dc030130cdf5143a67ace32f0a1bbc057"}
   },
   "libraries": {
     "abseil": {
@@ -1075,9 +1077,9 @@
     },
     "qt": {
       "6.12.1": {
-        "linux": {"result": "pass", "run": "51180660225", "of": "f496c1a8070d"},
+        "linux": {"result": "pass", "run": "51458008178", "of": "27650eea2cc0"},
         "macos": {"result": "pass", "run": "51122880171", "of": "f496c1a8070d"},
-        "windows": {"result": "pass", "run": "51180660225", "of": "f496c1a8070d"}
+        "windows": {"result": "pass", "run": "51458008178", "of": "0afcee599adb"}
       }
     },
     "qt5compat": {
@@ -1086,11 +1088,29 @@
         "windows": {"result": "pass", "run": "51180660225", "of": "e8afecb7829a", "deps": ["qt"]}
       }
     },
+    "qtcharts": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "d4d2de27fd1f", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51441592053", "of": "d4d2de27fd1f", "deps": ["qt"]}
+      }
+    },
+    "qtconnectivity": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "2f3caee81d80", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51441592053", "of": "2f3caee81d80", "deps": ["qt"]}
+      }
+    },
     "qtdeclarative": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51337168761", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"]},
         "macos": {"result": "pass", "run": "51337168761", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"]},
         "windows": {"result": "fail", "run": "51337168761", "of": "0d9235241805", "reason": "installing `qtdeclarative` failed"}
+      }
+    },
+    "qtgraphs": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "c0a31e16370f", "deps": ["qtdeclarative", "qtshadertools"]},
+        "windows": {"result": "fail", "run": "51441592053", "of": "c0a31e16370f", "reason": "installing `qtdeclarative` failed"}
       }
     },
     "qtimageformats": {
@@ -1105,6 +1125,18 @@
         "windows": {"result": "pass", "run": "51180660225", "of": "958e92dece55", "deps": ["qtshadertools"]}
       }
     },
+    "qtnetworkauth": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "5c9a4dccdb87", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51441592053", "of": "5c9a4dccdb87", "deps": ["qt"]}
+      }
+    },
+    "qtserialport": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "ada3ce39c983", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51441592053", "of": "ada3ce39c983", "deps": ["qt"]}
+      }
+    },
     "qtshadertools": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51180660225", "of": "191857e4cfa2", "deps": ["qt"]},
@@ -1114,14 +1146,20 @@
     },
     "qtsvg": {
       "6.12.1": {
-        "linux": {"result": "pass", "run": "51180660225", "of": "948a91114c04", "deps": ["qt"]},
-        "windows": {"result": "pass", "run": "51180660225", "of": "948a91114c04", "deps": ["qt"]}
+        "linux": {"result": "pass", "run": "51458008178", "of": "948a91114c04", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51458008178", "of": "948a91114c04", "deps": ["qt"]}
       }
     },
     "qttools": {
       "6.12.1": {
-        "linux": {"result": "pass", "run": "51180660225", "of": "fb9bd40c02c8", "deps": ["qt"]},
-        "windows": {"result": "pass", "run": "51180660225", "of": "fb9bd40c02c8", "deps": ["qt"]}
+        "linux": {"result": "fail", "run": "51458008178", "of": "1344e0ffe418", "reason": "configuring `qttools` failed"},
+        "windows": {"result": "fail", "run": "51458008178", "of": "1344e0ffe418", "reason": "configuring `qttools` failed"}
+      }
+    },
+    "qtwebchannel": {
+      "6.12.1": {
+        "linux": {"result": "pass", "run": "51441592053", "of": "1295bd135827", "deps": ["qt"]},
+        "windows": {"result": "pass", "run": "51441592053", "of": "1295bd135827", "deps": ["qt"]}
       }
     },
     "qtwebsockets": {
