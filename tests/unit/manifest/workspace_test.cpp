@@ -112,14 +112,16 @@ TEST_CASE("workspace: patterns name the folders with a mud.toml, less the exclud
   CHECK(workspace.manifest.name == "workspace");
   CHECK(workspace.at("apps/two") == workspace.find("two"));
   CHECK(workspace.find("old") == nullptr);
-  CHECK(has(workspace.member("old").error().help, "greet, one, two, x-log"));
+  CHECK(workspace.member("old").error().help == "its members: greet, one, two, x-log");
+  CHECK(workspace.member("gret").error().help ==
+        "did you mean `greet`? If not, its members: greet, one, two, x-log");
 }
 
 TEST_CASE("workspace: a pattern with no member is an error, as is a workspace with none") {
   Tree tree(both);
   tree.member("a");
-  CHECK(tree.error().message ==
-        "mud.toml: `workspace.members` names `b`, which is not a folder with a mud.toml");
+  CHECK(has(tree.error().message,
+            "/ws/mud.toml: `workspace.members` names `b`, which is not a folder with a mud.toml"));
   tree.write("mud.toml", "[workspace]\nmembers = [\"a\", \"x/*\"]\n");
   CHECK(has(tree.error().message, "`x/*`, which matches no folder with a mud.toml"));
   tree.write("mud.toml", "[workspace]\nmembers = []\n");
@@ -147,9 +149,10 @@ TEST_CASE("workspace: what a member may not have") {
   tree.member("b", "[cmake]\nroot = \"CMakeLists.txt\"\n");
   CHECK(has(tree.error().message, "b/mud.toml: a project with its own CMakeLists.txt"));
   tree.write("b/mud.toml", pkg("a"));
-  CHECK(tree.error().message == "two members are named `a`: a/mud.toml and b/mud.toml");
+  CHECK(tree.error().message.starts_with("two members are named `a`: "));
+  CHECK(tree.error().message.ends_with("/ws/b/mud.toml"));
   tree.member("b", "[package.x]\n");
-  CHECK(tree.error().message.starts_with("b/mud.toml:4: "));
+  CHECK(has(tree.error().message, "b/mud.toml:4: "));
 }
 
 TEST_CASE("workspace: a path that lands on a member means the member") {
@@ -254,5 +257,7 @@ TEST_CASE("workspace: a manifest is checked as it is about to be written") {
 TEST_CASE("workspace: a member's own lockfile is noticed") {
   Tree tree(both);
   tree.member("a").member("b").write("b/mud.lock", "").write("mud.lock", "");
-  CHECK(tree.load().ignored_lockfiles == Strings{"b/mud.lock"});
+  const Strings ignored = tree.load().ignored_lockfiles;
+  REQUIRE(ignored.size() == 1);
+  CHECK(ignored[0].ends_with("/ws/b/mud.lock"));
 }

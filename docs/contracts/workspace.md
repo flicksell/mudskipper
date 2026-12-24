@@ -29,7 +29,7 @@ zlib = { git = "https://github.com/me/zlib", rev = "..." }
 - Two members with the same `[package] name` are an error.
 - **A `mud.toml` under the root that no pattern names is a project of its own**, as without the workspace, with its own `.mud/` and `mud.lock`. It is no error.
 
-All of these exit with code 2. Those about a `mud.toml` name it relative to the root.
+All of these exit with code 2, and name a `mud.toml` as every error does: from the current folder when it is in it or below, else whole ([cli.md](cli.md), "Errors").
 
 ### Members that use members
 
@@ -74,7 +74,7 @@ The `[dependencies]` and `[dev-dependencies]` of all members, less those that ar
 
 The files of a member, for its default sources and its globs, are those in its folder less those in the folder of another member below it: the root's `src/**` never takes a member's sources.
 
-The input hash ([generated-cmake.md](generated-cmake.md), "Regeneration") covers the folder, the manifest and the discovered sources of every member. Members have no fingerprints and no build keys: they are the project's sources.
+The input hash ([generated-cmake.md](generated-cmake.md), "Regeneration") covers every member, whichever is built: its folder, the bytes of its manifest, its discovered sources and public include folders, and whether its script exists. So a build with nothing to do takes the short way as in a project of one package, and an edit in any member is noticed from every other. Members have no fingerprints and no build keys: they are the project's sources.
 
 ## Commands
 
@@ -90,9 +90,9 @@ The input hash ([generated-cmake.md](generated-cmake.md), "Regeneration") covers
 | `update` | the one `mud.lock` | the one `mud.lock` |
 | `clean` | the root's `.mud/` and `compile_commands.json` | the same |
 
-- **`-p <member>`, `--package <member>`** selects a member by its package name, from anywhere in the workspace, in place of the folder's. For `build` and `test` it may be repeated; `run`, `add` and `remove` take one. A name that is no member's is a usage error whose help lists them, and `-p` outside a workspace is a usage error.
+- **`-p <member>`, `--package <member>`** selects a member by its package name, from anywhere in the workspace, in place of the folder's. For `build` and `test` it may be repeated; `run`, `add` and `remove` take one. A name that is no member's is a usage error whose help lists them, after the one within two edits (``did you mean `app`? If not, its members: app, greet``), and `-p` outside a workspace is a usage error.
 - **What is built.** The whole workspace is configured, then Ninja is asked for every target of the selected members (`member-<name>/all`). Of a member that is only used, that is its library, not its executables and tests.
-- **Status lines** name the workspace when it is configured (`Configuring workspace (dev)`, or `workspace <name>` when the root is a package) and what is built (`Building app v0.1.0 (dev)`, `Building greet, tool (dev)`).
+- **Status lines** name the workspace when it is configured (`Configuring workspace (dev)`, or `workspace <name>` when the root is a package) and what is built (`Building app v0.1.0 (dev)`, `Building greet, tool (dev)`), when there is something to do. A step names its source from the root (`Building CXX object apps/app/src/main.cpp.o`). When a build fails for a header or library of the index that the member lacks, the help names the member too: `mud add fmt -p app`.
 - **`test <name>...`** takes the tests of the selected members; the name of another member's test is a usage error.
 - **`add`** writes the member's `mud.toml` and pins in the root's `mud.lock`. An entry that would not agree with another member's is an error, and nothing is written. `mud add <name>` without a source, for the name of a member, writes the `path` entry of that member and pins nothing. **`remove`** keeps the pin of a package that another member still has.
 - **`status`** says `this workspace: <folder>` for a member that is used. In a member's folder it leaves out the lookups of the other members' `build.cmake`.

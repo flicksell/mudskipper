@@ -187,7 +187,6 @@ Status lines right-align a verb to 12 columns:
  Downloading cmake 4.5.1
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
-    Trimming fmt 12.2.1: FMT_DOC=OFF, FMT_TEST=OFF
     Building fmt 12.2.1
  Configuring game v0.1.0 (dev)
     Building game v0.1.0 (dev)
@@ -195,7 +194,7 @@ Status lines right-align a verb to 12 columns:
      Running .mud/build/dev/bin/game
 ```
 
-Verbs in use: `Creating`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Copying`, `Skipping`, `Waiting`, `Observing`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Missing`, `Note`, `Nothing`.
+Verbs in use: `Creating`, `Keeping`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Copying`, `Skipping`, `Waiting`, `Observing`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Missing`, `Note`, `Nothing`.
 
 Colour is emitted only when stderr is a terminal and `NO_COLOR` is unset.
 

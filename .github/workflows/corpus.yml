@@ -165,7 +165,8 @@ jobs:
             python3 \
             python3-pip \
             wayland-protocols \
-            xz-utils
+            xz-utils \
+            zstd
           python3 -m pip install --break-system-packages --no-cache-dir 'meson>=1.4,<2'
 
       - name: Install corpus library development packages
@@ -248,23 +249,9 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Without the developer prompt's environment for later steps: mud finds MSVC by itself.
       - name: Build mud (Release)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target mud
-
-      # Only this step has the developer prompt's environment: mud finds MSVC by itself.
-      - name: Build mud (Release, Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        uses: ./.github/actions/build-mud
 
       - name: Run library corpus
         shell: bash

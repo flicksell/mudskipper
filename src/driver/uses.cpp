@@ -97,6 +97,13 @@ std::optional<std::string> PackageNamer::package_for(std::string_view name,
     if (auto package = only(*index, packages_installing_module(installs, name))) return package;
   } else if (kind == MissingLookup::Kind::include_file || kind == MissingLookup::Kind::path ||
              kind == MissingLookup::Kind::file) {
+    // A folder with a package's name is that package's, whoever else puts a file into one:
+    // trompeloeil installs boost/trompeloeil.hpp, and basis_universal a zstd folder.
+    if (const std::size_t slash = name.find_first_of("/\\"); slash != std::string_view::npos) {
+      const std::string folder = lowered(name.substr(0, slash));
+      if (index->find(folder)) return folder;
+      if (auto package = map->package_for_find(folder)) return package;
+    }
     if (auto package = only(*index, packages_installing_header(installs, name))) return package;
   }
   std::vector<std::string> names = candidates(name);

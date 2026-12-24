@@ -143,6 +143,9 @@ Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& pro
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
                                 std::string_view system = host_system());
 Result<Manifest> load_manifest(const std::filesystem::path& path);
+// `path`, of a file of the project, as messages name it: from the current folder when it is in it
+// or below, else whole.
+std::filesystem::path as_named(const std::filesystem::path& path);
 
 // Only the [workspace] table of a mud.toml, for a file that need not concern the project at hand:
 // nothing when it is not valid TOML or has no such table. An error when the table is wrong.

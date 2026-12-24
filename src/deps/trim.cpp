@@ -5,6 +5,9 @@
 #include <set>
 #include <vector>
 
+#include "util/cmake_reader.hpp"
+#include "util/fs.hpp"
+
 namespace mud::deps {
 namespace {
 
@@ -177,12 +180,16 @@ std::optional<std::string> trim_value(std::string_view name, std::string_view he
   return std::string(inverted ? "ON" : "OFF");
 }
 
-std::map<std::string, std::string> trim_options(std::string_view cache_text,
-                                                const std::map<std::string, std::string>& given) {
-  struct Candidate {
-    CacheEntry entry;
-    std::string help;
-  };
+namespace {
+
+struct Candidate {
+  CacheEntry entry;
+  std::string help;
+};
+
+// The options a library declared for its users, from the text of a CMakeCache.txt: the BOOL
+// entries that have a helpstring and are not advanced.
+std::vector<Candidate> declared_options(std::string_view cache_text) {
   std::vector<Candidate> candidates;
   std::set<std::string> advanced;
   std::string help;
@@ -211,16 +218,74 @@ std::map<std::string, std::string> trim_options(std::string_view cache_text,
     }
     help.clear();
   }
+  std::erase_if(candidates,
+                [&](const Candidate& candidate) { return advanced.contains(candidate.entry.name); });
+  return candidates;
+}
 
+} // namespace
+
+std::map<std::string, std::string> trim_options(std::string_view cache_text,
+                                                const std::map<std::string, std::string>& given) {
   std::map<std::string, std::string> out;
-  for (const Candidate& candidate : candidates) {
+  for (const Candidate& candidate : declared_options(cache_text)) {
     const std::string& name = candidate.entry.name;
-    if (advanced.contains(name) || given.contains(name)) {
+    if (given.contains(name)) {
       continue;
     }
     std::optional<std::string> value = trim_value(name, candidate.help);
     if (value && truthy(candidate.entry.value) != truthy(*value)) {
       out[name] = std::move(*value);
+    }
+  }
+  return out;
+}
+
+std::map<std::string, std::string> trim_guess(const std::filesystem::path& source,
+                                              const std::map<std::string, std::string>& given) {
+  std::map<std::string, std::string> out;
+  std::vector<std::filesystem::path> files = {source / "CMakeLists.txt"};
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    const auto text = read_file(files[i]);
+    if (!text) {
+      continue;
+    }
+    CMakeReader reader(*text);
+    while (const auto command = reader.next()) {
+      const std::vector<std::string>& args = command->args;
+      if (i == 0 && command->name == "include" && !args.empty()) {
+        std::string_view file = args.front();
+        for (const std::string_view root : {"${CMAKE_CURRENT_SOURCE_DIR}/", "${CMAKE_SOURCE_DIR}/",
+                                            "${PROJECT_SOURCE_DIR}/"}) {
+          if (file.starts_with(root)) {
+            file.remove_prefix(root.size());
+          }
+        }
+        if (file.ends_with(".cmake") && file.find('$') == std::string_view::npos) {
+          files.push_back(source / file);
+        }
+      }
+      if (command->name != "option" || args.size() < 2 || given.contains(args[0]) ||
+          args[0].find('$') != std::string::npos) {
+        continue;
+      }
+      const std::string_view standard = args.size() > 2 ? std::string_view(args[2]) : "OFF";
+      const auto value = trim_value(args[0], args[1]);
+      if (value && (standard.find('$') != std::string_view::npos ||
+                    truthy(standard) != truthy(*value))) {
+        out[args[0]] = *value;
+      }
+    }
+  }
+  return out;
+}
+
+std::map<std::string, std::string> trim_declared(std::string_view cache_text,
+                                                 const std::map<std::string, std::string>& guessed) {
+  std::map<std::string, std::string> out;
+  for (const Candidate& candidate : declared_options(cache_text)) {
+    if (const auto it = guessed.find(candidate.entry.name); it != guessed.end()) {
+      out.insert(*it);
     }
   }
   return out;

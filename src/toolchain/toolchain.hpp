@@ -48,6 +48,9 @@ struct Compiler {
   std::vector<std::filesystem::path> include_dirs = {};
   std::filesystem::path ar = {};
   std::filesystem::path ranlib = {};
+  // Windows: names mud's copy of `environment` when that is just Visual Studio's
+  // (compiler_in_environment). Empty otherwise.
+  std::string environment_id = {};
 };
 
 struct Tools {
@@ -110,8 +113,15 @@ struct ToolChoice {
 // CMake, then Ninja. Fails only when the per-user folder cannot be found.
 Result<std::vector<ToolChoice>> tool_choices();
 
-// Errors carry the platform's install command as `help`.
-Result<Compiler> detect_compiler();
+// Errors carry the platform's install command as `help`. With `arguments`, for an open build,
+// CC and CXX may hold a command as CMake takes them (`gcc -m32`, `ccache cc`): the compiler is
+// its program, and the arguments reach only the project, whose CMake reads the variables itself.
+Result<Compiler> detect_compiler(bool arguments = false);
+
+// For a build folder that is configured, and so has its compiler: what runs it, without asking
+// Visual Studio or a compiler anything. Only `environment`, `stdlib`, `cc` and `cxx` (Visual
+// Studio's cl.exe) are set. Nothing when mud has no such copy, or its toolset is gone.
+std::optional<Compiler> compiler_in_environment(const std::string& environment_id);
 
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
 // MSVC runtime library, read only when the compiler uses that runtime.
@@ -143,6 +153,12 @@ std::map<std::string, std::string> build_environment(const Compiler& compiler);
 // Windows: the folders of the PATH of `env`, a build environment, then those of the user's, as
 // program_folders gives them. Empty elsewhere.
 std::string user_program_folders(const std::map<std::string, std::string>& env);
+
+// Windows: lets find_program find the user's git as well, the first on their PATH that is no
+// program of MSYS2 or Cygwin, by adding its folder: a library runs git to print a version or to
+// apply a patch, and mud itself needs it. For a dependency's build (toolchain.md, "Search
+// restrictions"). Nothing elsewhere, where git is in /usr/bin.
+void add_git(std::map<std::string, std::string>& env);
 
 // Windows: lets find_program search the user's PATH too, in the project's own configure and
 // build. A dependency's does not get it: its entry is shared, and its key does not hold what is

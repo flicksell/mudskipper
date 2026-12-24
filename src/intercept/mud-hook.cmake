@@ -107,6 +107,29 @@ if(_mud_count GREATER_EQUAL 0)
   endforeach()
 endif()
 
+# --- Libraries linked by name -------------------------------------------------------------------
+
+# A library linked by its name alone (`-lz`, `target_link_libraries(x z)`, the names in
+# ${ZLIB_LIBRARIES} of a pkg_check_modules) is the linker's to find, and a Unix linker ends in the
+# machine's own folders. The lib folders of this configure's packages come before those: for every
+# target made after this, as a link option, which no CMAKE_EXE_LINKER_FLAGS of the library's
+# replaces, and in the flags CMake starts from, which a try_compile takes (check_library_exists).
+# An open configure has the flags of mud-targets.cmake instead (wrapped.md).
+if(_mud_count GREATER_EQUAL 0 AND NOT MUD_OPEN AND NOT CMAKE_HOST_WIN32)
+  foreach(_mud_p RANGE ${_mud_count})
+    foreach(_mud_name IN ITEMS lib lib64)
+      set(_mud_i "${MUD_PKG_${_mud_p}_PREFIX}/${_mud_name}")
+      if(NOT "${MUD_PKG_${_mud_p}_PREFIX}" STREQUAL "" AND IS_DIRECTORY "${_mud_i}")
+        add_link_options("-L${_mud_i}")
+        if(_mud_i MATCHES " ")
+          set(_mud_i "\"${_mud_i}\"") # the flags are a command line
+        endif()
+        string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -L${_mud_i}")
+      endif()
+    endforeach()
+  endforeach()
+endif()
+
 # --- Find modules included by name -------------------------------------------------------------
 
 # include(Find<Name>) loads a Find module without find_package, so the provider never sees it:
@@ -176,6 +199,10 @@ endforeach()
 # own folder first, where a sub-build takes it.
 if(NOT MUD_PROJECT)
   list(APPEND CMAKE_MODULE_PATH "${_mud_dir}")
+  # FindPkgConfig puts the folders of CMAKE_PREFIX_PATH before those mud gives pkg-config, which
+  # hold every .pc file of the store the library may see. A library that adds a folder of the
+  # machine to that path (libwebsockets adds Homebrew's) would be answered with the machine's.
+  set(PKG_CONFIG_USE_CMAKE_PREFIX_PATH FALSE)
 endif()
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
@@ -1712,6 +1739,26 @@ function(_mud_find_begin name)
   set(_mud_args "${args}" PARENT_SCOPE)
 endfunction()
 
+# Ends CMake's search for `name` after a Find module that left <Name>_FOUND not true, as the module
+# left it: CMake goes on with its own search then, and would run the module a second time. That
+# search finds a module of the hook's first, which only gives CMAKE_MODULE_PATH the value `path`
+# again and notes that the search has ended (_mud_continued). For _mud_find_end, whose caller's
+# scope it sets.
+macro(_mud_end_search name path)
+  set(_mud_text "unset(CMAKE_MODULE_PATH)\n")
+  if(NOT "${path}" STREQUAL "")
+    _mud_quoted(_mud_text "${path}")
+    set(_mud_text "set(CMAKE_MODULE_PATH ${_mud_text})\n")
+  endif()
+  if(CMAKE_FIND_PACKAGE_PREFER_CONFIG)
+    set(CMAKE_FIND_PACKAGE_PREFER_CONFIG FALSE PARENT_SCOPE)
+    string(APPEND _mud_text "set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)\n")
+  endif()
+  string(APPEND _mud_text "set_property(GLOBAL PROPERTY _MUD_CONTINUED \"\")\n")
+  file(WRITE "${MUD_HOOK_DIR}/once/Find${name}.cmake" "${_mud_text}")
+  set(CMAKE_MODULE_PATH "${MUD_HOOK_DIR}/once" ${path} PARENT_SCOPE)
+endmacro()
+
 # The second half, after CMake's own search: what the library saw, and "not found" for a store
 # name the store's copy did not satisfy or that reached outside the store, so that CMake's
 # search does not go on to the machine.
@@ -1739,9 +1786,16 @@ function(_mud_find_end name)
 
   string(TOUPPER "${name}" upper)
   set(found FALSE)
+  # A Find module that says nothing found the package, as for CMake: only a <Name>_FOUND set to
+  # false says that it did not (mongo-c-driver's FindUtf8Proc.cmake only makes a target).
+  set(silent FALSE)
   if(${name}_FOUND OR ${upper}_FOUND)
     set(found TRUE)
+  elseif(NOT DEFINED ${name}_FOUND AND NOT DEFINED ${upper}_FOUND)
+    set(found TRUE)
+    set(silent TRUE)
   endif()
+  get_property(library_module GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE)
   # What its config file or Find module says of why: the first line.
   set(message "")
   if(NOT found)
@@ -1765,15 +1819,18 @@ function(_mud_find_end name)
       _mud_outside(outside "${MUD_PKG_${pkg}_ROOTS}" "${name}" "${module}" ${own})
       if(outside STREQUAL "")
         set(answer "store")
-        if(NOT DEFINED ${name}_FOUND)
+        if(NOT DEFINED ${name}_FOUND AND NOT (silent AND library_module))
           # Set by a Find module that sets only <NAME>_FOUND: CMake checks <Name>_FOUND. One the
           # module set false stays false, as CMake leaves it: userver's Findre2 has
           # find_package_handle_standard_args set both, then turns <Name>_FOUND off when the
-          # version is too old, and goes on to its own copy when it reads it off.
+          # version is too old, and goes on to its own copy when it reads it off. Nor is one set
+          # that a module of the library's leaves alone: many set it only when they find something.
           set(${name}_FOUND TRUE PARENT_SCOPE)
+          set(silent FALSE)
         endif()
       else()
         set(found FALSE)
+        set(silent FALSE)
         foreach(n IN ITEMS "${name}" "${upper}" "${lookup}")
           set(${n}_FOUND FALSE PARENT_SCOPE)
         endforeach()
@@ -1848,22 +1905,10 @@ function(_mud_find_end name)
         unset(CMAKE_MODULE_PATH PARENT_SCOPE)
       endif()
     else()
-      # CMake goes on with its own search when <Name>_FOUND is not true, and would run the
-      # project's module a second time. That search first finds a module of the hook's that only
-      # puts the module path back, so the lookup ends as the project's module left it.
-      if(module_path_set)
-        _mud_quoted(quoted "${module_path}")
-        set(restore "set(CMAKE_MODULE_PATH ${quoted})\n")
-      else()
-        set(restore "unset(CMAKE_MODULE_PATH)\n")
-      endif()
-      if(CMAKE_FIND_PACKAGE_PREFER_CONFIG)
-        set(CMAKE_FIND_PACKAGE_PREFER_CONFIG FALSE PARENT_SCOPE)
-        string(APPEND restore "set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)\n")
-      endif()
-      file(WRITE "${MUD_HOOK_DIR}/once/Find${name}.cmake" "${restore}")
-      set(CMAKE_MODULE_PATH "${MUD_HOOK_DIR}/once" ${module_path} PARENT_SCOPE)
+      _mud_end_search("${name}" "${module_path}")
     endif()
+  elseif(silent)
+    _mud_end_search("${name}" "${CMAKE_MODULE_PATH}")
   endif()
   get_property(confines GLOBAL PROPERTY _MUD_FRAME_${depth}_CONFINES)
   if(confines)
@@ -1881,10 +1926,8 @@ function(_mud_find_end name)
       get_property(index GLOBAL PROPERTY _MUD_FRAME_${depth}_RECORD)
       set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_WHERE "${where}")
     else()
-      # CMake goes on with its own search when a provider leaves <Name>_FOUND not true, and
-      # would run a Find module a second time. After a Find module, a module of the hook's that
-      # only puts the module path back ends it, so that the lookup ends as the module left it,
-      # as without mud (weechat's FindGettext.cmake sets no <Name>_FOUND); else "not found" does.
+      # After a Find module the lookup ends as the module left it, as without mud; else as "not
+      # found".
       get_property(args GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS)
       _mud_mode(mode ${args})
       set(module "")
@@ -1903,18 +1946,7 @@ function(_mud_find_end name)
         endif()
         _mud_write_stubs("${name}" "${why}" ${args})
       else()
-        if(DEFINED CMAKE_MODULE_PATH)
-          _mud_quoted(quoted "${CMAKE_MODULE_PATH}")
-          set(restore "set(CMAKE_MODULE_PATH ${quoted})\n")
-        else()
-          set(restore "unset(CMAKE_MODULE_PATH)\n")
-        endif()
-        if(CMAKE_FIND_PACKAGE_PREFER_CONFIG)
-          set(CMAKE_FIND_PACKAGE_PREFER_CONFIG FALSE PARENT_SCOPE)
-          string(APPEND restore "set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)\n")
-        endif()
-        file(WRITE "${MUD_HOOK_DIR}/once/Find${name}.cmake" "${restore}")
-        set(CMAKE_MODULE_PATH "${MUD_HOOK_DIR}/once" ${CMAKE_MODULE_PATH} PARENT_SCOPE)
+        _mud_end_search("${name}" "${CMAKE_MODULE_PATH}")
         # A REQUIRED lookup the module let through is one the project goes on from.
         if("REQUIRED" IN_LIST args)
           set(found TRUE)
@@ -1930,7 +1962,6 @@ function(_mud_find_end name)
   if(answer STREQUAL "store" AND NOT by_mud)
     _mud_define_aliases(${pkg} LINKED)
   endif()
-  get_property(own_module GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE)
   _mud_finish(targets "${answer}" ${found} "${reason}")
   if(answer STREQUAL "store")
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
@@ -1941,7 +1972,7 @@ function(_mud_find_end name)
     # The variables CMake's Find modules set, where the answer did not: a library's own Find
     # module sets those the library reads. Not for mud's own lookups, which would set them
     # before the project's Find module runs.
-    if(NOT own_module AND NOT by_mud)
+    if(NOT library_module AND NOT by_mud)
       _mud_result_variables("${name}" ${pkg})
     endif()
   endif()

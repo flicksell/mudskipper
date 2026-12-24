@@ -72,7 +72,7 @@ For `pkg-config`, `PKG_CONFIG_LIBDIR` points only at the closure's `.pc` folders
 
 When a CMake dependency configures for the first time:
 
-1. **Trimming:** after configure, `mud` scans `CMakeCache.txt` for non-advanced boolean options whose last word matches tests, examples, benchmarks, docs, fuzzers, or CLI tools (respecting negative prefixes like `DISABLE_`, skipping code generators/libraries, and never overriding user or index `options`). Switched options join the trimmed set (`Trimming ...`) and configure restarts clean.
+1. **Trimming:** `mud` switches off non-advanced boolean options whose last word matches tests, examples, benchmarks, docs, fuzzers, or CLI tools (respecting negative prefixes like `DISABLE_`, skipping code generators/libraries, and never overriding user or index `options`). It reads them from the library's `CMakeLists.txt` before the first configure and checks them against `CMakeCache.txt` after it; when the two differ, configure restarts clean. `mud build -v` shows them (`Trimming ...`).
 2. **Discovery loop:** the hook logs every `find_package` and `FetchContent_MakeAvailable` request. Required lookups matching `mud.toml` or the index are added to the dependency set; optional lookups are satisfied only if present in root `[dependencies]`. `mud` builds newly discovered dependencies recursively, wipes the scratch folder, and reconfigures until stable, caching the result in `resolved/`.
 3. **Target discovery:** after install, a short probe discovers exported CMake targets (and component-based packages). If no usable CMake package was installed, `mud` synthesises one from `.pc` files, headers alone, or headers plus one static library.
 

@@ -14,6 +14,7 @@
 #include "util/fs.hpp"
 #include "util/glob.hpp"
 #include "util/names.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -113,8 +114,10 @@ std::string real_folder(const fs::path& folder) {
   return (error ? folder.lexically_normal() : real).generic_string();
 }
 
-std::string file_of(const std::string& dir) {
-  return (dir == "." ? "" : dir + "/") + std::string(names::manifest);
+// The mud.toml of the member in `dir`, or another file of it, as messages name it.
+std::string file_of(const fs::path& root, const std::string& dir,
+                    std::string_view name = names::manifest) {
+  return as_named(member_folder(root, dir) / name).generic_string();
 }
 
 // `path`, relative to the member in `dir`, relative to the workspace's root instead.
@@ -129,26 +132,28 @@ std::string from_root(const std::string& dir, const std::string& path) {
   return text;
 }
 
-Result<Member> read_member(const std::string& dir, const std::string& text) {
+Result<Member> read_member(const fs::path& folder, const std::string& dir,
+                           const std::string& text) {
+  const std::string file = file_of(folder, dir);
   Member member;
   member.dir = dir;
-  auto manifest = parse_manifest(text, file_of(dir));
+  auto manifest = parse_manifest(text, file);
   if (!manifest) {
     return std::unexpected(manifest.error());
   }
   const bool root = dir == ".";
   if (!root && manifest->workspace) {
-    return refuse(file_of(dir) + ": a member of a workspace cannot have a [workspace] of its own",
+    return refuse(file + ": a member of a workspace cannot have a [workspace] of its own",
                   "remove it, or leave the folder out of the workspace: `exclude = [\"" + dir +
                       "\"]` in the root's mud.toml");
   }
   if (!root && !manifest->overrides.empty()) {
-    return refuse(file_of(dir) + ": a member of a workspace cannot have [overrides]",
+    return refuse(file + ": a member of a workspace cannot have [overrides]",
                   "move the entry of " + ticked(manifest->overrides.front().name) +
                       " to [overrides] in the root's mud.toml, which settles it for every member");
   }
   if (manifest->root) {
-    return refuse(file_of(dir) + ": a project with its own CMakeLists.txt ([cmake] root) cannot "
+    return refuse(file + ": a project with its own CMakeLists.txt ([cmake] root) cannot "
                                  "be a member of a workspace",
                   root ? "keep [workspace] in a mud.toml of its own, above the project"
                        : "leave it out with `exclude = [\"" + dir +
@@ -260,7 +265,7 @@ private:
         found = it == folders_.end() ? nullptr : it->second;
       }
     }
-    const std::string where = file_of(member.dir) + ": ";
+    const std::string where = file_of(workspace_.root, member.dir) + ": ";
     const auto line = [&](const Member& target) {
       const std::string path = generic_relative(member_folder(workspace_.root, target.dir),
                                                 member_folder(workspace_.root, member.dir));
@@ -283,7 +288,7 @@ private:
       return refuse(where + "the entry of " + ticked(dep.name) + ", a member of this workspace, has "
                                                                  "settings",
                     "a member is built as its own mud.toml says: put them in " +
-                        file_of(found->dir));
+                        file_of(workspace_.root, found->dir));
     }
     if (found == &member) {
       return refuse(where + ticked(dep.name) + " depends on itself");
@@ -340,11 +345,14 @@ Result<const Member*> Workspace::member(std::string_view name) const {
   if (const Member* found = find(name)) {
     return found;
   }
+  std::vector<std::string_view> known;
   std::string names;
   for (const Member& member : members) {
+    known.push_back(member.manifest.name);
     names += (names.empty() ? "" : ", ") + member.manifest.name;
   }
-  return refuse("the workspace has no member named " + ticked(name), "its members: " + names);
+  return refuse("the workspace has no member named " + ticked(name),
+                did_you_mean(name, known) + "its members: " + names);
 }
 
 std::vector<std::size_t> Workspace::dependencies_first() const {
@@ -376,7 +384,7 @@ Result<std::optional<fs::path>> workspace_above(const fs::path& project_root) {
     if (!text) {
       return false;
     }
-    auto spec = parse_workspace(*text, (folder / names::manifest).string());
+    auto spec = parse_workspace(*text, as_named(folder / names::manifest).string());
     if (!spec) {
       wrong = spec.error();
       return true;
@@ -406,7 +414,7 @@ Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
   if (!text) {
     return std::nullopt;
   }
-  auto own = parse_workspace(*text, names::manifest);
+  auto own = parse_workspace(*text, as_named(project_root / names::manifest).string());
   if (!own) {
     return std::unexpected(own.error());
   }
@@ -422,7 +430,7 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
   };
   Workspace workspace;
   workspace.root = root;
-  const std::string file(names::manifest);
+  const std::string file = file_of(root, ".");
   auto root_text = text_of(".");
   if (!root_text) {
     return std::unexpected(root_text.error());
@@ -467,18 +475,18 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
     if (!text) {
       return std::unexpected(text.error());
     }
-    auto member = read_member(dir, *text);
+    auto member = read_member(root, dir, *text);
     if (!member) {
       return std::unexpected(member.error());
     }
     if (const Member* other = workspace.find(member->manifest.name)) {
       return refuse("two members are named " + ticked(member->manifest.name) + ": " +
-                        file_of(other->dir) + " and " + file_of(dir),
+                        file_of(root, other->dir) + " and " + file_of(root, dir),
                     "give one of them another name");
     }
     std::error_code error;
     if (dir != "." && fs::exists(root / fs::path(dir) / names::lockfile, error)) {
-      workspace.ignored_lockfiles.push_back(dir + "/" + std::string(names::lockfile));
+      workspace.ignored_lockfiles.push_back(file_of(root, dir, names::lockfile));
     }
     workspace.members.push_back(std::move(*member));
   }

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.28)
+project(link_folders LANGUAGES NONE)
+get_property(options DIRECTORY PROPERTY LINK_OPTIONS)
+message(STATUS "R options=${options}")
+message(STATUS "R flags=${CMAKE_EXE_LINKER_FLAGS_INIT}")

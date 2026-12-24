@@ -21,6 +21,7 @@
 #include "tomlplusplus/toml.hpp"
 #include "util/credentials.hpp"
 #include "util/names.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -215,34 +216,6 @@ std::string normalize_path(std::string& path) {
   }
   path = normal.empty() ? "." : normal;
   return {};
-}
-
-// The number of single-character edits (insert, delete, replace) between two keys.
-std::size_t edit_distance(std::string_view a, std::string_view b) {
-  std::vector<std::vector<std::size_t>> cost(a.size() + 1, std::vector<std::size_t>(b.size() + 1));
-  for (std::size_t i = 0; i <= a.size(); ++i) cost[i][0] = i;
-  for (std::size_t j = 0; j <= b.size(); ++j) cost[0][j] = j;
-  for (std::size_t i = 1; i <= a.size(); ++i) {
-    for (std::size_t j = 1; j <= b.size(); ++j) {
-      const std::size_t replace = cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
-      cost[i][j] = std::min({cost[i - 1][j] + 1, cost[i][j - 1] + 1, replace});
-    }
-  }
-  return cost[a.size()][b.size()];
-}
-
-// The known key nearest to `key` when it is within two edits of it, else empty.
-std::string_view closest(std::string_view key, Keys known) {
-  std::string_view best;
-  std::size_t best_distance = 3;
-  for (std::string_view candidate : known) {
-    const std::size_t distance = edit_distance(key, candidate);
-    if (distance < best_distance) {
-      best = candidate;
-      best_distance = distance;
-    }
-  }
-  return best;
 }
 
 std::string_view describe(const toml::node& node) {
@@ -1421,6 +1394,8 @@ bool machine_pattern_matches(std::string_view pattern, std::string_view name) {
 
 Result<std::optional<WorkspaceSpec>> parse_workspace(std::string_view toml_text,
                                                      std::string_view file_name) {
+  // Asked at every command, of files that seldom are a workspace's: most need no parse.
+  if (toml_text.find("workspace") == std::string_view::npos) return std::nullopt;
   try {
     const toml::table root = toml::parse(toml_text);
     if (!root.contains("workspace")) return std::nullopt;

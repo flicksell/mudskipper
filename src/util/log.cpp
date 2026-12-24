@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <io.h>
@@ -21,6 +23,13 @@ namespace mud {
 namespace {
 
 Verbosity current_verbosity = Verbosity::normal;
+
+// Held while stderr is written to: progress() is also called from other threads.
+std::recursive_mutex writing;
+std::size_t progress_width = 0; // of the progress line on the screen; 0 when there is none
+
+int holding = 0;
+std::vector<std::string> held;
 
 constexpr std::string_view bold_green = "\x1b[1;32m";
 constexpr std::string_view bold_red = "\x1b[1;31m";
@@ -53,19 +62,9 @@ bool passed_through(std::FILE* to) {
 // files or a tool say, so its control characters are written out, and a URL in it is shown
 // without its user name and password.
 void write_line(std::string_view start, std::string_view text) {
+  const std::lock_guard lock(writing);
+  progress({});
   write(std::string(start) + plain_text(without_credentials(text)) + '\n', stderr);
-}
-
-// A line of Ninja's about a step.
-bool is_status(std::string_view line) {
-  if (!line.starts_with('[')) return false;
-  const std::size_t slash = line.find('/');
-  const std::size_t close = line.find("] ");
-  const auto digits = [](std::string_view text) {
-    return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
-  };
-  return slash != std::string_view::npos && close != std::string_view::npos && slash < close &&
-         digits(line.substr(1, slash - 1)) && digits(line.substr(slash + 1, close - slash - 1));
 }
 
 std::string coloured(std::string_view text, std::string_view colour) {
@@ -107,9 +106,52 @@ void status(std::string_view verb, std::string_view text) {
   write_line(start, text);
 }
 
+void say(std::string_view text) { write_line("", text); }
+
 void detail(std::string_view text) {
   if (current_verbosity == Verbosity::verbose) {
     write_line("", text);
+  }
+}
+
+bool shows_progress() {
+  return current_verbosity == Verbosity::normal && terminal_columns().has_value();
+}
+
+void progress(std::string_view text) {
+  const std::lock_guard lock(writing);
+  if (text.empty() ? progress_width == 0 : !shows_progress()) {
+    return;
+  }
+  const std::size_t columns = terminal_columns().value_or(80);
+  const std::size_t width = columns > 1 ? columns - 1 : columns;
+  std::string shown = plain_text(without_credentials(text));
+  std::ranges::replace_if(shown, [](char c) { return c == '\n' || c == '\t'; }, ' ');
+  if (shown.size() > width && width > 9) {
+    const std::size_t head = (width - 3) / 2;
+    shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
+  }
+  // Blanks over what is left of a longer line, then the line again: no escape sequence.
+  std::string out = "\r" + shown;
+  if (shown.size() < progress_width) {
+    out.append(progress_width - shown.size(), ' ');
+    out += "\r" + shown;
+  }
+  progress_width = shown.size();
+  write(out, stderr);
+}
+
+HeldWarnings::HeldWarnings() { ++holding; }
+
+HeldWarnings::~HeldWarnings() {
+  if (--holding == 0) {
+    say_held_warnings();
+  }
+}
+
+void say_held_warnings() {
+  for (const std::string& message : std::exchange(held, {})) {
+    write_line(coloured("warning", bold_yellow).append(": "), message);
   }
 }
 
@@ -117,10 +159,15 @@ void warning(std::string_view message) {
   if (current_verbosity == Verbosity::quiet) {
     return;
   }
+  if (holding > 0 && current_verbosity != Verbosity::verbose) {
+    held.emplace_back(message);
+    return;
+  }
   write_line(coloured("warning", bold_yellow).append(": "), message);
 }
 
 void print_error(const Error& error) {
+  say_held_warnings();
   write_line(coloured("error", bold_red) + ": ", error.message);
   if (!error.help.empty()) {
     write_line("  help: ", error.help);
@@ -129,67 +176,19 @@ void print_error(const Error& error) {
 
 void print(std::string_view text) { write(plain_text(text), stdout); }
 
-ToolPrinter::ToolPrinter(std::FILE* to, bool ninja)
-    : to_(to), as_it_is_(passed_through(to)),
-      columns_(ninja && to == stderr ? terminal_columns() : std::nullopt) {}
+ToolPrinter::ToolPrinter(std::FILE* to) : to_(to), as_it_is_(passed_through(to)) {}
 
-void ToolPrinter::write(std::string_view text) {
-  if (as_it_is_) {
-    show(text);
-  } else {
-    show(text_.next(text));
-  }
-}
+void ToolPrinter::write(std::string_view text) { show(as_it_is_ ? std::string(text) : text_.next(text)); }
 
-void ToolPrinter::show(std::string_view text) {
-  if (!columns_) {
-    mud::write(text, to_);
+void ToolPrinter::finish() { show(text_.end()); }
+
+void ToolPrinter::show(const std::string& text) {
+  if (text.empty()) {
     return;
   }
-  partial_ += text;
-  for (std::size_t end = partial_.find('\n'); end != std::string::npos;
-       end = partial_.find('\n')) {
-    line(std::string_view(partial_).substr(0, end));
-    partial_.erase(0, end + 1);
-  }
-}
-
-void ToolPrinter::line(std::string_view text) {
-  if (text.ends_with('\r')) text.remove_suffix(1);
-  std::string out;
-  if (is_status(text)) {
-    const std::size_t width = *columns_ > 1 ? *columns_ - 1 : *columns_;
-    std::string shown(text);
-    if (shown.size() > width && width > 9) {
-      const std::size_t head = (width - 3) / 2;
-      shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
-    }
-    // Blanks over what is left of a longer line, then the line again: no escape sequence.
-    out = "\r" + shown;
-    if (shown.size() < status_width_) {
-      out.append(status_width_ - shown.size(), ' ');
-      out += "\r" + shown;
-    }
-    status_width_ = shown.size();
-  } else {
-    if (status_width_ > 0) out = "\n";
-    status_width_ = 0;
-    out.append(text);
-    out += '\n';
-  }
-  mud::write(out, to_);
-}
-
-void ToolPrinter::finish() {
-  show(text_.end());
-  if (!partial_.empty()) {
-    line(partial_);
-    partial_.clear();
-  }
-  if (status_width_ > 0) {
-    mud::write("\n", to_);
-    status_width_ = 0;
-  }
+  const std::lock_guard lock(writing);
+  progress({});
+  mud::write(text, to_);
 }
 
 void print_tool_output(const Captured& output, std::FILE* out) {
@@ -200,15 +199,16 @@ void print_tool_output(const Captured& output, std::FILE* out) {
   }
 }
 
-Result<Captured> capture_and_print(Command command, bool ninja) {
-  if (!ninja && passed_through(stderr)) {
+Result<Captured> capture_and_print(Command command) {
+  if (passed_through(stderr)) {
     command.tee_to_stderr = true;
     return capture(command);
   }
-  ToolPrinter printer(stderr, ninja);
+  ToolPrinter printer;
   command.on_output = [&](std::string_view text) { printer.write(text); };
   auto captured = capture(command);
   printer.finish();
+  end_if_interrupted();
   return captured;
 }
 

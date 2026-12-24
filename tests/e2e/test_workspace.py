@@ -67,10 +67,13 @@ class Builds(WorkspaceTestCase):
             files, {"greet.cpp", "greet_value.cpp", "main.cpp", "app_starts.cpp"}, msg=files
         )
 
-        again = self.mud("build", cwd=root)
-        self.assertOk(again)
-        self.assertNotIn("Configuring ", again.err)
-        self.assertIn("ninja: no work to do", again.err)
+        self.assertIn("] Building CXX object apps/app/src/main.cpp.o", first.err.replace("\\", "/"))
+
+        # Nothing to do: nothing is loaded, configured or said, at the root and in a member.
+        for args, folder in (((), "."), (("-p", "tool"), "."), ((), "apps/app")):
+            again = self.mud("build", *args, cwd=root / folder)
+            self.assertOk(again)
+            self.assertRegex(again.err, r"\A +Finished dev in [0-9.]+s\n\Z")
 
         # An edit in the library: compiled again there, the application linked again, and nothing
         # configured or installed.
@@ -172,9 +175,10 @@ class Builds(WorkspaceTestCase):
             },
         )
         self.assertRuns(self.mud("run", cwd=root), "7 8\n")
-        built = self.mud("build", cwd=root)
+        built = self.mud("build", "--release", cwd=root)
         self.assertOk(built)
-        self.assertIn("Building workspace suite (dev)", built.err)
+        self.assertIn(" Configuring workspace suite (release)\n", built.err)
+        self.assertIn("    Building workspace suite (release)\n", built.err)
 
     def test_each_member_keeps_its_settings(self):
         def member(name, cpp, build, script=""):
@@ -232,6 +236,42 @@ class Builds(WorkspaceTestCase):
         )
         self.assertOk(self.mud("test", "more_test", cwd=root))
         self.assertIn("more", self.programs(root))
+
+
+    def test_what_a_member_changes_is_noticed(self):
+        """The fast path of a build knows every member, whichever is built."""
+        root = self.workspace()
+        self.assertOk(self.mud("build", cwd=root))
+        greet = root / "greet"
+
+        def configures(*args, cwd=root):
+            built = self.mud("build", *args, cwd=cwd)
+            self.assertOk(built)
+            return "Configuring " in built.err
+
+        self.assertFalse(configures())
+        manifest = (greet / "mud.toml").read_text(encoding="utf-8")
+        (greet / "mud.toml").write_text(manifest + '\n[build]\nwarnings = "all"\n', encoding="utf-8")
+        self.assertTrue(configures("-p", "tool"))
+        self.assertFalse(configures())
+        (greet / "src" / "more.cpp").write_text("int more() { return 1; }\n", encoding="utf-8")
+        self.assertTrue(configures(cwd=root / "apps" / "tool"))
+        self.assertFalse(configures())
+        (greet / "build.cmake").write_text("message(STATUS more)\n", encoding="utf-8")
+        self.assertTrue(configures())
+        self.assertFalse(configures())
+        (greet / "src" / "more.cpp").unlink()
+        self.assertTrue(configures())
+
+    def test_a_header_of_a_library_that_only_another_member_has(self):
+        root = self.workspace()
+        (root / "apps" / "tool" / "src" / "main.cpp").write_text(
+            '#include "basic-leaf/leaf.hpp"\nint main() { return 0; }\n', encoding="utf-8"
+        )
+        failed = self.mud("build", "-p", "tool", cwd=root)
+        self.assertExit(failed, 1)
+        self.assertIn("building `tool` failed", failed.err)
+        self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
 
 
 class Dependencies(WorkspaceTestCase):
@@ -459,6 +499,9 @@ class Errors(WorkspaceTestCase):
         self.assertExit(stray, 2)
         _, help_line = self.assertErrorFormat(stray, require_help=True)
         self.assertIn("its members: one", help_line)
+        # A name that is near one is guessed, as a command or a flag is.
+        self.assertIn("did you mean `one`? If not, ", self.mud("run", "-p", "onr", cwd=root).err)
+        self.assertIn("did you mean `--package`?", self.mud("run", "--pakage", "one", cwd=root).err)
 
     def test_a_member_without_a_folder(self):
         root = self.project("workspace-stray")

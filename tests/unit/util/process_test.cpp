@@ -7,8 +7,10 @@
 #include <cerrno>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <csignal>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -541,17 +543,71 @@ TEST_CASE("program_folders keeps each absolute folder once, without MSYS2 and Cy
   test::put(temp.path / "msys" / "usr" / "bin" / "msys-2.0.dll", "");
   test::put(temp.path / "cygwin" / "bin" / "cygwin1.dll", "");
   std::filesystem::create_directories(temp.path / "msys" / "bin");
+  std::filesystem::create_directories(temp.path / "msys" / "cmd");
   std::filesystem::create_directories(temp.path / "tools");
   std::filesystem::create_directories(temp.path / "sdk");
   // Visual Studio's PATH first, then the user's; Git's bin (its usr/bin holds msys-2.0.dll) and
-  // usr/bin are passed over, and so are an empty and a relative entry and a repeated folder.
+  // usr/bin are passed over, and so are an empty and a relative entry and a repeated folder. Its
+  // cmd, where git.exe is, is not.
   const std::string vs = base + "/sdk;;relative";
-  const std::string user = base + "/msys/bin;" + base + "/msys/usr/bin;" + base +
-                           "/cygwin/bin;" + base + "/tools/;" + base + "/SDK";
-  const std::string expected = base + "/sdk;" + base + "/tools";
+  const std::string user = base + "/msys/bin;" + base + "/msys/cmd;" + base + "/msys/usr/bin;" +
+                           base + "/cygwin/bin;" + base + "/tools/;" + base + "/SDK";
+  const std::string expected = base + "/sdk;" + base + "/msys/cmd;" + base + "/tools";
   // Compared as Windows compares names: `SDK` is `sdk`.
   CHECK(mud::program_folders({vs, user}) == expected);
   CHECK(mud::program_folders({}) == "");
+}
+
+TEST_CASE("a command on a terminal of its own sees one, and its output is kept") {
+  mud::Command command = sh("test -t 1 && test -t 2 && echo on a terminal; echo problem >&2; exit 3");
+  command.terminal = true;
+  std::string seen;
+  command.on_output = [&](std::string_view text) { seen += text; };
+  auto captured = mud::capture(command);
+  REQUIRE(captured.has_value());
+  CHECK(captured->exit_code == 3);
+  CHECK(captured->out == "on a terminal\nproblem\n");
+  CHECK(seen == captured->out);
+}
+
+TEST_CASE("capture gives the child no input but when it is to share the parent's") {
+  int ends[2];
+  REQUIRE(pipe(ends) == 0);
+  REQUIRE(write(ends[1], "typed\n", 6) == 6);
+  close(ends[1]);
+  const int saved = dup(STDIN_FILENO);
+  dup2(ends[0], STDIN_FILENO);
+  close(ends[0]);
+  mud::Command command = sh("read line; echo \"got $line\"");
+  auto without = mud::capture(command);
+  command.share_stdin = true;
+  auto with = mud::capture(command);
+  dup2(saved, STDIN_FILENO);
+  close(saved);
+  REQUIRE(without.has_value());
+  CHECK(without->out == "got \n");
+  REQUIRE(with.has_value());
+  CHECK(with->out == "got typed\n");
+}
+
+TEST_CASE("an interrupt while a command runs ends mud after the command") {
+  test::TempDir temp;
+  const std::string cleaned = (temp.path / "cleaned").string();
+  std::fflush(stdout); // the child ends by a path that writes what is buffered
+  const pid_t child = fork();
+  REQUIRE(child >= 0);
+  if (child == 0) {
+    // The command cleans up in its own time, as Ninja does.
+    signal(SIGINT, SIG_DFL); // the test runner has a handler
+    (void)mud::capture(sh("trap 'touch \"" + cleaned + "\"; exit 1' INT; kill -INT $PPID; "
+                          "for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; done"));
+    _exit(0);
+  }
+  int status = 0;
+  REQUIRE(waitpid(child, &status, 0) == child);
+  CHECK(WIFSIGNALED(status));
+  CHECK(WTERMSIG(status) == SIGINT);
+  CHECK(std::filesystem::exists(cleaned));
 }
 
 #endif // _WIN32

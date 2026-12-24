@@ -12,6 +12,7 @@
 #endif
 
 #include "test_support.hpp"
+#include "util/build_output.hpp"
 #include "util/log.hpp"
 
 namespace {
@@ -189,6 +190,39 @@ TEST_CASE("colour is used only on a terminal without NO_COLOR") {
   }
 }
 
+TEST_CASE("held warnings are said when they are let go, or before an error") {
+  CHECK(stderr_of([] {
+          {
+            const mud::HeldWarnings held;
+            mud::warning("one");
+            mud::status("Building", "x");
+          }
+          mud::warning("two");
+        }) == "    Building x\nwarning: one\nwarning: two\n");
+  CHECK(stderr_of([] {
+          const mud::HeldWarnings held;
+          mud::warning("one");
+          mud::print_error(mud::Error{"no", {}, 1});
+        }) == "warning: one\nerror: no\n");
+}
+
+TEST_CASE("progress is shown on a terminal only, and is gone before the next line") {
+  CHECK(stderr_of([] {
+          mud::progress("1 of 2");
+          mud::status("Building", "x");
+        }) == "    Building x\n");
+  const auto seen = terminal_stderr_of(1, [] {
+    mud::progress("1 of 2 https://me:secret@example.com/x");
+    mud::status("Building", "x");
+  });
+  if (seen) {
+    CHECK(seen->find("1 of 2") != std::string::npos);
+    CHECK(seen->find("secret") == std::string::npos);
+    CHECK(seen->find("1 of 2") < seen->find("Building"));
+    CHECK(seen->rfind("1 of 2") == seen->find("1 of 2"));
+  }
+}
+
 TEST_CASE("what comes from a project's files or a tool does nothing to the terminal") {
   const std::string evil = "x\x1b[2K\x1b]0;title\x07";
   const std::string shown = "x\\x1b[2K\\x1b]0;title\\x07";
@@ -220,5 +254,22 @@ TEST_CASE("what comes from a project's files or a tool does nothing to the termi
       terminal_stderr_of(1, [&] { mud::print_tool_output(mud::Captured{1, evil + "\n", ""}); });
   if (seen) {
     CHECK(seen->starts_with("x\r\n"));
+  }
+  // The line that is written over, and the step of a build that is shown there.
+  const auto steps = terminal_stderr_of(3, [&] {
+    mud::progress(evil + "\nnext");
+    mud::BuildOutputOptions options;
+    options.terminal = true;
+    mud::BuildOutput build(options);
+    build.write("\r[1/1] Building " + evil + "\x1b[K\nFAILED: " + evil + " \ncommand\n" + evil + "\n");
+    build.finish();
+    mud::say("end");
+  });
+  if (steps) {
+    CHECK(steps->find('\x1b') == std::string::npos);
+    CHECK(steps->find('\x07') == std::string::npos);
+    CHECK(steps->find(shown + " next") != std::string::npos);
+    CHECK(steps->find("[1/1] Building " + shown) != std::string::npos);
+    CHECK(steps->find("FAILED: " + shown + "\r\nx\r\n") != std::string::npos);
   }
 }

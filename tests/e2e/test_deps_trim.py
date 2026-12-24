@@ -31,7 +31,7 @@ class TrimTest(MudTestCase):
     def test_extras_are_switched_off_and_the_rest_is_left(self):
         url, _ = self.lib_repo("trim-extras")
         proj = self.project_with("trim_app", f'{{ git = "{url}", tag = "v1" }}')
-        res = self.mud("run", cwd=proj)
+        res = self.mud("run", "-v", cwd=proj)
         self.assertOk(res)
         # The feature option is untouched; the tests' lookup, which no package answers, and the
         # examples, which do not compile, are gone.
@@ -63,7 +63,7 @@ class TrimTest(MudTestCase):
         proj = self.project_with(
             "trim_user", f'{{ git = "{url}", tag = "v1", options = {{ TRIMX_DISABLE_DOCS = false }} }}'
         )
-        res = self.mud("run", cwd=proj)
+        res = self.mud("run", "-v", cwd=proj)
         self.assertOk(res)
         self.assertEqual(
             self.trimming_lines(res),
@@ -76,7 +76,7 @@ class TrimTest(MudTestCase):
     def test_trim_false_keeps_the_library_defaults(self):
         url, _ = self.lib_repo("trim-extras")
         proj = self.project_with("trim_off", f'{{ git = "{url}", tag = "v1", trim = false }}')
-        res = self.mud("build", cwd=proj)
+        res = self.mud("build", "-v", cwd=proj)
         self.assertExit(res, 1)
         self.assertErrorFormat(res)
         self.assertIn("TrimxTestFramework", res.err, msg=repr(res))

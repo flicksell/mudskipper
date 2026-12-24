@@ -381,6 +381,31 @@ TEST_CASE("detect_compiler uses CXX and CC, and identifies by running, not by na
   }
 }
 
+TEST_CASE("detect_compiler takes a command from CXX and CC when arguments are allowed") {
+  ScopedEnv no_cxx("CXX", std::nullopt);
+  ScopedEnv no_cc("CC", std::nullopt);
+  const auto system = mud::detect_compiler();
+  REQUIRE(system.has_value());
+
+  test::TempDir temp;
+  const fs::path cc = script(temp.path / "my cc", "exec '" + system->cc.string() + "' \"$@\"");
+  const fs::path cache = script(temp.path / "ccache", "exec \"$@\"");
+  const std::string quoted = "\"" + cc.string() + "\"";
+  for (const std::string& value :
+       {cc.string(), quoted + " -m32", cache.string() + " " + quoted,
+        cache.string() + "  '" + cc.string() + "' -m32"}) {
+    INFO(value);
+    ScopedEnv set_cc("CC", value);
+    const auto compiler = mud::detect_compiler(true);
+    REQUIRE(compiler.has_value());
+    CHECK(compiler->cc == cc);
+    CHECK(compiler->c_version == system->c_version);
+    CHECK(mud::detect_compiler().has_value() == (value == cc.string()));
+  }
+  ScopedEnv set_cc("CC", "no-such-compiler-anywhere -m32");
+  CHECK_FALSE(mud::detect_compiler(true).has_value());
+}
+
 TEST_CASE("an empty SDKROOT counts as unset when identifying a compiler on macOS") {
   if (mud::internal::host_os() != Os::macos) {
     return; // only Apple's compilers need an SDK named

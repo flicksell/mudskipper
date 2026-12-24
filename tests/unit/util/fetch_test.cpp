@@ -878,3 +878,21 @@ TEST_CASE("extract reads what an archive is from its content, not its name") {
   CHECK(mud::archive_kind(temp.path / "short") == mud::ArchiveKind::unknown);
   CHECK(mud::archive_kind(temp.path / "missing") == mud::ArchiveKind::unknown);
 }
+
+TEST_CASE("the size of a download is that of the last answer") {
+  CHECK(mud::content_length("HTTP/2 302\r\ncontent-length: 7\r\nlocation: /x\r\n\r\n"
+                            "HTTP/2 200\r\nContent-Length: 95000000\r\n\r\n") == 95000000);
+  CHECK(mud::content_length("HTTP/2 302\r\ncontent-length: 7\r\n\r\nHTTP/2 200\r\n\r\n") == 0);
+  CHECK(mud::content_length("") == 0);
+}
+
+TEST_CASE("a network that cannot be reached is told from other failures of curl and git") {
+  for (const char* reason :
+       {"curl: (6) Could not resolve host: github.com",
+        "curl: (7) Failed to connect to 127.0.0.1 port 9 after 0 ms: Couldn't connect to server",
+        "unable to access 'https://x/': Could not resolve host: x"}) {
+    CHECK(mud::network_help(reason) ==
+          "check the network connection, or the proxy in HTTPS_PROXY");
+  }
+  CHECK(mud::network_help("curl: (22) The requested URL returned error: 404") == "");
+}
