@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -206,6 +207,39 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertIn("`ix-leak-header`", err, msg=repr(failed))
         self.assertIn(str(decoy / "include" / "ix_decoy_only.hpp"), err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-leak-header")), [])
+
+    def test_a_program_of_a_library_may_link_the_machine(self):
+        """Nothing that a consumer links comes from there: it is a note in the entry's record."""
+        decoy = self._install_decoy()
+        [linked] = [file for file in (decoy / "lib").iterdir() if file.suffix in (".a", ".lib")]
+        url, _ = self.lib_repo("ix-leak-header")
+        lists = (FIXTURES / "libs" / "ix-leak-header" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit(
+            "ix-leak-header",
+            {
+                "CMakeLists.txt": lists
+                + 'add_executable(player player.cpp)\ntarget_link_libraries(player PRIVATE "${PLAYER_LINKS}")\n'
+                "install(TARGETS player)\n",
+                "player.cpp": "int main() { return 0; }\n",
+            },
+        )
+        self.registry({})
+        proj = self.make_project(
+            "player-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "player-proj"\nversion = "0.1.0"\n\n[dependencies]\n'
+                    f"ix-leak-header = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, "
+                    f"options = {{ PLAYER_LINKS = {_toml_str(linked.as_posix())} }} }}\n"
+                ),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+        [meta] = _entry_metas(self.entries("ix-leak-header"))
+        # Only linkers on Linux tell CMake what they read.
+        if sys.platform == "linux":
+            self.assertEqual(meta["programs_link"], [{"entry": "player", "path": linked.as_posix()}])
 
     def test_installed_files_leak_check_catches_cmake_export(self):
         decoy = self._install_decoy()

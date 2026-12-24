@@ -1981,9 +1981,12 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     if (deps_text->exit_code != 0) {
       return fail("could not read the dependency log of " + ticked(name), deps_text->err);
     }
-    if (auto leaks = check_headers(deps_text->out, dir, roots); !leaks.empty()) {
-      return std::unexpected(leak_error(leaks));
+    HeaderFindings found = check_headers(deps_text->out, dir, roots);
+    if (!found.leaks.empty()) {
+      return std::unexpected(leak_error(found.leaks));
     }
+    findings.programs_link.insert(findings.programs_link.end(), found.programs_link.begin(),
+                                  found.programs_link.end());
   }
 
   // 7 and 8. Install into a staging folder, then move it into place. On Windows, straight
@@ -2508,6 +2511,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.vendored = build.vendored;
   meta.tools_used = findings.tools_used;
   meta.system_paths = findings.system_paths;
+  meta.programs_link = findings.programs_link;
   meta.nested_machine = std::move(nested_machine);
   meta.pkgconfig_dirs = *pc_dirs;
   meta.unresolved_requires = std::move(installed->unresolved);

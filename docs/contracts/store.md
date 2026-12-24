@@ -260,6 +260,7 @@ A CMake build that a library's build starts by itself (`ExternalProject`) is con
 ### Known gaps
 
 - **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
+- **A library of the machine that a program of the entry links** (`programs_link`) is not in the key: the library's consumers get nothing of it. When it is removed, that program no longer starts until the entry is deleted and built again.
 - **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) without looking it up.
 - **The rest of a Vulkan SDK.** An SDK whose header and loader are the same but whose other libraries (`shaderc`, SPIRV-Tools) were replaced alone is taken for the same.
 - **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for a file searched for by a bare `find_library`.
@@ -359,6 +360,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 - `own_lookups`: present only when not empty. The names that the library's configure looked up and its own Find modules or config files answered, which its installed packages may look up again ([interception.md](interception.md), "What it was built against is found again"): qt's holds `XKB` on Linux.
 - `default_targets` is what the default-target rule chose from the exported targets alone. It may be empty.
 - `unresolved_requires`: present only when not empty. Each module a `.pc` file of the entry requires that nothing in the build provides, with that file relative to the prefix ([interception.md](interception.md), "Leak checks"): gRPC's holds `{ "file": "lib/pkgconfig/grpc++.pc", "module": "openssl" }`.
+- `programs_link`: present only when not empty. Each library of the machine that a program built with the library links, `entry` the program in the build folder and `path` the library ([interception.md](interception.md), "Leak checks"): fluidsynth's holds `{ "entry": "src/fluidsynth", "path": "/lib/x86_64-linux-gnu/libsndfile.so.1" }`.
 - `nested_machine`: present only when not empty. The files of the platform that a build started by the library's build took, each with its identity when it was built ("Libraries of the machine" above).
 - `generated`: present only when `mud` wrote the entry's package itself under `lib/cmake/mud-generated/` ([interception.md](interception.md), "Target discovery"). `find` is its CMake package name, `from` is `"pkg-config"`, `"headers"` or `"library"`, and `files` lists the paths relative to the prefix it was made from.
 - `source` names the source folder: `src/<name>-<source id>/`, or for a `path` source the folder itself. The hook needs it to answer `FetchContent`, so `mud` fetches a source again when a build needs an entry whose source folder was deleted.
