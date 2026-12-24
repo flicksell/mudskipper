@@ -174,15 +174,23 @@ struct PkgConfigOutput {
   std::string err;
 };
 
-// The `pkg-config` program mud provides where the machine has none it may use (macOS;
-// interception.md, "What the hook cannot see"). `args` are pkg-config's command-line arguments;
+// Whether the flags for the folders the compiler and the linker search by themselves
+// (`-I/usr/include`, `-L/usr/lib`) are printed: pkg-config leaves them out unless told otherwise,
+// as they would put the machine's folders before others and break `#include_next`.
+struct PkgConfigSystemFlags {
+  bool cflags = false; // PKG_CONFIG_ALLOW_SYSTEM_CFLAGS, --keep-system-cflags
+  bool libs = false;   // PKG_CONFIG_ALLOW_SYSTEM_LIBS, --keep-system-libs
+};
+
+// The `pkg-config` program mud provides (interception.md, "What the hook cannot see"). `args` are pkg-config's command-line arguments;
 // `.pc` files are looked for in `dirs`, in order, and nowhere else. Covers what CMake's
 // FindPkgConfig and hand-written calls use: --modversion, --exists, --cflags[-only-I|-only-other],
 // --libs[-only-L|-only-l|-only-other], --static, --variable, --define-variable, version
 // constraints, the --*-version checks, --print-requires[-private], --print-variables,
 // --list-all, --version and the error options.
 PkgConfigOutput pkg_config_program(const std::vector<std::string>& args,
-                                   const std::vector<std::filesystem::path>& dirs);
+                                   const std::vector<std::filesystem::path>& dirs,
+                                   PkgConfigSystemFlags system = {});
 
 struct Roots;
 

@@ -203,6 +203,12 @@ if(NOT MUD_PROJECT)
   # hold every .pc file of the store the library may see. A library that adds a folder of the
   # machine to that path (libwebsockets adds Homebrew's) would be answered with the machine's.
   set(PKG_CONFIG_USE_CMAKE_PREFIX_PATH FALSE)
+  # A library that looks pkg-config up itself gets mud's, too, which PKG_CONFIG names and PATH has
+  # first: the folder holds nothing else (interception.md, "What the hook cannot see").
+  get_filename_component(_mud_text "${CMAKE_CURRENT_LIST_DIR}/../pkgconfig/bin" ABSOLUTE)
+  if(EXISTS "${_mud_text}/pkg-config")
+    list(PREPEND CMAKE_PROGRAM_PATH "${_mud_text}")
+  endif()
 endif()
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")

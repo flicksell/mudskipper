@@ -1,4 +1,4 @@
-// The `pkg-config` program mud provides where the machine has none it may use.
+// The `pkg-config` program mud provides.
 // See docs/contracts/interception.md, "What the hook cannot see".
 #include <algorithm>
 #include <cctype>
@@ -212,7 +212,32 @@ std::vector<Unit> without_repeated_libraries(const std::vector<Unit>& units) {
   return out;
 }
 
+// Whether `unit` is an -I or -L of a folder the compiler or the linker searches by itself:
+// /usr/include, /lib, /usr/lib, /usr/lib64 and the like, and those of an architecture below them
+// (/usr/lib/x86_64-linux-gnu).
+bool is_system_folder(const Unit& unit) {
+  const bool include = starts(unit, "-I");
+  if ((!include && !starts(unit, "-L")) || unit.size() > 2) {
+    return false;
+  }
+  const std::string folder = unit.size() == 2 ? unit[1] : unit.front().substr(2);
+  std::string path = fs::path(folder).lexically_normal().generic_string();
+  while (path.size() > 1 && path.back() == '/') {
+    path.pop_back();
+  }
+  const std::size_t slash = path.rfind('/');
+  if (slash != std::string::npos && path.find("-linux-", slash) != std::string::npos) {
+    path.resize(slash);
+  }
+  if (include) {
+    return path == "/usr/include";
+  }
+  const std::string_view below = path.starts_with("/usr/") ? std::string_view(path).substr(4) : path;
+  return below == "/lib" || below == "/lib32" || below == "/lib64";
+}
+
 struct Options {
+  PkgConfigSystemFlags system;
   bool modversion = false;
   bool cflags_i = false;
   bool cflags_other = false;
@@ -235,7 +260,9 @@ struct Options {
 
 class Program {
 public:
-  explicit Program(const std::vector<fs::path>& dirs) : dirs_(dirs) {}
+  Program(const std::vector<fs::path>& dirs, PkgConfigSystemFlags system) : dirs_(dirs) {
+    options_.system = system;
+  }
 
   PkgConfigOutput run(const std::vector<std::string>& args);
 
@@ -429,8 +456,11 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
       o.print_variables = true;
     } else if (arg == "--list-all") {
       o.list_all = true;
-    } else if (arg == "--exists" || arg == "--short-errors" || arg == "--keep-system-cflags" ||
-               arg == "--keep-system-libs" || arg == "--shared" || arg == "--define-prefix" ||
+    } else if (arg == "--keep-system-cflags") {
+      o.system.cflags = true;
+    } else if (arg == "--keep-system-libs") {
+      o.system.libs = true;
+    } else if (arg == "--exists" || arg == "--short-errors" || arg == "--shared" || arg == "--define-prefix" ||
                arg == "--dont-define-prefix" || arg == "--debug" || arg == "--validate") {
       // --exists is what happens when nothing is printed; the others change nothing here.
     } else if (arg == "--uninstalled") {
@@ -578,6 +608,9 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
       for (const std::string& name : closure(*queries, true)) {
         for (Unit& unit : units_of(loaded_.at(name).cflags)) {
           const bool include = starts(unit, "-I");
+          if (!o.system.cflags && is_system_folder(unit)) {
+            continue;
+          }
           if ((include && o.cflags_i) || (!include && o.cflags_other)) {
             cflags.push_back(std::move(unit));
           }
@@ -594,6 +627,9 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
         for (Unit& unit : units_of(flags)) {
           const bool dir = starts(unit, "-L");
           const bool lib = starts(unit, "-l");
+          if (!o.system.libs && is_system_folder(unit)) {
+            continue;
+          }
           if ((dir && o.libs_l_dirs) || (lib && o.libs_l) || (!dir && !lib && o.libs_other)) {
             libs.push_back(std::move(unit));
           }
@@ -618,8 +654,9 @@ PkgConfigOutput Program::run(const std::vector<std::string>& args) {
 } // namespace
 
 PkgConfigOutput pkg_config_program(const std::vector<std::string>& args,
-                                   const std::vector<fs::path>& dirs) {
-  return Program(dirs).run(args);
+                                   const std::vector<fs::path>& dirs,
+                                   PkgConfigSystemFlags system) {
+  return Program(dirs, system).run(args);
 }
 
 } // namespace mud

@@ -952,16 +952,15 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   // The library may point pkg-config at the machine's folders itself, as some do for Homebrew's.
   env[std::string(names::env_pkg_config_roots)] =
       layout_.home.string() + separator + build.source_dir.string();
-#ifdef __linux__
-  // So mud's pkg-config stands before the machine's own program, which would read them.
-  if (const fs::path machine = machine_pkg_config_program(env); !machine.empty()) {
-    auto own = own_pkg_config(layout_.home);
-    if (!own) {
-      return std::unexpected(own.error());
-    }
-    env["PKG_CONFIG"] = pkg_config_value(*own);
-    env[std::string(names::env_pkg_config)] = machine.string();
+#ifndef _WIN32
+  // mud's own pkg-config answers, whether or not the machine has one: through PKG_CONFIG, and by its
+  // bare name for a build that runs it so.
+  auto pkg_config = own_pkg_config(layout_.home);
+  if (!pkg_config) {
+    return std::unexpected(pkg_config.error());
   }
+  env["PKG_CONFIG"] = pkg_config_value(*pkg_config);
+  env["PATH"] = pkg_config->parent_path().string() + separator + env["PATH"];
 #endif
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
@@ -2359,7 +2358,16 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const auto see_log = [&](const Captured& output) {
-    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    std::string help =
+        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    const std::string home = layout_.home.string();
+    if (home.find(' ') != std::string::npos) {
+      // No link without a space helps: they write the prefix itself into their commands.
+      help = "mud's home, " + ticked(home) + ", has a space in its path, which the configure " +
+             "scripts and makefiles of many libraries cannot take: set MUD_HOME to a folder " +
+             "without one; " + help;
+    }
+    return help;
   };
   // Its commands run on this machine: say where they come from (index.md, "The library's own
   // file").
@@ -2410,6 +2418,9 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   (*env)["PKG_CONFIG"] = pkg_config_value(*pkg_config);
 #else
   for (const auto& [tool, path] : build.tools) {
+    if (tool == pkg_config_program_name) {
+      continue; // mud's own, next on PATH
+    }
     fs::create_symlink(path, bin / tool, error);
     if (error) {
       return fail("cannot link " + ticked(tool) + " into " + bin.string() + ": " +

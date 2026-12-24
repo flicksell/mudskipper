@@ -161,11 +161,8 @@ class InterceptEnvAndAllowlists(MudTestCase):
         run = self.mud("run", cwd=proj, env=env)
         self.assertOk(run)
 
-        # macOS has no pkg-config of its own: mud provides one (interception.md).
-        has_pkgconfig = sys.platform == "darwin" or bool(
-            shutil.which("pkg-config", path=BUILD_ENV_PATH)
-        )
-        expected_pc_flag = "1" if has_pkgconfig else "0"
+        # mud's own pkg-config answers every dependency's build but on Windows (interception.md).
+        expected_pc_flag = "0" if sys.platform == "win32" else "1"
         self.assertEqual(run.out.strip(), f"3301 {expected_pc_flag}", msg=repr(run))
 
         prov_metas = _entry_metas(self.entries("ix-pc-provider"))
