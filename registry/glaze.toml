@@ -1,0 +1,6 @@
+name = "glaze"
+version = "9.1.0"
+
+git = "https://github.com/stephenberry/glaze"
+tag = "v9.1.0"
+rev = "43b175e7446862b84ed07b2e5f5138433777680e"

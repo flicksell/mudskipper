@@ -1,0 +1,8 @@
+name = "inja"
+version = "3.5.0"
+
+git = "https://github.com/pantor/inja"
+tag = "v3.5.0"
+rev = "7d1b4600b68595085a949743331c2e5673f511ea"
+
+options = { INJA_USE_EMBEDDED_JSON = false }

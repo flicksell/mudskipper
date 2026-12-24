@@ -1,0 +1,6 @@
+name = "tinycbor"
+version = "7.1"
+
+git = "https://github.com/intel/tinycbor"
+tag = "v7.1"
+rev = "da6421f2b5b91e3468c0af7265117427ea73f19e"

@@ -1,0 +1,8 @@
+name = "unordered-dense"
+version = "5.5.0"
+
+git = "https://github.com/martinus/unordered_dense"
+tag = "v5.5.0"
+rev = "c7c88e03668c376117887863051a49937fac1c74"
+
+find = ["unordered_dense"]

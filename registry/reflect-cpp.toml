@@ -1,0 +1,9 @@
+name = "reflect-cpp"
+version = "0.27.1"
+
+git = "https://github.com/getml/reflect-cpp"
+tag = "v0.27.1"
+rev = "e0ee3f6f2f8a4d54ce4e2e34bb9d23140c926709"
+
+find = ["reflectcpp"]
+options = { REFLECTCPP_INSTALL = true }
