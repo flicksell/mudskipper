@@ -1088,7 +1088,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   configure.program = tools.cmake;
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
-  configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(), "-G", "Ninja"};
+  configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(),
+                    "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
   // User options come first so mud's own arguments always take precedence as a second defence.
   for (const auto& [name, value] : package.manifest.cmake_options) {

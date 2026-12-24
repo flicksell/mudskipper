@@ -840,7 +840,8 @@ Result<Observation> observe(const fs::path& project_root,
   Command configure;
   configure.program = tools->cmake;
   configure.base_env = env;
-  configure.args = {"-S", project_root.generic_string(), "-B", build_dir.generic_string(), "-G", "Ninja",
+  configure.args = {"-S", project_root.generic_string(), "-B", build_dir.generic_string(),
+                    "-G", "Ninja",
                     "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
                     "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.generic_string(),
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
@@ -893,7 +894,8 @@ Result<Observation> observe(const fs::path& project_root,
 #ifdef _WIN32
   plain.base_env = compiler->environment;
 #endif
-  plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(), "-G", "Ninja",
+  plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
+                "-G", "Ninja",
                 "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
                 "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
                 "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),

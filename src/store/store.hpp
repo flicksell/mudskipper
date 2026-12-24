@@ -191,8 +191,9 @@ struct EntryMeta {
   std::vector<PathNote> system_paths;       // libraries and headers it took from the platform
   // Libraries of the machine that programs of its build link: nothing its consumers are given.
   std::vector<PathNote> programs_link = {};
-  // What a CMake build that its build started (ExternalProject) took from the platform, with their file_identity:
-  // known only once it is built, so checked when the entry is used instead of being in its key.
+  // What a CMake build that its build started (ExternalProject) took from the platform, with their
+  // file_identity: known only once it is built, so checked when the entry is used instead of being
+  // in its key.
   std::map<std::string, std::string> nested_machine = {};
   std::vector<std::string> pkgconfig_dirs;  // folders holding .pc files, relative to the prefix
   std::vector<UnresolvedRequire> unresolved_requires; // modules its .pc files name that nothing provides

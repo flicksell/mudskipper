@@ -1,8 +1,9 @@
 #include "doctest/doctest.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -29,6 +30,26 @@ std::string tool_text(std::string_view text) {
   piecewise += bytes.end();
   CHECK(piecewise == out);
   return out;
+}
+
+// Whether a line of code names, outside a string, something of the libraries that prints.
+bool prints(const std::string& line) {
+  const auto part_of_name = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  };
+  for (const std::string_view name :
+       {"printf", "fprintf", "vprintf", "vfprintf", "puts", "fputs", "putc", "fputc", "putchar",
+        "fwrite", "perror", "WriteConsoleA", "WriteConsoleW", "cout", "cerr", "clog", "println"}) {
+    for (std::size_t at = line.find(name); at != std::string::npos; at = line.find(name, at + 1)) {
+      const std::size_t end = at + name.size();
+      if ((at == 0 || !part_of_name(line[at - 1])) &&
+          (end == line.size() || !part_of_name(line[end])) &&
+          std::count(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(at), '"') % 2 == 0) {
+        return true;
+      }
+    }
+  }
+  return line.find("std::print(") != std::string::npos;
 }
 
 } // namespace
@@ -68,9 +89,6 @@ TEST_CASE("only util/log.cpp prints") {
   // Whoever prints another way lets the text of a project, an index or a tool do to the terminal
   // what it says.
   const fs::path src = fs::path(MUD_TEST_DATA_DIR).parent_path() / "src";
-  const std::regex literal(R"re("([^"\\]|\\.)*")re"); // may hold the text of a program mud writes
-  const std::regex prints(
-      R"re(\b(v?f?printf|f?puts|f?putc|putchar|fwrite|perror|WriteConsole[AW]?)\s*\(|\bstd::(cout|cerr|clog|print(ln)?)\b)re");
   std::string found;
   int files = 0;
   for (const fs::directory_entry& entry : fs::recursive_directory_iterator(src)) {
@@ -86,7 +104,7 @@ TEST_CASE("only util/log.cpp prints") {
       if (code == std::string::npos || line.compare(code, 2, "//") == 0 || line[code] == '#') {
         continue;
       }
-      if (std::regex_search(std::regex_replace(line, literal, "\"\""), prints)) {
+      if (prints(line)) {
         found += entry.path().filename().string() + ": " + line.substr(code) + "\n";
       }
     }

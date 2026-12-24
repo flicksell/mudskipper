@@ -136,8 +136,8 @@ Result<Captured> run_logged(const Command& command, const fs::path& log) {
 }
 
 // The help of a configure, build or install that failed with `output`, of the package whose source
-// is in `source_dir`, or was built from the private copy `copy` of it: the log, and that the disk was full or which
-// submodule was not fetched, when the output says so.
+// is in `source_dir`, or was built from `copy`, the private copy of it: the log, and that the disk
+// was full or which submodule was not fetched, when the output says so.
 std::string failure_help(const fs::path& log, const Captured& output, const fs::path& source_dir,
                          const fs::path& copy, const Pin& pin) {
   std::string help = "see " + log.string();
@@ -1414,7 +1414,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         }
       }
     }
-    configure.args = {"-S", cmake_source.generic_string(), "-B", build_dir.generic_string(), "-G", "Ninja",
+    configure.args = {"-S", cmake_source.generic_string(), "-B", build_dir.generic_string(),
+                      "-G", "Ninja",
                       "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.generic_string(),
                       "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.generic_string(),
                       "-DCMAKE_BUILD_TYPE=" + build.build_type,
@@ -1663,7 +1664,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           return std::unexpected(std::move(stopped));
         }
         return fail("configuring " + ticked(name) + " failed",
-                    failure_help(log, *configured, source->dir, private_source_dir(build), build.pin));
+                    failure_help(log, *configured, source->dir, private_source_dir(build),
+                                 build.pin));
       }
       // Nothing mud can give it: configured as it is.
     }
