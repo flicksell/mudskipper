@@ -87,6 +87,39 @@ class StoreSharingAndKeysTest(MudTestCase):
         self.assertEqual(len(entries2), 1)
         self.assertEqual(entries2[0][1]["key"], key1)
 
+    def test_a_shared_entry_has_the_version_each_project_knows_it_by(self):
+        # One project takes the commit by its hash, the other from the index: one entry.
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.3.0", "git": url, "rev": rev}})
+        dependencies = {
+            "by-commit": (f'basic-leaf = {{ git = "{url}", rev = "{rev}" }}', "Version: 0\n"),
+            "by-index": ('basic-leaf = "1.0"', "Version: 1.3.0\n"),
+        }
+        for order in (["by-commit", "by-index"], ["by-index", "by-commit"]):
+            shutil.rmtree(self.home / "store", ignore_errors=True)
+            for name in order:
+                with self.subTest(name, order=order):
+                    line, version = dependencies[name]
+                    proj = self.make_project(
+                        f"{name}-{order.index(name)}",
+                        {
+                            "mud.toml": f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n'
+                            f'[cmake]\nroot = "CMakeLists.txt"\n\n[dependencies]\n{line}\n',
+                            # Naming pkg-config is what has mud write a .pc file for it.
+                            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.28)\n"
+                            "project(app CXX)\n"
+                            "find_package(basic-leaf REQUIRED)\n"
+                            "# pkg_check_modules(LEAF basic-leaf>=1.3)\n"
+                            "add_executable(app main.cpp)\n"
+                            "target_link_libraries(app PRIVATE basic-leaf::basic-leaf)\n",
+                            "main.cpp": LEAF_MAIN,
+                        },
+                    )
+                    self.assertOk(self.mud("build", cwd=proj))
+                    module = proj / ".mud" / "pc" / "dev" / "basic-leaf.pc"
+                    self.assertIn(version, module.read_text(encoding="utf-8"))
+            self.assertEqual(len(self.entries("basic-leaf")), 1)
+
     def test_different_option_gives_different_store_entry(self):
         url, _ = self.lib_repo("basic-opts", tag="v1", branch="main")
         main_cpp = '#include <cstdio>\n#include "basic_opts.hpp"\nint main() { std::printf("%d\\n", basic_opts_num()); return 0; }\n'

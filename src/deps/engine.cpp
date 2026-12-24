@@ -2563,6 +2563,9 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   }
   package.link_targets = std::move(*targets);
   package.meta = std::move(meta);
+  // The entry may have been built for a project that names the same source another way: which
+  // version it is here, this project's lockfile says.
+  package.meta.version = build.version;
   return &built_.insert_or_assign(build.name, std::move(package)).first->second;
 }
 

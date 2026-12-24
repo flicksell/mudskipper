@@ -222,6 +222,7 @@ What is left out, and why that is safe:
 | What | Why |
 |---|---|
 | `targets` of the package itself | Says how the entry is used, not what is in it. A package built against it has it in `given`; the project reads it at each build |
+| The index's version of the package | No build reads it but one that writes it into a file (`sources`), whose text is in `generated`. What needs it takes it from the project's lockfile |
 | `trim` | `trimmed` says what it did. On with nothing to switch, it is the same build as off |
 | Which project asked, and what its own configure is told (`FetchContent` declarations) | The hook tells a dependency's configure none of it |
 | A package's names and URLs in the index that no lookup used | They decide the dependency set. A recorded resolution is used only while every lookup means the same ([interception.md](interception.md), "Recorded resolutions") |
@@ -338,7 +339,7 @@ CMake's and the build tool's output for a dependency goes to `build/<name>-<key1
 }
 ```
 
-- `version` is the index's version, or empty.
+- `version` is the index's version, or empty, as the project that built the entry named the package. It is not in the key: one project may take a commit from the index and another name it itself, and both share the entry. So nothing reads it from here to say what version a package is: that is what the project's lockfile says.
 - `packages`: one per CMake package name the entry answers to. `mode` is `config` or `module`; `config_dir` is relative to the prefix and empty in Module mode. An alias target has a third field, `alias_of`. A target of a package that defines no target unless asked for components has `component`: the component that brings it ([interception.md](interception.md), "Target discovery").
 - `broken_configs`: config packages that failed to load, or packages whose targets are unusable. Each object has `find` and `error`; when the package loaded but had an unusable target, it also holds `targets` (omitted when empty).
 - `own_lookups`: present only when not empty. The names that the library's configure looked up and its own Find modules or config files answered, which its installed packages may look up again ([interception.md](interception.md), "What it was built against is found again"): qt's holds `XKB` on Linux.
