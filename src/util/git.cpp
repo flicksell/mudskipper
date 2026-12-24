@@ -80,4 +80,9 @@ std::optional<Command> git_command(std::vector<std::string> args,
   return command;
 }
 
+std::filesystem::path git_folder() {
+  const auto git = find_program("git", get_env("PATH").value_or(""));
+  return git ? git->parent_path() : std::filesystem::path();
+}
+
 } // namespace mud

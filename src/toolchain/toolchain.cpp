@@ -23,6 +23,7 @@
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
 #include "util/fs.hpp"
+#include "util/git.hpp"
 #include "util/hash.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
@@ -599,6 +600,15 @@ void add_user_programs(std::map<std::string, std::string>& env) {
   if (std::string folders = user_program_folders(env); !folders.empty()) {
     env[std::string(names::env_program_path)] = std::move(folders);
   }
+}
+
+void add_git([[maybe_unused]] std::map<std::string, std::string>& env) {
+#ifdef _WIN32
+  if (const std::filesystem::path git = git_folder(); !git.empty()) {
+    std::string& folders = env[std::string(names::env_program_path)];
+    folders = program_folders({folders, git.string()});
+  }
+#endif
 }
 
 std::map<std::string, std::string> open_environment(const Compiler& compiler, const Tools& tools) {

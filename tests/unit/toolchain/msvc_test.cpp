@@ -304,6 +304,22 @@ TEST_CASE("build_environment on Windows holds the system folders and none of the
   CHECK(programs.find("System32") < programs.find("C:/hostile/bin"));
 }
 
+TEST_CASE("add_git lets find_program find the user's git, and nothing else of their PATH") {
+  test::TempDir temp;
+  test::put(temp.path / "Git" / "usr" / "bin" / "msys-2.0.dll", "");
+  for (const char* folder : {"usr/bin", "bin", "cmd"}) {
+    test::put(temp.path / "Git" / folder / "git.exe", "");
+  }
+  test::put(temp.path / "tools" / "other.exe", "");
+  const std::string base = temp.path.string();
+  test::ScopedEnv path("PATH", base + "\\tools;" + base + "\\Git\\usr\\bin;" + base +
+                                   "\\Git\\bin;" + base + "\\Git\\cmd");
+  std::map<std::string, std::string> env = {{"MUD_PROGRAM_PATH", "C:/VS/bin"}};
+  mud::add_git(env);
+  CHECK(env.at("MUD_PROGRAM_PATH") ==
+        "C:/VS/bin;" + (temp.path / "Git" / "cmd").generic_string());
+}
+
 TEST_CASE("detect_compiler finds Visual Studio and captures its environment once") {
   test::TempDir temp;
   test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
