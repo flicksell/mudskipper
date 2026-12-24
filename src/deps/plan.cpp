@@ -217,8 +217,13 @@ std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& en
     const bool pinned = locked != nullptr && !locked->declared && is_version(locked->version) &&
                         (any_version || compare_versions(locked->version, dep.version) >= 0);
     const IndexEntry* entry = index.find(dep.name);
-    if (entry == nullptr ||
-        (!any_version && compare_versions(entry->version, dep.version) < 0)) {
+    // Pinned with a newer index than this one: what the lockfile records of it is enough.
+    const auto recorded = [&] {
+      const auto parsed = read_index_entry(locked->entry, dep.name + ".toml");
+      return parsed && recorded_entry(*parsed, *entry, *locked).entry;
+    };
+    if (entry == nullptr || (!any_version && compare_versions(entry->version, dep.version) < 0 &&
+                             !(pinned && recorded()))) {
       return IndexRefresh::always;
     }
     // An override is pinned only when the graph needs it, so a missing pin says nothing.

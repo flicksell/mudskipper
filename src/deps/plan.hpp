@@ -148,9 +148,10 @@ RecordedEntry recorded_entry(const IndexEntry& recorded, const IndexEntry& index
 
 // Whether a build refreshes the index before it pins (index.md, "When it is refreshed"):
 // `always` when a dependency from the index names a package the index lacks or asks for a
-// higher version than it has; `if_stale` when one is not pinned by `lockfile` yet; nullopt when
-// the lockfile pins every one, so that a locked build never waits for the network. A recorded
-// entry needs the index's entry of that name, so it does not stand in for a missing one.
+// higher version than it has, unless `lockfile` pins one with a recorded entry that may be used;
+// `if_stale` when one is not pinned by `lockfile` yet; nullopt when the lockfile pins every one, so
+// that a locked build never waits for the network. A recorded entry needs the index's entry of
+// that name, so it does not stand in for a missing one.
 std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& entries,
                                               const Lockfile& lockfile, const Index& index);
 

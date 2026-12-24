@@ -32,9 +32,9 @@ Loading the index never uses the network; only a refresh (below) does.
 |---|---|
 | `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
 | `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
-| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks, or asks for a higher version than it has | Always |
+| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks, or asks for a higher version than it has and `mud.lock` does not pin one with an entry a build may use ([lockfile.md](lockfile.md), "Index entries") | Always |
 | `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
-| Any other time, including every build whose `mud.lock` pins each dependency from the index | Never |
+| Any other time, including every build whose `mud.lock` pins each dependency from the index, when the local copy has older releases of them too | Never |
 
 So a build of a locked project needs no network and is not changed by an index update: the lockfile records each entry it used ([lockfile.md](lockfile.md), "Index entries"). Except for `mud index update`, **a failed refresh is a warning**: the copy in use, or the built-in one, answers, and an error follows only when that cannot. A refresh prints `Updating index from <source>`.
 
