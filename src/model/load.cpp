@@ -2,6 +2,7 @@
 #include "model/package.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -12,15 +13,38 @@
 namespace mud {
 namespace {
 
-// The files in `folder`, less those in `others`, folders below it.
-std::vector<std::string> files_without(const std::filesystem::path& folder,
-                                       const std::vector<std::string>& others) {
-  std::vector<std::string> files = list_files(folder);
+// The folders of a package that hold what its targets are made of: those of the layout conventions
+// and those its manifest names. Links to folders are followed there only: others a project has
+// beside them (`bazel-out`, `node_modules`) may lead to any amount of files.
+std::set<std::string> target_folders(const Manifest& manifest) {
+  std::set<std::string> folders;
+  const auto add = [&](const std::string& path) {
+    const std::string first = path.substr(0, path.find('/'));
+    if (first != "." && first.find_first_of("*?") == std::string::npos) folders.insert(first);
+  };
+  if (!manifest.root || manifest.conventions) folders = {"include", "src", "tests"};
+  if (manifest.lib) {
+    std::ranges::for_each(manifest.lib->sources.value_or(std::vector<std::string>{}), add);
+    std::ranges::for_each(manifest.lib->include.value_or(std::vector<std::string>{}), add);
+  }
+  for (const std::vector<ExeSpec>* specs : {&manifest.bins, &manifest.tests}) {
+    for (const ExeSpec& spec : *specs) {
+      add(spec.main);
+      std::ranges::for_each(spec.sources, add);
+    }
+  }
+  return folders;
+}
+
+// The package in `folder`, of the files there less those in `others`, folders below it.
+Result<Package> package_in(const std::filesystem::path& folder, const Manifest& manifest,
+                           const std::vector<std::string>& others = {}) {
+  std::vector<std::string> files = list_files(folder, target_folders(manifest));
   std::erase_if(files, [&](const std::string& file) {
     return std::ranges::any_of(
         others, [&](const std::string& other) { return file.starts_with(other + "/"); });
   });
-  return files;
+  return resolve_package(manifest, files);
 }
 
 } // namespace
@@ -37,11 +61,11 @@ Result<Package> load_package(const std::filesystem::path& project_root) {
   }
   auto manifest = load_manifest(project_root / names::manifest);
   if (!manifest) return std::unexpected(manifest.error());
-  return resolve_package(*manifest, list_files(project_root));
+  return package_in(project_root, *manifest);
 }
 
 Result<Package> load_used_package(const std::filesystem::path& folder, const Manifest& manifest) {
-  return resolve_package(manifest, files_without(folder, members_below(folder)));
+  return package_in(folder, manifest, members_below(folder));
 }
 
 Result<std::vector<Package>> load_members(const Workspace& workspace) {
@@ -53,8 +77,7 @@ Result<std::vector<Package>> load_members(const Workspace& workspace) {
       if (&other == &member || other.dir == "." || !other.dir.starts_with(inside)) continue;
       below.push_back(other.dir.substr(inside.size()));
     }
-    auto package = resolve_package(
-        member.manifest, files_without(member_folder(workspace.root, member.dir), below));
+    auto package = package_in(member_folder(workspace.root, member.dir), member.manifest, below);
     if (!package) {
       Error error = package.error();
       error.message = "member `" + member.manifest.name + "`: " + error.message;

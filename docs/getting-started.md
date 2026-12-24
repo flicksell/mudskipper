@@ -222,6 +222,7 @@ Without explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`, `mud` t
 Rules to keep in mind:
 
 - **Source extensions:** `.cpp`, `.cc`, `.cxx`, `.c++` (C++) and `.c` (C), matched in lower case. Hidden files and directories (starting with `.`) are skipped.
+- **Linked folders:** a symbolic link to a folder in `src/`, `include/` or `tests/`, or one that is such a folder, is followed like a folder.
 - **Direct children only for binaries and tests:** `src/bin/sub/tool.cpp` is not a binary, `tests/sub/check.cpp` is not a test, and `src/sub/main.cpp` is a library source.
 - **Names:** two executables, or two tests, need names that differ in more than upper and lower case (`tests/Parse.cc` beside `tests/parse.cpp` is an error), because macOS and Windows would put both programs in one file.
 - **Header-only libraries:** if `include/` has files and there are no library sources, the library is header-only (`INTERFACE`). An empty `include/` directory counts as absent.
