@@ -104,10 +104,10 @@ Keys inside `[dependencies.<name>.sources]`:
 | Key | Required | Meaning |
 |---|---|---|
 | `files` | yes | Globs (`*`, `?`, `**`) of C/C++ files to compile (`[]` for header-only). Every glob must match at least one file. |
-| `include` | yes | Public include folders relative to source root (or `subdir`). At least one required. |
+| `include` | no | Public include folders relative to source root (or `subdir`). Default: `include`, or the source root when there is no such folder. |
 | `headers` | no | Globs of headers to install. Default: all headers under `include` — `.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`, plus extensionless files that start (after comments) with a preprocessor directive (`armadillo`, `Eigen/Dense`). Every header must lie under an `include` folder and keeps its relative path beneath the deepest matching `include` folder. |
 | `defines` | no | Public compile definitions (`["SQLITE_ENABLE_FTS5"]`). |
-| `links` | no | System libraries users link (`["m", "dl", "pthread"]`). |
+| `links` | no | System libraries users link (`["ws2_32"]`). On Linux `m`, `pthread`, and `dl` are always linked: do not list them. |
 | `deps` | no | Other packages (by `mud` name) built first and linked publicly (`["imgui"]`). |
 
 Add platform-specific `files`, `defines`, or `links` in `.linux`, `.macos`, or `.windows`:
@@ -120,11 +120,10 @@ build = "sources"
 
 [dependencies.sqlite3.sources]
 files = ["sqlite3.c"]
-include = ["."]
 headers = ["sqlite3.h", "sqlite3ext.h"]
 
-[dependencies.sqlite3.sources.linux]
-links = ["m", "dl", "pthread"]
+[dependencies.sqlite3.sources.macos]
+defines = ["SQLITE_ENABLE_LOCKING_STYLE=0"]
 ```
 
 **Multiple libraries from one source (`sources.libraries`):** when one source tree builds more than one library (such as `inih`, which installs `libinih` and `libINIReader`), add `[dependencies.<name>.sources.libraries.<Name>]` tables (each with `files`, optional `include`, `headers`, `defines`, `links`). Each extra library links the main library publicly, exports `<name>::<Name>`, and causes `mud` to install `.pc` files for all of them. The main library stays the default target; select another with `targets = ["inih::INIReader"]`.
@@ -180,9 +179,36 @@ When a part is missing in a wrapped build, `mud` reports which package to add:
 
 - **CMake-module-only packages:** a package that installs only `.cmake` files (such as `extra-cmake-modules`) needs only its `find` name; no library target is required.
 
-## Case 4: Libraries with their own build script (`commands`)
+## Case 4: Libraries with a configure script or a Meson build (`autotools`, `meson`)
 
-When a library uses `./configure`, `Makefile`, Meson, or a Perl configure script (such as OpenSSL, libsodium, or LuaJIT), use `build = "commands"`.
+One line is a whole recipe. `mud` runs the usual commands for a static build with its own prefix, compiler, and flags:
+
+```toml
+build = "autotools"
+```
+
+Say only what differs, in a `commands` table: `args` for the configure command, `tools` for further programs the build needs, `deps` for packages it is built against. From `registry/libmicrohttpd.toml` and `registry/cairo.toml`:
+
+```toml
+build = "autotools"
+
+[commands]
+args = ["--disable-examples", "--disable-tools", "--disable-curl", "--enable-https=no"]
+```
+
+```toml
+build = "meson"
+
+[commands]
+deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
+args = ["--prefer-static", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled", "-Dzlib=enabled"]
+```
+
+Do not write `--disable-shared`, `--enable-static`, `--with-pic`, `--disable-docs`, `--disable-nls`, or `--prefix`: they are given already. With Meson every optional feature is off until an argument enables it. A `build` or `install` of your own replaces that step. `autotools` needs a Unix shell, so the library needs another recipe for Windows, or `systems = ["linux", "macos"]` in an index entry.
+
+## Case 5: Libraries with their own build script (`commands`)
+
+When a library uses a `Makefile` or a configure script of its own (such as OpenSSL or LuaJIT), use `build = "commands"`.
 
 Example from `registry/openssl.toml` (Unix top level plus Windows subtable):
 
@@ -215,7 +241,7 @@ install = [["nmake", "install_dev"]]
 
 - **No shell:** `configure`, `build`, and `install` are arrays of argument arrays (`[["cmd", "arg1", ...]]`). Each command's first word must be listed in `tools` or start with `{source}/` or `{build}/`.
 - **Required fields:** `build` and `install` are required; `configure`, `tools`, and `deps` are optional. `options` and `vendor` cannot be combined with `commands`.
-- **Environment:** commands run in the empty `{build}` folder with `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `PKG_CONFIG_LIBDIR` (over `deps`), and offline variables set. On macOS and Linux, `install` runs with `DESTDIR=<staging folder>`.
+- **Environment:** commands run in the empty `{build}` folder with `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `PKG_CONFIG_LIBDIR` (over `deps`), and offline variables set, `CPPFLAGS` with the include folders of `deps` on macOS and Linux, and `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` on macOS. On macOS and Linux, `install` runs with `DESTDIR=<staging folder>`.
 - **On Windows:** commands run in Visual Studio's environment with no shell (`nmake`, `cl`, `lib` from Visual Studio, plus tools found on `PATH` such as Strawberry Perl, skipping MSYS2/Cygwin). Install writes directly into `{prefix}` (`{destdir}` is empty). A recipe written for `sh` and `make` needs a `[dependencies.<name>.windows]` table with a Windows `commands` recipe, a `sources` recipe, or `build = "cmake"` if the library has a Windows CMake build.
 - **Placeholders:**
 

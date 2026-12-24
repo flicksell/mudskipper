@@ -9,13 +9,14 @@ If its build fails, the error names what is missing. Common settings:
   [dependencies.mylib]
   git = "https://github.com/someone/mylib"
   tag = "v2.0"
-  options = { MYLIB_SHARED = false, MYLIB_INSTALL = true }
+  options = { MYLIB_WITH_LDAP = false, MYLIB_INSTALL = true }
   targets = ["mylib::core"]
   deps = ["openblas"]
   subdir = "cmake"
 
-  options   turn off shared builds or unwanted features; enable install rules
-  trim      mud turns off tests, examples, docs, tools; false keeps them
+  options   turn off unwanted features; enable install rules
+  trim      mud turns off shared builds, tests, examples, docs, tools, -Werror;
+            false keeps them
   targets   exported targets to link when a package exports several
   deps      packages a CMake build needs beyond find_package
   subdir    subfolder holding CMakeLists.txt or recipe root
@@ -31,16 +32,29 @@ library (files = [] for header-only); [sources.libraries.<Name>] adds more:
 
   [dependencies.tiny.sources]
   files = ["src/*.c"]           globs (** for nested); [] for header-only
-  include = ["include"]         public include folders (at least one)
+  include = ["include"]         public include folders; this is the default,
+                                or "." without such a folder
   headers = ["include/*.h"]     default: all headers under include (also no ext)
   defines = ["TINY_NO_IO"]      public compile definitions
-  links = []                    system libraries users link
+  links = []                    system libraries users link (on Linux m,
+                                pthread and dl always are)
   deps = ["imgui"]              packages built first and linked publicly
 
-  [dependencies.tiny.sources.linux]     added on linux, macos, or windows
-  links = ["m"]
+  [dependencies.tiny.sources.windows]   added on linux, macos, or windows
+  links = ["ws2_32"]
 
-"commands" runs the library's own build without a shell:
+"autotools" and "meson" run the usual configure, build and install commands
+for a static build; the commands table is for what differs:
+
+  [dependencies.oldlib]
+  url = "https://example.com/oldlib-1.0.tar.gz"
+  sha256 = "<64 hex>"
+  build = "autotools"
+
+  [dependencies.oldlib.commands]        optional
+  args = ["--without-readline"]         added to the configure command
+
+"commands" runs any other build of the library's own, without a shell:
 
   [dependencies.oldlib]
   url = "https://example.com/oldlib-1.0.tar.gz"

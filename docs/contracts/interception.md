@@ -253,7 +253,7 @@ A package's `options` may override any default. They may not name a variable fro
 
 ### Trimming
 
-A library configured as a top-level project builds its own tests, examples, benchmarks, docs and command-line tools, each behind an option it names in its own way: `FMT_TEST`, `GLFW_BUILD_TESTS`, `SPDLOG_BUILD_EXAMPLE`, `JSON_BuildTests`, `tiff-tools`, `EVENT__DISABLE_TESTS`. `BUILD_TESTING=OFF` reaches only some of them. They are nothing a consumer links, they cost build time, and they are where many builds without settings fail: a test framework or a tool's library that is not there, a program that picks something up from the machine ([notes/recipe-size.md](../notes/recipe-size.md)). So after each configure pass `mud` reads the dependency's `CMakeCache.txt` and switches those options off, knowing nothing about the library.
+A library configured as a top-level project builds its own tests, examples, benchmarks, docs and command-line tools, and often a shared library beside the static one, each behind an option it names in its own way: `FMT_TEST`, `GLFW_BUILD_TESTS`, `SPDLOG_BUILD_EXAMPLE`, `JSON_BuildTests`, `tiff-tools`, `EVENT__DISABLE_TESTS`. `BUILD_TESTING=OFF` reaches only some of them. They are nothing a consumer links, they cost build time, and they are where many builds without settings fail: a test framework or a tool's library that is not there, a program that picks something up from the machine ([notes/recipe-size.md](../notes/recipe-size.md)). So after each configure pass `mud` reads the dependency's `CMakeCache.txt` and switches those options off, knowing nothing about the library.
 
 **The rule.** A cache entry is switched when all of these hold:
 
@@ -270,11 +270,16 @@ A library configured as a top-level project builds its own tests, examples, benc
   | Docs | `DOC` `DOCS` `DOCUMENTATION` `MANPAGES` |
   | Fuzzers | `FUZZ` `FUZZING` `FUZZER` `FUZZERS` |
   | Tools | `TOOLS` `UTILS` `PROGRAMS` `APPS` `CLI` |
+  | Its developers' builds | `WERROR` (also spelled `WARNINGS_AS_ERRORS`) `CCACHE` `SCCACHE` `CPACK` |
+  | Linkage | `SHARED`, `STATIC`, also with `LIB` `LIBS` `LIBRARY` `LIBRARIES` after it |
 
 - For a tools word, the helpstring does not contain `librar`, `generat`, `compiler`, `codegen` or `plugin`, in any case: such a tool may be a library (`ENABLE_CJSON_UTILS`, "the cJSON_Utils library") or something a consumer's build runs.
+- For `STATIC`, the library has the option of the same name with `SHARED` in its place, or `mud` passes that one (`BUILD_SHARED_LIBS`): `CARES_STATIC` beside `CARES_SHARED`. Alone, such an option may ask for a static C runtime or a fully static program. A name that says both (`BUILD_SHARED_AND_STATIC_LIBS`) is left alone.
 - Its value is not already the one the rule gives.
 
-**Polarity.** The value is `OFF`, unless the word before the last is `DISABLE`, `NO`, `SKIP` or `WITHOUT`, or is `BUILD` or `INSTALL` after one of them: then it is `ON` (`EVENT__DISABLE_TESTS=ON`, `SKIP_BUILD_TESTS=ON`). A name with one of those words anywhere else (`PARSE_CATCH_TESTS_NO_HIDDEN_TESTS`) is unclear and left alone.
+**Polarity.** The value is `OFF` (`ON` for `STATIC`), unless the word before the last is `DISABLE`, `NO`, `SKIP` or `WITHOUT`, or is `BUILD` or `INSTALL` after one of them: then it is the opposite (`EVENT__DISABLE_TESTS=ON`, `SKIP_BUILD_TESTS=ON`). A name with one of those words anywhere else (`PARSE_CATCH_TESTS_NO_HIDDEN_TESTS`) is unclear and left alone.
+
+**Why the shared build and `-Werror`.** A dependency that installs a shared library is refused, so a library that builds one unless told otherwise needed an option of its own in every index entry. `-Werror` makes a build fail with a compiler newer than the library's authors had, and says nothing to a user of it; ccache and CPack change nothing that is installed.
 
 **Why the last word.** It names what the option builds. An option whose name goes on past such a word builds something a consumer uses: `SDL_TEST_LIBRARY` (the SDL3_test library), `ABSL_BUILD_TEST_HELPERS`, `OPENEXR_TEST_LIBRARIES`, `QT_BUILD_TOOLS_BY_DEFAULT` (moc, rcc and uic). Install and package options end in other words (`FMT_INSTALL`, `INSTALL_GTEST`, `JSONCPP_WITH_CMAKE_PACKAGE`). Code generators are named for themselves and are not touched (`protobuf_BUILD_PROTOC_BINARIES`, `FLATBUFFERS_BUILD_FLATC`, `gRPC_BUILD_CODEGEN`, `XZ_TOOL_XZ`); one named with a tools word is kept by its helpstring (`LLVM_BUILD_TOOLS`, "just generate build targets"). `EXTRAS` and `CONTRIB` are not in the table: Catch2's extras are CMake scripts its users include, and yaml-cpp's contrib is library code.
 
@@ -480,13 +485,14 @@ Which of a package's exported targets are linked, in order:
 1. Its `targets` setting, when set. A name that the entry does not export is an error that lists what it does export.
 2. If the entry exports exactly one library target, that one. Executables and aliases are not counted.
 3. A target named `<X>::<X>`, else `<X>`, compared without regard to case, where `<X>` is the package name, else each of its `find` names in order. Not "any CMake package in the prefix": a prefix can hold several (protobuf installs `utf8_range`, Boost an umbrella), and the spike's two silently wrong picks came from that.
-4. Otherwise none.
+4. The one library target that is `<X>` but for how it is spelled, for the package name and then each `find` name: case, `-`, `_` and `.`, a `lib` in front and a `static` behind are left out of both names. It is compared with the target's last part (`zstd::libzstd_static`, `CURL::libcurl_static`, `c-ares::cares`) and with its whole name without `::` (`Qt6::Svg` for `Qt6Svg`). Aliases are not counted, and two such targets are no choice.
+5. Otherwise none.
 
-Rules 2 to 4 give the entry's *default targets* (`default_targets` in `inspect`), stored in its metadata. `inspect` also provides `select_targets` for rule 1 (returning the explicitly named targets after checking them against what the entry exports, or falling back to `default_targets` when `targets` is empty); rule 1 is applied when the package is used, so changing `targets` rebuilds nothing.
+Rules 2 to 5 give the entry's *default targets* (`default_targets` in `inspect`), stored in its metadata. `inspect` also provides `select_targets` for rule 1 (returning the explicitly named targets after checking them against what the entry exports, or falling back to `default_targets` when `targets` is empty); rule 1 is applied when the package is used, so changing `targets` rebuilds nothing.
 
 A **root or dev dependency** that ends with no target is an error that lists its exported library targets (up to 20, then a count) and shows the `targets = [...]` line to add. Any other package with no target is linked through whatever depends on it.
 
-In the spike the rule chose correctly for 27 of 35 libraries. abseil, zstd, protobuf and boost need `targets`; so do libzmq and libjpeg-turbo for a static link. *To be proven in milestone 1: rule 3 as worded here was checked against the spike's recorded target lists, not run.*
+In the spike rules 1 to 3 chose correctly for 27 of 35 libraries. Rule 4 came later, when 31 entries of the index named a target that it finds. abseil and boost, which are many libraries, need `targets`, and so does libzmq, whose target is not named after the package. *To be proven in milestone 1: rule 3 as worded here was checked against the spike's recorded target lists, not run.*
 
 ## What the project links
 
