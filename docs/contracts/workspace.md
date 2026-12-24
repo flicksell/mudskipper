@@ -72,7 +72,7 @@ The `[dependencies]` and `[dev-dependencies]` of all members, less those that ar
 
 **Names are one namespace.** Programs of all members go into one `bin/`, and CTest knows tests by name. Two targets of different members with the same CMake target name or the same program file name, compared without regard to case, are an error that names both members and both targets.
 
-The files of a member, for its default sources and its globs, are those in its folder less those in the folder of another member below it: the root's `src/**` never takes a member's sources.
+The files of a member, for its default sources and its globs, are those in its folder less those in the folder of another member below it: the root's `src/**` never takes a member's sources. That holds for a package that a project elsewhere uses as a dependency as well: it is built from the same files there.
 
 The input hash ([generated-cmake.md](generated-cmake.md), "Regeneration") covers every member, whichever is built: its folder, the bytes of its manifest, its discovered sources and public include folders, and whether its script exists. So a build with nothing to do takes the short way as in a project of one package, and an edit in any member is noticed from every other. Members have no fingerprints and no build keys: they are the project's sources.
 

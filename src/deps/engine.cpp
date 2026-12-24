@@ -508,7 +508,7 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) 
                   " in [cmake] root, which does not exist");
     }
   } else {
-    auto package = resolve_package(*manifest, list_files(dir));
+    auto package = load_used_package(dir, *manifest);
     if (!package) {
       return as_failure(package.error());
     }

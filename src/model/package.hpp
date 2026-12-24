@@ -44,6 +44,10 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
 // (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.
 Result<Package> load_package(const std::filesystem::path& project_root);
 
+// The package in `folder`, whose mud.toml is `manifest`, when another project uses it: resolved
+// from the files its own project builds it from, those of other members below it left out.
+Result<Package> load_used_package(const std::filesystem::path& folder, const Manifest& manifest);
+
 // The packages of the members of `workspace`, in the order of its `members`: each resolved from
 // the files in its folder, less those in the folders of other members below it. Then checked
 // together with check_members.
