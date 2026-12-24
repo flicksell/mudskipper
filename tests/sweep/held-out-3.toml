@@ -156,7 +156,7 @@ setup = { linux = [
 ], macos = [
   'brew install -q sfml@2 && brew link sfml@2',
 ], windows = [
-  'cd /c && curl -sfLO https://www.sfml-dev.org/files/SFML-2.6.2-windows-vc17-64-bit.zip && 7z x -y SFML-2.6.2-windows-vc17-64-bit.zip > /dev/null',
+  'cd /c && curl -sfLO https://github.com/SFML/SFML/releases/download/2.6.2/SFML-2.6.2-windows-vc17-64-bit.zip && 7z x -y SFML-2.6.2-windows-vc17-64-bit.zip > /dev/null',
   "printf '%s\\n' \"SFML_ROOT=C:/SFML-2.6.2\" \"PATH+=C:/SFML-2.6.2/bin\" >> \"$SWEEP_ENV\"",
 ] }
 from = "emulator"

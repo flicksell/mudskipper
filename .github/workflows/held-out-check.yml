@@ -15,11 +15,9 @@ permissions:
   contents: read
 
 env:
-  # Those that `mud build` built on Linux in the sweep, all of them, in parts as the sweep got to them.
-  # Not those that take nothing from the machine: there is nothing to move.
-  PROJECTS: amrex apkstudio datoviz fluentui furnace hotspot julius odas qgroundcontrol simplenes slop supertux vexcl widelands
-  # Tools the errors of the first round name to install, for the second.
-  TOOLS: ""
+  # The trials so far: runs 51454011111 and 51559661275. Now 86Box, whose setup was corrected, and
+  # the two where the error of an add named a tool to install, with that tool.
+  PROJECTS: 86box libvncserver datoviz
 
 jobs:
   mud:
@@ -58,8 +56,10 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
       - shell: bash
         env: { PROJECT: "${{ matrix.project }}" }
-        # The container of sweep-system.yml, and TOOLS.
+        # The container of sweep-system.yml, and the tool an add asked for.
         run: |
+          case "$PROJECT" in libvncserver) TOOLS=meson ;; datoviz) TOOLS=gperf ;; *) TOOLS= ;; esac
+          export TOOLS
           chmod +x mud-bin/mud
           docker run --rm -i -e PROJECT -e TOOLS -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
             -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
@@ -80,6 +80,78 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with: { name: "moved-${{ matrix.project }}", path: moved, retention-days: 90 }
+
+  # The smallest projects that show what stopped an add in run 51559661275.
+  reproduce:
+    name: Reproductions
+    needs: mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: mud-check, path: mud-bin }
+      - shell: bash
+        run: |
+          chmod +x mud-bin/mud
+          docker run --rm -i -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
+            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+          apt-get update -q > /dev/null
+          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ca-certificates curl git \
+            pkg-config libgl-dev libegl-dev libglx-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxss-dev libxtst-dev libxkbcommon-dev libudev-dev \
+            libglew-dev libsdl2-mixer-dev libusb-1.0-0-dev > /dev/null
+          export MUD_HOME=/s/h; mkdir -p /s/h
+          # try <title> [package to add]: from a fresh state, in the current folder
+          try() {
+            echo; echo "######## $1"; rm -rf .mud mud.toml mud.lock
+            if [ -n "$2" ]; then /w/mud-bin/mud add "$2"; fi
+            /w/mud-bin/mud build 2>&1 | tail -n 40; echo "exit ${PIPESTATUS[0]}"; /w/mud-bin/mud status
+          }
+
+          mkdir -p /r/glew && cd /r/glew
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(g C)' 'find_package(GLEW REQUIRED)' \
+            'add_executable(g main.c)' 'target_link_libraries(g PRIVATE GLEW::GLEW)' > CMakeLists.txt
+          printf '%s\n' '#include <GL/glew.h>' 'int main(void) { return glewInit() == 12345; }' > main.c
+          dpkg -l libopengl-dev | tail -1
+          try "glew, the machine's"
+          try "glew, added, with libopengl-dev" glew
+          apt-get remove -y -q libopengl-dev > /dev/null 2>&1; ls /usr/lib/x86_64-linux-gnu/libOpenGL.so
+          rm -rf /s/h/store
+          try "glew, added, without libopengl-dev" glew
+          apt-get install -y -q libopengl-dev libglew-dev > /dev/null
+
+          mkdir -p /r/mixer/cmake && cd /r/mixer
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(m C)' \
+            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")' 'find_package(SDL2 REQUIRED)' \
+            'find_package(SDL2_mixer REQUIRED)' \
+            'message(WARNING "include ${SDL2_MIXER_INCLUDE_DIR} library ${SDL2_MIXER_LIBRARY}")' \
+            'add_executable(m main.c)' \
+            'target_include_directories(m PRIVATE ${SDL2_INCLUDE_DIRS} ${SDL2_MIXER_INCLUDE_DIR})' \
+            'target_link_libraries(m PRIVATE ${SDL2_MIXER_LIBRARY} ${SDL2_LIBRARIES})' > CMakeLists.txt
+          printf '%s\n' 'find_path(SDL2_MIXER_INCLUDE_DIR SDL_mixer.h PATH_SUFFIXES include include/SDL2)' \
+            'find_library(SDL2_MIXER_LIBRARY NAMES SDL2_mixer)' 'set(SDL2_MIXER_LIBRARIES ${SDL2_MIXER_LIBRARY})' \
+            'include(FindPackageHandleStandardArgs)' \
+            'find_package_handle_standard_args(SDL2_mixer REQUIRED_VARS SDL2_MIXER_LIBRARIES)' > cmake/FindSDL2_mixer.cmake
+          printf '%s\n' '#include "SDL.h"' '#include "SDL_mixer.h"' \
+            'int main(int c, char **v) { (void)c; (void)v; return Mix_Init(0) == 12345; }' > main.c
+          try "sdl2_mixer by a module of the project, the machine's"
+          try "sdl2_mixer by a module of the project, added" sdl2_mixer
+
+          mkdir -p /r/usb && cd /r/usb
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.24)' 'project(u C)' 'include(FetchContent)' \
+            'FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.0 GIT_SHALLOW TRUE)' \
+            'FetchContent_MakeAvailable(SDL3)' 'add_executable(u EXCLUDE_FROM_ALL main.c)' > CMakeLists.txt
+          echo 'int main(void) { return 0; }' > main.c
+          try "libusb looked up by an SDL3 in the build, added" libusb
+
+          mkdir -p /r/own/cmake /r/own/lib && cd /r/own
+          printf '%s\n' 'cmake_minimum_required(VERSION 3.20)' 'project(o C)' 'add_library(own lib/own.c)' \
+            'list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")' 'find_package(own REQUIRED)' > CMakeLists.txt
+          echo 'int own(void) { return 0; }' > lib/own.c; echo 'set(own_FOUND TRUE)' > cmake/Findown.cmake
+          try "the project's own library, by an empty module of the project"
+          exit 0
+          SH
 
   table:
     name: Table
