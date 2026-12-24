@@ -1,0 +1,10 @@
+name = "taskflow"
+version = "4.1.0"
+
+git = "https://github.com/taskflow/taskflow"
+tag = "v4.1.0"
+rev = "45366fe5bc4f2f8ec9aa590b40c504e296886865"
+
+repositories = ["https://github.com/cpp-taskflow/cpp-taskflow"]
+
+find = ["Taskflow"]

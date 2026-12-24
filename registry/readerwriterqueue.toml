@@ -1,0 +1,6 @@
+name = "readerwriterqueue"
+version = "1.0.7"
+
+git = "https://github.com/cameron314/readerwriterqueue"
+tag = "v1.0.7"
+rev = "8b2176698e9bdaba653cdc20c32b54737a934b47"

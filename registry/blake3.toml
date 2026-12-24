@@ -1,0 +1,8 @@
+name = "blake3"
+version = "1.8.9"
+
+git = "https://github.com/BLAKE3-team/BLAKE3"
+tag = "1.8.9"
+rev = "3d2992d47ca48a023da9f20dd458d1dadc3ab895"
+
+subdir = "c"

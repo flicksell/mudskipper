@@ -1,0 +1,2 @@
+- **Include its headers by their own names:** `#include <App.h>`, not `<uWebSockets/App.h>`.
+- **No TLS:** [usockets](usockets.md), which it runs on, is built without OpenSSL, so `uWS::App` works and `uWS::SSLApp` does not.

@@ -1,0 +1,13 @@
+name = "robin-hood-hashing"
+version = "3.11.5"
+
+git = "https://github.com/martinus/robin-hood-hashing"
+tag = "3.11.5"
+rev = "9145f963d80d6a02f0f96a47758050a89184a3ed"
+
+find = ["robin_hood"]
+
+build = "sources"
+
+[sources]
+include = ["src/include"]
