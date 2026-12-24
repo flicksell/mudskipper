@@ -2557,6 +2557,22 @@ function(_mud_fetchcontent name)
 
   if(pkg EQUAL -1 OR redeclared)
     set(from "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+    # Without a URL there may be nothing to fetch: FetchContent then adds a folder that is there,
+    # as add_subdirectory would. An open build leaves it any such request; an isolated one that of
+    # a folder in the project's or library's own tree, unless a library's names a mud package.
+    if(url STREQUAL "")
+      set(left ${MUD_OPEN})
+      _mud_detail(source SOURCE_DIR ${ARGN})
+      if(NOT left AND IS_ABSOLUTE "${source}" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
+        _mud_in_trees(left "${source}" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}"
+          "${MUD_PROJECT_DIR}")
+      endif()
+      if(left)
+        _mud_begin(FetchContent "${name}" library TRUE FALSE "" "" "" "" "${from}")
+        _mud_finish(targets library TRUE)
+        return()
+      endif()
+    endif()
     _mud_begin(FetchContent "${name}" not-found TRUE FALSE "" "" "${url}" "${ref}" "${from}")
     get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
     math(EXPR index "${index} - 1")

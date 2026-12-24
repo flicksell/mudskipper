@@ -2045,3 +2045,42 @@ TEST_CASE("a lookup by NAMES is answered by the known package one of them names"
   CHECK(run.requests[1].names == std::vector<std::string>{"Omega", "Psi"});
   CHECK_FALSE(run.requests[1].found);
 }
+
+TEST_CASE("FetchContent of a folder of the project's own is left to FetchContent") {
+  test::TempDir temp;
+  mud::HookState state;
+  std::vector<std::string> args;
+  const fs::path outside = temp.path / "outside";
+  test::put(outside / "CMakeLists.txt",
+            "set_property(GLOBAL PROPERTY BAR_ADDED \"added\")\n");
+  bool left = true;
+  SUBCASE("isolated") { state.project = true; }
+  SUBCASE("a dependency's") {}
+  SUBCASE("open") {
+    state.project = state.open = true;
+    args = {"-DWHERE=" + outside.generic_string(), "-DFETCHCONTENT_FULLY_DISCONNECTED=OFF"};
+  }
+  SUBCASE("not of a folder of the machine's") {
+    state.project = true;
+    args = {"-DWHERE=" + outside.generic_string()};
+    left = false;
+  }
+  SUBCASE("not of a mud package's name in a dependency") {
+    state.package_names = {"bar"};
+    left = false;
+  }
+  const itest::Run run = configure(temp.path, "fetch_local", state, args);
+  INFO(run.output);
+  REQUIRE(run.requests.size() == 1);
+  CHECK(run.requests[0].name == "bar");
+  if (left) {
+    CHECK(run.exit_code == 0);
+    CHECK(contains(run.output, "-- R bar "));
+    CHECK(contains(run.output, " added\n"));
+    CHECK(run.requests[0].answer == Answer::library);
+    CHECK(run.requests[0].found);
+  } else {
+    CHECK(run.exit_code != 0);
+    CHECK(run.requests[0].answer == Answer::not_found);
+  }
+}

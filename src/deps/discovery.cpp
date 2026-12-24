@@ -258,7 +258,8 @@ Result<PassDecision> decide_pass(const PassInput& input) {
         !decision.missing_system) {
       decision.missing_system = request.name;
     }
-    if (request.answer == Request::Answer::library && request.found) {
+    if (request.answer == Request::Answer::library && request.found &&
+        request.kind == Request::Kind::find_package) {
       own_lookups.insert(request.name);
     }
     if (request.answer == Request::Answer::tool && request.required && !request.found &&
