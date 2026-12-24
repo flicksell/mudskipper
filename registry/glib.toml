@@ -34,7 +34,7 @@ install = [
 [windows.commands]
 tools = ["meson", "ninja", "python3", "cmd"]
 deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
-configure = [["cmd", "/d", "/c", 'set "CFLAGS=%CFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && set "LDFLAGS={deps.proxy-libintl}\lib\intl.lib" && meson setup . "{source}" --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled -Dtests=false || (type meson-logs\meson-log.txt & exit 1)']]
+configure = [["cmd", "/d", "/c", 'set "CFLAGS=%CFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && set "CXXFLAGS=%CXXFLAGS% /DG_INTL_STATIC_COMPILATION /I{deps.proxy-libintl}\include" && set "LDFLAGS={deps.proxy-libintl}\lib\intl.lib" && meson setup . "{source}" --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled -Dtests=false || (type meson-logs\meson-log.txt & exit 1)']]
 build = [["meson", "compile", "-j", "{jobs}"]]
 install = [
   ["meson", "install"],
