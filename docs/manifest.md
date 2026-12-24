@@ -66,7 +66,7 @@ Overrides automatic library discovery. In native mode, omitting `[lib]` still cr
 |---|---|---|---|---|
 | `type` | string | `"static"` (or `"header-only"` with no sources) | `"static"`, `"shared"`, or `"header-only"`. `"header-only"` with sources, or `"static"`/`"shared"` without sources, is an error. | `type = "static"` |
 | `sources` | array of strings | all `src/**` not claimed by binaries or tests | [Source patterns](#source-patterns). Replaces default discovery; files claimed by `[[bin]]`/`[[test]]` stay excluded. `[]` makes the library header-only. | `sources = ["core/**/*.cpp"]` |
-| `include` | array of strings | `["include"]` (when non-empty) | Public (`INTERFACE` when header-only) include directories. Replaces the default. | `include = ["include", "public"]` |
+| `include` | array of strings | `["include"]` (when non-empty) | Public (`INTERFACE` when header-only) include directories, which must exist. Replaces the default. | `include = ["include", "public"]` |
 | `defines` | array of strings | `[]` | Public (`INTERFACE` when header-only) compile definitions seen by users of the library. | `defines = ["MYLIB_API_V2=1"]` |
 
 ### Source patterns

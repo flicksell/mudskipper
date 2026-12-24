@@ -44,7 +44,16 @@ Result<Package> package_in(const std::filesystem::path& folder, const Manifest& 
     return std::ranges::any_of(
         others, [&](const std::string& other) { return file.starts_with(other + "/"); });
   });
-  return resolve_package(manifest, files);
+  auto package = resolve_package(manifest, files);
+  if (!package || !package->library) return package;
+  for (const std::string& include : package->library->public_includes) {
+    std::error_code error;
+    if (std::filesystem::is_directory(folder / include, error)) continue;
+    return fail("`include` of library `" + manifest.name + "` names a folder that does not exist: `" +
+                    include + "`",
+                "check the [lib] table in " + std::string(names::manifest), exit_usage);
+  }
+  return package;
 }
 
 } // namespace

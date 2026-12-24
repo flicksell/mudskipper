@@ -40,3 +40,19 @@ TEST_CASE("load: a link to a folder is a folder where targets are made") {
   REQUIRE(p.has_value());
   CHECK(p->library->sources == Strings{"beside/s.cpp"});
 }
+
+TEST_CASE("load: `include` of [lib] names folders that exist") {
+  test::TempDir temp;
+  test::put(temp.path / "mud.toml",
+            package + "[lib]\ninclude = [\"include\", \"inclde\"]\n");
+  test::put(temp.path / "src/a.cpp", "");
+  test::put(temp.path / "include/a.h", "");
+  const auto p = mud::load_package(temp.path);
+  REQUIRE_FALSE(p.has_value());
+  CHECK(p.error().message ==
+        "`include` of library `game` names a folder that does not exist: `inclde`");
+  CHECK(p.error().exit_code == mud::exit_usage);
+
+  fs::create_directory(temp.path / "inclde"); // an empty one is there
+  CHECK(mud::load_package(temp.path).has_value());
+}
