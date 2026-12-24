@@ -298,8 +298,9 @@ Result<FetchedIndex> update_index() {
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  // Another process tried while this one waited: what it fetched is as new as a fetch now.
-  if (const auto tried = modified(folder / "attempted"); tried && *tried >= asked) {
+  // Another process put a copy in place while this one waited: it is as new as a fetch now. One
+  // that failed wrote `attempted` only.
+  if (const auto fetched = modified(folder / "current"); fetched && *fetched >= asked) {
     if (const auto commit = current_commit(folder)) {
       return FetchedIndex{*commit, count_entries(folder / *commit)};
     }
@@ -327,7 +328,6 @@ Result<FetchedIndex> update_index() {
                                   "; the copy in use stays",
                               exit_failure});
   }
-
   std::optional<std::string> installs;
   std::error_code error;
   if (fs::is_regular_file(fetched / installs_file, error)) {
@@ -337,6 +337,7 @@ Result<FetchedIndex> update_index() {
     }
     installs = std::move(*text);
   }
+
   // The new copy is written beside the others and then named in `current`, so that a process
   // reading the index meanwhile reads one copy or the other, whole.
   const fs::path target = folder / *commit;
@@ -357,13 +358,13 @@ Result<FetchedIndex> update_index() {
       }
     }
   }
-  const std::optional<std::string> previous = current_commit(folder);
   if (installs) {
     // A copy of this commit that an older mud fetched has none.
     if (auto written = write_file_if_changed(target / installs_file, *installs); !written) {
       return fetch_failed(written.error());
     }
   }
+  const std::optional<std::string> previous = current_commit(folder);
   if (auto written = write_file(folder / "current", *commit + "\n"); !written) {
     return fetch_failed(written.error());
   }
