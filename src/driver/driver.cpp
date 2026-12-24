@@ -1420,8 +1420,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
   // may still name old entries and would be used again; and what an entry no longer in
-  // from-machine or its kin found on the machine would still be there. Dropping the cache makes CMake look
-  // afresh; the object files stay, so only what really changed is rebuilt.
+  // from-machine or its kin found on the machine would still be there. Dropping the cache makes
+  // CMake look afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
   const auto old_prefixes = state.prefixes.find(profile_name);
   const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
@@ -1925,7 +1925,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::map<std::string, std::string> in_tree;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
-  bool configured_for_ninja = false; // mud's own configure followed a failed one of Ninja's
+  bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
   // Every declaration taken so far in this build, not only the last configure's: what a project
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
@@ -2111,7 +2111,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
           if (auto written = write_state(dir / "state.json", state); !written) {
             return std::unexpected(written.error());
           }
-          if (built->exit_code == 0) {
+          if (built->exit_code == 0 && !configured_for_ninja) {
+            configured_for_ninja = true;
             current = false;
             continue;
           }
