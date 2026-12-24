@@ -329,6 +329,7 @@ public:
     allowed_.platform = roots.platform;
     allowed_.platform_contents = roots.platform_contents;
     allowed_.linker_dirs = roots.linker_dirs;
+    allowed_.sdks = roots.sdks;
   }
 
   Result<std::vector<TargetDef>> targets(const Contents& contents) {

@@ -13,9 +13,9 @@ need. build/ holds scratch directories and logs of failed builds.
 
 macOS
   Compiler: Apple Clang via xcrun and the macOS SDK (xcode-select --install).
-  Isolated builds ignore /opt/homebrew, /usr/local, and non-SDK frameworks,
-  and use mud's built-in pkg-config shim. Tools search /usr/bin and /bin; list
-  a tool in [cmake] from-machine or variables-from-machine to use Homebrew's.
+  Isolated builds ignore /opt/homebrew, /usr/local, and non-SDK frameworks.
+  Tools search /usr/bin and /bin; list a tool in [cmake] from-machine or
+  variables-from-machine to use Homebrew's.
   System allowlist adds Curses, Cups, GLUT, OpenCL, BLAS, LAPACK, and UUID.
 
 Linux
@@ -47,6 +47,9 @@ Everywhere
   Backtrace, and Vulkan. Vulkan lifts search restrictions to read VULKAN_SDK
   (using store vulkan-headers if present); both OpenGL and Vulkan count as
   platform packages.
+  pkg-config: isolated builds read only the store's .pc files (and the
+  platform's on Linux). mud has its own program for them: always on macOS,
+  and for a project on Linux or Windows where the machine has none.
   CC and CXX choose the compiler. Isolated builds clear shell flags (CFLAGS,
   CPATH, PKG_CONFIG_PATH); mud run and mud test pass your full environment.
   Profiles: dev (default) and release (--release). Run mud doctor to verify

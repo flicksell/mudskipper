@@ -242,14 +242,18 @@ struct Roots {
   std::vector<std::filesystem::path> tools = {};
   // Set on Windows: the folders the linker searches (LIB), where a system library's file is.
   std::vector<std::filesystem::path> linker_dirs = {};
+  // The folders of an SDK outside the platform that the build was let look in (Vulkan's, which
+  // VULKAN_SDK names): what lies under one is the platform's, all of it on every system. A folder
+  // that holds more, as for `tools`, is not one.
+  std::vector<std::filesystem::path> sdks = {};
 };
 
 // The folders of the Python interpreter `python` (its installation and its include folders), as
 // it reports them, links resolved; empty when `python` is empty or does not answer.
 std::vector<std::filesystem::path> interpreter_dirs(const std::filesystem::path& python);
 
-// Whether a dependency may use `path`: it lies under `roots.allowed`, or under `roots.platform`
-// and is the platform's, by the rules of the leak checks. Links are resolved.
+// Whether a dependency may use `path`: it lies under `roots.allowed` or `roots.sdks`, or under
+// `roots.platform` and is the platform's, by the rules of the leak checks. Links are resolved.
 bool allowed_path(const std::filesystem::path& path, const Roots& roots);
 
 // The files that the builds written in `build_ninja`, the text of the build.ninja CMake generated
