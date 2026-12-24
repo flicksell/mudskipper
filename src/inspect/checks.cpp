@@ -23,6 +23,7 @@
 #endif
 
 #include "nlohmann/json.hpp"
+#include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 #include "util/process.hpp"
 
@@ -407,6 +408,12 @@ public:
            library_name_allowed(library_name(resolve_path(path).filename().string()));
   }
 
+  // A library file that is the machine's and not the platform's, under a platform root or a link
+  // that leads there.
+  bool machine_library(const fs::path& path) const {
+    return contents_ && matcher_.resolves_into_platform(path) && !library_allowed(path);
+  }
+
   // A header, or an include folder, under a platform root.
   bool header_allowed(const fs::path& path) const {
     if (!contents_) {
@@ -439,10 +446,18 @@ public:
         return true;
       }
       // The compiler's own folders: lib/gcc/<triple>/<version>/include,
-      // lib/llvm-<version>/lib/clang/<version>/include.
+      // lib/llvm-<version>/lib/clang/<version>/include, and libc++'s in lib/llvm-<version>/include
+      // (c++/v1, <triple>/c++/v1), where the headers of LLVM's own libraries are too.
+      const auto part = [&](std::size_t i) {
+        return i < parts.size() ? std::string_view(parts[i]) : std::string_view();
+      };
       for (std::size_t i = 0; i < parts.size() && i < 3; ++i) {
-        if (parts[i] == "gcc" || parts[i] == "clang" || parts[i].starts_with("llvm-")) {
+        if (parts[i] == "gcc" || parts[i] == "clang") {
           return true;
+        }
+        if (parts[i].starts_with("llvm-")) {
+          return part(i + 1) == "lib" ? part(i + 2) == "clang"
+                                      : part(i + 2) == "c++" || part(i + 3) == "c++";
         }
       }
       return false;
@@ -451,7 +466,7 @@ public:
   }
 
   // A path found under a platform root, or resolving into one: whether it is the platform's.
-  // Files other than libraries and headers, and folders outside an include folder, are.
+  // Files other than libraries, and files and folders outside an include folder, are.
   bool allowed(const fs::path& path) const {
     if (!contents_) {
       return true;
@@ -463,7 +478,8 @@ public:
     if (fs::is_directory(path, error)) {
       return !under_include(path) || header_allowed(path);
     }
-    if (is_header_name(path.filename().string())) {
+    // Some have no extension (Eigen/Dense).
+    if (is_header_name(path.filename().string()) || under_include(path)) {
       return header_allowed(path);
     }
     return true;
@@ -489,10 +505,14 @@ public:
   }
 
 private:
+  // Whether `path` is in an include folder of a platform root: include, or a package's own
+  // (lib/<triple>/glib-2.0/include).
   bool under_include(const fs::path& path) const {
     const fs::path normalized = normalize_path(path);
     return std::ranges::any_of(matcher_.platform(), [&](const fs::path& root) {
-      return is_within(normalized, root / "include");
+      return is_within(normalized, root) &&
+             std::ranges::any_of(normalized.lexically_relative(root),
+                                 [](const fs::path& part) { return part == "include"; });
     });
   }
 
@@ -707,89 +727,53 @@ void scan_text_file_for_paths(std::string_view content, bool strip_hash_comments
   }
 }
 
-// One command call in a CMake file: its name and the positions of its '(' and matching ')'.
-struct CMakeCall {
-  std::string name;
-  std::size_t open = 0;
-  std::size_t close = 0;
-};
-
 bool is_cmake_word(char ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
          ch == '_';
 }
 
-// The command calls in `text`, outside quotes and comments.
-std::vector<CMakeCall> cmake_calls(std::string_view text) {
-  std::vector<CMakeCall> calls;
-  // Moves `i` past a comment or a quoted argument starting there; false if there is none.
-  const auto skip = [&](std::size_t& i) {
-    if (text[i] == '#') {
-      i = std::min(text.find('\n', i), text.size());
-      return true;
-    }
-    if (text[i] == '"') {
-      for (++i; i < text.size() && text[i] != '"'; ++i) {
-        i += text[i] == '\\' ? 1 : 0;
-      }
-      i = std::min(i + 1, text.size());
-      return true;
-    }
-    return false;
+// The commands whose arguments name places to look in. Not every command that begins with
+// `find_` does: find_package_message() and find_package_handle_standard_args() are given what was
+// found.
+bool is_search_command(std::string_view name) {
+  constexpr std::array<std::string_view, 6> commands = {
+      "find_library", "find_path",    "find_file",
+      "find_program", "find_package", "find_dependency",
   };
-  std::size_t i = 0;
-  while (i < text.size()) {
-    if (skip(i)) {
-      continue;
-    }
-    if (!is_cmake_word(text[i]) || (i > 0 && is_cmake_word(text[i - 1]))) {
-      ++i;
-      continue;
-    }
-    std::size_t end = i;
-    while (end < text.size() && is_cmake_word(text[end])) {
-      ++end;
-    }
-    CMakeCall call{ascii_lower(text.substr(i, end - i)), 0, 0};
-    i = end;
-    while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) {
-      ++i;
-    }
-    if (i >= text.size() || text[i] != '(') {
-      continue;
-    }
-    call.open = i;
-    int depth = 0;
-    while (i < text.size()) {
-      if (skip(i)) {
-        continue;
-      }
-      if (text[i] == '(') {
-        ++depth;
-      } else if (text[i] == ')' && --depth == 0) {
-        break;
-      }
-      ++i;
-    }
-    call.close = std::min(i, text.size());
-    calls.push_back(std::move(call));
-  }
-  return calls;
+  return std::ranges::find(commands, name) != commands.end();
 }
 
-// `content`, an installed CMake file, with the places it searches blanked (lines kept): the
-// arguments of every find_* command (PATHS /Library/Frameworks, HINTS /opt/local), and of every
-// set() of a variable that is used only there (SFMLConfig.cmake's FIND_SFML_PATHS). A search
-// place is not something found; what was found reaches the package's users through other
-// commands, which stay.
-std::string blank_search_places(std::string_view content) {
+// Whether a package's users read the variable `name`, by the names CMake packages give what they
+// found (FOO_LIBRARIES, FOO_INCLUDE_DIRS), whatever its own file does with it.
+bool is_result_variable(std::string_view name) {
+  const std::string lower = ascii_lower(name);
+  constexpr std::array<std::string_view, 8> endings = {
+      "_library",     "_libraries",    "_libs",         "_library_dir",
+      "_library_dirs", "_include_dir", "_include_dirs", "_includes",
+  };
+  return std::ranges::any_of(endings,
+                             [&](std::string_view ending) { return lower.ends_with(ending); });
+}
+
+// `content`, an installed CMake file, with the places it searches blanked (lines kept) and added
+// to `places`: the arguments of the search commands (PATHS /Library/Frameworks, HINTS /opt/local),
+// and of every set() of a variable that is used only there (SFMLConfig.cmake's FIND_SFML_PATHS)
+// and is not one the package's users read. A search place is not something found; what was found
+// reaches the package's users through other commands, which stay.
+std::string blank_search_places(std::string_view content, std::string& places) {
   std::string out(content);
-  const std::vector<CMakeCall> calls = cmake_calls(out);
-  const auto arguments = [&](const CMakeCall& call) {
-    return std::string_view(out).substr(call.open + 1, call.close - call.open - 1);
+  std::vector<CMakeCommand> calls;
+  CMakeReader reader(content);
+  while (auto call = reader.next()) {
+    if (call->close != std::string_view::npos) {
+      calls.push_back(std::move(*call));
+    }
+  }
+  const auto arguments = [&](const CMakeCommand& call) {
+    return content.substr(call.open + 1, call.close - call.open - 1);
   };
   // The variable a set() defines, and where its value starts.
-  const auto defined = [&](const CMakeCall& call) -> std::pair<std::string, std::size_t> {
+  const auto defined = [&](const CMakeCommand& call) -> std::pair<std::string, std::size_t> {
     const std::string_view args = arguments(call);
     std::size_t begin = 0;
     while (begin < args.size() && std::isspace(static_cast<unsigned char>(args[begin])) != 0) {
@@ -805,11 +789,11 @@ std::string blank_search_places(std::string_view content) {
     return {std::string(args.substr(begin, end - begin)), end};
   };
 
-  std::set<std::string> searched; // ${...} inside find_* arguments
+  std::set<std::string> searched; // ${...} inside a search command's arguments
   std::set<std::string> used;     // every other word
-  for (const CMakeCall& call : calls) {
+  for (const CMakeCommand& call : calls) {
     const std::string_view args = arguments(call);
-    if (call.name.starts_with("find_")) {
+    if (is_search_command(call.name)) {
       for (std::size_t at = args.find("${"); at != std::string_view::npos;
            at = args.find("${", at + 2)) {
         const std::size_t close = args.find('}', at);
@@ -834,15 +818,18 @@ std::string blank_search_places(std::string_view content) {
     }
   }
 
-  for (const CMakeCall& call : calls) {
+  for (const CMakeCommand& call : calls) {
     std::size_t from = call.open + 1;
-    if (!call.name.starts_with("find_")) {
+    if (!is_search_command(call.name)) {
       const auto [name, value] = defined(call);
-      if (name.empty() || !searched.contains(name) || used.contains(name)) {
+      if (name.empty() || !searched.contains(name) || used.contains(name) ||
+          is_result_variable(name)) {
         continue;
       }
       from += value;
     }
+    places.append(content.substr(from, call.close - from));
+    places += '\n';
     for (std::size_t i = from; i < call.close; ++i) {
       if (out[i] != '\n') {
         out[i] = ' ';
@@ -932,7 +919,8 @@ std::optional<std::string> link_item_value(std::string_view item) {
 }
 
 // Whether the linker, told `-l<name>`, takes a library mud built or the platform's: a file of
-// that name in one of `dirs` or in the lib folders of `prefixes`, or a platform library.
+// that name in one of `dirs` or in the lib folders of `prefixes`, or a platform library. `dirs`
+// may name the machine's folders (`-L/usr/lib/x86_64-linux-gnu`): what they hold does not count.
 bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
               const std::vector<fs::path>& prefixes, const PlatformJudge& judge) {
   if (name.starts_with(':')) {
@@ -952,7 +940,7 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
       const std::string filename = it->path().filename().string();
       if (is_library_path(it->path()) && filename.starts_with("lib") &&
-          library_name(filename) == name) {
+          library_name(filename) == name && !judge.machine_library(it->path())) {
         return true;
       }
     }
@@ -960,16 +948,37 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
   return false;
 }
 
-// The library `-l<name>` asks for, wherever in `prefixes` it is, relative to its prefix.
+// The words of a linker flag, or of several in one string: `-lz -lpng`, `-Wl,-Bstatic,-lpng`,
+// `SHELL:-Wl,--whole-archive /x/libfoo.a`, `LINKER:-lpng`.
+std::vector<std::string> flag_words(std::string_view flag) {
+  for (const std::string_view prefix : {"SHELL:", "LINKER:"}) {
+    if (flag.starts_with(prefix)) {
+      flag.remove_prefix(prefix.size());
+    }
+  }
+  std::vector<std::string> words;
+  while (!flag.empty()) {
+    const std::size_t end = std::min(flag.find_first_of(" \t,"), flag.size());
+    if (end > 0) {
+      words.emplace_back(flag.substr(0, end));
+    }
+    flag.remove_prefix(std::min(end + 1, flag.size()));
+  }
+  return words;
+}
+
+// The library `-l<name>` asks for, wherever in `prefixes` it is, relative to its prefix. A link
+// to one of the machine's is not it.
 std::optional<std::string> library_anywhere(std::string_view name,
-                                            const std::vector<fs::path>& prefixes) {
+                                            const std::vector<fs::path>& prefixes,
+                                            const PlatformJudge& judge) {
   for (const fs::path& prefix : prefixes) {
     std::error_code error;
     for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
          it.increment(error)) {
       const std::string filename = it->path().filename().string();
       if (filename.starts_with("lib") && is_library_path(it->path()) &&
-          library_name(filename) == name) {
+          library_name(filename) == name && !judge.machine_library(it->path())) {
         return generic_relative(it->path(), prefix);
       }
     }
@@ -990,22 +999,35 @@ void check_pc_libraries(const PkgConfigFile& parsed, const std::string& where,
       }
     }
   }
-  std::set<std::string> seen;
+  std::vector<std::string> flags;
   for (const std::vector<std::string>* list : {&parsed.libs, &parsed.libs_private}) {
-    for (const std::string& arg : *list) {
+    for (std::size_t i = 0; i < list->size(); ++i) {
+      const std::string& arg = (*list)[i];
       // A flag that holds a CMake list names no library: pkg-config passes it on as one word,
       // which no linker takes, so nothing of the machine reaches a user through it. Its paths
       // are checked with the file's other paths.
-      if (arg.starts_with("-l") && arg.size() > 2 && arg.find(';') == std::string::npos &&
-          seen.insert(arg).second &&
-          !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
-        // One the build made and the file looks for in the wrong folder is no library of the
-        // machine's, whether or not the machine has one of that name.
-        if (auto library = library_anywhere(std::string_view(arg).substr(2), prefixes)) {
-          misplaced.push_back(MisplacedLibrary{where, arg, std::move(*library)});
-        } else {
-          leaks.push_back(Leak{where, fs::path(arg)});
-        }
+      if (arg.find(';') != std::string::npos) {
+        continue;
+      }
+      if (arg == "-l" && i + 1 < list->size()) {
+        flags.push_back(arg + (*list)[++i]);
+      } else if (arg.starts_with("-Wl,")) {
+        std::ranges::move(flag_words(arg), std::back_inserter(flags));
+      } else {
+        flags.push_back(arg);
+      }
+    }
+  }
+  std::set<std::string> seen;
+  for (const std::string& arg : flags) {
+    if (arg.starts_with("-l") && arg.size() > 2 && seen.insert(arg).second &&
+        !linkable(std::string_view(arg).substr(2), dirs, prefixes, judge)) {
+      // One the build made and the file looks for in the wrong folder is no library of the
+      // machine's, whether or not the machine has one of that name.
+      if (auto library = library_anywhere(std::string_view(arg).substr(2), prefixes, judge)) {
+        misplaced.push_back(MisplacedLibrary{where, arg, std::move(*library)});
+      } else {
+        leaks.push_back(Leak{where, fs::path(arg)});
       }
     }
   }
@@ -1542,9 +1564,35 @@ Result<InstalledFindings> check_installed_files(const std::filesystem::path& pre
         scan_text_file_for_paths(*content, false, false, candidates);
       }
     } else if (ext == ".cmake") {
-      scan_text_file_for_paths(blank_search_places(*content), true, false, candidates);
+      std::string places;
+      scan_text_file_for_paths(blank_search_places(*content, places), true, false, candidates);
+      // A place to search is a folder. A library named where one belongs is found on the machine
+      // that has it; a program is a tool.
+      std::vector<fs::path> searched;
+      scan_text_file_for_paths(places, true, false, searched);
+      std::error_code ignored;
+      for (const fs::path& path : searched) {
+        if (!fs::is_directory(path, ignored) && !is_tool_executable(path)) {
+          candidates.push_back(path);
+        }
+      }
     } else {
       scan_text_file_for_paths(*content, true, ext == ".pc", candidates);
+    }
+    std::optional<PkgConfigFile> pc;
+    if (ext == ".pc") {
+      if (auto parsed =
+              parse_pkgconfig(*content, {{"pcfiledir", file.parent_path().generic_string()}})) {
+        pc = std::move(*parsed);
+        // What the flags come to: `${libdir}/libpng.so` is no path until libdir is known.
+        for (const std::vector<std::string>* list : {&pc->cflags, &pc->libs, &pc->libs_private}) {
+          for (const std::string& arg : *list) {
+            // The path of -I or -L whole: it may hold a space.
+            const bool joined = arg.starts_with("-I") || arg.starts_with("-L");
+            scan_string_value_for_paths(std::string_view(arg).substr(joined ? 2 : 0), candidates);
+          }
+        }
+      }
     }
 
     const std::string where = generic_relative(file, *root);
@@ -1566,22 +1614,18 @@ Result<InstalledFindings> check_installed_files(const std::filesystem::path& pre
         }
       }
     }
-    if (ext == ".pc") {
-      if (auto parsed =
-              parse_pkgconfig(*content, {{"pcfiledir", file.parent_path().generic_string()}})) {
-        if (judge.restricted()) {
-          check_pc_libraries(*parsed, where, prefixes, judge, found, findings.misplaced);
-        }
-        for (const std::vector<std::string>* list :
-             {&parsed->cflags, &parsed->libs, &parsed->libs_private}) {
-          for (const std::string& arg : *list) {
-            if (arg.find(';') != std::string::npos) {
-              findings.list_flags.push_back(ListFlag{where, arg});
-            }
+    if (pc) {
+      if (judge.restricted()) {
+        check_pc_libraries(*pc, where, prefixes, judge, found, findings.misplaced);
+      }
+      for (const std::vector<std::string>* list : {&pc->cflags, &pc->libs, &pc->libs_private}) {
+        for (const std::string& arg : *list) {
+          if (arg.find(';') != std::string::npos) {
+            findings.list_flags.push_back(ListFlag{where, arg});
           }
         }
-        unresolved_pc_requires(*parsed, where, prefixes, roots, findings.unresolved);
       }
+      unresolved_pc_requires(*pc, where, prefixes, roots, findings.unresolved);
     }
     // A copy of a source file names what its authors wrote, not what the build found here.
     if (!found.empty() && !copies.copied(file, *content)) {
@@ -1639,39 +1683,51 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
   const RootMatcher matcher(roots);
   const PlatformJudge judge(roots, matcher);
   std::set<std::pair<std::string, std::string>> seen;
+  // A library named by a flag or a bare name, which the linker looks for on the machine.
+  const auto name_refused = [&](std::string_view name) {
+    return !linkable(name, {}, library_prefixes, judge) && platform_has_library(name, roots);
+  };
+  const auto path_refused = [&](const fs::path& path) {
+    const RootKind kind = matcher.classify(path);
+    if (!judge.restricted() || kind == RootKind::outside || kind == RootKind::tool) {
+      return exists_non_root_absolute(path) && !allowed_path(path, roots);
+    }
+    return is_library_path(path) &&
+           (kind == RootKind::platform ||
+            (kind == RootKind::allowed && matcher.resolves_into_platform(path))) &&
+           !judge.library_allowed(path);
+  };
+  const auto refuse = [&](const std::string& target, const std::string& item) {
+    if (seen.emplace(target, item).second) {
+      leaks.push_back(Leak{target, fs::path(item)});
+    }
+  };
   for (const LinkItem& link : links) {
     const std::optional<std::string> item = link_item_value(link.item);
     if (!item || item->empty()) {
       continue;
     }
-    bool refused = false;
-    if (!judge.restricted()) {
-      // Names are the linker's to resolve; a library file is checked like any other path.
-      const fs::path path(*item);
-      refused = path.is_absolute() && exists_non_root_absolute(path) && !allowed_path(path, roots);
-    } else if (item->starts_with("-l")) {
-      refused = !linkable(item->substr(2), {}, library_prefixes, judge) &&
-                platform_has_library(std::string_view(*item).substr(2), roots);
-    } else if (item->starts_with('-') || item->find("::") != std::string::npos ||
-               item->starts_with("LINKER:") || item->starts_with("SHELL:")) {
-      continue; // a flag, or a target the probe could not resolve, reported elsewhere
-    } else if (item->find('/') != std::string::npos) {
-      const fs::path path(*item);
-      if (!path.is_absolute() || !is_library_path(path)) {
-        continue;
+    const fs::path path(*item);
+    if (item->starts_with('-') || item->starts_with("LINKER:") || item->starts_with("SHELL:")) {
+      // One item may hold several flags, which CMake passes on as they are.
+      for (const std::string& word : flag_words(*item)) {
+        const fs::path file(word);
+        if (word.starts_with("-l") && word.size() > 2
+                ? judge.restricted() && name_refused(std::string_view(word).substr(2))
+                : file.is_absolute() && is_library_path(file) && path_refused(file)) {
+          refuse(link.target, word);
+        }
       }
-      const RootKind kind = matcher.classify(path);
-      refused = ((kind == RootKind::outside || kind == RootKind::tool) &&
-                 exists_non_root_absolute(path)) ||
-                ((kind == RootKind::platform ||
-                  (kind == RootKind::allowed && matcher.resolves_into_platform(path))) &&
-                 !judge.library_allowed(path));
-    } else {
-      const std::string name = is_library_path(fs::path(*item)) ? library_name(*item) : *item;
-      refused = !linkable(name, {}, library_prefixes, judge) && platform_has_library(name, roots);
-    }
-    if (refused && seen.emplace(link.target, *item).second) {
-      leaks.push_back(Leak{link.target, fs::path(*item)});
+    } else if (path.is_absolute()) {
+      if (path_refused(path)) {
+        refuse(link.target, *item);
+      }
+    } else if (judge.restricted() && item->find("::") == std::string::npos &&
+               item->find('/') == std::string::npos) {
+      // `A::B` is a target the probe could not resolve, reported elsewhere.
+      if (name_refused(is_library_path(path) ? library_name(*item) : *item)) {
+        refuse(link.target, *item);
+      }
     }
   }
   return leaks;

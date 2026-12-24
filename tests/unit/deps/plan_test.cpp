@@ -966,6 +966,30 @@ TEST_CASE("refresh: a build refreshes the index only for what the lockfile does 
   CHECK(refresh({from_index("gone", "2")}) == mud::IndexRefresh::always);
 }
 
+TEST_CASE("refresh: a pin of a newer release than the index has needs no newer index") {
+  const auto entry_of = [](const std::string& version, const std::string& rest) {
+    auto parsed = mud::read_index_entry("name = \"fmt\"\nversion = \"" + version +
+                                            "\"\ngit = \"https://e/fmt\"\ntag = \"" + version +
+                                            "\"\nrev = \"" + commit_a + "\"\n" + rest,
+                                        "fmt.toml");
+    REQUIRE(parsed);
+    return *parsed;
+  };
+  const mud::Index index{{entry_of("1.0", "")}};
+  const auto refresh = [&](const std::string& recorded, const std::string& asked) {
+    mud::LockedPackage pin = locked("fmt", "1.1", git("https://e/fmt", "tag", "1.1", commit_a));
+    pin.entry = recorded;
+    mud::Lockfile lockfile;
+    lockfile.set(pin);
+    return mud::deps::index_refresh_for({from_index("fmt", asked)}, lockfile, index);
+  };
+  CHECK(refresh(entry_of("1.1", "").text, "1.1") == std::nullopt);
+  // Not what is asked for, or nothing that may stand in for the index's entry.
+  CHECK(refresh(entry_of("1.1", "").text, "1.2") == mud::IndexRefresh::always);
+  CHECK(refresh("", "1.1") == mud::IndexRefresh::always);
+  CHECK(refresh(entry_of("1.1", "find = [\"FMT\"]\n").text, "1.1") == mud::IndexRefresh::always);
+}
+
 TEST_CASE("declarations: a recorded declaration is used early only when the project writes it") {
   mud::LockedPackage pinned = locked("lib", "", git("https://e/lib", "tag", "v1", commit_a));
   pinned.declared = true;

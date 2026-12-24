@@ -496,6 +496,52 @@ TEST_CASE("check_installed_files reads the places an installed CMake file search
   CHECK(leaks->leaks[2].path == decoy / "include");
 }
 
+TEST_CASE("check_installed_files excuses only folders that nothing but a search is given") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "store/pkg";
+  const std::string machine = (temp.path / "machine/lib").generic_string();
+  const std::string library = machine + "/libmach.a";
+  test::put(library, "a");
+  const auto refused = [&](const std::string& config) {
+    test::put(prefix / "lib/cmake/pkg/pkgConfig.cmake", config);
+    Roots roots;
+    roots.allowed = {prefix};
+    const auto findings = mud::check_installed_files(prefix, roots);
+    REQUIRE(findings.has_value());
+    std::vector<std::string> paths;
+    for (const Leak& leak : findings->leaks) {
+      paths.push_back(leak.path.generic_string());
+    }
+    return paths;
+  };
+  using Paths = std::vector<std::string>;
+
+  // Commands named find_... that are given what was found.
+  const std::string set = "set(pkg_FOUND_LIBS pkg::pkg \"" + library + "\")\n";
+  CHECK(refused(set + "find_package_message(pkg \"Found: ${pkg_FOUND_LIBS}\" \"x\")\n") ==
+        Paths{library});
+  CHECK(refused(set + "find_package_handle_standard_args(pkg DEFAULT_MSG ${pkg_FOUND_LIBS})\n") ==
+        Paths{library});
+  // A library is no place to search, whatever is given it.
+  CHECK(refused(set + "find_library(M NAMES ${pkg_FOUND_LIBS})\n") == Paths{library});
+  CHECK(refused("find_library(M NAMES mach \"" + library + "\")\n") == Paths{library});
+  // A variable the package's users read, though its own file only searches it.
+  CHECK(refused("set(PKG_LIBRARY_DIRS " + machine + ")\nfind_library(M m HINTS ${PKG_LIBRARY_DIRS})\n") ==
+        Paths{machine});
+  // What only looks like a search: text in a comment or in a bracket argument.
+  CHECK(refused("#[[ find_library(M\n" + set + "]]\nset(PLACES " + machine + ")\n"
+                "#[[\nfind_library(M m ${PLACES})\n]]\n") == (Paths{library, machine}));
+  CHECK(refused("message([[find_library(]])\nset(PLACES " + machine + ")\n") == Paths{machine});
+
+  // Places to search.
+  for (const char* command : {"find_library", "find_path", "find_file", "find_program",
+                              "find_package", "find_dependency", "FIND_LIBRARY"}) {
+    CAPTURE(command);
+    CHECK(refused("set(PLACES " + machine + ")\n" + command + "(M m PATHS ${PLACES} " + machine +
+                  ")\n") == Paths{});
+  }
+}
+
 TEST_CASE("check_installed_files does not report a file installed as a copy of a source file") {
   test::TempDir temp;
   const fs::path sources = temp.path / "src/pkg";

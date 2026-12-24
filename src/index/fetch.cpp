@@ -31,10 +31,30 @@ std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"
 // <home>/index/<key16>: the copies fetched from one source.
 //   current      the name of the folder in use, a commit
 //   attempted    written whenever a refresh is tried; its time says when
-//   <commit>/    the `*.toml` files of the source's folder at that commit
+//   <commit>/    the `*.toml` files of the source's folder at that commit, and its installs.txt
 fs::path source_folder(const fs::path& home, const IndexSource& source) {
   const std::string key = sha256_hex(source.url + "#" + source.branch + ":" + source.dir);
   return home / "index" / key.substr(0, 16);
+}
+
+// `text`, which begins with a git repository, with a relative local path made absolute: it means
+// another repository in another folder. As git reads it, `https://...` and `host:path` are no
+// paths: they have a `:` before the first `/`, and it is not a drive's.
+std::string with_absolute_path(std::string_view text) {
+  const std::string_view url = text.substr(0, text.find('#'));
+  const std::size_t colon = url.find(':');
+  const fs::path path(url);
+  const bool remote = colon != std::string_view::npos && colon < url.find('/') &&
+                      !path.has_root_name();
+  std::error_code error;
+  if (url.empty() || remote || path.has_root_directory()) {
+    return std::string(text);
+  }
+  const fs::path absolute = fs::absolute(path, error);
+  if (error) {
+    return std::string(text);
+  }
+  return absolute.lexically_normal().generic_string() + std::string(text.substr(url.size()));
 }
 
 std::string describe(const IndexSource& source) {
@@ -138,6 +158,8 @@ Result<IndexSource> parse_index_source(std::string_view text) {
                     std::string(names::tool));
   };
   IndexSource source;
+  const std::string absolute = with_absolute_path(text);
+  text = absolute;
   const std::size_t hash = text.find('#');
   source.url = std::string(text.substr(0, hash));
   if (source.url.empty()) {
@@ -196,7 +218,7 @@ std::string trusted_index() {
   }
   const std::string value = get_env(names::env_index).value_or("");
   return value.empty() || value == names::builtin_index ? std::string(names::default_index)
-                                                        : value;
+                                                        : with_absolute_path(value);
 }
 
 std::optional<fs::path> fetched_index_dir(const IndexSource& source) {
@@ -276,8 +298,9 @@ Result<FetchedIndex> update_index() {
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  // Another process tried while this one waited: what it fetched is as new as a fetch now.
-  if (const auto tried = modified(folder / "attempted"); tried && *tried >= asked) {
+  // Another process put a copy in place while this one waited: it is as new as a fetch now. One
+  // that failed wrote `attempted` only.
+  if (const auto fetched = modified(folder / "current"); fetched && *fetched >= asked) {
     if (const auto commit = current_commit(folder)) {
       return FetchedIndex{*commit, count_entries(folder / *commit)};
     }
@@ -305,11 +328,19 @@ Result<FetchedIndex> update_index() {
                                   "; the copy in use stays",
                               exit_failure});
   }
+  std::optional<std::string> installs;
+  std::error_code error;
+  if (fs::is_regular_file(fetched / installs_file, error)) {
+    auto text = read_file(fetched / installs_file);
+    if (!text) {
+      return fetch_failed(text.error());
+    }
+    installs = std::move(*text);
+  }
 
   // The new copy is written beside the others and then named in `current`, so that a process
   // reading the index meanwhile reads one copy or the other, whole.
   const fs::path target = folder / *commit;
-  std::error_code error;
   if (!fs::is_directory(target, error)) {
     const fs::path staging = folder / (*commit + ".tmp-" + random_suffix());
     for (const auto& [name, text] : *files) {
@@ -325,6 +356,12 @@ Result<FetchedIndex> update_index() {
         return fetch_failed(Error{"cannot write the index to " + target.string(), {},
                                   exit_failure});
       }
+    }
+  }
+  if (installs) {
+    // A copy of this commit that an older mud fetched has none.
+    if (auto written = write_file_if_changed(target / installs_file, *installs); !written) {
+      return fetch_failed(written.error());
     }
   }
   const std::optional<std::string> previous = current_commit(folder);

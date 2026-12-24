@@ -55,7 +55,8 @@ struct FakeUsr {
     fs::create_symlink("libbrotlidec.so.1.1.0", lib / "libGL.so");
     for (const char* header : {"stdio.h", "X11/Xlib.h", "brotli/decode.h", "zlib.h",
                                "x86_64-linux-gnu/bits/types.h", "c++/13/vector",
-                               "x86_64-linux-gnu/c++/13/bits/c++config.h", "freetype2/ft2build.h"}) {
+                               "x86_64-linux-gnu/c++/13/bits/c++config.h", "freetype2/ft2build.h",
+                               "eigen3/Eigen/Dense"}) {
       test::put(include / header, "/* */");
     }
     test::put(usr / "lib/gcc/x86_64-linux-gnu/13/include/stddef.h", "/* */");
@@ -171,6 +172,8 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
   cache += "X11_HEADER:FILEPATH=" + (usr.include / "X11/Xlib.h").string() + "\n";
   cache += "BROTLI_HEADER:FILEPATH=" + (usr.include / "brotli/decode.h").string() + "\n";
   cache += "FT_DIR:PATH=" + (usr.include / "freetype2").string() + "\n";
+  cache += "GLIB_CONFIG_DIR:PATH=" + (usr.lib / "glib-2.0/include").string() + "\n";
+  cache += "EIGEN:FILEPATH=" + (usr.include / "eigen3/Eigen/Dense").string() + "\n";
   cache += "PROTOCOLS:PATH=" + (usr.usr / "share/wayland-protocols").string() + "\n";
 
   const mud::CacheFindings findings = mud::check_cache(cache, usr.roots);
@@ -179,7 +182,8 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
     leaks.push_back(leak.where);
   }
   CHECK(leaks == std::vector<std::string>{"BROTLIDEC_LIBRARIES", "LINKED", "STORE_LINK",
-                                          "X11_Xft_LIB", "BROTLI_HEADER", "FT_DIR"});
+                                          "X11_Xft_LIB", "BROTLI_HEADER", "FT_DIR",
+                                          "GLIB_CONFIG_DIR", "EIGEN"});
   std::vector<std::string> noted;
   for (const PathNote& note : findings.system_paths) {
     noted.push_back(note.entry);
@@ -193,13 +197,13 @@ TEST_CASE("the cache check refuses a library under a platform root that is not t
   const mud::CacheFindings unrestricted = mud::check_cache(cache, open);
   CHECK(unrestricted.leaks.empty());
   // STORE_LINK too: a link in the store is classified where it leads.
-  CHECK(unrestricted.system_paths.size() == 12);
+  CHECK(unrestricted.system_paths.size() == 14);
 }
 
 TEST_CASE("the header check allows only the platform's headers and linker inputs under a platform root") {
   test::TempDir temp;
   const FakeUsr usr(temp.path);
-  std::string deps = "obj.o: #deps 16, deps mtime 1 (VALID)\n";
+  std::string deps = "obj.o: #deps 20, deps mtime 1 (VALID)\n";
   for (const fs::path& header :
        {usr.include / "stdio.h", usr.include / "x86_64-linux-gnu/bits/types.h",
         usr.include / "c++/13/vector", usr.include / "x86_64-linux-gnu/c++/13/bits/c++config.h",
@@ -209,16 +213,22 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
         // Linker inputs, which CMake records too when the linker writes dependencies.
         usr.lib / "Scrt1.o", usr.usr / "lib/gcc/x86_64-linux-gnu/13/crtbeginS.o",
         usr.lib / "libstdc++.so.6", usr.lib / "libbrotlidec.so",
+        // Clang's own headers and libc++, and LLVM's libraries beside them.
+        usr.usr / "lib/llvm-18/lib/clang/18/include/stddef.h",
+        usr.usr / "lib/llvm-18/include/c++/v1/vector",
+        usr.usr / "lib/llvm-18/include/x86_64-pc-linux-gnu/c++/v1/__config_site",
+        usr.usr / "lib/llvm-18/include/clang/AST/Decl.h",
         // What the configure read, which AUTOMOC's step depends on.
         usr.lib / "cmake/PulseAudio/PulseAudioConfig.cmake"}) {
     deps += "    " + header.string() + "\n";
   }
   const auto leaks = mud::check_headers(deps, temp.path / "build", usr.roots).leaks;
-  REQUIRE(leaks.size() == 4);
+  REQUIRE(leaks.size() == 5);
   CHECK(leaks[0].path == usr.include / "brotli/decode.h");
   CHECK(leaks[1].path == usr.include / "zlib.h");
   CHECK(leaks[2].path == usr.lib / "glib-2.0/include/glibconfig.h");
   CHECK(leaks[3].path == usr.lib / "libbrotlidec.so");
+  CHECK(leaks[4].path == usr.usr / "lib/llvm-18/include/clang/AST/Decl.h");
   CHECK(leaks[0].where == "obj.o");
 }
 
@@ -262,6 +272,45 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
   CHECK(unrestricted->unresolved ==
         std::vector<UnresolvedRequire>{{"lib/pkgconfig/foo.pc", "libbrotlidec"},
                                        {"lib/pkgconfig/foo.pc", "x11"}});
+}
+
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("a .pc file cannot bring a library or headers of the machine through what it spells" *
+          test::unix_only) {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "foo";
+  test::put(prefix / "lib/libfoo.a", "archive");
+  fs::create_symlink(usr.lib / "libzstd.so", prefix / "lib/libzstd.so");
+  const std::string head = "prefix=" + prefix.string() + "\nplatform=" + usr.usr.string() +
+                           "\nmachine=" + usr.lib.string() + "\nName: foo\n";
+  const auto refused = [&](const std::string& fields) {
+    test::put(prefix / "lib/pkgconfig/foo.pc", head + fields + "\n");
+    const auto found = mud::check_installed_files(prefix, usr.roots);
+    REQUIRE(found.has_value());
+    std::vector<std::string> paths;
+    for (const Leak& leak : found->leaks) {
+      paths.push_back(leak.path.string());
+    }
+    return paths;
+  };
+  using Paths = std::vector<std::string>;
+
+  // The folder of the machine's libraries does not make them the entry's; nor does a link.
+  CHECK(refused("Libs: -L${prefix}/lib -L${machine} -lfoo -lbrotlidec") == Paths{"-lbrotlidec"});
+  CHECK(refused("Libs: -L${prefix}/lib -lfoo -lzstd") == Paths{"-lzstd"});
+  CHECK(refused("Libs: -L${machine} -lX11 -lm") == Paths{});
+  // Other spellings of `-l`.
+  CHECK(refused("Libs: -l brotlidec") == Paths{"-lbrotlidec"});
+  CHECK(refused("Libs: -Wl,-Bstatic,-lbrotlidec,-Bdynamic") == Paths{"-lbrotlidec"});
+  // Paths that exist only once the variables are filled in.
+  CHECK(refused("Libs: ${machine}/libbrotlidec.so") == Paths{(usr.lib / "libbrotlidec.so").string()});
+  CHECK(refused("Cflags: -I${platform}/include/freetype2") ==
+        Paths{(usr.include / "freetype2").string()});
+  // A package's include folder that is not under include/.
+  CHECK(refused("Cflags: -I${machine}/glib-2.0/include") ==
+        Paths{(usr.lib / "glib-2.0/include").string()});
+  CHECK(refused("Cflags: -I${machine}/dbus-1.0/include -I${platform}/include") == Paths{});
 }
 
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
@@ -380,6 +429,8 @@ TEST_CASE("the link check refuses what a target would link from the machine" *
   const FakeUsr usr(temp.path);
   const fs::path prefix = temp.path / "store" / "foo";
   test::put(prefix / "lib/libfoo.a", "archive");
+  const fs::path object = temp.path / "machine" / "mach.o";
+  test::put(object, "object");
 
   const std::vector<LinkItem> links = {
       {"Foo::foo", (prefix / "lib/libfoo.a").string()},
@@ -398,6 +449,15 @@ TEST_CASE("the link check refuses what a target would link from the machine" *
       {"Foo::foo", "-pthread"},
       {"Foo::foo", "Missing::target"},
       {"Foo::bar", "-l:libbrotlidec.a"},
+      // Several flags in one item, and flags inside one.
+      {"Foo::baz", "-lm -lbrotlidec"},
+      {"Foo::baz", "SHELL:-Wl,--whole-archive -lbrotlienc -Wl,--no-whole-archive"},
+      {"Foo::baz", "LINKER:-Bstatic,-lzstd"},
+      {"Foo::baz", "-Wl,-Bstatic," + (usr.lib / "libbrotlidec.a").string()},
+      {"Foo::baz", "-Wl,-u,zstd"},
+      // An object of another folder of the machine; one of the platform's is the toolchain's.
+      {"Foo::baz", object.string()},
+      {"Foo::baz", (usr.lib / "Scrt1.o").string()},
   };
   const std::vector<Leak> leaks = mud::check_links(links, usr.roots, {prefix});
   std::vector<std::string> refused;
@@ -407,9 +467,15 @@ TEST_CASE("the link check refuses what a target would link from the machine" *
   CHECK(refused == std::vector<std::string>{"Foo::foo " + (usr.lib / "libbrotlidec.so").string(),
                                             "Foo::foo " + (usr.lib / "libGL.so").string(),
                                             "Foo::foo -lbrotlidec", "Foo::foo brotlienc",
-                                            "Foo::foo zstd", "Foo::bar -l:libbrotlidec.a"});
+                                            "Foo::foo zstd", "Foo::bar -l:libbrotlidec.a",
+                                            "Foo::baz -lbrotlidec", "Foo::baz -lbrotlienc",
+                                            "Foo::baz -lzstd",
+                                            "Foo::baz " + (usr.lib / "libbrotlidec.a").string(),
+                                            "Foo::baz " + object.string()});
 
   Roots open = usr.roots;
   open.platform_contents.reset();
-  CHECK(mud::check_links(links, open, {prefix}).empty());
+  const std::vector<Leak> outside = mud::check_links(links, open, {prefix});
+  REQUIRE(outside.size() == 1);
+  CHECK(outside[0].path == object);
 }

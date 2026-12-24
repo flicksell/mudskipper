@@ -99,6 +99,28 @@ TEST_CASE("parse_set_output reads NAME=VALUE lines") {
                            {"ProgramFiles(x86)", "C:\\Program Files (x86)"}});
 }
 
+TEST_CASE("msvc_environment_stands asks for the toolset and the Windows SDK it names") {
+  test::TempDir temp;
+  const fs::path tools = temp.path / "VC/Tools/MSVC/14.44.35207";
+  const fs::path kits = temp.path / "Windows Kits/10";
+  fs::create_directories(tools);
+  test::put(kits / "Include/10.0.26100.0/um/Windows.h", "");
+  const std::map<std::string, std::string> environment = {
+      {"VCToolsInstallDir", tools.string() + "/"},
+      {"WindowsSdkDir", kits.string() + "/"},
+      {"WindowsSDKVersion", "10.0.26100.0\\"},
+  };
+  CHECK(mud::internal::msvc_environment_stands(environment));
+  // Another SDK put in its place, no SDK at all, and another toolset.
+  auto other = environment;
+  other["WindowsSDKVersion"] = "10.0.22621.0\\";
+  CHECK_FALSE(mud::internal::msvc_environment_stands(other));
+  other.erase("WindowsSDKVersion");
+  CHECK_FALSE(mud::internal::msvc_environment_stands(other));
+  fs::remove_all(tools);
+  CHECK_FALSE(mud::internal::msvc_environment_stands(environment));
+}
+
 TEST_CASE("utf16le_to_utf8 converts what cmd /u writes") {
   const auto utf16 = [](std::u16string_view text) {
     std::string bytes;
@@ -384,6 +406,21 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   const auto recaptured = mud::detect_compiler();
   REQUIRE(recaptured.has_value());
   CHECK(recaptured->environment == compiler->environment);
+
+  // So is one whose Windows SDK is gone, as when the installer put another in its place.
+  std::string replaced = test::get(cache);
+  const std::string gone = "10.0.1.0";
+  for (std::size_t at = replaced.find(compiler->sdk_version); at != std::string::npos;
+       at = replaced.find(compiler->sdk_version, at + gone.size())) {
+    replaced.replace(at, compiler->sdk_version.size(), gone);
+  }
+  REQUIRE(contains(replaced, gone));
+  test::put(cache, replaced);
+  CHECK_FALSE(mud::compiler_in_environment(compiler->environment_id).has_value());
+  const auto with_sdk = mud::detect_compiler();
+  REQUIRE(with_sdk.has_value());
+  CHECK(with_sdk->sdk_version == compiler->sdk_version);
+  CHECK(with_sdk->environment == compiler->environment);
 
   const Profile profile = mud::make_profile(*compiler, mud::Tools{}, ProfileName::dev, 23, false);
   CHECK(profile.os == Os::windows);

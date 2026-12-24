@@ -4,8 +4,11 @@ The index source is a local git repository: never the network."""
 
 import os
 import shutil
+import subprocess
 import time
+import unittest
 
+import mudtest
 from mudtest import MudTestCase, _toml_key, _toml_value
 
 
@@ -201,6 +204,73 @@ class IndexFetchTest(MudTestCase):
             res = self.mud("index", "update", env=env)
             self.assertExit(res, 2)
             self.assertErrorFormat(res, require_help=True)
+
+    def test_the_table_of_what_entries_install_is_fetched_with_the_index(self):
+        source = self.index_repo({"basic-leaf": self.leaf_entry()})
+        repo = self.tmp / "index-repo"
+        (repo / "registry" / "installs.txt").write_text(
+            "basic-leaf 1.0.0 include=weirdhdr\n", encoding="utf-8")
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", "what entries install")
+        env = self.env_with(source)
+        res = self.mud("index", "update", env=env)
+        self.assertOk(res)
+        self.assertIn("1 libraries", res.err)
+        proj = self.make_project(
+            "app", {"mud.toml": manifest(),
+                    "src/main.cpp": "#include <weirdhdr/x.h>\nint main() { return 0; }\n"})
+        res = self.mud("build", cwd=proj, env=env)
+        self.assertExit(res, 1)
+        self.assertIn("mud add basic-leaf", res.err)
+
+        # A copy of the same commit without the table, as an older mud left it, is given it.
+        [table] = list((self.home / "index").glob("*/*/installs.txt"))
+        table.unlink()
+        self.assertOk(self.mud("index", "update", env=env))
+        self.assertTrue(table.is_file())
+
+    @unittest.skipIf(os.name == "nt", "the git that waits is a shell script")
+    def test_a_process_that_waited_for_a_refresh_uses_its_result(self):
+        env = self.env_with(self.index_repo({"basic-leaf": self.leaf_entry()}))
+        # A git whose clone waits until the test lets it go, and notes that it ran. The first one
+        # fails when the test says so.
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        go, clones, broken = (self.tmp / name for name in ("go", "clones", "broken"))
+        script = bin_dir / "git"
+        script.write_text(
+            "#!/bin/sh\n"
+            'case " $* " in *" clone "*)\n'
+            f'  echo x >> "{clones}"\n'
+            f'  i=0; while [ ! -e "{go}" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n'
+            f'  if [ -e "{broken}" ]; then rm "{broken}"; exit 1; fi;;\n'
+            "esac\n"
+            f'exec "{shutil.which("git")}" "$@"\n', encoding="utf-8")
+        script.chmod(0o755)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+
+        def two_updates():
+            """The exit codes of an update and of one that waits for it, and the clones made."""
+            for path in (go, clones):
+                path.unlink(missing_ok=True)
+            command = [str(mudtest.MUD_BINARY), "index", "update"]
+            first = subprocess.Popen(command, env=env, cwd=self.tmp, stderr=subprocess.PIPE, text=True)
+            deadline = time.time() + 30
+            while not clones.exists() and time.time() < deadline:
+                time.sleep(0.02)
+            second = subprocess.Popen(command, env=env, cwd=self.tmp, stderr=subprocess.PIPE, text=True)
+            self.assertIn("Waiting for another mud process", second.stderr.readline())
+            go.touch()
+            first_err, second_err = first.communicate(timeout=60)[1], second.communicate(timeout=60)[1]
+            self.assertEqual(second.returncode, 0, msg=second_err)
+            return first.returncode, len(clones.read_text().splitlines()), first_err + second_err
+
+        code, count, err = two_updates()
+        self.assertEqual((code, count), (0, 1), msg=err)
+        # One that failed leaves no result to use.
+        broken.touch()
+        code, count, err = two_updates()
+        self.assertEqual((code, count), (1, 2), msg=err)
 
     def test_a_lockfile_without_entries_still_builds_and_records_them(self):
         url, rev = self.lib_repo("basic-leaf")

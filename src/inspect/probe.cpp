@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "intercept/intercept.hpp"
+#include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 #include "util/process.hpp"
 
@@ -360,23 +361,12 @@ bool names_dependency(const fs::path& config_dir, std::string_view package) {
     if (ascii_lower(it->path().extension().string()) != ".cmake") {
       continue;
     }
-    const std::string text = ascii_lower(read_file(it->path()).value_or(""));
-    for (const std::string_view call : {"find_dependency", "find_package"}) {
-      for (std::size_t at = text.find(call); at != std::string::npos;
-           at = text.find(call, at + 1)) {
-        std::size_t i = text.find_first_not_of(" \t", at + call.size());
-        if (i == std::string::npos || text[i] != '(') {
-          continue;
-        }
-        i = text.find_first_not_of(" \t\r\n\"", i + 1);
-        if (i == std::string::npos || text.compare(i, wanted.size(), wanted) != 0) {
-          continue;
-        }
-        const std::size_t after = i + wanted.size();
-        if (after >= text.size() || std::string_view(" \t\r\n\")").find(text[after]) !=
-                                        std::string_view::npos) {
-          return true;
-        }
+    const std::string text = read_file(it->path()).value_or("");
+    CMakeReader reader(text);
+    while (const auto command = reader.next()) {
+      if ((command->name == "find_dependency" || command->name == "find_package") &&
+          !command->args.empty() && ascii_lower(command->args.front()) == wanted) {
+        return true;
       }
     }
   }
