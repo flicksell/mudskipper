@@ -267,7 +267,8 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
     add_executable(target, false);
   }
 
-  if (!package.tests.empty()) {
+  // A script may add tests of its own, which CMake drops without a word when testing is off.
+  if (!package.tests.empty() || (package.script && form != Form::installable)) {
     out += "\nenable_testing()\n";
     for (const auto& test : package.tests) {
       out += "add_test(NAME " + test.name + " COMMAND " + test.cmake_name +
@@ -651,7 +652,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     const Shape shape = shape_of(member.package);
     cxx = cxx || shape.has_cxx || !shape.has_sources;
     c = c || shape.has_c;
-    tests = tests || !member.package.tests.empty();
+    tests = tests || !member.package.tests.empty() || member.package.script;
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
                (member.dir == "." ? "" : "/" + escape(member.dir, false)) + "\")\n";

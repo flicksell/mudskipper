@@ -234,7 +234,7 @@ std::optional<fs::path> fetched_index_dir(const IndexSource& source) {
   return folder / *commit;
 }
 
-IndexOrigin index_origin() {
+IndexOrigin index_origin(const Index& index) {
   IndexOrigin origin;
   if (const auto registry = get_env(names::env_registry); registry && !registry->empty()) {
     origin.kind = IndexOrigin::Kind::registry;
@@ -248,6 +248,10 @@ IndexOrigin index_origin() {
   }
   const fs::path folder = source_folder(*home, **source);
   if (const auto commit = current_commit(folder)) {
+    if (!index.fetched) {
+      origin.passed_over = true;
+      return origin;
+    }
     origin.kind = IndexOrigin::Kind::fetched;
     origin.where = describe(**source);
     origin.commit = *commit;

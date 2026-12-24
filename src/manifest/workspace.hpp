@@ -55,6 +55,10 @@ workspace_root(const std::filesystem::path& project_root);
 Result<std::optional<std::filesystem::path>>
 workspace_above(const std::filesystem::path& project_root);
 
+// The folders below `folder`, relative to it, of the members of the workspace it is the root or a
+// member of. Reads no manifest but the one with [workspace]; one that is wrong names none.
+std::vector<std::string> members_below(const std::filesystem::path& folder);
+
 // The text a member's mud.toml is about to have, to be checked before it is written.
 struct EditedManifest {
   std::string dir;

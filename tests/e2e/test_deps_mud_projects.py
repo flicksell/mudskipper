@@ -199,6 +199,29 @@ class MudProjectDependency(MudTestCase):
         self.assertIn("`tool` is a mud project without a library", err)
         self.assertIn("only a library can be a dependency", help_line)
 
+    def test_a_workspace_root_is_built_without_the_files_of_its_members(self):
+        member = {
+            "mud.toml": '[package]\nname = "extra"\nversion = "0.1.0"\n\n'
+            '[build]\ndefines = ["EXTRA=1"]\n',
+            "src/main.cpp": "#ifndef EXTRA\n#error built without its own settings\n#endif\n"
+            "int main() { return 0; }\n",
+        }
+        self.make_project(
+            "ws",
+            {
+                "mud.toml": '[workspace]\nmembers = ["plugins/*"]\n\n'
+                '[package]\nname = "greet"\nversion = "0.1.0"\n\n[lib]\nsources = ["**/*.cpp"]\n',
+                "include/greet/greet.hpp": "#pragma once\nnamespace greet { int value(); }\n",
+                "src/greet.cpp": '#include "greet/greet.hpp"\nint greet::value() { return 5; }\n',
+                **{f"plugins/extra/{path}": text for path, text in member.items()},
+            },
+        )
+        self.assertOk(self.mud("build", cwd=self.tmp / "ws"))
+        proj = self.app('greet = { path = "../ws" }')
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.out, "greet=5\n")
+
     def test_the_dependency_name_is_the_package_name(self):
         url, rev = self.repo("greet", GREET)
         proj = self.app(f'hello = {{ git = "{url}", rev = "{rev}" }}', main="int main() {}\n")

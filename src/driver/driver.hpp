@@ -122,6 +122,10 @@ struct MissingFile {
 // In the order the output names them, each once.
 std::vector<MissingFile> missing_files(std::string_view output);
 
+// Ninja's output in parts, each from the `FAILED: ` line of a step to the next one's, with `/` in
+// paths and without colours. The whole of it when it names no step.
+std::vector<std::string> failed_steps(std::string_view output);
+
 // Those of `missing` that `files` could be explained by, in the order of the files: a lookup
 // whose package installs the file (the table of what entries install, else the file's name and
 // folder as missing_lookups matches names), or that looked for it by name.

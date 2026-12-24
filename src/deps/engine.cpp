@@ -508,7 +508,7 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) 
                   " in [cmake] root, which does not exist");
     }
   } else {
-    auto package = resolve_package(*manifest, list_files(dir));
+    auto package = load_used_package(dir, *manifest);
     if (!package) {
       return as_failure(package.error());
     }
@@ -982,8 +982,7 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
 // The systems `spec`'s index entry is built on, as text ("windows", "linux and macos"), when
 // they leave out the one mud runs on (index.md, "Systems"); else empty.
 namespace {
-std::string built_elsewhere(const PackageSpec& spec) {
-  const std::vector<std::string>& systems = spec.systems;
+std::string built_elsewhere(const std::vector<std::string>& systems) {
   if (systems.empty() || std::find(systems.begin(), systems.end(), host_system()) != systems.end()) {
     return {};
   }
@@ -993,6 +992,7 @@ std::string built_elsewhere(const PackageSpec& spec) {
   }
   return text;
 }
+std::string built_elsewhere(const PackageSpec& spec) { return built_elsewhere(spec.systems); }
 } // namespace
 
 Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
@@ -3465,6 +3465,14 @@ fs::path lockfile_path(const fs::path& project_root) {
     return project_root / names::lockfile;
   }
   return project_root / names::project_dir / names::lockfile;
+}
+
+std::string built_elsewhere(const LockedPackage& package) {
+  if (package.entry.empty()) {
+    return {};
+  }
+  const auto entry = read_index_entry(package.entry, package.name + ".toml");
+  return entry ? built_elsewhere(entry->systems) : std::string();
 }
 
 Result<Lockfile> load_project_lockfile(const fs::path& project_root) {

@@ -27,6 +27,7 @@
 #include "intercept/intercept.hpp"
 #include "manifest/manifest.hpp"
 #include "nlohmann/json.hpp"
+#include "util/build_output.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -609,6 +610,18 @@ std::vector<MissingFile> missing_files(std::string_view output) {
     }
   }
   return files;
+}
+
+std::vector<std::string> failed_steps(std::string_view output) {
+  std::string text = without_colour(output);
+  std::ranges::replace(text, '\\', '/');
+  std::vector<std::string> steps;
+  for (const std::string_view line : lines_of(text)) {
+    if (line.starts_with("FAILED: ")) steps.emplace_back();
+    if (!steps.empty()) steps.back().append(line).append("\n");
+  }
+  if (steps.empty()) steps.push_back(std::move(text));
+  return steps;
 }
 
 std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,

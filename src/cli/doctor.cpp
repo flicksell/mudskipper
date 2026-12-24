@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -39,26 +40,17 @@ struct Check {
 
 std::string tool() { return std::string(names::tool); }
 
-// The first line of what a `<program> --version` prints, or empty.
-std::string version_line(const Command& command) {
+// The first line of what a `<program> --version` prints, without `prefix`, or empty.
+std::string version_line(const Command& command, std::string_view prefix) {
   auto printed = capture(command);
   if (!printed || printed->exit_code != 0) {
     return {};
   }
   std::string line = printed->out.substr(0, printed->out.find_first_of("\r\n"));
-  for (const std::string_view prefix : {"cmake version ", "git version "}) {
-    if (line.starts_with(prefix)) {
-      line.erase(0, prefix.size());
-    }
+  if (line.starts_with(prefix)) {
+    line.erase(0, prefix.size());
   }
   return line;
-}
-
-std::string version_line(const fs::path& program) {
-  Command command;
-  command.program = program;
-  command.args = {"--version"};
-  return version_line(command);
 }
 
 // The oldest version of each compiler that supports C++20, mud's default standard.
@@ -150,11 +142,19 @@ Check tool_check(const ToolChoice& choice) {
               choice.variable + " is set to " + choice.value + ", which is not an executable file",
               "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
     }
-    const std::string version = version_line(choice.path);
+    Command command;
+    command.program = choice.path;
+    command.args = {"--version"};
+    const std::string version =
+        version_line(command, choice.tool == "cmake" ? "cmake version " : "");
+    if (version.empty() || version.front() < '0' || version.front() > '9') {
+      return {Status::fail, choice.tool,
+              choice.variable + " is set to " + choice.value + ", which does not answer " +
+                  "`--version` like " + (choice.tool == "cmake" ? "CMake" : "Ninja"),
+              "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
+    }
     Check check{Status::ok, choice.tool,
-                (version.empty() ? "" : version + ", ") + "from " + choice.variable + ", " +
-                    choice.path.string(),
-                ""};
+                version + ", from " + choice.variable + ", " + choice.path.string(), ""};
     // The generated project, the hook and wrapped mode need CMake 3.28 (interception.md).
     if (choice.tool == "cmake" && is_version(version) && compare_versions(version, "3.28") < 0) {
       check.status = Status::fail;
@@ -177,7 +177,7 @@ Check git_check() {
     return {Status::warn, "git", "not found: needed for libraries with a git source",
             git_install_help()};
   }
-  const std::string version = version_line(*command);
+  const std::string version = version_line(*command, "git version ");
   return {Status::ok, "git",
           (version.empty() ? "" : version + ", ") + command->program.string(), ""};
 }
@@ -286,7 +286,8 @@ Check index_check() {
                 count + (newest ? ", last changed " + age_text(*newest) : ""),
             ""};
   }
-  if (const IndexOrigin origin = index_origin(); origin.kind == IndexOrigin::Kind::fetched) {
+  const IndexOrigin origin = index_origin(*index);
+  if (origin.kind == IndexOrigin::Kind::fetched) {
     return {Status::ok, "index",
             "fetched from " + origin.where + " at " + origin.commit.substr(0, 10) + ", " + count +
                 (origin.fetched_at ? ", fetched " + age_text(*origin.fetched_at) : "") +
@@ -299,6 +300,11 @@ Check index_check() {
     if (!error) {
       age = ", as old as this " + tool() + " binary: " + age_text(time);
     }
+  }
+  if (origin.passed_over) {
+    return {Status::warn, "index",
+            "built into " + tool() + ", " + count + age + "; the fetched index does not load",
+            "upgrade " + tool() + ", or `" + tool() + " index update` when the copy is damaged"};
   }
   return {Status::ok, "index", "built into " + tool() + ", " + count + age, ""};
 }

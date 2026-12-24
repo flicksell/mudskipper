@@ -188,7 +188,7 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
     out = std::string(name) + "\n";
     line(out, "from", "not in the index");
   } else {
-    const IndexOrigin origin = index_origin();
+    const IndexOrigin origin = index_origin(*index);
     out = entry->name + " " + entry->version + "\n";
     line(out, "from",
          origin.kind == IndexOrigin::Kind::registry

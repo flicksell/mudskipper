@@ -47,6 +47,20 @@ class TestCommandTest(MudTestCase):
         self.assertOk(res)
         self.assertTrue(res.err.strip(), msg=f"expected status line on stderr\n{res!r}")
 
+    def test_the_tests_a_script_adds(self):
+        proj = self.project("exe-only")
+        (proj / "build.cmake").write_text(
+            "add_test(NAME extra COMMAND ${CMAKE_COMMAND} -E false)\n", encoding="utf-8"
+        )
+        res = self.mud("test", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("Testing 1 test\n", res.err)
+        self.assertIn("extra", res.out)
+        self.assertExit(self.mud("test", "extra", cwd=proj), 1)
+        missing = self.mud("test", "other", cwd=proj)
+        self.assertExit(missing, 2)
+        self.assertErrorFormat(missing, require_help=True)
+
     def test_runs_from_subdirectory(self):
         proj = self.project("app-lib-test")
         res = self.mud("test", cwd=proj / "src")

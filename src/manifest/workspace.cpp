@@ -421,6 +421,29 @@ Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
   return *own ? std::optional<fs::path>(project_root) : std::nullopt;
 }
 
+std::vector<std::string> members_below(const fs::path& folder) {
+  const auto root = workspace_root(folder);
+  if (!root || !*root) {
+    return {};
+  }
+  const auto text = read_file(**root / names::manifest);
+  const auto spec = text ? parse_workspace(*text, names::manifest)
+                         : Result<std::optional<WorkspaceSpec>>(std::nullopt);
+  if (!spec || !*spec) {
+    return {};
+  }
+  std::vector<std::string> below;
+  for (const std::string& member : member_folders(**root, **spec).members) {
+    const std::string relative =
+        generic_relative(case_on_disk(**root / fs::path(member)), case_on_disk(folder));
+    if (relative != "." && relative != ".." && !relative.starts_with("../") &&
+        !fs::path(relative).is_absolute()) {
+      below.push_back(relative);
+    }
+  }
+  return below;
+}
+
 Result<Workspace> load_workspace(const fs::path& root, const std::optional<EditedManifest>& edited) {
   const auto text_of = [&](const std::string& dir) -> Result<std::string> {
     if (edited && edited->dir == dir) {

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -46,6 +48,8 @@ struct Graph {
   std::set<std::string> declared_all;            // every package pinned for a declaration
   std::set<std::string> in_tree;                 // declared, built in the project's own build
   std::set<std::string> left;                    // declared, and left to FetchContent
+  // Packages the index builds on other systems only -> those, as text. No build here has them.
+  std::map<std::string, std::string> elsewhere;
   bool recorded = false;                         // a build recorded its entries
 };
 
@@ -157,6 +161,9 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
   }
   std::vector<std::string> declared;
   for (const LockedPackage& locked : lockfile->packages) {
+    if (std::string systems = built_elsewhere(locked); !systems.empty()) {
+      graph.elsewhere[locked.name] = std::move(systems);
+    }
     if (locked.declared) {
       graph.declared_all.insert(locked.name);
       if (locked.in_tree || !locked.populate.empty()) {
@@ -198,7 +205,7 @@ bool built(const Graph& graph, const std::string& name) {
   return graph.edges.contains(name) || graph.in_tree.contains(name) || graph.left.contains(name);
 }
 
-// The label with the marks of cli.md: (override), (FetchContent), (not built).
+// The label with the marks of cli.md: (override), (FetchContent), (<systems> only), (not built).
 std::string marked(const Graph& graph, const std::string& name) {
   std::string text = graph.labels.at(name);
   if (graph.members.contains(name)) {
@@ -214,7 +221,9 @@ std::string marked(const Graph& graph, const std::string& name) {
   } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
   }
-  if (!built(graph, name)) {
+  if (const auto systems = graph.elsewhere.find(name); systems != graph.elsewhere.end()) {
+    text += " (" + systems->second + " only)";
+  } else if (!built(graph, name)) {
     text += " (not built)";
   }
   return text;
@@ -238,16 +247,44 @@ void print_subtree(const Graph& graph, const std::string& name, std::size_t dept
   }
 }
 
-// Every path from `name` down to `target`, each as the names after `name`.
+// How many paths lead from `name` down to `target`, at most the largest number. Each package is
+// counted once, in `counts`: the paths can be far more than the packages.
+std::uint64_t count_paths(const Graph& graph, const std::string& name, const std::string& target,
+                          std::map<std::string, std::uint64_t>& counts) {
+  if (name == target) {
+    return 1;
+  }
+  const auto [known, first] = counts.try_emplace(name, 0);
+  if (!first) {
+    return known->second;
+  }
+  std::uint64_t count = 0;
+  if (const auto children = graph.edges.find(name); children != graph.edges.end()) {
+    for (const std::string& child : children->second) {
+      const std::uint64_t more = count_paths(graph, child, target, counts);
+      count = more > std::numeric_limits<std::uint64_t>::max() - count
+                  ? std::numeric_limits<std::uint64_t>::max()
+                  : count + more;
+    }
+  }
+  return counts[name] = count;
+}
+
+// Adds the paths from `name` down to `target` to `found`, each after the names in `path`, until
+// it holds max_paths. `counts` are count_paths' of `name`.
 void paths_to(const Graph& graph, const std::string& name, const std::string& target,
-              std::vector<std::string>& path, std::vector<std::vector<std::string>>& found) {
+              const std::map<std::string, std::uint64_t>& counts, std::vector<std::string>& path,
+              std::vector<std::vector<std::string>>& found) {
+  if (found.size() == max_paths) {
+    return;
+  }
   path.push_back(name);
   if (name == target) {
     found.push_back(path);
-  } else if (const auto children = graph.edges.find(name); children != graph.edges.end()) {
-    for (const std::string& child : children->second) {
+  } else if (counts.at(name) > 0) {
+    for (const std::string& child : graph.edges.at(name)) {
       if (std::find(path.begin(), path.end(), child) == path.end()) {
-        paths_to(graph, child, target, path, found);
+        paths_to(graph, child, target, counts, path, found);
       }
     }
   }
@@ -268,7 +305,8 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
   for (const Top& top : graph.tops) {
     for (const auto* list : {&top.roots, &top.dev_roots, &top.declared}) {
       for (const std::string& name : *list) {
-        if (!built(graph, name) && std::ranges::find(unbuilt, name) == unbuilt.end()) {
+        if (!built(graph, name) && !graph.elsewhere.contains(name) &&
+            std::ranges::find(unbuilt, name) == unbuilt.end()) {
           unbuilt.push_back(name);
         }
       }
@@ -287,20 +325,21 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
 
   std::string out;
   if (why) {
-    std::vector<std::vector<std::string>> found;
-    std::vector<std::string> path;
+    std::vector<std::vector<std::string>> found; // the first max_paths, each after its title
+    std::uint64_t total = 0;
+    std::map<std::string, std::uint64_t> counts;
     for (const Top& top : graph.tops) {
       for (const auto& [list, table] :
            {std::pair{&top.roots, std::string()},
             std::pair{&top.declared, std::string()},
             std::pair{&top.dev_roots, std::string(" [dev-dependencies]")}}) {
         for (const std::string& start : *list) {
-          std::vector<std::vector<std::string>> from_here;
-          paths_to(graph, start, *why, path, from_here);
-          for (std::vector<std::string>& each : from_here) {
-            each.insert(each.begin(), top.project + table);
-            found.push_back(std::move(each));
-          }
+          const std::uint64_t more = count_paths(graph, start, *why, counts);
+          total = more > std::numeric_limits<std::uint64_t>::max() - total
+                      ? std::numeric_limits<std::uint64_t>::max()
+                      : total + more;
+          std::vector<std::string> path = {top.project + table};
+          paths_to(graph, start, *why, counts, path, found);
         }
       }
     }
@@ -312,15 +351,15 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
                                   : not_built,
                   exit_usage);
     }
-    for (std::size_t i = 0; i < found.size() && i < max_paths; ++i) {
-      std::string text = found[i].front();
-      for (std::size_t j = 1; j < found[i].size(); ++j) {
-        text += " -> " + marked(graph, found[i][j]);
+    for (const std::vector<std::string>& each : found) {
+      std::string text = each.front();
+      for (std::size_t j = 1; j < each.size(); ++j) {
+        text += " -> " + marked(graph, each[j]);
       }
       out += text + "\n";
     }
-    if (found.size() > max_paths) {
-      out += "... and " + std::to_string(found.size() - max_paths) + " more paths\n";
+    if (total > found.size()) {
+      out += "... and " + std::to_string(total - found.size()) + " more paths\n";
     }
   } else {
     std::set<std::string> shown;

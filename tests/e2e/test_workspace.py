@@ -145,6 +145,36 @@ class Builds(WorkspaceTestCase):
         self.assertOk(untested)
         self.assertIn("Testing no tests", untested.err)
 
+    def test_the_tests_a_members_script_adds(self):
+        root = self.workspace()
+        (root / "greet" / "build.cmake").write_text(
+            "add_test(NAME extra COMMAND ${CMAKE_COMMAND} -E false)\n", encoding="utf-8"
+        )
+        # A member with no other tests.
+        (root / "apps" / "tool" / "build.cmake").write_text(
+            "add_test(NAME tool_extra COMMAND ${CMAKE_COMMAND} -E true)\n", encoding="utf-8"
+        )
+        for args, folder in (((), "."), (("-p", "greet"), "."), ((), "greet"),
+                             (("-p", "tool", "-p", "greet"), "."), (("extra",), "greet")):
+            failed = self.mud("test", *args, cwd=root / folder)
+            self.assertExit(failed, 1)
+            self.assertIn("extra", failed.out, msg=repr(failed))
+        # As many as there are, and no other member's.
+        greet = self.mud("test", cwd=root / "greet")
+        self.assertIn("Testing 2 tests\n", greet.err)
+        self.assertIn("greet_value", greet.out)
+        self.assertNotIn("app_starts", greet.out)
+        self.assertNotIn("tool_extra", greet.out)
+        tool = self.mud("test", cwd=root / "apps" / "tool")
+        self.assertOk(tool)
+        self.assertIn("Testing 1 test\n", tool.err)
+        self.assertIn("tool_extra", tool.out)
+        self.assertOk(self.mud("test", "-p", "app", cwd=root))
+        self.assertOk(self.mud("test", "greet_value", cwd=root / "greet"))
+        other = self.mud("test", "extra", "-p", "app", cwd=root)
+        self.assertExit(other, 2)
+        self.assertIn("package `app` has no test named `extra`", other.err)
+
     def test_clean_from_a_member(self):
         root = self.workspace()
         self.assertOk(self.mud("build", cwd=root))
@@ -271,6 +301,10 @@ class Builds(WorkspaceTestCase):
         failed = self.mud("build", "-p", "tool", cwd=root)
         self.assertExit(failed, 1)
         self.assertIn("building `tool` failed", failed.err)
+        self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
+        # At the root every member is built, and the help is about the one that failed.
+        failed = self.mud("build", cwd=root)
+        self.assertExit(failed, 1)
         self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
 
 
