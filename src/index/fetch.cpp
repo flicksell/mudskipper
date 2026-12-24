@@ -37,6 +37,26 @@ fs::path source_folder(const fs::path& home, const IndexSource& source) {
   return home / "index" / key.substr(0, 16);
 }
 
+// `text`, which begins with a git repository, with a relative local path made absolute: it means
+// another repository in another folder. As git reads it, `https://...` and `host:path` are no
+// paths: they have a `:` before the first `/`, and it is not a drive's.
+std::string with_absolute_path(std::string_view text) {
+  const std::string_view url = text.substr(0, text.find('#'));
+  const std::size_t colon = url.find(':');
+  const fs::path path(url);
+  const bool remote = colon != std::string_view::npos && colon < url.find('/') &&
+                      !path.has_root_name();
+  std::error_code error;
+  if (url.empty() || remote || path.has_root_directory()) {
+    return std::string(text);
+  }
+  const fs::path absolute = fs::absolute(path, error);
+  if (error) {
+    return std::string(text);
+  }
+  return absolute.lexically_normal().generic_string() + std::string(text.substr(url.size()));
+}
+
 std::string describe(const IndexSource& source) {
   std::string text = without_credentials(source.url);
   if (!source.branch.empty() || !source.dir.empty()) {
@@ -138,6 +158,8 @@ Result<IndexSource> parse_index_source(std::string_view text) {
                     std::string(names::tool));
   };
   IndexSource source;
+  const std::string absolute = with_absolute_path(text);
+  text = absolute;
   const std::size_t hash = text.find('#');
   source.url = std::string(text.substr(0, hash));
   if (source.url.empty()) {
@@ -196,7 +218,7 @@ std::string trusted_index() {
   }
   const std::string value = get_env(names::env_index).value_or("");
   return value.empty() || value == names::builtin_index ? std::string(names::default_index)
-                                                        : value;
+                                                        : with_absolute_path(value);
 }
 
 std::optional<fs::path> fetched_index_dir(const IndexSource& source) {

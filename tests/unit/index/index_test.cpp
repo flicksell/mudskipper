@@ -946,6 +946,34 @@ TEST_CASE("index: an index source is a repository, a branch and a folder") {
   }
 }
 
+TEST_CASE("index: a relative index source is a folder's own") {
+  // `./idx` is another repository in another folder: each has its own copy and its own notes.
+  const std::string here = std::filesystem::current_path().generic_string();
+  const struct {
+    std::string given;
+    std::string url;
+  } rows[] = {
+      {"./idx", here + "/idx"},
+      {"idx", here + "/idx"},
+      {"libs/../idx", here + "/idx"},
+      {"../idx", std::filesystem::current_path().parent_path().generic_string() + "/idx"},
+      {"/srv/idx", "/srv/idx"},
+      {"host:idx", "host:idx"},
+      {"me@host:team/idx", "me@host:team/idx"},
+      {"file:///srv/idx", "file:///srv/idx"},
+      {"https://e/idx", "https://e/idx"},
+  };
+  test::ScopedEnv no_registry(std::string(mud::names::env_registry), std::nullopt);
+  for (const auto& [given, url] : rows) {
+    CAPTURE(given);
+    const auto source = mud::parse_index_source(given + "#main:registry");
+    REQUIRE(source);
+    CHECK(*source == mud::IndexSource{url, "main", "registry"});
+    test::ScopedEnv own(std::string(mud::names::env_index), given + "#main:registry");
+    CHECK(mud::trusted_index() == url + "#main:registry");
+  }
+}
+
 TEST_CASE("index: the source is MUD_INDEX, the default, or none") {
   test::ScopedEnv no_registry(std::string(mud::names::env_registry), std::nullopt);
   {

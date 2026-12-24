@@ -122,7 +122,8 @@ struct IndexSource {
   bool operator==(const IndexSource&) const = default;
 };
 
-// Reads `<url>[#[<branch>][:<folder>]]`. Errors name MUD_INDEX.
+// Reads `<url>[#[<branch>][:<folder>]]`; a relative path becomes absolute, from the current
+// folder. Errors name MUD_INDEX.
 Result<IndexSource> parse_index_source(std::string_view text);
 
 // The source MUD_INDEX names, else names::default_index; nullopt when MUD_INDEX is `builtin`
