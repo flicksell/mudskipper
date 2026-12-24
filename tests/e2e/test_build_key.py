@@ -264,6 +264,72 @@ class BuildKey(MudTestCase):
                 self.assertFalse(self.built)
                 self.assertEqual(len(self.entries("probe")), entries)
 
+    def windowed(self):
+        """A project that includes a header `probe` installs only where it finds `xcb-mudtest`."""
+        probe = self.repo(
+            "probe",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(probe C)\n"
+                "include(cmake/xcb.cmake)\n"
+                "add_library(probe STATIC probe.c)\n"
+                "target_include_directories(probe INTERFACE $<INSTALL_INTERFACE:include>)\n"
+                "install(FILES probe.h DESTINATION include/probe)\n"
+                "if(XCB_MUDTEST)\n"
+                "  install(FILES xcb.h DESTINATION include/probe)\n"
+                "endif()\n" + INSTALL.format(name="probe", targets="probe"),
+                "cmake/xcb.cmake": "find_library(XCB_MUDTEST NAMES xcb-mudtest)\n",
+                "probe.h": "int probe(void);\n",
+                "xcb.h": "int probe(void);\n",
+                "probe.c": "int probe(void) { return 7; }\n",
+            },
+        )
+        self.registry({"probe": {**probe, "version": "1.0"}})
+        project = self.app("windows", 'probe = "1.0"', "probe")
+        main = project / "src" / "main.c"
+        main.write_text("#include <probe/xcb.h>\n" + main.read_text())
+        return project
+
+    @unittest.skipUnless(sys.platform == "linux", "only Linux's platform is made of packages")
+    def test_a_platform_library_that_is_not_there_is_named(self):
+        project = self.windowed()
+        failed = self.mud("build", cwd=project)
+        self.assertExit(failed, 1)
+        self.assertIn(
+            "warning: `probe` looked for libraries this machine does not have, and is built "
+            "without what needs them: `xcb-mudtest`; install",
+            failed.err,
+        )
+        lacking = "`probe` was built without what needs `xcb-mudtest`, which this machine does not have"
+        self.assertIn(lacking, failed.err)
+        [entry] = self.entries("probe")
+        self.assertEqual(entry.meta["platform_lacks"], ["xcb-mudtest"])
+        # The next build has the entry, and says it where it matters.
+        failed = self.mud("build", cwd=project)
+        self.assertExit(failed, 1)
+        self.assertNotIn("warning", failed.err)
+        self.assertIn(lacking, failed.err)
+
+    @unittest.skipUnless(CAN_CHANGE_THE_PLATFORM, "puts files into /usr/lib: Linux in the CI only")
+    def test_a_platform_library_that_is_installed_later(self):
+        files = {
+            "/usr/lib/libxcb-mudtest.a": "",
+            "/usr/lib/pkgconfig/xcb-mudtest.pc": "Name: xcb-mudtest\nDescription: for a test\n"
+            "Version: 1.0\nLibs: -L/usr/lib -lxcb-mudtest\n",
+        }
+        self.addCleanup(subprocess.run, ["sudo", "-n", "rm", "-f", *files], check=True)
+        project = self.windowed()
+        self.assertExit(self.mud("build", cwd=project), 1)
+        for path, content in files.items():
+            subprocess.run(["sudo", "-n", "mkdir", "-p", str(Path(path).parent)], check=True)
+            subprocess.run(
+                ["sudo", "-n", "tee", path], input=content, text=True, stdout=subprocess.DEVNULL, check=True
+            )
+        self.assertEqual(self.value(project), "7")
+        self.assertTrue(self.built)
+        self.assertEqual(
+            sorted("platform_lacks" in entry.meta for entry in self.entries("probe")), [False, True]
+        )
+
     @unittest.skipUnless(CAN_CHANGE_THE_PLATFORM, "puts a file into /usr/lib: Linux in the CI only")
     def test_a_platform_library_that_a_nested_build_took(self):
         # Configured while the library is built, so what it finds is not known before.

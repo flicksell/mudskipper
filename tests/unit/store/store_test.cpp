@@ -171,6 +171,15 @@ TEST_CASE("metadata round trip of unresolved .pc requirements, written only wher
   CHECK(*parsed == meta);
 }
 
+TEST_CASE("metadata round trip of what the platform lacks, written only where there is any") {
+  EntryMeta meta = libpng_meta(std::string(64, 'e'));
+  CHECK(mud::meta_json(meta).find("platform_lacks") == std::string::npos);
+  meta.platform_lacks = {"xcb-cursor", "xcb-icccm"};
+  const auto parsed = mud::parse_meta(mud::meta_json(meta));
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == meta);
+}
+
 TEST_CASE("metadata round trip of a library's own lookups, written only where there are any") {
   EntryMeta meta = libpng_meta(std::string(64, 'a'));
   CHECK(mud::meta_json(meta).find("own_lookups") == std::string::npos);

@@ -29,6 +29,7 @@
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
+#include "intercept/system_pkgconfig.hpp"
 #include "lockfile/lockfile.hpp"
 #include "model/package.hpp"
 #include "source/source.hpp"
@@ -634,6 +635,7 @@ private:
   std::vector<std::string> files_beside(const Build& build, const fs::path& dir) const;
   std::set<std::string> taken_from_machine(const Build& build,
                                            const std::vector<Request>& requests) const;
+  std::vector<std::string> lacks(const Build& build) const;
   std::string machine_identity(const std::string& what);
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
@@ -2088,8 +2090,21 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
     for (const PathNote& note : check_cache(cache, roots).system_paths) {
       taken.insert(note.path);
     }
+    // What it looked for in vain counts as well: once it is installed, the build is another.
+    for (const std::string& library : lacks(build)) {
+      taken.insert("package " + std::string(system_package_of(library)));
+    }
   }
   return taken;
+}
+
+// The platform's libraries its last configure looked for and this machine lacks.
+std::vector<std::string> Engine::lacks(const Build& build) const {
+  if (!platform_) return {};
+  return deps::platform_lacks(
+      read_missing_finds(layout_.hook_dir(build.name, build.key)),
+      read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or(""),
+      platform_->libraries);
 }
 
 // Asked once in a run, so that a build and its record agree.
@@ -2365,6 +2380,18 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
             ", a CMake list that pkg-config passes on as one word; a project that reads it "
             "with pkg-config gets a flag no compiler or linker takes");
   }
+  for (const MisplacedLibrary& library : installed->misplaced) {
+    warning(ticked(name) + ": " + fs::path(library.file).filename().generic_string() + " has " +
+            ticked(library.flag) + ", and the library is in " + ticked(library.library) +
+            ", a folder the file does not name; a project that reads it with pkg-config does "
+            "not find it");
+  }
+  std::vector<std::string> lacked = lacks(build);
+  if (!lacked.empty()) {
+    warning(ticked(name) + " looked for libraries this machine does not have, and is built without "
+            "what needs them: " + deps::platform_lacks_text(lacked) + "; " +
+            deps::platform_lacks_help(lacked, os_release()));
+  }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
     return discard(shared.error());
@@ -2497,6 +2524,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.nested_machine = std::move(nested_machine);
   meta.pkgconfig_dirs = *pc_dirs;
   meta.unresolved_requires = std::move(installed->unresolved);
+  meta.platform_lacks = std::move(lacked);
   meta.generated = std::move(generated);
   if (auto committed = commit_entry(layout_, meta); !committed) {
     return discard(committed.error());

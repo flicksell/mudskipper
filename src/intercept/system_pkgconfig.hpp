@@ -30,6 +30,10 @@ struct SystemPackage {
 // and headers the leak checks count as the platform's, are taken from.
 const std::vector<SystemPackage>& system_packages();
 
+// The package of the allowlist that `library`, as find_library looks for it ("xcb-cursor", "X11",
+// "pulse"), is of by the table's .pc names; empty when it is of none.
+std::string_view system_package_of(std::string_view library);
+
 // The folders to take system .pc files from, in pkg-config's order: those of `pc_path` (the
 // output of `pkg-config --variable pc_path pkg-config`) when there is one, else the standard
 // ones. Only folders under /usr, /lib or /lib64, and not under /usr/local, which is not part of

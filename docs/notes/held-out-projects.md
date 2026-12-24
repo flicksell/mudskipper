@@ -178,6 +178,19 @@ A component that the store's copy lacks is now named with the package's own reas
 
 Seen again on 23 December 2026 (sweep run 51205403181, eight projects that use Qt, extra-cmake-modules or Armadillo): none stops at Qt Widgets, Qt Multimedia, Qt5Compat, extra-cmake-modules or Armadillo any more. QtScrcpy builds on Windows; on Linux it needs a header Qt installs only when the XCB development packages are there, which the runner lacks. The others stop later: flameshot and NotepadNext at N5, zeal and PrismLauncher at Qt modules the index does not have (WebEngine and WebChannel, NetworkAuth), Dolphin at nasm (at `PowerShell` on Windows), mlpack at ensmallen, and Serial Studio at mimalloc's `.pc` file on Linux and at a full disk on Windows.
 
+Seen again on 24 December 2026, isolated, before and after a round of fixes (baseline sweep 51439108247; then 51452176731 and 51579487193). No macOS runner was free for the baseline.
+
+| Project | Linux before | Linux after | Windows before | Windows after |
+|---|---|---|---|---|
+| flameshot | builds | builds | links; the `windeployqt` it then runs cannot read a program with a static Qt | builds, with no other Qt on `PATH`, now that `qt` leaves `windeployqt` out |
+| NotepadNext | QSimpleUpdater, added by CPM.cmake in one folder, unknown in another | builds | the same | builds |
+| QtScrcpy | a header of Qt's XCB support, which the runner's Qt lacks | the same, and the error says which packages to install | builds | builds (baseline) |
+| Dolphin | its own zlib, which its libspng looks up | links Vulkan Memory Allocator twice: its own and the one in the static Qt6Gui | the same as Linux | builds, with nothing added |
+| Serial Studio | mimalloc's `.pc` file | the time limit: Qt is built twice, the second time with the zlib the project declares | disk full while `qtdeclarative` is installed | the same |
+| PrismLauncher | NetworkAuth | cmark, which the index does not have | NetworkAuth | cmark |
+| zeal | WebChannel and WebEngine | WebEngine, not run again | WebChannel and WebEngine | WebEngine, not run again |
+| mlpack | ensmallen, which the index does not have | not run again | ensmallen | not run again |
+
 ### N4. A FetchContent library answered from the store cannot take the project's settings: 2 projects (3 project-systems)
 
 **Fixed since.** The library is built in the project's own build, as FetchContent builds it, from the pinned source ([wrapped.md](../contracts/wrapped.md), "Built with the project").

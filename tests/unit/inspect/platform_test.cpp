@@ -227,6 +227,36 @@ TEST_CASE("the installed-files check refuses what a package exports from the mac
 }
 
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
+TEST_CASE("a .pc file that looks for its own library in the wrong folder is reported, not refused" *
+          test::unix_only) {
+  // As mimalloc 3.4 writes mimalloc.pc: `lib`, with the static library in `lib/mimalloc-3.4`.
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "mimalloc";
+  test::put(prefix / "lib/mimalloc-3.4/libmimalloc.a", "archive");
+  test::put(prefix / "lib/pkgconfig/mimalloc.pc",
+            "prefix=" + prefix.string() +
+                "\nlibdir=${prefix}/lib\nName: mimalloc\nLibs: -L${libdir} -lmimalloc\n"
+                "Libs.private: -lpthread -lbrotlidec\n");
+
+  const auto found = mud::check_installed_files(prefix, usr.roots);
+  REQUIRE(found.has_value());
+  REQUIRE(found->misplaced.size() == 1);
+  CHECK(found->misplaced.front().file == "lib/pkgconfig/mimalloc.pc");
+  CHECK(found->misplaced.front().flag == "-lmimalloc");
+  CHECK(found->misplaced.front().library == "lib/mimalloc-3.4/libmimalloc.a");
+  // A library the entry does not hold is still the machine's.
+  REQUIRE(found->leaks.size() == 1);
+  CHECK(leaked(found->leaks, "lib/pkgconfig/mimalloc.pc", "-lbrotlidec"));
+
+  // In the folder the file names, there is nothing to say.
+  test::put(prefix / "lib/libmimalloc.a", "archive");
+  const auto placed = mud::check_installed_files(prefix, usr.roots);
+  REQUIRE(placed.has_value());
+  CHECK(placed->misplaced.empty());
+}
+
+// Windows: a Linux platform root, with `.so` names and POSIX paths.
 TEST_CASE("a .pc flag that holds a CMake list is reported, not refused, on every machine" *
           test::unix_only) {
   // As assimp writes assimp.pc on Linux: FindZLIB's `optimized;<lib>;debug;<lib>` after `-l`.
