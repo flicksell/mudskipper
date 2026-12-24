@@ -125,6 +125,10 @@ std::optional<std::filesystem::path> c_driver_beside(const std::filesystem::path
 // The variables in what `set` prints: one NAME=VALUE a line.
 std::map<std::string, std::string> parse_set_output(std::string_view text);
 
+// Whether the compiler and the Windows SDK that `environment` (what vcvarsall.bat left behind)
+// names are still there. The Visual Studio Installer can replace either.
+bool msvc_environment_stands(const std::map<std::string, std::string>& environment);
+
 // UTF-16LE bytes, as `cmd /u` writes them, as UTF-8.
 std::string utf16le_to_utf8(std::string_view bytes);
 

@@ -99,6 +99,28 @@ TEST_CASE("parse_set_output reads NAME=VALUE lines") {
                            {"ProgramFiles(x86)", "C:\\Program Files (x86)"}});
 }
 
+TEST_CASE("msvc_environment_stands asks for the toolset and the Windows SDK it names") {
+  test::TempDir temp;
+  const fs::path tools = temp.path / "VC/Tools/MSVC/14.44.35207";
+  const fs::path kits = temp.path / "Windows Kits/10";
+  fs::create_directories(tools);
+  test::put(kits / "Include/10.0.26100.0/um/Windows.h", "");
+  const std::map<std::string, std::string> environment = {
+      {"VCToolsInstallDir", tools.string() + "/"},
+      {"WindowsSdkDir", kits.string() + "/"},
+      {"WindowsSDKVersion", "10.0.26100.0\\"},
+  };
+  CHECK(mud::internal::msvc_environment_stands(environment));
+  // Another SDK put in its place, no SDK at all, and another toolset.
+  auto other = environment;
+  other["WindowsSDKVersion"] = "10.0.22621.0\\";
+  CHECK_FALSE(mud::internal::msvc_environment_stands(other));
+  other.erase("WindowsSDKVersion");
+  CHECK_FALSE(mud::internal::msvc_environment_stands(other));
+  fs::remove_all(tools);
+  CHECK_FALSE(mud::internal::msvc_environment_stands(environment));
+}
+
 TEST_CASE("utf16le_to_utf8 converts what cmd /u writes") {
   const auto utf16 = [](std::u16string_view text) {
     std::string bytes;

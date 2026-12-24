@@ -434,8 +434,7 @@ Result<fs::path> msvc_environment_file(const std::string& id) {
   return *home / "toolchain" / ("msvc-" + id + ".json");
 }
 
-// What an earlier run kept there. Nothing when that is gone, or its compiler is (Visual Studio
-// repaired or moved).
+// What an earlier run kept there. Nothing when that is gone, or what it names is.
 std::optional<std::map<std::string, std::string>> read_msvc_environment(const fs::path& file) {
   const auto text = read_file(file);
   if (!text) {
@@ -451,9 +450,7 @@ std::optional<std::map<std::string, std::string>> read_msvc_environment(const fs
       environment[name] = value.get<std::string>();
     }
   }
-  const auto tools = environment.find("VCToolsInstallDir");
-  std::error_code ignored;
-  if (tools == environment.end() || !fs::is_directory(tools->second, ignored)) {
+  if (!internal::msvc_environment_stands(environment)) {
     return std::nullopt;
   }
   return environment;
@@ -832,6 +829,22 @@ std::optional<fs::path> internal::c_driver_beside(const fs::path& cxx) {
     }
   }
   return std::nullopt;
+}
+
+bool internal::msvc_environment_stands(const std::map<std::string, std::string>& environment) {
+  const auto value = [&](const char* name) {
+    const auto it = environment.find(name);
+    return it == environment.end() ? std::string() : it->second;
+  };
+  std::string version = value("WindowsSDKVersion"); // `10.0.26100.0\`
+  while (version.ends_with('\\') || version.ends_with('/')) {
+    version.pop_back();
+  }
+  std::error_code ignored;
+  return fs::is_directory(value("VCToolsInstallDir"), ignored) && !version.empty() &&
+         fs::is_regular_file(fs::path(value("WindowsSdkDir")) / "Include" / version / "um" /
+                                 "Windows.h",
+                             ignored);
 }
 
 std::map<std::string, std::string> internal::parse_set_output(std::string_view text) {
