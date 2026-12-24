@@ -328,6 +328,7 @@ public:
     }
     allowed_.platform = roots.platform;
     allowed_.platform_contents = roots.platform_contents;
+    allowed_.sdks = roots.sdks;
   }
 
   Result<std::vector<TargetDef>> targets(const Contents& contents) {

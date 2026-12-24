@@ -166,6 +166,23 @@ class MoveOver(MudTestCase):
         self.assertIn("isolated: its headers, the build links no library of it",
                       self.rows(project, env)["tern"])
 
+    def test_found_and_not_linked(self):
+        """A package looked up for what is not a library: a program, a file."""
+        for name, main, row in (
+                ("tools", "int main() {}\n",
+                 "isolated: found, the build uses no header or library of it"),
+                ("header", "#include <tern.h>\nint main() {}\n",
+                 "isolated: its headers, the build links no library of it")):
+            with self.subTest(name):
+                project = self.make_project(name, {
+                    "CMakeLists.txt": HEAD + "find_package(tern REQUIRED)\n" + APP,
+                    "main.cpp": main})
+                self.assertOk(self.mud("add", "tern", cwd=project))
+                built = self.mud("build", cwd=project)
+                self.assertOk(built)
+                self.assertEqual(said(built, "warning"), [], msg=repr(built))
+                self.assertIn(row, self.rows(project, self.env())["tern"])
+
     @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
     @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
     def test_pkg_config(self):

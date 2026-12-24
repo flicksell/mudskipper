@@ -14,15 +14,15 @@ These files are the seams between workstreams. Work on the modules happens in pa
 |---|---|---|
 | [manifest.md](manifest.md) | `mud.toml` schema, dependencies, layout conventions, the target model | Implemented (M1) |
 | [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in [wrapped.md](wrapped.md) |
-| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1, macOS and Linux); Windows in M2 |
+| [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1; the Windows parts in M2) |
 | [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Implemented (M1) |
 | [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Implemented (M1) |
-| [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1, macOS and Linux); Windows in M2 |
-| [wrapped.md](wrapped.md) | Wrapped mode: driving a project's own `CMakeLists.txt`, with or without a manifest | Implemented (M2, macOS and Linux) |
+| [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1; the Windows parts in M2) |
+| [wrapped.md](wrapped.md) | Wrapped mode: driving a project's own `CMakeLists.txt`, with or without a manifest | Implemented (M2) |
 | [lockfile.md](lockfile.md) | `mud.lock` | Implemented (M1) |
 | [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
 | [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |
-| [backends.md](backends.md) | Building libraries without a CMake build: `sources` and `commands` | Implemented (M2, macOS and Linux) |
+| [backends.md](backends.md) | Building libraries without a CMake build: `sources` and `commands` | Implemented (M2) |
 | recipe.md | Recipe and registry format. Replaces index.md | Written at start of M3 |
 
 The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule.

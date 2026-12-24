@@ -137,6 +137,11 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest) {
   return graph;
 }
 
+// Whether the last build had `name`. One built with the project has no store entry to record.
+bool built(const Graph& graph, const std::string& name) {
+  return graph.edges.contains(name) || graph.in_tree.contains(name);
+}
+
 // The label with the marks of cli.md: (override), (FetchContent), (not built).
 std::string marked(const Graph& graph, const std::string& name) {
   std::string text = graph.labels.at(name);
@@ -148,8 +153,7 @@ std::string marked(const Graph& graph, const std::string& name) {
   } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
   }
-  // One built with the project has no store entry to record.
-  if (!graph.edges.contains(name) && !graph.in_tree.contains(name)) {
+  if (!built(graph, name)) {
     text += " (not built)";
   }
   return text;
@@ -201,7 +205,7 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
   std::vector<std::string> unbuilt;
   for (const auto* list : {&graph.roots, &graph.dev_roots, &graph.declared}) {
     for (const std::string& name : *list) {
-      if (!graph.edges.contains(name)) {
+      if (!built(graph, name)) {
         unbuilt.push_back(name);
       }
     }
