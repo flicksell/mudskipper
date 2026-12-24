@@ -82,6 +82,12 @@ jobs:
         with:
           folder: build-release
 
+      - name: Probe
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: bash tests/probe/mac.sh
+
       - name: Unit tests
         if: (success() || failure()) && steps.build.outcome == 'success' && matrix.units != 'no'
         run: python3 tests/unit/run.py build/mud_unit
@@ -171,6 +177,12 @@ jobs:
         shell: bash
         run: python tests/unit/run.py build/mud_unit.exe
 
+      - name: Probe
+        if: matrix.part == '1/4'
+        continue-on-error: true
+        shell: pwsh
+        run: tests/probe/win.ps1
+
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
       - name: End-to-end tests (Windows)
         if: matrix.part != 'unit tests'
@@ -185,3 +197,20 @@ jobs:
         env:
           MUD_TEST_NETWORK: "1"
         run: python tests/e2e/run.py --mud build/mud.exe --file test_network.py
+
+  probe-container:
+    name: Container
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - run: apt-get update -q && apt-get install -y -q --no-install-recommends build-essential ca-certificates cmake curl git ninja-build python3 xz-utils zstd > /dev/null
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
+      - run: build/mud --version
+      # The same again, as a later job would find it.
+      - run: rm -rf build .ccache
+      - uses: ./.github/actions/build-mud
