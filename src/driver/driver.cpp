@@ -88,6 +88,8 @@ struct State {
   // profile -> the declared packages its last configure gave to FetchContent_Populate, by
   // FETCHCONTENT_SOURCE_DIR_<NAME>: made by that configure, though the hook did not see it.
   std::map<std::string, std::vector<std::string>> populated;
+  // profile -> what its last configure left to the machine: left_to_machine's lines
+  std::map<std::string, std::vector<std::string>> machine_lists;
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
@@ -165,6 +167,7 @@ State read_state(const fs::path& path) {
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
+  read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
@@ -211,6 +214,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.built.empty()) {
     json["built"] = state.built;
+  }
+  if (!state.machine_lists.empty()) {
+    json["machine_lists"] = state.machine_lists;
   }
   json["paths"] = state.paths;
   if (!state.machine.empty()) {
@@ -395,6 +401,19 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
     add(read_file(options.project_root / *package.manifest.root).value_or(""));
   }
   return sha256_hex(input);
+}
+
+// What mud.toml leaves to the machine, a line for each entry of from-machine and its kin.
+std::vector<std::string> left_to_machine(const Manifest& manifest) {
+  std::vector<std::string> lines;
+  for (const auto& [kind, list] : {std::pair{"machine ", &manifest.from_machine},
+                                   std::pair{"machine variable ", &manifest.variables_from_machine},
+                                   std::pair{"machine module ", &manifest.pkg_config_from_machine}}) {
+    for (const std::string& name : *list) {
+      lines.push_back(kind + name);
+    }
+  }
+  return lines;
 }
 
 std::string option_text(const OptionValue& value) {
@@ -1295,17 +1314,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
   // A build directory is up to date when it was configured from these bytes by this command.
   std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
-  for (const std::string& name : hook->machine) {
-    configure_input += "machine " + name + '\n';
-  }
-  for (const std::string& name : hook->machine_variables) {
-    configure_input += "machine variable " + name + '\n';
+  const std::vector<std::string> machine_lists = left_to_machine(package.manifest);
+  for (const std::string& line : machine_lists) {
+    configure_input += line + '\n';
   }
   for (const std::string& name : package.manifest.environment) {
     configure_input += "environment " + name + "=" + get_env(name).value_or("") + '\n';
-  }
-  for (const std::string& name : package.manifest.pkg_config_from_machine) {
-    configure_input += "machine module " + name + '\n';
   }
   for (const std::string& folder : graph_pkgconfig) {
     configure_input += "modules " + folder + ' ' +
@@ -1358,15 +1372,22 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
-  // may still name old entries and would be used again. Dropping the cache makes CMake look
+  // may still name old entries and would be used again; and what an entry no longer in
+  // from-machine or its kin found on the machine would still be there. Dropping the cache makes CMake look
   // afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
   const auto old_prefixes = state.prefixes.find(profile_name);
   const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
+  const auto old_lists = state.machine_lists.find(profile_name);
+  const bool machine_entry_gone =
+      old_lists == state.machine_lists.end() ||
+      std::ranges::any_of(old_lists->second, [&](const std::string& line) {
+        return std::ranges::find(machine_lists, line) == machine_lists.end();
+      });
   const bool stale_cache =
       !reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
-       old_prefixes->second != graph_prefixes);
+       old_prefixes->second != graph_prefixes || machine_entry_gone);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -1655,6 +1676,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.prefixes[profile_name] = graph_prefixes;
   state.pkgconfig[profile_name] = graph_pkgconfig;
   state.populated[profile_name] = populated_packages;
+  state.machine_lists[profile_name] = machine_lists;
   return write_state(state_path, state);
 }
 
@@ -1841,6 +1863,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     return {};
   };
+  // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
+  // profile may use it, and a committed mud.lock is the project's.
+  const std::set<std::string> pinned_before = declared_names(options.project_root);
   // An open build takes the libraries the project declares from mud's store where that works, and
   // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
   // build, or whose copy the project does not configure or build with. All of them, because what
@@ -1863,9 +1888,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
                     "copies do not fit (" + why + ")");
     return true;
-  // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
-  // profile may use it, and a committed mud.lock is the project's.
-  const std::set<std::string> pinned_before = declared_names(options.project_root);
   };
   // A library a toolchain file's package manager provides goes with that file's settings, which
   // mud's store knows nothing of.
@@ -2084,6 +2106,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (request.kind == Request::Kind::fetch_content &&
           request.answer == Request::Answer::store && !request.package.empty()) {
         made.insert(request.package);
+      } else if (!request.url.empty()) {
+        // Left to FetchContent in this profile: another one may take it from the store.
+        sources.insert(without_credentials(request.url));
       }
     }
     // FetchContent_Populate is not the hook's to see: its declarations were made when mud's
@@ -2106,9 +2131,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
-      } else if (!request.url.empty()) {
-        // Left to FetchContent in this profile: another one may take it from the store.
-        sources.insert(without_credentials(request.url));
   // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
   // project's own CMake, which kind of build it was.
   std::string kind = is_wrapped(package) ? ", isolated" : "";
