@@ -459,6 +459,33 @@ class InterceptFindPackage(MudTestCase):
         self.assertIn("`ix-names-lookup`", err, msg=repr(failed))
         self.assertIn("IxPrimary", err, msg=repr(failed))
 
+    def test_a_find_writes_to_the_variable_set_before_it(self):
+        """On Linux the hook replaces the find commands in every dependency's configure, and
+        everywhere in a project's own."""
+        url, rev = self.lib_repo("preset-find")
+        self.registry({})
+        main = ('#include <cstdio>\n#include "preset_find.hpp"\n'
+                'int main() { std::printf("%d\\n", preset_find_parts()); }\n')
+        proj = self.make_project("preset", {
+            "mud.toml": '[package]\nname = "preset"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        f"preset-find = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n",
+            "src/main.cpp": main})
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "2\n", msg=repr(ran))
+
+        library = FIXTURES / "libs" / "preset-find"
+        files = {path.relative_to(library).as_posix(): path.read_text(encoding="utf-8")
+                 for path in library.rglob("*") if path.is_file()}
+        files["mud.toml"] = ('[package]\nname = "preset-own"\nversion = "0.1.0"\n\n'
+                             '[cmake]\nroot = "CMakeLists.txt"\n')
+        files["main.cpp"] = main
+        files["CMakeLists.txt"] += ("add_executable(app main.cpp)\n"
+                                    "target_link_libraries(app PRIVATE preset_find)\n")
+        ran = self.mud("run", cwd=self.make_project("preset-own", files))
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "2\n", msg=repr(ran))
+
     def test_required_cycle_is_rejected(self):
         a_url, a_rev = self.lib_repo("ix-cycle-a")
         b_url, b_rev = self.lib_repo("ix-cycle-b")

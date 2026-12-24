@@ -1053,10 +1053,11 @@ TEST_CASE("a find command that finds what is not the platform's under a platform
                                     "-DOTHER=" + (temp.path / "other").string()});
   INFO(run.output);
   REQUIRE(run.exit_code == 0);
-  for (const char* var : {"M_LIB", "X11_LIB", "OTHER_LIB", "X11_DIR", "BITS_DIR"}) {
+  for (const char* var : {"PRESET_m", "M_LIB", "X11_LIB", "OTHER_LIB", "X11_DIR", "BITS_DIR"}) {
     CHECK(printed(run, std::string(var) + "=found"));
   }
-  for (const char* var : {"BROTLI_LIB", "GL_LIB", "NOCACHE_LIB", "BROTLI_DIR", "ZLIB_H"}) {
+  for (const char* var :
+       {"PRESET_brotlidec", "BROTLI_LIB", "GL_LIB", "NOCACHE_LIB", "BROTLI_DIR", "ZLIB_H"}) {
     CHECK(printed(run, std::string(var) + "=not found"));
   }
   CHECK(printed(run, "doc=with; a semicolon"));
@@ -1966,4 +1967,27 @@ TEST_CASE("a platform package whose library is the machine's driver or SDK searc
   CHECK(run.requests[0].found);
   CHECK(run.requests[1].answer == Answer::system);
   CHECK_FALSE(run.requests[1].found);
+}
+
+TEST_CASE("a find command gives what plain CMake gives for a variable the project has set") {
+  test::TempDir temp;
+  mud::HookState state;
+  SUBCASE("in the project's own configure") { state.project = true; }
+  SUBCASE("with variables left to the machine") {
+    state.project = true;
+    state.machine_variables = {"NOTHING_OF_THESE"};
+  }
+  SUBCASE("in an open one with a dependency") {
+    state.open = true;
+    state.known.push_back(alpha(temp.path / "store"));
+  }
+  SUBCASE("in a dependency's configure on Linux") { state.platform_roots = {temp.path / "usr"}; }
+  for (const std::string minimum : {"3.10", "3.28"}) {
+    const std::vector<std::string> args = {"-DMIN=" + minimum};
+    const itest::Run run = configure(temp.path / minimum, "find_preset", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(itest::results(run.output) ==
+          itest::plain_results(temp.path / minimum, "find_preset", args));
+  }
 }

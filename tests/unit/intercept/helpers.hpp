@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -112,6 +113,33 @@ inline Run configure(const fs::path& temp, const std::string& name, const mud::H
 
 inline bool contains(const std::string& text, const std::string& part) {
   return text.find(part) != std::string::npos;
+}
+
+// The "-- R <text>" lines of a configure's output, in order.
+inline std::vector<std::string> results(const std::string& output) {
+  std::vector<std::string> lines;
+  std::istringstream in(output);
+  for (std::string line; std::getline(in, line);) {
+    if (line.ends_with('\r')) line.pop_back();
+    if (line.starts_with("-- R ")) lines.push_back(line.substr(5));
+  }
+  return lines;
+}
+
+// The same of a configure of case `name` by CMake alone, without mud.
+inline std::vector<std::string> plain_results(const fs::path& temp, const std::string& name,
+                                              const std::vector<std::string>& extra = {}) {
+  mud::Command command;
+  command.program = MUD_TEST_CMAKE;
+  command.args = {"-S", case_dir(name).string(), "-B", (temp / "plain").string(), "-G", "Ninja",
+                  std::string("-DCMAKE_MAKE_PROGRAM=") + MUD_TEST_NINJA};
+  command.args.insert(command.args.end(), extra.begin(), extra.end());
+  const auto captured = mud::capture(command);
+  REQUIRE(captured.has_value());
+  const std::string output = captured->out + captured->err;
+  INFO(output);
+  REQUIRE(captured->exit_code == 0);
+  return results(captured->out);
 }
 
 // The output line "-- R <text>" is there.
