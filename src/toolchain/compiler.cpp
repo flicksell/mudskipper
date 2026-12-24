@@ -84,10 +84,53 @@ struct Language {
   std::string_view program;    // looked up on PATH on Linux
 };
 
+// The compiler that `value`, of CC or CXX, names. With `arguments` it may be a command, as CMake
+// takes it: a compiler and its arguments, behind a compiler cache or not (`gcc -m32`,
+// `ccache cc`). A word that holds blanks is in quotes.
+std::optional<fs::path> named_compiler(const std::string& value, bool arguments) {
+  if (auto found = find_program(value); found || !arguments) {
+    return found;
+  }
+  std::vector<std::string> words;
+  char quote = 0;
+  bool in_word = false;
+  for (const char c : value) {
+    const bool blank = c == ' ' || c == '\t';
+    if (quote == 0 && blank) {
+      in_word = false;
+      continue;
+    }
+    if (!in_word) {
+      words.emplace_back();
+      in_word = true;
+    }
+    if (c == quote) {
+      quote = 0;
+    } else if (quote == 0 && (c == '"' || c == '\'')) {
+      quote = c;
+    } else {
+      words.back() += c;
+    }
+  }
+  std::optional<fs::path> found;
+  for (const std::string& word : words) {
+    if (auto program = find_program(word)) {
+      found = std::move(program);
+    } else {
+      return found;
+    }
+    const std::string name = found->stem().string();
+    if (name != "ccache" && name != "sccache") {
+      return found;
+    }
+  }
+  return found;
+}
+
 // The compiler for `language`: from the environment when set, else the system's.
-Result<fs::path> locate(const Language& language) {
+Result<fs::path> locate(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
-    if (auto found = find_program(*value)) {
+    if (auto found = named_compiler(*value, arguments)) {
       // On macOS the programs in /usr/bin are small launchers for the selected toolchain. The
       // real compiler is what builds, and its folder is what the leak checks have to allow.
       if (internal::host_os() == Os::macos && found->parent_path() == "/usr/bin") {
@@ -548,9 +591,9 @@ Result<Compiler> identify_windows(const fs::path& compiler, bool cxx,
 }
 
 // CC or CXX when set: the compiler it names. Nothing when unset.
-Result<std::optional<fs::path>> named_windows_compiler(const Language& language) {
+Result<std::optional<fs::path>> named_windows_compiler(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
-    if (auto found = find_program(*value)) {
+    if (auto found = named_compiler(*value, arguments)) {
       return std::optional<fs::path>(*found);
     }
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
@@ -577,14 +620,14 @@ Result<fs::path> visual_studio_cl(const Language& language,
   return cl;
 }
 
-Result<Compiler> detect_windows_compiler() {
+Result<Compiler> detect_windows_compiler(bool arguments) {
   const Language cxx_language{"C++", "CXX", "", ""};
   const Language c_language{"C", "CC", "", ""};
-  auto named_cxx = named_windows_compiler(cxx_language);
+  auto named_cxx = named_windows_compiler(cxx_language, arguments);
   if (!named_cxx) {
     return std::unexpected(named_cxx.error());
   }
-  auto named_cc = named_windows_compiler(c_language);
+  auto named_cc = named_windows_compiler(c_language, arguments);
   if (!named_cc) {
     return std::unexpected(named_cc.error());
   }
@@ -964,12 +1007,12 @@ void hash_compiler_files(Compiler& compiler) {
   compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
 }
 
-Result<Compiler> detect_posix_compiler() {
-  auto cxx = locate({"C++", "CXX", "clang++", "c++"});
+Result<Compiler> detect_posix_compiler(bool arguments) {
+  auto cxx = locate({"C++", "CXX", "clang++", "c++"}, arguments);
   if (!cxx) {
     return std::unexpected(cxx.error());
   }
-  auto cc = locate({"C", "CC", "clang", "cc"});
+  auto cc = locate({"C", "CC", "clang", "cc"}, arguments);
   if (!cc) {
     return std::unexpected(cc.error());
   }
@@ -1113,9 +1156,9 @@ std::optional<Compiler> compiler_in_environment(const std::string& environment_i
   return compiler;
 }
 
-Result<Compiler> detect_compiler() {
-  auto compiler =
-      internal::host_os() == Os::windows ? detect_windows_compiler() : detect_posix_compiler();
+Result<Compiler> detect_compiler(bool arguments) {
+  auto compiler = internal::host_os() == Os::windows ? detect_windows_compiler(arguments)
+                                                     : detect_posix_compiler(arguments);
   if (compiler) {
     hash_compiler_files(*compiler);
     detail(internal::describe(*compiler));

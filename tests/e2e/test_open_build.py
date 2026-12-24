@@ -3,6 +3,8 @@ this machine, `mud build` builds, and says what is not isolated. docs/contracts/
 and isolated builds"."""
 
 import http.server
+import shutil
+import sys
 import threading
 
 from mudtest import MudTestCase
@@ -237,6 +239,33 @@ class OpenBuild(MudTestCase):
         env["CXXFLAGS"] = "-DFROM_CXXFLAGS"
         self.assertOk(self.mud("build", cwd=proj, env=env))
 
+    def test_a_compiler_variable_may_hold_arguments(self):
+        # CMake takes the first word as the compiler and the rest as its arguments.
+        compiler = "cl" if sys.platform == "win32" else "cc"
+        if shutil.which(compiler) is None:
+            self.skipTest(f"no {compiler} on the PATH")
+        proj = self.make_project(
+            "arguments",
+            {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(arguments C)\n"
+                                  "add_executable(arguments main.c)\n",
+                "main.c": "#include <stdio.h>\n"
+                          'int main(void) { printf("%d\\n", FROM_CC); return 0; }\n',
+            },
+        )
+        env = self.env()
+        for value in ("1", "2"):
+            env["CC"] = f"{compiler} -DFROM_CC={value}"
+            ran = self.mud("run", cwd=proj, env=env)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, value + "\n", msg=repr(ran))
+        # An isolated build has no place for them: mud's toolchain file names a compiler alone.
+        self.isolate(proj)
+        refused = self.mud("build", cwd=proj, env=env)
+        self.assertExit(refused, 1)
+        message, _ = self.assertErrorFormat(refused, require_help=True)
+        self.assertIn("environment variable CC is set to", message, msg=repr(refused))
+
     def test_a_download_without_a_hash_goes_through_and_is_counted(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -379,3 +408,40 @@ class OpenFetchContent(MudTestCase):
         message, _ = self.assertErrorFormat(failed)
         self.assertNotIn("neither a dependency", failed.err, msg=repr(failed))
         self.assertIn("no-such-tag", failed.err, msg=repr(failed))
+
+    def test_a_profile_left_to_fetchcontent_keeps_the_pins_of_the_other(self):
+        # Only the release build needs the target built here. The branch the project declares has
+        # moved since dev pinned it, and dev stays at its commit, as mud.lock says.
+        url, pinned = self.lib_repo("ix-base", tag="v1")
+        source = (self.tmp / "libs" / "ix-base" / "src" / "ix_base.cpp").read_text(encoding="utf-8")
+        self.registry({})
+        declare = "FetchContent_Declare({} GIT_REPOSITORY {} GIT_TAG main)"
+        needs = ('if(CMAKE_BUILD_TYPE STREQUAL "Release")\n'
+                 "  get_target_property(imported ix-base IMPORTED)\n  if(imported)\n"
+                 '    message(FATAL_ERROR "needs the target built here")\n  endif()\nendif()\n')
+        written = self.declaring("written", declare.format("mybase", url), uses=needs)
+        # As CPM.cmake declares: no file of the project spells the source out.
+        called = self.declaring(
+            "called", "function(declare name url)\n  " + declare.format("${name}", "${url}") +
+                      f"\nendfunction()\ndeclare(mybase {url})", uses=needs)
+        for proj in (written, called):
+            ran = self.mud("run", cwd=proj)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        # One project has committed its lockfile.
+        (written / "mud.lock").write_bytes((written / ".mud" / "mud.lock").read_bytes())
+        self.lib_commit("ix-base", {"src/ix_base.cpp": source.replace("101", "102")})
+        for proj, lock in ((written, "mud.lock"), (called, ".mud/mud.lock")):
+            with self.subTest(proj.name):
+                before = (proj / lock).read_bytes()
+                self.assertIn(pinned.encode(), before)
+                released = self.mud("run", "--release", cwd=proj)
+                self.assertFellBack(released)
+                self.assertEqual(released.out, "base=102\n", msg=repr(released))
+                self.assertEqual((proj / lock).read_bytes(), before)
+                status = self.mud("status", cwd=proj)
+                self.assertIn("FetchContent, built by mud", status.out, msg=repr(status))
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                self.assertEqual((proj / lock).read_bytes(), before)

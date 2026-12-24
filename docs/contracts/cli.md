@@ -132,7 +132,7 @@ Each form takes `--dev`.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
-- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or (without a source) a `find` name of its index entry, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
+- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
 
@@ -429,6 +429,6 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
 
-A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
+A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable. In an open build `CC` and `CXX` may hold arguments too ([toolchain.md](toolchain.md), "Compiler detection").
 
-No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").
+No other variable of the user's environment reaches CMake or the compiler, except in an open build ([wrapped.md](wrapped.md), "Open and isolated builds") ([toolchain.md](toolchain.md), "Build environment").

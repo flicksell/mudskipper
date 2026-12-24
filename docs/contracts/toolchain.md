@@ -25,7 +25,7 @@ Overrides, for tests, offline use and unusual machines:
 
 In order:
 
-1. `CXX` and `CC` from the environment, when set. On macOS, a compiler resolved under `/usr/bin` (Apple's launcher shims) is resolved to the real compiler via `xcrun --find <filename>` so the toolchain file names the real compiler and the leak checks allow its folder rather than `/usr`.
+1. `CXX` and `CC` from the environment, when set: the path or name of an executable file. In an open build ([wrapped.md](wrapped.md)) also a command, as CMake takes them: the compiler is its first word, or the word after `ccache` or `sccache`, and the arguments (`gcc -m32`) reach the project alone, as `CFLAGS` does, not the dependencies `mud` builds. On macOS, a compiler resolved under `/usr/bin` (Apple's launcher shims) is resolved to the real compiler via `xcrun --find <filename>` so the toolchain file names the real compiler and the leak checks allow its folder rather than `/usr`.
 2. macOS: `xcrun --find clang++` and `clang`.
 3. Linux: `c++` and `cc` on `PATH`.
 4. Windows (M2): MSVC through `vswhere`, with the environment captured from `vcvarsall.bat` and cached per Visual Studio install.

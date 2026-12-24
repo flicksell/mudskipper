@@ -92,6 +92,7 @@ bool failure_follows(const Download& download, std::string_view output);
 struct DownloadOutcome {
   bool retry = false;          // some were given to it: configure again
   std::optional<Error> error;  // none could be, and some were stopped: the error to give
+  std::string stopped = {};    // with `error`: which, for a configure that went on without them
   // FetchContent_Populate calls of declared content, which the caller answers: it pins and
   // fetches each source and configures again with FETCHCONTENT_SOURCE_DIR_<NAME> naming it.
   std::vector<Download> populate = {};
