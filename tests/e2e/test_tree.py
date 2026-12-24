@@ -100,3 +100,28 @@ class TreeTest(MudTestCase):
         res = self.mud("tree", cwd=self.tmp)
         self.assertExit(res, 2)
         self.assertErrorFormat(res, require_help=True)
+
+    def test_far_more_paths_than_are_printed(self):
+        """Layers of two members that each use both of the next one: every layer doubles the
+        paths, so that they can be counted but not listed."""
+        layers = 40
+        files = {"mud.toml": '[workspace]\nmembers = ["*"]\n'}
+        for layer in range(1, layers + 1):
+            for side in "ab":
+                name = f"{side}{layer}"
+                uses = "".join(
+                    f'{other}{layer + 1} = {{ path = "../{other}{layer + 1}" }}\n'
+                    for other in ("ab" if layer < layers else "")
+                )
+                files[f"{name}/mud.toml"] = (
+                    f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n{uses}'
+                )
+                files[f"{name}/src/{name}.cpp"] = f"int {name}() {{ return 0; }}\n"
+        root = self.make_project("layers", files)
+        res = self.mud("tree", "--why", f"a{layers}", cwd=root / "a1")
+        self.assertOk(res)
+        lines = res.out.splitlines()
+        self.assertEqual(len(lines), 101)
+        self.assertEqual(len(set(lines)), 101)
+        self.assertTrue(lines[0].startswith("a1 v0.1.0 -> a2 v0.1.0 (member) -> "), msg=lines[0])
+        self.assertEqual(lines[-1], f"... and {2 ** (layers - 2) - 100} more paths")
