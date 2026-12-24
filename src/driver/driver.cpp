@@ -1952,7 +1952,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
     status("Building", title);
-    auto env = cmake_environment(compiler, state.pkgconfig[profile_name], state.prefixes[profile_name],
+    auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
+                                 state.prefixes[profile_name],
                                  dir / "toolchain" / (profile_name + ".cmake"), tools,
                                  package.manifest);
     if (!env) {
