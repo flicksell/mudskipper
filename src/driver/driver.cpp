@@ -1597,7 +1597,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return {};
       }
       if (exit_code == 0) {
-        break; // nothing mud can give: configured as it is
+        // Nothing mud can give: configured as it is, which CMake says only in its own output.
+        if (downloads->error) {
+          warning(ticked(package.manifest.name) + " is configured without a download mud stopped: " +
+                  downloads->stopped + ": " + downloads->error->help);
+        }
+        break;
       }
       if (captured && !wrapped) {
         if (auto standard =
