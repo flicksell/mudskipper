@@ -194,7 +194,7 @@ The number is how many packages the build took from the machine, by `mud`'s own 
 
 porla on macOS built with both, and again with nothing to do; the sweep's own script then failed on a file it may not delete, so its result says "runner" and the row is from the log.
 
-macOS was started once and not waited for. Projects that need a corrected setup there would have been run again, and were not.
+macOS was not waited for, and no setup was corrected there.
 
 ## Where plain CMake does not build
 
