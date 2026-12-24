@@ -129,6 +129,20 @@ std::map<std::string, std::string> parse_set_output(std::string_view text);
 // names are still there. The Visual Studio Installer can replace either.
 bool msvc_environment_stands(const std::map<std::string, std::string>& environment);
 
+// The versions of the Windows SDK installed under `kits` (`C:\Program Files (x86)\Windows
+// Kits\10`), sorted: those with their headers, of which vcvarsall.bat sets up the newest.
+std::vector<std::string> windows_sdks(const std::filesystem::path& kits);
+
+// Windows: the folder of the Windows SDKs, as their installer records it; where it is by default
+// when nothing does.
+std::filesystem::path windows_kits();
+
+// Names the environment vcvarsall.bat leaves behind for `studio`, its `toolset` (empty: its
+// default) and the Windows SDKs `sdks`. An update of Visual Studio changes it, and so does an SDK
+// that is installed or removed: a build folder configured before keeps the environment it has.
+std::string msvc_environment_id(const VisualStudio& studio, const std::string& toolset,
+                                const std::vector<std::string>& sdks);
+
 // UTF-16LE bytes, as `cmd /u` writes them, as UTF-8.
 std::string utf16le_to_utf8(std::string_view bytes);
 
