@@ -302,6 +302,10 @@ class Builds(WorkspaceTestCase):
         self.assertExit(failed, 1)
         self.assertIn("building `tool` failed", failed.err)
         self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
+        # At the root every member is built, and the help is about the one that failed.
+        failed = self.mud("build", cwd=root)
+        self.assertExit(failed, 1)
+        self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
 
 
 class Dependencies(WorkspaceTestCase):

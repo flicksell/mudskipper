@@ -1072,21 +1072,23 @@ std::string declined_declaration_help(const Declaration& declaration) {
          "declaration";
 }
 
-// The packages of the store that what is built names, and those that come with the members it uses.
-std::set<std::string> linked_names(const Project& project) {
+// The packages of the store that a project of one package names, or that `selected`, members of a
+// workspace, name and those of the members they use.
+std::set<std::string> linked_names(const Project& project,
+                                   const std::vector<std::string>& selected) {
   std::set<std::string> names;
   const auto add = [&](const std::vector<Dependency>& deps) {
     for (const Dependency& dep : deps) {
       names.insert(dep.name);
     }
   };
-  if (project.selected.empty()) {
+  if (selected.empty()) {
     add(project.package.manifest.dependencies);
     add(project.package.manifest.dev_dependencies);
     return names;
   }
   std::set<std::string> seen;
-  std::vector<std::string> todo = project.selected;
+  std::vector<std::string> todo = selected;
   while (!todo.empty()) {
     const std::string name = std::move(todo.back());
     todo.pop_back();
@@ -1097,7 +1099,7 @@ std::set<std::string> linked_names(const Project& project) {
     add(member.manifest.dependencies);
     todo.insert(todo.end(), member.uses.begin(), member.uses.end());
     // The tests of a member that is only used are not built.
-    if (std::ranges::find(project.selected, name) != project.selected.end()) {
+    if (std::ranges::find(selected, name) != selected.end()) {
       add(member.manifest.dev_dependencies);
       todo.insert(todo.end(), member.dev_uses.begin(), member.dev_uses.end());
     }
@@ -1106,24 +1108,39 @@ std::set<std::string> linked_names(const Project& project) {
 }
 
 // The help for a build of a native package that failed: which library of the index has a header or
-// a library it did not find, when that is none of its `dependencies`. Else empty.
-std::string missing_dependency_help(const std::vector<MissingFile>& files,
-                                    const std::set<std::string>& dependencies,
-                                    const Project& project) {
-  if (files.empty()) {
+// a library that a step in Ninja's `output` did not find, when that is none of the dependencies of
+// the package the step is of. Else empty.
+std::string missing_dependency_help(const std::string& output, const Project& project) {
+  if (missing_files(output).empty()) {
     return {};
   }
   const PackageNamer namer;
-  for (const MissingFile& file : files) {
-    const auto package = namer.package_for(file.name, file.library
-                                                          ? MissingLookup::Kind::library
-                                                          : MissingLookup::Kind::include_file);
-    if (package && !dependencies.contains(*package)) {
-      return ticked(file.name) + " is of " + ticked(*package) + ": " + std::string(names::tool) +
-             " add " + *package +
-             (!project.workspace              ? std::string()
-              : project.selected.size() == 1 ? " -p " + project.selected.front()
-                                             : " -p <member>");
+  for (const std::string& step : failed_steps(output)) {
+    // The step of a member names files in its folder of the build; of one that does not, the
+    // selected members are all that is known.
+    std::vector<std::string> members = project.selected;
+    if (project.workspace) {
+      std::size_t first = std::string::npos;
+      for (const Member& member : project.workspace->members) {
+        const std::size_t at = step.find(member_part(member.manifest.name) + "/");
+        if (at < first) {
+          first = at;
+          members = {member.manifest.name};
+        }
+      }
+    }
+    const std::set<std::string> dependencies = linked_names(project, members);
+    for (const MissingFile& file : missing_files(step)) {
+      const auto package = namer.package_for(file.name, file.library
+                                                            ? MissingLookup::Kind::library
+                                                            : MissingLookup::Kind::include_file);
+      if (package && !dependencies.contains(*package)) {
+        return ticked(file.name) + " is of " + ticked(*package) + ": " + std::string(names::tool) +
+               " add " + *package +
+               (!project.workspace     ? std::string()
+                : members.size() == 1 ? " -p " + members.front()
+                                      : " -p <member>");
+      }
     }
   }
   return {};
@@ -2584,7 +2601,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help += (help.empty() ? "" : "; ") + lacking;
       }
       if (help.empty() && !is_wrapped(package)) {
-        help = missing_dependency_help(files, linked_names(project), project);
+        help = missing_dependency_help(built->out + built->err, project);
       }
       failure.output = built->out + built->err;
       if (failure.packages.empty()) { // configured by an earlier run
