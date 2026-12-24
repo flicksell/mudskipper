@@ -4,7 +4,7 @@
 
 ## Searching and inspecting the index
 
-The library index is the [`registry/`](../registry/) folder of the mudskipper repository (**216** libraries). `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
+The library index is the [`registry/`](../registry/) folder of the mudskipper repository. `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
 
 Search the index or inspect an entry before adding it:
 
@@ -28,7 +28,7 @@ fmt 12.2.1
   options   FMT_MODULE=OFF
 ```
 
-Run `mud search` with no argument to list all 216 entries. Inside a project, `mud info <name>` also shows how the project pins that library in `mud.lock`.
+Run `mud search` with no argument to list every entry. Inside a project, `mud info <name>` also shows how the project pins that library in `mud.lock`.
 
 ## From the index
 
