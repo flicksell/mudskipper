@@ -532,7 +532,7 @@ class SourceContentTest(MudTestCase):
         )
         return {**self.env(), "GIT_CONFIG_GLOBAL": str(config)}
 
-    def test_a_git_source_holds_the_bytes_that_were_committed(self):
+    def test_a_git_source_has_the_same_bytes_whatever_the_settings_of_git_are(self):
         url, _ = self.lib_repo("basic-leaf")
         repo = self.tmp / "libs" / "basic-leaf"
         header = (repo / "include" / "basic_leaf.hpp").read_bytes()
@@ -545,6 +545,8 @@ class SourceContentTest(MudTestCase):
             "script.win": b"echo one\necho two\n",
             "wide.utf16": "\u00e9t\u00e9\n".encode(),
         }
+        # As committed, but for the line ends that the source's own .gitattributes asks for.
+        checked_out = {**files, "script.win": b"echo one\r\necho two\r\n"}
         for name, content in files.items():
             (repo / name).write_bytes(content)
         # As blobs, so that no attribute has a say in what is committed.
@@ -564,7 +566,7 @@ class SourceContentTest(MudTestCase):
                 self.assertOk(res)
                 self.assertEqual(res.out, "leaf=42\n")
                 [source] = (self.home / "src").glob("basic-leaf-*")
-                for path, content in files.items():
+                for path, content in checked_out.items():
                     self.assertEqual((source / path).read_bytes(), content, msg=path)
                 self.assertEqual((source / "include" / "basic_leaf.hpp").read_bytes(), header)
 
@@ -665,6 +667,34 @@ class SubmodulesTest(MudTestCase):
     def _source_dirs(self):
         return sorted(p for p in (self.home / "src").glob("subs-*") if ".tmp-" not in p.name)
 
+    def test_a_failure_that_has_nothing_to_do_with_them_does_not_name_them(self):
+        """The source has submodules that were not fetched, and one is an include folder."""
+        url, _ = self._subs_lib()
+        repo = self.tmp / "libs" / "subs"
+        guard = SUBS_CMAKE[SUBS_CMAKE.index("if(NOT"):SUBS_CMAKE.index("add_library")]
+        cmake = SUBS_CMAKE.replace(guard, "") + "target_include_directories(subs PRIVATE third_party/gen)\n"
+        fails = ("add_custom_command(TARGET subs PRE_BUILD COMMAND ${CMAKE_COMMAND} -P "
+                 "${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)\n")
+        for name, text, files, says in (
+            ("include", cmake, {"subs.cpp": "#include <no_such_header>\n"}, None),
+            ("link", cmake + 'message(FATAL_ERROR "OPENSSL_USE_STATIC_LIBS is not set")\n', {}, None),
+            ("disk", cmake + fails,
+             {"subs.cpp": "int subs_value() { return 1; }\n",
+              "fail.cmake": 'message(FATAL_ERROR "cannot write x: No space left on device")\n'},
+             "the disk is full"),
+        ):
+            with self.subTest(name):
+                for file, content in {"CMakeLists.txt": text, **files}.items():
+                    (repo / file).write_text(content, encoding="utf-8")
+                self._git(repo, "add", "--all")
+                self._git(repo, "commit", "--quiet", "--message", name)
+                project = self._project(url, None)
+                res = self.mud("build", cwd=project)
+                remove_tree(project)
+                self.assertFailed(res)
+                self.assertNotIn("submodule", res.err.split("  help: ")[-1])
+                self.assertIn(says or "see ", res.err.split("  help: ")[-1])
+
     def test_listed_all_wrong_and_none(self):
         url, rev = self._subs_lib()
 
@@ -672,8 +702,8 @@ class SubmodulesTest(MudTestCase):
         proj = self._project(url, None)
         res = self.mud("build", cwd=proj)
         self.assertFailed(res)
-        self.assertIn("submodules", res.err)
-        self.assertIn("`submodules`", res.err)
+        self.assertIn("`third_party/gen` in its source is a submodule, which was not fetched: add "
+                      "it to `submodules`", res.err)
 
         # A listed path: only it, at the commit the parent records, without its submodules.
         proj = self._project(url, '["third_party/gen"]')

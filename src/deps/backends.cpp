@@ -537,6 +537,16 @@ CompilerFlags profile_flags(const Profile& profile) {
   return flags;
 }
 
+std::string command_path(std::string path, std::string_view program, Os os) {
+  if (os != Os::windows) {
+    return path;
+  }
+  const std::string name = ascii_lower(program);
+  const bool for_cmd = name == "cmd" || name.ends_with(".bat") || name.ends_with(".cmd");
+  std::replace(path.begin(), path.end(), for_cmd ? '/' : '\\', for_cmd ? '\\' : '/');
+  return path;
+}
+
 Result<std::vector<std::string>> expand_command(const CommandsRecipe::Command& command,
                                                 const std::map<std::string, std::string>& values) {
   std::vector<std::string> out;

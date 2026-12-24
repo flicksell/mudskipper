@@ -285,6 +285,19 @@ TEST_CASE("backends: placeholders") {
   CHECK(*command == std::vector<std::string>{"make", "CFLAGS=/p -O2", "-j8"});
 }
 
+TEST_CASE("backends: a path has `/` for every program but cmd") {
+  const std::string path = "C:\\Users\\me/.mud";
+  for (const char* program : {"cmake", "perl", "nmake", "powershell", "{source}/Configure"}) {
+    CAPTURE(program);
+    CHECK(mud::deps::command_path(path, program, mud::Os::windows) == "C:/Users/me/.mud");
+  }
+  for (const char* program : {"cmd", "CMD", "{source}/build.bat", "{source}/build.cmd"}) {
+    CAPTURE(program);
+    CHECK(mud::deps::command_path(path, program, mud::Os::windows) == "C:\\Users\\me\\.mud");
+  }
+  CHECK(mud::deps::command_path("/a\\b", "cmake", mud::Os::linux_os) == "/a\\b"); // a file name
+}
+
 TEST_CASE("backends: the rules of the build setting") {
   CHECK(mud::check_build_settings(Settings{}).empty());
   CHECK(mud::check_build_settings(with_commands(commands())).empty());

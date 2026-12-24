@@ -71,7 +71,7 @@ Dependencies are built once statically into `~/.mud/store/` (`%LOCALAPPDATA%\mud
 
 - [Manifest reference (`mud.toml`)](manifest.md) — every table and key with examples.
 - [Command reference](commands.md) — every command, flag, status line, exit code, and environment variable (also offline via `mud help <topic>`).
-- [Library index](../registry/) — all 210 libraries in `registry/`, their build kind, source, TOML entry, and measured status.
+- [Library index](../registry/) — every library in `registry/`, their build kind, source, TOML entry, and measured status.
 - [Platform notes](platforms.md) — macOS, Linux, and Windows behaviour, allowlists, tools on `PATH`, Windows recipes, and limits.
 - [Compilers and platforms](compilers.md) — tested compilers and versions, updated weekly.
 - [Troubleshooting](troubleshooting.md) — real error messages and warnings, and how to fix them.

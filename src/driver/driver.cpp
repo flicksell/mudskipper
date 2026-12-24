@@ -89,6 +89,8 @@ struct State {
   // profile -> the declared packages its last configure gave to FetchContent_Populate, by
   // FETCHCONTENT_SOURCE_DIR_<NAME>: made by that configure, though the hook did not see it.
   std::map<std::string, std::vector<std::string>> populated;
+  // profile -> what its last configure left to the machine: left_to_machine's lines
+  std::map<std::string, std::vector<std::string>> machine_lists;
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
@@ -98,9 +100,10 @@ struct State {
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
   // The profiles whose declared libraries are left to FetchContent, because mud's copies did not
-  // fit; and those that have been built to the end. Open builds only.
+  // fit; and those that have been built to the end, each with the stamp of the configure
+  // (`configured`) it was last built with. Open builds only.
   std::set<std::string> plain_fetch;
-  std::set<std::string> built;
+  std::map<std::string, std::string> built;
   // profile -> the names of mud.toml's dependencies in the last build that worked: what was added
   // since is what can have broken it (wrapped.md, "When a library that was moved does not fit").
   std::map<std::string, std::vector<std::string>> built_with;
@@ -170,6 +173,7 @@ State read_state(const fs::path& path) {
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
   read_lists(json, "built_with", state.built_with);
+  read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
@@ -187,13 +191,19 @@ State read_state(const fs::path& path) {
       }
     }
   }
-  for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
-                                 std::pair{"built", &state.built}}) {
-    if (const auto all = json.find(key); all != json.end() && all->is_array()) {
-      for (const auto& profile : *all) {
-        if (profile.is_string()) {
-          set->insert(profile.get<std::string>());
-        }
+  if (const auto all = json.find("plain_fetch"); all != json.end() && all->is_array()) {
+    for (const auto& profile : *all) {
+      if (profile.is_string()) {
+        state.plain_fetch.insert(profile.get<std::string>());
+      }
+    }
+  }
+  if (const auto all = json.find("built"); all != json.end()) {
+    // An older mud wrote the names of the profiles alone.
+    for (const auto& [key, value] : all->items()) {
+      if (value.is_string()) {
+        const std::string held = value.get<std::string>();
+        state.built[all->is_array() ? held : key] = all->is_array() ? std::string() : held;
       }
     }
   }
@@ -219,6 +229,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.built_with.empty()) {
     json["built_with"] = state.built_with;
+  }
+  if (!state.machine_lists.empty()) {
+    json["machine_lists"] = state.machine_lists;
   }
   json["paths"] = state.paths;
   if (!state.machine.empty()) {
@@ -349,6 +362,42 @@ std::string program_identity() {
              std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count());
 }
 
+// The user's variables, a "NAME=value" line for each that is set, which CMake reads only when it
+// makes a build folder's cache: an open build starts a folder afresh for them as for CC and CXX.
+std::string first_configure_environment() {
+  std::string text;
+  for (const char* name :
+       {"CC", "CXX", "CFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS", "ASMFLAGS", "FFLAGS",
+        "CUDAFLAGS", "RCFLAGS", "LDFLAGS", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET",
+        "CMAKE_OSX_ARCHITECTURES", "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"}) {
+    if (const auto value = get_env(name); value && !value->empty()) {
+      text += std::string(name) + "=" + *value + "\n";
+    }
+  }
+  return text;
+}
+
+// The same for the variables whose new value has the project configured again: those that say
+// where the machine's packages are, when the build takes any from it, and those of [cmake]
+// environment.
+std::string configure_environment(const Manifest& manifest) {
+  std::string text;
+  if (!manifest.from_machine.empty() || !manifest.variables_from_machine.empty() ||
+      !manifest.pkg_config_from_machine.empty()) {
+    for (const std::string& name : machine_environment_names(inherited_environment())) {
+      // Folders of the shell and of temporary files, which change from one terminal to the next.
+      if (const auto value = get_env(name);
+          value && name != "TMPDIR" && !name.ends_with("ZDOTDIR")) {
+        text += name + "=" + *value + "\n";
+      }
+    }
+  }
+  for (const std::string& name : manifest.environment) {
+    text += "environment " + name + "=" + get_env(name).value_or("") + "\n";
+  }
+  return text;
+}
+
 // The hash of everything the generated files depend on (generated-cmake.md, "Regeneration").
 // Beyond the contract's list: the discovered paths include the library's public include
 // directories, so that a new include/ folder is noticed like a new source file, CC and CXX
@@ -399,10 +448,27 @@ std::string input_hash(const BuildOptions& options, const Package& package, cons
   // Wrapped mode: the checks of wrapped.md run again whenever the top-level CMakeLists.txt
   // changes. Native mode adds nothing, so its hash is what it was.
   if (is_wrapped(package)) {
+    if (is_open(package.manifest)) {
+      add(first_configure_environment());
+    }
+    add(configure_environment(package.manifest));
     add("wrapped");
     add(read_file(options.project_root / *package.manifest.root).value_or(""));
   }
   return sha256_hex(input);
+}
+
+// What mud.toml leaves to the machine, a line for each entry of from-machine and its kin.
+std::vector<std::string> left_to_machine(const Manifest& manifest) {
+  std::vector<std::string> lines;
+  for (const auto& [kind, list] : {std::pair{"machine ", &manifest.from_machine},
+                                   std::pair{"machine variable ", &manifest.variables_from_machine},
+                                   std::pair{"machine module ", &manifest.pkg_config_from_machine}}) {
+    for (const std::string& name : *list) {
+      lines.push_back(kind + name);
+    }
+  }
+  return lines;
 }
 
 std::string option_text(const OptionValue& value) {
@@ -656,10 +722,17 @@ std::string os_release() {
 #endif
 }
 
-// Whether the lockfile pins libraries for the project's FetchContent declarations.
-bool has_declared(const fs::path& project_root) {
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
-  return lockfile && std::ranges::any_of(lockfile->packages, &LockedPackage::declared);
+// The names of the packages the lockfile pins for the project's FetchContent declarations.
+std::set<std::string> declared_names(const fs::path& project_root) {
+  std::set<std::string> names;
+  if (const auto lockfile = load_lockfile_at(lockfile_path(project_root))) {
+    for (const LockedPackage& package : lockfile->packages) {
+      if (package.declared) {
+        names.insert(package.name);
+      }
+    }
+  }
+  return names;
 }
 
 // The names of the packages of the build.
@@ -809,132 +882,21 @@ std::string declined_declaration_help(const Declaration& declaration) {
          "declaration";
 }
 
-// Runs a command whose output is not wanted unless it fails: then its stdout goes to `out`
-// and its stderr to stderr.
-Result<int> run_hidden(const Command& command, std::FILE* out) {
-  auto captured = capture(command);
-  if (!captured) {
-    return std::unexpected(captured.error());
-  }
-  if (captured->exit_code != 0) {
-    std::fwrite(captured->out.data(), 1, captured->out.size(), out);
-    std::fflush(out);
-    std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
-    std::fflush(stderr);
-  }
-  return captured->exit_code;
-}
-
-// Runs CMake or Ninja. Everything they print belongs on stderr (cli.md, "Output"); with
-// `show` off it is printed only when the command fails.
-Result<int> run_tool(Command command, bool show) {
-  detail(display(command));
-  if (!show) {
-    return run_hidden(command, stderr);
-  }
-  command.stdout_to_stderr = true;
-  return run(command);
-}
-
-// Ninja's output on a terminal, which mud keeps and so is no longer Ninja's: Ninja then prints a
-// line per step ("[3/10] Building C object a.o"), and each is written over the one before, as
-// Ninja does on a terminal itself, shortened in the middle to the terminal's width.
-class BuildPrinter {
-public:
-  explicit BuildPrinter(std::optional<std::size_t> columns) : columns_(columns) {}
-
-  void write(std::string_view text) {
-    if (!columns_) {
-      std::fwrite(text.data(), 1, text.size(), stderr);
-      std::fflush(stderr);
-      return;
-    }
-    partial_ += text;
-    for (std::size_t end = partial_.find('\n'); end != std::string::npos;
-         end = partial_.find('\n')) {
-      line(std::string_view(partial_).substr(0, end));
-      partial_.erase(0, end + 1);
-    }
-  }
-
-  void finish() {
-    if (!partial_.empty()) {
-      line(partial_);
-      partial_.clear();
-    }
-    if (status_width_ > 0) {
-      std::fputc('\n', stderr);
-      std::fflush(stderr);
-      status_width_ = 0;
-    }
-  }
-
-private:
-  static bool is_status(std::string_view line) {
-    if (!line.starts_with('[')) return false;
-    const std::size_t slash = line.find('/');
-    const std::size_t close = line.find("] ");
-    const auto digits = [](std::string_view text) {
-      return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
-    };
-    return slash != std::string_view::npos && close != std::string_view::npos && slash < close &&
-           digits(line.substr(1, slash - 1)) && digits(line.substr(slash + 1, close - slash - 1));
-  }
-
-  void line(std::string_view text) {
-    if (text.ends_with('\r')) text.remove_suffix(1);
-    std::string out;
-    if (is_status(text)) {
-      const std::size_t width = *columns_ > 1 ? *columns_ - 1 : *columns_;
-      std::string shown(text);
-      if (shown.size() > width && width > 9) {
-        const std::size_t head = (width - 3) / 2;
-        shown = shown.substr(0, head) + "..." + shown.substr(shown.size() - (width - 3 - head));
-      }
-      // Blanks over what is left of a longer line, then the line again: no escape sequence.
-      out = "\r" + shown;
-      if (shown.size() < status_width_) {
-        out.append(status_width_ - shown.size(), ' ');
-        out += "\r" + shown;
-      }
-      status_width_ = shown.size();
-    } else {
-      if (status_width_ > 0) out = "\n";
-      status_width_ = 0;
-      out.append(text);
-      out += '\n';
-    }
-    std::fwrite(out.data(), 1, out.size(), stderr);
-    std::fflush(stderr);
-  }
-
-  std::optional<std::size_t> columns_;
-  std::string partial_;
-  std::size_t status_width_ = 0; // of the status line on the screen; 0 when there is none
-};
-
-// Runs the build of the project as run_tool would, keeping its output (stdout and stderr) for
-// what a failure says it could not find.
+// Runs a build in the project's build folder, keeping its output (stdout and stderr) for what a
+// failure says it could not find. With `show` off it is printed only when the build fails.
 Result<Captured> run_build(Command command, bool show) {
   detail(display(command));
   if (!show) {
     auto captured = capture(command);
     if (captured && captured->exit_code != 0) {
-      std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
-      std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
-      std::fflush(stderr);
+      print_tool_output(*captured);
     }
     return captured;
   }
-  const std::optional<std::size_t> columns = terminal_columns();
-  if (columns && colour_allowed()) {
+  if (colour_allowed()) {
     command.env["CLICOLOR_FORCE"] = "1"; // Ninja keeps the colours it would show on a terminal
   }
-  BuildPrinter printer(columns);
-  command.on_output = [&](std::string_view text) { printer.write(text); };
-  auto captured = capture(command);
-  printer.finish();
-  return captured;
+  return capture_and_print(std::move(command), true);
 }
 
 // The error for a configure that stopped because the compiler cannot build the standard that
@@ -1015,16 +977,16 @@ std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) 
 
 // The declared packages, answered from the store, whose targets a failed configure, printing
 // `output`, changed as the project's own (a PRIVATE setting on `gtest`, install(TARGETS fmt)),
-// which imported targets cannot take; each with why. Those are built in the project's tree, as
-// FetchContent builds them (wrapped.md, "Built with the project"). `source_dir` is the
-// configure's top-level folder, against which CMake prints the files of its errors.
-std::map<std::string, std::string> changed_declared_targets(std::string_view output,
-                                                            const fs::path& project_root,
-                                                            const fs::path& source_dir,
-                                                            const fs::path& hook_dir) {
+// which imported targets cannot take, or used one of that the store's build of the library does
+// not have and its CMake makes (mimalloc's shared library, which the project switched on); each
+// with why. Those are built in the project's tree, as FetchContent builds them (wrapped.md, "Built
+// with the project"). `source_dir` is the configure's top-level folder, against which CMake
+// prints the files of its errors, and `sources` the source folders of the packages.
+std::map<std::string, std::string>
+changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& changes,
+                         const fs::path& project_root, const fs::path& source_dir,
+                         const fs::path& hook_dir, const std::map<std::string, fs::path>& sources) {
   std::map<std::string, std::string> out;
-  const std::vector<wrapped::ImportedTargetChange> changes =
-      wrapped::imported_target_changes(output);
   if (changes.empty()) {
     return out;
   }
@@ -1062,6 +1024,99 @@ std::map<std::string, std::string> changed_declared_targets(std::string_view out
       out[*owner] = change.file + ":" + std::to_string(change.line) + " changes its target " +
                     ticked(target);
     }
+    if (!change.absent) {
+      continue;
+    }
+    for (const Request& request : *requests) {
+      const auto source = sources.find(request.package);
+      if (request.kind != Request::Kind::fetch_content ||
+          request.answer != Request::Answer::store || !declared.contains(request.package) ||
+          out.contains(request.package) || source == sources.end()) {
+        continue;
+      }
+      if (std::ranges::any_of(project_cmake_files(source->second), [&](const fs::path& file) {
+            return wrapped::makes_target(read_file(file).value_or(""), target);
+          })) {
+        out[request.package] = (change.file.empty()
+                                    ? "the project links"
+                                    : change.file + ":" + std::to_string(change.line) + " uses") +
+                               " its target " + ticked(target) +
+                               ", which it has only with the project's settings";
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+// The path below `folder` of the first file there whose path ends with `name` ("qsu/qsu.h" for
+// "qsu.h"); empty when there is none.
+std::string file_ending_with(const fs::path& folder, const std::string& name) {
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(folder, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().filename() == ".git") {
+      it.disable_recursion_pending();
+      continue;
+    }
+    const std::string path = it->path().lexically_relative(folder).generic_string();
+    if (path == name || path.ends_with("/" + name)) {
+      return path;
+    }
+  }
+  return {};
+}
+
+// The declared packages, answered from the store, that install one of the headers `files` a failed
+// build did not find in another folder than their own build has it in (QSimpleUpdater's
+// include/QSimpleUpdater.h goes to include/QSimpleUpdater/); each with why. In the project's tree
+// the header is where the project looks for it (wrapped.md, "Built with the project"). Without
+// `sources`, the source folders of the packages, those that may be such.
+std::map<std::string, std::string>
+moved_header_packages(const std::vector<MissingFile>& files, const fs::path& project_root,
+                      const std::vector<std::string>& prefixes,
+                      const std::optional<std::map<std::string, fs::path>>& sources) {
+  std::map<std::string, std::string> out;
+  if (std::ranges::all_of(files, &MissingFile::library)) {
+    return out;
+  }
+  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  if (!lockfile) {
+    return out;
+  }
+  for (const std::string& prefix : prefixes) {
+    const auto meta = parse_meta(read_file(fs::path(prefix) / names::entry_meta).value_or(""));
+    if (!meta || std::ranges::none_of(lockfile->packages, [&](const LockedPackage& package) {
+          return package.name == meta->name && package.declared && !package.in_tree &&
+                 package.populate.empty();
+        })) {
+      continue;
+    }
+    for (const MissingFile& file : files) {
+      const std::string installed =
+          file.library ? std::string()
+                       : file_ending_with(fs::path(prefix) / "include", file.name);
+      if (installed.empty() || out.contains(meta->name)) {
+        continue;
+      }
+      if (sources) {
+        const auto source = sources->find(meta->name);
+        if (source == sources->end() || !file_ending_with(source->second, installed).empty() ||
+            file_ending_with(source->second, file.name).empty()) {
+          continue;
+        }
+      }
+      out[meta->name] = "it installs " + ticked(file.name) + " in another folder than its own "
+                        "build has it in";
+    }
+  }
+  return out;
+}
+
+std::map<std::string, fs::path> source_folders(const Graph& graph) {
+  std::map<std::string, fs::path> out;
+  for (const ResolvedPackage& package : graph.packages) {
+    out.emplace(package.name, package.source_dir);
   }
   return out;
 }
@@ -1126,9 +1181,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   // is for, so that a change starts it afresh.
   const bool open = is_open(package.manifest);
   const bool plain_fetch = open && state.plain_fetch.contains(profile_name);
+  const std::string first_environment = open ? first_configure_environment() : std::string();
   const std::string toolchain =
       open ? "# An open build uses no toolchain file of mud's.\n# " + compiler.cxx.generic_string() +
-                 "\n# " + chained.generic_string() + "\n"
+                 "\n# " + chained.generic_string() + "\n" +
+                 (first_environment.empty() ? "" : "# " + sha256_hex(first_environment) + "\n")
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate(package, dependency_links(graph));
@@ -1183,7 +1240,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (auto written = write_file_if_changed(file, text); !written) {
         return std::unexpected(written.error());
       }
-      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.string());
+      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.generic_string());
       // The environment names the project's, which is not written yet: newer CMakes (4.5) take
       // that one for the compiler check inside this configure.
       for (const auto& [name, value] : nested_cmake_environment(file, tools.ninja)) {
@@ -1208,16 +1265,17 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   configure.program = tools.cmake;
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
-  configure.args = {"-S", source_dir.string(), "-B", build_dir.string(), "-G", "Ninja"};
+  configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(),
+                    "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
   // User options come first so mud's own arguments always take precedence as a second defence.
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
-  configure.args.push_back("-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string());
+  configure.args.push_back("-DCMAKE_MAKE_PROGRAM=" + tools.ninja.generic_string());
   if (!open || !chained.empty()) {
     configure.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" +
-                             (open ? chained : toolchain_path).string());
+                             (open ? chained : toolchain_path).generic_string());
   }
   configure.args.insert(configure.args.end(),
                         {"-DCMAKE_BUILD_TYPE=" + profile.build_type,
@@ -1288,7 +1346,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     populated_packages.push_back(dep.name);
   }
   if (wrapped && has_manifest(options.project_root)) {
-    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
+    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" +
+                             (dir / "gen" / wrapped_file).generic_string());
   }
   if (wrapped) {
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
@@ -1297,18 +1356,11 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
 
   // A build directory is up to date when it was configured from these bytes by this command.
   std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
-  for (const std::string& name : hook->machine) {
-    configure_input += "machine " + name + '\n';
+  const std::vector<std::string> machine_lists = left_to_machine(package.manifest);
+  for (const std::string& line : machine_lists) {
+    configure_input += line + '\n';
   }
-  for (const std::string& name : hook->machine_variables) {
-    configure_input += "machine variable " + name + '\n';
-  }
-  for (const std::string& name : package.manifest.environment) {
-    configure_input += "environment " + name + "=" + get_env(name).value_or("") + '\n';
-  }
-  for (const std::string& name : package.manifest.pkg_config_from_machine) {
-    configure_input += "machine module " + name + '\n';
-  }
+  configure_input += configure_environment(package.manifest);
   for (const std::string& folder : graph_pkgconfig) {
     configure_input += "modules " + folder + ' ' +
                        read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';
@@ -1360,15 +1412,22 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
-  // may still name old entries and would be used again. Dropping the cache makes CMake look
-  // afresh; the object files stay, so only what really changed is rebuilt.
+  // may still name old entries and would be used again; and what an entry no longer in
+  // from-machine or its kin found on the machine would still be there. Dropping the cache makes
+  // CMake look afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
   const auto old_prefixes = state.prefixes.find(profile_name);
   const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
+  const auto old_lists = state.machine_lists.find(profile_name);
+  const bool machine_entry_gone =
+      old_lists == state.machine_lists.end() ||
+      std::ranges::any_of(old_lists->second, [&](const std::string& line) {
+        return std::ranges::find(machine_lists, line) == machine_lists.end();
+      });
   const bool stale_cache =
       !reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
-       old_prefixes->second != graph_prefixes);
+       old_prefixes->second != graph_prefixes || machine_entry_gone);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -1474,9 +1533,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       detail(display(configure));
       // Captured in every case, and shown as it comes with -v: a configure that succeeds may
       // still say that a FetchContent_Populate found no source.
-      Command run_configure = configure;
-      run_configure.tee_to_stderr = verbose;
-      auto result = capture(run_configure);
+      auto result = verbose ? capture_and_print(configure) : capture(configure);
       if (!result) {
         return std::unexpected(result.error());
       }
@@ -1540,12 +1597,17 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         if (!plain_fetch) { // else FetchContent itself was asked, and is what failed
           unanswered.pending = pending_declarations(hook_dir);
         }
-        unanswered.in_tree = changed_declared_targets(result->out + result->err,
-                                                      options.project_root, source_dir, hook_dir);
+        unanswered.in_tree = changed_declared_targets(
+            wrapped::imported_target_changes(result->out + result->err), options.project_root,
+            source_dir, hook_dir, source_folders(graph));
         if (unanswered.any()) {
           return {};
         }
-        if (open && std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
+        // Not after a build that went through with the same libraries: then it is what was edited
+        // since that fails.
+        const auto built = state.built.find(profile_name);
+        if (open && (built == state.built.end() || built->second != stamp) &&
+            std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
           unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
@@ -1610,7 +1672,12 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         return {};
       }
       if (exit_code == 0) {
-        break; // nothing mud can give: configured as it is
+        // Nothing mud can give: configured as it is, which CMake says only in its own output.
+        if (downloads->error) {
+          warning(ticked(package.manifest.name) + " is configured without a download mud stopped: " +
+                  downloads->stopped + ": " + downloads->error->help);
+        }
+        break;
       }
       if (captured && !wrapped) {
         if (auto standard =
@@ -1619,9 +1686,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         }
       }
       if (captured) {
-        std::fwrite(captured->out.data(), 1, captured->out.size(), stderr);
-        std::fwrite(captured->err.data(), 1, captured->err.size(), stderr);
-        std::fflush(stderr);
+        print_tool_output(*captured);
       }
       if (downloads->error) {
         show_missing(&*downloads->error);
@@ -1637,6 +1702,23 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
+    }
+  }
+
+  // A target linked by its plain name that does not exist is no error to CMake, which leaves it
+  // to the linker, and what the target would have given (its include folders) is missing first.
+  if (std::ranges::any_of(graph.packages, [](const ResolvedPackage& dep) {
+        return dep.declared && !dep.in_tree && dep.populate.empty();
+      })) {
+    std::vector<wrapped::ImportedTargetChange> linked;
+    for (std::string& name :
+         linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
+      linked.push_back({{}, 0, std::move(name), true});
+    }
+    unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
+                                                  source_folders(graph));
+    if (unanswered.any()) {
+      return {};
     }
   }
 
@@ -1663,19 +1745,21 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   state.prefixes[profile_name] = graph_prefixes;
   state.pkgconfig[profile_name] = graph_pkgconfig;
   state.populated[profile_name] = populated_packages;
+  state.machine_lists[profile_name] = machine_lists;
   return write_state(state_path, state);
 }
 
 // The compiler for a CMake run: detected when `needed`, and always on Windows, where
 // `cmake --build` needs it too because the compiler runs only in the environment it was
-// found with. Otherwise an empty Compiler, which CMake does not use.
-Result<Compiler> compiler_for([[maybe_unused]] bool needed) {
+// found with. Otherwise an empty Compiler, which CMake does not use. In an `open` build CC and CXX
+// may hold arguments.
+Result<Compiler> compiler_for([[maybe_unused]] bool needed, bool open) {
 #ifndef _WIN32
   if (!needed) {
     return Compiler{};
   }
 #endif
-  return detect_compiler();
+  return detect_compiler(open);
 }
 
 // The path sources of the graph, as the build used them.
@@ -1700,6 +1784,14 @@ bool paths_unchanged(const State& state) {
 // Whether all that the last build's dependencies took from this machine is still what it was
 // (store.md, "Libraries of the machine").
 bool machine_unchanged(const State& state, const fs::path& home) {
+  // A package of the platform is known by the links to its .pc files under the home, which are
+  // made anew first: one installed since the last build has none yet.
+  if (std::ranges::any_of(state.machine, [](const auto& recorded) {
+        return recorded.first.starts_with("package ");
+      }) &&
+      !hook_environment(home, {})) {
+    return false;
+  }
   return std::all_of(state.machine.begin(), state.machine.end(), [&](const auto& recorded) {
     return machine_identity(recorded.first, home) == recorded.second;
   });
@@ -1717,6 +1809,40 @@ bool prefixes_exist(const State& state, const std::string& profile) {
                      [&](const std::string& prefix) {
                        return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
                      });
+}
+
+// Whether a CMake file of the project that says DOWNLOAD, or made a recorded download, was edited
+// after the last configure whose downloads mud recorded: only a traced one shows them, and Ninja's
+// is not.
+bool downloads_outdated(const fs::path& project_root, const fs::path& hook_dir) {
+  std::error_code error;
+  const auto recorded_at = fs::last_write_time(hook_dir / downloads_file, error);
+  if (error) {
+    return false;
+  }
+  std::set<std::string> made;
+  for (const auto& [url, place] : recorded_downloads(hook_dir)) {
+    made.insert(place.substr(0, place.rfind(':')));
+  }
+  std::vector<fs::path> edited;
+  for (const fs::path& file : project_cmake_files(project_root)) {
+    if (fs::last_write_time(file, error) <= recorded_at || error) {
+      continue;
+    }
+    if (made.contains(file.lexically_relative(project_root).generic_string())) {
+      return true;
+    }
+    edited.push_back(file);
+  }
+  return !download_sources(edited).empty();
+}
+
+// Whether Ninja configured `build_dir` by itself since mud last did or recorded such a configure.
+bool ninja_configured(const fs::path& build_dir) {
+  std::error_code error;
+  const auto recorded_at =
+      fs::last_write_time(configure_output_file(build_dir / names::project_hook_dir), error);
+  return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
 // `failure` is filled as far as the build gets.
@@ -1758,7 +1884,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       return std::unexpected(checked.error());
     }
   }
-  auto detected = compiler_for(!current);
+  auto detected = compiler_for(!current, open);
   if (!detected) {
     return std::unexpected(detected.error());
   }
@@ -1824,8 +1950,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   std::vector<Declaration> declared;
   // Declared packages a configure showed the store cannot stand in for, each with why.
   std::map<std::string, std::string> in_tree;
+  // The source folder of each package, once this build has resolved them.
+  std::optional<std::map<std::string, fs::path>> source_dirs;
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
+  bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
   // Every declaration taken so far in this build, not only the last configure's: what a project
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
@@ -1850,6 +1979,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     return {};
   };
+  // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
+  // profile may use it, and a committed mud.lock is the project's.
+  const std::set<std::string> pinned_before = declared_names(options.project_root);
   // An open build takes the libraries the project declares from mud's store where that works, and
   // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
   // build, or whose copy the project does not configure or build with. All of them, because what
@@ -1866,7 +1998,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     }
     declared.clear();
     in_tree.clear();
-    if (auto kept = keep_declared(options.project_root, {}, {}); !kept) {
+    if (auto kept = keep_declared(options.project_root, pinned_before, {}); !kept) {
       return std::unexpected(kept.error());
     }
     status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
@@ -1881,7 +2013,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
   for (;;) {
     if (!current) {
       if (!have_compiler) {
-        auto found = compiler_for(true);
+        auto found = compiler_for(true, open);
         if (!found) {
           return std::unexpected(found.error());
         }
@@ -1911,16 +2043,21 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         return std::unexpected(graph.error());
       }
       failure.packages = store_packages(*graph);
-      fs::remove(configure_output_file(hook_dir), ignored);
+      source_dirs = source_folders(*graph);
       hash = input_hash(options, package, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
       std::vector<Request> pending;
       Unanswered unanswered;
+      // What the last configure printed, which stays there when this one does not come to run.
+      const fs::path printed = configure_output_file(hook_dir);
+      const auto before = fs::last_write_time(printed, ignored);
       auto done = regenerate(options, package, tools, compiler, *graph, title, hash, state,
                              unanswered);
       if (!done) {
-        failure.output = read_file(configure_output_file(hook_dir)).value_or("");
+        if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
+          failure.output = read_file(printed).value_or("");
+        }
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
@@ -1973,7 +2110,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     Command build;
     build.program = tools.cmake;
     build.base_env = std::move(*env);
-    build.args = {"--build", build_dir.string()};
+    build.args = {"--build", build_dir.generic_string()};
     if (options.jobs) {
       build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
     }
@@ -1983,6 +2120,41 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     auto built = run_build(build, verbosity() != Verbosity::quiet);
     if (!built) {
       return std::unexpected(built.error());
+    }
+    // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
+    if (ninja_configured(build_dir)) {
+      (void)write_file(configure_output_file(hook_dir), built->out + built->err);
+      if (open) {
+        if (!have_compiler) {
+          auto found = compiler_for(true, open);
+          if (!found) {
+            return std::unexpected(found.error());
+          }
+          compiler = std::move(*found);
+          have_compiler = true;
+        }
+        const auto platform = hook_state(Graph{}, tools, compiler);
+        if (!platform) {
+          return std::unexpected(platform.error());
+        }
+        if (auto recorded =
+                record_open_finds(build_dir, options.project_root, *platform, compiler);
+            !recorded) {
+          return std::unexpected(recorded.error());
+        }
+        if (downloads_outdated(options.project_root, hook_dir)) {
+          state.configured[profile_name].clear();
+          state.hash.clear();
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+          if (built->exit_code == 0 && !configured_for_ninja) {
+            configured_for_ninja = true;
+            current = false;
+            continue;
+          }
+        }
+      }
     }
     if (built->exit_code != 0) {
       if (is_wrapped(package) && !open) {
@@ -2000,13 +2172,28 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         continue;
       }
       // Ninja ran the configure again, and it changed a declared library's targets.
+      const auto changes = wrapped::imported_target_changes(built->out + built->err);
+      if (!source_dirs && std::ranges::any_of(changes, &wrapped::ImportedTargetChange::absent)) {
+        current = false; // which library makes the target, its source says
+        continue;
+      }
       if (auto changed = changed_declared_targets(
-              built->out + built->err, options.project_root,
+              changes, options.project_root,
               is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
-              hook_dir);
+              hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
         in_tree.insert(changed.begin(), changed.end());
         current = false;
+        continue;
+      }
+      const std::vector<MissingFile> files = missing_files(built->out + built->err);
+      if (const auto moved = moved_header_packages(files, options.project_root,
+                                                   state.prefixes[profile_name], source_dirs);
+          !moved.empty()) {
+        if (source_dirs) {
+          in_tree.insert(moved.begin(), moved.end());
+        }
+        current = false; // without the source folders: they are known then
         continue;
       }
       // Ninja ran the configure again, and it chose another runtime.
@@ -2018,9 +2205,19 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
         current = false;
         continue;
       }
+      // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
+      // or gives it what it lacks.
+      if (!configured_for_ninja && (built->out + built->err)
+                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+                                       std::string::npos) {
+        configured_for_ninja = true;
+        state.configured[profile_name].clear();
+        current = false;
+        continue;
+      }
       // A first build that fails with mud's copies in it is tried with the project's own. Not
       // one after a build that went through: that one failed for what was edited since.
-      if (!state.built.contains(profile_name) && has_declared(options.project_root)) {
+      if (!state.built.contains(profile_name) && !declared_names(options.project_root).empty()) {
         auto left = leave_declared("the build failed with them");
         if (!left) {
           return std::unexpected(left.error());
@@ -2034,8 +2231,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       // Lookups the configure answered "not found" whose headers or libraries the failed
       // commands could not find (wrapped.md, "Lookups answered not found").
       const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, dependency_names(package.manifest)),
-                             missing_files(built->out + built->err));
+          explaining_lookups(missing_lookups(build_dir, dependency_names(package.manifest)), files);
       for (const MissingLookup& lookup : explained) {
         status("Missing", missing_text(lookup));
       }
@@ -2043,6 +2239,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (const std::string old_tool = old_tool_help(built->out + built->err, this_os());
           !old_tool.empty()) {
         help += (help.empty() ? "" : "; ") + old_tool;
+      }
+      if (const std::string lacking =
+              lacking_help(files, state.prefixes[profile_name], os_release());
+          !lacking.empty()) {
+        help += (help.empty() ? "" : "; ") + lacking;
       }
       failure.output = built->out + built->err;
       if (failure.packages.empty()) { // configured by an earlier run
@@ -2071,7 +2272,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     if (other) {
       state.built_with[profile_name] = std::move(built_with);
     }
-    if ((open && state.built.insert(profile_name).second) || other) {
+    const bool configured_anew =
+        open && state.built[profile_name] != state.configured[profile_name];
+    if (configured_anew) {
+      state.built[profile_name] = state.configured[profile_name];
+    }
+    if (configured_anew || other) {
       if (auto written = write_state(dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
@@ -2105,6 +2311,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
       if (request.kind == Request::Kind::fetch_content &&
           request.answer == Request::Answer::store && !request.package.empty()) {
         made.insert(request.package);
+      } else if (!request.url.empty()) {
+        // Left to FetchContent in this profile: another one may take it from the store.
+        sources.insert(without_credentials(request.url));
       }
     }
     // FetchContent_Populate is not the hook's to see: its declarations were made when mud's
@@ -2212,7 +2421,7 @@ std::string exact_names(const std::set<std::string>& names) {
 Result<std::vector<wrapped::Test>> list_tests(const Tools& tools, const fs::path& build_dir) {
   Command ctest;
   ctest.program = tools.cmake.parent_path() / "ctest";
-  ctest.args = {"--show-only=json-v1", "--test-dir", build_dir.string()};
+  ctest.args = {"--show-only=json-v1", "--test-dir", build_dir.generic_string()};
   detail(display(ctest));
   auto listed = capture(ctest);
   if (!listed) {
@@ -2314,7 +2523,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                           const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto pkgconfig = state.pkgconfig.find(std::string(to_string(options.profile)));
-  auto compiler = compiler_for(false);
+  auto compiler = compiler_for(false, is_open(built.package.manifest));
   if (!compiler) {
     return std::unexpected(compiler.error());
   }
@@ -2332,21 +2541,21 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   Command build;
   build.program = tools.cmake;
   build.base_env = std::move(*env);
-  build.args = {"--build", built.build_dir.string(), "--target", target};
+  build.args = {"--build", built.build_dir.generic_string(), "--target", target};
   if (options.jobs) {
     build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
   }
   if (verbosity() == Verbosity::verbose) {
     build.args.push_back("--verbose");
   }
-  auto code = run_tool(build, verbosity() != Verbosity::quiet);
-  if (!code) {
-    return std::unexpected(code.error());
+  auto output = run_build(build, verbosity() != Verbosity::quiet);
+  if (!output) {
+    return std::unexpected(output.error());
   }
   // An open build keeps the project's own toolchain file.
   auto wrapped_error = is_open(built.package.manifest) ? std::nullopt
                                                        : read_wrapped_error(built.build_dir);
-  if (*code != 0) {
+  if (output->exit_code != 0) {
     if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
     (void)refresh_compile_commands(options.project_root, built.build_dir);
     return fail("building " + ticked(target) + " failed");
@@ -2542,14 +2751,26 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   Command ctest;
   // CTest is installed beside CMake.
   ctest.program = tools->cmake.parent_path() / "ctest";
-  ctest.args = {"--test-dir", built->build_dir.string(), "--output-on-failure"};
+  ctest.args = {"--test-dir", built->build_dir.generic_string(), "--output-on-failure"};
   if (!selected.empty()) {
     ctest.args.insert(ctest.args.end(), {"-R", exact_names(selected)});
   }
   detail(display(ctest));
   // The results are what the user asked for, so they go to stdout untouched; when quiet,
   // only those of a failing run.
-  auto code = verbosity() == Verbosity::quiet ? run_hidden(ctest, stdout) : run(ctest);
+  Result<int> code = 0;
+  if (verbosity() == Verbosity::quiet) {
+    auto captured = capture(ctest);
+    if (!captured) {
+      return std::unexpected(captured.error());
+    }
+    code = captured->exit_code;
+    if (*code != 0) {
+      print_tool_output(*captured, stdout);
+    }
+  } else {
+    code = run(ctest);
+  }
   if (!code) {
     return std::unexpected(code.error());
   }

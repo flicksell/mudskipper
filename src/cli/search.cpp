@@ -3,7 +3,6 @@
 #include "cli/commands.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -69,8 +68,7 @@ Result<int> search_command(std::string_view text) {
     out += padded(entry->name, name_width + 2) + padded(entry->version, version_width + 2) +
            padded(build_kind(entry->settings), 10) + entry->source.url + "\n";
   }
-  std::fwrite(out.data(), 1, out.size(), stdout);
-  std::fflush(stdout);
+  print(out);
   return 0;
 }
 

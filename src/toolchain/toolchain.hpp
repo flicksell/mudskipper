@@ -110,8 +110,10 @@ struct ToolChoice {
 // CMake, then Ninja. Fails only when the per-user folder cannot be found.
 Result<std::vector<ToolChoice>> tool_choices();
 
-// Errors carry the platform's install command as `help`.
-Result<Compiler> detect_compiler();
+// Errors carry the platform's install command as `help`. With `arguments`, for an open build,
+// CC and CXX may hold a command as CMake takes them (`gcc -m32`, `ccache cc`): the compiler is
+// its program, and the arguments reach only the project, whose CMake reads the variables itself.
+Result<Compiler> detect_compiler(bool arguments = false);
 
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
 // MSVC runtime library, read only when the compiler uses that runtime.

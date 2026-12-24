@@ -122,6 +122,12 @@ std::vector<MissingFile> missing_files(std::string_view output);
 std::vector<MissingLookup> explaining_lookups(const std::vector<MissingLookup>& missing,
                                               const std::vector<MissingFile>& files);
 
+// The help when one of `files` is of an entry of the store, among `prefixes`, that was built
+// without libraries this machine lacks (interception.md, "What the platform lacks"): what the
+// failed build misses may be what the entry left out. Empty when none is.
+std::string lacking_help(const std::vector<MissingFile>& files,
+                         const std::vector<std::string>& prefixes, std::string_view os_release);
+
 // What to do about one: `mud add <package>`, or the [cmake] line that leaves it to the machine;
 // empty when neither applies.
 std::string missing_hint(const MissingLookup& missing);
@@ -217,8 +223,10 @@ Result<void> record_open_finds(const std::filesystem::path& build_dir,
 // DOWNLOAD.
 std::vector<std::filesystem::path>
 download_sources(const std::vector<std::filesystem::path>& cmake_files);
-// Records the file(DOWNLOAD)s of `trace` that give no hash, and reads them back: the URL, and
+// Records the file(DOWNLOAD)s of `trace` that give no hash, in downloads_file of the hook folder,
+// and reads them back: the URL, and
 // "<file>:<line>" of the call.
+inline constexpr std::string_view downloads_file = "downloads.txt";
 Result<void> record_downloads(const std::filesystem::path& hook_dir, std::string_view trace,
                               const std::filesystem::path& project_root);
 std::vector<std::pair<std::string, std::string>>

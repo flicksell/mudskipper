@@ -104,6 +104,25 @@ class AdoptionTest(MudTestCase):
         row = next(line for line in status.out.splitlines() if line.startswith("basic-find "))
         self.assertIn("mud store", row)
 
+    def test_adding_from_a_source_takes_the_names_of_the_index_entry_off_the_list(self):
+        # The entry's settings hold for a source of the user's own too (docs/contracts/index.md).
+        url, rev = self.lib_repo("basic-find", tag="v1", branch="main")
+        self.registry(
+            {"basic-find": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev,
+                            "find": ["custompkg"]}}
+        )
+        proj = self.make_project("sourced", {
+            "CMakeLists.txt": CMAKELISTS, "main.cpp": MAIN,
+            "mud.toml": '[package]\nname = "sourced"\nversion = "0.1.0"\n\n[cmake]\n'
+                        'root = "CMakeLists.txt"\nfrom-machine = ["custompkg", "Other"]\n'})
+        added = self.mud("add", "basic-find", "--git", url, "--tag", "v1", cwd=proj)
+        self.assertOk(added)
+        self.assertIn("Removing custompkg from [cmake] from-machine", added.err, msg=repr(added))
+        self.assertIn('from-machine = ["Other"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "value=66\n", msg=repr(ran))
+
     def test_a_listed_package_the_machine_lacks_is_reported(self):
         proj = self.make_project(
             "lacks",

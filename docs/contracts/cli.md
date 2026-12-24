@@ -132,7 +132,7 @@ Each form takes `--dev`.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
-- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or (without a source) a `find` name of its index entry, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
+- Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
 
@@ -291,6 +291,18 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - `-q` hides status lines, and hides build-tool output unless the build fails.
 - Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
 
+### What reaches the terminal
+
+Names, versions, URLs, paths and messages come from files that others wrote (`mud.toml`, `mud.lock`, an index entry, a library's `mud-package.toml`) and from tools that read such files. None of it may move the cursor, change the title, hide text or rewrite a line that is already shown.
+
+- **What `mud` says itself**, on stderr and in its tables on stdout, is plain text. Every control character in it but the newline and the tab is written out: `\x1b`, `\x07`, `\u202e`. That is all of C0 and C1, DEL, Unicode's line separators and the marks that override the direction of text. A user name and password in a URL are left out, as before.
+- **The output of tools that `mud` runs** (CMake, Ninja, the compiler, the build of a `commands` recipe), when `mud` prints it, loses the same characters and every escape sequence, but for those that set colours (`ESC [ ... m`; not the one that conceals text). A carriage return alone ends the line. A colour that the output leaves on is switched off after it.
+- **With `-v` on a terminal** that output goes there as it is: the user asked to see what the tools print. Into a file or a pipe it is treated as without `-v`.
+- **The user's own programs** print what they like: `mud run`'s program, and CTest with the tests it runs, have stdout and stderr to themselves.
+- The log file of a dependency's build holds the output as it was.
+
+One module does this (`util/log.hpp`); a unit test finds any other place that prints.
+
 ### Errors
 
 ```
@@ -342,7 +354,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A required lookup maps to nothing | The lookup's name, and its URL for `FetchContent` | Declare it with a `git` URL, switch the feature off with `options`, or (for `FetchContent`) `vendor` | 1 |
 | A required lookup the store's copy does not satisfy | The version and required components asked for, and the package's own reason | For a wrapped project, the `mud add` of the packages that provide the components it lacks | 1 |
 | A required cycle | The packages of the cycle | | 1 |
-| Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when it is. That the source has submodules that were not fetched and how to fetch them, when it has | 1 |
+| Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when the output of the step says so. Which submodule was not fetched and how to fetch it, when the output points at one ([store.md](store.md), "Submodules") | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
@@ -360,9 +372,9 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards. On Windows the starting folder is taken in the case it has on disk, as CMake takes it, so a project is the same one from `d:\app` and `D:\App`; links and short names stay as they are given.
 
 - The `mud.toml` in the starting folder is used whoever it belongs to: that folder was chosen.
-- Above it, on Linux and macOS, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.
+- Above it, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.
 - Nothing else ends it: not a `.git`, because a library in a submodule belongs to the project around it, and not a file system boundary, because a mounted folder does too. `cargo` searches the same way without looking at owners; `git` looks at owners and stops at both.
-- On Windows owners are not looked at: only administrators may write in the folders above a user's own.
+- On Windows the owner is the one of the folder's and the file's security information, a link's own. What belongs to the Administrators group, the system account or the Windows installer counts as the user's: they may change the user's files anyway, and what an administrator makes from an elevated prompt belongs to the group. The check is needed there too: a folder made directly on a drive (`C:\work`) lets every user of the machine add files. An owner that cannot be read counts as another user's.
 
 ## Exit codes
 
@@ -402,6 +414,6 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `NO_COLOR` | Disable colour. |
 | `MUD_NO_AGENTS` | `mud new` and `mud init` write no `AGENTS.md`, as with `--no-agents`. |
 
-A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable.
+A `MUD_*`, `CC` or `CXX` variable set to an empty string counts as unset. One of `MUD_CMAKE`, `MUD_NINJA`, `CC` and `CXX` that names something that is not an executable file, or a `MUD_REGISTRY` that is not a folder, is an error (exit 1) that starts lower-case and names the variable. In an open build `CC` and `CXX` may hold arguments too ([toolchain.md](toolchain.md), "Compiler detection").
 
-No other variable of the user's environment reaches CMake or the compiler ([toolchain.md](toolchain.md), "Build environment").
+No other variable of the user's environment reaches CMake or the compiler, except in an open build ([wrapped.md](wrapped.md), "Open and isolated builds") ([toolchain.md](toolchain.md), "Build environment").

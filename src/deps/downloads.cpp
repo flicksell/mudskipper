@@ -168,7 +168,7 @@ std::string download_place(const Download& download, const fs::path& base) {
 }
 
 std::vector<std::string> trace_arguments(const fs::path& trace) {
-  return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.string()};
+  return {"--trace-expand", "--trace-format=json-v1", "--trace-redirect=" + trace.generic_string()};
 }
 
 std::vector<Download> traced_downloads(std::string_view trace,
@@ -288,7 +288,7 @@ Result<std::string> file_hash(const fs::path& cmake, const fs::path& file,
   Command command;
   command.program = cmake;
   command.args = {"-DALGORITHM=" + std::string(algorithm), "-DFILE=" + file.generic_string(),
-                  "-P", script.string()};
+                  "-P", script.generic_string()};
   auto computed = capture(command);
   std::error_code ignored;
   fs::remove(script, ignored);
@@ -398,10 +398,12 @@ std::string source_dir_variable(std::string_view name) {
   return "FETCHCONTENT_SOURCE_DIR_" + upper;
 }
 
-Error stopped_download_error(std::string_view name, const std::vector<Download>& stopped,
-                             const fs::path& base, const fs::path& build_dir, bool dependency) {
+namespace {
+
+// The first of the downloads `stopped`, its place, and how many there were besides.
+std::string stopped_text(const std::vector<Download>& stopped, const fs::path& base) {
   const Download& first = stopped.front();
-  std::string message = "configuring " + ticked(name) + " failed, and mud stopped a download it made: ";
+  std::string message;
   if (!first.populate.empty()) {
     message += ticked(first.populate) + " with FetchContent_Populate" +
                (first.url.empty() ? std::string() : " from " + first.url);
@@ -412,6 +414,16 @@ Error stopped_download_error(std::string_view name, const std::vector<Download>&
   if (stopped.size() > 1) {
     message += ", and " + std::to_string(stopped.size() - 1) + " more";
   }
+  return message;
+}
+
+} // namespace
+
+Error stopped_download_error(std::string_view name, const std::vector<Download>& stopped,
+                             const fs::path& base, const fs::path& build_dir, bool dependency) {
+  const Download& first = stopped.front();
+  std::string message = "configuring " + ticked(name) +
+                        " failed, and mud stopped a download it made: " + stopped_text(stopped, base);
   const std::string options_where =
       dependency ? "its `options` in mud.toml, under [dependencies] or [overrides]"
                  : "[cmake] options in mud.toml, and add the library it uses with mud add";
@@ -554,6 +566,7 @@ handle_downloads(std::string_view name, const std::vector<fs::path>& source_root
     outcome.retry = true;
   }
   if (!outcome.retry && outcome.populate.empty() && !stopped.empty()) {
+    outcome.stopped = stopped_text(stopped, base);
     outcome.error = stopped_download_error(name, stopped, base, build_dir, dependency);
   }
   return outcome;

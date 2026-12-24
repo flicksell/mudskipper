@@ -1499,6 +1499,16 @@ function(_mud_find_begin name)
       set(k -1)
     endif()
   endif()
+  # CPM.cmake looks a package up before it declares it, because mud asks it to. The project has the
+  # library through FetchContent, whose targets every folder sees, by their short names too
+  # (NotepadNext links QSimpleUpdater beside the folder that adds it), so what it declares is
+  # answered there.
+  if(NOT open AND k GREATER -1 AND depth EQUAL 0 AND "${CPM_ARGS_NAME}" STREQUAL "${name}")
+    list(GET MUD_NAME_PKG ${k} pkg)
+    if(MUD_PKG_${pkg}_DECLARED)
+      set(k -1)
+    endif()
+  endif()
   if(k GREATER -1)
     set(answer "store")
   elseif(NOT system STREQUAL "")
@@ -1531,6 +1541,13 @@ function(_mud_find_begin name)
     # for it would search the machine.
     if(NOT mode STREQUAL "config" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
       _mud_library_module(own module_dirs "${name}")
+    endif()
+    # A copy the project builds and has named to CMake's own module (dolphin's zlib, which its
+    # libspng looks up): the module takes it, and searches for nothing.
+    if(MUD_PROJECT AND NOT own AND NOT mode STREQUAL "config"
+        AND EXISTS "${CMAKE_ROOT}/Modules/Find${name}.cmake")
+      _mud_own_copy(own "${name}")
+      set(module_dirs "${CMAKE_ROOT}/Modules")
     endif()
     if(own)
       set(answer "library")
@@ -3242,14 +3259,29 @@ endif()
 # answered not found"): `missing.txt` in the hook folder, one "<kind>\t<variable>\t<names>" line
 # each.
 # Not in an open configure: CMake's configure log has them there.
+# In a dependency's, where the platform is made of packages (Linux), each find_library of its own
+# files is, also inside its find modules (interception.md, "What the platform lacks").
 get_property(_mud_record GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+set(_mud_lacks FALSE)
+if(_mud_platform AND NOT _mud_record)
+  set(_mud_lacks TRUE)
+endif()
 if(_mud_open)
   set(_mud_record FALSE)
 endif()
 unset(_mud_open)
-if(_mud_record)
+if(_mud_record OR _mud_lacks)
   macro(_mud_find_record kind)
     get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)
+    get_property(_mud_in_project GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+    if(NOT _mud_in_project)
+      cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_own_file)
+      if(_mud_own_file)
+        set(_mud_in_lookup 0)
+      else()
+        set(_mud_in_lookup -1)
+      endif()
+    endif()
     if(_mud_in_lookup EQUAL 0 AND NOT _mud_var MATCHES "^_?CMAKE_" AND
         NOT _mud_var MATCHES "^pkgcfg_lib_" AND
         ("${${_mud_var}}" STREQUAL "" OR "${${_mud_var}}" MATCHES "-NOTFOUND$"))
@@ -3299,7 +3331,7 @@ if(_mud_platform OR _mud_machine_variables OR _mud_record OR _mud_store)
     if(_mud_machine_variables)
       set(_mud_again "_mud_find_machine()")
     endif()
-    if(_mud_record)
+    if(_mud_record OR (_mud_lacks AND _mud_kind STREQUAL "library"))
       string(APPEND _mud_again "\n_mud_find_record(${_mud_kind})")
     endif()
     set(_mud_first "")
@@ -3337,6 +3369,7 @@ endif()
 unset(_mud_platform)
 unset(_mud_machine_variables)
 unset(_mud_record)
+unset(_mud_lacks)
 unset(_mud_store)
 
 cmake_policy(POP)
