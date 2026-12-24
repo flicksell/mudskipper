@@ -529,6 +529,22 @@ TEST_CASE("lockfile: an index entry is recorded as its text and read back") {
   CHECK(mud::serialize_lockfile(back) == text);
 }
 
+TEST_CASE("lockfile: the version written is that of the contents, not of the file it was read from") {
+  mud::Lockfile lockfile;
+  lockfile.set(mud::LockedPackage{"mylib", "",
+                                  git_pin("https://example.com/mylib.git", "branch", "main",
+                                          std::string(commit_b))});
+  const std::string without = mud::serialize_lockfile(lockfile);
+  CHECK(has(without, "version = 1\n"));
+  lockfile.set(mud::LockedPackage{"fmt", "12.2.1",
+                                  git_pin("https://github.com/fmtlib/fmt", "tag", "12.2.1",
+                                          std::string(commit_a)),
+                                  false, "", "name = \"fmt\"\n"});
+  mud::Lockfile back = parse_ok(mud::serialize_lockfile(lockfile));
+  REQUIRE(back.erase("fmt"));
+  CHECK(mud::serialize_lockfile(back) == without);
+}
+
 TEST_CASE("lockfile: an entry that cannot be a literal string is written as a basic one") {
   for (const std::string& entry : {std::string("a = '''x'''\n"), std::string("a = 'x'"),
                                   std::string("a = 1\r\nb = \"\x01\"\n")}) {

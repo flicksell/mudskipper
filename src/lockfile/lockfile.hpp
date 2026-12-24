@@ -37,7 +37,7 @@ struct LockedPackage {
 };
 
 struct Lockfile {
-  int version = 1;
+  int version = 1; // of the file it was read from; what is written depends on the packages alone
   std::vector<LockedPackage> packages; // sorted by name, names unique
 
   const LockedPackage* find(std::string_view name) const; // null when absent

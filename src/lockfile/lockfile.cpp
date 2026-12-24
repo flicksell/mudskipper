@@ -408,7 +408,7 @@ std::string serialize_lockfile(const Lockfile& lockfile) {
                                      return !package.entry.empty();
                                    });
   out += "version = ";
-  out += std::to_string(entries ? std::max(lockfile.version, 2) : lockfile.version);
+  out += std::to_string(entries ? 2 : 1);
   out += '\n';
 
   for (const LockedPackage* package : sorted) {
