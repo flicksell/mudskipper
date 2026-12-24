@@ -420,14 +420,8 @@ bool resolution_valid(const Resolution& resolution, const NameMap& map,
     request.kind = lookup.fetch_content ? Request::Kind::fetch_content
                                         : Request::Kind::find_package;
     request.name = lookup.name;
-    if (lookup.answer == Request::Answer::system || lookup.answer == Request::Answer::library) {
-      // Answered on the machine or by the library itself because the name meant no package
-      // then; a name that means one now is the store's to answer.
-      if (package_for(request, lookup.url_key, map)) {
-        return false;
-      }
-      continue;
-    }
+    // A name the machine or the library itself answered counts too: one that means a package only
+    // now is the store's to answer.
     if (package_for(request, lookup.url_key, map) != lookup.package) {
       return false;
     }
